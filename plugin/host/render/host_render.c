@@ -977,39 +977,30 @@ static void __attribute__((noreturn)) bench_die(int code, const char *why, const
 
 static void xf_rot(void *obj, int32_t v)      { lv_obj_set_style_transform_rotation(obj, v, 0); }
 static void xf_scale(void *obj, int32_t v)    { lv_obj_set_style_transform_scale(obj, v, 0); }
-static void image_turn(void *image, int32_t rotation) { lumilang_image_set_rotation(image, rotation); }
-static void image_scale(void *image, int32_t scale)   { lumilang_image_set_scale(image, scale); }
 
 typedef struct {
     const char *kind;
     lv_anim_exec_xcb_t set;
-    bool turn, img;   /* a full turn, else an icon swap's scale dip; the image's own, else a layer */
+    bool turn;   /* a full turn, else an icon swap's scale dip */
 } xform_kind_t;
 
 static const xform_kind_t XFORM_KINDS[] = {
-    { "rot",      xf_rot,      true,  false },
-    { "scale",    xf_scale,    false, false },
-    { "imgrot",   image_turn,  true,  true  },
-    { "imgscale", image_scale, false, true  },
+    { "rot",   xf_rot,   true  },
+    { "scale", xf_scale, false },
 };
 
 static const xform_kind_t *xform_kind(const char *kind)
 {
     for (size_t k = 0; k < sizeof XFORM_KINDS / sizeof XFORM_KINDS[0]; k++)
         if (strcmp(XFORM_KINDS[k].kind, kind) == 0) return &XFORM_KINDS[k];
-    bench_die(2, "KIND is rot, scale, imgrot or imgscale, not", kind);
+    bench_die(2, "KIND is rot or scale, not", kind);
 }
 
 static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
 {
-    if (x->img && !lumilang_image_is(obj))
-        bench_die(2, "only an image node has its own transform", x->kind);
-    if (!x->img) {
-        lv_obj_set_style_transform_pivot_x(obj, lv_pct(50), 0);
-        lv_obj_set_style_transform_pivot_y(obj, lv_pct(50), 0);
-        /* a turn at a size the face lacks: the same layer, drawn scaled */
-        if (x->turn && pct != 100) lv_obj_set_style_transform_scale(obj, 256 * pct / 100, 0);
-    }
+    lv_obj_set_style_transform_pivot_x(obj, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(obj, lv_pct(50), 0);
+    if (x->turn && pct != 100) lv_obj_set_style_transform_scale(obj, 256 * pct / 100, 0);   /* a turn at a size the face lacks: the same layer, drawn scaled */
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, obj);
@@ -1019,8 +1010,7 @@ static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
         lv_anim_set_values(&a, 0, 3600);
         lv_anim_set_duration(&a, (uint32_t) ms);
     } else {   /* an icon swap's dip: 100% -> 92% and back */
-        int32_t full = x->img ? lumilang_image_get_scale(obj) : 256;
-        lv_anim_set_values(&a, full, full * 92 / 100);
+        lv_anim_set_values(&a, 256, 256 * 92 / 100);
         lv_anim_set_duration(&a, (uint32_t) ms / 2);
         lv_anim_set_reverse_duration(&a, (uint32_t) ms / 2);
     }
