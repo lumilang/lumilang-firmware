@@ -436,19 +436,6 @@ static const lv_image_dsc_t *host_icon_get(const char *name, size_t n, lumilang_
     return NULL;
 }
 
-/* --flow-state's line among objects: a records build makes none, so @@FLOW answers ok false there. */
-static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
-{
-    const char *name = lumilang_obj_id(o);
-    if (name && !strcmp(name, id)) return o;
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
-        if (hit) return hit;
-    }
-    return NULL;
-}
-
 /* The pool at a named moment, so a document's real cost can be read off
  * instead of estimated.
  *
@@ -1324,6 +1311,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     mem_at("drawn");
     bench_report(o);
     if (o->flow_state_id) {
+        /* @lv-obj-del FS1 draw_and_dump.arm: lv_obj_get_child_count lv_obj_get_child -> lumilang_line_debug_state */
         uint32_t phase_ms = 0, loop_ms = 0;
         bool ok = lumilang_line_debug_state(o->flow_state_id, &phase_ms, &loop_ms);
         printf("@@FLOW {\"id\":\"%s\",\"ok\":%s,\"phase_ms\":%u,\"loop_ms\":%u}\n",
