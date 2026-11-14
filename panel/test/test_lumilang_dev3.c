@@ -10,6 +10,7 @@
  */
 #include <stdlib.h>
 
+#include "lumilang_assets.h"
 #include "lumilang_doc.h"
 #include "lumilang_records_rig.h"
 #include "luminode.h"
@@ -141,6 +142,66 @@ static int32_t height_of(const char *id)
 {
     lumilang_dump_record_t row;
     return rig_record(id, &row) ? row.area.y2 - row.area.y1 + 1 : -1;
+}
+
+/* =========================================== a look on an arc's strokes === */
+/* An arc at `value` in `classes` ("ring": a 12 px stroke, no knob; "lit": both strokes in other colours) and `look`. */
+static const char ARC_DOCUMENT[] =
+    "{\"lumilang\":1,\"id\":\"ring\",\"classes\":{\"ring\":{\"arc-width\":12,\"arc-knob\":false},"
+    "\"lit\":{\"arc-color\":\"danger\",\"track-color\":\"accent-container\"}},\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"arc\",\"id\":\"dial\",\"width\":100,\"height\":100,\"value\":%s,\"class\":%s%s}]}}";
+
+/* The dial's drawn middle row from its left edge to its centre, folded to one number. */
+static uint32_t ring_ink(void)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record("dial", &row)) return 0;
+    int32_t middle = (row.area.y1 + row.area.y2) / 2;
+    uint32_t ink = 0;
+    for (int32_t x = row.area.x1; x <= (row.area.x1 + row.area.x2) / 2; x++) ink = ink * 31u + rig_pixel(x, middle);
+    return ink;
+}
+
+static uint32_t arc_drawn(const char *value, const char *classes, const char *look)
+{
+    char doc[sizeof ARC_DOCUMENT + 160];
+    lumilang_report_t report;
+    snprintf(doc, sizeof doc, ARC_DOCUMENT, value, classes, look);
+    rig_load(doc, "{\"lit\":0}", &report);
+    rig_run(rig_now() + 600);
+    return ring_ink();
+}
+
+/* @req UI-66 - a look that holds sets an arc's lit or unlit stroke as a class does, and lets it go when it stops. */
+static void a_look_sets_an_arcs_strokes(void)
+{
+    static const struct { const char *name, *value, *look; } CASES[] = {
+        { "a look that holds sets an arc's arc-color as a class does, and lets it go", "100",
+          ",\"while\":[{\"state\":\"{lit == 1}\",\"duration\":0,\"arc-color\":\"danger\"}]" },
+        { "a look that holds sets an arc's track-color as a class does, and lets it go", "0",
+          ",\"while\":[{\"state\":\"{lit == 1}\",\"duration\":0,\"track-color\":\"accent-container\"}]" },
+    };
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        lumilang_report_t report;
+        esp_err_t status;
+        world();
+        uint32_t twin = arc_drawn(CASES[index].value, "[\"ring\",\"lit\"]", "");
+        uint32_t bare = arc_drawn(CASES[index].value, "\"ring\"", "");
+        uint32_t before = arc_drawn(CASES[index].value, "\"ring\"", CASES[index].look);
+        patch_state("{\"lit\":1}", &report, &status);
+        rig_run(rig_now() + 600);
+        uint32_t holds = ring_ink();
+        patch_state("{\"lit\":0}", &report, &status);
+        rig_run(rig_now() + 600);
+        uint32_t after = ring_ink();
+        start(CASES[index].name);
+        if (twin == bare) broke("the class drew the bare arc's row, so the row reads nothing");
+        else if (holds != twin || before != bare || after != bare)
+            broke("the row is %s before, %s while the look holds, %s after; want the bare arc's, the class's, the bare arc's.",
+                  before == bare ? "bare" : "other", holds == twin ? "the class's" : holds == bare ? "bare" : "other",
+                  after == bare ? "bare" : after == twin ? "the class's" : "other");
+        else passed();
+    }
 }
 
 /* ================================================== the fast path holds === */
@@ -658,6 +719,144 @@ static void a_render_reports_its_depth(void)
     else passed();
 }
 
+/* @req UI-20 */
+static void the_overlay_takes_a_state_without_a_load(void)
+{
+    lumilang_report_t report;
+    world();
+    esp_err_t loaded = lumilang_overlay_load("dev3", DOC, S_A, &report);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t before = { 0 }, after = { 0 };
+    bool shown = rig_record_in(rig_overlay(), "txt", &before);
+    int builds = lumilang_builds_debug();
+    esp_err_t patched = lumilang_overlay_patch(S_B);
+    rig_run(rig_now() + 5);
+    bool kept = rig_record_in(rig_overlay(), "txt", &after) && after.record == before.record;
+    start("lumilang_overlay_patch() gives the overlay's document a state in place");
+    if (loaded != ESP_OK || !shown || patched != ESP_OK || lumilang_builds_debug() != builds || !kept || !after.text || strcmp(after.text, "10:20:31"))
+        broke("load %s, shown %d, patch %s, %d build(s), same record %d, text \"%s\".", esp_err_to_name(loaded), shown, esp_err_to_name(patched),
+              lumilang_builds_debug() - builds, kept, after.text ? after.text : "(none)");
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+    start("and with no overlay up it is refused");
+    esp_err_t refused = lumilang_overlay_patch(S_A);
+    if (refused != ESP_ERR_INVALID_STATE) broke("with none up it answered %s.", esp_err_to_name(refused));
+    else passed();
+}
+
+static char s_heard[16];
+static void heard(const lumilang_event_t *event) { snprintf(s_heard, sizeof s_heard, "%s", event->verb ? event->verb : ""); }
+
+/* The verb a tap at (`x`, `y`) reported; "" none. */
+static const char *tapped(int32_t x, int32_t y)
+{
+    s_heard[0] = '\0';
+    rig_tap(x, y);
+    return s_heard;
+}
+
+#define DOC_TAPPED(verb) "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"" verb "\",\"width\":\"fill\",\"height\":\"fill\",\"on\":{\"tap\":\"" verb "\"}}}"
+#define DOC_CORNER "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"corner\",\"width\":40,\"height\":40,\"on\":{\"tap\":\"corner\"}}}"
+
+/* @req UI-162 */
+static void the_layers_stack_in_their_named_order(void)
+{
+    lumilang_report_t report;
+    lumilang_dump_record_t row;
+    world();
+    lumilang_on_event(heard);
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    esp_err_t low = lumilang_layer_load("low", DOC_CORNER, NULL, &report), high = lumilang_layer_load("high", DOC_TAPPED("high"), NULL, &report);
+    rig_run(rig_now() + 5);
+    bool named = rig_record_in(rig_overlay(), "low", &row) && rig_record_in(rig_overlay(), "corner", &row) && rig_record_in(rig_overlay(), "high", &row);
+    const char *centre = tapped(240, 160);
+    start("a press goes to the topmost layer that takes it, and the dump names each layer's document by its layer");
+    if (low != ESP_OK || high != ESP_OK || !named || strcmp(centre, "high"))
+        broke("loads %s and %s, named %d, the tap went to \"%s\".", esp_err_to_name(low), esp_err_to_name(high), named, centre);
+    else passed();
+    lumilang_layer_close("high");
+    rig_run(rig_now() + 5);
+    bool gone = !rig_record_in(rig_overlay(), "high", &row), shown = rig_record_in(rig_overlay(), "corner", &row);
+    int32_t x = (row.area.x1 + row.area.x2) / 2, y = (row.area.y1 + row.area.y2) / 2;
+    char corner[sizeof s_heard];
+    snprintf(corner, sizeof corner, "%s", tapped(x, y));
+    const char *far = tapped(x < 240 ? 470 : 10, y < 160 ? 310 : 10);
+    start("closed, a layer is off the glass, and a press the layer below leaves reaches the app");
+    if (!gone || !shown || strcmp(far, "app") || strcmp(corner, "corner")) broke("gone %d, shown %d, the far tap went to \"%s\", the corner's to \"%s\".", gone, shown, far, corner);
+    else passed();
+    rig_load(DOC_TAPPED("other"), NULL, &report);
+    start("the app replacing its document leaves a layer up");
+    if (!rig_record_in(rig_overlay(), "corner", &row)) broke("the layer went with the app's document.");
+    else passed();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    lumilang_on_event(NULL);
+}
+
+/* @req UI-162 */
+static void a_closed_layer_holds_nothing(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    lumilang_layer_load("low", DOC_CORNER, NULL, &report);   /* once first: a first build allocates what every later one reuses */
+    rig_run(rig_now() + 5);
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    uint32_t closed = rig_memory_used();
+    lumilang_layer_load("low", DOC_CORNER, NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t up = rig_memory_used();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    start("a layer with no document up holds none");
+    printf("  C heap and LVGL pool in use: %u B closed, %u B with the layer up, %u B closed again [host, 480x320]\n", closed, up, rig_memory_used());
+    if (rig_memory_used() > closed) broke("%u B closed, %u B up, %u B closed again.", closed, up, rig_memory_used());
+    else passed();
+    start("a load, patch or close naming no layer is refused, and so is a patch with none up");
+    esp_err_t nowhere = lumilang_layer_load("nowhere", DOC_CORNER, NULL, &report), empty = lumilang_layer_patch("low", "{}");
+    lumilang_layer_close("nowhere");
+    if (nowhere != ESP_ERR_INVALID_ARG || lumilang_layer_patch("nowhere", "{}") != ESP_ERR_INVALID_STATE || empty != ESP_ERR_INVALID_STATE)
+        broke("load %s, patch with none up %s.", esp_err_to_name(nowhere), esp_err_to_name(empty));
+    else passed();
+    start("the layers are named once");
+    if (lumilang_layers_name((const char *const[]) { "again" }, 1) != ESP_ERR_INVALID_ARG) broke("a second naming was taken.");
+    else passed();
+}
+
+#define DOC_PICTURE "{\"lumilang\":1,\"root\":{\"type\":\"image\",\"id\":\"pic\",\"src\":\"https://example.invalid/a.png\",\"width\":40,\"height\":40}}"
+
+/* The slots the host is asked to fetch a picture into. */
+static int pictures_wanted(void)
+{
+    lumilang_image_want_t want;
+    int count = 0;
+    while (lumilang_image_want((size_t) count, &want)) count++;
+    return count;
+}
+
+/* @req UI-162 */
+static void two_layers_showing_one_picture_fetch_it_each(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    esp_err_t low = lumilang_layer_load("low", DOC_PICTURE, NULL, &report), high = lumilang_layer_load("high", DOC_PICTURE, NULL, &report);
+    rig_run(rig_now() + 5);
+    int both = pictures_wanted();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    int one = pictures_wanted();
+    lumilang_layer_close("high");
+    rig_run(rig_now() + 5);
+    start("two layers up showing one picture each have a slot the host fetches into, and one closing keeps the other's");
+    if (low != ESP_OK || high != ESP_OK || both != 2 || one != 1 || pictures_wanted())
+        broke("loads %s and %s, %d slot(s) with both up (want 2), %d with one (want 1), %d with none.", esp_err_to_name(low),
+              esp_err_to_name(high), both, one, pictures_wanted());
+    else passed();
+}
+
 static void a_state_patch_over_a_foreign_screen_is_refused(void)
 {
     lumilang_report_t rep;
@@ -790,6 +989,7 @@ static void a_text_list_key_with_no_value_prints_nothing_in_place(void)
 int main(void)
 {
     printf("DEV-3 — \"updating a subject redraws only the widgets bound to it\"\n\n");
+    lumilang_layers_name((const char *const[]) { "low", "sys_overlay", "high" }, 3);
     a_state_only_change_does_not_rebuild_the_tree();
     a_state_only_change_updates_the_widgets_bound_to_it();
     a_checked_flip_patches_without_rebuilding();
@@ -818,9 +1018,14 @@ int main(void)
     a_sheet_render_leaves_the_screens_patch_recording();
     a_render_reports_its_depth();
     a_state_patch_over_a_foreign_screen_is_refused();
+    the_overlay_takes_a_state_without_a_load();
+    the_layers_stack_in_their_named_order();
+    a_closed_layer_holds_nothing();
+    two_layers_showing_one_picture_fetch_it_each();
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
+    a_look_sets_an_arcs_strokes();
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -6,6 +6,8 @@
 # @req LAB-7
 # and the screen itself:
 # @req UI-118
+# and LumiLang's heap within a board's room:
+# @req CAP-6
 #
 #     python3 plugin/host/harness.py os --scenario \
 #         plugin/host/scenarios/display-test-entry.yml --out /tmp/display-test-entry
@@ -42,6 +44,8 @@ steps:
     dy: 140
     expect:
       present: [set_dtest]
+      # The launcher is the esp32c3-4mb image's own app, and that board has no PSRAM.
+      document_room: esp32-2424s012
 
   - name: reveal-the-row
     do: scroll_to
@@ -53,6 +57,7 @@ steps:
     expect:
       present: [display_test]
       absent: [set_dtest]
+      document_room: esp32-2424s012
 
   - name: the-test-is-up
     do: shot

@@ -53,6 +53,8 @@ int rig_rows_in(void *pane);
 void rig_pane_delete(void *pane);
 /* As rig_record(), among the records `pane` draws; a NULL pane is the screen's then the top layer's. */
 bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
+/* The top layer's object, under which the tree dump gives the host's layers (lumilang_layers_name()), as a pane. */
+void *rig_overlay(void);
 /* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
  * objects among them, one line each; whether the top layer is hidden. */
 const void *rig_screen(void);

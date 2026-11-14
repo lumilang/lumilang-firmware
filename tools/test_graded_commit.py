@@ -191,7 +191,7 @@ def no_prompts(sandbox, repository):
         (directory / "ssh").write_text("#!/bin/sh\n" + body)
         (directory / "ssh").chmod(0o755)
     log = sandbox / "ssh.log"
-    fetch = "bounded 20 'asking over ssh' git fetch --quiet ssh://git@example.invalid/x.git"
+    fetch = "unset GIT_SSH_COMMAND; bounded 20 'asking over ssh' git fetch --quiet ssh://git@example.invalid/x.git"
     got = sh(repository, f"PATH={asked}:$PATH SSH_LOG={log}; export SSH_LOG; . {LIB}; {fetch}")
     assert got[0] != 0 and "-o BatchMode=yes" in log.read_text(), f"ssh was not told never to prompt: {got} {log.read_text()}"
     git(repository, "config", "core.sshCommand", "'ssh -i /key'")

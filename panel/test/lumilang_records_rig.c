@@ -337,6 +337,8 @@ bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row)
     return pane ? row_of(pane, id, row) : rig_record(id, row);
 }
 
+void *rig_overlay(void) { return lv_layer_top(); }
+
 int32_t rig_bar(const char *id, int32_t min, int32_t max)
 {
     lumilang_dump_record_t row;
