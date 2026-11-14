@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_shapes.c: UI-59's `shapes` group, LVGL faked.
+"""Build and run test_lumilang_shapes.c: UI-59's `shapes` group on the records build.
 
     python3 panel/test/test_lumilang_shapes.py            build and run
     python3 panel/test/test_lumilang_shapes.py --keep     ...and keep the binary
@@ -16,5 +16,6 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    # the heap checks read lvglcmp's counting allocator (cmp_heap.c), wrapped in at link time
-    sys.exit(run("test_lumilang_shapes", __doc__, cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup"]))
+    # the heap checks read lvglcmp's counting allocator (cmp_heap.c); a frame's rects through lv_draw_rect
+    sys.exit(run("test_lumilang_shapes", __doc__, records=True,
+                 cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup,--wrap=lv_draw_rect"]))
