@@ -56,8 +56,8 @@ static void the_console_shows_the_last_four_lines_along_the_bottom(void)
     if (strcmp(console_text(&row), want)) broke("it shows \"%s\", not \"%s\".", row.text ? row.text : "(none)", want);
     else passed();
 
-    lv_display_t *display = lv_display_get_default();
-    int32_t width = lv_display_get_horizontal_resolution(display), height = lv_display_get_vertical_resolution(display);
+    int width = 0, height = 0;
+    lumilang_display_size(&width, &height);
     start("the strip's text lies inside the 74 px along the bottom of the glass, across its width");
     if (row.area.y1 < height - 74 || row.area.y2 >= height || row.area.x1 > 4 || row.area.x2 < width - 5)
         broke("its text box is (%d, %d)..(%d, %d) on a %dx%d glass.", (int) row.area.x1, (int) row.area.y1, (int) row.area.x2,
@@ -99,8 +99,8 @@ static void the_console_survives_a_screen_swap(void)
 static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
 {
     lumilang_dump_record_t row;
-    lv_display_t *display = lv_display_get_default();
-    int32_t width = lv_display_get_horizontal_resolution(display);
+    int width = 0, height = 0;
+    lumilang_display_size(&width, &height);
     fps_overlay_set_enabled(true);
     rig_run(rig_now() + 5);
     bool shown = rig_record_in(rig_overlay(), "sys_trend", &row);
