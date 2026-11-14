@@ -47,7 +47,6 @@
   "idfcheck reads every container, and every pin": 3
  },
  "os-e2e": {
-  "A `repeat` block builds and patches N instances independently": 2,
   "A binding's own ease, every curve, frame by frame": 15,
   "A bound value keeps its fractions": 93,
   "A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short": 14,

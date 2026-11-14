@@ -26,11 +26,15 @@ bool rig_row(int index, lumilang_dump_record_t *row);
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
 int32_t rig_width(const char *id);
+/* How far that record sits from centred in its parent, as a centre alignment's offset: what `at` places; false: none
+ * shown. */
+bool rig_offset(const char *id, int32_t *x, int32_t *y);
 /* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
 void rig_screen_replace(void);
 /* Another screen shown, the document's kept behind it, as a settings screen covers it. */
 void rig_screen_other(void);
-/* How many areas the display has been asked to redraw since the last frame drew. */
+/* How often the display has been asked to redraw, an area marked by LVGL or by the records, since the last frame
+ * drew. */
 int rig_invalidated(void);
 /* A container for lumilang_load_into(): the left half of the top layer, else the right half of the screen; how many
  * record rows a document loaded into it shows (0: none). */
