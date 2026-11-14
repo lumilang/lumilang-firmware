@@ -25,7 +25,7 @@ static void heard(const lumilang_event_t *event) { snprintf(s_heard, sizeof s_he
 
 static const char *console_text(lumilang_dump_record_t *row)
 {
-    return rig_record_in(rig_overlay(), "sys_console", row) && row->text ? row->text : "(none)";
+    return rig_record_in(rig_overlay(), "sys_lines", row) && row->text ? row->text : "(none)";
 }
 
 static void the_console_shows_the_last_four_lines_along_the_bottom(void)
@@ -83,7 +83,7 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     int32_t width = lv_display_get_horizontal_resolution(display);
     fps_overlay_set_enabled(true);
     rig_run(rig_now() + 5);
-    bool shown = rig_record_in(rig_overlay(), "sys_fps", &row);
+    bool shown = rig_record_in(rig_overlay(), "sys_trend", &row);
     start("on, the graph's trend lies inside its 80x30 card 2 px in from the top right corner");
     if (!fps_overlay_enabled() || !shown || row.area.x2 > width - 3 || row.area.x1 < width - 82 || row.area.y1 < 2 || row.area.y2 > 31)
         broke("enabled %d, shown %d, at (%d, %d)..(%d, %d).", fps_overlay_enabled(), shown, (int) row.area.x1, (int) row.area.y1,
@@ -93,8 +93,8 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     int loads = s_layer_loads;
     rig_run(rig_now() + 3 * FPS_SAMPLE_MS);
     start("samples patch the graph's state and never load it again");
-    if (!rig_record_in(rig_overlay(), "sys_fps", &row) || s_layer_loads != loads || !fps_overlay_enabled())
-        broke("shown %d, %d loads in three samples.", rig_record_in(rig_overlay(), "sys_fps", &row), s_layer_loads - loads);
+    if (!rig_record_in(rig_overlay(), "sys_trend", &row) || s_layer_loads != loads || !fps_overlay_enabled())
+        broke("shown %d, %d loads in three samples.", rig_record_in(rig_overlay(), "sys_trend", &row), s_layer_loads - loads);
     else passed();
 
     fps_overlay_set_enabled(false);
@@ -102,7 +102,7 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     start("off, the graph is gone and the console stays");
     lumilang_dump_record_t lines;
     const char *said = console_text(&lines);
-    if (fps_overlay_enabled() || rig_record_in(rig_overlay(), "sys_fps", &row) || !strcmp(said, "(none)"))
+    if (fps_overlay_enabled() || rig_record_in(rig_overlay(), "sys_trend", &row) || !strcmp(said, "(none)"))
         broke("enabled %d, the console shows \"%s\".", fps_overlay_enabled(), said);
     else passed();
 }
