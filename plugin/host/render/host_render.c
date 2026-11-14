@@ -1305,6 +1305,8 @@ static int open_screen(render_opts_t *o)
     return -1;
 }
 
+bool lumilang_tree_scroll_debug(const char *id, size_t length, int32_t px);   /* a record scroller by its id: it has no object to find */
+
 /* `--scroll ID=PX`, one node at a time - a document is scrolled to where
  * a test wants it before the second render below checks it stayed put. */
 static void do_scrolls(const render_opts_t *o)
@@ -1319,6 +1321,7 @@ static void do_scrolls(const render_opts_t *o)
         }
         snprintf(id, sizeof(id), "%.*s", (int) (eq - o->scrolls[i]), o->scrolls[i]);
         px = atoi(eq + 1);
+        if (lumilang_tree_scroll_debug(id, strlen(id), DEV(px))) continue;
         lv_obj_t *node = find_by_id(lv_screen_active(), id);
         if (!node) { fprintf(stderr, "no node with id %s\n", id); exit(3); }
         if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), LV_ANIM_OFF);
