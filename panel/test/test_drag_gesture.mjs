@@ -13,7 +13,7 @@
  * relative knob holds in its dead zone and leaves it without a jump; a
  * finger circling a padded knob on its rim turns it by the angle alone; a
  * finger that leaves a knob and goes up or down beside it, either side, raises or lowers it by height alone; a
- * relative `travel` fader; a cyclic ring spun relative wraps and keeps its
+ * relative `travel` fader; a window dragged by its own title bar follows the finger exactly; a cyclic ring spun relative wraps and keeps its
  * children's taps below the slop; `on.drag` is throttled; a grey panel tracks nothing until release; `set` writes
  * local state on a tap, an expression `set` steps and clamps a value in the
  * tap's frame and the `emit` beside it reports it; one press sends one gesture's commands, a drag's, a hold's or a tap's; an arc bound to a dragged key, eased or not, draws
@@ -363,6 +363,24 @@ async function travel() {
   const end = p.frame(50, `${t.x + 140},${y},0`).fev;
   const want = 10 + Math.round(130 * 100 / 237);   /* from the press, the slop's travel too */
   check(end.length === 1 && Math.abs(end[0].value - want) <= 1, `40 mm of travel is the whole range, past the node's edge (${JSON.stringify(end)}, want ${want})`);
+}
+
+/* A window placed by `at` and dragged by its own title bar (#4186), its travel the desk's size: the bar moves under the
+ * finger at every step, and the window still moves exactly as far as the finger. @req UI-57 */
+async function ownGrip() {
+  const screen = await panel(doc({ type: "col", padding: 20, children: [
+    { type: "box", id: "desk", width: 200, height: 120, padding: 0, children: [
+      { type: "col", id: "win", width: 40, height: 40, padding: 0, at: { x: "{wx}", y: "{wy}" }, children: [
+        { type: "box", id: "bar", width: "fill", height: 16, padding: 0, on: { "drag-end": "win.set" },
+          drag: { mode: "relative", x: { set: "wx", min: 0, max: 100, travel: 200 }, y: { set: "wy", min: 0, max: 100, travel: 120 } } }] }] }] }));
+  screen.setState({ wx: 10, wy: 20 });
+  const start = screen.frame(1000, null, false).w, x = start.bar.x + 20, y = start.bar.y + 8;
+  const finger = "0/0 40/12 80/24 120/36 160/48";   /* x/y px from the press, one sample a step */
+  const moved = [0, 1, 2, 3, 4].map((step) => screen.frame(50, `${x + 40 * step},${y + 12 * step},1`).w.win)
+    .map((win) => `${win.x - start.win.x}/${win.y - start.win.y}`).join(" ");
+  const end = screen.frame(50, `${x + 160},${y + 48},0`).fev.map((report) => `${report.from}=${report.value}`).join(" ");
+  check(moved === finger && end === "wx=90 wy=60",
+    `a window dragged by its own title bar moves with the finger: finger ${finger} px, window ${moved} px; drag-end ${end}, want wx=90 wy=60`);
 }
 
 /* A relative fader 200 px wide, 0-100, at `v`: a stroke of samples at px from its left edge, the last one the release; what drag-end reports. */
@@ -773,6 +791,6 @@ async function flickFromRest() {
   }
 }
 
-for (const t of [slider, flickFromRest, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, exampleKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
+for (const test of [slider, flickFromRest, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, exampleKnob, knobGrabPad, knobBeside, travel, ownGrip, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await test();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exitCode = fail.length ? 1 : 0;
