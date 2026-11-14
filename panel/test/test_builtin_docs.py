@@ -39,8 +39,8 @@ def macro(source, name):
     return found.group(1).strip('"') if found else None
 
 
-def failures():
-    sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
+def entry_failures(sources):
+    """Each entry against its file, and its verbs against panel/main's defines."""
     defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
     _, entries = read(screenpack.bundle())
     files = {path.name.removesuffix(".lumi.json"): path for path in screenpack.documents()}
@@ -50,16 +50,24 @@ def failures():
         doc = json.loads(files[entry.name].read_text(encoding="utf-8"))
         if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or entry.codec != "deflate":
             yield f"{entry.name}: the entry is not its file minified and deflated"
-        for verb in emitted(doc):
-            if verb.startswith("sys.") and verb not in defined:
-                yield f"{entry.name}: emits {verb}, which no #define in panel/main names"
+        yield from (f"{entry.name}: emits {verb}, which no #define in panel/main names"
+                    for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
+
+
+def confirm_failures(sources):
+    """The board-settings check's document against what confirm_pattern.c measures and screen_confirm.h counts."""
     confirm = (MAIN / "screens" / "confirm.lumi.json").read_text(encoding="utf-8")
-    pattern = sources["confirm_pattern.c"]
     for name in ("TITLE_TEXT", "FOOTER_TEXT"):
-        if f'"{macro(pattern, name)}"' not in confirm:
+        if f'"{macro(sources["confirm_pattern.c"], name)}"' not in confirm:
             yield f"confirm: the document does not draw confirm_pattern.c's {name}"
     if f"of {macro(sources['screen_confirm.h'], 'CONFIRM_MISSES')})" not in confirm:
         yield "confirm: the document's miss count is not screen_confirm.h's CONFIRM_MISSES"
+
+
+def failures():
+    sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
+    yield from entry_failures(sources)
+    yield from confirm_failures(sources)
     for name, source in sources.items():
         for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
             if literal not in FALLBACKS:

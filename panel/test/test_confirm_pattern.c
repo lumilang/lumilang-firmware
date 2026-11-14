@@ -78,6 +78,9 @@ static bool patch(const confirm_geometry_t *geometry, const confirm_ask_t *ask, 
 
 static confirm_geometry_t glass(int width, int height, int dpi, bool round)
 {
+    static const char *const layers[] = {"sys_overlay"};   /* kept by lumilang: main.c names the panel's layers once */
+    static bool named;
+    named = named || lumilang_layers_name(layers, 1) == LUMILANG_OK;
     rig_boot(width, height);
     lumilang_set_dpi(dpi);
     lumilang_set_shape(round ? "round" : "rect");
