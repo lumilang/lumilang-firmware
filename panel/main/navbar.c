@@ -12,8 +12,10 @@
 #include "navbar.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "builtin_doc.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "lumilang.h"
@@ -69,55 +71,6 @@ int navbar_inset_px(void)
     return s_mode == NAV_BUTTONS ? bar_h() : 0;
 }
 
-/* The placeholder documents. Tokens only, no sizes but the floor: the design
- * agent owns what these look like, and everything about their look is in
- * the styles object where it can be replaced without touching the layout.
- *
- * The bar's keys are `fill` so three share the width; the floor keeps them
- * legal on a panel too narrow to share generously. LV_SYMBOL_* are the
- * built-in FontAwesome glyphs the Montserrat faces carry; text, not icons,
- * for the same reason gen_lumilang.py gives - the fonts here have no other
- * range. */
-static const char *BAR_DOC =
-    "{\"lumilang\":1,\"id\":\"sys_nav\","
-    "\"classes\":{\"bar\":{\"background-color\":\"surface-1\"},"
-    "\"key\":{\"background-color\":\"bg\",\"color\":\"fg\",\"font\":\"title\",\"border-radius\":\"1mm\"}},"
-    "\"root\":{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\",\"class\":\"bar\","
-    "\"justify\":\"space-between\",\"align\":\"center\",\"padding\":\"0.5mm\",\"gap\":\"2mm\","
-    "\"children\":["
-    "{\"type\":\"button\",\"id\":\"nav_back\",\"width\":\"fill\",\"height\":\"fill\",\"min-width\":\"7mm\","
-    "\"min-height\":\"7mm\",\"class\":\"key\",\"text\":\"" LV_SYMBOL_LEFT "\","
-    "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_BACK "\"}}},"
-    "{\"type\":\"button\",\"id\":\"nav_home\",\"width\":\"fill\",\"height\":\"fill\",\"min-width\":\"7mm\","
-    "\"min-height\":\"7mm\",\"class\":\"key\",\"text\":\"" LV_SYMBOL_HOME "\","
-    "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_HOME "\"}}},"
-    "{\"type\":\"button\",\"id\":\"nav_settings\",\"width\":\"fill\",\"height\":\"fill\",\"min-width\":\"7mm\","
-    "\"min-height\":\"7mm\",\"class\":\"key\",\"text\":\"" LV_SYMBOL_SETTINGS "\","
-    "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_SETTINGS "\"}}}]}}";
-
-/* The pill: one target at the floor. A tap is home because home is the one
- * destination that is always right (TOUCH.md rule 18: the exit is the
- * system's); a hold is how the other two are reached, chosen over a double
- * tap because a double tap makes the first tap wait to find out what it was,
- * and a home key that hesitates is a home key nobody trusts. */
-static const char *PILL_DOC =
-    "{\"lumilang\":1,\"id\":\"sys_nav_edge\","
-    "\"classes\":{\"pill\":{\"background-color\":\"surface-1\",\"color\":\"muted\",\"font\":\"body\","
-    "\"border-radius\":\"2mm\"}},"
-    "\"root\":{\"type\":\"button\",\"id\":\"nav_edge\",\"width\":\"fill\",\"height\":\"fill\","
-    "\"class\":\"pill\",\"text\":\"" LV_SYMBOL_HOME "\","
-    "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_HOME "\"},"
-    "\"hold\":{\"emit\":\"" NAVBAR_V_EXPAND "\"}}}}";
-
-static const char *HINT_DOC =
-    "{\"lumilang\":1,\"id\":\"sys_hold_hint\","
-    "\"classes\":{\"hint\":{\"background-color\":\"surface-1\",\"color\":\"fg\",\"font\":\"title\","
-    "\"border-radius\":\"1mm\"}},"
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"class\":\"hint\","
-    "\"justify\":\"center\",\"padding\":\"2mm\","
-    "\"children\":[{\"type\":\"label\",\"width\":\"fill\",\"max-lines\":2,\"text-align\":\"center\","
-    "\"text\":\"Keep holding for settings\"}]}}";
-
 /* The top layer belongs to the display, and the host harness opens a display
  * per geometry; a bar pointer that outlived its display was the first thing
  * that crashed the tier-2 render with --nav. On a device the display is never
@@ -148,13 +101,18 @@ static lv_obj_t *holder(const char *name)
  * a row of three keys laid out in a container zero pixels tall. The bar is
  * the one document the inset is not for, and it says so here rather than
  * asking lumilang.c to recognise it. */
-static esp_err_t render_chrome(lv_obj_t *into, const char *doc)
+static esp_err_t render_chrome(lv_obj_t *into, const char *name)
 {
+    char *doc = builtin_doc(name);
+    if (!doc) {
+        return ESP_ERR_NO_MEM;
+    }
     int keep = lumilang_screen().bar_inset;
     LUMILANG_SCREEN_SET(bar_inset, 0);
     lumilang_report_t rep;
     esp_err_t err = lumilang_load_into_local(into, doc, NULL, &rep);
     LUMILANG_SCREEN_SET(bar_inset, keep);
+    free(doc);
     return err;
 }
 
@@ -166,7 +124,7 @@ static void bar_show(void)
     }
     lv_obj_set_size(s_bar, w, bar_h());
     lv_obj_align(s_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-    if (render_chrome(s_bar, BAR_DOC) != ESP_OK) {
+    if (render_chrome(s_bar, "nav_bar") != ESP_OK) {
         ESP_LOGE(TAG, "the bar did not render");
         lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
         return;
@@ -188,7 +146,7 @@ static void pill_show(void)
     }
     lv_obj_set_size(s_pill, mm_px(NAVBAR_EDGE_W_MM), mm_px(NAVBAR_TARGET_MM));
     lv_obj_align(s_pill, LV_ALIGN_BOTTOM_MID, 0, 0);
-    if (render_chrome(s_pill, PILL_DOC) != ESP_OK) {
+    if (render_chrome(s_pill, "nav_pill") != ESP_OK) {
         ESP_LOGE(TAG, "the edge pill did not render");
         lv_obj_add_flag(s_pill, LV_OBJ_FLAG_HIDDEN);
         return;
@@ -291,7 +249,7 @@ void navbar_hold_hint(bool on)
     if (!s_hint) s_hint = holder("sys_hold_hint");
     lv_obj_set_size(s_hint, lv_display_get_horizontal_resolution(NULL) * 7 / 10, mm_px(14));
     lv_obj_align(s_hint, LV_ALIGN_CENTER, 0, 0);
-    if (render_chrome(s_hint, HINT_DOC) != ESP_OK) {
+    if (render_chrome(s_hint, "nav_hint") != ESP_OK) {
         ESP_LOGE(TAG, "the settings hint did not render");
         lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
         return;

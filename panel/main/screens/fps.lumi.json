@@ -1,0 +1,40 @@
+{
+  "lumilang": 1,
+  "id": "sys_fps",
+  "classes": {
+    "card": {
+      "background-color": "#000000",
+      "background-opacity": 50,
+      "border-color": "#e7e3e7",
+      "border-width": 2,
+      "border-radius": "1mm",
+      "padding": 1
+    },
+    "trace": {
+      "stroke-color": "#ffffff",
+      "stroke-width": 2
+    }
+  },
+  "root": {
+    "type": "box",
+    "class": "card",
+    "width": "fill",
+    "height": "fill",
+    "children": [
+      {
+        "type": "line",
+        "class": "trace",
+        "width": "fill",
+        "height": "fill",
+        "poc-trend": {
+          "value": {
+            "$": "fps"
+          },
+          "count": 30,
+          "min": 0,
+          "max": 60
+        }
+      }
+    ]
+  }
+}

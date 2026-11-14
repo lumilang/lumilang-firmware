@@ -6,7 +6,9 @@
 #include "fps_overlay.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
+#include "builtin_doc.h"
 #include "esp_log.h"
 #include "lumilang.h"
 #include "lvgl.h"
@@ -52,16 +54,6 @@ static bool view_show(uint32_t fps)
 #else
 static const char *TAG = "fps";
 
-/* The chart's look: 2 px border and 1 px inset, 30 samples of 0..60 fps over the inset box. */
-static const char GRAPH[] =
-    "{\"lumilang\":1,\"id\":\"sys_fps\","
-    "\"classes\":{\"card\":{\"background-color\":\"#000000\",\"background-opacity\":50,\"border-color\":\"#e7e3e7\","
-    "\"border-width\":2,\"border-radius\":\"1mm\",\"padding\":1},"
-    "\"trace\":{\"stroke-color\":\"#ffffff\",\"stroke-width\":2}},"
-    "\"root\":{\"type\":\"box\",\"class\":\"card\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
-    "{\"type\":\"line\",\"class\":\"trace\",\"width\":\"fill\",\"height\":\"fill\","
-    "\"poc-trend\":{\"value\":{\"$\":\"fps\"},\"count\":30,\"min\":0,\"max\":60}}]}}";
-
 static void view_create(lv_obj_t *layer)
 {
     s_view = lv_obj_create(layer);
@@ -72,8 +64,10 @@ static void view_create(lv_obj_t *layer)
     lv_obj_set_user_data(s_view, (void *) "sys_fps");
     int bar_inset = lumilang_screen().bar_inset;
     LUMILANG_SCREEN_SET(bar_inset, 0);   /* the bar's inset would take the whole 30 px box (navbar.c render_chrome) */
+    char *doc = builtin_doc("fps");
     lumilang_report_t report;
-    lumilang_err_t result = lumilang_load_into_local(s_view, GRAPH, "{\"fps\":0}", &report);
+    lumilang_err_t result = doc ? lumilang_load_into_local(s_view, doc, "{\"fps\":0}", &report) : LUMILANG_ERR_NO_MEM;
+    free(doc);
     LUMILANG_SCREEN_SET(bar_inset, bar_inset);
     lv_obj_set_style_bg_opa(s_view, LV_OPA_TRANSP, LV_PART_MAIN);   /* a load grounds its container opaque */
     if (result == LUMILANG_OK) return;

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""The panel's own screen documents (panel/main/screens) as screenpack packs them: each entry reads back as its file
+minified, every `sys.` verb a document emits is a string panel/main defines, and the board-settings check's document
+says what confirm_pattern.c measures for it. No C literal in panel/main holds a document but the fallbacks below.
+
+    python3 panel/test/test_builtin_docs.py          run
+    python3 panel/test/test_builtin_docs.py --help   this text
+
+Exits non-zero naming each failure. @req FMT-31
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+# Shown when something failed, so they stay literals: inflating one would need the heap the failure may have taken.
+FALLBACKS = {"EMPTY_VIEW", "BARRED_VIEW", "NVS_DOWN_VIEW", "REFUSED_VIEW"}
+MAIN = ROOT / "panel" / "main"
+sys.path[:0] = [str(MAIN / "screens"), str(ROOT / "tools" / "lumilangpack")]
+import screenpack  # noqa: E402
+from lumibundle import read  # noqa: E402
+
+
+def emitted(value):
+    """Every literal `emit` and `submit` verb in a document."""
+    if isinstance(value, list):
+        for item in value:
+            yield from emitted(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key in ("emit", "submit") and isinstance(item, str):
+                yield item
+            yield from emitted(item)
+
+
+def macro(source, name):
+    found = re.search(rf'#define {name}\s+("[^"]*"|\d+)', source)
+    return found.group(1).strip('"') if found else None
+
+
+def failures():
+    sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
+    defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
+    _, entries = read(screenpack.bundle())
+    files = {path.name.removesuffix(".lumi.json"): path for path in screenpack.documents()}
+    if sorted(entry.name for entry, _ in entries) != sorted(files):
+        yield f"the bundle holds {sorted(entry.name for entry, _ in entries)}, the directory {sorted(files)}"
+    for entry, data in entries:
+        doc = json.loads(files[entry.name].read_text(encoding="utf-8"))
+        if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or entry.codec != "deflate":
+            yield f"{entry.name}: the entry is not its file minified and deflated"
+        for verb in emitted(doc):
+            if verb.startswith("sys.") and verb not in defined:
+                yield f"{entry.name}: emits {verb}, which no #define in panel/main names"
+    confirm = (MAIN / "screens" / "confirm.lumi.json").read_text(encoding="utf-8")
+    pattern = sources["confirm_pattern.c"]
+    for name in ("TITLE_TEXT", "FOOTER_TEXT"):
+        if f'"{macro(pattern, name)}"' not in confirm:
+            yield f"confirm: the document does not draw confirm_pattern.c's {name}"
+    if f"of {macro(sources['screen_confirm.h'], 'CONFIRM_MISSES')})" not in confirm:
+        yield "confirm: the document's miss count is not screen_confirm.h's CONFIRM_MISSES"
+    for name, source in sources.items():
+        for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
+            if literal not in FALLBACKS:
+                yield f"{name}: {literal} is a document as a C literal; it belongs in panel/main/screens"
+
+
+def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__)
+        return 0
+    found = list(failures())
+    for line in found:
+        print(f"FAIL {line}")
+    print(f"test_builtin_docs: {len(screenpack.documents())} documents, {len(found)} failed")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

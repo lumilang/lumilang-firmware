@@ -1,0 +1,28 @@
+{
+  "lumilang": 1,
+  "id": "sys_nav_edge",
+  "classes": {
+    "pill": {
+      "background-color": "surface-1",
+      "color": "muted",
+      "font": "body",
+      "border-radius": "2mm"
+    }
+  },
+  "root": {
+    "type": "button",
+    "id": "nav_edge",
+    "width": "fill",
+    "height": "fill",
+    "class": "pill",
+    "text": "\uf015",
+    "on": {
+      "tap": {
+        "emit": "sys.home"
+      },
+      "hold": {
+        "emit": "sys.nav.expand"
+      }
+    }
+  }
+}

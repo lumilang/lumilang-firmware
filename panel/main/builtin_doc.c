@@ -1,0 +1,33 @@
+/* @req FMT-31 */
+#include "builtin_doc.h"
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "lumibundle.h"
+
+static const char *TAG = "builtin_doc";
+
+static const uint8_t BUNDLE[] __attribute__((aligned(4))) = {
+#include "builtin_docs.inc"
+};
+
+char *builtin_doc(const char *name)
+{
+    lumibundle_t bundle;
+    lumibundle_entry_t entry;
+    lumibundle_err_t err = lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops(), NULL);
+    int i = err == LUMIBUNDLE_OK ? lumibundle_find(&bundle, name, strlen(name)) : -1;
+    if (err == LUMIBUNDLE_OK && !lumibundle_entry(&bundle, i, &entry)) err = LUMIBUNDLE_ERR_NOT_FOUND;
+    char *text = err == LUMIBUNDLE_OK ? malloc(entry.raw_len + 1) : NULL;
+    size_t got = 0;
+    if (text && (err = lumibundle_read(&bundle, i, text, entry.raw_len, &got)) == LUMIBUNDLE_OK) {
+        text[got] = '\0';
+        return text;
+    }
+    ESP_LOGE(TAG, "the %s document did not load (%s)", name, err == LUMIBUNDLE_OK ? "no memory" : lumibundle_err_name(err));
+    free(text);
+    return NULL;
+}
