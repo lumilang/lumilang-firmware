@@ -78,6 +78,7 @@
 #include "lumilang_theme.h"
 #include "board_io_orient.h"
 #include "screen_confirm.h"
+#include "../../../panel/test/lvglcmp/cmp_heap.h"
 
 void app_main(void);
 
@@ -590,6 +591,9 @@ static void step_record(int32_t index, const char *file, const char *name,
     int glass_turn, stored_turn;
     char setup_rotation[16];
     rotation_facts(&glass_turn, &stored_turn, setup_rotation, sizeof setup_rotation);
+    cmp_heap_t heap;   /* LumiLang's own blocks, as the RAM census counts them; the peak is this step's alone. @req CAP-6 */
+    cmp_heap_read_lumilang(&heap);
+    cmp_heap_mark();
 
     printf("@@STEP {\"i\":%d,\"file\":\"%s\",\"name\":\"%s\",\"do\":\"%s\","
            "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\","
@@ -598,7 +602,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"display\":\"%s\","
-           "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\","
+           "\"lv_used_pct\":%d,\"heap_live\":%zu,\"heap_peak\":%zu,\"heap_refused\":%u,\"flushes\":%u,\"bg\":\"#%06x\","
            "\"rotation\":%d,\"stored_rotation\":%d,\"setup_rot\":\"%s\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
            e_scrolled, (int) x, (int) y,
@@ -612,7 +616,7 @@ static void step_record(int32_t index, const char *file, const char *name,
             * doing: a reflective panel's "off" is the updates stopping and
             * its light never moves. @req UI-13 */
            wake_present_name(panel_present()),
-           (int) host_os_lv_used_pct(), (unsigned) perf.flushes,
+           (int) host_os_lv_used_pct(), heap.live, heap.peak, lumilang_mem_debug_refused(), (unsigned) perf.flushes,
            (unsigned) lumilang_theme_rgb("bg"), glass_turn, stored_turn, setup_rotation);
     fflush(stdout);
 }
