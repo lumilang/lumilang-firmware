@@ -14,6 +14,7 @@
 
 #include "lumilang_doc.h"   /* lumilang_load_parsed_into(): a document the test parsed itself */
 #include "lumilang_records_rig.h"
+#include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
 #include "luminode.h"
 
 static char got[160];
@@ -535,13 +536,13 @@ static void flow_dots_are_spaced_by_length(void)
                  "\"points\":[[0,0],[60,0],[60,20]],"
                  "\"motion\":{\"kind\":\"flow\",\"count\":2}}]}}", NULL), ESP_OK,
           "a line with a flow renders");
-    int32_t x = -1, y = -1;   /* the walk's ends wait for a records arm of lumilang_line_flow_point() */
-    ok_eq(lumilang_line_flow_point(NULL, 0, &x, &y) && x == 0 && y == 0, 1,
+    int32_t x = -1, y = -1;
+    ok_eq(lumilang_line_debug_flow("l", 0, &x, &y) && x == 0 && y == 0, 1,
           "the start of the path is its first point");
     origin("l", &x, &y);
     ok_eq(ink(x + 40, y + 2) && !ink(x + 50, y + 2), 1,
           "halfway by length is 40 along the 60-unit leg, not the vertex");
-    ok_eq(lumilang_line_flow_point(NULL, 1000, &x, &y) && x == 60 && y == 20, 1,
+    ok_eq(lumilang_line_debug_flow("l", 1000, &x, &y) && x == 60 && y == 20, 1,
           "the end of the path is its last point");
     ok_eq(found("nope"), 0,
           "a node that is not a line has no path");
@@ -665,8 +666,8 @@ static void a_route_is_simplified_to_its_own_stroke(void)
     int32_t ax, ay, bx, by;
     origin("a", &ax, &ay);
     origin("b", &bx, &by);
-    int32_t x = -1, y = -1;   /* the drawn segments wait for a records reader of a line's points */
-    ok(lumilang_line_flow_point(NULL, 0, &x, &y) && x >= 0,
+    int held = lumilang_line_debug_points("ab", NULL, 0);
+    ok(held >= 2 && held - 1 < LUMILANG_ROUTE_CURVE_SEGMENTS,
        "the drawn segments are fewer than the chords the router flattened, so "
        "ld->n was thinned with the points and not left behind");
     /* The 12 px stroke's round cap inks 6 px into each box: a rail longer than its route inks past that. */
