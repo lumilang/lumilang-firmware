@@ -1195,8 +1195,8 @@ function loadPage(opts = {}) {
 //       and identified. `svc`: a function (url, init) -> {status, body}; null: unreachable; fpSession.forward(base)
 //       sends every request to a real API (set env.DF_SETUP_API to that base).
 //   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
-//   fpFinish(P, v)       flash the panel, let it store its line, restart and its glass give verdict v (touch kept by default): returns the proof line's words, empty when none was sent.
-//   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default).
+//   fpFinish(P, v)       flash the panel, let it store its line, restart and its glass give verdict v (touch kept by default, null none): returns the proof line's words, empty when none was sent.
+//   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default; null: a panel that never asks).
 const API = 'https://api.test';
 const BUILD = '0123456789abcdef';
 // What `hello` answers: the probe's own record (probe/test/vectors/primitives.json, which its backtest holds it to), with a release build.
@@ -1378,8 +1378,7 @@ fpSession.oneGo = async o => {
   const written = await P.install('new');
   P.nvs = Buffer.from(written.files.get(written.addresses[written.addresses.length - 1]));   // the NVS image is the last part
   P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: !!o.ssid});
-  if (o.verdict === null) await P.clock.advance(26000);   // a panel that never asks: the page's own 25 s end
-  else await confirmOnGlass(P, o.verdict);
+  await confirmOnGlass(P, o.verdict);
   return P;
 };
 
@@ -1387,11 +1386,14 @@ fpSession.oneGo = async o => {
 // WEB-57: a kept setup is followed by the Wi-Fi step; `wifi: 'wait'` leaves it standing, else the person skips it.
 async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}, wifi = 'skip') {
   await page.clock.advance(200);
-  page.sim.say({t: 'confirm', state: 'asking', input: verdict.input || 'touch', seconds: 30, target_px: 74});
-  await page.clock.advance(100);
-  page.sim.say(Object.assign({t: 'confirm'}, verdict));
-  await page.clock.advance(200);
-  if (wifi === 'skip' && verdict.state === 'kept' && page.$('wifiStepHost').innerHTML.includes('id="wifiSkip"')) {
+  if (verdict === null) await page.clock.advance(26000);   // the page's own 25 s end
+  else {
+    page.sim.say({t: 'confirm', state: 'asking', input: verdict.input || 'touch', seconds: 30, target_px: 74});
+    await page.clock.advance(100);
+    page.sim.say(Object.assign({t: 'confirm'}, verdict));
+    await page.clock.advance(200);
+  }
+  if (wifi === 'skip' && (verdict === null || verdict.state === 'kept') && page.$('wifiStepHost').innerHTML.includes('id="wifiSkip"')) {
     page.click('wifiSkip');
     await page.clock.advance(200);
   }
