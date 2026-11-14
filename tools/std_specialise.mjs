@@ -5,7 +5,8 @@
 // written out (lumilangexpand.js, SPEC section 6); then every subtree folded that reads no name, or only the index of a
 // repeat with a literal count and gives one number at every index of it (each index evaluated, bit for bit), a pick
 // with a constant condition taking its branch and a shapes group's binding that folded to a number substituted into
-// its group. A param bound to state, or written as an expression that reads, never folds. Where the written-out
+// its group; what draws nothing left out (a class name whose class is empty, an empty `class` or `style`, `hidden:
+// false`). A param bound to state, or written as an expression that reads, never folds. Where the written-out
 // document is one lumilangcheck refuses (a value past the panel's 255 bytes or 8 levels: a param that reads w, h or a unit
 // is inlined as text; a definition both written out and kept), or where an instance binds a param to state, the
 // instances stay shared and only their folded params and `majors` are written. Nothing is folded across w/h, state,
@@ -293,6 +294,31 @@ function specialise(doc) {
   return shared;
 }
 
+/** `doc` without what draws nothing, which the written-out instances carry: a class name whose class is empty, an
+ * empty `class` or `style`, `hidden: false` (no class or style states `hidden`), and an empty class nothing names now. */
+function withoutNoops(doc) {
+  const classes = isObj(doc.classes) ? doc.classes : {};
+  const empty = new Set(Object.keys(classes).filter((k) => isObj(classes[k]) && !Object.keys(classes[k]).length));
+  const hides = JSON.stringify(classes).includes('"hidden"');
+  const walk = (n) => {
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!isObj(n)) return;
+    if (typeof n.type === "string") {
+      if (Array.isArray(n.class)) n.class = n.class.filter((c) => !(typeof c === "string" && empty.has(c)));
+      if (typeof n.class === "string" && empty.has(n.class)) delete n.class;
+      if (Array.isArray(n.class) && !n.class.length) delete n.class;
+      if (isObj(n.style) && !Object.keys(n.style).length) delete n.style;
+      if (n.hidden === false && !hides && !(isObj(n.style) && Object.hasOwn(n.style, "hidden"))) delete n.hidden;
+    }
+    Object.values(n).forEach(walk);
+  };
+  walk([doc.root, doc.layers, Object.values(doc.components ?? {})]);
+  const named = JSON.stringify({ ...doc, classes: undefined });
+  for (const k of empty) if (!named.includes(JSON.stringify(k).slice(1, -1))) delete classes[k];
+  if (isObj(doc.classes) && !Object.keys(doc.classes).length) delete doc.classes;
+  return doc;
+}
+
 /** `doc` with its std scale instances written out and folded. */
 function written(doc) {
   if (!isObj(doc.components) || !Object.keys(doc.components).some((k) => STD.has(k))) return doc;
@@ -316,7 +342,7 @@ function written(doc) {
     out.components = { ...(out.components || {}), ...keep };
     foldInstances(out, false);
   }
-  return substituteBindings(foldTree(substituteBindings(foldTree(out))));
+  return withoutNoops(substituteBindings(foldTree(substituteBindings(foldTree(out)))));
 }
 
 const files = process.argv.slice(2);
