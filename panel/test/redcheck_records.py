@@ -57,7 +57,7 @@ TEXT_PATCH_DROPPED = (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved 
                       '    if (0) moved |= tree_patch_text(c, r, node, relayout);')
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
-SHAPES_NO_TEMPLATE = (SHAPES, '    unsigned parts = LUMILANG_TPL_OFF ? 0u : run_parts(repeat, &nested, &inner);\n', '    unsigned parts = run_parts(repeat, &nested, &inner) * 0u;\n')
+SHAPES_NO_TEMPLATE = (SHAPES, '    unsigned parts = LUMILANG_TEMPLATES ? run_parts(repeat, &nested, &inner) : 0u;\n', '    unsigned parts = run_parts(repeat, &nested, &inner) * 0u;\n')
 SHAPES_COMPILE_LOOKUP_LINEAR = [(SCOPE, '        uint16_t middle = (uint16_t) ((low + high) / 2u);\n        LUMILANG_COUNT(s_expr_probes++);', '        uint16_t middle = low;\n        LUMILANG_COUNT(s_expr_probes++);')]
 SHAPES_DIRTY_NEW_DROPPED = [(SHAPES, '    if (sh->vis) dirty_add(d, &sh->drawn);\n}', '    if (0 && sh->vis) dirty_add(d, &sh->drawn);\n}')]
 SHAPES_DIRTY_OLD_DROPPED = [(SHAPES, '    if (had) dirty_add(d, before);\n', '    if (0 && had) dirty_add(d, before);\n')]
