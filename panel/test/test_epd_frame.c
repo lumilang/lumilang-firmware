@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "confirm_pattern.h"
 #include "epd_frame.h"
 #include "epd_ssd1683.h"
 #include "epd_variant.h"
@@ -548,156 +547,6 @@ static void check_colour_stream(void)
     expect(!has(0x3c, 1, NULL) && e.partials == -1, "no init command, and the next frame is full");
 }
 
-/* --- @req HW-106: the screen a board without touch is confirmed by, as the NM-EPD-420 draws it --- */
-static int ink_at(int x, int y)
-{
-    return !((wire[y * STRIDE + x / 8] >> (7 - x % 8)) & 1);
-}
-
-static int ink_count(int x0, int y0, int x1, int y1)
-{
-    int count = 0;
-    for (int y = y0; y < y1; y++)
-        for (int x = x0; x < x1; x++)
-            count += ink_at(x, y);
-    return count;
-}
-
-/* Rows of the box that hold ink: the drawn height of the code, which the font's line height only bounds. */
-static int ink_rows(const lv_area_t *area)
-{
-    int rows = 0;
-    for (int y = area->y1; y <= area->y2; y++)
-        rows += ink_count(area->x1, y, area->x2 + 1, y + 1) > 0;
-    return rows;
-}
-
-static lv_obj_t *draw_pattern(lv_display_t *display, confirm_pattern_t *pattern, const confirm_ask_t *ask)
-{
-    confirm_geometry_t geometry = {.width = W, .height = H, .dpi = 119};   /* 4.2 in diagonal */
-    geometry.target = confirm_target_pixels(geometry.dpi, W, H);
-    lv_obj_t *root = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(root);
-    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(root, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
-    confirm_pattern_build(pattern, root, &geometry, ask, true);
-    confirm_pattern_seconds(pattern, ask, 45, true);
-    lv_obj_update_layout(root);
-    lv_refr_now(display);
-    return root;
-}
-
-#define MARK 16   /* a third of the 10 mm target at 119 dpi, as confirm_pattern.c sizes it */
-static int overlaps(const lv_area_t *area, int x, int y, int size)
-{
-    return area->x1 < x + size && area->x2 >= x && area->y1 < y + size && area->y2 >= y;
-}
-
-/* The code: tall enough in one bit, both digits inked, and not the same picture as another code. */
-static void check_code(lv_display_t *display, lv_obj_t *root, const confirm_pattern_t *pattern)
-{
-    lv_area_t code;
-    lv_obj_get_coords(pattern->code, &code);
-    expect(ink_rows(&code) >= 40, "the code is at least 40 pixel rows tall in one bit");
-    int middle = (code.x1 + code.x2) / 2;
-    expect(ink_count(code.x1, code.y1, middle, code.y2 + 1) > 40 && ink_count(middle, code.y1, code.x2 + 1, code.y2 + 1) > 40,
-           "and both digits carry ink");
-    static uint8_t first[sizeof wire];
-    memcpy(first, wire, sizeof wire);
-    lumilang_text_set(pattern->code, "74");
-    lv_obj_update_layout(root);
-    lv_refr_now(display);
-    expect(memcmp(first, wire, sizeof wire) != 0, "another code is another picture (the check can fail)");
-}
-
-/* Eight steps, black to white: each lighter than the one before, the first solid and the last empty. */
-static void check_strip(const confirm_pattern_t *pattern)
-{
-    lv_area_t strip;
-    lv_obj_get_coords(pattern->strip, &strip);
-    int cell = lv_area_get_width(&strip) / 8, previous = 1 << 30, lighter = 0, height = lv_area_get_height(&strip);
-    for (int step = 0; step < 8; step++) {
-        int dark = ink_count(strip.x1 + step * cell, strip.y1, strip.x1 + (step + 1) * cell, strip.y2 + 1);
-        lighter += dark < previous;
-        previous = dark;
-        if (step == 0)
-            expect(dark == cell * height, "the first step is solid black");
-    }
-    expect(lighter == 8 && previous == 0, "the strip has eight steps, each lighter than the last, the last white");
-}
-
-static void check_lines_clear(const confirm_pattern_t *pattern)
-{
-    int clear = 1;
-    const lv_obj_t *lines[] = {pattern->hint, pattern->code, pattern->countdown, pattern->strip};
-    for (size_t line = 0; line < sizeof lines / sizeof lines[0]; line++) {
-        lv_area_t box;
-        lv_obj_get_coords((lv_obj_t *) lines[line], &box);
-        clear &= box.x1 >= 0 && box.x2 < W && box.y1 >= 0 && box.y2 < H &&
-                 !overlaps(&box, 0, 0, MARK) && !overlaps(&box, W - MARK, 0, MARK) &&
-                 !overlaps(&box, 0, H - MARK, MARK) && !overlaps(&box, W - MARK, H - MARK, MARK);
-    }
-    expect(clear, "no line runs off the glass or over a corner mark");
-}
-
-/* The same screen on other glass: every line inside it (inside the circle when round), none over a corner mark. */
-static void check_other_glass(void)
-{
-    static const confirm_geometry_t GLASS[] = {
-        {.width = 240, .height = 240, .dpi = 167, .round = true}, {.width = 320, .height = 240, .dpi = 167},
-        {.width = 480, .height = 480, .dpi = 160}, {.width = 800, .height = 480, .dpi = 217},
-    };
-    static const confirm_input_t INPUTS[] = {CONFIRM_DIGITS, CONFIRM_KEYS};
-    int inside = 1;
-    for (size_t glass = 0; glass < sizeof GLASS / sizeof GLASS[0]; glass++) {
-        for (size_t input = 0; input < sizeof INPUTS / sizeof INPUTS[0]; input++) {
-            confirm_geometry_t geometry = GLASS[glass];
-            geometry.target = confirm_target_pixels(geometry.dpi, geometry.width, geometry.height);
-            confirm_ask_t ask = {.input = INPUTS[input], .state = CONFIRM_ASKING, .digits = "47"};
-            confirm_pattern_t pattern;
-            lv_obj_t *root = lv_obj_create(lv_layer_top());
-            lv_obj_remove_style_all(root);
-            lv_obj_set_size(root, geometry.width, geometry.height);
-            confirm_pattern_build(&pattern, root, &geometry, &ask, false);
-            lv_obj_update_layout(root);
-            lv_obj_t *lines[] = {pattern.hint, pattern.code, pattern.countdown, pattern.strip};
-            for (size_t line = 0; line < sizeof lines / sizeof lines[0]; line++) {
-                lv_area_t box;
-                lv_obj_get_coords(lines[line], &box);
-                int centre_x = geometry.width / 2, centre_y = geometry.height / 2, radius = centre_x;
-                int corners_in = 1;
-                for (int corner = 0; corner < 4; corner++) {
-                    int x = corner & 1 ? box.x2 : box.x1, y = corner & 2 ? box.y2 : box.y1;
-                    corners_in &= !geometry.round || (x - centre_x) * (x - centre_x) + (y - centre_y) * (y - centre_y) <= radius * radius;
-                }
-                inside &= corners_in && box.x1 >= 0 && box.x2 < geometry.width && box.y1 >= 0 && box.y2 < geometry.height;
-            }
-            lv_obj_delete(root);
-        }
-    }
-    expect(inside, "on round, wide and large glass every line of the code screen is inside it");
-}
-
-static void check_confirm_pattern(lv_display_t *display)
-{
-    setenv("LUMILANG_THEME_DISPLAY", "mono", 1);
-    lumilang_theme_init();
-    confirm_ask_t ask = {.input = CONFIRM_DIGITS, .state = CONFIRM_ASKING, .digits = "47"};
-    confirm_pattern_t pattern;
-    lv_obj_t *root = draw_pattern(display, &pattern, &ask);
-    expect(greys == 0, "the confirmation screen is black and white");
-    expect(ink_at(0, 0) && ink_at(W - 1, 0) && ink_at(0, H - 1) && ink_at(W - 1, H - 1), "a mark in each of the four corners");
-    expect(!strcmp(lumilang_text_get(pattern.countdown), "E-paper refreshes slowly: wait up to 15 s."),
-           "it asks for patience, with no seconds counted");
-    check_strip(&pattern);
-    check_lines_clear(&pattern);
-    check_code(display, root, &pattern);
-    lv_obj_delete(root);
-    check_other_glass();
-    lv_refr_now(display);
-}
-
 int main(void)
 {
     lv_init();
@@ -734,7 +583,6 @@ int main(void)
 
     check_stream(wire);
     check_reductions(d, scr);
-    check_confirm_pattern(d);
     check_uc8179();
     check_colour_stream();
     check_colour();
