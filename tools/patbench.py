@@ -509,7 +509,7 @@ def measure(rc, docdir, case, tier):
         w = rc.tier_wamr(doc, args_for(st, touch), a)
         out.update(heap_tree=w["parse"]["heap_live"], heap_live=w["end"]["heap_live"],
                    heap_peak=w["end"]["heap_peak"], pool_build=w["build"]["pool_used"],
-                   pool_peak=w["end"]["pool_max"], widgets=w["objs"], nodes=w["nodes"],
+                   pool_peak=w["end"]["pool_max"], widgets=w["records"], nodes=w["nodes"],
                    rebuilt=int(bool(w.get("patch_rebuilt"))))
         return out
     pre = {"callgrind": "ir", "meter": "wi"}[tier]

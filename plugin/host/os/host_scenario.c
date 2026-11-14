@@ -135,7 +135,6 @@ static lv_obj_t *find_target(const char *id)
 }
 
 #if LUMILANG_RECORDS   /* a record has no widget: the engine answers for it by id (lumilang_tree_dump.inc) */
-bool lumilang_tree_find_debug(const char *id, size_t length, lv_area_t *box);
 bool lumilang_tree_pressed_debug(char *id, size_t id_room, char *verb, size_t verb_room);
 bool lumilang_tree_scrolling_debug(char *id, size_t id_room);
 bool lumilang_tree_focused_debug(char *id, size_t id_room);

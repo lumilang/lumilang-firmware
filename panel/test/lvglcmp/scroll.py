@@ -188,7 +188,7 @@ def main():
         print(json.dumps(r) if a.json else
               f"{c:6} {r['rows']} rows, {r['steps']} frames: {r['ir_per_step']:,} Ir/frame "
               f"({r['pct_of_core']}% of {a.mhz:.0f} MHz at 30 fps), total {r['ir_total']:,}, builds {r['builds']} "
-              f"in {r['moves']} window moves, peak nodes {r.get('peak_nodes')}, pool max {r.get('pool_max_used')} of "
+              f"in {r['moves']} window moves, records {r.get('records')}, pool max {r.get('pool_max_used')} of "
               f"{r.get('pool_total')}, {r.get('px', 0) // max(r['steps'], 1):,} px flushed/frame")
 
 

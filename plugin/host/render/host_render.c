@@ -436,11 +436,7 @@ static const lv_image_dsc_t *host_icon_get(const char *name, size_t n, lumilang_
     return NULL;
 }
 
-/* --scroll ID=PX: put a named scrolling container at an offset before the
- * screenshot is taken. A scrolling view has more than one visible state and
- * "what does the second screenful look like" is a question about the layout,
- * not about the input stack, so it is answered here rather than by
- * synthesising a drag. */
+/* --flow-state's line among objects: a records build makes none, so @@FLOW answers ok false there. */
 static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
 {
     const char *name = lumilang_obj_id(o);
@@ -732,12 +728,11 @@ typedef struct {
     int same_doc;
     const char *scrolls[8];
     int n_scrolls;
-    const char *xforms[8];   /* rotbench only, native builds - see bench_arg() */
-    int n_xforms, redraw, keys;
+    int redraw, keys;
 #ifndef __WASMSIM__
     int gesture_drag;
     const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS] */
-    const char *sweep;     /* --sweep ID=FROM:TO:STEP[:MS] */
+    const char *sweep;     /* --sweep ID=FROM:TO:STEP */
 #endif
     int touch_have, touch_x, touch_y, touch_down;
     int dpi, ticks, want_tree;
@@ -926,13 +921,11 @@ static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
-/* ---- Bench flags: rotbench.py's --xform/--redraw, scroll.py's
- * --sweep/--tap/--drag. Native only: render.wasm (__WASMSIM__, served by the
- * docs site) gets the no-op stubs below, so no shipped build carries them.
- * --xform ID=KIND:MS[:SCALE%] has LVGL, not the document, turn every node
- * whose id starts ID for ever: the buffer arm beside a document that turns
- * the same shape by its points. --redraw counts what LVGL asked to flush;
- * --keys-verify (UI-57) reads what a finger's write passed over: @@KEYS. */
+/* ---- Bench flags: rotbench.py's --redraw, scroll.py's --sweep/--tap/--drag.
+ * Native only: render.wasm (__WASMSIM__, served by the docs site) gets the
+ * no-op stubs below, so no shipped build carries them. --redraw counts what
+ * LVGL asked to flush; --keys-verify (UI-57) reads what a finger's write
+ * passed over: @@KEYS. */
 #ifndef __WASMSIM__
 static uint64_t s_flushed_px;
 static uint32_t s_flushes;
@@ -942,14 +935,6 @@ static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     s_flushed_px += (uint64_t) lv_area_get_size(area);
     s_flushes++;
     flush_cb(disp, area, px);
-}
-
-static int xform_arg(int argc, char **argv, int *i, render_opts_t *o)
-{
-    if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
-    if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
-    o->xforms[o->n_xforms++] = argv[++*i];
-    return 1;
 }
 
 static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
@@ -965,86 +950,26 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
     if (strcmp(argv[*i], "--psram-free") == 0 && *i + 1 < argc) { lumilang_cache_psram = strtoull(argv[++*i], NULL, 10); return 1; }
     if (strcmp(argv[*i], "--scene-moving") == 0 && *i + 1 < argc) { lumilang_s3_moving = atoi(argv[++*i]); return 1; }
-    return xform_arg(argc, argv, i, o);
+    return 0;
 }
 
-/* A bad --xform is the caller's mistake: say which, and stop (2 usage, 3 no node). */
+/* A bad bench flag is the caller's mistake: say which, and stop (2 usage, 3 nothing found, 4 a write failed). */
 static void __attribute__((noreturn)) bench_die(int code, const char *why, const char *what)
 {
-    fprintf(stderr, "--xform: %s: %s\n", why, what);
+    fprintf(stderr, "%s: %s\n", why, what);
     exit(code);
-}
-
-static void xf_rot(void *obj, int32_t v)      { lv_obj_set_style_transform_rotation(obj, v, 0); }
-static void xf_scale(void *obj, int32_t v)    { lv_obj_set_style_transform_scale(obj, v, 0); }
-
-typedef struct {
-    const char *kind;
-    lv_anim_exec_xcb_t set;
-    bool turn;   /* a full turn, else an icon swap's scale dip */
-} xform_kind_t;
-
-static const xform_kind_t XFORM_KINDS[] = {
-    { "rot",   xf_rot,   true  },
-    { "scale", xf_scale, false },
-};
-
-static const xform_kind_t *xform_kind(const char *kind)
-{
-    for (size_t k = 0; k < sizeof XFORM_KINDS / sizeof XFORM_KINDS[0]; k++)
-        if (strcmp(XFORM_KINDS[k].kind, kind) == 0) return &XFORM_KINDS[k];
-    bench_die(2, "KIND is rot or scale, not", kind);
-}
-
-static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
-{
-    lv_obj_set_style_transform_pivot_x(obj, lv_pct(50), 0);
-    lv_obj_set_style_transform_pivot_y(obj, lv_pct(50), 0);
-    if (x->turn && pct != 100) lv_obj_set_style_transform_scale(obj, 256 * pct / 100, 0);   /* a turn at a size the face lacks: the same layer, drawn scaled */
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, obj);
-    lv_anim_set_exec_cb(&a, x->set);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    if (x->turn) {
-        lv_anim_set_values(&a, 0, 3600);
-        lv_anim_set_duration(&a, (uint32_t) ms);
-    } else {   /* an icon swap's dip: 100% -> 92% and back */
-        lv_anim_set_values(&a, 256, 256 * 92 / 100);
-        lv_anim_set_duration(&a, (uint32_t) ms / 2);
-        lv_anim_set_reverse_duration(&a, (uint32_t) ms / 2);
-    }
-    lv_anim_set_path_cb(&a, x->turn ? lv_anim_path_linear : lv_anim_path_ease_in_out);
-    lv_anim_start(&a);
-}
-
-static int xform_walk(lv_obj_t *node, const char *stem, const xform_kind_t *x, int ms, int pct)
-{
-    const char *name = lumilang_obj_id(node);
-    int turned = name && strncmp(name, stem, strlen(stem)) == 0;
-    if (turned) xform_start(node, x, ms, pct);
-    uint32_t kids = lv_obj_get_child_count(node);
-    for (uint32_t c = 0; c < kids; c++)
-        turned += xform_walk(lv_obj_get_child(node, (int32_t) c), stem, x, ms, pct);
-    return turned;
 }
 
 /* Board cadence: the refresh timer fires every 33 ms. */
 #define FRAME_MS_BENCH 33
 
-static uint32_t tree_nodes(lv_obj_t *o)
+/* One scroll position and the frame after it, the scroller's last offset returned; own symbol for callgrind --toggle-collect=sweep_step. */
+/* @lv-obj-del RH1 sweep_step.arm: lv_obj_get_scroll_dir lv_obj_scroll_to_x lv_obj_scroll_to_y -> lumilang_tree_scroll_debug */
+static int32_t __attribute__((noinline)) sweep_step(void *scroller, int px, const lumilang_virt_t **window)
 {
-    uint32_t n = 1, k = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < k; i++) n += tree_nodes(lv_obj_get_child(o, (int32_t) i));
-    return n;
-}
-
-/* One scroll position and the frame after it; own symbol for callgrind --toggle-collect=sweep_step. */
-static void __attribute__((noinline)) sweep_step(lv_obj_t *node, int px, int ms)
-{
-    if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), ms ? LV_ANIM_ON : LV_ANIM_OFF);
-    else lv_obj_scroll_to_y(node, DEV(px), ms ? LV_ANIM_ON : LV_ANIM_OFF);
-    pump_clock_ms(esp_timer_get_time() / 1000 + (ms ? ms : FRAME_MS_BENCH));
+    int32_t end = lumilang_tree_scroll_debug(scroller, DEV(px), window);
+    pump_clock_ms(esp_timer_get_time() / 1000 + FRAME_MS_BENCH);
+    return end;
 }
 
 /* One finger move and the frame after it; own symbol for callgrind --toggle-collect=drag_frame. */
@@ -1061,13 +986,13 @@ static FILE *drag_raw_open(const render_opts_t *o)
     if (!o->gesture_drag || !o->raw_prefix) return NULL;
     snprintf(path, sizeof(path), "%s-drag.rgb", o->raw_prefix);
     FILE *f = fopen(path, "wb");
-    if (!f) bench_die(4, "could not write", path);
+    if (!f) bench_die(4, "--raw: could not write", path);
     return f;
 }
 
 static void drag_raw_frame(FILE *f)
 {
-    if (f && fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, f) != (size_t) s_w * s_h * 3) bench_die(4, "short write of", "a drag frame");
+    if (f && fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, f) != (size_t) s_w * s_h * 3) bench_die(4, "--raw: short write of", "a drag frame");
 }
 
 /* --tap X,Y, --drag X,Y0,Y1,FRAMES[,SETTLE_MS] or --drag-xy X0,Y0,X1,Y1,FRAMES[,SETTLE_MS[,BACK]] through the indev,
@@ -1102,7 +1027,7 @@ static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
     pump_clock_ms(t += settle);
 }
 
-typedef struct { uint32_t steps, moves, peak_nodes, peak_kids; uint64_t fnv; } sweep_stat_t;
+typedef struct { uint32_t steps, moves, records; uint64_t fnv; } sweep_stat_t;
 
 /* Whether the virtual window differs from the last sample, which it becomes. */
 static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
@@ -1112,57 +1037,52 @@ static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
     return moved;
 }
 
-/* STEP px a frame from FROM to TO, the tree and the virtual window sampled after each. */
-static void sweep_walk(lv_obj_t *node, int from, int to, int step, sweep_stat_t *st)
+/* STEP px a frame from FROM to TO, the records and the virtual window sampled after each. */
+static void sweep_walk(void *scroller, const lumilang_virt_t *window, int from, int to, int step, sweep_stat_t *stats)
 {
-    const lumilang_virt_t *vt = lumilang_node_virt(node);
-    int last_first = vt ? vt->real_first : 0, last_n = vt ? vt->real_n : 0;
+    int last_first = window ? window->real_first : 0, last_n = window ? window->real_n : 0;
     int dir = to >= from ? 1 : -1, px = from;
     while ((to - px) * dir > 0) {
         px += dir * step;
         if ((to - px) * dir < 0) px = to;
-        sweep_step(node, px, 0);
-        st->steps++;
-        uint32_t n = tree_nodes(lv_screen_active()), kids = lv_obj_get_child_count(node);
-        if (n > st->peak_nodes) st->peak_nodes = n;
-        if (kids > st->peak_kids) st->peak_kids = kids;
-        st->moves += window_moved(vt, &last_first, &last_n);
+        sweep_step(scroller, px, &window);
+        stats->steps++;
+        /* @lv-obj-del RH1 sweep_walk.arm,tree_nodes: lv_obj_get_child_count*2 lv_obj_get_child -> lumilang_tree_records_debug */
+        uint32_t records = lumilang_tree_records_debug();
+        if (records > stats->records) stats->records = records;
+        stats->moves += window_moved(window, &last_first, &last_n);
         if (s_ph_hash)   /* --phases-hash: every step's whole panel folded in */
-            for (size_t i = 0, k = (size_t) s_w * s_h * 3; i < k; i++) st->fnv = (st->fnv ^ s_rgb[i]) * 1099511628211ULL;
+            for (size_t byte = 0, bytes = (size_t) s_w * s_h * 3; byte < bytes; byte++) stats->fnv = (stats->fnv ^ s_rgb[byte]) * 1099511628211ULL;
     }
 }
 
-/* --sweep ID=FROM:TO:STEP[:MS]: TO -1 is the end of the range, STEP 0 an eased scroll. Prints what was flushed, the tree and the pool. */
+/* --sweep ID=FROM:TO:STEP: TO -1 is the end of the range. Prints what was flushed, the records and the pool. */
 static void bench_sweep(const render_opts_t *o)
 {
     char id[64];
-    int from = 0, to = 0, step = 0, ms = 0;
+    int from = 0, to = 0, step = 0;
     const char *eq = strchr(o->sweep, '=');
-    if (!eq || (size_t) (eq - o->sweep) >= sizeof id || sscanf(eq + 1, "%d:%d:%d:%d", &from, &to, &step, &ms) < 3)
-        bench_die(2, "--sweep wants ID=FROM:TO:STEP[:MS], got", o->sweep);
+    if (!eq || (size_t) (eq - o->sweep) >= sizeof id || sscanf(eq + 1, "%d:%d:%d", &from, &to, &step) < 3 || step <= 0)
+        bench_die(2, "--sweep wants ID=FROM:TO:STEP, STEP above 0, got", o->sweep);
     snprintf(id, sizeof id, "%.*s", (int) (eq - o->sweep), o->sweep);
-    lv_obj_t *node = find_by_id(lv_screen_active(), id);
-    if (!node) bench_die(3, "no node with id", id);
-    sweep_step(node, from, 0);
-    if (to < 0) to = from + (int) (lv_obj_get_scroll_bottom(node) / DEV(1));
+    void *scroller = lumilang_tree_scroller_debug(id, strlen(id));
+    if (!scroller) bench_die(3, "--sweep: no scroller with id", id);
+    const lumilang_virt_t *window;
+    /* @lv-obj-del RH1 bench_sweep.arm: lv_obj_get_scroll_bottom -> sweep_step */
+    int32_t end = sweep_step(scroller, from, &window);
+    if (to < 0) to = (int) (end / DEV(1));
     s_flushed_px = 0; s_flushes = 0;
     if (!o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
     sweep_stat_t st = { .fnv = 14695981039346656037ULL };
     uint32_t fills = lumilang_cache_fills, blits = lumilang_cache_blits;
-    if (step) {
-        sweep_walk(node, from, to, step, &st);
-    } else {   /* one eased scroll of MS ms */
-        sweep_step(node, to, ms > 0 ? ms : 600);
-        st.steps = (ms > 0 ? ms : 600) / FRAME_MS_BENCH;
-    }
+    sweep_walk(scroller, window, from, to, step, &st);
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);
-    uint32_t end_nodes = tree_nodes(lv_screen_active());
-    printf("@@SWEEP {\"steps\":%u,\"moves\":%u,\"px\":%llu,\"flushes\":%u,\"peak_nodes\":%u,\"peak_kids\":%u,"
-           "\"end_nodes\":%u,\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u,"
+    printf("@@SWEEP {\"steps\":%u,\"moves\":%u,\"px\":%llu,\"flushes\":%u,\"records\":%u,"
+           "\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u,"
            "\"cache_fills\":%u,\"cache_blits\":%u,\"hash\":\"%016llx\"}\n",
            st.steps, st.moves, (unsigned long long) s_flushed_px, (unsigned) s_flushes,
-           st.peak_nodes ? st.peak_nodes : end_nodes, st.peak_kids, end_nodes,
+           st.records ? st.records : lumilang_tree_records_debug(),
            (unsigned) (m.total_size - m.free_size), (unsigned) m.max_used, (unsigned) m.total_size,
            (unsigned) (lumilang_cache_fills - fills), (unsigned) (lumilang_cache_blits - blits), (unsigned long long) st.fnv);
     fflush(stdout);
@@ -1174,15 +1094,6 @@ static void bench_setup(const render_opts_t *o)
     s_flushes = 0;
     if (o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
     lumilang_keys_debug_verify(o->keys);
-    for (int k = 0; k < o->n_xforms; k++) {
-        char stem[64], kind[16];
-        int ms = 0, pct = 100;
-        int got = sscanf(o->xforms[k], "%63[^=]=%15[^:]:%d:%d", stem, kind, &ms, &pct);
-        if (got < 3 || ms <= 0 || pct <= 0)
-            bench_die(2, "wants ID=KIND:MS[:SCALE%], got", o->xforms[k]);
-        if (xform_walk(lv_screen_active(), stem, xform_kind(kind), ms, pct) == 0)
-            bench_die(3, "nothing has an id starting", stem);
-    }
     if (o->sweep) bench_sweep(o);
     if (o->gesture) bench_gesture(o);
     if (lumilang_s3_settles || lumilang_s3_moving_fills)
@@ -1295,8 +1206,8 @@ static int open_screen(render_opts_t *o)
     return -1;
 }
 
-/* `--scroll ID=PX`, one node at a time - a document is scrolled to where
- * a test wants it before the second render below checks it stayed put. */
+/* `--scroll ID=PX`, one scroller at a time, held to its content: a document scrolled to where a test wants it before
+ * the second render below checks it stayed put. */
 static void do_scrolls(const render_opts_t *o)
 {
     for (int i = 0; i < o->n_scrolls; i++) {
@@ -1309,10 +1220,10 @@ static void do_scrolls(const render_opts_t *o)
         }
         snprintf(id, sizeof(id), "%.*s", (int) (eq - o->scrolls[i]), o->scrolls[i]);
         px = atoi(eq + 1);
-        lv_obj_t *node = find_by_id(lv_screen_active(), id);
-        if (!node) { fprintf(stderr, "no node with id %s\n", id); exit(3); }
-        if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), LV_ANIM_OFF);
-        else lv_obj_scroll_to_y(node, DEV(px), LV_ANIM_OFF);
+        /* @lv-obj-del RH1 do_scrolls.arm: lv_obj_get_scroll_dir lv_obj_scroll_to_x lv_obj_scroll_to_y -> lumilang_tree_scroll_debug */
+        void *scroller = lumilang_tree_scroller_debug(id, strlen(id));
+        if (!scroller) { fprintf(stderr, "no scroller with id %s\n", id); exit(3); }
+        lumilang_tree_scroll_debug(scroller, DEV(px), NULL);
     }
 }
 
@@ -1556,14 +1467,6 @@ static int64_t ph_ns(void)
     return (int64_t) t.tv_sec * 1000000000LL + t.tv_nsec;
 }
 
-static int ph_objs(lv_obj_t *o)
-{
-    int n = 1;
-    uint32_t k = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < k; i++) n += ph_objs(lv_obj_get_child(o, (int32_t) i));
-    return n;
-}
-
 static void ph_mem(const char *tag, int64_t ns)
 {
     lv_mem_monitor_t m;
@@ -1713,7 +1616,8 @@ static int run_phases(const render_opts_t *o)
     t1 = ph_ns();
     ph_mem("draw", t1 - t0);
     inv_frame(0, 1);
-    printf(",\"nodes\":%d,\"objs\":%d,\"draw_px\":%llu", rep.nodes, ph_objs(lv_screen_active()),
+    /* @lv-obj-del RH3 ph_objs: lv_obj_get_child_count lv_obj_get_child -> lumilang_tree_records_debug */
+    printf(",\"nodes\":%d,\"records\":%u,\"draw_px\":%llu", rep.nodes, (unsigned) lumilang_tree_records_debug(),
            (unsigned long long) s_ph_px);
     uint64_t px0 = s_ph_px;
     ph_intro(t, 30);
