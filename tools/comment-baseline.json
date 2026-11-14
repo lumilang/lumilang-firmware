@@ -990,12 +990,6 @@
    "lines": 11,
    "words": 132
   },
-  "panel/main/ctrl_channel.c::63abd0d62e": {
-   "file": "panel/main/ctrl_channel.c",
-   "line": 254,
-   "lines": 10,
-   "words": 133
-  },
   "panel/main/ctrl_channel.c::6e56ccaf40": {
    "file": "panel/main/ctrl_channel.c",
    "line": 269,
@@ -1037,12 +1031,6 @@
    "line": 992,
    "lines": 26,
    "words": 295
-  },
-  "panel/main/ctrl_channel.c::a6b227002e": {
-   "file": "panel/main/ctrl_channel.c",
-   "line": 1459,
-   "lines": 10,
-   "words": 118
   },
   "panel/main/ctrl_channel.c::c17eb847c3": {
    "file": "panel/main/ctrl_channel.c",
