@@ -6,7 +6,7 @@
  *
  * lumilang_swipe() is what panel_gesture.c calls once per committed edge stroke;
  * the two callbacks counted here are everything that leaves the renderer for
- * MQTT, so "no traffic" is both counts at zero; it asks lumilang_strip_claimed()
+ * MQTT, so "no traffic" is both counts at zero; it asks lumilang_claims_at()
  * on a press in a strip. @req UI-53 @req UI-57 @req UI-4
  */
 #include "lumilang_input.h"
@@ -147,7 +147,7 @@ static bool claimed_on(const char *id)
 {
     lumilang_dump_record_t row;
     if (!rig_record(id, &row)) return false;
-    return lumilang_strip_claimed((row.area.x1 + row.area.x2) / 2, (row.area.y1 + row.area.y2) / 2) && row.strip_claimed;
+    return (lumilang_claims_at((row.area.x1 + row.area.x2) / 2, (row.area.y1 + row.area.y2) / 2) & LUMILANG_CLAIM_STRIP) && row.strip_claimed;
 }
 
 static void a_drag_or_touch_action_none_claims_the_strip(void)

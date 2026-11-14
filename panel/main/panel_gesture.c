@@ -99,54 +99,11 @@ static int32_t mm(double v)
 
 /* ------------------------------------------------------------- exclusion --- */
 
-/* Whether `pred` holds for any node under the point, walking down from `obj`. */
-static bool any_at(lv_obj_t *obj, int32_t x, int32_t y, bool (*pred)(lv_obj_t *, int32_t, int32_t))
-{
-    if (!obj) {
-        return false;
-    }
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    if (x < a.x1 || x > a.x2 || y < a.y1 || y > a.y2) {
-        return false;                      /* nothing below it can contain the point */
-    }
-    if (pred(obj, x, y)) {
-        return true;
-    }
-    uint32_t n = lv_obj_get_child_count(obj);
-    for (uint32_t i = 0; i < n; i++) {
-        if (any_at(lv_obj_get_child(obj, i), x, y, pred)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* Does a container that scrolls sideways, and has somewhere to scroll to, own the point? The screen is
- * scrollable in LVGL by default; one whose content fits owns nothing, so the content is asked. @req UI-98 */
-static bool scrolls_sideways(lv_obj_t *obj, int32_t x, int32_t y)
-{
-    (void) x;
-    (void) y;
-    return lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_dir(obj) & LV_DIR_HOR) &&
-           (lv_obj_get_scroll_left(obj) > 0 || lv_obj_get_scroll_right(obj) > 0);
-}
-
-/* The screen's content moved sideways by dx: its children, as the screen itself
- * is the display's and does not move. */
-static void slide(lv_obj_t *scr, int32_t dx)
-{
-    uint32_t n = scr ? lv_obj_get_child_count(scr) : 0;
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_set_style_translate_x(lv_obj_get_child(scr, i), dx, 0);
-    }
-}
-
 /* Whom a press there leaves the drag to: an edge strip, a screen that turns no pages, a control or a scroller. */
-static bool pan_owned(lv_obj_t *scr, int32_t x, int32_t y)
+static bool pan_owned(int32_t x, int32_t y)
 {
     return gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE || !lumilang_swipe_verb("left") || !lumilang_swipe_verb("right") ||
-           lumilang_strip_claimed(x, y) || any_at(scr, x, y, scrolls_sideways);
+           lumilang_claims_at(x, y);
 }
 
 /* The page drag, one sample: the screen follows the finger while it is
@@ -154,11 +111,10 @@ static bool pan_owned(lv_obj_t *scr, int32_t x, int32_t y)
  * stroke's does. A screen that does not turn pages never starts one. @req UI-98 */
 static void pan_feed(lv_indev_t *indev, int32_t x, int32_t y, bool pressed, uint32_t t, bool press_edge)
 {
-    lv_obj_t *scr = lv_screen_active();
     if (s_g.phase == GEST_PHASE_DRAG) {
         return;                                 /* an edge stroke has it */
     }
-    bool owned = press_edge && pan_owned(scr, x, y);
+    bool owned = press_edge && pan_owned(x, y);
     if (!press_edge && s_pan.phase != GEST_PHASE_WATCH && s_pan.phase != GEST_PHASE_DRAG && pressed) {
         return;
     }
@@ -169,58 +125,13 @@ static void pan_feed(lv_indev_t *indev, int32_t x, int32_t y, bool pressed, uint
             lv_indev_wait_release(indev);       /* the document's press is lost, never a click */
             s_claimed = true;
         }
-        slide(scr, s_pan.dx);
+        lumilang_screen_shift(s_pan.dx);
     } else if (before == GEST_PHASE_DRAG) {
-        slide(scr, 0);
+        lumilang_screen_shift(0);
         if (gest_pan_step(&s_pan)) {
             s_pan_swipe = gest_pan_step(&s_pan) > 0 ? "left" : "right";
         }
     }
-}
-
-/* --------------------------------------------------- the bottom strip ----- */
-
-/* Hold every scrolling view still for one stroke from the bottom strip, so it stays the gesture layer's: LVGL picks
- * a scroller on the first sample past its drag threshold, so LV_OBJ_FLAG_SCROLLABLE comes off on the press, and
- * USER_2 marks what was pinned on the object itself, as a screen replaced mid-stroke leaves no stale pointer. Both
- * layers: the settings sheet on the top layer is the panel's one scrolling view. @req UI-5 */
-static void pin_scrollables(lv_obj_t *obj)
-{
-    if (!obj) {
-        return;
-    }
-    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE)) {
-        lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(obj, LV_OBJ_FLAG_USER_2);
-    }
-    uint32_t n = lv_obj_get_child_count(obj);
-    for (uint32_t i = 0; i < n; i++) {
-        pin_scrollables(lv_obj_get_child(obj, i));
-    }
-}
-
-static void unpin_scrollables(lv_obj_t *obj)
-{
-    if (!obj) {
-        return;
-    }
-    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_2)) {
-        lv_obj_remove_flag(obj, LV_OBJ_FLAG_USER_2);
-        lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-    }
-    uint32_t n = lv_obj_get_child_count(obj);
-    for (uint32_t i = 0; i < n; i++) {
-        unpin_scrollables(lv_obj_get_child(obj, i));
-    }
-}
-
-/* Both layers' scrolling objects, and LumiLang's record scrollers, which carry no flag. */
-static void hold_scrollables(bool hold)
-{
-    void (*walk)(lv_obj_t *) = hold ? pin_scrollables : unpin_scrollables;
-    walk(lv_screen_active());
-    walk(lv_layer_top());
-    lumilang_scroll_hold(hold);
 }
 
 /* ----------------------------------------------------------- the pointer --- */
@@ -272,8 +183,8 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     bool excl = false;
     bool press_edge = pressed && !s_g.down;
     if (press_edge && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
-        /* @lv-obj-del TA1 claims_back,excluded_at: lv_obj_has_flag lv_obj_hit_test -> lumilang_strip_claimed */
-        excl = lumilang_strip_claimed(x, y);   /* @req UI-4: a drag or `touch-action: none` claimed it back */
+        /* @lv-obj-del TA1 claims_back,excluded_at: lv_obj_has_flag lv_obj_hit_test -> lumilang_claims_at */
+        excl = lumilang_claims_at(x, y) & LUMILANG_CLAIM_STRIP;   /* @req UI-4: a drag or `touch-action: none` claimed it back */
     }
 
     /* The bottom strip is not shared with the scroll recogniser. Decided on
@@ -281,9 +192,9 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * whole reason this wrapper exists - by the time a widget could answer,
      * the 2 mm scroll threshold has already been crossed. @req UI-5 */
     if (press_edge && !gest_scroll_allowed(&s_g, x, y)) {
-        hold_scrollables(true);
+        lumilang_scroll_hold(true);
     } else if (!pressed && s_g.down) {
-        hold_scrollables(false);
+        lumilang_scroll_hold(false);
     }
 
     gest_phase_t before = s_g.phase;
@@ -308,7 +219,7 @@ static void drop_stroke(void)
 {
     gest_feed(&s_g, 0, 0, false, now_ms(), false);
     if (s_pan.phase == GEST_PHASE_DRAG) {
-        slide(lv_screen_active(), 0);
+        lumilang_screen_shift(0);
     }
     gest_pan_feed(&s_pan, 0, 0, false, now_ms(), false);
     s_pan_swipe = NULL;
@@ -372,7 +283,7 @@ void panel_gesture_enable(bool on)
         /* And give back anything the bottom strip was holding still. A stroke
          * abandoned here never sees its release sample, and a list that stayed
          * pinned would read as a list that had stopped working. @req UI-5 */
-        hold_scrollables(false);
+        lumilang_scroll_hold(false);
         handle_kill();
     }
 }
