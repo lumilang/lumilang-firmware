@@ -17,13 +17,13 @@ static const char *TAG = "fps";
 /* 80x30 px in the top right corner, 2 px in: a few seconds on the smallest board (320x240), clear of the centre a sheet
  * or pill wants; 30 samples of 0..60 fps (LV_DEF_REFR_PERIOD is 33 ms) over the inset box. */
 static const char GRAPH[] =
-    "{\"lumilang\":1,\"id\":\"sys_fps\","
+    "{\"lumilang\":1,"
     "\"classes\":{\"card\":{\"background-color\":\"bg\",\"background-opacity\":50,\"border-color\":\"fg\","
     "\"border-width\":2,\"border-radius\":\"1mm\",\"padding\":1},"
     "\"trace\":{\"stroke-color\":\"fg\",\"stroke-width\":2}},"
     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":2,\"align\":\"end\",\"children\":["
     "{\"type\":\"box\",\"class\":\"card\",\"width\":80,\"height\":30,\"children\":["
-    "{\"type\":\"line\",\"id\":\"sys_fps_trend\",\"class\":\"trace\",\"width\":\"fill\",\"height\":\"fill\","
+    "{\"type\":\"line\",\"id\":\"sys_fps\",\"class\":\"trace\",\"width\":\"fill\",\"height\":\"fill\","
     "\"poc-trend\":{\"value\":\"{fps}\",\"count\":30,\"min\":0,\"max\":60}}]}]}}";
 
 static lv_timer_t *s_sampler;
