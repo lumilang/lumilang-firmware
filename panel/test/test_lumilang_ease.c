@@ -49,6 +49,11 @@ static const char *const PLACED =
     "{\"type\":\"box\",\"id\":\"px\",\"width\":10,\"height\":10,\"at\":[{\"$\":\"x\",\"ease\":" EASE "},50]},"
     "{\"type\":\"box\",\"id\":\"py\",\"width\":10,\"height\":10,\"at\":[50,{\"$\":\"y\",\"ease\":" EASE "}]}]}}";
 
+/* A bar on a follow ease: a steady cadence sweeps for its period, anything else for the value role's 300 ms. */
+static const char *const FOLLOW =
+    "{\"lumilang\":1,\"id\":\"follow\",\"root\":{\"type\":\"col\",\"children\":["
+    BAR("f", "v", ",\"ease\":\"follow\"") "]}}";
+
 static lumilang_report_t report;
 
 /* On the records build a bar's value is read off its drawn fill, a place off its record's box against its parent's. */
@@ -275,4 +280,32 @@ static void ranges(void)
     }
 }
 
-RUN_ALL(bars, parked, instances, snapped, placed, shared, ranges)
+/* A slot keeps the tick's low 24 bits: 4 h 40 min is 2^24 ms + 22,784 ms, so a cadence of 22,784 ms is what it
+ * would read if the gap were not held (ease_tick()). */
+#define CADENCE_MS 22784u
+#define LATE_MS (((4u * 60u) + 40u) * 60u * 1000u)
+
+/* First: a sweep runs with the clock until a test takes sweeps by hand (rig_sweeps_by_hand()), for the rest of the run. */
+static void late(void)
+{
+    world();
+    uint32_t start = rig_now();
+    load(FOLLOW, "{\"v\":0}");
+    rig_run(start + CADENCE_MS);
+    load(FOLLOW, "{\"v\":10}");
+    rig_run(start + 2 * CADENCE_MS);
+    load(FOLLOW, "{\"v\":20}");
+    rig_run(rig_now() + 400);
+    snprintf(got, sizeof got, "f %d 400 ms into the second retarget on the cadence; want under 20", bar("f"));
+    expect("a steady cadence sweeps for the follow period", bar("f") >= 10 && bar("f") < 20);
+    rig_run(start + 2 * CADENCE_MS + 2000);
+    rig_run(start + 2 * CADENCE_MS + LATE_MS);
+    load(FOLLOW, "{\"v\":30}");
+    int first = bar("f");
+    rig_run(rig_now() + 400);
+    snprintf(got, sizeof got, "f %d at the retarget 4 h 40 min later, %d 400 ms on; want 20 or 21, then 30", first, bar("f"));
+    expect("a retarget 4 h 40 min later starts where the value rests", first == 20 || first == 21);
+    expect("and sweeps for the value role, not a follow period it never had", bar("f") == 30);
+}
+
+RUN_ALL(late, bars, parked, instances, snapped, placed, shared, ranges)

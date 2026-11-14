@@ -1065,6 +1065,13 @@ MUTATIONS = {
              '    lumiv_t reading = bound(c, value);\n    (void) reading;')]),
     ],
     "test_lumilang_ease": [
+        ('a steady cadence sweeps for the follow period', 'a steady cadence sweeps for the follow period', [
+            (MOTION, '    uint32_t period = follow_step(last_ms, interval_ms);', '    uint32_t period = follow_step(last_ms, interval_ms) * 0;')]),
+        ('a retarget 4 h 40 min later starts where the value rests', 'a retarget 4 h 40 min later starts where the value rests', [
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->from, raw, 0);')]),
+        ('a retarget 4 h 40 min later sweeps for the value role', 'and sweeps for the value role, not a follow period it never had', [
+            (PROPERTY, '    if (since < EASE_HELD) return now;', '    if (since < EASE_HELD || since) return now;')]),
         ('the sweep holds every scale in 32 bits', 'the sweep holds a reading (its own grid) exactly in 32 bits', [
             (MATH, '    int32_t whole = from + (span >> 10) * p + (part >> 10), below = part & 1023;', '    int32_t whole = from + (span >> 10) * p, below = part & 1023;')]),
         ('the document builds', 'the document builds', [
