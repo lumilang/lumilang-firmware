@@ -2010,12 +2010,6 @@
    "lines": 19,
    "words": 183
   },
-  "panel/test/test_lumilang_action.c::3cf5aaa294": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 222,
-   "lines": 11,
-   "words": 131
-  },
   "panel/test/test_lumilang_action.c::6eb11d77fb": {
    "file": "panel/test/test_lumilang_action.c",
    "line": 461,
@@ -2033,12 +2027,6 @@
    "line": 607,
    "lines": 9,
    "words": 114
-  },
-  "panel/test/test_lumilang_action.c::d103fd72ac": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 1,
-   "lines": 64,
-   "words": 618
   },
   "panel/test/test_lumilang_algo.c::01e4563c35": {
    "file": "panel/test/test_lumilang_algo.c",

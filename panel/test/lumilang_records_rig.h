@@ -20,6 +20,8 @@ void rig_run(uint32_t ms);
 uint32_t rig_now(void);
 /* The shown record the document calls `id` as its dump row, the screen's then the top layer's; false: none shown. */
 bool rig_record(const char *id, lumilang_dump_record_t *row);
+/* The screen's `index`th dump row, hidden ones too, in the dump's order (the root first); false: past the last. */
+bool rig_row(int index, lumilang_dump_record_t *row);
 /* That record's text as drawn; "(none)" when none is shown or it has no text. */
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
@@ -30,6 +32,10 @@ void rig_screen_replace(void);
  * record rows a document loaded into it shows (0: none). */
 void *rig_pane(bool on_top);
 int rig_rows_in(void *pane);
+/* `pane` deleted with what it holds, as a sheet's container goes. */
+void rig_pane_delete(void *pane);
+/* As rig_record(), among the records `pane` draws; a NULL pane is the screen's then the top layer's. */
+bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
 /* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
  * objects among them, one line each; whether the top layer is hidden. */
 const void *rig_screen(void);
@@ -63,6 +69,11 @@ void rig_sweeps_by_hand(void);
 int rig_sweeps(void);
 int32_t rig_sweep_end(int index);
 void rig_sweep_to(int index, int32_t value);
+/* The value a bar on `min`..`max` shows, read off its drawn fill (the theme's accent along its middle row, a whole
+ * number of pixels, SPEC "Range and reading") to the nearest whole number; -1 when it is not shown. */
+int32_t rig_bar(const char *id, int32_t min, int32_t max);
+/* The colour (RGB565) the last frame drew at (`x`, `y`) of the display; 0 off the display. */
+uint16_t rig_pixel(int32_t x, int32_t y);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)
