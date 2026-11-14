@@ -23,7 +23,7 @@ static const char GRAPH[] =
     "\"trace\":{\"stroke-color\":\"fg\",\"stroke-width\":2}},"
     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":2,\"align\":\"end\",\"children\":["
     "{\"type\":\"box\",\"class\":\"card\",\"width\":80,\"height\":30,\"children\":["
-    "{\"type\":\"line\",\"id\":\"sys_fps\",\"class\":\"trace\",\"width\":\"fill\",\"height\":\"fill\","
+    "{\"type\":\"line\",\"id\":\"sys_trend\",\"class\":\"trace\",\"width\":\"fill\",\"height\":\"fill\","
     "\"poc-trend\":{\"value\":\"{fps}\",\"count\":30,\"min\":0,\"max\":60}}]}]}}";
 
 static lv_timer_t *s_sampler;
