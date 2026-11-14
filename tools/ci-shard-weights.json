@@ -76,7 +76,7 @@
   "A shadow is the same in every band": 92,
   "A shape's style classes reach the pixel": 28,
   "A shapes group draws its widget twin": 1,
-  "A shapes group is one widget and repaints per child": 3,
+  "A shapes group is one widget and repaints per child": 2,
   "A split document draws every screen as the whole one": 1,
   "A state change, a repeat and a text field behave as written on the records build": 6,
   "A state given to harness.py render reaches the picture": 18,

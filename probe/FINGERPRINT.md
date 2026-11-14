@@ -92,7 +92,7 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 |---|---|---|
 | an opt-in checkbox with the text "Allow this tool to collect telemetry of the setup procedure, this is vital to improve the board detection." | **replaced** (the owner, 2026-10-08) by the choice between the board list and the identify service. Beside the button there is one line linking to "What identification records", and the terms of service carry the usage sentence (§5.2) | using the service is what records. The list is the way to use the tool without sending anything |
 | deletion | "Delete this setup's record" removes, by the setup's key, the photos, free text and key link this client sent; the scan stays (SRV-43) | the person can always take back what identifies them, without an account |
-| library promotion from confirmations | scored soft confirmations: QR 1.0, digits 0.5, skipped 0.25, a failure −1.0. A fingerprint → config pair is promoted at a score ≥ 3.0 from ≥ 3 sessions on ≥ 2 days with at least one QR scan, **or** with one QR scan plus a maintainer's approval. Never from one confirmation alone, and every release is a reviewed PR (§5.5) | one person can repeat a setup. Days and sessions make a single source slower to count as several, and the release review catches the rest |
+| library promotion from confirmations | scored soft confirmations: kept on the glass 1.0, QR 1.0, digits 0.5, skipped 0.25, a failure −1.0. A fingerprint → config pair is promoted at a score ≥ 3.0 from ≥ 3 sessions on ≥ 2 days with at least one glass or QR confirmation, **or** with one such confirmation plus a maintainer's approval. Never from one confirmation alone, and every release is a reviewed PR (§5.5) | one person can repeat a setup. Days and sessions make a single source slower to count as several, and the release review catches the rest |
 | questions: shape and type always | asked only when the information gain is ≥ 0.2 bits, at most three, never after a confident match | each question costs attention; on a confident match it adds nothing |
 | contribution (maker, model, photo, shop link) | optional, after confirmation, behind a required tick box. The **text** is released under CC0 1.0, a dedication with no named licensee (the owner, 2026-10-08). The **photo** is used only to verify the settings, seen only by maintainers, and deleted once verified or after 30 days at most. It is never published and never kept with a library sample. It is re-encoded without metadata. Links are moderated before anything is public | a photo is evidence for a maintainer, not content. A photo can carry GPS and serials in its metadata |
 | path names | `/v1/identify`, `/s/{TOKEN}` | generic blocklists match `telemetry`, `fingerprint` and `analytics` (§6) |
@@ -714,6 +714,7 @@ in the vectors):
 
 | proof | weight | condition |
 |---|---|---|
+| kept on the glass | 1.0 | the session holds a kept attempt from the panel's own check (HW-73: its corner targets touched, a key, or its code typed), whose `{"t":"confirm"}` lines the flash tool received; ≥ `MIN_LOADED` loaded pins were compared, and the board's chip is the record's |
 | QR scanned | 1.0 | the plausibility check passes: the scan came ≤ 24 h after the outcome, the check digits are right, the colour order is right on colour panels, ≥ `MIN_LOADED` loaded pins were compared, and the board's chip is the record's |
 | digits typed | 0.5 | the digits are right |
 | proof skipped | 0.25 | success was reported without a proof |
@@ -723,12 +724,12 @@ in the vectors):
 **Promotion** of a fingerprint → board configuration pair. Confirmations of
 one board are clustered: a confirmation joins a cluster when its fingerprint
 is within the v1 distance `K.T_PINS` (0.4) of the cluster's representative, which is its first
-QR-scanned fingerprint (else its first). A cluster is **promotable** when
+glass or QR fingerprint (else its first). A cluster is **promotable** when
 either
 
 - its score is ≥ 3.0, from ≥ 3 distinct sessions on ≥ 2 distinct UTC days,
-  with at least one QR-scanned confirmation; or
-- it holds at least one QR-scanned confirmation **and** a maintainer approved
+  with at least one glass or QR confirmation; or
+- it holds at least one glass or QR confirmation **and** a maintainer approved
   it (`POST /v1/boards/pending/{pid}/approve`).
 
 A single confirmation alone is never promoted. At most 20 promotions per
@@ -751,6 +752,9 @@ moved. Adding an imported configuration to `boards/*.yml` stays a person's
 PR (HW-1).
 
 ### 5.6 Proof of a working screen: the QR code
+
+A panel built since 2026-11-14 draws no QR code (HW-39): its glass check stands in for the scan (§5.5). This
+section is what a panel built before draws and what the service still serves.
 
 After an identify session's outcome, the service returns a proof URL; the
 panel draws it as a QR code; the page asks the person to *"scan this code
@@ -996,7 +1000,7 @@ recorded").
 9. States (§5.5) are computed by the server. Confirmations are scored and
    clustered with the package's `promote()`. `GET /v1/boards/promotable`
    exports only clusters that pass the rule (≥ 3.0 from ≥ 3 sessions on
-   ≥ 2 days with a QR scan, or one QR scan plus a maintainer's approval), and
+   ≥ 2 days with a glass or QR confirmation, or one plus a maintainer's approval), and
    a test shows that a single confirmation is never exported. Pending
    confirmations live on as anonymous entries for up to 12 months.
 10. Contributions (SRV-30): a required tick-box version (`contribution-licence-2`)

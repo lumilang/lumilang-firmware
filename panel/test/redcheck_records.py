@@ -78,6 +78,26 @@ SHAPES_TRACE_EVERY_KEY = [(SHAPES, '    s_tr_bits |= i == g->n_key ? 0xFF : i < 
 SHAPES_COMPILE_NEVER_FOUND = [(SCOPE, '        else high = middle;\n    }\n    return low;', '        else high = middle;\n    }\n    return (uint16_t) (low * 0u + table->n_u);')]
 SHAPES_FLOATS_NOT_KEPT = [(SHAPES, '    if (!shape_points_keep((const uint16_t *) line_src(line), count)) return false;', '    if (count || !shape_points_keep((const uint16_t *) line_src(line), count)) return false;')]
 SHAPES_TURN_OFF_BY_ONE = [(SHAPES, '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL);', '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL) + 1.0f;')]
+SHAPES_AT_INDEX_ZERO = [(SHAPES, '    uintptr_t position = lumiv_ok(at) ? at_pos(context, at, index, total, NULL) : 0;', '    uintptr_t position = lumiv_ok(at) ? at_pos(context, at, 0 * index, total, NULL) : 0;')]
+SHAPES_DIRTY_FLUSH_TWICE = [(SHAPES, '#if LUMILANG_RECORDS\n        group_invalidate(g, &a);\n#else', '#if LUMILANG_RECORDS\n        group_invalidate(g, &a);\n        group_invalidate(g, &a);\n#else')]
+SHAPES_DIRTY_FULL_DROPS = [(SHAPES, '    else area_join(&d->a[best], r);\n}', '    else (void) best;\n}')]
+SHAPES_GROUP_CHILDREN_RECORDED = [(TREE_BUILD, '    if (!tree_container(&s_tree.n[at]) || kind == TK_SPACER) return true;', '    if ((!tree_container(&s_tree.n[at]) && kind != TK_SHAPES) || kind == TK_SPACER) return true;')]
+SHAPES_OLD_SCOPES_KEPT = [(LUMILANG, '    lumis_free(&s_scopes_owned);\n    s_doc_owned   = p->doc;', '    const lumilang_scopes_t *kept = s_scopes_owned;\n    s_doc_owned   = p->doc;'), (LUMILANG, '    s_scopes_building = NULL;\n    s_state_building = NULL;', '    s_scopes_building = kept;\n    s_state_building = NULL;')]
+SHAPES_OWN_STYLE_SIZE_UNREAD = [(SHAPES, '    if (!c->scopes->sizes_own || (lumiv_ok(own) && states_size(own.d, own.h))) return P(c, node, key);', '    if (!c->scopes->sizes_own) return P(c, node, key);\n    (void) own;')]
+SHAPES_PATCH_AS_FRAME = [(SHAPES, '    if (frame && !was_hidden && !(sh->paint_dyn & READ_TICK) && !box_clamped(&sh->box)) {', '    if ((1 || frame) && !was_hidden && !(sh->paint_dyn & READ_TICK) && !box_clamped(&sh->box)) {')]
+SHAPES_PATCH_INSTANCE_ZERO = [(PROPERTY, '    *i = (int32_t) (u & 0xFFu);', '    *i = 0 * (int32_t) (u & 0xFFu);')]
+SHAPES_PERCENT_SHORT = [(SHAPES, '    if (lumiv_vocab(v) == LUMIVV_PCT) return full * luminode_int(v.d, v.h) / 10000;', '    if (lumiv_vocab(v) == LUMIVV_PCT) return full * luminode_int(v.d, v.h) / 10001;')]
+SHAPES_PLACES_PLUS_ONE = [(SHAPES, '    int32_t dx = places ? places[2u * at] : (int32_t) instance * table->step_x;', '    int32_t dx = places ? places[2u * at] + 1 : (int32_t) instance * table->step_x;')]
+SHAPES_RANGE_DRAWS_LAST = [(SHAPES, '    for (uint16_t k = from; k < to; k++) {\n        if (shape_is_text(g, k)) {', '    for (uint16_t k = from; k + 1 < to; k++) {\n        if (shape_is_text(g, k)) {')]
+SHAPES_RUN_DRAW_LAST_FRAMED = [(SHAPES, '        for (uint32_t instance = from; instance < to; instance++)\n            if (frame_meets(&places[instance], top, bottom)) run_draw_one(', '        for (uint32_t instance = from; instance + 1 < to; instance++)\n            if (frame_meets(&places[instance], top, bottom)) run_draw_one(')]
+SHAPES_STEP_X_PLUS_ONE = [(SHAPES, '    int32_t dx = places ? places[2u * at] : (int32_t) instance * table->step_x;', '    int32_t dx = places ? places[2u * at] : (int32_t) instance * (table->step_x + 1);'), (SHAPES, '    int32_t dx = (int32_t) instance * table->step_x, dy', '    int32_t dx = (int32_t) instance * (table->step_x + 1), dy')]
+SHAPES_STROKES_WIDE_NEVER = [(SHAPES, 'static bool strokes_wide(ctx_t *context, lumiv_t node)\n{', 'static bool strokes_wide(ctx_t *context, lumiv_t node)\n{\n    if (lumiv_ok(node)) return false;')]
+SHAPES_VIS_IGNORES_HIDDEN = [(SHAPES, '    sh->vis = !sh->hidden && (sh->ld ?', '    sh->vis = (sh->ld ?')]
+SHAPES_FILL_TOKEN_SHIFTED = [(SHAPES, '        p->bg = token_of(v);\n        p->bg_opa = LV_OPA_COVER;\n        shape_hairline(', '        p->bg = token_of(v);\n        p->bg.red ^= 0x10;\n        p->bg_opa = LV_OPA_COVER;\n        shape_hairline(')]
+SHAPES_COMPILES_LEAKED = [(LUMILANG, '    names_free(&s_names_owned);\n    lumis_free(&s_scopes_owned);\n    s_doc_owned   = p->doc;', '    names_free(&s_names_owned);\n    s_scopes_owned = NULL;\n    s_doc_owned   = p->doc;')]
+SHAPES_FRAME_MARKS_UNMOVED = [(SHAPES, '    if (!moved || all) return;\n    shape_moving(g, k, sh);\n    shape_dirty(d, sh, had, &before, &paint);', '    if ((!moved && !frame) || all) return;\n    shape_moving(g, k, sh);\n    if (moved) shape_dirty(d, sh, had, &before, &paint);\n    else dirty_add(d, &sh->drawn);')]
+SHAPES_WORD_PICKED_REFUSED = [(SCOPE, 'static lumiv_t class_by_name(const ctx_t *c, lumiv_t v, const char *nm, unsigned len)\n{\n', 'static lumiv_t class_by_name(const ctx_t *c, lumiv_t v, const char *nm, unsigned len)\n{\n    const char *word = nm;\n    unsigned word_length = len;\n    for (int key = 0; word && key < LUMIK__COUNT; key++)\n        if (lumilang_value_id(key, word, word_length) != LUMIVV_FREE) return lumiv_none();\n')]
+SHAPES_WORD_PLAIN_REFUSED = [(PROPERTY, 'static __attribute__((noinline)) lumiv_t class_named(const ctx_t *context, lumiv_t name)\n{\n', 'static __attribute__((noinline)) lumiv_t class_named(const ctx_t *context, lumiv_t name)\n{\n    unsigned word_length = 0;\n    const char *word = lumiv_span(name, &word_length);\n    for (int key = 0; word && key < LUMIK__COUNT; key++)\n        if (lumilang_value_id(key, word, word_length) != LUMIVV_FREE) return lumiv_none();\n')]
 SHAPES_CAP_TIGHT = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n >= LUMILANG_SHAPES_MAX) {\n')
 SHAPES_CAP_LOOSE = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n > LUMILANG_SHAPES_MAX + 1) {\n')
 MUTATIONS = {
@@ -1026,6 +1046,42 @@ MUTATIONS = {
         ('and each holds under 80 B of heap', 'and each holds under 80 B of heap on the host\n', SHAPES_FLOATS_NOT_KEPT),
         ('and such a bar holds under 128 B', 'and such a bar holds under 128 B of heap an instance on the host\n', SHAPES_FLOATS_NOT_KEPT),
         ('a repeat turned by a step a float', 'a repeat turned by a step a float cannot add, patched 1 times, draws and marks as its instances written out\n', SHAPES_TURN_OFF_BY_ONE),
+        ('a `shapes` group of 14 cells is one', 'a `shapes` group of 14 cells is one record and none for the cells\n', SHAPES_GROUP_CHILDREN_RECORDED),
+        ('and draws all 14 cells itself', 'and draws all 14 cells itself\n', SHAPES_RUN_DRAW_LAST_FRAMED),
+        ('seven scattered cells relight in at most 4', 'seven scattered cells relight in at most 4 marked areas\n', SHAPES_DIRTY_FLUSH_TWICE),
+        ('and between them the areas still cover every', 'and between them the areas still cover every relit cell\n', SHAPES_DIRTY_FULL_DROPS),
+        ("a box's expr class in a bindingless repeat", "a box's expr class in a bindingless repeat is re-read per instance: cells 1..3 go dim, one lit cell left\n", SHAPES_PATCH_INSTANCE_ZERO),
+        ('and is not drawn: the static box alone', 'and is not drawn: the static box alone\n', SHAPES_VIS_IGNORES_HIDDEN),
+        ("both boxes are drawn in the new theme's", "both boxes are drawn in the new theme's `ok`\n", SHAPES_FILL_TOKEN_SHIFTED),
+        ('five instances, each at its own i', 'five instances, each at its own i\n', SHAPES_AT_INDEX_ZERO),
+        ('a box 70,000 px high covers the group,', 'a box 70,000 px high covers the group, not a 16-bit remainder of it\n', SHAPES_PATCH_AS_FRAME),
+        ('defaults stated or not, the same three boxes', 'defaults stated or not, the same three boxes\n', SHAPES_PERCENT_SHORT),
+        ('a class stating width 10 leaves the stated', "a class stating width 10 leaves the stated 100%: the boxes are the group's width\n", SHAPES_PERCENT_SHORT),
+        ('so does an own style stating width 10', 'so does an own style stating width 10\n', SHAPES_PERCENT_SHORT),
+        ('a width 10 an own style states under', 'a width 10 an own style states under a size class still sizes the box\n', SHAPES_OWN_STYLE_SIZE_UNREAD),
+        ('three replacements later, an empty screen holds no', 'three replacements later, an empty screen holds no entry or name\n', SHAPES_OLD_SCOPES_KEPT),
+        ("instance a's box sits at its x 20,", "instance a's box sits at its x 20, b's at its x 80: 60 px apart in groups 100 wide\n", SHAPES_RANGE_DRAWS_LAST),
+        ('a frame moves the box from y 20', 'a frame moves the box from y 20 % to 70 % and reads no state key\n', SHAPES_PATCH_AS_FRAME),
+        ('a patch still re-reads the width: the box', 'a patch still re-reads the width: the box widens to 20 px where it stands, repainting the sides it gained\n', SHAPES_PATCH_AS_FRAME),
+        ('a 2x4 nested grid draws the 8 boxes', 'a 2x4 nested grid draws the 8 boxes written out draws, where it draws them\n', SHAPES_PLACES_PLUS_ONE),
+        ('a patch hiding row 1 leaves the 4', 'a patch hiding row 1 leaves the 4 boxes of row 0, as written out\n', SHAPES_PLACES_PLUS_ONE),
+        ('off the hundredths grid, the lines still draw', 'off the hundredths grid, the lines still draw\n', SHAPES_RANGE_DRAWS_LAST),
+        ('and each holds under 300 B of heap', 'and each holds under 300 B of heap on the host\n', SHAPES_GROUP_CHILDREN_RECORDED),
+        ('a repeat of 4 boxes placed in even', 'a repeat of 4 boxes placed in even steps draws them written out, fresh and resized\n', SHAPES_AT_INDEX_ZERO),
+        ('a repeat of 4 boxes placed by a', 'a repeat of 4 boxes placed by a cosine, odd ones hidden draws them written out, fresh and resized\n', SHAPES_PLACES_PLUS_ONE),
+        ('a repeat of 3 boxes placed in even', 'a repeat of 3 boxes placed in even steps draws them written out, fresh and resized\n', SHAPES_AT_INDEX_ZERO),
+        ('a repeat of 2 boxes placed by a', 'a repeat of 2 boxes placed by a cosine, the odd one hidden draws them written out, fresh and resized\n', SHAPES_VIS_IGNORES_HIDDEN),
+        ('4 lines off the hundredths grid draw what', '4 lines off the hundredths grid draw what the same lines reading a key draw, and again resized\n', SHAPES_RANGE_DRAWS_LAST),
+        ('but one reading an eased binding, or whose', 'but one reading an eased binding, or whose class strokes past 255 px, stays a whole shape (over 200 B)\n', SHAPES_STROKES_WIDE_NEVER),
+        ('a repeat box that turns by a line,', 'a repeat box that turns by a line, which a box does not use, patched 1 times, draws and marks as its instances written out\n', SHAPES_STEP_X_PLUS_ONE),
+        ('a repeat sized by its index, patched 1', 'a repeat sized by its index, patched 1 times, draws and marks as its instances written out\n', SHAPES_PLACES_PLUS_ONE),
+        ('a document with no expression, after it, holds', 'a document with no expression, after it, holds no compile\n', SHAPES_COMPILES_LEAKED),
+        ('a frame that lands it on the same', 'a frame that lands it on the same pixels marks nothing\n', SHAPES_FRAME_MARKS_UNMOVED),
+        ('and the next frame keeps that width', 'and the next frame keeps that width\n', SHAPES_FRAME_MARKS_UNMOVED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a condition in a list\n', SHAPES_WORD_PICKED_REFUSED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a condition in a list, 40 classes before it (indexed)\n', SHAPES_WORD_PICKED_REFUSED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a plain name\n', SHAPES_WORD_PLAIN_REFUSED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a plain name, 40 classes before it (indexed)\n', SHAPES_WORD_PLAIN_REFUSED),
     ],
     "test_lumilang_repeat": [
         ('instances take numbered ids', 'a `repeat` block builds `count` instances with `<id>_<n>` ids', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',
@@ -1167,6 +1223,15 @@ MUTATIONS = {
              '    lumiv_t reading = bound(c, value);\n    (void) reading;')]),
     ],
     "test_lumilang_ease": [
+        ('a steady cadence sweeps for the follow period', 'a steady cadence sweeps for the follow period', [
+            (MOTION, '    uint32_t period = follow_step(last_ms, interval_ms);', '    uint32_t period = follow_step(last_ms, interval_ms) * 0;')]),
+        ('a retarget 4 h 40 min later starts where the value rests', 'a retarget 4 h 40 min later starts where the value rests', [
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->from, raw, 0);')]),
+        ('a retarget 4 h 40 min later sweeps for the value role', 'and sweeps for the value role, not a follow period it never had', [
+            (PROPERTY, '    if (since < EASE_HELD) return now;', '    if (since < EASE_HELD || since) return now;')]),
+        ('the sweep holds every scale in 32 bits', 'the sweep holds a reading (its own grid) exactly in 32 bits', [
+            (MATH, '    int32_t whole = from + (span >> 10) * p + (part >> 10), below = part & 1023;', '    int32_t whole = from + (span >> 10) * p, below = part & 1023;')]),
         ('the document builds', 'the document builds', [
             (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
              '        have->ease = ease_slot_of(value);\n        tree_refused("ease");\n        return false;\n    }\n    return true;')]),
@@ -1177,8 +1242,8 @@ MUTATIONS = {
             (MOTION, '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);',
              '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);\n    if (m.ms) anim_run(&s->to, NULL, 0, 1, m, 0);')]),
         ('a sweep starts from where the value was', 'a sweep starts from where the value was', [
-            (MOTION, '    s->from = (float) from;',
-             '    s->from = (float) to;\n    (void) from;')]),
+            (MOTION, '    s->from = from;',
+             '    s->from = to;\n    (void) from;')]),
         ('a frame moves the reader of its own binding', 'a frame moves the reader of its own binding', [
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease == fed) continue;')]),
@@ -1189,11 +1254,11 @@ MUTATIONS = {
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease != fed) break;')]),
         ('a retarget starts from where the value is, and replaces the sweep', 'a retarget starts from where the value is, and replaces the sweep', [
-            (MOTION, '    double from = ease_now(s);',
-             '    double from = s->to;')]),
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->to, raw, 0);')]),
         ('and the reader goes on from there', 'and the reader goes on from there', [
-            (MOTION, '    double from = ease_now(s);',
-             '    double from = s->from;')]),
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->from, raw, 0);')]),
         ('the end of the sweep is the target', 'the end of the sweep is the target', [
             (LUMILANG, '    if (s->p == p) return;',
              '    if (s->p == p || p == EASE_SPAN) return;')]),
@@ -1207,8 +1272,8 @@ MUTATIONS = {
             (MOTION, '    double raw = lumiv_dbl(el);',
              '    double raw = lumiv_dbl(el) + 1.0;')]),
         ('one animation per eased instance that moved', 'one animation per eased instance that moved', [
-            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
-             '    } else if (s) ease_retarget(s, raw);')]),
+            (MOTION, "    if (number_scaled(target, 1, s->shift) != s->to) {   /* a target past the slot's 2^29",
+             "    if (s) {   /* a target past the slot's 2^29")]),
         ('an expression reading an eased name reads the eased value, in its own instance', 'an expression reading an eased name reads the eased value, in its own instance', [
             (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
              '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) != instance)')]),
@@ -1228,8 +1293,8 @@ MUTATIONS = {
             (MOTION, '    s->p = m.ms ? 0 : EASE_SPAN;',
              '    s->p = 0;')]),
         ('only the coordinate that moved sweeps', 'only the coordinate that moved sweeps', [
-            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
-             '    } else if (s) ease_retarget(s, raw);')]),
+            (MOTION, "    if (number_scaled(target, 1, s->shift) != s->to) {   /* a target past the slot's 2^29",
+             "    if (s) {   /* a target past the slot's 2^29")]),
         ('an eased x coordinate places the widget through the sweep', 'an eased x coordinate places the widget through the sweep', [
             (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
              '        bool named = lumiv_ok(comp[1]) && comp[1].h == binding;')]),

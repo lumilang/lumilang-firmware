@@ -124,7 +124,6 @@ fifo  # queue discipline, industry term
 vcpu  # virtual CPU, Kubernetes resource term
 pvc  # Kubernetes PersistentVolumeClaim
 kubernetes  # product name
-quirc  # QR decoding library name
 gnd  # ground pin, standard term
 en  # ISO 639 language code
 de  # ISO 639 language code
