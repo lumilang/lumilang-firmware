@@ -51,6 +51,9 @@ static const char *text_of(const char *id)
  * refused it. */
 static bool put(const confirm_geometry_t *geometry, const confirm_ask_t *ask, const confirm_view_t *view, bool paper, bool load)
 {
+    static const char *const LAYERS[] = {"sys_overlay"};   /* named once, as panel/main/main.c names its layers at start */
+    static bool named;
+    if (!named) named = lumilang_layers_name(LAYERS, 1) == LUMILANG_OK;
     char state[512];
     document_text_t text = {.text = state, .size = sizeof state};
     confirm_pattern_state(&text, geometry, ask, view, paper);
