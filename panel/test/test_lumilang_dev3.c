@@ -658,6 +658,32 @@ static void a_render_reports_its_depth(void)
     else passed();
 }
 
+/* @req UI-20 */
+static void the_overlay_takes_a_state_without_a_load(void)
+{
+    lumilang_report_t report;
+    world();
+    esp_err_t loaded = lumilang_overlay_load("dev3", DOC, S_A, &report);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t before = { 0 }, after = { 0 };
+    bool shown = rig_record_in(rig_overlay(), "txt", &before);
+    int builds = lumilang_builds_debug();
+    esp_err_t patched = lumilang_overlay_patch(S_B);
+    rig_run(rig_now() + 5);
+    bool kept = rig_record_in(rig_overlay(), "txt", &after) && after.record == before.record;
+    start("lumilang_overlay_patch() gives the overlay's document a state in place");
+    if (loaded != ESP_OK || !shown || patched != ESP_OK || lumilang_builds_debug() != builds || !kept || !after.text || strcmp(after.text, "10:20:31"))
+        broke("load %s, shown %d, patch %s, %d build(s), same record %d, text \"%s\".", esp_err_to_name(loaded), shown, esp_err_to_name(patched),
+              lumilang_builds_debug() - builds, kept, after.text ? after.text : "(none)");
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+    start("and with no overlay up it is refused");
+    esp_err_t refused = lumilang_overlay_patch(S_A);
+    if (refused != ESP_ERR_INVALID_STATE) broke("with none up it answered %s.", esp_err_to_name(refused));
+    else passed();
+}
+
 static void a_state_patch_over_a_foreign_screen_is_refused(void)
 {
     lumilang_report_t rep;
@@ -818,6 +844,7 @@ int main(void)
     a_sheet_render_leaves_the_screens_patch_recording();
     a_render_reports_its_depth();
     a_state_patch_over_a_foreign_screen_is_refused();
+    the_overlay_takes_a_state_without_a_load();
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
