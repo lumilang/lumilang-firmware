@@ -13,7 +13,7 @@ which values and which node kind reads which key. This writes, into
                         property names and closed values alike, searched by
                         binary search over a span (no NUL)
     lumilang_value.c       the unit-suffix table and its fixed walker
-    lumilang_tables.h      which node kinds read a key (KNOWN_KINDS, kind_of())
+    lumilang_tables.h      which node kinds read a key (KNOWN_KINDS)
                         and a class's layout keys (CLASS_IDX1); lumilang.c only
 
 **Output is committed, not built.** A build that regenerated these would make
@@ -508,7 +508,7 @@ def node_kinds(definitions, table):
 
 
 def emit_tables(schema, table):
-    """KNOWN_KINDS, kind_of() and CLASS_IDX1, which lumilang.c alone includes."""
+    """KNOWN_KINDS and CLASS_IDX1, which lumilang.c alone includes."""
     defs = schema["$defs"]
     kinds = node_kinds(defs, table)
     nodes = {n for n, _, _ in kinds if n != "K_REPEAT"}
@@ -523,10 +523,7 @@ def emit_tables(schema, table):
         readers = [n for n, _, props in kinds if k in props]
         mask = "K_ANY" if nodes <= set(readers) else " | ".join(readers)
         L.append("    [%s] = %s," % (cid(k, "LUMIK_"), mask))
-    L += ["};", "", "static unsigned kind_of(int voc)", "{", "    switch (voc) {"]
-    for n, ts, _ in kinds:
-        L.append("    %s return %s;" % (" ".join("case %s:" % cid(t, "LUMIVV_") for t in ts), n))
-    L += ["    default: return 0;", "    }", "}", "",
+    L += ["};", "",
           "/* A class's layout keys, one-based: $defs/patch minus %s. */" % ", ".join(PATCH_ONLY),
           "static const unsigned char CLASS_IDX1[LUMIK__COUNT] = {"]
     layout = [k for k in defs["patch"]["properties"] if k not in PATCH_ONLY]
