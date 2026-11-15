@@ -1350,23 +1350,11 @@
    "lines": 16,
    "words": 166
   },
-  "panel/main/panel_gesture.c::6df4f1c609": {
-   "file": "panel/main/panel_gesture.c",
-   "line": 102,
-   "lines": 11,
-   "words": 119
-  },
   "panel/main/panel_gesture.c::8a63f5023a": {
    "file": "panel/main/panel_gesture.c",
    "line": 685,
    "lines": 7,
    "words": 101
-  },
-  "panel/main/panel_gesture.c::9ca9de267e": {
-   "file": "panel/main/panel_gesture.c",
-   "line": 209,
-   "lines": 28,
-   "words": 327
   },
   "panel/main/panel_gesture.c::a3f113e0cd": {
    "file": "panel/main/panel_gesture.c",
@@ -1775,42 +1763,6 @@
    "line": 49,
    "lines": 26,
    "words": 330
-  },
-  "panel/main/ui_recycler.c::2ed3120ac6": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 257,
-   "lines": 17,
-   "words": 182
-  },
-  "panel/main/ui_recycler.c::3cca756507": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 456,
-   "lines": 17,
-   "words": 181
-  },
-  "panel/main/ui_recycler.c::f5d9894c02": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 1,
-   "lines": 58,
-   "words": 523
-  },
-  "panel/main/ui_recycler.c::90613b3c3f": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 245,
-   "lines": 10,
-   "words": 101
-  },
-  "panel/main/ui_recycler.c::fa32e02f91": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 312,
-   "lines": 11,
-   "words": 112
-  },
-  "panel/main/ui_recycler.h::390be9ff24": {
-   "file": "panel/main/ui_recycler.h",
-   "line": 2,
-   "lines": 40,
-   "words": 407
   },
   "panel/main/ui_settings.c::62e0ca8e67": {
    "file": "panel/main/ui_settings.c",
@@ -4832,6 +4784,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5408,
+ "measured": 5409,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
