@@ -12,10 +12,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "lumilang_doc.h"   /* lumilang_load_parsed_into(): a document the test parsed itself */
 #include "lumilang_records_rig.h"
 #include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
-#include "luminode.h"
 
 static char got[160];
 
@@ -43,7 +41,7 @@ static void ok_null(const char *have, const char *what)
 
 static lumilang_report_t g_rep;
 static uint16_t s_ground;   /* the screen's colour where nothing is drawn */
-static void *s_pane;        /* the sheet render_sheet() drew into; NULL: the screen */
+static void *s_pane;        /* the layers' plane after render_sheet(); NULL: the screen */
 
 static esp_err_t render(const char *doc, const char *state)
 {
@@ -55,12 +53,12 @@ static esp_err_t render(const char *doc, const char *state)
     return built;
 }
 
-/* `doc` drawn as a sheet beside the screen, where `set` is refused: only the screen's own document writes local state. */
+/* `doc` drawn in the rig's layer over the screen. */
 static esp_err_t render_sheet(const char *doc, const char *state)
 {
     memset(&g_rep, 0, sizeof g_rep);
-    s_pane = rig_pane(false);
-    esp_err_t built = lumilang_load_into(s_pane, doc, state, &g_rep);
+    s_pane = rig_overlay();
+    esp_err_t built = rig_sheet_load(doc, state, &g_rep);
     rig_run(rig_now() + 5);
     return built;
 }
@@ -258,16 +256,9 @@ static void a_nav_becomes_a_prefixed_verb(void)
     ok_eq(g_rep.ignored_props, 0, "and nothing about it is reported unread");
 }
 
-static void a_set_action_is_refused_and_counted(void)
+static void an_absent_verb_emits_nothing_uncounted(void)
 {
     world();
-
-    ok_eq(render_sheet("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"s\","
-                 "\"text\":\"Write\",\"on\":{\"tap\":{\"set\":{\"x\":1}}}}}",
-                 NULL), ESP_OK, "a button asking to write the state renders");
-    ok_null(tap_of("s"),
-            "and emits nothing: `set` is not performed");
-    ok_eq(g_rep.ignored_props, 1, "and it is counted as ignored");
 
     ok_eq(render_sheet("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"s\","
                  "\"text\":\"Go\",\"on\":{\"tap\":{\"emit\":{\"$\":\"absent\"}}}}}",
@@ -597,17 +588,17 @@ static void a_second_sheet_leaves_the_first_ones_connector(void)
     ok_eq(render_route("", "\"route\":{\"from\":\"a.e\",\"to\":\"b.w\",\"shape\":\"straight\"}"), ESP_OK, "a routed line renders");
     ok_eq(lumilang_route_refresh(), 1, "one line is routed");
     lumilang_report_t second_report;
-    ok_eq(lumilang_load_into(rig_pane(false), "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":10,\"height\":10}}", NULL,
-                          &second_report), ESP_OK,
-          "a second sheet renders");
+    ok_eq(rig_sheet_load("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":10,\"height\":10}}", NULL, &second_report),
+          ESP_OK, "a second sheet renders");
     ok_eq(lumilang_route_refresh(), 1, "the first sheet's line is still routed");
     rig_screen_replace();
     ok_eq(lumilang_route_refresh(), 0, "and leaves the registry when its sheet goes");
 }
 
-/* @req UI-19 - a sheet reads its own node's `when`, not the one memoised for a document that stood at its address: the first
- * leaves the memo naming its root's `when`, and the second is parsed there with another member in that place, shaped as a `when`. */
-static void a_sheet_does_not_read_a_freed_documents_when(void)
+/* @req UI-19 - a layer reads its own node's `when`, not the one memoised for a document that stood at its address: the first
+ * leaves the memo naming its root's `when`, closed and freed, and the second, parsed where it stood, has another member in
+ * that place, shaped as a `when`. */
+static void a_layer_does_not_read_a_freed_documents_when(void)
 {
     static const char first_text[] = "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"id\":\"r\",\"width\":30,\"height\":30,"
                                       "\"when\":{\"landscape\":{\"width\":50}}}}";
@@ -617,18 +608,14 @@ static void a_sheet_does_not_read_a_freed_documents_when(void)
     lumilang_report_t report;
     lumilang_dump_record_t row;
     ok_eq(lumilang_load("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &report), ESP_OK, "a screen first, which starts the memo empty");
-    void *holder = rig_pane(false);
-    struct luminode_doc *first = luminode_parse(first_text, sizeof first_text - 1, NULL);
-    ok_eq(lumilang_load_parsed_into(holder, first, 0, sizeof first_text - 1, NULL, &report), ESP_OK, "the first sheet renders");
+    ok_eq(rig_sheet_load(first_text, NULL, &report), ESP_OK, "the first layer document renders");
     rig_run(rig_now() + 5);
-    ok_eq(rig_record_in(holder, "r", &row) ? row.area.x2 - row.area.x1 + 1 : -1, 50, "its landscape `when` applies");
-    rig_pane_delete(holder);
-    struct luminode_doc *second = luminode_parse(second_text, sizeof second_text - 1, NULL);
-    ok(second == first, "the second document is parsed where the first stood");
-    holder = rig_pane(false);
-    ok_eq(lumilang_load_parsed_into(holder, second, 0, sizeof second_text - 1, NULL, &report), ESP_OK, "the second sheet renders");
+    ok_eq(rig_record_in(rig_overlay(), "r", &row) ? row.area.x2 - row.area.x1 + 1 : -1, 50, "its landscape `when` applies");
+    lumilang_layer_close(RIG_SHEET);
+    rig_run(rig_now() + 5);   /* the close's deferred free */
+    ok_eq(rig_sheet_load(second_text, NULL, &report), ESP_OK, "the second layer document renders");
     rig_run(rig_now() + 5);
-    ok_eq(rig_record_in(holder, "r", &row) ? row.area.x2 - row.area.x1 + 1 : -1, 30, "and takes no `when` of the first");
+    ok_eq(rig_record_in(rig_overlay(), "r", &row) ? row.area.x2 - row.area.x1 + 1 : -1, 30, "and takes no `when` of the first");
 }
 
 /* @req UI-37 @req UI-16 - a connector takes no grid cell either: listed first
@@ -795,10 +782,10 @@ static void a_pressed_look_needs_no_transition(void)
 }
 
 RUN_ALL(the_verbs_a_widget_carries, flow_dots_are_spaced_by_length, a_route_takes_its_points_from_the_layout,
-        a_second_sheet_leaves_the_first_ones_connector, a_sheet_does_not_read_a_freed_documents_when,
+        a_second_sheet_leaves_the_first_ones_connector, a_layer_does_not_read_a_freed_documents_when,
         a_route_takes_no_grid_cell, a_route_is_simplified_to_its_own_stroke, a_trend_keeps_the_readings_and_draws_them,
         a_change_carries_its_value, a_hold_is_registered_once, a_note_travels_to_the_widget, a_nav_becomes_a_prefixed_verb,
-        a_verb_string_and_an_expression_flag, a_set_action_is_refused_and_counted, every_nav_carries_its_own_verb,
+        a_verb_string_and_an_expression_flag, an_absent_verb_emits_nothing_uncounted, every_nav_carries_its_own_verb,
         a_bound_emit_is_the_state_s_string, a_name_is_stored_once, an_unread_property_is_counted_and_named,
         a_line_draws_its_points_and_style, a_polygon_fills_in_one_pass, packed_points_are_not_read_as_names,
         a_line_draws_at_its_own_position_not_the_origin, a_pressed_look_needs_no_transition,

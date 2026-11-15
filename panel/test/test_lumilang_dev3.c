@@ -695,17 +695,17 @@ static void a_layer_goes_with_a_screen_somebody_else_deletes(void)
 }
 
 /* @req DEV-3 */
-static void a_sheet_render_leaves_the_screens_patch_recording(void)
+static void a_layer_load_leaves_the_screens_patch_recording(void)
 {
     lumilang_report_t report, sheet_report;
     esp_err_t patched;
     world();
     render_and_drop(DOC, S_A, &report);
-    esp_err_t drawn = lumilang_load_into(rig_pane(true), DOC_EDITED, S_A, &sheet_report);
+    esp_err_t drawn = lumilang_layer_load("high", DOC_EDITED, S_A, &sheet_report);
     render_t after = patch_state(S_B, &report, &patched);
-    start("a sheet rendered over the screen does not make the screen's next value rebuild");
+    start("a layer loaded over the screen does not make the screen's next value rebuild");
     if (drawn != ESP_OK || patched != ESP_OK || rebuilt(&after) || strcmp(rig_text("txt"), "10:20:31"))
-        broke("sheet %s, patch %s, built %d, text \"%s\".", esp_err_to_name(drawn), esp_err_to_name(patched), after.built, rig_text("txt"));
+        broke("layer %s, patch %s, built %d, text \"%s\".", esp_err_to_name(drawn), esp_err_to_name(patched), after.built, rig_text("txt"));
     else passed();
 }
 
@@ -1126,7 +1126,7 @@ int main(void)
     what_runs_stops_and_a_page_hides();
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
     a_layer_goes_with_a_screen_somebody_else_deletes();
-    a_sheet_render_leaves_the_screens_patch_recording();
+    a_layer_load_leaves_the_screens_patch_recording();
     a_render_reports_its_depth();
     a_state_patch_over_a_foreign_screen_is_refused();
     the_overlay_takes_a_state_without_a_load();

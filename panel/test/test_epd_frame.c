@@ -391,17 +391,22 @@ static void check_text_spacing(lv_obj_t *screen)
     lv_text_get_size(&wide, "spaced", font, LETTER, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     lv_text_get_size(&narrow, "spaced", font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     expect(wide.x != narrow.x, "a letter space would widen the text (the record check below can fail)");
+    lv_obj_delete(holder);
+    static const char *const layers[] = { "spacing" };
+    lumilang_layers_name(layers, 1);
+    lv_obj_t *plane = lv_layer_sys();   /* the layers' container: its spaces are what a text would take */
+    lv_obj_set_style_text_letter_space(plane, LETTER, 0);
+    lv_obj_set_style_text_line_space(plane, LINE, 0);
     lumilang_report_t report;
     lv_area_t area, plain_area;
-    bool drawn = lumilang_load_into(holder, document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &area);
+    bool drawn = lumilang_layer_load("spacing", document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &area);
     expect(drawn, "a row of plain labels draws each as a label record");
-    lv_obj_delete(holder);
-    lv_obj_t *plain = lv_obj_create(screen);
-    lv_obj_remove_style_all(plain);
-    drawn = drawn && lumilang_load_into(plain, document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &plain_area);
+    lv_obj_remove_local_style_prop(plane, LV_STYLE_TEXT_LETTER_SPACE, 0);
+    lv_obj_remove_local_style_prop(plane, LV_STYLE_TEXT_LINE_SPACE, 0);
+    drawn = drawn && lumilang_layer_load("spacing", document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &plain_area);
     expect(drawn && lv_area_get_width(&area) == lv_area_get_width(&plain_area) && lv_area_get_height(&area) == lv_area_get_height(&plain_area),
-           "a label record is as big in a spaced parent as in a plain one: its glyph advances, no letter space");
-    lv_obj_delete(plain);
+           "a label record is as big over a spaced container as over a plain one: its glyph advances, no letter space");
+    lumilang_layer_close("spacing");
 }
 
 /* --- a tri-colour SSD1683: RGB565 drawn by LVGL, three inks, two planes (HW-46, UI-102) --- */
