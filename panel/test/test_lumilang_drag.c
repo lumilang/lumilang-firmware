@@ -2,8 +2,8 @@
  * against the value range, wrap and accumulate, relative travel, the step a
  * release snaps to, and where the finger is read: the slop, the dead zone
  * and the grab area; and a knob's blend of turn and height by the finger's distance
- * from it (#1268); and the fixed-point rounding a box's place and a millimetre length take (lumilang_math.h).
- * @req UI-57 @req UI-68 @req UI-7
+ * from it (#1268); and lumilang_math.h's fixed-point rounding and exact two-word products.
+ * @req UI-57 @req UI-68 @req UI-7 @req FMT-30
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_drag test_lumilang_drag.c -I../../lumilang/engine -I../../lumilang/include -lm && ./test_lumilang_drag
  */
@@ -973,6 +973,82 @@ static void placement_rounds_exactly(void)
 
 }
 
+/* The two-word products against a 64-bit reference; the misses each helper had. */
+enum { WIDE, HALVES, SIGNED, SIGNED_HALVES, FLOOR, ROUND, CROSS, CROSS_SIGN, PRODUCT_HELPERS };
+static long product_misses[PRODUCT_HELPERS];
+
+static uint64_t two_words(uint32_t high, uint32_t low) { return (uint64_t) high << 32 | low; }
+
+static void product_pair(uint32_t first, uint32_t second, unsigned shift)
+{
+    uint64_t unsigned_product = (uint64_t) first * second;
+    int64_t signed_product = (int64_t) (int32_t) first * (int32_t) second;
+    uint32_t high, low;
+    fixed_multiply_wide(first, second, &high, &low);
+    product_misses[WIDE] += two_words(high, low) != unsigned_product;
+    fixed_product_halves(first, second, &high, &low);
+    product_misses[HALVES] += two_words(high, low) != unsigned_product;
+    fixed_signed_product_halves((int32_t) first, (int32_t) second, &high, &low);
+    product_misses[SIGNED_HALVES] += two_words(high, low) != (uint64_t) signed_product;
+    fixed_multiply_signed((int32_t) first, (int32_t) second, &high, &low);
+    product_misses[SIGNED] += two_words(high, low) != (uint64_t) signed_product;
+    product_misses[FLOOR] += fixed_wide_floor(high, low, shift) != (int32_t) (uint32_t) (signed_product >> shift);
+    product_misses[ROUND] += fixed_multiply_round((int32_t) first, (int32_t) second, shift)
+                             != (int32_t) (uint32_t) ((signed_product + ((int64_t) 1 << (shift - 1))) >> shift);
+}
+
+static void product_cross(int32_t first, int32_t second, int32_t third, int32_t fourth)
+{
+    int64_t want = (int64_t) first * second - (int64_t) third * fourth;
+    uint32_t high, low;
+    fixed_cross_wide(first, second, third, fourth, &high, &low);
+    product_misses[CROSS] += two_words(high, low) != (uint64_t) want;
+    product_misses[CROSS_SIGN] += fixed_cross_sign(first, second, third, fourth) != (want > 0) - (want < 0);
+}
+
+/* xorshift32, cut to a random width and sign: carries across the 16-bit halves and small factors both come up. */
+static uint32_t random_factor(void)
+{
+    static uint32_t state = 2463534242u;
+    uint32_t words[3];
+    for (int word = 0; word < 3; word++) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        words[word] = state;
+    }
+    uint32_t factor = words[0] >> (words[1] % 32);
+    return words[2] & 1 ? 0u - factor : factor;
+}
+
+static void wide_products_are_exact(void)
+{
+    static const uint32_t edges[] = { 0, 1, 2, 3, 0x7FFFu, 0x8000u, 0xFFFFu, 0x10000u, 0x10001u, 0x8000FFFFu, 0x7FFF8000u,
+                                      0xFFFF0000u, 0x12345678u, 0xDEADBEEFu, 0x7FFFFFFFu, 0x80000000u, 0x80000001u,
+                                      0xFFFFFFFEu, 0xFFFFFFFFu };
+    enum { EDGES = sizeof edges / sizeof edges[0] };
+    for (unsigned first = 0; first < EDGES; first++)
+        for (unsigned second = 0; second < EDGES; second++) {
+            for (unsigned shift = 1; shift <= 32; shift++) product_pair(edges[first], edges[second], shift);
+            for (unsigned third = 0; third < EDGES; third++)
+                for (unsigned fourth = 0; fourth < EDGES; fourth++)
+                    product_cross((int32_t) edges[first], (int32_t) edges[second], (int32_t) edges[third], (int32_t) edges[fourth]);
+        }
+    for (long draw = 0; draw < 1000000; draw++) {
+        uint32_t first = random_factor(), second = random_factor();
+        product_pair(first, second, 1 + (first ^ second) % 32);
+        product_cross((int32_t) first, (int32_t) second, (int32_t) random_factor(), (int32_t) random_factor());
+    }
+    near(product_misses[WIDE], 0, "a x b in two words is exact on this ISA's core, every edge pair and a million random");
+    near(product_misses[HALVES], 0, "and from four 16-bit products, the core of an ISA without a high multiply");
+    near(product_misses[SIGNED], 0, "a signed product in two words is exact on this ISA's core");
+    near(product_misses[SIGNED_HALVES], 0, "and from the unsigned halves, each negative factor's partner taken off");
+    near(product_misses[FLOOR], 0, "a two-word value shifted 1..32 and floored keeps its low 32 bits");
+    near(product_misses[ROUND], 0, "a product over 2^shift rounds half up, for every shift 1..32");
+    near(product_misses[CROSS], 0, "a x b - c x d is exact in two words, every edge quadruple");
+    near(product_misses[CROSS_SIGN], 0, "and its sign is -1, 0 or 1 as the exact value's");
+}
+
 int main(int nargs, const char *argv[])
 {
     linear();
@@ -993,6 +1069,7 @@ int main(int nargs, const char *argv[])
     polar_in_integers();
     polar_parts();
     placement_rounds_exactly();
+    wide_products_are_exact();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;
