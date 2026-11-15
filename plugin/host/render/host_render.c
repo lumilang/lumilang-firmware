@@ -183,7 +183,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         down = s_edge[edge].down;
         data->continue_reading = 1;   /* then the rest, then the live point */
     }
-    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
+    lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
     data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;

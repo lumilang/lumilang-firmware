@@ -186,6 +186,7 @@ static void read_cb(lv_indev_t *i, lv_indev_data_t *d)
     d->point.x = s_px;
     d->point.y = s_py;
     d->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_input(s_px, s_py, s_pressed, lv_tick_get());
 }
 
 /* 33 ms of main.c's loop on a virtual clock */

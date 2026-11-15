@@ -162,28 +162,22 @@ __attribute__((weak)) void sim_control_service(void)
  * here writes it since LAB-23 - a stroke is played by ctrl_stroke.c. */
 board_pointer_t g_board_pointer = { .x = 0, .y = 0, .pressed = false };
 
-/* How the channel gets its finger onto whatever input device the board made.
+/* How the channel gets its finger onto whatever pointer the board reads.
  *
- * The same wrapping panel_gesture.c does: keep the read callback that is
- * there and answer over the top of it. While a stroke is injected it owns the
- * pointer completely and the hardware is not looked at, so a controller stuck
- * on a press cannot swallow it; the callback underneath is still read, to
- * notice that stuck press. Not a second lv_indev: two pointer devices
+ * A LumiLang pointer filter, as panel_gesture.c's recogniser is: it sees the
+ * board's sample and answers over the top of it. While a stroke is injected it
+ * owns the pointer completely and the hardware is not looked at, so a
+ * controller stuck on a press cannot swallow it; the board's sample is still
+ * read, to notice that stuck press. Not a second pointer: two pointers
  * delivering the same press is two presses. @req LAB-23 */
-static lv_indev_read_cb_t s_inner;
 
 static portMUX_TYPE s_stroke_lock = portMUX_INITIALIZER_UNLOCKED;
 void stroke_lock(void)   { portENTER_CRITICAL(&s_stroke_lock); }
 void stroke_unlock(void) { portEXIT_CRITICAL(&s_stroke_lock); }
 
-static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void ctrl_read_cb(lumilang_sample_t *sample)
 {
-    if (s_inner) {
-        s_inner(indev, data);
-    } else {
-        data->state = LV_INDEV_STATE_RELEASED;
-    }
-    stroke_pt_t hw = { data->state == LV_INDEV_STATE_PRESSED, data->point.x, data->point.y };
+    stroke_pt_t hw = { sample->down, sample->x, sample->y };
     stroke_pt_t out;
     uint32_t now = lv_tick_get();
     unsigned secs;
@@ -193,10 +187,9 @@ static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
                  secs, hw.x, hw.y);
     }
     if (stroke_read(now, hw, &out)) {
-        data->point.x = out.x;
-        data->point.y = out.y;
-        data->state = out.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        data->continue_reading = false;
+        sample->x = out.x;
+        sample->y = out.y;
+        sample->down = out.pressed;
     }
 }
 
@@ -2189,10 +2182,8 @@ esp_err_t ctrl_init(void)
         return err;
     }
 
-    lv_indev_t *indev = lv_indev_get_next(NULL);
-    if (indev) {
-        s_inner = lv_indev_get_read_cb(indev);
-        lv_indev_set_read_cb(indev, ctrl_read_cb);
+    if (lv_indev_get_next(NULL)) {
+        lumilang_input_filter(ctrl_read_cb);
     } else {
         /* Said rather than assumed. Every other verb still works; TAP, SWIPE
          * and the stroke verbs have nowhere to put a finger, and a channel

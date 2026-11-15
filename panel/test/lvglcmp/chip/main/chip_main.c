@@ -61,7 +61,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     (void) indev;
     data->state = LV_INDEV_STATE_RELEASED;
 #if LVGLCMP_ARM_lumilang
-    lumilang_touch_sample(data->point.x, data->point.y, false, lv_tick_get());
+    lumilang_input(data->point.x, data->point.y, false, lv_tick_get());
 #endif
 }
 

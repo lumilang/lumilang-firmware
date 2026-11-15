@@ -83,6 +83,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     data->point.x = s_touch_x;
     data->point.y = s_touch_y;
     data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
 }
 
 static bool settled(void) { return !lv_anim_count_running() && !s_display->inv_p; }

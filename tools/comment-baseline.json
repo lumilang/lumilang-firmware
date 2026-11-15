@@ -422,7 +422,7 @@
   },
   "lumilang/include/lumilang.h::e9deba6c35": {
    "file": "lumilang/include/lumilang.h",
-   "line": 264,
+   "line": 275,
    "lines": 42,
    "words": 503
   },
@@ -938,7 +938,7 @@
   },
   "panel/main/ctrl_channel.c::0328581b4f": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 365,
+   "line": 358,
    "lines": 9,
    "words": 110
   },
@@ -956,7 +956,7 @@
   },
   "panel/main/ctrl_channel.c::3562835160": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1372,
+   "line": 1365,
    "lines": 11,
    "words": 143
   },
@@ -968,73 +968,73 @@
   },
   "panel/main/ctrl_channel.c::6e56ccaf40": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 255,
+   "line": 248,
    "lines": 14,
    "words": 165
   },
   "panel/main/ctrl_channel.c::7e9d7f8b84": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 322,
+   "line": 315,
    "lines": 20,
    "words": 215
   },
   "panel/main/ctrl_channel.c::81670a783e": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 787,
+   "line": 780,
    "lines": 15,
    "words": 174
   },
   "panel/main/ctrl_channel.c::8b411094c4": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 404,
+   "line": 397,
    "lines": 14,
    "words": 179
   },
   "panel/main/ctrl_channel.c::9204e0a1be": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 223,
+   "line": 216,
    "lines": 12,
    "words": 138
   },
   "panel/main/ctrl_channel.c::9aaa609027": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1344,
+   "line": 1337,
    "lines": 20,
    "words": 233
   },
   "panel/main/ctrl_channel.c::9bcd289855": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 928,
+   "line": 921,
    "lines": 26,
    "words": 295
   },
   "panel/main/ctrl_channel.c::c17eb847c3": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1326,
+   "line": 1319,
    "lines": 13,
    "words": 152
   },
   "panel/main/ctrl_channel.c::d1c7f08c0d": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 683,
+   "line": 676,
    "lines": 104,
    "words": 1176
   },
   "panel/main/ctrl_channel.c::d6b99acec3": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1429,
+   "line": 1422,
    "lines": 24,
    "words": 269
   },
   "panel/main/ctrl_channel.c::d9fb6b0c5d": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1605,
+   "line": 1598,
    "lines": 61,
    "words": 664
   },
   "panel/main/ctrl_channel.c::f0182899e6": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1722,
+   "line": 1715,
    "lines": 11,
    "words": 128
   },
@@ -1322,31 +1322,31 @@
   },
   "panel/main/panel_gesture.c::0d81ed9e8e": {
    "file": "panel/main/panel_gesture.c",
-   "line": 150,
+   "line": 143,
    "lines": 15,
    "words": 168
   },
   "panel/main/panel_gesture.c::2e528c442f": {
    "file": "panel/main/panel_gesture.c",
-   "line": 235,
+   "line": 226,
    "lines": 16,
    "words": 166
   },
   "panel/main/panel_gesture.c::a3f113e0cd": {
    "file": "panel/main/panel_gesture.c",
-   "line": 36,
+   "line": 34,
    "lines": 9,
    "words": 103
   },
-  "panel/main/panel_gesture.h::7150f8b673": {
+  "panel/main/panel_gesture.h::1821027f1e": {
    "file": "panel/main/panel_gesture.h",
    "line": 2,
-   "lines": 40,
-   "words": 358
+   "lines": 39,
+   "words": 343
   },
   "panel/main/panel_gesture.h::d70f46b735": {
    "file": "panel/main/panel_gesture.h",
-   "line": 76,
+   "line": 75,
    "lines": 16,
    "words": 141
   },
@@ -2834,19 +2834,19 @@
   },
   "plugin/host/render/host_render.c::0b67ede4c5": {
    "file": "plugin/host/render/host_render.c",
-   "line": 442,
+   "line": 441,
    "lines": 9,
    "words": 106
   },
   "plugin/host/render/host_render.c::3016184038": {
    "file": "plugin/host/render/host_render.c",
-   "line": 370,
+   "line": 369,
    "lines": 9,
    "words": 117
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1258,
+   "line": 1257,
    "lines": 9,
    "words": 116
   },
@@ -2858,7 +2858,7 @@
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1246,
+   "line": 1245,
    "lines": 9,
    "words": 109
   },
@@ -4586,6 +4586,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5146,
+ "measured": 5145,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

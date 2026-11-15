@@ -28,8 +28,6 @@
 static const char *TAG = "gesture";
 
 static gest_t          s_g;
-static lv_indev_t     *s_indev;
-static lv_indev_read_cb_t s_inner;         /* the board's own read callback */
 static bool            s_on = true;
 static bool            s_started;
 
@@ -103,7 +101,7 @@ static bool pan_owned(int32_t x, int32_t y)
 /* The page drag, one sample: the screen follows the finger while it is
  * claimed, and a commit leaves the document's own swipe pending, as an edge
  * stroke's does. A screen that does not turn pages never starts one. @req UI-98 */
-static void pan_feed(lv_indev_t *indev, int32_t x, int32_t y, bool pressed, uint32_t t, bool press_edge)
+static void pan_feed(int32_t x, int32_t y, bool pressed, uint32_t t, bool press_edge)
 {
     if (s_g.phase == GEST_PHASE_DRAG) {
         return;                                 /* an edge stroke has it */
@@ -116,7 +114,7 @@ static void pan_feed(lv_indev_t *indev, int32_t x, int32_t y, bool pressed, uint
     gest_phase_t phase  = gest_pan_feed(&s_pan, x, y, pressed, t, owned);
     if (phase == GEST_PHASE_DRAG) {
         if (before != GEST_PHASE_DRAG && s_g.phase != GEST_PHASE_DRAG) {
-            lv_indev_wait_release(indev);       /* the document's press is lost, never a click */
+            lumilang_input_cancel();               /* the document's press is lost, never a click */
             s_claimed = true;
         }
         lumilang_screen_shift(s_pan.dx);
@@ -136,16 +134,11 @@ static void touch_hides_ring(bool pressed)
     if (pressed) lumilang_focus_ring(false);
 }
 
-static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void read_cb(lumilang_sample_t *sample)
 {
-    /* The board's own reader first: this wraps it, it does not replace it. */
-    if (s_inner) {
-        s_inner(indev, data);
-    }
-
-    bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
+    bool pressed = sample->down;
     touch_hides_ring(pressed);
-    uint32_t t = data->timestamp ? data->timestamp : now_ms();
+    uint32_t t = sample->ms ? sample->ms : now_ms();
 
     /* The display timeout, first of everything and above the recogniser.
      * @req UI-13
@@ -163,7 +156,7 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * prevent. Nothing below runs either, so gest_feed() never sees the
      * stroke and no detector is left holding half of one. */
     if (!wake_input(&s_w, pressed, t)) {
-        data->state = LV_INDEV_STATE_RELEASED;
+        sample->down = false;
         return;
     }
 
@@ -171,7 +164,7 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 
-    int32_t x = data->point.x, y = data->point.y;
+    int32_t x = sample->x, y = sample->y;
 
     /* Asked on the press sample in a strip alone: the records' walk is per press, not per pointer read. */
     bool excl = false;
@@ -193,13 +186,13 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 
     gest_phase_t before = s_g.phase;
     gest_phase_t phase  = gest_feed(&s_g, x, y, pressed, t, excl);
-    pan_feed(indev, x, y, pressed, t, press_edge);
+    pan_feed(x, y, pressed, t, press_edge);
 
     if (phase == GEST_PHASE_DRAG && before != GEST_PHASE_DRAG) {
         /* The moment the stroke changes hands. LVGL's own primitive for it:
          * the widget under the finger gets PRESS_LOST instead of a click, and
          * every further PRESSED sample is dropped until the finger lifts. */
-        lv_indev_wait_release(indev);
+        lumilang_input_cancel();
         s_claimed = true;
     }
     if (phase == GEST_PHASE_COMMIT) {
@@ -227,10 +220,8 @@ void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
     gest_init(&s_g, &p);
     gest_pan_init(&s_pan, &p);
 
-    s_indev = indev;
     if (indev) {
-        s_inner = lv_indev_get_read_cb(indev);
-        lv_indev_set_read_cb(indev, read_cb);
+        lumilang_input_filter(read_cb);
 
         /* And how often it is asked, which is the number this whole feature
          * turned out to rest on. @req UI-3
