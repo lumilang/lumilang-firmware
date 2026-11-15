@@ -291,9 +291,11 @@ def callgrind_row(tree, binaries, document, state, again, scratch):
         return {"status": "timeout"}
     reported = phases_line(ran.stdout + ran.stderr)
     annotated = subprocess.run(["callgrind_annotate", "--inclusive=yes", "--threshold=100", str(output)],
-                               capture_output=True, text=True, check=False).stdout
+                               capture_output=True, text=True, check=False)
     output.unlink(missing_ok=True)
-    row = {phase: inclusive_ir(annotated, phase) for phase in PHASES}
+    if annotated.returncode:
+        return {"status": f"callgrind_annotate {annotated.returncode}"}
+    row = {phase: inclusive_ir(annotated.stdout, phase) for phase in PHASES}
     row["status"] = "ok" if reported and reported.get("ok") and row["build"] and row["draw"] else outcome(ran)
     return row
 
