@@ -12,14 +12,6 @@
    19,
    55
   ],
-  "lumilang/engine/lumilang_shapes.inc::shapes_bindings": [
-   16,
-   31
-  ],
-  "lumilang/engine/lumilang_shapes.inc::text_reads_tick": [
-   16,
-   14
-  ],
   "lumilang/engine/lumilang_value.inc::compile_binary": [
    16,
    27
@@ -54,11 +46,7 @@
   ],
   "lumilang/engine/lumilang_value_number.inc::number_text": [
    29,
-   53
-  ],
-  "lumilang/engine/luminode.c::on_string": [
-   16,
-   24
+   51
   ],
   "lumilang/fuzz/lumilang_mutation.c::expression_text": [
    17,
@@ -94,7 +82,7 @@
   ],
   "panel/main/ctrl_channel.c::handle_line": [
    40,
-   133
+   132
   ],
   "panel/main/ctrl_channel.c::heaptrace_verb": [
    17,
@@ -132,10 +120,6 @@
    17,
    66
   ],
-  "panel/main/ui_settings.c::build": [
-   21,
-   405
-  ],
   "panel/test/test_dma_chunk.c::property": [
    20,
    79
@@ -145,8 +129,8 @@
    21
   ],
   "panel/test/test_lumilang_value_corpus.c::corpus": [
-   27,
-   58
+   25,
+   55
   ],
   "panel/tools/espsim.py::cmd_bridge": [
    19,
@@ -541,6 +525,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 26910,
+ "measured": 28022,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

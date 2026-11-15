@@ -745,6 +745,40 @@ static void the_overlay_takes_a_state_without_a_load(void)
     else passed();
 }
 
+#define DOC_HAS "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"held\",\"text\":\"held\",\"hidden\":\"{!has(shown)}\"}]}}"
+
+/* @req DEV-3 */
+static void a_layer_patch_moves_only_the_keys_it_names(void)
+{
+    lumilang_report_t report;
+    world();
+    esp_err_t loaded = lumilang_overlay_load("dev3", DOC, S_A, &report);
+    rig_run(rig_now() + 5);
+    esp_err_t patched = lumilang_overlay_patch("{\"time\":\"10:20:31\"}");
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t text = { 0 }, bar = { 0 };
+    bool read = rig_record_in(rig_overlay(), "txt", &text) && rig_record_in(rig_overlay(), "bar", &bar);
+    start("a layer patch moves the keys it names and keeps every other");
+    if (loaded != ESP_OK || patched != ESP_OK || !read || !text.text || strcmp(text.text, "10:20:31") || bar.hidden)
+        broke("load %s, patch %s, read %d, text \"%s\", bar hidden %d.", esp_err_to_name(loaded), esp_err_to_name(patched), read,
+              text.text ? text.text : "(none)", bar.hidden);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+    lumilang_overlay_load("dev3", DOC_HAS, S_A, &report);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t held = { 0 };
+    bool before = rig_record_in(rig_overlay(), "held", &held) && !held.hidden;
+    esp_err_t removed = lumilang_overlay_patch("{\"shown\":null}");
+    rig_run(rig_now() + 5);
+    bool after = rig_record_in(rig_overlay(), "held", &held) && !held.hidden;   /* a hidden record is not dumped */
+    start("and a null in a layer patch removes its key");
+    if (removed != ESP_OK || !before || after) broke("patch %s, shown while held %d, shown once removed %d.", esp_err_to_name(removed), before, after);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+}
+
 static char s_heard[16];
 static void heard(const lumilang_event_t *event) { snprintf(s_heard, sizeof s_heard, "%s", event->verb ? event->verb : ""); }
 
@@ -1078,6 +1112,7 @@ int main(void)
     a_render_reports_its_depth();
     a_state_patch_over_a_foreign_screen_is_refused();
     the_overlay_takes_a_state_without_a_load();
+    a_layer_patch_moves_only_the_keys_it_names();
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
