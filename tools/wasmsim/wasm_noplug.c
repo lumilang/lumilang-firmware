@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "lumibundle.h"
 #include "plug.h"
 
 static void refuse(const char *what)
@@ -54,3 +55,10 @@ const char plug_state_doc[] = "";
 plug_doc_t *plug_state_take(void) { return NULL; }
 
 bool host_task_yield(void) { return false; }
+
+/* navbar.c's bar is a plain row of builtin_doc.c; only a bundled screen would ask for the bundle's hash and inflate. */
+const lumibundle_ops_t *lumibundle_port_ops(void)
+{
+    fprintf(stderr, "wasmsim: the panel's screen bundle is not in this build; a document render reads none of it\n");
+    exit(3);
+}
