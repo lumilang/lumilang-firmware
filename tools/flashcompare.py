@@ -162,7 +162,6 @@ def census(tree, lumilang):
     as_reported = {**reported(tree, "lvglcensus.py"), **(reported(tree, "lumilangcensus.py") if lumilang else {})}
     text = (tree / "panel.map").read_text(errors="replace")
     linked, references = lvglcensus.map_sections(text)
-    lumilangcensus.add_premerge_strings(text, linked)
     lumilang_files = {where for where in linked if lumilangcensus.LINKED_OBJECT.search(where)}
     wanted = {where for where in linked if lvglcensus.is_lvgl(where)} | lvglcensus.lvgl_callers(linked, references)
     paths = lvglcensus.object_files(tree, wanted | lumilang_files)
