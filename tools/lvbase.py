@@ -106,18 +106,43 @@ def install_packages(tree):
             raise Refused(f"{' '.join(command)} failed: {installed.stderr[-300:]}")
 
 
+def host_compiler(tree):
+    """A cc that writes TREE as `.` and either LVGL copy as `lvgl` into __FILE__: a path's length moves Ir through .rodata."""
+    lvgl = [tree / "panel/managed_components/lvgl__lvgl"] + ([Path(ENVIRONMENT["LVGL_DIR"])] if ENVIRONMENT.get("LVGL_DIR") else [])
+    maps = [f"-ffile-prefix-map={path}=." for path in dict.fromkeys((str(tree), str(tree.resolve())))]
+    maps += [f"-ffile-prefix-map={path}=lvgl" for path in dict.fromkeys(str(copy) for path in lvgl for copy in (path, path.resolve()))]
+    wrapper = tree / ".tmp" / "lvbase-cc"
+    wrapper.parent.mkdir(parents=True, exist_ok=True)
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(ENVIRONMENT.get("HOSTCC", "cc"))} {" ".join(map(shlex.quote, maps))} "$@"\n')
+    wrapper.chmod(0o755)
+    return dict(ENVIRONMENT, HOSTCC=str(wrapper))
+
+
+def carries_path(binary, tree):
+    return any(f"{path}/".encode() in binary.read_bytes() for path in (tree, tree.resolve()))
+
+
 def build_host(tree):
     """The tree's render harness, native host_render and render.wasm with its runner, each by the tree's own build."""
     install_packages(tree)
-    built = run([sys.executable, "lumilang/render_harness/build.py"], tree)
+    environment = host_compiler(tree)
+    built = run([sys.executable, "lumilang/render_harness/build.py"], tree, environment=environment)
     if built.returncode:
         raise Refused(f"render harness build failed: {built.stdout[-300:]}{built.stderr[-300:]}")
+    native = tree / "tools/wasmsim/build/native/render"
+    compiler = Path(environment["HOSTCC"]).read_text()
+    built_by = native.parent / "lvbase-cc"
+    if not built_by.is_file() or built_by.read_text() != compiler:
+        shutil.rmtree(native.parent, ignore_errors=True)
     script = ("import sys; sys.path.insert(0, 'tools/wasmsim'); import wasmsim, metercal; "
               "wasmsim.build_runner(); wasmsim.build_module(); metercal.build_native()")
-    built = run([sys.executable, "-c", script], tree)
+    built = run([sys.executable, "-c", script], tree, environment=environment)
     if built.returncode:
         raise Refused(f"wasm and native build failed: {built.stdout[-300:]}{built.stderr[-300:]}")
-    binaries = {"harness": tree / "lumilang/render_harness/build/render_harness", "native": tree / "tools/wasmsim/build/native/render",
+    if carries_path(native, tree):
+        raise Refused(f"{native} still names {tree}: its Ir would not compare with another tree's")
+    built_by.write_text(compiler)
+    binaries = {"harness": tree / "lumilang/render_harness/build/render_harness", "native": native,
                 "wasm": tree / "tools/wasmsim/build/render.wasm", "runner": tree / "tools/wasmsim/build/wasmrun"}
     missing = [name for name, path in binaries.items() if not path.is_file()]
     if missing:
@@ -813,6 +838,17 @@ def send(options):
     print(f"lvbase: baseline {directory.name} and this lvbase.py are in {options.lab} under /workspace/.tmp/lvbase")
 
 
+def unpack(packed, store, name):
+    """A fetched baseline's files and directories under NAME/, refusing anything else (Python 3.11 has no tar filter)."""
+    with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as unpacked:
+        members = unpacked.getmembers()
+        strays = [member.name for member in members if not (member.isfile() or member.isdir())
+                  or Path(member.name).parts[:1] != (name,) or ".." in Path(member.name).parts]
+        if strays:
+            raise Refused(f"the archive of {name} holds {', '.join(strays[:5])}: nothing extracted")
+        unpacked.extractall(store, members=members)
+
+
 def fetch(options):
     name = options.sha[:12]
     archive = f"/workspace/.tmp/lvbase/{name}.tgz"
@@ -821,8 +857,7 @@ def fetch(options):
     lab_command(options.lab, "sh", f"rm {archive}")
     store = Path(options.store)
     store.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as unpacked:
-        unpacked.extractall(store, filter="data")
+    unpack(packed, store, name)
     check_baseline(store / name)
     prune(store)
     print(f"lvbase: baseline {name} stored in {store / name}")

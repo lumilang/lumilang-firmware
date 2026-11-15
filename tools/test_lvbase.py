@@ -3,8 +3,11 @@
 @req MEA-9
 """
 import argparse
+import io
 import json
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -76,6 +79,23 @@ class StoredBaseline(unittest.TestCase):
             self.assertEqual(sorted(path.name for path in store.iterdir()), ["head3", "head4", "head5"])
 
 
+    def test_a_fetched_archive_unpacks_only_under_its_head(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            head = stored(Path(scratch) / "source" / "head1")
+
+            def packed(*strays):
+                archive = io.BytesIO()
+                with tarfile.open(fileobj=archive, mode="w:gz") as writing:
+                    writing.add(head, arcname="head1")
+                    for stray in strays:
+                        writing.add(head / "band.json", arcname=stray)
+                return archive.getvalue()
+            lvbase.unpack(packed(), Path(scratch) / "good", "head1")
+            lvbase.check_baseline(Path(scratch) / "good" / "head1")
+            with self.assertRaisesRegex(lvbase.Refused, "nothing extracted"):
+                lvbase.unpack(packed("../outside.json"), Path(scratch) / "bad", "head1")
+            self.assertFalse((Path(scratch) / "bad").exists() or (Path(scratch) / "outside.json").exists())
+
 class Make(unittest.TestCase):
     def test_a_second_make_of_one_head_keeps_what_the_first_stored(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -99,6 +119,20 @@ class Make(unittest.TestCase):
                 lvbase.make(options)
             self.assertFalse((store / ("b" * 12)).exists())
 
+
+class HostBuild(unittest.TestCase):
+    def test_the_host_compiler_leaves_the_tree_path_out_of_file_names(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            tree = Path(scratch)
+            (tree / "name.c").write_text('const char *name = __FILE__;\n')
+            lvgl = tree / "panel/managed_components/lvgl__lvgl/src"
+            lvgl.mkdir(parents=True)
+            (lvgl / "obj.c").write_text('const char *obj = __FILE__;\n')
+            for environment, carries in ((lvbase.ENVIRONMENT, True), (lvbase.host_compiler(tree), False)):
+                for source in (tree / "name.c", lvgl / "obj.c"):
+                    subprocess.run([environment.get("HOSTCC", "cc"), "-c", str(source), "-o", str(source.with_suffix(".o"))], check=True)
+                    self.assertEqual(lvbase.carries_path(source.with_suffix(".o"), tree), carries)
+            self.assertIn(b"lvgl/src/obj.c", (lvgl / "obj.o").read_bytes())
 
 class Reading(unittest.TestCase):
     def test_a_secret_looking_define_is_never_stored(self):
