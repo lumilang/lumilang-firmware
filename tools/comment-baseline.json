@@ -2658,29 +2658,11 @@
    "lines": 12,
    "words": 115
   },
-  "plugin/host/os/host_scenario.c::31032cb116": {
+  "plugin/host/os/host_scenario.c::e41e80e8ad": {
    "file": "plugin/host/os/host_scenario.c",
    "line": 1,
    "lines": 53,
-   "words": 571
-  },
-  "plugin/host/os/host_scenario.c::4b2e90da08": {
-   "file": "plugin/host/os/host_scenario.c",
-   "line": 199,
-   "lines": 10,
-   "words": 103
-  },
-  "plugin/host/os/host_scenario.c::9781e479ff": {
-   "file": "plugin/host/os/host_scenario.c",
-   "line": 389,
-   "lines": 41,
-   "words": 428
-  },
-  "plugin/host/os/host_scenario.c::f07b55c30b": {
-   "file": "plugin/host/os/host_scenario.c",
-   "line": 307,
-   "lines": 20,
-   "words": 199
+   "words": 562
   },
   "plugin/host/platform/fake_httpd.c::6eac66b3a6": {
    "file": "plugin/host/platform/fake_httpd.c",
