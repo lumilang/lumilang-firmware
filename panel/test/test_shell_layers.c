@@ -1,6 +1,6 @@
 /* The panel's console strip (NET-3) and FPS graph (UI-33) as documents in their named layers, on the records build:
  * what each shows, where, that a press passes through them, that each is loaded once and patched after, that a screen swap keeps them,
- * and that every named layer holds a document at once.
+ * that a layer closed and loaded again draws only its new document, and that every named layer holds a document at once.
  * @req NET-3 @req UI-33 @req UI-162 */
 #include <stdio.h>
 #include <string.h>
@@ -122,6 +122,29 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     else passed();
 }
 
+static void a_layer_closed_and_loaded_again_draws_only_its_new_document(void)
+{
+    static const char FIRST[] = "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"first\",\"text\":\"first\"}}";
+    static const char SECOND[] = "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"second\",\"text\":\"second\"}}";
+    lumilang_report_t report;
+    lumilang_dump_record_t row;
+    bool shown[2] = {false, false};
+    for (int freed = 0; freed < 2; freed++) {   /* loaded again before, then after, the close's deferred free runs */
+        lumilang_layer_load("sys_overlay", FIRST, NULL, &report);
+        rig_run(rig_now() + 5);
+        lumilang_layer_close("sys_overlay");
+        if (freed) rig_run(rig_now() + 5);
+        bool loaded = lumilang_layer_load("sys_overlay", SECOND, NULL, &report) == LUMILANG_OK;
+        rig_run(rig_now() + 5);
+        shown[freed] = loaded && rig_record_in(rig_overlay(), "second", &row) && !rig_record_in(rig_overlay(), "first", &row);
+    }
+    lumilang_layer_close("sys_overlay");
+    rig_run(rig_now() + 5);
+    start("a layer closed and loaded again draws its new document alone, loaded before and after the close's free runs");
+    if (!shown[0] || !shown[1]) broke("before the free %d, after it %d.", shown[0], shown[1]);
+    else passed();
+}
+
 static void every_named_layer_holds_a_document_at_once(void)
 {
     enum { LAYERS = sizeof LAYER_NAMES / sizeof LAYER_NAMES[0] };
@@ -146,6 +169,7 @@ int main(void)
     the_console_shows_the_last_four_lines_along_the_bottom();
     the_console_survives_a_screen_swap();
     the_fps_graph_is_a_trend_in_the_top_right_corner();
+    a_layer_closed_and_loaded_again_draws_only_its_new_document();
     every_named_layer_holds_a_document_at_once();
     printf("\nNET-3 and UI-33: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
