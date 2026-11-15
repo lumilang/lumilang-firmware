@@ -178,10 +178,10 @@ static void inv_frame(int tag, uint32_t bands)
 static uint64_t inv_redraw(lv_area_t *bb, uint64_t *off)
 {
     s_inv_ev.on = 0;
-    lv_refr_now(s_disp);   /* what an animation invalidated after the last refresh is the next one's, not stale */
+    lumilang_refresh_now();   /* what an animation invalidated after the last refresh is the next one's, not stale */
     memcpy(s_inv_prev, s_rgb, (size_t) s_w * s_h * 3);
     lv_obj_invalidate(lv_screen_active());
-    lv_refr_now(s_disp);
+    lumilang_refresh_now();
     uint64_t st = inv_diff(s_inv_prev, bb, off);
     if (st && s_inv_got) memcpy(s_inv_got, s_inv_prev, (size_t) s_w * s_h * 3);   /* for inv_dump() */
     memcpy(s_inv_prev, s_rgb, (size_t) s_w * s_h * 3);
