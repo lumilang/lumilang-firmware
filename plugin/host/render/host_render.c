@@ -1947,7 +1947,6 @@ typedef struct {
     lv_obj_t *indev_obj_active;
     lv_timer_state_t timer_state;
     lv_anim_state_t anim_state;
-    void *theme_default;
 } g_ctx_t;
 static g_ctx_t *g_ctx;
 static int g_ctx_cur, g_ctx_cap;
@@ -2035,20 +2034,19 @@ int lumilang_ctx_select(int id)
     lv_global_t *g = LV_GLOBAL_DEFAULT();
     g_ctx_t *o = &g_ctx[g_ctx_cur], *n = &g_ctx[id];
     *o = (g_ctx_t) { true, g->disp_ll, g->indev_ll, g->group_ll, g->disp_default, g->group_default,
-                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state, g->theme_default };
+                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state };
     g_ctx_cur = id;
     if (n->used) {
         g->disp_ll = n->disp_ll; g->indev_ll = n->indev_ll; g->group_ll = n->group_ll;
         g->disp_default = n->disp_default; g->group_default = n->group_default;
         g->indev_active = n->indev_active; g->indev_obj_active = n->indev_obj_active;
-        g->timer_state = n->timer_state; g->anim_state = n->anim_state; g->theme_default = n->theme_default;
+        g->timer_state = n->timer_state; g->anim_state = n->anim_state;
         return 0;
     }
     lv_ll_init(&g->disp_ll, sizeof(lv_display_t));
     lv_ll_init(&g->indev_ll, sizeof(lv_indev_t));
     lv_group_init();
     g->disp_default = NULL; g->group_default = NULL; g->indev_active = NULL; g->indev_obj_active = NULL;
-    g->theme_default = NULL;
     memset(&g->timer_state, 0, sizeof(g->timer_state));
     memset(&g->anim_state, 0, sizeof(g->anim_state));
     lv_timer_core_init();
