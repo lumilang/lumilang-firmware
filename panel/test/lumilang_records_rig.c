@@ -315,13 +315,12 @@ uint32_t rig_memory_used(void)
     return (uint32_t) (monitor.total_size - monitor.free_size + mallinfo2().uordblks);
 }
 
-void *rig_pane(bool on_top)
+lumilang_err_t rig_sheet_load(const char *doc_json, const char *state_json, lumilang_report_t *report)
 {
-    lv_obj_t *pane = lv_obj_create(on_top ? lv_layer_top() : lv_screen_active());
-    int32_t half = lv_display_get_horizontal_resolution(s_display) / 2;
-    lv_obj_set_pos(pane, on_top ? 0 : half, 0);
-    lv_obj_set_size(pane, half, lv_display_get_vertical_resolution(s_display));
-    return pane;
+    static const char *const layers[] = { RIG_SHEET };
+    static bool named;
+    if (!named) named = lumilang_layers_name(layers, 1) == LUMILANG_OK;
+    return lumilang_layer_load(RIG_SHEET, doc_json, state_json, report);
 }
 
 int rig_rows_in(void *pane)
@@ -349,8 +348,6 @@ int32_t rig_bar(const char *id, int32_t min, int32_t max)
     while (fill < width && rig_pixel(row.area.x1 + fill, middle) == accent) fill++;
     return min + (2 * fill * (max - min) + width) / (2 * width);
 }
-
-void rig_pane_delete(void *pane) { lv_obj_delete(pane); }
 
 uint16_t rig_pixel(int32_t x, int32_t y)
 {

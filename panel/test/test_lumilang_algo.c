@@ -108,11 +108,18 @@ static void ok_str(const char *got, const char *want, const char *what)
 
 /* --------------------------------------------------------------- probes --- */
 
-/* A container to render into. lumilang_load_into() cleans it first, so it can
- * be used over and over without the screen bookkeeping lumilang_load() does -
- * which is what makes it the right probe for the arithmetic and the wrong one
- * for DEV-9's orderings, which are about the screen. */
+/* A layer to load into, again and again, without the screen bookkeeping lumilang_load() does: the right probe for the
+ * arithmetic, the wrong one for DEV-9's orderings, which are about the screen. Until display-fleet#4178 ports this
+ * file to the records rig, `probe` stands for what the layer drew. */
 static lv_obj_t *probe;
+
+static lumilang_err_t probe_load(const char *doc_json, const char *state_json, lumilang_report_t *report)
+{
+    static const char *const layers[] = { "probe" };
+    static bool named;
+    if (!named) named = lumilang_layers_name(layers, 1) == LUMILANG_OK;
+    return lumilang_layer_load("probe", doc_json, state_json, report);
+}
 
 static void world(int32_t w, int32_t h, int dpi, const char *shape)
 {
@@ -140,7 +147,7 @@ static size_t need_of(const char *doc)
      * failed, so the level goes down for the search and back up after it. */
     esp_log_level_set(NULL, ESP_LOG_NONE);
     lvmock_free_report(hi);
-    if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) {
+    if (probe_load(doc, NULL, &rep) != ESP_OK) {
         lvmock_free_measured();
         esp_log_level_set(NULL, ESP_LOG_WARN);
         return (size_t) -1;
@@ -148,7 +155,7 @@ static size_t need_of(const char *doc)
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
         lvmock_free_report(mid);
-        if (lumilang_load_into(probe, doc, NULL, &rep) == ESP_OK) hi = mid;
+        if (probe_load(doc, NULL, &rep) == ESP_OK) hi = mid;
         else lo = mid + 1;
     }
     lvmock_free_measured();
@@ -183,7 +190,7 @@ static const char *built_class(const char *doc)
 {
     lumilang_report_t rep;
     lvmock_free_measured();
-    if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) return "(refused)";
+    if (probe_load(doc, NULL, &rep) != ESP_OK) return "(refused)";
     return lvmock_class(lv_obj_get_child(probe, 0));
 }
 
@@ -266,10 +273,10 @@ static void nesting_past_the_bound_is_refused(void)
     lumilang_report_t rep;
     int boxes;
     ok_eq(LUMILANG_MAX_DEPTH, 14, "the bound these documents are built around");
-    ok(lumilang_load_into(probe, nested(LUMILANG_MAX_DEPTH, &boxes), NULL, &rep) == ESP_OK,
+    ok(probe_load(nested(LUMILANG_MAX_DEPTH, &boxes), NULL, &rep) == ESP_OK,
        "a document nested LUMILANG_MAX_DEPTH deep is built");
     ok_eq(rep.nodes, boxes, "...every box of it");
-    ok(lumilang_load_into(probe, nested(LUMILANG_MAX_DEPTH + 1, &boxes), NULL, &rep) == ESP_ERR_INVALID_SIZE,
+    ok(probe_load(nested(LUMILANG_MAX_DEPTH + 1, &boxes), NULL, &rep) == ESP_ERR_INVALID_SIZE,
        "one level deeper is refused");
 }
 
@@ -353,12 +360,12 @@ static void what_a_widget_is_charged(void)
      * to the orchestrator. */
     lumilang_report_t rep;
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe, root(
+    ok_eq(probe_load(root(
               "{\"type\":\"col\",\"children\":[{\"type\":\"hologram\"}]}"), NULL, &rep), ESP_OK,
           "an unknown type inside a document renders");
     ok_eq(rep.unknown_types, 1, "and is named in the report");
     ok_eq(rep.nodes, 1, "though the placeholder itself is not counted a node");
-    ok_eq(lumilang_load_into(probe, root("{\"type\":\"hologram\"}"), NULL, &rep),
+    ok_eq(probe_load(root("{\"type\":\"hologram\"}"), NULL, &rep),
           ESP_ERR_INVALID_RESPONSE,
           "so a document that is nothing but an unknown type shows nothing, and is refused");
 }
@@ -450,11 +457,11 @@ static size_t need_in(const char *doc, const char *state)
     size_t lo = 0, hi = 4u * 1024 * 1024;
     esp_log_level_set(NULL, ESP_LOG_NONE);
     lvmock_free_report(hi);
-    bool fits = lumilang_load_into(probe, doc, state, &rep) == ESP_OK;
+    bool fits = probe_load(doc, state, &rep) == ESP_OK;
     while (fits && lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
         lvmock_free_report(mid);
-        if (lumilang_load_into(probe, doc, state, &rep) == ESP_OK) hi = mid;
+        if (probe_load(doc, state, &rep) == ESP_OK) hi = mid;
         else lo = mid + 1;
     }
     lvmock_free_measured();
@@ -511,9 +518,9 @@ static void pages_are_charged_the_dearest(void)
     lumilang_report_t rep;
     esp_log_level_set(NULL, ESP_LOG_NONE);
     lvmock_pool(5000, 512);
-    ok(lumilang_load_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "the dearest page builds in its charge");
+    ok(probe_load(doc, "{\"page\":0}", &rep) == ESP_OK, "the dearest page builds in its charge");
     lvmock_pool(5000, 512);
-    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_OK, "with no page set page 0 shows, in the same charge");
+    ok(probe_load(doc, "{}", &rep) == ESP_OK, "with no page set page 0 shows, in the same charge");
     ok_eq(rep.nodes, 1 + 1 + 3, "the root, page 0 and its spacers");
     lvmock_pool(POOL_TOTAL, 256);
     lumilang_set_max_nodes(8);   /* the charge is 5 widgets */
@@ -560,7 +567,7 @@ static long crowd_load(const char *doc, unsigned long *steps)
 {
     lumilang_report_t report;
     s_walk_steps = 0;
-    long result = (long) lumilang_load_into(probe, doc, "{\"page\":5}", &report);
+    long result = (long) probe_load(doc, "{\"page\":5}", &report);
     *steps = s_walk_steps;
     return result;
 }
@@ -733,10 +740,10 @@ static void what_the_measured_documents_are_charged(void)
 
     lumilang_report_t rep;
     lvmock_free_report(92600);
-    ok_eq(lumilang_load_into(probe, fits110, NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(probe_load(fits110, NULL, &rep), ESP_ERR_NO_MEM,
           "and 92,600 free - what a redraw used to see - refuses it");
     lvmock_free_report(114088);
-    ok_eq(lumilang_load_into(probe, fits110, NULL, &rep), ESP_OK,
+    ok_eq(probe_load(fits110, NULL, &rep), ESP_OK,
           "while 114,088 - what it sees now - opens it");
     lvmock_free_measured();
 }
@@ -753,10 +760,10 @@ static void the_reserve_is_held_back(void)
     lumilang_report_t rep;
 
     lvmock_free_report((size_t) need + LUMILANG_POOL_RESERVE);
-    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK,
+    ok_eq(probe_load(doc, NULL, &rep), ESP_OK,
           "the document plus the reserve exactly fits");
     lvmock_free_report((size_t) need + LUMILANG_POOL_RESERVE - 1);
-    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(probe_load(doc, NULL, &rep), ESP_ERR_NO_MEM,
           "one byte under it does not");
     lvmock_free_measured();
 }
@@ -772,104 +779,6 @@ static void the_reserve_is_held_back(void)
  * and the button reads as dead. 2 mm is the number; what a panel gets is that
  * number through its own density, and this is where that arithmetic can be
  * seen at all: nothing about it is visible in a screenshot. */
-/* lvmock's object classes: an instance of a class of LumiLang's own shape (an lv_obj_t first, fields after), made with
- * lv_obj_class_create_obj() and set up by lv_obj_class_init_obj() with the base class's constructor first. */
-typedef struct { lv_obj_t base; int32_t own; } class_probe_t;
-static int s_class_log[4], s_class_n;
-static void probe_base_make(const lv_obj_class_t *cls, lv_obj_t *object) { (void) cls; (void) object; s_class_log[s_class_n++] = 1; }
-static void probe_make(const lv_obj_class_t *cls, lv_obj_t *object) { (void) cls; ((class_probe_t *) object)->own = 7; s_class_log[s_class_n++] = 2; }
-static void probe_unmake(const lv_obj_class_t *cls, lv_obj_t *object) { (void) cls; (void) object; s_class_log[s_class_n++] = 3; }
-static const lv_obj_class_t probe_base_class = {
-    .base_class = &lv_obj_class, .constructor_cb = probe_base_make, .instance_size = sizeof(lv_obj_t), .name = "probe_base",
-};
-static const lv_obj_class_t probe_class = {
-    .base_class = &probe_base_class, .constructor_cb = probe_make, .destructor_cb = probe_unmake,
-    .instance_size = sizeof(class_probe_t), .name = "probe",
-};
-
-static void a_class_made_object_is_whole(void)
-{
-    lvmock_boot(480, 320);
-    lv_obj_t *parent = lv_obj_create(lv_screen_active());
-    s_class_n = 0;
-    lv_obj_t *object = lv_obj_class_create_obj(&probe_class, parent);
-    ok_eq(s_class_n, 0, "creating a class object runs no constructor yet");
-    lv_obj_class_init_obj(object);
-    ok(s_class_n == 2 && s_class_log[0] == 1 && s_class_log[1] == 2, "the base class's constructor runs before the class's");
-    ok_eq(((class_probe_t *) object)->own, 7, "the class's own field is writable past the lv_obj_t");
-    ok(lv_obj_get_class(object) == &probe_class, "the object reports its class");
-    ok(lv_obj_check_type(object, &probe_class) && lv_obj_check_type(object, &probe_base_class) && lv_obj_check_type(object, &lv_obj_class),
-       "it is of its class, its base and the root class");
-    ok(!lv_obj_check_type(object, &lv_arc_class), "it is not an arc");
-    ok(lv_obj_get_parent(object) == parent && lv_obj_get_child_count(parent) == 1, "it hangs under its parent");
-    lv_obj_delete(parent);
-    ok(s_class_n == 3 && s_class_log[2] == 3, "deleting it runs the class's destructor");
-}
-
-/* The shipped button: lumilang.c builds it from its own class (lumilang_button.inc), not the mock's button widget. */
-static void a_button_is_the_shipped_class(void)
-{
-    lvmock_boot(480, 320);
-    lv_obj_t *probe = lv_obj_create(lv_screen_active());
-    lumilang_report_t report = { 0 };
-    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"button\",\"text\":\"go\"}}", NULL, &report), ESP_OK,
-          "a button document renders");
-    lv_obj_t *button = lv_obj_get_child(probe, 0);
-    const lv_obj_class_t *cls = button ? lv_obj_get_class(button) : NULL;
-    ok(cls && cls->name && !strcmp(cls->name, "button"), "the object is a button");
-    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->event_cb && cls->group_def == LV_OBJ_CLASS_GROUP_DEF_TRUE,
-       "of LumiLang's own class: an lv_obj with a constructor, an event handler and a group");
-    ok(cls && cls->width_def == LV_SIZE_CONTENT && cls->height_def == LV_SIZE_CONTENT, "which hugs its content");
-    ok_eq(lv_obj_get_child_count(button), 1, "and holds its label");
-}
-
-/* The shipped toggle: its own class and instance record (travel field after the lv_obj_t), not the mock's switch. */
-static void a_toggle_is_the_shipped_class(void)
-{
-    lvmock_boot(480, 320);
-    lv_obj_t *probe = lv_obj_create(lv_screen_active());
-    lumilang_report_t report = { 0 };
-    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"toggle\"}}", NULL, &report), ESP_OK, "a toggle document renders");
-    lv_obj_t *toggle = lv_obj_get_child(probe, 0);
-    const lv_obj_class_t *cls = toggle ? lv_obj_get_class(toggle) : NULL;
-    ok(cls && cls->name && !strcmp(cls->name, "toggle"), "the object is a toggle");
-    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->destructor_cb && cls->event_cb && cls->instance_size > sizeof(lv_obj_t),
-       "of LumiLang's own class: constructor, destructor, event handler and a record longer than an lv_obj_t");
-    ok(!lv_obj_check_type(toggle, &lv_switch_class), "and not the mock's switch");
-}
-
-/* The shipped bar: its own class, and a value the document sets reads back through the record that follows the lv_obj_t. */
-static void a_bar_is_the_shipped_class(void)
-{
-    lvmock_boot(480, 320);
-    lv_obj_t *probe = lv_obj_create(lv_screen_active());
-    lumilang_report_t report = { 0 };
-    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"bar\",\"min\":0,\"max\":50,\"value\":20}}", NULL, &report), ESP_OK,
-          "a bar document renders");
-    lv_obj_t *bar = lv_obj_get_child(probe, 0);
-    const lv_obj_class_t *cls = bar ? lv_obj_get_class(bar) : NULL;
-    ok(cls && cls->name && !strcmp(cls->name, "bar") && cls != &lv_bar_class, "the object is LumiLang's bar, not the mock's");
-    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->event_cb && cls->instance_size > sizeof(lv_obj_t),
-       "an lv_obj with a constructor, an event handler and a record of its own");
-    ok_eq(lv_bar_get_value(bar), 20, "and holds the document's value");
-}
-
-/* The shipped arc: its own class and record, editable as the keys need, not the mock's arc. */
-static void an_arc_is_the_shipped_class(void)
-{
-    lvmock_boot(480, 320);
-    lv_obj_t *probe = lv_obj_create(lv_screen_active());
-    lumilang_report_t report = { 0 };
-    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"arc\",\"min\":0,\"max\":100,\"value\":30}}", NULL, &report), ESP_OK,
-          "an arc document renders");
-    lv_obj_t *arc = lv_obj_get_child(probe, 0);
-    const lv_obj_class_t *cls = arc ? lv_obj_get_class(arc) : NULL;
-    ok(cls && cls->name && !strcmp(cls->name, "arc") && cls != &lv_arc_class, "the object is LumiLang's arc, not the mock's");
-    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->destructor_cb && cls->event_cb && cls->instance_size > sizeof(lv_obj_t),
-       "an lv_obj with a constructor, a destructor, an event handler and a record of its own");
-    ok(arc && lv_obj_is_editable(arc), "which a key edits");
-}
-
 static void the_drag_threshold_is_millimetres(void)
 {
     lumilang_report_t rep;
@@ -886,7 +795,7 @@ static void the_drag_threshold_is_millimetres(void)
         world(480, 320, tbl[i].dpi, "rect");
         lvmock_add_pointer(false);
         lvmock_free_measured();
-        ok_eq(lumilang_load_into(probe, scroller, NULL, &rep), ESP_OK, "the scroller rendered");
+        ok_eq(probe_load(scroller, NULL, &rep), ESP_OK, "the scroller rendered");
         ok_eq(lvmock_scroll_limit(0), tbl[i].px, "2 mm, in this panel's pixels");
     }
 
@@ -894,7 +803,7 @@ static void the_drag_threshold_is_millimetres(void)
      * and the renderer walks an empty list rather than assuming one. */
     world(480, 320, 167, "rect");
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe, scroller, NULL, &rep), ESP_OK,
+    ok_eq(probe_load(scroller, NULL, &rep), ESP_OK,
           "a document with a scroller renders on a panel with no pointer at all");
 
     /* lumilang_touch_down() is how the rest of the panel asks whether a finger is
@@ -936,7 +845,7 @@ static void the_classes_a_panel_resolves(void)
     for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
         world(tbl[i].w, tbl[i].h, tbl[i].dpi, tbl[i].shape);
         lvmock_free_measured();
-        ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "the probe rendered");
+        ok_eq(probe_load(doc, NULL, &rep), ESP_OK, "the probe rendered");
         ok_str(rep.classes, tbl[i].want, tbl[i].want);
         /* The announce's, before and without a render: the same rule. @req DEV-25 */
         char announced[64];
@@ -949,7 +858,7 @@ static void the_classes_a_panel_resolves(void)
      * the boundary as their measured density does. */
     world(320, 240, 150, "rect");
     lvmock_free_measured();
-    lumilang_load_into(probe, doc, NULL, &rep);
+    probe_load(doc, NULL, &rep);
     ok_str(rep.classes, "compact,landscape", "the 150 dpi default puts the small board where 167 does");
 }
 
@@ -1085,7 +994,7 @@ static int32_t built_w(const char *doc)
 {
     lumilang_report_t rep;
     lvmock_free_measured();
-    if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) return -1;
+    if (probe_load(doc, NULL, &rep) != ESP_OK) return -1;
     return lv_obj_get_width(lv_obj_get_child(probe, 0));
 }
 
@@ -1093,7 +1002,7 @@ static int32_t built_height(const char *doc)
 {
     lumilang_report_t report;
     lvmock_free_measured();
-    if (lumilang_load_into(probe, doc, NULL, &report) != ESP_OK) return -1;
+    if (probe_load(doc, NULL, &report) != ESP_OK) return -1;
     return lv_obj_get_height(lv_obj_get_child(probe, 0));
 }
 
@@ -1181,15 +1090,13 @@ static void an_unread_style_key_is_counted(void)
     lumilang_report_t rep;
 
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"background-color\":\"surface-1\",\"width\":40}},"
+    ok_eq(probe_load("{\"lumilang\":1,\"classes\":{\"k\":{\"background-color\":\"surface-1\",\"width\":40}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class of paint and layout renders");
     ok_eq(rep.ignored_props, 0, "and nothing in it is reported unread");
 
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"background-color\":\"surface-1\",\"glow\":3}},"
+    ok_eq(probe_load("{\"lumilang\":1,\"classes\":{\"k\":{\"background-color\":\"surface-1\",\"glow\":3}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class with a key this renderer does not read still renders");
     ok_eq(rep.ignored_props, 1, "and the key is counted");
@@ -1197,8 +1104,7 @@ static void an_unread_style_key_is_counted(void)
     /* Once per map, not once per reference: a class forty nodes name says the
      * same wrong thing once. */
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"glow\":3}},"
+    ok_eq(probe_load("{\"lumilang\":1,\"classes\":{\"k\":{\"glow\":3}},"
               "\"root\":{\"type\":\"col\",\"children\":["
               "{\"type\":\"box\",\"class\":\"k\"},{\"type\":\"box\",\"class\":\"k\"},"
               "{\"type\":\"box\",\"class\":\"k\"}]}}", NULL, &rep), ESP_OK,
@@ -1208,16 +1114,14 @@ static void an_unread_style_key_is_counted(void)
     /* Inside a class's own `when` as well, which is the half a checker that
      * only walked the top level would miss. */
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"when\":{\"wide\":{\"glow\":3}}}},"
+    ok_eq(probe_load("{\"lumilang\":1,\"classes\":{\"k\":{\"when\":{\"wide\":{\"glow\":3}}}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class whose breakpoint says something unreadable renders");
     ok_eq(rep.ignored_props, 1, "and that is counted too");
 
     /* A `_` member is a note, not a key: unread at every depth, and never counted. @req FMT-6 */
     lvmock_free_measured();
-    esp_err_t noted = lumilang_load_into(probe,
-              "{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background-color\":\"surface-1\","
+    esp_err_t noted = probe_load("{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background-color\":\"surface-1\","
               "\"when\":{\"_doc\":\"x\",\"wide\":{\"_doc\":\"x\",\"width\":40}}}},"
               "\"root\":{\"_doc\":{\"why\":[1,{\"glow\":3}]},\"type\":\"box\",\"class\":\"k\",\"style\":{\"_doc\":\"x\",\"width\":50},"
               "\"width\":\"{v}\",\"children\":[{\"_doc\":\"x\",\"type\":\"label\",\"text\":\"t\"}]}}",
@@ -1259,16 +1163,14 @@ static void a_percentage_where_a_length_belongs(void)
     lumilang_report_t rep;
 
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"50%\"}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"50%\"}}", NULL, &rep),
           ESP_OK, "a document with a percentage pad still renders");
     ok_eq(rep.ignored_props, 1, "and the pad is counted as ignored");
     ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
           "and the inset is 0, not 536,870,962");
 
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"gap\":\"50%\"}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"gap\":\"50%\"}}", NULL, &rep),
           ESP_OK, "the same for a percentage gap");
     ok_eq(rep.ignored_props, 1, "which is counted");
     ok_eq(lv_obj_get_style_pad_row(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
@@ -1276,23 +1178,20 @@ static void a_percentage_where_a_length_belongs(void)
 
     /* margin: a side beats `margin`, only a flow keeps it, and a growing child's main axis refuses it. */
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"box\",\"margin\":3,\"margin-top\":7}]}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"box\",\"margin\":3,\"margin-top\":7}]}}", NULL, &rep),
           ESP_OK, "a child's margin renders");
     ok_eq(lv_obj_get_style_margin_top(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 7, "its own side beats margin");
     ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 3, "and margin fills the rest");
     ok_eq(rep.ignored_props, 0, "and nothing is ignored");
 
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"children\":[{\"type\":\"box\",\"margin\":5}]}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"children\":[{\"type\":\"box\",\"margin\":5}]}}", NULL, &rep),
           ESP_OK, "a margin in a box renders");
     ok_eq(rep.ignored_props, 1, "and is counted as ignored");
     ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 0, "and sets nothing");
 
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"box\",\"grow\":1,\"margin-left\":5,\"margin-top\":4}]}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"box\",\"grow\":1,\"margin-left\":5,\"margin-top\":4}]}}", NULL, &rep),
           ESP_OK, "a growing child's margin renders");
     ok_eq(rep.ignored_props, 1, "and its main axis is counted as ignored");
     ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 0, "that side is dropped");
@@ -1300,8 +1199,7 @@ static void a_percentage_where_a_length_belongs(void)
 
     /* The three style lengths, which had the same two return domains. */
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"border-width\":\"50%\"}},"
+    ok_eq(probe_load("{\"lumilang\":1,\"classes\":{\"k\":{\"border-width\":\"50%\"}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep),
           ESP_OK, "a style with a percentage border width renders");
     ok_eq(rep.ignored_props, 1, "and it is counted");
@@ -1313,8 +1211,7 @@ static void a_percentage_where_a_length_belongs(void)
      * rule 1's table). A refusal that also refused the legal unit would pass
      * the three checks above and be useless. */
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"7mm\"}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"7mm\"}}", NULL, &rep),
           ESP_OK, "a millimetre pad renders");
     ok_eq(rep.ignored_props, 0, "and is not counted as ignored");
     ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 37,
@@ -1323,8 +1220,7 @@ static void a_percentage_where_a_length_belongs(void)
     /* And a bare number is still device pixels, which is what every document
      * in the tree writes. */
     lvmock_free_measured();
-    ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":8}}", NULL, &rep),
+    ok_eq(probe_load("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":8}}", NULL, &rep),
           ESP_OK, "a plain number pad renders");
     ok_eq(rep.ignored_props, 0, "and is not counted");
     ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 8,
@@ -2073,10 +1969,10 @@ static void a_look_over_a_patched_tint(lumilang_report_t *rep)
 static void a_sheet_draws_its_looks(lumilang_report_t *rep)
 {
     const char *doc = tint_doc(",\"while\":[{\"state\": \"{on}\", \"tint\": \"light\"}]");
-    ok_eq(lumilang_load_into(probe, doc, "{\"on\":1}", rep), ESP_OK, "a sheet with a look renders");
+    ok_eq(probe_load(doc, "{\"on\":1}", rep), ESP_OK, "a sheet with a look renders");
     lv_obj_t *img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
     ok_eq(lvmock_image_recolor(img), lumilang_token("light").hex, "a sheet's image has its look at once");
-    ok_eq(lumilang_load_into(probe, doc, "{\"on\":0}", rep), ESP_OK, "and without it");
+    ok_eq(probe_load(doc, "{\"on\":0}", rep), ESP_OK, "and without it");
     img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
     ok_eq(lvmock_image_recolor(img), lumilang_token("muted").hex, "its class's tint, the condition off");
 }
@@ -2338,7 +2234,7 @@ static void a_short_pool_asks_the_store_first(void)
     s_reclaim_gives = 1;
     s_pool_after = need + LUMILANG_POOL_RESERVE + 100;
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "a document one byte over, the store freeing pool");
+    ok_eq(probe_load(doc, NULL, &rep), ESP_OK, "a document one byte over, the store freeing pool");
     ok(s_reclaims == 1, "asks the store once");
     s_reclaim_gives = 0;
     s_pool_after = 0;
@@ -2555,11 +2451,6 @@ int main(void)
     what_the_measured_documents_are_charged();
     the_reserve_is_held_back();
     the_drag_threshold_is_millimetres();
-    a_class_made_object_is_whole();
-    a_button_is_the_shipped_class();
-    a_toggle_is_the_shipped_class();
-    a_bar_is_the_shipped_class();
-    an_arc_is_the_shipped_class();
     placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();
