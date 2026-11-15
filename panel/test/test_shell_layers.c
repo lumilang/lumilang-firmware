@@ -1,5 +1,6 @@
 /* The panel's console strip (NET-3) and FPS graph (UI-33) as documents in their named layers, on the records build:
- * what each shows, where, that a press passes through them, that each is loaded once and patched after, and that a screen swap keeps them.
+ * what each shows, where, that a press passes through them, that each is loaded once and patched after, that a screen swap keeps them,
+ * and that every named layer holds a document at once.
  * @req NET-3 @req UI-33 @req UI-162 */
 #include <stdio.h>
 #include <string.h>
@@ -121,6 +122,22 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     else passed();
 }
 
+static void every_named_layer_holds_a_document_at_once(void)
+{
+    enum { LAYERS = sizeof LAYER_NAMES / sizeof LAYER_NAMES[0] };
+    char doc[96];
+    lumilang_report_t report;
+    int refused = 0, unpatched = 0;
+    for (int layer = 0; layer < LAYERS; layer++) {
+        snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"held_%d\",\"width\":10,\"height\":10}}", layer);
+        refused += lumilang_layer_load(LAYER_NAMES[layer], doc, NULL, &report) != LUMILANG_OK;
+    }
+    for (int layer = 0; layer < LAYERS; layer++) unpatched += lumilang_layer_patch(LAYER_NAMES[layer], "{}") != LUMILANG_OK;
+    start("every named layer holds a document at once: all six load, and all six patch after");
+    if (refused || unpatched) broke("%d of %d loads refused, %d of %d patches refused.", refused, LAYERS, unpatched, LAYERS);
+    else passed();
+}
+
 int main(void)
 {
     printf("NET-3 and UI-33: the console strip and the FPS graph in their layers\n\n");
@@ -129,6 +146,7 @@ int main(void)
     the_console_shows_the_last_four_lines_along_the_bottom();
     the_console_survives_a_screen_swap();
     the_fps_graph_is_a_trend_in_the_top_right_corner();
+    every_named_layer_holds_a_document_at_once();
     printf("\nNET-3 and UI-33: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
