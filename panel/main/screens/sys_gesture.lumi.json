@@ -1,0 +1,152 @@
+{
+  "lumilang": 1,
+  "id": "sys_gesture",
+  "classes": {
+    "handle": {
+      "opacity": 0,
+      "while": [
+        {
+          "state": "{up}",
+          "opacity": 100,
+          "duration": [
+            80,
+            180
+          ]
+        }
+      ]
+    },
+    "go": {
+      "opacity": 0,
+      "border-width": "1mm",
+      "border-color": "fg",
+      "border-radius": "3.5mm",
+      "while": [
+        {
+          "state": "{go}",
+          "opacity": 100,
+          "duration": 0
+        }
+      ]
+    },
+    "outer": {
+      "border-width": "0.5mm",
+      "border-color": "fg",
+      "border-radius": "3mm"
+    },
+    "fill": {
+      "background-color": "accent",
+      "border-width": "0.5mm",
+      "border-color": "bg",
+      "border-radius": "2.5mm",
+      "background-opacity": 40,
+      "while": [
+        {
+          "state": "{fill >= 1}",
+          "background-opacity": 70,
+          "duration": 0
+        },
+        {
+          "state": "{fill >= 2}",
+          "background-opacity": 80,
+          "duration": 0
+        },
+        {
+          "state": "{fill >= 3}",
+          "background-opacity": 90,
+          "duration": 0
+        },
+        {
+          "state": "{go}",
+          "background-opacity": 100,
+          "duration": 0
+        }
+      ]
+    },
+    "mark": {
+      "color": "on-accent"
+    },
+    "pill": {
+      "background-color": "surface-2",
+      "background-opacity": 90,
+      "border-radius": "2mm",
+      "color": "fg"
+    }
+  },
+  "root": {
+    "type": "box",
+    "width": "fill",
+    "height": "fill",
+    "children": [
+      {
+        "type": "box",
+        "id": "sys_gesture_handle",
+        "class": "handle",
+        "at": [
+          "{x}",
+          "{y}"
+        ],
+        "width": "{w + 2mm}",
+        "height": "{h + 2mm}",
+        "children": [
+          {
+            "type": "box",
+            "class": "go",
+            "at": [
+              50,
+              50
+            ],
+            "width": "100%",
+            "height": "100%"
+          },
+          {
+            "type": "box",
+            "class": "outer",
+            "at": [
+              50,
+              50
+            ],
+            "width": "{w + 1mm}",
+            "height": "{h + 1mm}"
+          },
+          {
+            "type": "box",
+            "class": "fill",
+            "at": [
+              50,
+              50
+            ],
+            "width": "{w}",
+            "height": "{h}"
+          },
+          {
+            "type": "label",
+            "id": "sys_gesture_mark",
+            "class": "mark",
+            "at": [
+              50,
+              50
+            ],
+            "text": "{mark}"
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "sys_said",
+        "class": "pill",
+        "at": [
+          50,
+          50
+        ],
+        "hidden": "{said == 0}",
+        "padding": "2mm",
+        "children": [
+          {
+            "type": "label",
+            "text": "already home"
+          }
+        ]
+      }
+    ]
+  }
+}

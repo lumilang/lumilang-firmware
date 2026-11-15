@@ -510,6 +510,8 @@ static void usage(void)
         "                            as trees, as lumilang-remote does - CAP-6)\n"
         "              [--again2-state JSON --again2-ms N] [--anim-count]  (with --phases: a\n"
         "                            second patch N ms into the settle frames)\n"
+        "              [--then-state JSON]...  (with --phases: up to 8 more patches, in turn,\n"
+        "                            each timed with the heap after it and its 30 settle frames)\n"
         "              [--flow-state ID]  (a flow line's own phase_ms/loop_ms,\n"
         "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
@@ -706,6 +708,8 @@ typedef struct {
     int again;
     const char *again2_state;
     int again2_ms;
+    const char *then_states[8];
+    int then_count;
     int anim_count;
     const char *expr_ref;
     const char *flow_state_id;
@@ -838,6 +842,7 @@ static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
     const char *a = argv[*i];
     if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
     if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--then-state") && *i + 1 < argc && o->then_count < 8) { o->then_states[o->then_count++] = argv[++*i]; return 1; }
     if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
     if (!strcmp(a, "--expr-ref") && *i + 1 < argc) { o->expr_ref = argv[++*i]; return 1; }
     if (!strcmp(a, "--flow-state") && *i + 1 < argc) { o->flow_state_id = argv[++*i]; return 1; }
@@ -1578,6 +1583,22 @@ static void ph_again(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
     ph_frames_print("settle", t, 30, s_ph_px - px);
 }
 
+/* --then-state, each once the one before has settled: the patch timed, the heap after it, its settle frames. */
+static void ph_then(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
+{
+    for (int step = 0; step < o->then_count; step++) {
+        char tag[24];
+        snprintf(tag, sizeof tag, "then%d", step + 1);
+        int64_t t0 = ph_ns();
+        ph_patch(o->then_states[step], NULL, rep);
+        ph_mem(tag, ph_ns() - t0);
+        uint64_t px = s_ph_px;
+        ph_settle(t, 30);
+        snprintf(tag, sizeof tag, "then%d_settle", step + 1);
+        ph_frames_print(tag, t, 30, s_ph_px - px);
+    }
+}
+
 static int run_phases(const render_opts_t *o)
 {
     static int64_t t[PH_MAX];
@@ -1619,6 +1640,7 @@ static int run_phases(const render_opts_t *o)
         return rc;
     }
     if (o->again_state || o->again_patch) ph_again(o, t, &rep);
+    ph_then(o, t, &rep);
     uint64_t px = s_ph_px;
     uint32_t drawn = lumilang_shapes_drawn;
     ph_steady(t, n);

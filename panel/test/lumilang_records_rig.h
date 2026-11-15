@@ -66,6 +66,8 @@ void rig_watch_screen(void);
 bool rig_watched_gone(void);
 /* Bytes LVGL's pool and the C heap hold: a records document lives in the heap, its screen in the pool. */
 uint32_t rig_memory_used(void);
+/* Blocks LVGL's pool holds: exact, where its bytes also carry the slack of a block too small to split. */
+uint32_t rig_pool_blocks(void);
 /* The finger at (`x`, `y`), down or lifted, at tick `ms`: the clock runs there, then the touch is read once; the panel
  * is read at no other time. */
 void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms);

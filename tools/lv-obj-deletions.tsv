@@ -30,6 +30,7 @@ OL1	lv-obj-del-a8-layers2	-	4	5
 CC1	lv-obj-readers-ctrl	-	9	9
 FS1	lv-obj-readers-ctrl	-	6	7
 SK1	lv-obj-del-p-scroll-keep	-	22	25
+SH1	lv-obj-shell-settings	-	30	31
 NB1	lv-obj-del-a8-layers2	-	36	39
 CA1	lv-obj-del-e-cache	-	78	100
 FE1	lv-obj-del-e-cache	-	4	4
@@ -49,4 +50,5 @@ GS2	lv-obj-shell-gesture	-	45	45
 GS3	lv-obj-shell-gesture	-	4	4
 CV1	lv-obj-card-values	-	9	9
 RG1	lv-obj-del-e-cache	-	2	3
-FU1	lv-obj-del-e-cache	-	1	1
+FX1	lv-obj-del-f-text	-	21	24
+FQ1	lv-obj-del-e-cache	-	1	1

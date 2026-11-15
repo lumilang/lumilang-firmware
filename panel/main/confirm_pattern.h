@@ -18,8 +18,6 @@ typedef struct {
     int seconds;          /* the countdown; below 0 not drawn yet */
 } confirm_view_t;
 
-extern const char CONFIRM_PATTERN_DOCUMENT[];
-
 /* The document's whole state, at load and at every change (a patch replaces it): where the targets and lines sit on
  * `geometry` and in which faces; only the target asked for shows, none once the test asks for digits; `paper`: one-bit
  * e-paper, which marks a miss in black and asks for patience instead of counting down. */
