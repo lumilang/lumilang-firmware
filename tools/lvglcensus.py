@@ -11,15 +11,17 @@
     lvglcensus.py lower --built FILE              write only the savings into the baseline, never a raise
     lvglcensus.py selftest                        break each rule on a made-up image and expect a refusal
 
-Flash is the code and read-only data of liblvgl__lvgl.a's input sections in panel.map, so every linked LVGL byte
-falls in one module. A section is used when a linked section outside LVGL reaches it through relocations (objdump
--t -r); a reference from LVGL code into another module's class descriptor (the default theme's type checks) is not
-followed, since comparing a pointer needs nothing behind it. The rest is dead: the baseline's "dead" names each
-module holding any with a reason per image, or the check fails. A module the baseline's "refused" names (a widget or
-monitor the panel replaced) fails any image that links a byte of it. A module or the total past its baseline
-by any byte fails (two builds of one tree link the same LVGL), so a change records what it adds with `record`, which
-writes its cause, the change, the main commit and the date as imagebudget's does; one under it, or no longer linked,
-only warns, and the scheduled run on main lowers it (`lower`). A raise past 256 B needs a `Budget:` line as imagebudget's does.
+Flash is the code and read-only data of liblvgl__lvgl.a's input sections in panel.map, so every linked LVGL byte falls
+in one module; a merged string or constant section counts at its own size before the linker merges it, since the map
+charges the whole pool to its first member, whichever object that is. A section is used when a linked section outside
+LVGL reaches it through relocations (objdump -t -r); a reference from LVGL code into another module's class descriptor
+(the default theme's type checks) is not followed, since comparing a pointer needs nothing behind it. The rest is dead:
+the baseline's "dead" names each module holding any with a reason per image, or the check fails. A module the baseline's
+"refused" names (a widget or monitor the panel replaced) fails any image that links a byte of it. A module or the total
+past its baseline by any byte fails (two builds of one tree link the same LVGL), so a change records what it adds with
+`record`, which writes its cause, the change, the main commit and the date as imagebudget's does; one under it, or no
+longer linked, only warns, and the scheduled run on main lowers it (`lower`). A raise past 256 B needs a `Budget:` line
+as imagebudget's does.
 @req CAP-8
 """
 import argparse
@@ -53,6 +55,9 @@ INPUT_SECTION = re.compile(r"^ (\S+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$")
 INPUT_NAME_ONLY = re.compile(r"^ (\S+)\s*$")
 INPUT_CONTINUED = re.compile(r"^\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$")
 OUTPUT_SECTION = re.compile(r"^(\.\S+)")
+# a merged string or constant section: the map shows the whole pool on its first member and 0x0 on the rest
+MERGED = re.compile(r"\.(?:str\d+\.\d+|cst\d+)$")
+PREMERGE_SIZE = re.compile(r"^\s+0x([0-9a-f]+) \(size before relaxing\)$")
 SYMBOL_LINE = re.compile(r"^[0-9a-f]+\s(.{7})\s(\S+)\s+[0-9a-f]+\s+(.*)$")
 # (source path under LVGL, module, the Kconfig switch that drops it or None); first match wins; {name} and {upper}
 # are the pattern's group
@@ -129,8 +134,9 @@ def is_flash(output_section, input_section):
 
 
 def map_sections(map_text):
-    """{file: {input section: (bytes, flash)}} of every linked allocated input section, and the cross reference table
-    as {symbol: (defining file, [referring files])}, empty if the image was linked without --cref."""
+    """{file: {input section: (bytes, flash)}} of every linked allocated input section, a merged one at its own size
+    before merging, and the cross reference table as {symbol: (defining file, [referring files])}, empty if the image
+    was linked without --cref."""
     linked = collections.defaultdict(dict)
     start = map_text.find("Linker script and memory map")
     if start < 0:
@@ -138,7 +144,8 @@ def map_sections(map_text):
     cross_start = map_text.find("Cross Reference Table", start)
     memory_map = map_text[start:cross_start if cross_start >= 0 else len(map_text)]
     output, pending = "", None
-    for line in memory_map.split("\n"):
+    lines = memory_map.split("\n") + [""]
+    for index, line in enumerate(lines):
         heading = OUTPUT_SECTION.match(line)
         if heading:
             output, pending = heading.group(1), None
@@ -154,9 +161,16 @@ def map_sections(map_text):
             pending = named.group(1) if named and not line.startswith("  ") else None
             continue
         pending = None
+        size = own_size(section, size, lines[index + 1])
         if size and not NOT_ALLOCATED.match(section) and section != "*fill*":
             linked[where][section] = (size, is_flash(output, section))
     return linked, cross_references(map_text[cross_start:]) if cross_start >= 0 else {}
+
+
+def own_size(section, size, following):
+    """An input section's bytes: a merged one's from the map's next line, its size before the linker merged it."""
+    premerge = PREMERGE_SIZE.match(following) if MERGED.search(section) else None
+    return int(premerge.group(1), 16) if premerge else size
 
 
 def cross_references(table):
@@ -671,8 +685,25 @@ def command_selftest(_arguments):
         ("a listed dead module a caller now reaches fails",
          compare(target, made_up_image(textarea_called=True), baseline, listed)[0], True),
     ]
-    return selftest_result(cases + growth_cases(target, modules, baseline, listed)
+    return selftest_result(cases + merged_cases() + growth_cases(target, modules, baseline, listed)
                            + record_cases(f"{target}/{TOTAL}", baseline[f"{target}/{TOTAL}"][0], line_of))
+
+
+def merged_cases():
+    """A merged section read from a made-up map: the pool on its first member, outside LVGL, and LVGL's after it."""
+    head, label = "esp-idf/esp_stdio/libesp_stdio.a(stdio_vfs.c.obj)", f"esp-idf/lvgl__lvgl/{LVGL_ARCHIVE}(lv_label.c.obj)"
+    map_text = ("Linker script and memory map\n\n.flash.rodata   0x3c000000   0x400\n"
+                f" .rodata.vfs_open.str1.4\n                0x3c000000      0x3f0 {head}\n"
+                "                                 0x7e (size before relaxing)\n"
+                f" .rodata.lv_label_set_text.str1.4\n                0x3c0003f0        0x0 {label}\n"
+                "                                 0x30 (size before relaxing)\n"
+                f" .srodata.cst8  0x3c0003f0       0x10 {label}\n"
+                "                                  0x8 (size before relaxing)\n")
+    linked = map_sections(map_text)[0]
+    found = (linked[head].get(".rodata.vfs_open.str1.4"), linked[label].get(".rodata.lv_label_set_text.str1.4"),
+             linked[label].get(".srodata.cst8"))
+    return [("a merged string or constant section counts at its own size before merging, the pool's first member too",
+             found != ((0x7e, True), (0x30, True), (0x8, True)), False)]
 
 
 def growth_cases(target, modules, baseline, listed):
