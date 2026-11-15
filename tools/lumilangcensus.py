@@ -17,8 +17,8 @@ plugin (liblumilang_remote.a: transport, image fetch, the documents it embeds), 
 luminode_merge.c, which the renderer alone does not link (it is there for plug_doc.c). FIRMWARE_OBJECT names those objects;
 a part is the firmware's when it is the source file of one, and every other part is LumiLang's, even code of it inlined
 into a firmware object (luminode.h in luminode_merge.c's). No part is in both censuses.
-Flash is their code, read-only data and initialised data from panel.map, plus each string literal section at its
-size before the linker merges it (the map charges the merged pool to the first object, so a LumiLang string shows 0x0).
+Flash is their code, read-only data and initialised data from panel.map, each merged string or constant section at
+its own size before the linker merges it (lvglcensus.map_sections: the map charges the pool to its first member).
 A part is the source file a symbol is defined in by DWARF (nm -l), so a `.inc` of lumilang/engine/CLAUDE.md's layer table
 is its own part; a symbol with no line is charged to its object file. Every byte lands in exactly one part. A part
 or the total past its baseline by any byte fails (two builds of one tree link the same LumiLang, so main's check reads
@@ -58,8 +58,6 @@ DEBUG_PART = re.compile(r"dump|debug")
 STRING_SECTION = re.compile(r"^\.s?rodata(?:\.(.+?))?\.str\d+\.\d+$")
 SECTION_PREFIX = re.compile(r"^\.(?:text|literal|iram1|iram0\.text|s?rodata|s?data|s?bss|flash\.\w+)\.(?:(?:unlikely|hot|startup)\.)?")
 CLONE_SUFFIX = re.compile(r"(?:\.(?:part|isra|constprop)\.\d+|\.cold)+$")
-# the map prints a merged string section as 0x0 and its size before merging on the line after the file
-PREMERGE = re.compile(r"^ (\.s?rodata\S*\.str\d+\.\d+)\s*\n\s+0x[0-9a-f]+\s+0x0 (\S.*)\n\s+0x([0-9a-f]+) \(size before relaxing\)", re.M)
 
 
 class Census:
@@ -85,14 +83,6 @@ FIRMWARE = Census("Firmware", "firmwarecensus", ROOT / "benchmarks" / "firmware-
 def unit_of(where):
     """The object file a map name stands for, without its .obj: the part of a symbol DWARF gives no line."""
     return re.sub(r".*[/(]", "", where).rstrip(")").removesuffix(".obj")
-
-
-def add_premerge_strings(map_text, files):
-    """Each LumiLang string section at its pre-merge size, into files {map name: {section: (bytes, flash)}}."""
-    for found in PREMERGE.finditer(map_text):
-        where = found.group(2).strip()
-        if where in files:
-            files[where][found.group(1)] = (int(found.group(3), 16), True)
 
 
 def symbol_name(section):
@@ -141,7 +131,6 @@ def measure(build_directory, census=LUMILANG):
     if not linked:
         raise Refused(f"{map_file} links no LumiLang object ({LINKED_OBJECT.pattern}): not an image this tool can read")
     files = {where: sections for where, sections in linked.items() if census.reads(where)}
-    add_premerge_strings(map_text, files)
     nm = tool_of(build_directory, "CMAKE_NM")
     sources = {where: symbol_sources(build_directory, nm, path)
                for path, where in object_files(build_directory, files).items() if where}
@@ -278,7 +267,6 @@ def made_up_image(census, extra_bytes=0):
         map_text += (f".flash.rodata   0x3c000000   {size:#x}\n .rodata.{function}.str1.1\n                0x3c000000        0x0 {where}\n"
                      f"                                 {size:#x} (size before relaxing)\n")
     files = {where: dict(sections) for where, sections in map_sections(map_text)[0].items()}
-    add_premerge_strings(map_text, files)
     sources = {ENGINE: {"build_self": "lumilang_build.inc", "render_tree": "lumilang.c", "counter": "lumilang.c"},
                FONT: {"hearth_body_17_glyph_bitmap": "hearth_body_17.c"}, DUMP: {"dump_node": "lumilang_dump.c"},
                REMOTE: {"fetch_image": "lumilang_remote.c"}, PROBE: {"probe_hook": "remote_debug.c"}, GLUE: {"doc_feed": "plug_doc.c"},
