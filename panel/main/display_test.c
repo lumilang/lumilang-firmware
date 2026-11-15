@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "lumilang.h"
 #include "panel.h"
+#include "screen_confirm.h"
 
 #define NO_REQUEST (-1)
 #define TICK_SIZE 8
@@ -463,6 +464,10 @@ void display_test_stop(void)
 bool display_test_start(display_test_mode_t mode)
 {
     if (mode >= DISPLAY_TEST_MODES) {
+        return false;
+    }
+    if (panel_confirm_showing()) {
+        ESP_LOGW(TAG, "%s skipped: a board-settings check is on the glass", MODE_NAMES[mode]);
         return false;
     }
     bool was_up = s_up;
