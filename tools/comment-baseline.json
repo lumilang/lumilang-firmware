@@ -488,21 +488,15 @@
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 573,
+   "line": 536,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 422,
+   "line": 385,
    "lines": 22,
    "words": 259
-  },
-  "lumilang/test_render_boundary.py::71383add2e": {
-   "file": "lumilang/test_render_boundary.py",
-   "line": 357,
-   "lines": 36,
-   "words": 446
   },
   "lumilang/test_render_boundary.py::8a6c1e290f": {
    "file": "lumilang/test_render_boundary.py",
@@ -1823,18 +1817,6 @@
    "line": 1,
    "lines": 15,
    "words": 141
-  },
-  "panel/test/lumilangprof/report.py::007738e012": {
-   "file": "panel/test/lumilangprof/report.py",
-   "line": 49,
-   "lines": 19,
-   "words": 194
-  },
-  "panel/test/lumilangprof/trace.c::0e5261cfb5": {
-   "file": "panel/test/lumilangprof/trace.c",
-   "line": 1,
-   "lines": 30,
-   "words": 299
   },
   "panel/test/fuzz_luminode.c::c02a873379": {
    "file": "panel/test/fuzz_luminode.c",
@@ -4700,6 +4682,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5194,
+ "measured": 5173,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
