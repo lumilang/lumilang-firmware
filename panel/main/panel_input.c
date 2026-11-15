@@ -322,14 +322,13 @@ void panel_perf_read(panel_perf_t *out)
  *    before this change, and a limit worth stating rather than hiding. What is
  *    fixed is the thing that was actually lost: the edges.
  *
- * Delivering the backlog uses LVGL's own `continue_reading`, which exists for
- * exactly this - a driver with buffered events asking to be read again in the
- * same pass. So a latched tap becomes press-then-release inside one
- * `lv_indev_read()` rather than a press now and a release one period later,
- * and a press is never left standing long enough to become a long press.
+ * touch_read() delivers the whole backlog in one read, so a latched tap
+ * becomes press-then-release inside one read rather than a press now and a
+ * release one period later, and a press is never left standing long enough
+ * to become a long press.
  *
- * `data->timestamp` is left at zero for LVGL to fill in with `lv_tick_get()`:
- * the `esp_timer` milliseconds (tick_ms() below) that `panel_gesture.c` also
+ * Every sample is stamped `lv_tick_get()` as it is handed over: the
+ * `esp_timer` milliseconds (tick_ms() below) that `panel_gesture.c` also
  * falls back to, so both read the time of the read, not of the sample. */
 #define TOUCH_RING 8
 
@@ -517,9 +516,9 @@ static void touch_task(void *arg)
     }
 }
 
-static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
+/* One sample to lumilang_input(); true: the ring holds more. */
+static bool touch_take(void)
 {
-    (void) indev;
     static uint32_t last_read;
     uint32_t t, sample, stamp = stamp_us(&t);
     uint32_t gap = last_read ? t - last_read : 0;
@@ -561,13 +560,14 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     x = point_x;
     y = point_y;
     lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
-    data->point.x = x;
-    data->point.y = y;
-    data->state   = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    /* Come back for the rest of the backlog, and once more after it for the
-     * live state - which is what ends the loop, because that read finds the
-     * ring empty and asks for nothing further. */
-    data->continue_reading = buffered;
+    return buffered;
+}
+
+/* The backlog, then once more for the live state - which ends the loop, because that take finds the ring empty. */
+static void touch_read(void)
+{
+    while (touch_take()) {
+    }
 }
 /* @req end */
 
@@ -591,15 +591,14 @@ void panel_input_flush_counts(uint32_t *sent, uint32_t *done)
     *done = __atomic_load_n(&s_flush_done, __ATOMIC_ACQUIRE);
 }
 
-void panel_input_start(lv_display_t *display, esp_lcd_touch_handle_t touch, i2c_master_bus_handle_t bus, bool resistive)
+void panel_input_start(esp_lcd_touch_handle_t touch, i2c_master_bus_handle_t bus, bool resistive)
 {
     s_touch = touch;
     s_touch_bus = bus;
     s_touch_resistive = resistive;
-    lv_indev_t *indev = lv_indev_create();
-    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(indev, touch_read);
-    lv_indev_set_display(indev, display);
+    if (!lumilang_pointer_start(touch_read)) {
+        ESP_LOGE(TAG, "no memory for the pointer clock: the glass is not read");
+    }
 
     /* @req UI-17
      *

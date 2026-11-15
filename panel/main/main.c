@@ -554,8 +554,7 @@ static void lvgl_task(void *arg)
      * showing a lock screen no key can open would just be scenery. */
     /* The pointer is wrapped before anything is drawn on it, so there is no
      * window in which a screen is up and the escapes are not. @req UI-3 */
-    panel_gesture_start(lv_indev_get_next(NULL),
-                        lv_display_get_horizontal_resolution(NULL),
+    panel_gesture_start(lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
@@ -590,8 +589,7 @@ static void lvgl_task(void *arg)
      * worse than either position. Same order as the bench above, and for the
      * reason the bench gives - there is no window in which a screen is up and
      * the escapes are not. @req UI-3 */
-    panel_gesture_start(lv_indev_get_next(NULL),
-                        lv_display_get_horizontal_resolution(NULL),
+    panel_gesture_start(lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
@@ -772,9 +770,8 @@ void app_main(void)
     lv_tick_set_cb(lvgl_tick_cb);
 
     lv_display_t *disp = NULL;
-    lv_indev_t *indev = NULL;
     ESP_ERROR_CHECK(board_display_init(&disp));
-    ESP_ERROR_CHECK(board_touch_init(&indev));
+    ESP_ERROR_CHECK(board_touch_init());
 #else
     panel_config_t cfg;
     if (!panel_boot_board(&BOOT_STEPS, &cfg)) {

@@ -230,17 +230,10 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
     pump_ms(after);
 #if LUMILANG_RECORDS
     if (lumilang_tree_focused_debug(hit, hitn)) {
-        return 0;   /* a focused record has no widget in the group */
+        return 0;
     }
 #endif
-    lv_obj_t *f = NULL;
-    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
-        if (lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD && lv_indev_get_group(in)) {
-            f = lv_group_get_focused(lv_indev_get_group(in));
-        }
-    }
-    const char *n = f ? lumilang_obj_id(f) : NULL;
-    snprintf(hit, hitn, "%s", n ? n : "");
+    snprintf(hit, hitn, "%s", "");   /* nothing focused */
     return 0;
 }
 

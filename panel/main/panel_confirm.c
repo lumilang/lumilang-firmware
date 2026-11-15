@@ -80,17 +80,10 @@ void panel_confirm_restart(void)
 
 static confirm_input_t input_here(void)
 {
-    confirm_input_t input = CONFIRM_DIGITS;
-    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
-        lv_indev_type_t type = lv_indev_get_type(indev);
-        if (type == LV_INDEV_TYPE_POINTER) {
-            return CONFIRM_TOUCH;
-        }
-        if (type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER) {
-            input = CONFIRM_KEYS;
-        }
-    }
-    return input;
+    bool pointer;
+    int keypads;
+    panel_input_devices(&pointer, &keypads);
+    return pointer ? CONFIRM_TOUCH : keypads ? CONFIRM_KEYS : CONFIRM_DIGITS;
 }
 
 /* The picture's whole state as s_view and the ask say, loaded with its document or patched over it. */
@@ -153,14 +146,17 @@ static void fit_taps(void)
     fflush(stdout);
 }
 
-static void on_input(lv_event_t *event)
+/* Every pointer sample, as a filter that rewrites none: a press where it lands, then its lift. */
+static void on_sample(lumilang_sample_t *sample)
 {
-    lv_indev_t *indev = (lv_indev_t *) lv_event_get_target(event);
-    if (!s_asking || !indev) {
+    static bool was_down;
+    bool edge = sample->down != was_down;
+    was_down = sample->down;
+    if (!s_asking || !edge) {
         return;
     }
-    if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && lv_event_get_code(event) == LV_EVENT_RELEASED) {
-        int raw_x, raw_y, strength;
+    int raw_x, raw_y, strength;
+    if (!sample->down) {
         if (s_ask->fitting && panel_touch_raw(&raw_x, &raw_y, &strength)) {
             confirm_ask_raw(s_ask, raw_x, raw_y, strength);   /* averaged over the whole press */
         }
@@ -168,45 +164,24 @@ static void on_input(lv_event_t *event)
         fit_taps();
         return;
     }
-    if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
-        lv_point_t point;
-        lv_indev_get_point(indev, &point);
-        int corner = confirm_ask_touch(s_ask, (int) point.x, (int) point.y, &s_geometry, now_ms());
-        int raw_x, raw_y, strength;
-        if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
-            confirm_ask_raw(s_ask, raw_x, raw_y, strength);
-        }
-        if (corner >= 0) {
-            s_view.missed = false;
-            repaint();
-            printf("{\"t\":\"confirm\",\"state\":\"reached\",\"corner\":\"%s\",\"next\":\"%s\"}\n",
-                   confirm_corner_name((confirm_corner_t) corner), confirm_corner_name(confirm_ask_target(s_ask)));
-        } else if (s_ask->input == CONFIRM_TOUCH) {
-            s_view = (confirm_view_t) {.hint = CONFIRM_HINT_MISSED, .missed = true, .miss_x = (int) point.x,
-                                       .miss_y = (int) point.y, .seconds = s_view.seconds};
-            repaint();
-            printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d}\n", s_ask->misses, CONFIRM_MISSES);
-        }
-        fflush(stdout);
-    } else if (lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED) {
-        confirm_ask_key(s_ask);
+    lv_point_t point = {sample->x, sample->y};
+    lv_display_rotate_point(lv_display_get_default(), &point);
+    int corner = confirm_ask_touch(s_ask, (int) point.x, (int) point.y, &s_geometry, now_ms());
+    if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
+        confirm_ask_raw(s_ask, raw_x, raw_y, strength);
     }
-}
-
-static void listen(bool on)
-{
-    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
-        lv_indev_type_t type = lv_indev_get_type(indev);
-        lv_event_code_t code = type == LV_INDEV_TYPE_KEYPAD ? LV_EVENT_KEY : LV_EVENT_PRESSED;
-        if (on) {
-            lv_indev_add_event_cb(indev, on_input, code, NULL);
-            if (type == LV_INDEV_TYPE_POINTER) {
-                lv_indev_add_event_cb(indev, on_input, LV_EVENT_RELEASED, NULL);
-            }
-        } else {
-            lv_indev_remove_event_cb_with_user_data(indev, on_input, NULL);
-        }
+    if (corner >= 0) {
+        s_view.missed = false;
+        repaint();
+        printf("{\"t\":\"confirm\",\"state\":\"reached\",\"corner\":\"%s\",\"next\":\"%s\"}\n",
+               confirm_corner_name((confirm_corner_t) corner), confirm_corner_name(confirm_ask_target(s_ask)));
+    } else if (s_ask->input == CONFIRM_TOUCH) {
+        s_view = (confirm_view_t) {.hint = CONFIRM_HINT_MISSED, .missed = true, .miss_x = (int) point.x,
+                                   .miss_y = (int) point.y, .seconds = s_view.seconds};
+        repaint();
+        printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d}\n", s_ask->misses, CONFIRM_MISSES);
     }
+    fflush(stdout);
 }
 
 bool panel_confirm_showing(void)
@@ -246,7 +221,9 @@ static void begin(void)
         ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
     }
     panel_gesture_enable(false);
-    listen(true);
+    if (!lumilang_input_filter(on_sample)) {
+        ESP_LOGE(TAG, "no room for the test's input filter: the glass is not heard");
+    }
     panel_display_full_next();
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
            "\"fitting\":%s,\"paper\":%s}\n", confirm_input_name(s_ask->input), seconds, s_geometry.target,
@@ -264,7 +241,6 @@ static void finish(void)
     s_ask->counters = (confirm_counters_t) {now.frames - s_counted.frames, now.touch_samples - s_counted.touch_samples,
                                             now.touch_errors - s_counted.touch_errors};
     s_ask->elapsed_ms = (int) (now_ms() - s_ask->started_ms);
-    listen(false);
     panel_gesture_enable(true);
     lumilang_overlay_close();
     s_asking = false;
