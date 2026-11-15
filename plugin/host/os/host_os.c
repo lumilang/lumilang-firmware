@@ -376,7 +376,7 @@ int main(int argc, char **argv)
                         "would accept.\n");
         return 4;
     }
-    lv_refr_now(NULL);
+    lumilang_refresh_now();
 
     /* LVGL's pool is the panel's (lv_host_pool.h grows it on 64-bit): a screen that fails here fails there. */
     lv_mem_monitor_t mon;

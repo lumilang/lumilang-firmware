@@ -145,18 +145,17 @@ static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
 /* @req WEB-10 - the pointer a resumed frame drives, the same shape
  * plugin/host/board/host_board.c's g_board_pointer is: a position and a
- * pressed bit, read by LVGL's own indev task rather than by anything in
+ * pressed bit, read on LumiLang's pointer clock rather than by anything in
  * this file. `--touch`, `--tap` and `--drag` write it; nothing else does, so a document with no
  * touch never sees a state but RELEASED at 0,0 and renders exactly as it
- * always has. Registered once, in engine_init(), and re-pointed at each
- * display display_open() creates - an indev outlives the display it reads
+ * always has. Started once, in engine_init(); it reads whichever display
+ * display_open() created last - the clock outlives the display it reads
  * through, a resumed frame's whole reason to exist. */
 static int32_t s_touch_x, s_touch_y;
 static int s_touch_down;
-static lv_indev_t *s_indev;
 
 /* #1705 - each press and release, with its own point, as panel_display.c's
- * edge ring keeps them: LVGL reads on a 33 ms timer, so a first move that
+ * edge ring keeps them: LumiLang reads on a 33 ms clock, so a first move that
  * lands before that read would otherwise be the press point, and a relative
  * drag would see no travel. Handed over before the live point. */
 #define TOUCH_EDGES 8
@@ -171,30 +170,21 @@ static void touch_set(int32_t x, int32_t y, int down)
     s_touch_x = x; s_touch_y = y; s_touch_down = down;
 }
 
-static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void touch_read(void)
 {
-    (void) indev;
-    int32_t x = s_touch_x, y = s_touch_y;
-    int down = s_touch_down;
-    if (s_edge_tail != s_edge_head) {
-        unsigned edge = s_edge_tail++ % TOUCH_EDGES;
-        x = s_edge[edge].x;
-        y = s_edge[edge].y;
-        down = s_edge[edge].down;
-        data->continue_reading = 1;   /* then the rest, then the live point */
+    if (!s_disp) return;   /* between displays: the edges wait for the next one */
+    for (; s_edge_tail != s_edge_head; s_edge_tail++) {
+        unsigned edge = s_edge_tail % TOUCH_EDGES;
+        lumilang_input(s_edge[edge].x, s_edge[edge].y, s_edge[edge].down, lv_tick_get());   /* @req UI-113 */
     }
-    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
-    data->point.x = x;
-    data->point.y = y;
-    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
 }
 
-/* The display, and the default theme lv_display_create() would otherwise reuse with its paddings. @req WEB-10 */
+/* The display. @req WEB-10 */
 static void display_close(void)
 {
     lv_display_delete(s_disp);
     s_disp = NULL;
-    lv_theme_default_deinit();
 }
 
 /* A band's lines: --partial's --band-lines, else (or 0) the whole frame. */
@@ -262,7 +252,6 @@ static void display_open(int w, int h, int dpi)
     }
     lv_display_set_default(s_disp);
     ctx_display(s_disp);
-    if (s_indev) lv_indev_set_display(s_indev, s_disp);
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
@@ -1315,7 +1304,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     pump_clock_ms(s_tick_base_ms + o->tick_ms);
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
     /* Resumed on the board's loop, the last refresh is the picture: one more draw is no board frame. */
-    if (!(s_board_loop && s_resumed)) lv_refr_now(s_disp);
+    if (!(s_board_loop && s_resumed)) lumilang_refresh_now();
     mem_at("drawn");
     bench_report(o);
     if (o->flow_state_id) {
@@ -1380,13 +1369,9 @@ static void engine_init(void)
     hp_render_hook = draw;
     plug_set_doc_ops(&plug_doc_luminode_ops);
     hp_patch_hook = draw_patch;
-    /* @req WEB-10 - one pointer indev for the process's life, same reasoning
-     * as s_engine_up: a real board has one touch controller, not one per
-     * boot, and re-creating it every geometry would lose whatever LVGL's own
-     * gesture/scroll state machine was mid-tracking. */
-    s_indev = lv_indev_create();
-    lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(s_indev, touch_read_cb);
+    /* @req WEB-10 - one pointer clock for the process's life, as s_engine_up:
+     * a real board has one touch controller, not one per boot. */
+    lumilang_pointer_start(touch_read);
 }
 
 /* Back to what a process holds before its first frame. LVGL schedules its
@@ -1398,13 +1383,7 @@ static void engine_init(void)
 static void engine_reset(void)
 {
     lv_anim_delete_all();
-    /* @req WEB-10 - unhooked before the display it reads through is freed,
-     * same reasoning as this function's own header comment about a running
-     * animation: an indev is a second thing LVGL calls back into on a timer,
-     * and lv_timer_handler() below runs before display_open() gives it a new
-     * display to point at. */
-    if (s_indev) lv_indev_set_display(s_indev, NULL);
-    display_close();
+    display_close();   /* @req WEB-10: touch_read() reads nothing until display_open() makes the next */
     host_clock_set_us(0);
     lv_timer_handler();
 }
@@ -1481,7 +1460,7 @@ static void ph_mem(const char *tag, int64_t ns)
 
 static __attribute__((noinline)) void ph_draw(void)
 {
-    lv_refr_now(s_disp);
+    lumilang_refresh_now();
 }
 
 /* A state as text, or with `patch` a board's patch message: read in pieces, merged into the state held and handed over
@@ -1948,7 +1927,6 @@ typedef struct {
     lv_obj_t *indev_obj_active;
     lv_timer_state_t timer_state;
     lv_anim_state_t anim_state;
-    void *theme_default;
 } g_ctx_t;
 static g_ctx_t *g_ctx;
 static int g_ctx_cur, g_ctx_cap;
@@ -2036,20 +2014,19 @@ int lumilang_ctx_select(int id)
     lv_global_t *g = LV_GLOBAL_DEFAULT();
     g_ctx_t *o = &g_ctx[g_ctx_cur], *n = &g_ctx[id];
     *o = (g_ctx_t) { true, g->disp_ll, g->indev_ll, g->group_ll, g->disp_default, g->group_default,
-                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state, g->theme_default };
+                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state };
     g_ctx_cur = id;
     if (n->used) {
         g->disp_ll = n->disp_ll; g->indev_ll = n->indev_ll; g->group_ll = n->group_ll;
         g->disp_default = n->disp_default; g->group_default = n->group_default;
         g->indev_active = n->indev_active; g->indev_obj_active = n->indev_obj_active;
-        g->timer_state = n->timer_state; g->anim_state = n->anim_state; g->theme_default = n->theme_default;
+        g->timer_state = n->timer_state; g->anim_state = n->anim_state;
         return 0;
     }
     lv_ll_init(&g->disp_ll, sizeof(lv_display_t));
     lv_ll_init(&g->indev_ll, sizeof(lv_indev_t));
     lv_group_init();
     g->disp_default = NULL; g->group_default = NULL; g->indev_active = NULL; g->indev_obj_active = NULL;
-    g->theme_default = NULL;
     memset(&g->timer_state, 0, sizeof(g->timer_state));
     memset(&g->anim_state, 0, sizeof(g->anim_state));
     lv_timer_core_init();

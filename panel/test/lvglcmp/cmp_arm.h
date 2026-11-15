@@ -65,6 +65,7 @@ const char *arm_document(void);
 /* The three measured operations. */
 void arm_build(void);              /* first build: nothing on the glass yet */
 void arm_update(int step);         /* one state change */
+void arm_frame(void);              /* a frame drawn now: LumiLang's refresh clock, or LVGL's refresh timer */
 void arm_scroll(int px);           /* one scroll step, along the node's own axis */
 
 /* One document replacing another, which is the case retained memory bites in:

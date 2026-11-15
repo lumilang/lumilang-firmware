@@ -175,12 +175,9 @@ static void pressed_names(char *hit, size_t hit_room, char *verb, size_t verb_ro
     if (!pressed) {
         pressed = pressed_obj(lv_layer_top());
     }
-    const char *name = pressed ? lumilang_obj_id(pressed) : NULL, *tap = NULL, *change = NULL;
-    if (pressed) {
-        lumilang_node_verbs(pressed, &tap, &change);
-    }
+    const char *name = pressed ? lumilang_obj_id(pressed) : NULL;
     snprintf(hit, hit_room, "%s", name ? name : "");
-    snprintf(verb, verb_room, "%s", tap ? tap : "");
+    snprintf(verb, verb_room, "%s", "");   /* a verb is a record's alone */
 }
 
 /* The view a stroke scrolls, by name: a record scroller, else the widget LVGL's input device scrolls; untouched: none. */
@@ -233,17 +230,10 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
     pump_ms(after);
 #if LUMILANG_RECORDS
     if (lumilang_tree_focused_debug(hit, hitn)) {
-        return 0;   /* a focused record has no widget in the group */
+        return 0;
     }
 #endif
-    lv_obj_t *f = NULL;
-    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
-        if (lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD && lv_indev_get_group(in)) {
-            f = lv_group_get_focused(lv_indev_get_group(in));
-        }
-    }
-    const char *n = f ? lumilang_obj_id(f) : NULL;
-    snprintf(hit, hitn, "%s", n ? n : "");
+    snprintf(hit, hitn, "%s", "");   /* nothing focused */
     return 0;
 }
 
@@ -1031,7 +1021,7 @@ int main(int argc, char **argv)
             break;
         }
 
-        lv_refr_now(NULL);
+        lumilang_refresh_now();
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
                     hit_name, verb_name, scrolled, x, y);

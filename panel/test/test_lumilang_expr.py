@@ -12,8 +12,7 @@ Exits non-zero if the build fails or any check does.
 
 @req UI-42
 
-Same shape as test_lumilang_algo.py in every way that matters here: one `cc`,
-one process, no pytest, no fixtures - see that file's own docstring for why.
+One `cc`, one process, no pytest, no fixtures.
 """
 
 import sys

@@ -50,8 +50,8 @@
 /* Bring up the panel and register it with LVGL. */
 esp_err_t board_display_init(lv_display_t **out_disp);
 
-/* Bring up the pointer input device and register it with LVGL. */
-esp_err_t board_touch_init(lv_indev_t **out_indev);
+/* Bring up the pointer and hand its reads to LumiLang (lumilang_pointer_start). */
+esp_err_t board_touch_init(void);
 
 /* Pointer state, written by whichever touch source the board provides and
  * read by LVGL on its own task. Plain scalars, single writer, single

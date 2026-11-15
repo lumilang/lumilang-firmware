@@ -169,20 +169,20 @@ __attribute__((noinline)) static void bench_swap(cmp_screen_t to, int n)
  * framebuffers is the premise). */
 __attribute__((noinline)) static void bench_draw(void)
 {
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 /* The first frame of a built screen, and a frame of it drawn again whole: the two ops (`draw`, `redraw`) that price what
  * LVGL's draw of a widget costs, one name each for the reason below. @req UI-124 */
 __attribute__((noinline, noipa)) static void bench_first_draw(void)
 {
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 __attribute__((noinline, noipa)) static void bench_redraw(void)
 {
     lv_obj_invalidate(lv_screen_active());
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 /* bench_draw() under a second name, for the scenario whose measurement IS the
@@ -194,7 +194,7 @@ __attribute__((noinline, noipa)) static void bench_redraw(void)
  * longer exists and reports a region of zero, silently (seen 2026-09-06). */
 __attribute__((noinline, noipa)) static void bench_overlay_draw(void)
 {
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 /* ------------------------------------------------------ the sheet shape ---

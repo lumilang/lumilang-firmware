@@ -61,7 +61,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     (void) indev;
     data->state = LV_INDEV_STATE_RELEASED;
 #if LVGLCMP_ARM_lumilang
-    lumilang_touch_sample(data->point.x, data->point.y, false, lv_tick_get());
+    lumilang_input(data->point.x, data->point.y, false, lv_tick_get());
 #endif
 }
 
@@ -125,7 +125,7 @@ void app_main(void)
         lv_obj_invalidate(lv_screen_active());
         s_hash = 2166136261u;
         s_odd = 0;
-        lv_refr_now(display);
+        arm_frame();
         uint32_t at_drawn = instructions();
         pool(&pool_after);
         printf("@@SCREEN {\"name\":\"%s\",\"hash\":\"%08lx\",\"odd_bands\":%d,\"build_instructions\":%lu,\"draw_instructions\":%lu,"
@@ -134,14 +134,14 @@ void app_main(void)
                (int) (internal_used() - before), (int) ((pool_after.total_size - pool_after.free_size) - (pool_before.total_size - pool_before.free_size)),
                (unsigned) pool_after.max_used, arm_nodes());
         arm_teardown();
-        lv_refr_now(display);
+        arm_frame();
         fflush(stdout);
     }
 #if LVGLCMP_ARM_raw
     raw_tier_screen();   /* the widgets of the tier: drawn once, no hash claimed */
     s_hash = 2166136261u;
     lv_obj_invalidate(lv_screen_active());
-    lv_refr_now(display);
+    arm_frame();
     printf("@@SCREEN {\"name\":\"tier-widgets\",\"hash\":\"%08lx\"}\n", (unsigned long) s_hash);
 #endif
     printf("@@DONE\n");

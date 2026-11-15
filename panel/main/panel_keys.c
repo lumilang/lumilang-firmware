@@ -1,6 +1,6 @@
 /* @req HW-33 @req UI-100 @req UI-116
  *
- * The port's keypad: a board's keys, sampled on every keypad read. Which scheme they make and what a
+ * The port's keypad: a board's keys, sampled on every read of LumiLang's key clock. Which scheme they make and what a
  * short or a hold of each means is keyscheme.c's; what a sample is, gesture.c's (gkey_feed); focus, lumilang's.
  */
 #include <stdbool.h>
@@ -88,9 +88,8 @@ static void hold_step(unsigned down, uint32_t now)
     if (down) power_key_activity();            /* @req PWR-1: the 20 s window stays open while a key is down */
 }
 
-static void read_cb(lv_indev_t *in, lv_indev_data_t *d)
+static void read_cb(void)
 {
-    (void) in;
     uint32_t now = lv_tick_get();
     gkey_event_t event[KS_MAX_KEYS];
     unsigned down = 0;
@@ -100,7 +99,6 @@ static void read_cb(lv_indev_t *in, lv_indev_data_t *d)
     }
     for (int k = 0; k < s_k.n; k++) act(k, event[k]);
     hold_step(down, now);
-    d->state = LV_INDEV_STATE_RELEASED;
 }
 
 bool panel_keys_navigate(void)
@@ -128,17 +126,14 @@ esp_err_t panel_keys_start(const panel_config_t *c)
         }
         gkey_init(&s_k.key[k], lv_tick_get());
     }
-    lv_indev_t *in = lv_indev_create();
-    if (!in) {
+    if (!lumilang_keys_start(read_cb)) {
         ESP_LOGE(TAG, "no memory for the keypad; no keys");
         s_k.scheme.scheme = KS_NONE;
         return ESP_ERR_NO_MEM;
     }
-    lv_indev_set_type(in, LV_INDEV_TYPE_KEYPAD);
     /* A touch board's one key is back and home: no ring and no focus. */
     if (s_k.scheme.scheme != KS_SYSTEM) lumilang_focus_start(!panel_display_is_epd(), has_back());
     lumilang_focus_ring_idles(c->touch_sda >= 0 && !panel_display_is_epd());
-    lv_indev_set_read_cb(in, read_cb);
     ESP_LOGI(TAG, "%d keys, scheme %d, first on GPIO %d", s_k.n, (int) s_k.scheme.scheme, s_k.gpio[0]);
     return ESP_OK;
 }
@@ -146,13 +141,8 @@ esp_err_t panel_keys_start(const panel_config_t *c)
 /* @req UI-118 */
 void panel_input_devices(bool *pointer, int *keypads)
 {
-    *pointer = false;
-    *keypads = 0;
-    for (lv_indev_t *device = lv_indev_get_next(NULL); device; device = lv_indev_get_next(device)) {
-        lv_indev_type_t type = lv_indev_get_type(device);
-        *pointer = *pointer || type == LV_INDEV_TYPE_POINTER;
-        *keypads += type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER;
-    }
+    *pointer = lumilang_pointer_reads(0);
+    *keypads = s_k.scheme.scheme != KS_NONE;
 }
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM

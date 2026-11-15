@@ -1,4 +1,4 @@
-/* Every pointer read hands its sample to lumilang_touch_sample(), and a render_harness tap goes through grab areas and
+/* Every pointer read hands its sample to lumilang_input(), and a render_harness tap goes through grab areas and
  * overlap arbitration as render.wasm's does: the same node for the same document and point. @req UI-113 @req UI-64
  *
  *   node panel/test/test_touch_feed.mjs [render.wasm]
@@ -12,7 +12,7 @@ import { touchPanels } from "./touch_panel.mjs";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node panel/test/test_touch_feed.mjs [render.wasm]\n"
-    + "Checks every pointer read feeds lumilang_touch_sample(), and that render_harness taps pick what render.wasm picks.\n"
+    + "Checks every pointer read feeds lumilang_input(), and that render_harness taps pick what render.wasm picks.\n"
     + "Needs python3 lumilang/render_harness/build.py and a render.wasm.");
   process.exit(0);
 }
@@ -41,9 +41,9 @@ function feeds() {
     "lumilang/render_harness/render_harness.c"]) {
     const pointer = readCallbacks(readFileSync(join(ROOT, file), "utf8")).filter((read) => /LV_INDEV_STATE_PRESSED/.test(read.body) && /->point/.test(read.body));   /* a keypad read presses too */
     const unfed = pointer.filter((read) => (read.body.match(/->state\s*=/g) || []).length
-      > (read.body.match(/lumilang_touch_sample\(/g) || []).length);
+      > (read.body.match(/lumilang_input\(/g) || []).length);
     check(pointer.length === 1 && !unfed.length,
-      `${file}: its one pointer read hands every sample to lumilang_touch_sample() (${pointer.map((read) => read.name)}; unfed: ${unfed.map((read) => read.name)})`);
+      `${file}: its one pointer read hands every sample to lumilang_input() (${pointer.map((read) => read.name)}; unfed: ${unfed.map((read) => read.name)})`);
   }
 }
 
