@@ -416,9 +416,8 @@ void panel_display_release(void)
 {
     panel_input_note_flush();
     s_epd_done_ms = esp_timer_get_time() / 1000;
-    if (s_lv_disp) {
-        lv_obj_invalidate(lv_display_get_screen_active(s_lv_disp));
-    }
+    /* @lv-obj-del GS3 panel_display_release.arm: lv_obj_invalidate -> lumilang_redraw */
+    lumilang_redraw();
 }
 
 /* @req PWR-2. The controller's own sleep; the rail stays as the board file's `hold:` left it. */

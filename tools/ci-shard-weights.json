@@ -50,6 +50,7 @@
   "A binding's own ease, every curve, frame by frame": 15,
   "A bound value keeps its fractions": 93,
   "A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short": 14,
+  "A claimed edge slider and a paged scroller keep their strokes": 48,
   "A component instance is its nodes written out, scoped by its id": 4,
   "A component instance's scope is the one it is written out in": 21,
   "A component read through its scope is its written-out twin": 297,
