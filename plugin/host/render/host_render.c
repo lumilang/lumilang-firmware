@@ -189,12 +189,11 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
-/* The display, and the default theme lv_display_create() would otherwise reuse with its paddings. @req WEB-10 */
+/* The display. @req WEB-10 */
 static void display_close(void)
 {
     lv_display_delete(s_disp);
     s_disp = NULL;
-    lv_theme_default_deinit();
 }
 
 /* A band's lines: --partial's --band-lines, else (or 0) the whole frame. */

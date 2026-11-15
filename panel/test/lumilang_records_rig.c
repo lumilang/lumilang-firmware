@@ -73,7 +73,6 @@ void rig_boot(int32_t width, int32_t height)
         setvbuf(stdout, NULL, _IONBF, 0);   /* else its buffer is malloc'd at the first print, inside a memory read */
     }
     if (s_display) lv_display_delete(s_display);
-    lv_theme_default_deinit();   /* else lv_display_create() keeps the last display's theme paddings */
     free(s_pixels);
     uint32_t bytes = (uint32_t) width * (uint32_t) height * 2u;
     s_pixels = malloc(bytes);
