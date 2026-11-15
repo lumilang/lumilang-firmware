@@ -1,5 +1,6 @@
 {
   "lumilang": 1,
+  "id": "sys_console",
   "classes": {
     "strip": {
       "background-color": "surface-1",

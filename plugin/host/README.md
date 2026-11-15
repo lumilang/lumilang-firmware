@@ -254,10 +254,8 @@ Three fields the console stream did not carry before, all of them from
 - `emit` and `emit_change`, which separate a target from a blocker — LVGL
   leaves the screen object clickable and it is an ancestor of everything, so
   without the verbs every screen in the fleet fails over one object nobody
-  presses on purpose. The verb lives in the event callback's user data, so
-  `lumilang.c` reads it back through `lumilang_node_verbs()`; that also meant
-  splitting the tap and value-change callbacks, because LVGL publishes no
-  getter for an event descriptor's filter;
+  presses on purpose. The record dump reads each verb off the record's node
+  (`lumilang/engine/lumilang_tree_dump.inc`);
 - `@@PANEL {w, h, dpi, shape, classes}`, without which every millimetre in
   `TOUCH.md` is a guess — and the guess is wrong by a factor of three between
   panels this project already owns.

@@ -55,7 +55,6 @@ static uint32_t     s_flushes;
 static void        *s_draw;
 static int          s_w, s_h;
 static lv_display_t *s_disp;
-static lv_indev_t   *s_indev;
 static bool          s_backlight;
 static bool          s_dims;
 static int           s_light_level;
@@ -104,14 +103,9 @@ static uint32_t tick_cb(void)
 
 /* The pointer LVGL reads. g_board_pointer is written by whichever touch
  * source a board has; on this one that source is a test. */
-static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
+static void touch_read(void)
 {
-    (void) indev;
-    lumilang_touch_sample(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
-    data->point.x = g_board_pointer.x;
-    data->point.y = g_board_pointer.y;
-    data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED
-                                          : LV_INDEV_STATE_RELEASED;
+    lumilang_input(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
 }
 
 static esp_err_t bring_up_doc(int w, int h)
@@ -213,19 +207,12 @@ esp_err_t board_display_init(lv_display_t **out_disp)
     return err;
 }
 
-esp_err_t board_touch_init(lv_indev_t **out_indev)
+esp_err_t board_touch_init(void)
 {
     if (!s_disp) {
         return ESP_ERR_INVALID_STATE;
     }
-    s_indev = lv_indev_create();
-    lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(s_indev, touch_read);
-    lv_indev_set_display(s_indev, s_disp);
-    if (out_indev) {
-        *out_indev = s_indev;
-    }
-    return ESP_OK;
+    return lumilang_pointer_start(touch_read) ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 /* --------------------------------------- panel.h, the hardware boot path */
@@ -272,7 +259,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
     /* Dark until there is something to show, which is what panel_display.c
      * does and what makes the first backlight change observable. */
     panel_display_backlight(false);
-    board_touch_init(NULL);
+    board_touch_init();
     /* @req HW-70 @req UI-18. No controller here: every turn is panel_display.c's CPU path, through real LVGL,
      * so harness.py os --rotate shows the glass turned. The turn is stored in the fake NVS (UI-115). */
     panel_rotation_start(&(panel_rotation_port_t) {
