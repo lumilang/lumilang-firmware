@@ -282,11 +282,11 @@ lumilang_err_t rig_sheet_load(const char *doc_json, const char *state_json, lumi
     return lumilang_layer_load(RIG_SHEET, doc_json, state_json, report);
 }
 
-int rig_rows_in(void *pane)
+int rig_rows_in(bool top)
 {
     lumilang_dump_record_t row;
     int rows = 0;
-    while (lumilang_dump_row(pane == rig_overlay(), rows, &row)) rows++;
+    while (lumilang_dump_row(top, rows, &row)) rows++;
     return rows;
 }
 

@@ -48,8 +48,8 @@ int rig_invalidated(void);
 /* `doc_json` loaded in the layer RIG_SHEET, named on the first load (refused when the test named its own layers). */
 #define RIG_SHEET "rig_sheet"
 lumilang_err_t rig_sheet_load(const char *doc_json, const char *state_json, lumilang_report_t *report);
-/* How many record rows `pane` shows (0: none). */
-int rig_rows_in(void *pane);
+/* How many record rows the top layer's plane (`top`) or the screen's shows (0: none). */
+int rig_rows_in(bool top);
 /* As rig_record(), among the records `pane` draws; a NULL pane is the screen's then the top layer's. */
 bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
 /* The top layer's object, under which the tree dump gives the host's layers (lumilang_layers_name()), as a pane. */
