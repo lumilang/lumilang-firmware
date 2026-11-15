@@ -379,6 +379,11 @@ void display_options_service(void)
     if (!s_open_asked) {
         return;
     }
+    if (panel_confirm_showing()) {
+        s_open_asked = false;
+        ESP_LOGW(TAG, "the display options do not open over a board-settings check");
+        return;
+    }
     if (display_test_active()) {
         display_test_stop();   /* its overlay goes on the next LVGL pass; the screen opens after that */
         return;
