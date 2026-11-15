@@ -494,7 +494,7 @@
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 576,
+   "line": 574,
    "lines": 13,
    "words": 166
   },
@@ -1334,19 +1334,19 @@
   },
   "panel/main/panel_gesture.c::0d81ed9e8e": {
    "file": "panel/main/panel_gesture.c",
-   "line": 149,
+   "line": 150,
    "lines": 15,
    "words": 168
   },
   "panel/main/panel_gesture.c::2e528c442f": {
    "file": "panel/main/panel_gesture.c",
-   "line": 234,
+   "line": 235,
    "lines": 16,
    "words": 166
   },
   "panel/main/panel_gesture.c::a3f113e0cd": {
    "file": "panel/main/panel_gesture.c",
-   "line": 35,
+   "line": 36,
    "lines": 9,
    "words": 103
   },
@@ -1715,72 +1715,6 @@
    "line": 1,
    "lines": 29,
    "words": 325
-  },
-  "panel/main/ui_settings.c::62e0ca8e67": {
-   "file": "panel/main/ui_settings.c",
-   "line": 819,
-   "lines": 13,
-   "words": 153
-  },
-  "panel/main/ui_settings.c::6caa36a527": {
-   "file": "panel/main/ui_settings.c",
-   "line": 78,
-   "lines": 10,
-   "words": 129
-  },
-  "panel/main/ui_settings.c::7b48d7dd3f": {
-   "file": "panel/main/ui_settings.c",
-   "line": 404,
-   "lines": 12,
-   "words": 145
-  },
-  "panel/main/ui_settings.c::8419aab850": {
-   "file": "panel/main/ui_settings.c",
-   "line": 601,
-   "lines": 27,
-   "words": 310
-  },
-  "panel/main/ui_settings.c::86d2ac5c04": {
-   "file": "panel/main/ui_settings.c",
-   "line": 696,
-   "lines": 77,
-   "words": 791
-  },
-  "panel/main/ui_settings.c::968c823f3e": {
-   "file": "panel/main/ui_settings.c",
-   "line": 520,
-   "lines": 27,
-   "words": 313
-  },
-  "panel/main/ui_settings.c::a1e1bbfe81": {
-   "file": "panel/main/ui_settings.c",
-   "line": 1,
-   "lines": 38,
-   "words": 398
-  },
-  "panel/main/ui_settings.c::c2bccd9c80": {
-   "file": "panel/main/ui_settings.c",
-   "line": 456,
-   "lines": 18,
-   "words": 222
-  },
-  "panel/main/ui_settings.c::c46a1a8bdf": {
-   "file": "panel/main/ui_settings.c",
-   "line": 477,
-   "lines": 15,
-   "words": 160
-  },
-  "panel/main/ui_settings.c::d880b3baa2": {
-   "file": "panel/main/ui_settings.c",
-   "line": 389,
-   "lines": 13,
-   "words": 154
-  },
-  "panel/main/ui_settings.c::e1d4005839": {
-   "file": "panel/main/ui_settings.c",
-   "line": 338,
-   "lines": 40,
-   "words": 439
   },
   "panel/test/esp_stub.c::cc044aea4b": {
    "file": "panel/test/esp_stub.c",
@@ -4724,6 +4658,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5258,
+ "measured": 5220,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

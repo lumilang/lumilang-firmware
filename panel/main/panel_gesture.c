@@ -671,14 +671,6 @@ static void pan_service(void)
 
 void panel_gesture_service(void)
 {
-    /* Before the started guard, because the sheet's cover is not a gesture -
-     * it is a property of the sheet being up, and this file is where the sheet
-     * goes up and comes down (GEST_SETTINGS and GEST_HOME below). It is here
-     * rather than in main.c's loop for the reason a reader will ask about:
-     * the loop already calls this function once a pass, and adding a second
-     * call there would grow lvgl_task, which is at its complexity baseline.
-     * @req UI-22 */
-    ui_settings_service();
     panel_backlight_service();   /* @req UI-120 */
 
     if (!s_started) {
