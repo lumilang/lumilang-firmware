@@ -12,7 +12,7 @@ header says what the suite proves and against what oracle;
 panel/test/pluginfs_mock.h says what the fake block device will and will not
 do.
 
-A plain-`cc` unit test like panel/test/test_lumilang_algo.c: no pytest, no
+A plain-`cc` unit test: no pytest, no
 fixtures, one `cc` and one process, no ESP-IDF and no cJSON - pluginfs.c and
 this whole suite need nothing this repository does not already hold.
 

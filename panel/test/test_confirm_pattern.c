@@ -17,6 +17,13 @@
 
 static char got[160];
 
+/* The rig's one pointer and no keys, as its input devices were. */
+void panel_input_devices(bool *pointer, int *keypads)
+{
+    *pointer = true;
+    *keypads = 0;
+}
+
 static int ink_count(int left, int top, int right, int bottom)
 {
     int count = 0;

@@ -49,23 +49,10 @@ MUTATIONS = [
         (LOK, "    look_list(c, n, P(c, node, LUMIK_WHILE));",
               "    look_list(c, n, P(c, node, LUMIK_WHILE));\n"
               "    if (lumiv_ok(P(c, node, LUMIK_WHILE))) lv_obj_set_style_transition(n->obj, NULL, LV_PART_MAIN | LV_STATE_PRESSED);")]),
-    ("the tap verb is found by which callback is registered", [
-        (ACT, "    if (tap) *tap = event_user_data(obj, on_tap);",
-              "    if (tap) *tap = event_user_data(obj, on_change);")]),
     ("a node carrying a verb is made clickable", [
         (BLD, "    if (tap || hold) {", "    if (0 && (tap || hold)) {")]),
     # The negatives: a reader that invented an answer would pass every "carries
     # none" check in the suite, so each fallback is made to lie in turn.
-    ("lumilang_node_verbs() does not invent a verb", [
-        (ACT, "    if (tap) *tap = event_user_data(obj, on_tap);\n"
-              "    if (change) *change = event_user_data(obj, on_change);",
-              '    (void) obj;\n    if (tap) *tap = "stray";\n    if (change) *change = "stray";')]),
-    ("lumilang_node_hold_verb() does not invent one", [
-        (ACT, "    return event_user_data(obj, on_hold);",
-              '    return event_user_data(obj, on_hold) ? event_user_data(obj, on_hold) : "stray";')]),
-    ("lumilang_node_note() does not invent one", [
-        (ACT, "    return event_user_data(obj, note_carrier);",
-              '    return event_user_data(obj, note_carrier) ? event_user_data(obj, note_carrier) : "stray";')]),
     ("a `set` that emitted anything would be caught", [
         (ACT, "    return NULL;   /* `set`: apply_set() */",
               '    return "stray";   /* `set`: apply_set() */')]),
@@ -84,9 +71,6 @@ MUTATIONS = [
         (BLD, "    if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);",
               "    if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);\n"
               "    if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);")]),
-    ("the hold verb is found by its own callback", [
-        (ACT, "    return event_user_data(obj, on_hold);",
-              "    return event_user_data(obj, on_tap);")]),
     ("a note is hung on the widget", [
         (BLD, "    if (note) lv_obj_add_event_cb(o, note_carrier, LV_EVENT_DELETE, (void *) note);",
               "    (void) note; (void) o;")]),

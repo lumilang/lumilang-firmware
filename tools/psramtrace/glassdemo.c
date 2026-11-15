@@ -1,6 +1,6 @@
 /* Glass test image for tools/psramtrace.py (`glass-doc`), linked only through PANEL_DEBUG_MODULES. Ten seconds
  * after the first screen it renders glassdemo_doc.c's document and cycles on its own: idle 5 s, orbit 10 s (`yaw`
- * patched each frame), repaint 5 s. A frame is the change plus lv_refr_now(); per phase it logs fps and frame ms
+ * patched each frame), repaint 5 s. A frame is the change plus lumilang_refresh_now(); per phase it logs fps and frame ms
  * min/median/p95, tagged with which image this is; nothing is drawn over the document it measures. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -114,7 +114,7 @@ static void step(lv_timer_t *t)
         lv_obj_invalidate(lv_screen_active());
     }
     int before = s_rendered;
-    lv_refr_now(NULL);   /* the frame, synchronously: its time is the change plus render plus the last flush */
+    lumilang_refresh_now();   /* the frame, synchronously: its time is the change plus render plus the last flush */
     if (s_rendered != before && s_n < MAXS) s_us[s_n++] = (uint32_t) (esp_timer_get_time() - s_step_t0);
 }
 

@@ -83,6 +83,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     data->point.x = s_touch_x;
     data->point.y = s_touch_y;
     data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
 }
 
 static bool settled(void) { return !lv_anim_count_running() && !s_display->inv_p; }
@@ -110,14 +111,14 @@ __attribute__((noinline, noipa)) static void bench_build(void)
     s_error = lumilang_load(s_doc, s_state, &s_report);
 }
 
-__attribute__((noinline, noipa)) static void bench_first(void) { lv_refr_now(s_display); }
+__attribute__((noinline, noipa)) static void bench_first(void) { lumilang_refresh_now(); }
 
 __attribute__((noinline, noipa)) static void bench_idle(void) { frame_step(); }
 
 __attribute__((noinline, noipa)) static void bench_redraw(void)
 {
     lv_obj_invalidate_area(lv_screen_active(), &s_box);
-    lv_refr_now(s_display);
+    lumilang_refresh_now();
 }
 
 enum { FRAMES_KEPT = 128, FRAMES_MAX = 200 };
@@ -229,15 +230,15 @@ static void run_variant(void)
      * order of the variants does not matter: two passes of load, draw and settle, then the empty document */
     for (int pass = 0; pass < 2 * s_warm; pass++) {
         lumilang_load(s_doc, s_state, &report);
-        lv_refr_now(s_display);
+        lumilang_refresh_now();
         idle_until_settled();
         lumilang_load(EMPTY_DOC, "{}", &report);
-        lv_refr_now(s_display);
+        lumilang_refresh_now();
         idle_until_settled();
     }
     /* every variant starts from the same empty document, so what it holds is its own document less that one */
     lumilang_load(EMPTY_DOC, "{}", &report);
-    lv_refr_now(s_display);
+    lumilang_refresh_now();
     idle_until_settled();
     size_t pool0 = pool_used(), heap0 = heap_used();
     int objects0 = count_objects(lv_screen_active());

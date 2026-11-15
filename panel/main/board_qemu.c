@@ -267,25 +267,16 @@ bool panel_touch_calibrate(const int *x, const int *y, const int *raw_x, const i
     return false;
 }
 
-static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void touch_read(void)
 {
-    (void) indev;
     s_touch_samples += g_board_pointer.pressed;
-    lumilang_touch_sample(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
-    data->point.x = g_board_pointer.x;
-    data->point.y = g_board_pointer.y;
-    data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED
-                                          : LV_INDEV_STATE_RELEASED;
+    lumilang_input(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
 }
 
-esp_err_t board_touch_init(lv_indev_t **out_indev)
+esp_err_t board_touch_init(void)
 {
-    lv_indev_t *indev = lv_indev_create();
-    ESP_RETURN_ON_FALSE(indev, ESP_ERR_NO_MEM, TAG, "lv_indev_create");
-    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(indev, touch_read_cb);
+    ESP_RETURN_ON_FALSE(lumilang_pointer_start(touch_read), ESP_ERR_NO_MEM, TAG, "pointer clock");
     ESP_LOGI(TAG, "virtual touch registered (driven by the sim control channel)");
-    *out_indev = indev;
     return ESP_OK;
 }
 

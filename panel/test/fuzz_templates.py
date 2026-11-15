@@ -277,7 +277,7 @@ def main():
     lines, cases, states = write_cases(tmp, docs)
     rc = run("test_lumilang_templates", __doc__, {"LUMILANG_CASES": str(tmp / "cases"), "LUMILANG_FAILED": str(tmp / "failed")},
              cflags=("-DLUMILANG_READ_TRACE", "-fsanitize=address,undefined",
-                     "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-g"))
+                     "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-g"), records=True)
     pix = {d for d, wide, s0 in ([] if a.no_pixels else cases) if differ(tmp, d, wide, s0)}
     for d in sorted(pix):
         print(f"  FAIL  {d.name}: template and written out draw different pixels at 320x240")

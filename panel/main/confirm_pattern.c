@@ -6,6 +6,7 @@
 
 #include "lumilang_fonts.h"
 #include "lvgl.h"
+#include "panel.h"
 
 #define STRIP_HEIGHT 8   /* the strip's 128 x 8 picture below the text, in a 1 px frame */
 #define TITLE_TEXT "Keep this screen setup?"   /* measured here, drawn by screens/confirm.lumi.json (test_builtin_docs) */
@@ -70,13 +71,10 @@ static void pick_fonts(unsigned char rungs[LINES], const char *ask, int band, in
 
 static bool has_keys(void)
 {
-    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
-        lv_indev_type_t type = lv_indev_get_type(indev);
-        if (type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER) {
-            return true;
-        }
-    }
-    return false;
+    bool pointer;
+    int keypads;
+    panel_input_devices(&pointer, &keypads);
+    return keypads > 0;
 }
 
 /* What the test asks of the person on `input`, before a miss or the switch to digits says more. */

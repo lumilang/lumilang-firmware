@@ -113,7 +113,7 @@ bool panel_display_dims(void)
     return s_backlight_dims;
 }
 
-/* @req HW-176. The black frame is rows of zero RGB565 pixels written through the bus; the first frame is a synchronous LVGL render. */
+/* @req HW-176. The black frame is rows of zero RGB565 pixels written through the bus; the first frame is a synchronous render. */
 static void dark_draw(void *context, bool black)
 {
     (void) context;
@@ -121,7 +121,7 @@ static void dark_draw(void *context, bool black)
         return;
     }
     if (!black) {
-        lv_refr_now(s_lv_disp);
+        lumilang_refresh_now();
         return;
     }
     int width = lv_display_get_horizontal_resolution(s_lv_disp), height = lv_display_get_vertical_resolution(s_lv_disp);
@@ -1565,7 +1565,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
 
     open_touch(c);
     if (s_touch) {
-        panel_input_start(s_lv_disp, s_touch, s_touch_bus, s_touch_resistive);
+        panel_input_start(s_touch, s_touch_bus, s_touch_resistive);
     }
 
     start_rotation(c, span);

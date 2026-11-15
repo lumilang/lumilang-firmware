@@ -291,7 +291,8 @@ CONFIG_LV_USE_OBSERVER=n
 CONFIG_LV_DRAW_SW_SUPPORT_AL88=n
 CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=n
 CONFIG_LV_DRAW_SW_SUPPORT_I1=n
-# Themes nothing calls (the default theme is lv_display_create's own).
+# No LVGL theme: LumiLang paints its screens' ground itself (style_ground), and records style nothing through LVGL.
+CONFIG_LV_USE_THEME_DEFAULT=n
 CONFIG_LV_USE_THEME_SIMPLE=n
 CONFIG_LV_USE_THEME_MONO=n
 

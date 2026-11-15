@@ -423,6 +423,22 @@ static void a_box_record_follows_a_theme_change(void)
     lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 }
 
+/* @req UI-61: a theme that moves no colour (a retained one sent again) builds, marks and draws nothing. */
+static void a_theme_that_moves_no_colour_redraws_nothing(void)
+{
+    if (!meter_laid_out(DOC_REC, "{\"y\":20,\"off\":0}")) return;
+    uint32_t colours[LUMILANG_THEME_MAX];
+    int count = theme_rgbs(colours), builds = lumilang_builds_debug();
+    inv_reset();
+    s_rects = 0;
+    bool rebuilding = lumilang_retheme(colours, colours, count);
+    rig_run(rig_now() + 5);
+    start("a theme that moves no colour builds, marks and draws nothing");
+    if (rebuilding || lumilang_builds_debug() != builds || inv_areas() || s_rects)
+        broke("rebuilding %d, %d build(s), %d area(s), %d rect(s)", rebuilding, lumilang_builds_debug() - builds, inv_areas(), s_rects);
+    else passed();
+}
+
 /* Five boxes from a repeat, kept as records: `at` reads `i`, `hidden` reads `i` against a bound value; the group's height
  * is a state key's. */
 static const char *DOC_REP =
@@ -1808,6 +1824,7 @@ int main(void)
     a_swapped_class_resizes_its_shape();
     a_record_that_reads_invalidates_old_and_new();
     a_box_record_follows_a_theme_change();
+    a_theme_that_moves_no_colour_redraws_nothing();
     repeat_records_read_their_instance();
     a_binding_reads_the_group_size();
     records_repaint_only_what_changed();

@@ -289,12 +289,12 @@ static void check_uc8179(void)
     lv_obj_set_size(box, 16, 10);
     lv_obj_clean(lv_layer_top());
     lv_obj_clean(lv_layer_sys());
-    lv_refr_now(d);
+    lumilang_refresh_now();
     memcpy(first, uwire, sizeof first);
     expect(uflushes == 1 && first[0] == 0xff && first[100 * USTRIDE + 50] == 0x00 && first[100 * USTRIDE + 52] == 0xff,
            "a 16-pixel box at x 400 is bytes 50 and 51 of its row, the rest white");
     lv_obj_set_pos(box, 403, 100);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     memcpy(second, uwire, sizeof second);
 
     uc_diff();
@@ -354,25 +354,25 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
 {
     expect(!lv_display_get_antialiasing(d), "epd_frame_attach() turns antialiasing off");
     lv_obj_t *round = shape(scr, 100, 100, 12, LV_OPA_COVER);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     expect(greys == 0, "a rounded, bordered box draws whole pixels");
     lv_display_set_antialiasing(d, true);
     lv_obj_invalidate(round);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     expect(greys > 0, "with antialiasing on, the same box has grey edges (the check can fail)");
     lv_display_set_antialiasing(d, false);
     lv_obj_invalidate(round);
     lv_obj_t *veil = shape(scr, 200, 100, 0, LV_OPA_50);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     expect(greys == 60 * 40, "a 50 % fill is 2400 grey pixels, counted");
     lv_obj_delete(veil);
     lv_obj_t *glyph = shape(scr, 200, 200, 0, LV_OPA_TRANSP);
     lv_obj_add_event_cb(glyph, glyph_draw, LV_EVENT_DRAW_MAIN, NULL);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     expect(greys > 0, "a 4 bpp glyph is grey at its edges, counted");
     lv_obj_delete(glyph);
     lv_obj_delete(round);
-    lv_refr_now(d);
+    lumilang_refresh_now();
 }
 
 /* Hazard: no document key sets a letter or line space, and a label record takes none from its parent (DEC-264). @req UI-7 */
@@ -453,7 +453,7 @@ static void check_colour(void)
         fill(scr, 16, 0, 8, 0xffffff);
         lv_obj_t *odd = fill(scr, 24, 0, 1, 0x808080);   /* the check can fail: one stray grey */
         lv_obj_invalidate(scr);
-        lv_refr_now(d);
+        lumilang_refresh_now();
         const char *n = cink == EPD_INK_RED ? "red" : "yellow";
         printf("      %s:\n", n);
         expect(cblack[0] == 0x00 && cblack[1] == 0xff && cblack[2] == 0xff, "black plane: black 0, white and the ink 1");
@@ -472,11 +472,11 @@ static void check_colour(void)
     lv_obj_set_style_radius(round, 20, 0);
     lv_obj_set_pos(round, 100, 100);
     lv_obj_set_size(round, 90, 90);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     expect(cother == 0, "a rounded colour box has whole-pixel edges: only palette pixels");
     lv_display_set_antialiasing(d, true);
     lv_obj_invalidate(round);
-    lv_refr_now(d);
+    lumilang_refresh_now();
     expect(cother > 0, "with antialiasing on its edge blends the ink with white: counted (the check can fail)");
     lv_display_set_antialiasing(d, false);
     free(buf);
@@ -579,7 +579,7 @@ int main(void)
     lv_obj_clean(lv_layer_top()); /* the host config's perf overlay */
     lv_obj_clean(lv_layer_sys());
     memset(wire, 0x55, sizeof wire);
-    lv_refr_now(NULL);
+    lumilang_refresh_now();
 
     expect(flushes == 1, "one flush per redraw");
     expect(sent.x1 == 0 && sent.y1 == 0 && sent.x2 == W - 1 && sent.y2 == H - 1,

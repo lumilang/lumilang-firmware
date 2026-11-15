@@ -17,7 +17,7 @@
    stems unbroken, no isolated ink pixel. --out keeps the pictures.
 4. Renders the same examples as a tri-colour board (`--color epd-bwy`, `epd-bwr`): every pixel one of the three
    inks as LVGL's RGB565 widens them, no dither, no blend; and lumilang's `light` token lands on the yellow ink.
-Exit 0 passed, 1 failed, 2 could not build.
+Exit 0 passed, 1 failed (a screen, or the e-paper scenario stopped before its end), 2 could not build.
 
 @req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102
 """
@@ -295,8 +295,8 @@ def main():
             (out / f).mkdir(exist_ok=True)
             got = screens(out / f / "os", f)
             if got is None:
-                print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
-                return 2
+                print(f"FAIL  test_epd_frame: UI-96, the e-paper scenario ({f}) did not run to its end; harness.py os's tail is above")
+                return 1
             fails += got + examples(out / f, f) + edges(out / f, f)
         fails += colour_examples(out)
     print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white or not crisp")
