@@ -21,6 +21,7 @@
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "board_io_orient.h"
+#include "builtin_doc.h"
 #include "confirm_pattern.h"
 #include "display_options.h"
 #include "display_test.h"
@@ -102,7 +103,10 @@ static lumilang_err_t put_state(bool load)
         confirm_pattern_state(&state, &s_geometry, s_ask, &s_view, panel_display_is_epd());
     }
     if (state.text && state.used < state.size) {   /* "confirm": the name a tree dump and a scenario tap use */
-        result = load ? lumilang_overlay_load("confirm", CONFIRM_PATTERN_DOCUMENT, state.text, &report) : lumilang_overlay_patch(state.text);
+        char *doc = load ? builtin_doc("confirm") : NULL;
+        result = !load ? lumilang_overlay_patch(state.text)
+                       : doc ? lumilang_overlay_load("confirm", doc, state.text, &report) : LUMILANG_ERR_NO_MEM;
+        free(doc);
     }
     free(state.text);
     return result;

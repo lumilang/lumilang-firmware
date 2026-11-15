@@ -261,14 +261,7 @@ static bool keyboard_key_area(const char *id, lv_area_t *area)
     return false;
 }
 
-/* A text its row or col draws itself, with no widget: its box by the name the tree dump gives it (#3183). */
-static bool text_run_area(const char *id, lv_area_t *area)
-{
-    size_t length = strlen(id);
-    return lumilang_text_run_find(lv_screen_active(), id, length, area) || lumilang_text_run_find(lv_layer_top(), id, length, area);
-}
-
-/* The box a finger aims at for `id`: its widget's, a record's (which has none), a keyboard key's or a text run's. */
+/* The box a finger aims at for `id`: its widget's, a record's (which has none) or a keyboard key's. */
 /* @lv-obj-del A5a deliver_tap.arm,deliver_drag.arm: lv_obj_get_coords -> target_area */
 static bool target_area(const char *id, lv_area_t *area)
 {
@@ -282,15 +275,7 @@ static bool target_area(const char *id, lv_area_t *area)
         return true;
     }
 #endif
-    return keyboard_key_area(id, area) || text_run_area(id, area);
-}
-
-/* The widget named `id`, else the parent of the text run so named, which reveal() brings into view for it. */
-static lv_obj_t *target_or_run_parent(const char *id)
-{
-    lv_obj_t *target = find_target(id);
-    lv_area_t box;
-    return target ? target : lumilang_text_run_find(lv_screen_active(), id, strlen(id), &box);
+    return keyboard_key_area(id, area);
 }
 
 static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap,
@@ -449,7 +434,7 @@ static int reveal(const char *id, int32_t gap,
                   char *scrolled, size_t scrn, char *why, size_t whyn,
                   int32_t *out_x, int32_t *out_y)
 {
-    lv_obj_t *target = target_or_run_parent(id);
+    lv_obj_t *target = find_target(id);
     if (!target) {
         return 1;
     }

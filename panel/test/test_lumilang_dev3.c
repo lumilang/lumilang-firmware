@@ -15,6 +15,7 @@
 #include "lumilang_records_rig.h"
 #include "luminode.h"
 #include "plug_doc.h"
+#include "lvglcmp/cmp_heap.c"   /* the heap counted: test_lumilang_dev3.py links the allocator with --wrap */
 
 /* --------------------------------------------------------------- inputs --- */
 
@@ -828,25 +829,42 @@ static void the_layers_stack_in_their_named_order(void)
     lumilang_on_event(NULL);
 }
 
-/* @req UI-162 */
+typedef struct { size_t heap; uint32_t blocks; } held_t;
+
+/* Held, exactly: C heap bytes counted, LVGL's pool in blocks (mallinfo2() moves with glibc's cache, pool bytes with fit). */
+static held_t held_now(void)
+{
+    cmp_heap_t heap;
+    cmp_heap_read(&heap);
+    return (held_t) { heap.live, rig_pool_blocks() };
+}
+
+/* @req UI-162 @req DEV-3 */
 static void a_closed_layer_holds_nothing(void)
 {
     lumilang_report_t report;
     world();
     rig_load(DOC_TAPPED("app"), NULL, &report);
-    lumilang_layer_load("low", DOC_CORNER, NULL, &report);   /* once first: a first build allocates what every later one reuses */
-    rig_run(rig_now() + 5);
-    lumilang_layer_close("low");
-    rig_run(rig_now() + 5);
-    uint32_t closed = rig_memory_used();
-    lumilang_layer_load("low", DOC_CORNER, NULL, &report);
-    rig_run(rig_now() + 5);
-    uint32_t up = rig_memory_used();
-    lumilang_layer_close("low");
-    rig_run(rig_now() + 5);
-    start("a layer with no document up holds none");
-    printf("  C heap and LVGL pool in use: %u B closed, %u B with the layer up, %u B closed again [host, 480x320]\n", closed, up, rig_memory_used());
-    if (rig_memory_used() > closed) broke("%u B closed, %u B up, %u B closed again.", closed, up, rig_memory_used());
+    held_t closed = { 0 }, up = { 0 }, worst = { 0 };
+    int refused = 0;
+    for (int cycle = 0; cycle <= 5; cycle++) {   /* cycle 0 first: a first build allocates what every later one reuses */
+        lumilang_layer_load("low", DOC, S_A, &report);
+        refused += lumilang_layer_patch("low", "{\"time\":\"10:20:31\"}") != ESP_OK;   /* merged into the layer's state */
+        rig_run(rig_now() + 5);
+        up = held_now();
+        lumilang_layer_close("low");
+        rig_run(rig_now() + 5);
+        held_t now = held_now();
+        if (!cycle) closed = now;
+        if (now.heap > worst.heap) worst.heap = now.heap;
+        if (now.blocks > worst.blocks) worst.blocks = now.blocks;
+    }
+    start("a layer with no document up holds none, over five loads each patched");
+    printf("  C heap %zu B closed, %zu B up, at most %zu B closed again; LVGL pool %u, %u, at most %u blocks [host, 480x320]\n",
+           closed.heap, up.heap, worst.heap, closed.blocks, up.blocks, worst.blocks);
+    if (refused || up.heap <= closed.heap || worst.heap > closed.heap || worst.blocks > closed.blocks)
+        broke("%d patch(es) refused; heap %zu, %zu, %zu B; pool %u, %u, %u blocks.", refused, closed.heap, up.heap, worst.heap, closed.blocks,
+              up.blocks, worst.blocks);
     else passed();
     start("a load, patch or close naming no layer is refused, and so is a patch with none up");
     esp_err_t nowhere = lumilang_layer_load("nowhere", DOC_CORNER, NULL, &report), empty = lumilang_layer_patch("low", "{}");

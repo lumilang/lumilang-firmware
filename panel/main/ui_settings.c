@@ -5,8 +5,8 @@
  * @req DEV-9
  *
  * Panel-owned, not a plugin, so every image has it. LumiLang keeps the layer over every screen and draws nothing beneath it
- * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches only the keys
- * it moved, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c, the one network screen.
+ * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches the key it
+ * moved and the bar's or pill's room, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -20,6 +20,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 
+#include "builtin_doc.h"
 #include "ctrl_channel.h"
 #include "display_options.h"
 #include "display_test.h"
@@ -55,7 +56,6 @@ static bool s_handed_off;
 /* Only the panel's own verbs, and they are all prefixed: `sys.` reaches main.c
  * only from a document loaded as the firmware's own (a local load). */
 #define VERB_CLOSE      "sys.close"
-#define VERB_HOME       "sys.home"
 #define VERB_WIFI       "sys.wifi"
 #define VERB_LIGHT      "sys.light"
 #define VERB_RESTART    "sys.restart"
@@ -65,83 +65,11 @@ static bool s_handed_off;
 #define VERB_SLEEP      "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
 #define VERB_INTERVAL   "sys.checkin"
 
-/* A row that is a button, its name on the left and `value` on the right. */
-#define VALUE_ROW(id, extra, verb, name, value_id, value)                                                          \
-    "{\"type\":\"button\",\"id\":\"" id "\"," extra "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" verb "\"}},"  \
-    "\"children\":[{\"type\":\"row\",\"class\":\"line\",\"children\":["                                         \
-    "{\"type\":\"label\",\"text\":\"" name "\",\"class\":\"v\"},{\"type\":\"spacer\"},"                        \
-    "{\"type\":\"label\"," value_id "\"text\":\"" value "\",\"class\":\"k\"}]}]},"
-/* A line of an info block: what on the left, the state key `key` on the right. */
-#define INFO_LINE(extra, name, id, key)                                                                            \
-    "{\"type\":\"row\"," extra "\"class\":\"pair\",\"children\":["                                               \
-    "{\"type\":\"label\",\"text\":\"" name "\",\"class\":\"k\"},{\"type\":\"spacer\"},"                         \
-    "{\"type\":\"label\",\"id\":\"" id "\",\"text\":\"{" key "}\",\"class\":\"v\"}]}"
-/* A labelled segmented field, bound to the state key `key` and shown while the state holds `shown`. */
-#define FIELD(name, id, options, key, shown, verb)                                                                 \
-    "{\"type\":\"col\",\"hidden\":\"{!has(" shown ")}\",\"class\":\"field\","                                     \
-    "\"children\":[{\"type\":\"label\",\"text\":\"" name "\",\"class\":\"k\"},"                                \
-    "{\"type\":\"input\",\"id\":\"" id "\",\"kind\":\"segmented\",\"class\":\"wide\","                         \
-    "\"options\":[" options "],\"value\":{\"$\":\"" key "\"},\"on\":{\"submit\":\"" verb "\"}}]},"
-#define HIDDEN_UNLESS(key) "\"hidden\":\"{!has(" key ")}\","
-
-/* Laid out against the smallest panel this project ships (TOUCH.md rule 15): every row is 7 mm, the floor, or a
- * 320x240 sheet has its restart button below the glass. `on-accent` and `fg` on `surface-1` with a `danger` outline are
- * the theme's graded pairs (UI-11); Restart sits at the far end from the rows people touch (TOUCH.md rule 8). The root
- * scrolls (UI-5); its opaque ground lets LumiLang skip the app beneath (UI-22); the navigation bar is the layer above it. */
-static const char SHEET[] =
-    "{\"lumilang\":1,\"id\":\"settings\","
-    "\"classes\":{"
-    "\"h\":{\"font\":\"title\",\"color\":\"fg\"},"
-    "\"k\":{\"font\":\"label\",\"color\":\"muted\"},"
-    "\"v\":{\"font\":\"label\",\"color\":\"fg\"},"
-    "\"wide\":{\"width\":\"fill\",\"height\":\"7mm\"},"
-    "\"row\":{\"width\":\"fill\",\"height\":\"7mm\",\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"padding\":4},"
-    "\"line\":{\"width\":\"fill\",\"align\":\"center\",\"gap\":\"1mm\"},"
-    "\"pair\":{\"width\":\"fill\",\"gap\":\"1mm\"},"
-    "\"field\":{\"width\":\"fill\",\"align\":\"start\",\"gap\":\"0.3mm\"},"
-    "\"info\":{\"width\":\"fill\",\"gap\":\"0.3mm\",\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"padding\":2},"
-    "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1mm\",\"color\":\"on-accent\"},"
-    "\"warn\":{\"width\":\"fill\",\"height\":\"7mm\",\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"color\":\"fg\","
-    "\"border-color\":\"danger\",\"border-width\":\"0.4mm\"}},"
-    "\"root\":{\"type\":\"col\",\"id\":\"set_sheet\",\"width\":\"fill\",\"height\":\"fill\","
-    "\"style\":{\"background-color\":\"bg\"},\"padding\":\"0.5mm\",\"scroll\":\"y\",\"gap\":\"2mm\",\"children\":["
-    /* Rule 18: a visible control leaves the sheet; the gesture that opened it is a shortcut. */
-    "{\"type\":\"row\",\"class\":\"line\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"set_title\",\"text\":\"Device\",\"class\":\"h\"},{\"type\":\"spacer\"},"
-    "{\"type\":\"button\",\"id\":\"set_close\",\"width\":\"12mm\",\"height\":\"7mm\",\"class\":\"go\","
-    "\"text\":\"" LV_SYMBOL_UP "\",\"on\":{\"tap\":{\"emit\":\"" VERB_CLOSE "\"}}}]},"
-    /* Home, because a document may claim the back and home swipes (UI-53). */
-    "{\"type\":\"button\",\"id\":\"set_home\",\"class\":\"row\","
-    "\"on\":{\"tap\":{\"emit\":\"" VERB_HOME "\"}},"
-    "\"children\":[{\"type\":\"label\",\"text\":\"" LV_SYMBOL_HOME "  Home\",\"class\":\"v\"}]},"
-    VALUE_ROW("set_wifi", "", VERB_WIFI, "Wi-Fi", "\"id\":\"set_net\",", "{network}")
-    "{\"type\":\"col\",\"class\":\"info\",\"children\":["
-    INFO_LINE("", "time", "set_time", "time") "," INFO_LINE("", "sntp", "set_sntp", "sntp") "]},"
-    VALUE_ROW("set_nav", "", VERB_NAVIGATION, "Navigation", "\"id\":\"set_navv\",", "{navigation}")
-    VALUE_ROW("set_fps", "", VERB_FPS, "FPS chart", "\"id\":\"set_fpsv\",", "{fps}")   /* @req UI-33 */
-    FIELD("Rotation", "set_rot", "\"0\",\"90\",\"180\",\"270\"", "rotation", "rotation", SETTINGS_VERB_ROTATE)   /* @req UI-115 */
-    VALUE_ROW("set_dtest", HIDDEN_UNLESS("display_test"), DISPLAY_TEST_VERB, "Display test", "", LV_SYMBOL_RIGHT)   /* @req UI-118 */
-    VALUE_ROW("set_display", HIDDEN_UNLESS("display_options"), DISPLAY_OPTIONS_VERB, "Display", "", LV_SYMBOL_RIGHT)   /* @req UI-119 */
-    FIELD("Sleep", "set_sleep", "\"off\",\"deep\"", "sleep", "sleep", VERB_SLEEP)   /* @req PWR-3 */
-    FIELD("Check in every", "set_checkin", "\"5 min\",\"15 min\",\"1 hour\",\"4 hours\"", "checkin", "sleep", VERB_INTERVAL)
-    VALUE_ROW("set_ota", "", VERB_OTA, "Check for updates", "\"id\":\"set_otav\",", "{update}")   /* @req OTA-3 */
-    /* @req UI-120: a slider where the board dims, else the on/off row; the bench has no light, so neither. */
-    "{\"type\":\"col\"," HIDDEN_UNLESS("level") "\"class\":\"field\",\"children\":["
-    "{\"type\":\"label\",\"text\":\"Backlight\",\"class\":\"k\"},"
-    "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"children\":["
-    /* The side strips (4 mm) are the system's: a drag that starts in one is a back or home swipe. */
-    "{\"type\":\"box\",\"width\":\"4.5mm\",\"height\":\"1mm\"},"
-    "{\"type\":\"slider\",\"id\":\"set_bright\",\"grow\":1,\"height\":\"7mm\",\"value\":{\"$\":\"level\"},"
-    "\"on\":{\"change\":{\"emit\":\"" SETTINGS_VERB_BRIGHTNESS "\"}}},"
-    "{\"type\":\"box\",\"width\":\"4.5mm\",\"height\":\"1mm\"}]}]},"
-    VALUE_ROW("set_light", HIDDEN_UNLESS("switch"), VERB_LIGHT, "Backlight", "\"id\":\"set_lightv\",", "{light}")
-    /* PLG-5's set id where somebody diagnosing a panel looks for it; `control` only in an image with a transport (NET-3). */
-    "{\"type\":\"col\",\"class\":\"info\",\"children\":["
-    INFO_LINE("", "image", "set_ver", "image") "," INFO_LINE("", "set", "set_setid", "set") ","
-    INFO_LINE("", "store", "set_store", "store") "," INFO_LINE(HIDDEN_UNLESS("control"), "control", "set_link", "control") ","
-    INFO_LINE("", "light", "set_lightv", "light") "]},"
-    "{\"type\":\"button\",\"id\":\"set_restart\",\"class\":\"warn\","
-    "\"text\":\"Restart\",\"on\":{\"tap\":{\"emit\":\"" VERB_RESTART "\"}}}]}}";
+/* screens/sys_settings.lumi.json: every row is 7 mm, the floor, or a 320x240 sheet has Restart below the glass (TOUCH.md
+ * rule 15); Restart sits at the far end from the rows people touch (rule 8); `on-accent` and `fg` on `surface-1`, `danger`
+ * outlined, are graded pairs (UI-11). The root's opaque ground lets LumiLang skip the app beneath (UI-22); the rows scroll
+ * (UI-5) in what the navigation layer above leaves: the bar's `bar` px, or the edge pill's 7 mm (NAVBAR_TARGET_MM), as
+ * it takes taps (TOUCH.md rule 22). */
 
 /* The state the sheet reads, written as JSON into `text`; a value that does not fit is cut, never overrun. */
 typedef struct {
@@ -177,6 +105,13 @@ static void put_text(state_writer_t *writer, const char *key, const char *value)
 static void put_number(state_writer_t *writer, const char *key, int value)
 {
     put(writer, "%s\"%s\":%d", writer->used > 1 ? "," : "", key, value);
+}
+
+/* The sheet's bottom room: the bar as navbar_apply() told LumiLang, in document pixels, and whether the edge pill is up. */
+static void put_bar(state_writer_t *writer)
+{
+    put_number(writer, "bar", LUMILANG_UNPX(lumilang_screen().bar_inset));
+    put_number(writer, "pill", navbar_mode() == NAV_EDGE);
 }
 
 /* @req UI-120. What the light is, said as a fact of this board: a board that does not dim says so, and the bench has no light at all. */
@@ -280,6 +215,7 @@ static void put_image(state_writer_t *writer)
 static void put_rows(state_writer_t *writer)
 {
     put_text(writer, "navigation", navbar_mode_name(navbar_mode()));
+    put_bar(writer);
     put_text(writer, "fps", fps_overlay_enabled() ? "on" : "off");   /* @req UI-33 */
     board_io_orientation_t turn;
     if (panel_orient_live_capable() && panel_orient_state(&turn)) put(writer, ",\"rotation\":\"%d\"", turn.degrees);   /* @req UI-115 @req UI-18 */
@@ -310,13 +246,15 @@ static char *sheet_state(void)
     return writer.text;
 }
 
-/* The one key a pick moved; LUMILANG_ERR_INVALID_STATE means no sheet is up any more. */
+/* The one key a pick moved, and the bar and pill a navigation pick may have moved; LUMILANG_ERR_INVALID_STATE means no sheet
+ * is up any more. */
 static void patch_text(const char *key, const char *value)
 {
     char text[64];
     state_writer_t writer = { .text = text, .room = sizeof text };
     put(&writer, "{");
     put_text(&writer, key, value);
+    put_bar(&writer);
     put(&writer, "}");
     if (lumilang_layer_patch(LAYER, text) == LUMILANG_ERR_INVALID_STATE) s_up = false;
 }
@@ -348,12 +286,12 @@ void ui_settings_show(void)
 {
     char *state = sheet_state();
     lumilang_report_t report;
-    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> lumilang_layer_load */
-    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_set_style_border_width lv_obj_set_style_radius lv_obj_move_foreground -> lumilang_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_get_child_count lv_obj_get_child lv_obj_has_flag lv_obj_add_flag lv_obj_add_event_cb -> lumilang_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_area_is_visible lv_obj_refr lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_mark_layout_as_dirty*3 -> lumilang_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_get_parent lv_obj_invalidate lv_obj_is_layout_positioned -> lumilang_layer_load */
-    lumilang_err_t result = state ? lumilang_layer_load(LAYER, SHEET, state, &report) : LUMILANG_ERR_NO_MEM;
+    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer_load */
+    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_set_style_border_width lv_obj_set_style_radius lv_obj_move_foreground -> builtin_layer_load */
+    /* @lv-obj-del SH1 cover_app: lv_obj_get_child_count lv_obj_get_child lv_obj_has_flag lv_obj_add_flag lv_obj_add_event_cb -> builtin_layer_load */
+    /* @lv-obj-del SH1 cover_app: lv_obj_area_is_visible lv_obj_refr lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_mark_layout_as_dirty*3 -> builtin_layer_load */
+    /* @lv-obj-del SH1 cover_app: lv_obj_get_parent lv_obj_invalidate lv_obj_is_layout_positioned -> builtin_layer_load */
+    lumilang_err_t result = state ? builtin_layer_load(LAYER, state, &report) : LUMILANG_ERR_NO_MEM;
     free(state);
     s_up = result == LUMILANG_OK;
     if (!s_up) {
