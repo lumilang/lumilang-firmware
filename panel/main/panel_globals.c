@@ -1,5 +1,6 @@
 /* The firmware side of global state: g.time.* fed from the panel's own clock (globals.json "time"), g.batt.* from the
- * cell power_sleep reads ("battery"). @req UI-89 @req HA-40 @req UI-125 */
+ * cell power_sleep reads ("battery"), g.sys.* from the panel's own heap, chip sensor and idle time ("system").
+ * @req UI-89 @req HA-40 @req UI-125 @req UI-164 */
 #include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
@@ -8,9 +9,19 @@
 #include "panel.h"
 #include "panel_globals.h"
 #include "panel_time.h"
+#if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "soc/soc_caps.h"
+#if SOC_TEMP_SENSOR_SUPPORTED
+#include "driver/temperature_sensor.h"
+#endif
+#endif
 
 enum { K_YEAR, K_MONTH, K_DAY, K_WEEKDAY, K_HOUR, K_MINUTE, K_SECOND, K_VALID, K_N };
 enum { B_PRESENT, B_LEVEL, B_STATE, B_ALERT, B_EST, B_N };
+enum { S_HEAP, S_HEAP_MIN, S_PSRAM, S_BLOCK, S_TEMP, S_CPU, S_N };
 
 #define LCD_LEVEL_MS 60000   /* an LCD's level moves at most once a minute */
 
@@ -24,6 +35,10 @@ static const char *const BATTERY_KEY[B_N] = {
     [B_PRESENT] = "g.batt.present", [B_LEVEL] = "g.batt.level", [B_STATE] = "g.batt.state",
     [B_ALERT] = "g.batt.alert",     [B_EST] = "g.batt.est",
 };
+static const char *const SYSTEM_KEY[S_N] = {
+    [S_HEAP] = "g.sys.heap",   [S_HEAP_MIN] = "g.sys.heap_min", [S_PSRAM] = "g.sys.psram",
+    [S_BLOCK] = "g.sys.block", [S_TEMP] = "g.sys.temp",         [S_CPU] = "g.sys.cpu",
+};
 
 static panel_globals_clock_t s_clock;
 static uint32_t s_period;
@@ -32,6 +47,99 @@ static panel_battery_t s_battery = { .shown = PANEL_BATTERY_NONE };   /* survive
 static uint8_t s_level = PANEL_BATTERY_NONE;   /* the level settled on for the glass */
 static int64_t s_level_ms;
 static bool s_settled;   /* s_level is this reading's: settled once a reading, so the record and the document agree */
+static unsigned s_system_readable, s_system_want;   /* the g.sys keys this board reads; those of them the glass declares */
+
+#if defined(ESP_PLATFORM)
+#if SOC_TEMP_SENSOR_SUPPORTED
+static temperature_sensor_handle_t s_chip_sensor;   /* installed only while g.sys.temp is declared */
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+static uint32_t s_idle_was, s_run_was;   /* the idle tasks' run time and the run-time clock at the last sample; 0: none */
+#endif
+
+/* PSRAM only where it booted, the chip's temperature where it has a sensor, the load only where run time is counted. */
+static unsigned system_readable(void)
+{
+    unsigned readable = 1u << S_HEAP | 1u << S_HEAP_MIN | 1u << S_BLOCK;
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) readable |= 1u << S_PSRAM;
+#if SOC_TEMP_SENSOR_SUPPORTED
+    readable |= 1u << S_TEMP;
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    readable |= 1u << S_CPU;
+#endif
+    return readable;
+}
+
+/* The chip's sensor runs while g.sys.temp is declared (enabling it busy-waits 300 us), the load counts from a
+ * first sample. */
+static void system_start(unsigned want)
+{
+#if SOC_TEMP_SENSOR_SUPPORTED
+    bool chip = want & (1u << S_TEMP);
+    if (!chip && s_chip_sensor) {
+        temperature_sensor_disable(s_chip_sensor);
+        temperature_sensor_uninstall(s_chip_sensor);
+        s_chip_sensor = NULL;
+    } else if (chip && !s_chip_sensor) {
+        temperature_sensor_config_t range = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+        if (temperature_sensor_install(&range, &s_chip_sensor) != ESP_OK) s_chip_sensor = NULL;
+        else if (temperature_sensor_enable(s_chip_sensor) != ESP_OK) {
+            temperature_sensor_uninstall(s_chip_sensor);
+            s_chip_sensor = NULL;
+        }
+    }
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    if (!(want & (1u << S_CPU))) s_run_was = 0;
+#endif
+    (void) want;
+}
+
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+/* The cores' load in percent since the last sample, from their idle tasks' run time; false at the first. */
+static bool cpu_load(int32_t *percent)
+{
+    uint32_t idle = 0, run = (uint32_t) portGET_RUN_TIME_COUNTER_VALUE();
+    for (BaseType_t core = 0; core < configNUMBER_OF_CORES; core++) idle += (uint32_t) ulTaskGetIdleRunTimeCounterForCore(core);
+    uint32_t hundredth = (run - s_run_was) / 100u * configNUMBER_OF_CORES, idled = idle - s_idle_was;
+    bool primed = s_run_was != 0;
+    s_idle_was = idle;
+    s_run_was = run ? run : 1;
+    if (!primed || !hundredth) return false;
+    *percent = idled / hundredth >= 100 ? 0 : 100 - (int32_t) (idled / hundredth);
+    return true;
+}
+#endif
+
+/* One system figure; false: none this time, and the key keeps what it had. */
+static bool system_read(unsigned key, int32_t *value)
+{
+    switch (key) {
+    case S_HEAP: *value = (int32_t) heap_caps_get_free_size(MALLOC_CAP_INTERNAL); return true;
+    case S_HEAP_MIN: *value = (int32_t) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL); return true;
+    case S_PSRAM: *value = (int32_t) heap_caps_get_free_size(MALLOC_CAP_SPIRAM); return true;
+    case S_BLOCK: *value = (int32_t) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL); return true;   /* walks the heap, interrupts masked */
+#if SOC_TEMP_SENSOR_SUPPORTED
+    case S_TEMP: {
+        float degrees;
+        if (!s_chip_sensor || temperature_sensor_get_celsius(s_chip_sensor, &degrees) != ESP_OK) return false;
+        *value = (int32_t) (degrees + (degrees < 0 ? -0.5f : 0.5f));
+        return true;
+    }
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    case S_CPU: return cpu_load(value);
+#endif
+    default: return false;
+    }
+}
+#else
+/* The host's figures: test_panel_globals.c, which includes this file, defines these. */
+static unsigned system_readable(void);
+static void system_start(unsigned want);
+static bool system_read(unsigned key, int32_t *value);
+#endif
 
 static unsigned wanted_of(const char *const *keys, int count)
 {
@@ -96,7 +204,16 @@ static void feed_battery(unsigned want)
     }
 }
 
-/* Feed now and say when next: every second while g.time.second is declared, else just past the minute. */
+/* The wanted system keys, read now; a figure that did not move is no patch. */
+static void feed_system(unsigned want)
+{
+    for (unsigned key = 0; key < S_N; key++) {
+        int32_t value;
+        if ((want & (1u << key)) && system_read(key, &value)) lumilang_value_set_number(SYSTEM_KEY[key], value);
+    }
+}
+
+/* Feed now and say when next: every second while g.time.second or a system key is declared, else just past the minute. */
 static void feed_and_plan(void)
 {
     int64_t ms;
@@ -104,8 +221,18 @@ static void feed_and_plan(void)
     unsigned want = wanted_of(KEY, K_N);
     feed(want, valid, ms);
     feed_battery(wanted_of(BATTERY_KEY, B_N));
-    s_period = !want ? 0 : (want & (1u << K_SECOND)) ? 1000 : (uint32_t) (60000 - ms % 60000) + 20;
+    feed_system(s_system_want);
+    bool each_second = s_system_want || (want & (1u << K_SECOND));
+    s_period = each_second ? 1000 : !want ? 0 : (uint32_t) (60000 - ms % 60000) + 20;
     s_due = s_period ? ms + s_period : 0;
+}
+
+/* The wanted set changed, before the build that reads it: the system keys are looked up here, never each tick. */
+static void on_want(void)
+{
+    s_system_want = wanted_of(SYSTEM_KEY, S_N) & s_system_readable;
+    system_start(s_system_want);
+    feed_and_plan();
 }
 
 uint32_t panel_globals_period(void) { return s_period; }
@@ -169,5 +296,8 @@ void panel_globals_init(panel_globals_clock_t clock)
     s_settled = false;
     for (int k = 0; k < K_N; k++) lumilang_value_clear(KEY[k]);
     for (int at = 0; at < B_N; at++) lumilang_value_clear(BATTERY_KEY[at]);
-    lumilang_values_on_want(feed_and_plan);   /* before the build that changed the wanted set: it reads these */
+    for (int key = 0; key < S_N; key++) lumilang_value_clear(SYSTEM_KEY[key]);
+    s_system_readable = system_readable();
+    s_system_want = 0;
+    lumilang_values_on_want(on_want);   /* before the build that changed the wanted set: it reads these */
 }

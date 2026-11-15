@@ -730,17 +730,29 @@ MUTATIONS = {
             (PANEL_GLOBALS, ': (uint32_t) (60000 - ms % 60000) + 20;',
              ': 1000u;')]),
         ('no time global, no timer', 'a document that declares no time global costs no feeding at all', [
-            (PANEL_GLOBALS, '    s_period = !want ? 0 :',
-             '    s_period = !want ? 60000 :')]),
+            (PANEL_GLOBALS, ' : !want ? 0 :',
+             ' : !want ? 60000 :')]),
         ('seconds tick only while declared', 'g.time.second is a 1 s timer only while a document declares it', [
-            (PANEL_GLOBALS, '(want & (1u << K_SECOND)) ? 1000 :',
-             '(want & (1u << K_SECOND)) ? 2000 :')]),
+            (PANEL_GLOBALS, '    s_period = each_second ? 1000 :',
+             '    s_period = each_second ? 2000 :')]),
         ('before a sync only valid is fed', 'an unsynced clock shows the declared defaults and valid 0', [
             (PANEL_GLOBALS, '        if (valid || k == K_VALID) lumilang_value_set_number(KEY[k], v[k]);',
              '        if (valid || k != K_VALID) lumilang_value_set_number(KEY[k], v[k]);')]),
         ('the table is the contract', "the injector's keys are globals.json's time and battery keys", [
             (PANEL_GLOBALS, '[K_WEEKDAY] = "g.time.weekday"',
              '[K_WEEKDAY] = "g.time.wday"')]),
+        ('no system key, no figure read', 'a document that declares no system key reads no system figure', [
+            (PANEL_GLOBALS, '    feed_system(s_system_want);',
+             '    feed_system(wanted_of(SYSTEM_KEY, S_N) | 1u);')]),
+        ('system keys ride the clock pass', 'declared system keys are fed once a second in the clock', [
+            (PANEL_GLOBALS, '    bool each_second = s_system_want ||',
+             '    bool each_second =')]),
+        ('an unmoved figure is no patch', 'a system figure that did not move makes no patch', [
+            (GLOBAL, '        return true;\n    g->kind = kind;',
+             '        (void) 0;\n    g->kind = kind;')]),
+        ('a figure the board lacks stays cleared', 'stay cleared where the board has none', [
+            (PANEL_GLOBALS, '    s_system_want = wanted_of(SYSTEM_KEY, S_N) & s_system_readable;',
+             '    s_system_want = wanted_of(SYSTEM_KEY, S_N);')]),
         ('an LCD level moves once a minute', 'a discharge from 100 to 0 % estimated from the voltage', [
             (PANEL_GLOBALS, '#define LCD_LEVEL_MS 60000',
              '#define LCD_LEVEL_MS 0')]),

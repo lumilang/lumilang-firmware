@@ -212,15 +212,15 @@ static void a_document_cannot_write_a_global(void)
 
 static void the_registry_is_bounded_and_says_so(void)
 {
-    enum { slots = 16 };   /* LUMILANG_GLOBAL_MAX, which stays inside lumilang.c */
+    enum { slots = 19 };   /* LUMILANG_GLOBAL_MAX, which stays inside lumilang.c */
+    static char keys[slots + 4][8];   /* a slot keeps its setter's key: these outlive the registry */
     reset();
-    char key[32];
     int taken = 0, had;
     bool quoted = lumilang_value_set_number("g.\"q", 1);   /* refused while there is room */
     lumilang_values_debug(&had);
     for (int key_index = 0; key_index < slots + 4; key_index++) {
-        snprintf(key, sizeof key, "g.t.k%d", key_index);
-        taken += lumilang_value_set_number(key, key_index);
+        snprintf(keys[key_index], sizeof keys[key_index], "g.t.k%d", key_index);
+        taken += lumilang_value_set_number(keys[key_index], key_index);
     }
     int count;
     lumilang_values_debug(&count);
