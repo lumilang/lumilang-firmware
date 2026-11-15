@@ -14,7 +14,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
-#if SOC_TEMP_SENSOR_SUPPORTED
+#if SOC_TEMP_SENSOR_SUPPORTED && defined(PANEL_SYS_TEMP)   /* the sensor's driver costs flash: linked only where the build asks */
+#define SYSTEM_TEMPERATURE 1
 #include "driver/temperature_sensor.h"
 #endif
 #endif
@@ -50,7 +51,7 @@ static bool s_settled;   /* s_level is this reading's: settled once a reading, s
 static unsigned s_system_readable, s_system_want;   /* the g.sys keys this board reads; those of them the glass declares */
 
 #if defined(ESP_PLATFORM)
-#if SOC_TEMP_SENSOR_SUPPORTED
+#ifdef SYSTEM_TEMPERATURE
 static temperature_sensor_handle_t s_chip_sensor;   /* installed only while g.sys.temp is declared */
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
@@ -62,7 +63,7 @@ static unsigned system_readable(void)
 {
     unsigned readable = 1u << S_HEAP | 1u << S_HEAP_MIN | 1u << S_BLOCK;
     if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) readable |= 1u << S_PSRAM;
-#if SOC_TEMP_SENSOR_SUPPORTED
+#ifdef SYSTEM_TEMPERATURE
     readable |= 1u << S_TEMP;
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
@@ -75,7 +76,7 @@ static unsigned system_readable(void)
  * first sample. */
 static void system_start(unsigned want)
 {
-#if SOC_TEMP_SENSOR_SUPPORTED
+#ifdef SYSTEM_TEMPERATURE
     bool chip = want & (1u << S_TEMP);
     if (!chip && s_chip_sensor) {
         temperature_sensor_disable(s_chip_sensor);
@@ -120,7 +121,7 @@ static bool system_read(unsigned key, int32_t *value)
     case S_HEAP_MIN: *value = (int32_t) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL); return true;
     case S_PSRAM: *value = (int32_t) heap_caps_get_free_size(MALLOC_CAP_SPIRAM); return true;
     case S_BLOCK: *value = (int32_t) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL); return true;   /* walks the heap, interrupts masked */
-#if SOC_TEMP_SENSOR_SUPPORTED
+#ifdef SYSTEM_TEMPERATURE
     case S_TEMP: {
         float degrees;
         if (!s_chip_sensor || temperature_sensor_get_celsius(s_chip_sensor, &degrees) != ESP_OK) return false;
