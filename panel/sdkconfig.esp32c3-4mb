@@ -3,9 +3,9 @@
 # stored configuration, not from this file. Applied after sdkconfig.defaults by plugin/targets.json's `fragments`;
 # under PANEL_SIM=1, before sdkconfig.qemu, so the bench keeps its own flash layout and takes only the RAM settings.
 
-# The pool is 48 KB, not the fleet's 96: no PSRAM. 32 KB was decided 2026-10-07; the Wi-Fi hot paths below leave
-# IRAM for flash and pay for the rest: 19,796 B of IRAM code at link, boot heap +3,584 B net (HW-32's note).
-CONFIG_LV_MEM_SIZE=49152
+# The pool is 24 KB, not the fleet's 96: no PSRAM, and on records no widget lives in it, only the screen and the draw.
+# Worst corpus draw at this geometry 13,780 B, the settings sheet opened over it +1,144 B (HW-32's note sizes it).
+CONFIG_LV_MEM_SIZE=24576
 # No PSRAM, and the e-paper frame is allocated there (panel_display.c), so nothing draws L8.
 CONFIG_LV_DRAW_SW_SUPPORT_L8=n
 
@@ -16,6 +16,6 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.chain-4mb.csv"
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
-# Off for the pool above, which counts on the bytes they free; the cost is Wi-Fi throughput, measurable on glass only.
+# Off: the IRAM they free is internal heap (19,968 B at boot, HW-32's note); the cost is Wi-Fi throughput, on glass only.
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n

@@ -61,6 +61,9 @@ PT1	lv-obj-del-step9	-	5	6
 FV1	lv-obj-del-f-text	-	5	6
 FC1	lv-obj-del-f-text	-	1	1
 FP1	lv-obj-del-f-text	-	1	1
+DP1	lv-obj-del-e-cache	-	36	38
+KL1	lv-obj-del-e-cache	-	10	12
+RB1	lv-obj-del-e-cache	-	15	21
 FJ1	lv-obj-del-f-text	-	1	1
 SG1	lv-obj-del-step9	-	14	14
 RT1	lv-obj-del-step9	-	4	5
@@ -68,3 +71,4 @@ UL1	lv-obj-del-step9	-	8	8
 TS1	lv-obj-del-step9	-	1	1
 SF1	lv-obj-del-step9	-	9	9
 GF1	lv-obj-del-step9	-	1	1
+FU1	lv-obj-del-f-next	-	23	23

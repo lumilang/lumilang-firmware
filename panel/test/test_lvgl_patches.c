@@ -1,5 +1,5 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
- * fails its draw task. 0007: circle cache outlives a refresh. 0008: a glyph expands only rows drawn.
+ * fails its draw task. 0007: circle cache outlives a refresh; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
  * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
  * style cache finds every property it marks 4 to a bit. 0019 (UI-127): areas join when a saved band outweighs added pixels. */
 #include <stdio.h>
@@ -83,6 +83,37 @@ static void circle_cache(lv_obj_t *scr)
         held += circle_cached(later[i]);
     expect(held == n && !circle_cached(18), "a document's new radii replace a radius no longer drawn (0007 ages it)");
     lv_obj_clean(scr);
+}
+/* 0007 (CAP-1): a circle the pool cannot hold fails its mask and not the panel. With the pool full, a radius mask is
+ * refused (no LVGL assert), its corner row covers nothing so the draw is skipped, and the cache keeps no radius it did
+ * not compute; with room again the same mask is computed and cached. */
+static void mask_short_pool(void)
+{
+    enum { R = 100 };
+    static void *held[4096];
+    int count = 0;
+    for (size_t size = 16384; size >= 8; size /= 2)
+        while (count < (int) (sizeof held / sizeof held[0]) && (held[count] = lv_malloc(size)))
+            count++;
+    lv_area_t rect = { 0, 0, 2 * R - 1, 2 * R - 1 };
+    lv_draw_sw_mask_radius_param_t param;
+    lv_result_t made = lv_draw_sw_mask_radius_init(&param, &rect, R, false);
+    static lv_opa_t row[2 * R];
+    memset(row, LV_OPA_COVER, sizeof row);
+    void *masks[2] = { &param, NULL };
+    lv_draw_sw_mask_res_t corner = lv_draw_sw_mask_apply(masks, row, 0, 0, 2 * R);
+    lv_draw_sw_mask_free_param(&param);
+    while (count)
+        lv_free(held[--count]);
+    expect(made == LV_RESULT_INVALID && corner == LV_DRAW_SW_MASK_RES_TRANSP && !circle_cached(R),
+           "a full pool refuses a circle mask without an assert, and its row covers nothing (0007)");
+    made = lv_draw_sw_mask_radius_init(&param, &rect, R, false);
+    memset(row, LV_OPA_COVER, sizeof row);
+    corner = lv_draw_sw_mask_apply(masks, row, 0, 0, 2 * R);
+    bool cached = circle_cached(R);
+    lv_draw_sw_mask_free_param(&param);
+    expect(made == LV_RESULT_OK && corner == LV_DRAW_SW_MASK_RES_CHANGED && cached && row[0] == 0 && row[R] == LV_OPA_COVER,
+           "with room again the same circle is computed, cached and masks its corner (0007)");
 }
 /* 0008: a glyph expanded for a window of rows writes exactly those rows, each as the whole glyph's. */
 extern int32_t lv_font_fmt_txt_rows[2];
@@ -464,6 +495,7 @@ int main(void)
     lv_display_set_buffers(d, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(d, flush);
     circle_cache(lv_screen_active());
+    mask_short_pool();
     glyph_rows();
     inv_held();
     bars_follow();

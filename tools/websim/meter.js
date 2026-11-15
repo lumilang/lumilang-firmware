@@ -1,7 +1,7 @@
 /* Per call, scope and widget counts from a wasmmeter.py module. @req MEA-3 */
 
 // Must match wasmmeter.py's DEFAULT_SCOPES and RECORDS_SCOPES: a draw scope and the scope naming its @@W line, one arg.
-const ROW_OF_DRAW = { lv_obj_redraw: "widget_text", tree_draw: "tree_dump_fields" };
+const ROW_OF_DRAW = { lv_obj_redraw: "dump_plane_row", tree_draw: "tree_dump_fields" };
 const ROWS = new Set(Object.values(ROW_OF_DRAW));
 
 /** null for an unmetered module; pass it to wasi.js's run()/resident(). */
