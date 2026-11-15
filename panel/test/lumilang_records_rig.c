@@ -261,18 +261,7 @@ const void *rig_screen(void) { return lv_screen_active(); }
 
 int rig_children(void) { return (int) lv_obj_get_child_count(lv_screen_active()); }
 
-const char *rig_shown(void)
-{
-    static char shown[256];
-    shown[0] = 0;
-    lv_obj_t *screen = lv_screen_active();
-    for (uint32_t index = 0; index < lv_obj_get_child_count(screen); index++) {
-        lv_obj_t *child = lv_obj_get_child(screen, (int32_t) index);
-        if (lumilang_text_is(child))
-            snprintf(shown + strlen(shown), sizeof shown - strlen(shown), "%s%s", shown[0] ? "\n" : "", lumilang_text_shown(child));
-    }
-    return shown;
-}
+const char *rig_shown(void) { return lumilang_ground_said(); }
 
 bool rig_top_hidden(void) { return lv_obj_is_hidden(lv_layer_top()); }
 

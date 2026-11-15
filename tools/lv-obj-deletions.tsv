@@ -39,6 +39,10 @@ DC2	lv-obj-del-a8-layers2	-	1	1
 FA1	lv-obj-del-f-text	-	21	26
 FR1	lv-obj-del-f-text	-	16	17
 FI1	lv-obj-del-f-text	-	13	13
+FL1	lv-obj-del-f-text	-	4	6
+FB1	lv-obj-del-f-text	-	8	9
+FW1	lv-obj-del-f-text	-	1	1
+FN1	lv-obj-del-f-text	-	2	4
 NV1	lv-obj-records-flip	-	2	2
 GS1	lv-obj-shell-gesture	-	17	20
 GS2	lv-obj-shell-gesture	-	45	45
