@@ -1314,7 +1314,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     pump_clock_ms(s_tick_base_ms + o->tick_ms);
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
     /* Resumed on the board's loop, the last refresh is the picture: one more draw is no board frame. */
-    if (!(s_board_loop && s_resumed)) lv_refr_now(s_disp);
+    if (!(s_board_loop && s_resumed)) lumilang_refresh_now();
     mem_at("drawn");
     bench_report(o);
     if (o->flow_state_id) {
@@ -1480,7 +1480,7 @@ static void ph_mem(const char *tag, int64_t ns)
 
 static __attribute__((noinline)) void ph_draw(void)
 {
-    lv_refr_now(s_disp);
+    lumilang_refresh_now();
 }
 
 /* A state as text, or with `patch` a board's patch message: read in pieces, merged into the state held and handed over

@@ -1031,7 +1031,7 @@ int main(int argc, char **argv)
             break;
         }
 
-        lv_refr_now(NULL);
+        lumilang_refresh_now();
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
                     hit_name, verb_name, scrolled, x, y);

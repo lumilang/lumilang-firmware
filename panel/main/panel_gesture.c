@@ -615,17 +615,12 @@ bool panel_updating(void)
  * one. Dim is a share of the person's level on a board that dims (panel_backlight_dim()) and only a state elsewhere. */
 static void present_apply(panel_present_t was, panel_present_t p)
 {
-    lv_display_t *d = lv_display_get_default();
-    lv_timer_t *refr = d ? lv_display_get_refr_timer(d) : NULL;
-
     if (p != PANEL_PRESENT_OFF) {
         panel_backlight_dim(p == PANEL_PRESENT_DIM);   /* @req UI-120: off keeps the dim share, so the light never jumps to full on its way out */
     }
     if (p == PANEL_PRESENT_OFF) {
         lumilang_focus_cancel_edit();   /* @req UI-100: an edit nobody finished does not outlive the screen on */
-        if (refr) {
-            lv_timer_pause(refr);
-        }
+        lumilang_refresh_pause(true);
         if (s_darkens && panel_display_light) {
             panel_display_light(false);   /* @req HW-176 */
         }
@@ -637,9 +632,7 @@ static void present_apply(panel_present_t was, panel_present_t p)
     } else if (was == PANEL_PRESENT_OFF) {
         /* Only out of off: a redraw between active and dim changes no pixel and
          * costs an e-paper refresh (UI-97). Drawing first, light second. */
-        if (refr) {
-            lv_timer_resume(refr);
-        }
+        lumilang_refresh_pause(false);
         /* @lv-obj-del GS2 present_apply.arm: lv_obj_invalidate -> lumilang_redraw */
         lumilang_redraw();
         if (s_darkens && panel_display_light) {

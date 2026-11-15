@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "core/lv_global.h"
 #include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
+#include "lumilang.h"
 #include "lumilang_colors.h"
 #include "lumilang_icons.h"
 #include "lumilang_input.h"
@@ -97,7 +98,7 @@ void rig_boot(int32_t width, int32_t height)
 
 uint32_t rig_now(void) { return s_now; }
 
-/* By hand each sweep last ran now: lv_refr_now() runs animations too, and must find no time passed. */
+/* By hand each sweep last ran now: lumilang_refresh_now() runs animations too, and must find no time passed. */
 static void sweeps_held(void)
 {
     lv_ll_t *list = &LV_GLOBAL_DEFAULT()->anim_state.anim_ll;
@@ -113,7 +114,7 @@ void rig_run(uint32_t ms)
         lv_timer_handler();
     }
     sweeps_held();
-    lv_refr_now(s_display);
+    lumilang_refresh_now();
     s_asked = 0;
 }
 

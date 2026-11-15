@@ -253,7 +253,7 @@ static lv_display_t *display_open(int w, int h, int band, int dpi)
     lumilang_icons_set(&icons_compiled);
     lumilang_set_dpi(dpi);
     lumilang_set_shape("rect");
-    lv_refr_now(disp);
+    lumilang_refresh_now();
     vTaskDelay(2);
     return disp;
 }
@@ -291,7 +291,7 @@ static void bench(const char *bundle)
     uint32_t f0 = s_flushes;
     win_open();
     esp_err_t err = lumilang_load(doc, st0, &rep);
-    lv_refr_now(disp);
+    lumilang_refresh_now();
     win_close("open", 0, f0);
     OUT("@@PSRT {\"open\":\"%s\",\"nodes\":%d,\"int_free\":%u,\"int_min\":%u}\n", esp_err_to_name(err), rep.nodes,
         (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -306,7 +306,7 @@ static void bench(const char *bundle)
         f0 = s_flushes;
         win_open();
         lv_obj_invalidate(lv_screen_active());
-        lv_refr_now(disp);
+        lumilang_refresh_now();
         win_close("repaint", i, f0);
     }
     phase("repaint");

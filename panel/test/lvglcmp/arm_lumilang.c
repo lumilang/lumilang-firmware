@@ -422,3 +422,5 @@ void arm_teardown(void)
 const char *arm_document(void) { return s_doc; }
 
 int arm_nodes(void) { return s_rep.nodes; }
+
+void arm_frame(void) { lumilang_refresh_now(); }
