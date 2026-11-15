@@ -285,7 +285,7 @@ const char *rig_shown(void)
     for (uint32_t index = 0; index < lv_obj_get_child_count(screen); index++) {
         lv_obj_t *child = lv_obj_get_child(screen, (int32_t) index);
         if (lumilang_text_is(child))
-            snprintf(shown + strlen(shown), sizeof shown - strlen(shown), "%s%s", shown[0] ? "\n" : "", lumilang_text_shown(child));
+            snprintf(shown + strlen(shown), sizeof shown - strlen(shown), "%s%s", shown[0] ? "\n" : "", lumilang_text_get(child));
     }
     return shown;
 }
