@@ -269,7 +269,7 @@ static void finish(void)
     lumilang_overlay_close();
     s_asking = false;
     panel_display_full_next();
-    lv_refr_now(NULL);
+    lumilang_refresh_now();
     screen_confirm_verdict(s_ask);   /* reverted: restarts */
     s_said = false;                   /* the new report goes out on the console */
 }

@@ -568,3 +568,5 @@ void arm_teardown(void)
 const char *arm_document(void) { return NULL; }
 
 int arm_nodes(void) { return s_nodes; }
+
+void arm_frame(void) { lv_refr_now(NULL); }

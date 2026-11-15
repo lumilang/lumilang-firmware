@@ -183,18 +183,17 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         down = s_edge[edge].down;
         data->continue_reading = 1;   /* then the rest, then the live point */
     }
-    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
+    lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
     data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
-/* The display, and the default theme lv_display_create() would otherwise reuse with its paddings. @req WEB-10 */
+/* The display. @req WEB-10 */
 static void display_close(void)
 {
     lv_display_delete(s_disp);
     s_disp = NULL;
-    lv_theme_default_deinit();
 }
 
 /* A band's lines: --partial's --band-lines, else (or 0) the whole frame. */
@@ -1315,7 +1314,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     pump_clock_ms(s_tick_base_ms + o->tick_ms);
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
     /* Resumed on the board's loop, the last refresh is the picture: one more draw is no board frame. */
-    if (!(s_board_loop && s_resumed)) lv_refr_now(s_disp);
+    if (!(s_board_loop && s_resumed)) lumilang_refresh_now();
     mem_at("drawn");
     bench_report(o);
     if (o->flow_state_id) {
@@ -1481,7 +1480,7 @@ static void ph_mem(const char *tag, int64_t ns)
 
 static __attribute__((noinline)) void ph_draw(void)
 {
-    lv_refr_now(s_disp);
+    lumilang_refresh_now();
 }
 
 /* A state as text, or with `patch` a board's patch message: read in pieces, merged into the state held and handed over
@@ -1948,7 +1947,6 @@ typedef struct {
     lv_obj_t *indev_obj_active;
     lv_timer_state_t timer_state;
     lv_anim_state_t anim_state;
-    void *theme_default;
 } g_ctx_t;
 static g_ctx_t *g_ctx;
 static int g_ctx_cur, g_ctx_cap;
@@ -2036,20 +2034,19 @@ int lumilang_ctx_select(int id)
     lv_global_t *g = LV_GLOBAL_DEFAULT();
     g_ctx_t *o = &g_ctx[g_ctx_cur], *n = &g_ctx[id];
     *o = (g_ctx_t) { true, g->disp_ll, g->indev_ll, g->group_ll, g->disp_default, g->group_default,
-                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state, g->theme_default };
+                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state };
     g_ctx_cur = id;
     if (n->used) {
         g->disp_ll = n->disp_ll; g->indev_ll = n->indev_ll; g->group_ll = n->group_ll;
         g->disp_default = n->disp_default; g->group_default = n->group_default;
         g->indev_active = n->indev_active; g->indev_obj_active = n->indev_obj_active;
-        g->timer_state = n->timer_state; g->anim_state = n->anim_state; g->theme_default = n->theme_default;
+        g->timer_state = n->timer_state; g->anim_state = n->anim_state;
         return 0;
     }
     lv_ll_init(&g->disp_ll, sizeof(lv_display_t));
     lv_ll_init(&g->indev_ll, sizeof(lv_indev_t));
     lv_group_init();
     g->disp_default = NULL; g->group_default = NULL; g->indev_active = NULL; g->indev_obj_active = NULL;
-    g->theme_default = NULL;
     memset(&g->timer_state, 0, sizeof(g->timer_state));
     memset(&g->anim_state, 0, sizeof(g->anim_state));
     lv_timer_core_init();

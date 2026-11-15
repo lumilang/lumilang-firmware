@@ -170,6 +170,7 @@ static void bars_follow(void)
     lv_obj_t *list = lv_obj_create(lv_display_get_screen_active(d));
     lv_obj_set_size(list, W, H);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ON);
+    lv_obj_set_style_width(list, 8, LV_PART_SCROLLBAR);   /* no theme gives the bar a width */
     lv_obj_t *card[5];
     for (int i = 0; i < 5; i++) {
         card[i] = lv_obj_create(list);
