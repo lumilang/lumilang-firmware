@@ -570,10 +570,10 @@
       "bytes": 368,
       "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child -> tree_add -> tree_children once a document level (cost_walk refuses deeper at load); a repeat's children are one direct tree_add_child call inside the level its repeat counts."
     },
-    "lumilang.c:tree_cover_node": {
+    "lumilang.c:tree_walk": {
       "depth": 14,
-      "bytes": 192,
-      "why": "LUMILANG_MAX_DEPTH levels of the cover walk over the document's nodes, an instance read as its definition's root, one level as cost_walk counts it."
+      "bytes": 96,
+      "why": "LUMILANG_MAX_DEPTH levels of the walk before a build over the document's nodes, an instance read as its definition's root, one level as cost_walk counts it; a node's own keys are read off the recursion (tree_walk_own, a leaf)."
     },
     "lumilang.c:tree_shift": {
       "depth": 14,
@@ -619,11 +619,6 @@
       "depth": 9,
       "bytes": 80,
       "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns true before it recurses."
-    },
-    "lumilang.c:tree_cover_key": {
-      "depth": 3,
-      "bytes": 480,
-      "why": "TREE_COVER_DEPTH (lumilang_tree_island_cover.inc) levels of the cover walk over a node's members: a node's key, a class's key under its `style` or a picked `class`, a `while` entry's key; one deeper is refused as limit:nesting. Without the cap only the parser's LUMINODE_MAX_DEPTH (32) bounded it, 15360 B at this level."
     }
   }
 }
