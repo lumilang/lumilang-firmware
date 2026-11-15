@@ -34,7 +34,6 @@ static struct {
     bool eaten[KS_MAX_KEYS];   /* this press woke the panel, so it does nothing */
     ks_t scheme;
     key_hold_t hold;            /* the ten-second hold that opens settings */
-    uint32_t sent;             /* the key reported pressed on the last read, released on this one */
 } s_k;
 
 /* Whether a key of this scheme can say back: otherwise the group's leave stop is the way out. */
@@ -46,8 +45,8 @@ static bool has_back(void)
     return false;
 }
 
-/* The LVGL key a sample becomes, or 0 when it is handled here or is nothing. */
-static uint32_t act(int k, gkey_event_t e)
+/* What a key sample does: wakes the panel, or acts by its role. */
+static void act(int k, gkey_event_t e)
 {
     if (e == GKEY_DOWN) {
         bool is_wake_key = power_wake_key_consumed();   /* first: the press that woke the panel must not open the first-paint gate (UI-13) */
@@ -58,14 +57,14 @@ static uint32_t act(int k, gkey_event_t e)
     if (e != GKEY_NONE) lumilang_focus_hold(e == GKEY_DOWN);
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);
     if (e == GKEY_LONG && key_hold_chording(&s_k.hold, k)) r = KR_NONE;   /* a chord is not two holds */
-    if (r == KR_NONE || s_k.eaten[k]) return 0;
-    if (display_test_key(r, has_back())) return 0;   /* @req UI-118 */
-    if (r == KR_BACK && lumilang_focus_back()) return 0;
+    if (r == KR_NONE || s_k.eaten[k]) return;
+    if (display_test_key(r, has_back())) return;   /* @req UI-118 */
+    if (r == KR_BACK && lumilang_focus_back()) return;
     if (r == KR_BACK || r == KR_HOME) {
         panel_gesture_verb(r == KR_BACK ? NAVBAR_V_BACK : NAVBAR_V_HOME);
-        return 0;
+        return;
     }
-    return lumilang_focus_key(r);
+    lumilang_focus_key(r);
 }
 
 /* After the keys are acted on, so a press that wakes the panel is still eaten; the hold itself is not. */
@@ -92,25 +91,16 @@ static void hold_step(unsigned down, uint32_t now)
 static void read_cb(lv_indev_t *in, lv_indev_data_t *d)
 {
     (void) in;
-    uint32_t now = lv_tick_get(), send = 0;
+    uint32_t now = lv_tick_get();
     gkey_event_t event[KS_MAX_KEYS];
     unsigned down = 0;
     for (int key_index = 0; key_index < s_k.n; key_index++) {
         event[key_index] = gkey_feed(&s_k.key[key_index], board_key_held(s_k.gpio[key_index]), now);
         if (s_k.key[key_index].held) down |= 1u << key_index;
     }
-    for (int k = 0; k < s_k.n; k++) {
-        uint32_t key = act(k, event[k]);
-        if (key && (send || s_k.sent)) {
-            ESP_LOGW(TAG, "key %d dropped: another is still being delivered", k);
-        } else if (key) {
-            send = key;
-        }
-    }
+    for (int k = 0; k < s_k.n; k++) act(k, event[k]);
     hold_step(down, now);
-    d->key = s_k.sent ? s_k.sent : send;
-    d->state = !s_k.sent && send ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    s_k.sent = s_k.sent ? 0 : send;
+    d->state = LV_INDEV_STATE_RELEASED;
 }
 
 bool panel_keys_navigate(void)
@@ -139,14 +129,14 @@ esp_err_t panel_keys_start(const panel_config_t *c)
         gkey_init(&s_k.key[k], lv_tick_get());
     }
     lv_indev_t *in = lv_indev_create();
-    if (in) lv_indev_set_type(in, LV_INDEV_TYPE_KEYPAD);   /* before the group: LVGL keeps one only on a keypad */
-    /* A touch board's one key is back and home: no group, so no ring and no focus. */
-    if (!in || (s_k.scheme.scheme != KS_SYSTEM && !lumilang_focus_start(in, !panel_display_is_epd(), has_back()))) {
-        if (in) lv_indev_delete(in);
+    if (!in) {
         ESP_LOGE(TAG, "no memory for the keypad; no keys");
         s_k.scheme.scheme = KS_NONE;
         return ESP_ERR_NO_MEM;
     }
+    lv_indev_set_type(in, LV_INDEV_TYPE_KEYPAD);
+    /* A touch board's one key is back and home: no ring and no focus. */
+    if (s_k.scheme.scheme != KS_SYSTEM) lumilang_focus_start(!panel_display_is_epd(), has_back());
     lumilang_focus_ring_idles(c->touch_sda >= 0 && !panel_display_is_epd());
     lv_indev_set_read_cb(in, read_cb);
     ESP_LOGI(TAG, "%d keys, scheme %d, first on GPIO %d", s_k.n, (int) s_k.scheme.scheme, s_k.gpio[0]);

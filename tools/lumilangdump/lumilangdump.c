@@ -37,7 +37,6 @@ static judged_t judged_object(lv_obj_t *widget, lv_obj_t *parent, const lv_area_
     judged.starved = widget && lv_obj_get_style_flex_grow(widget, LV_PART_MAIN) > 0
                    && (lv_area_get_width(area) <= 0 || lv_area_get_height(area) <= 0);
     judged.transformed = widget && lv_obj_get_layer_type(widget) == LV_LAYER_TYPE_TRANSFORM;
-    if (widget && !lumilang_node_grab_area(widget, &judged.grab_pad)) judged.grab_pad = -1;
     return judged;
 }
 

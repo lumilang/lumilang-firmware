@@ -337,6 +337,17 @@ static lv_obj_t *shape(lv_obj_t *scr, int x, int y, int r, lv_opa_t opa)
     return o;
 }
 
+/* "Clock" in LVGL's default font, as a screen with no theme draws a text. */
+static void glyph_draw(lv_event_t *event)
+{
+    lv_area_t box;
+    lv_obj_get_coords(lv_event_get_current_target(event), &box);
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.text = "Clock";
+    lv_draw_label(lv_event_get_layer(event), &label, &box);
+}
+
 /* What reaches the pack from LVGL: shape edges whole (antialiasing off, patches/lvgl/0009), while a 4 bpp glyph and a
  * translucent fill still arrive grey - counted, so the host tier and the board's log can name them. */
 static void check_reductions(lv_display_t *d, lv_obj_t *scr)
@@ -355,39 +366,31 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
     expect(greys == 60 * 40, "a 50 % fill is 2400 grey pixels, counted");
     lv_obj_delete(veil);
-    lv_obj_t *text = lumilang_text_create(scr);
-    lumilang_text_set(text, "Clock");
-    lv_obj_set_pos(text, 200, 200);
+    lv_obj_t *glyph = shape(scr, 200, 200, 0, LV_OPA_TRANSP);
+    lv_obj_add_event_cb(glyph, glyph_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_refr_now(d);
     expect(greys > 0, "a 4 bpp glyph is grey at its edges, counted");
-    lv_obj_delete(text);
+    lv_obj_delete(glyph);
     lv_obj_delete(round);
     lv_refr_now(d);
 }
 
-/* Hazard: no document key sets a letter or line space; a text takes its parent's, a label record none (DEC-264). @req UI-7 */
+/* Hazard: no document key sets a letter or line space, and a label record takes none from its parent (DEC-264). @req UI-7 */
 static void check_text_spacing(lv_obj_t *screen)
 {
     enum { LETTER = 3, LINE = 11 };
-    static const char lines[] = "two\nlines", document[] =
+    static const char document[] =
         "{\"lumilang\":1,\"id\":\"spacing\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"row\",\"children\":["
         "{\"type\":\"label\",\"id\":\"run\",\"text\":\"spaced\"},{\"type\":\"label\",\"text\":\"out\"}]}]}}";
     lv_obj_t *holder = lv_obj_create(screen);
     lv_obj_remove_style_all(holder);
     lv_obj_set_style_text_letter_space(holder, LETTER, 0);
     lv_obj_set_style_text_line_space(holder, LINE, 0);
-    lv_obj_t *text = lumilang_text_create(holder);
-    lumilang_text_set(text, lines);
-    lv_obj_update_layout(holder);
-    const lv_font_t *font = lv_obj_get_style_text_font(text, LV_PART_MAIN);
-    lv_point_t size, swapped;
-    lv_text_get_size(&size, lines, font, LETTER, LINE, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_text_get_size(&swapped, lines, font, LINE, LETTER, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    expect(lv_obj_get_width(text) == size.x && lv_obj_get_height(text) == size.y,
-           "a text is as wide as its letter space and as high as its line space make it");
-    expect(swapped.x != size.x && swapped.y != size.y, "which the two spaces swapped do not make it (the check can fail)");
-    lv_text_get_size(&swapped, lines, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    expect(swapped.x != size.x, "which a text in a plain parent is not (the record check below can fail)");
+    const lv_font_t *font = lv_obj_get_style_text_font(holder, LV_PART_MAIN);
+    lv_point_t wide, narrow;
+    lv_text_get_size(&wide, "spaced", font, LETTER, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&narrow, "spaced", font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    expect(wide.x != narrow.x, "a letter space would widen the text (the record check below can fail)");
     lv_obj_delete(holder);
     static const char *const layers[] = { "spacing" };
     lumilang_layers_name(layers, 1);
@@ -596,7 +599,7 @@ int main(void)
     check_uc8179();
     check_colour_stream();
     check_colour();
-    check_text_spacing(scr);   /* last: a document loaded sets the theme up for every screen after it */
+    check_text_spacing(scr);   /* a document loaded sets the theme up for every screen after it */
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");
     return failures != 0;
