@@ -5,68 +5,24 @@
 
 #include <string.h>
 
-/* Not in lvgl.h's public surface: the decode LVGL's own label draw uses, and the layer a widget is drawn through. */
+/* Not in lvgl.h's public surface: the decode LVGL's own label draw uses. */
 #include "misc/lv_text_private.h"
-#include "core/lv_obj_draw_private.h"
 
-/* A scrollable ancestor's content is off-panel or past its parent on purpose; `parent` and up. */
-static bool inside_scrollable(lv_obj_t *parent)
+/* Off the panel, where no scroller above it put it there on purpose. */
+static bool node_offscreen(const lumilang_dump_record_t *row)
 {
-    for (lv_obj_t *ancestor = parent; ancestor; ancestor = lv_obj_get_parent(ancestor)) {
-        if (lv_obj_has_flag(ancestor, LV_OBJ_FLAG_SCROLLABLE)) return true;
-    }
-    return false;
-}
-
-/* What a node is judged against, read off its object or carried by a record's row; `grab_pad` -1: no press target. */
-typedef struct {
-    lv_area_t parent_box;
-    bool has_parent, parent_scrolls, scrolled, starved, transformed;
-    int32_t grab_pad;
-} judged_t;
-
-static judged_t judged_object(lv_obj_t *widget, lv_obj_t *parent, const lv_area_t *area)
-{
-    judged_t judged = { .has_parent = parent != NULL, .grab_pad = -1 };
-    if (parent) {
-        lv_obj_get_coords(parent, &judged.parent_box);
-        judged.parent_scrolls = lv_obj_has_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
-    }
-    judged.scrolled = inside_scrollable(parent);
-    /* `starved` is a record's (its grow weight, lumilang_tree_dump.inc): with LVGL's flex layout gone no object grows. */
-    judged.transformed = widget && lv_obj_get_layer_type(widget) == LV_LAYER_TYPE_TRANSFORM;
-    return judged;
-}
-
-#if LUMILANG_RECORDS
-static judged_t judged_record(lv_obj_t *parent, const lv_area_t *area, const lumilang_dump_record_t *record)
-{
-    judged_t judged = judged_object(NULL, parent, area);   /* a row under no record: the object that draws it is its parent */
-    if (record->parent >= 0) {
-        judged.parent_box = record->parent_box;
-        judged.parent_scrolls = record->parent_scrolls;
-    }
-    judged.scrolled |= record->scrolled;
-    judged.starved = record->starved;
-    judged.transformed = record->transformed;
-    judged.grab_pad = record->grab_pad;
-    return judged;
-}
-#endif
-
-static bool node_offscreen(const judged_t *judged, const lv_area_t *area)
-{
-    if (judged->scrolled) return false;
+    if (row->scrolled) return false;
     int w = (int) lv_display_get_horizontal_resolution(NULL);
     int h = (int) lv_display_get_vertical_resolution(NULL);
-    return area->x1 < 0 || area->y1 < 0 || area->x2 >= w || area->y2 >= h;
+    return row->area.x1 < 0 || row->area.y1 < 0 || row->area.x2 >= w || row->area.y2 >= h;
 }
 
-static void clip_of(const judged_t *judged, const lv_area_t *area, int *dx, int *dy)
+/* How far a row passes its parent's box, which is its plane's for a row under no record (lumilang_dump_extra_fn). */
+static void clip_of(const lumilang_dump_record_t *row, int *dx, int *dy)
 {
     *dx = *dy = 0;
-    if (judged->has_parent && !judged->parent_scrolls) {
-        const lv_area_t *box = &judged->parent_box;
+    if (row->depth && !row->parent_scrolls) {
+        const lv_area_t *box = &row->parent_box, *area = &row->area;
         *dx = LV_MAX(0, (int) area->x2 - (int) box->x2) + LV_MAX(0, (int) box->x1 - (int) area->x1);
         *dy = LV_MAX(0, (int) area->y2 - (int) box->y2) + LV_MAX(0, (int) box->y1 - (int) area->y1);
     }
@@ -93,31 +49,25 @@ static void glyph_gaps(const lv_font_t *font, const char *text, char *out, size_
     out[o] = '\0';
 }
 
-#if LUMILANG_RECORDS
-static void extra_fields(lv_obj_t *widget, lv_obj_t *parent, const lv_area_t *area, const char *text, const lv_font_t *font,
-                         const lumilang_dump_record_t *record, FILE *out)
+/* @lv-obj-del DP1 inside_scrollable,judged_object,judged_record: lv_obj_get_parent lv_obj_has_flag*2 lv_obj_get_coords -> extra_fields */
+/* @lv-obj-del DP1 judged_object: lv_obj_get_style_flex_grow lv_obj_get_layer_type -> extra_fields */
+static void extra_fields(const lumilang_dump_record_t *row, FILE *out)
 {
-    judged_t judged = record ? judged_record(parent, area, record) : judged_object(widget, parent, area);
-#else
-static void extra_fields(lv_obj_t *widget, lv_obj_t *parent, const lv_area_t *area, const char *text, const lv_font_t *font,
-                         FILE *out)
-{
-    judged_t judged = judged_object(widget, parent, area);
-#endif
+    const lv_area_t *area = &row->area;
     int dx, dy;
-    clip_of(&judged, area, &dx, &dy);
+    clip_of(row, &dx, &dy);
     if (dx || dy) fprintf(out, ",\"clip\":[%d,%d]", dx, dy);
-    if (judged.starved) fputs(",\"starved\":true", out);
-    if (node_offscreen(&judged, area)) fputs(",\"off\":true", out);
-    if (judged.grab_pad >= 0) {
-        fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) area->x1 - (int) judged.grab_pad, (int) area->y1 - (int) judged.grab_pad,
-                (int) lv_area_get_width(area) + 2 * (int) judged.grab_pad, (int) lv_area_get_height(area) + 2 * (int) judged.grab_pad);
+    if (row->starved) fputs(",\"starved\":true", out);
+    if (node_offscreen(row)) fputs(",\"off\":true", out);
+    if (row->grab_pad >= 0) {
+        fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) area->x1 - row->grab_pad, (int) area->y1 - row->grab_pad,
+                (int) lv_area_get_width(area) + 2 * row->grab_pad, (int) lv_area_get_height(area) + 2 * row->grab_pad);
     }
     /* A transformed node is drawn through one ARGB layer allocated whole: its box and 5 px a side (#1173). */
-    if (judged.transformed)
+    if (row->transformed)
         fprintf(out, ",\"layer_bytes\":%d", ((int) lv_area_get_width(area) + 10) * ((int) lv_area_get_height(area) + 10) * 4);
     char gap[64], esc[128];
-    glyph_gaps(font, text, gap, sizeof gap);
+    glyph_gaps(row->text_font ? row->text_font : row->font, row->text, gap, sizeof gap);
     if (gap[0]) {
         lumilang_json_escape(esc, sizeof esc, gap);
         fprintf(out, ",\"glyph_gap\":\"%s\"", esc);

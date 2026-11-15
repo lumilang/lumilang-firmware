@@ -187,7 +187,6 @@
    "eq": "same",
    "parts": [
     "lumilang_press.inc",
-    "lumilang_hold.inc",
     "lumilang_hit.inc",
     "lumilang_hit_math.h",
     "lumilang_zone.inc",

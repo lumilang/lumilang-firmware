@@ -638,7 +638,7 @@ void ctrl_service(void)
     if (s_tree_requested) {
         s_tree_requested = false;
 #if LUMILANG_TREE_DUMP
-        lumilang_dump_tree(lv_screen_active());
+        lumilang_dump_tree();
 #else
         printf("@@ERR TREE: this image is built without the tree dump (PANEL_TREE_DUMP=1 builds one)\n");
 #endif
