@@ -33,9 +33,7 @@ static judged_t judged_object(lv_obj_t *widget, lv_obj_t *parent, const lv_area_
         judged.parent_scrolls = lv_obj_has_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
     }
     judged.scrolled = inside_scrollable(parent);
-    /* `starved` needs flex_grow: a bare w<=0/h<=0 is also an empty auto-sized label. A text run (`widget` NULL) grows none. */
-    judged.starved = widget && lv_obj_get_style_flex_grow(widget, LV_PART_MAIN) > 0
-                   && (lv_area_get_width(area) <= 0 || lv_area_get_height(area) <= 0);
+    /* `starved` is a record's (its grow weight, lumilang_tree_dump.inc): with LVGL's flex layout gone no object grows. */
     judged.transformed = widget && lv_obj_get_layer_type(widget) == LV_LAYER_TYPE_TRANSFORM;
     return judged;
 }

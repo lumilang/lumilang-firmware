@@ -8,7 +8,7 @@ non-template node of the shipped dump (`lumilang/TREEDUMP.md`: `@@W`/`@@TW`, and
 | key | meaning |
 |---|---|
 | `clip` | `[dx, dy]` px the node's box exceeds its parent's (0 inside a scrollable parent) |
-| `starved` | a `fill` axis (flex_grow > 0) resolved to 0 px |
+| `starved` | a `fill` axis (the record's grow weight) resolved to 0 px |
 | `off` | part of the box is outside the panel (not inside a scrollable ancestor) |
 | `grab` | `[x, y, w, h]`: the box a press actually lands in, grown by `zone.pad` |
 | `glyph_gap` | the text's characters the owning label's font cannot draw |
