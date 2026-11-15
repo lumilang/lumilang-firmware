@@ -8,8 +8,8 @@
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
  * source: panel/sets/esp32s3/ship/sdkconfig
- * digest: d2538d8aef68a31b
- * options: 88
+ * digest: 9185d1c1e0d196b9
+ * options: 87
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -77,7 +77,6 @@
 #define CONFIG_LV_USE_THEME_DEFAULT 1
 #define CONFIG_LV_THEME_DEFAULT_GROW 1
 #define CONFIG_LV_THEME_DEFAULT_TRANSITION_TIME 80
-#define CONFIG_LV_USE_FLEX 1
 #define CONFIG_LV_USE_GRID 1
 #define CONFIG_LV_CACHE_DEF_SIZE 0
 #define CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT 0

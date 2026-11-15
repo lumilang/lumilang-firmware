@@ -162,19 +162,24 @@ static void inv_held(void)
     band_done(d, was);
 }
 
-/* Five cards in a scrolled column, the third below the fold. It shrinks: the cards after it move up by the layout,
- * what the column spans shrinks and its bar grows. Unpatched, nothing invalidates the grown bar. */
+/* Five cards in a scrolled one-column grid (the image has no flex), the third below the fold. It shrinks: the cards
+ * after it move up by the layout, what the column spans shrinks and its bar grows. Unpatched, nothing invalidates the
+ * grown bar. */
 static void bars_follow(void)
 {
     lv_display_t *was = lv_display_get_default(), *d = band_display();
     lv_obj_t *list = lv_obj_create(lv_display_get_screen_active(d));
     lv_obj_set_size(list, W, H);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    static const int32_t columns[] = { W - 40, LV_GRID_TEMPLATE_LAST };
+    static const int32_t rows[] = { LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
+                                    LV_GRID_TEMPLATE_LAST };
+    lv_obj_set_grid_dsc_array(list, columns, rows);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ON);
     lv_obj_t *card[5];
     for (int i = 0; i < 5; i++) {
         card[i] = lv_obj_create(list);
         lv_obj_set_size(card[i], W - 40, 100);
+        lv_obj_set_grid_cell(card[i], LV_GRID_ALIGN_START, 0, 1, LV_GRID_ALIGN_START, i, 1);
     }
     lv_refr_now(d);
     lv_obj_set_height(card[2], 40);

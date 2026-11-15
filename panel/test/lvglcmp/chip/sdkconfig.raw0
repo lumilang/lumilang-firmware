@@ -1,3 +1,5 @@
 # Every raw tier: LVGL's own box ramps (radial and conic, a middle stop), the counterpart of LumiLang's fill ramps.
 CONFIG_LV_USE_DRAW_SW_COMPLEX_GRADIENTS=y
 CONFIG_LV_GRADIENT_MAX_STOPS=3
+# Every raw tier lays its screens out with lv_flex, which the panel's own image leaves out.
+CONFIG_LV_USE_FLEX=y
