@@ -6,6 +6,8 @@ float compiles to a libgcc helper call (`__muldi3`, `__divdf3`, `__addsf3`, ...)
 lumilang.c object (the amalgamation, every .inc) with the image's own objdump, finds every call to such a helper and
 the function that makes it (its part from DWARF), and fails on
 
+- any 64-bit integer helper (`__*di3`) in lumilang.c, staged or not, and one in any other object of LumiLang's component
+  (liblumilang.a's members, read with `nm -u`) that `int64_objects` does not name, or that it names and no image needs;
 - a helper call in a function the list does not stage, or a helper the function's entry does not name;
 - a function of a part the list `owns` calling any helper outside that part's documented `exceptions`;
 - a staged entry no image needs any more (the list only shrinks: remove it);
@@ -150,6 +152,10 @@ def judge(target, measured, listed):
         part = found["part"]
         for helper, sites in sorted(found["helpers"].items()):
             kind = kind_of(helper)
+            if kind == "int64":
+                failures.append(f"{target}: {function} ({part}) calls {helper} x{sites}: FMT-30 allows no int64 helper, staged "
+                                "or not; write it in 32-bit words (lumilang_math.h's fixed_* forms)")
+                continue
             if kind in exceptions.get(part, {}).get("kinds", []) or (kind == "float" and function in listed.get("cold", {})):
                 continue
             if part in owned:
@@ -176,6 +182,38 @@ def stale(listed, used_by_target):
     return out
 
 
+def int64_references(nm_text):
+    """(object, helper) for each `__*di3` an `nm -A -u` text names undefined."""
+    out = []
+    for line in nm_text.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[-2] == "U" and re.fullmatch(r"__\w+di3", fields[-1]):
+            out.append((fields[0].rstrip(":"), fields[-1]))
+    return out
+
+
+def component_int64(build_directory):
+    """(object, helper) for each int64 helper an object of LumiLang's component other than lumilang.c references."""
+    lumilang = lumilang_object(build_directory)
+    component = next(parent for parent in lumilang.parents if parent.name.endswith(".dir"))
+    others = [str(path) for path in sorted(component.rglob("*.obj")) if path != lumilang]
+    if not others:
+        return []
+    shown = subprocess.run([tool_of(build_directory, "CMAKE_NM"), "-A", "-u", *others], capture_output=True, text=True)
+    if shown.returncode:
+        raise Refused(f"nm failed on LumiLang's objects in {component}: {shown.stderr.strip()[:300]}")
+    return [(Path(name).name, helper) for name, helper in int64_references(shown.stdout)]
+
+
+def int64_problems(listed, references, stale=False):
+    """An (object, helper) of `references` that `int64_objects` does not name; with `stale`, a named pair none references."""
+    named = {(name, helper) for name, entry in listed.get("int64_objects", {}).items() for helper in entry["helpers"]}
+    if stale:
+        return [f"{name} no longer references {helper}: remove it from int64_objects" for name, helper in sorted(named - set(references))]
+    return [f"{name} references {helper}: FMT-30 allows no int64 helper in LumiLang; write it in 32-bit words"
+            for name, helper in sorted(references) if (name, helper) not in named]
+
+
 def built_targets(built_file):
     """(target, build directory) for each image CI built."""
     lines = Path(built_file).read_text().split()
@@ -186,14 +224,17 @@ def built_targets(built_file):
 
 def command_check(arguments):
     listed = json.loads(LIST.read_text())
-    failures, used_by_target = [], {}
+    failures, used_by_target, seen = [], {}, set()
     for target, build in built_targets(arguments.built):
         target_failures, used = judge(target, measure(build), listed)
+        references = component_int64(build)
+        seen.update(references)
+        target_failures += [f"{target}: {problem}" for problem in int64_problems(listed, references)]
         source = "\n".join(path.read_text() for path in sorted((ROOT / "lumilang" / "engine").glob("*.[ich]*")))
         target_failures += [f"{target}: {problem}" for problem in cold_problems(listed, GRAPHS.get(str(build), {}), source)]
         failures += target_failures
         used_by_target[target] = used
-    failures += stale(listed, used_by_target)
+    failures += stale(listed, used_by_target) + int64_problems(listed, seen, stale=True)
     for line in failures:
         print("FAIL", line)
     print(f"mathhelpers: {len(used_by_target)} image(s), {len(failures)} problem(s)")
@@ -229,6 +270,9 @@ def selftest_judging(listed):
         failures += stale(listed, {"c3": used})
         if bool(failures) != should_fail:
             out.append(f"{what} {failures}")
+    staged_int64 = {**listed, "staged": {"c3": {"hit_test": {"helpers": ["__divdi3"]}}}}
+    if not judge("c3", {"hit_test": {"part": "lumilang_hit_math.h", "helpers": {"__divdi3": 1}}}, staged_int64)[0]:
+        out.append("a staged int64 helper passes")
     used = judge("c3", {"value_evaluate": clean["value_evaluate"]}, listed)[1]
     if not stale(listed, {"c3": used}):
         out.append("a staged entry no image needs is not reported")
@@ -251,11 +295,20 @@ def selftest_relocations():
               "RELOCATION RECORDS FOR [.debug_info]:\n00000008 R_XTENSA_32       .debug_str+0x0000001c\n")
     nameless = "RELOCATION RECORDS FOR [.text]:\n00000010 R_RISCV_CALL_PLT  __muldf3\n"
     direct = "RELOCATION RECORDS FOR [.text.patch_text]:\n00000010 R_RISCV_CALL_PLT  lux_of\n"
+    named = {"int64_objects": {"luminode.c.obj": {"helpers": ["__lshrdi3"]}}}
+    undefined = ("a/luminode.c.obj:         U __lshrdi3\na/luminode.c.obj:         U memcpy\na/luminode.c.obj:         U __divsf3\n"
+                 "liblumilang.a:lumilazy.c.obj:         U __udivdi3\n")
     checks = [
         (calls_in(riscv) != {"mm_to_px": {"__divdf3": 1}}, "a RISC-V call relocation is not read"),
         (calls_in(xtensa) != {"at_pos": {"__adddf3": 1}}, "an Xtensa literal relocation or a clone name is not read"),
         (not refused(lambda: calls_in(nameless)), "a call in a section that names no function is attributed anyway"),
         (calls_between(direct) != {"patch_text": {"lux_of"}}, "a direct call between two functions is not read"),
+        (int64_references(undefined) != [("a/luminode.c.obj", "__lshrdi3"), ("liblumilang.a:lumilazy.c.obj", "__udivdi3")],
+         "an int64 helper another object of LumiLang references is not read"),
+        (int64_problems(named, [("luminode.c.obj", "__lshrdi3")]) or not int64_problems(named, [("lumilazy.c.obj", "__lshrdi3")]),
+         "an int64 helper of another object is judged against int64_objects wrongly"),
+        (int64_problems(named, [("luminode.c.obj", "__lshrdi3")], stale=True) or not int64_problems(named, [], stale=True),
+         "a stale int64_objects entry is not reported"),
     ]
     return [what for failed, what in checks if failed]
 

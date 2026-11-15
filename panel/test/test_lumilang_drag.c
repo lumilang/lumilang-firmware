@@ -2,8 +2,8 @@
  * against the value range, wrap and accumulate, relative travel, the step a
  * release snaps to, and where the finger is read: the slop, the dead zone
  * and the grab area; and a knob's blend of turn and height by the finger's distance
- * from it (#1268); and lumilang_math.h's fixed-point rounding and exact two-word products.
- * @req UI-57 @req UI-68 @req UI-7 @req FMT-30
+ * from it (#1268); lumilang_math.h's integer forms and the arc's value map, exactly.
+ * @req UI-57 @req UI-68 @req UI-7 @req FMT-30 @req SEC-22
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_drag test_lumilang_drag.c -I../../lumilang/engine -I../../lumilang/include -lm && ./test_lumilang_drag
  */
@@ -12,6 +12,8 @@
 #include "lumilang_drag_math.h"
 #include "lumilang_zone_math.h"
 #include "lumilang_math.h"
+#define LUMILANG_AMALGAMATION   /* lumilang_native.inc's value map, alone */
+#include "lumilang_native.inc"
 #include "theme/lumilang_theme_data.h"   /* LUMILANG_SIN_Q, the table fx_sin_deg() reads: the firmware links it from lumilang_theme.c */
 
 static int checks, fails;
@@ -1049,6 +1051,85 @@ static void wide_products_are_exact(void)
     near(product_misses[CROSS_SIGN], 0, "and its sign is -1, 0 or 1 as the exact value's");
 }
 
+/* The int64 form double_steps() had, held to int32 as its callers hold it: the reference. */
+static int32_t reference_steps(double value, unsigned shift)
+{
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    int exponent = (int) (bits >> 52 & 0x7FFu) - 1023 + (int) shift;
+    bool negative = bits >> 63;
+    if (exponent >= 62) return exponent - (int) shift == 1024 && (bits << 12) ? 0 : negative ? INT32_MIN : INT32_MAX;
+    if (exponent < -2) return 0;
+    uint64_t mantissa = (bits & 0xFFFFFFFFFFFFFull) | 1ull << 52, raw;
+    int drop = 52 - exponent;
+    if (drop <= 0) {
+        raw = mantissa << -drop;
+    } else {
+        uint64_t half = (uint64_t) 1 << (drop - 1), rest = mantissa & ((half << 1) - 1);
+        raw = mantissa >> drop;
+        raw += rest > half || (rest == half && (raw & 1));
+    }
+    int64_t steps = negative ? -(int64_t) raw : (int64_t) raw;
+    return steps < INT32_MIN ? INT32_MIN : steps > INT32_MAX ? INT32_MAX : (int32_t) steps;
+}
+
+/* lv_map() with its product in 64 bits, as native_value_map() had it: the reference. */
+static int32_t reference_map(int32_t value, int32_t in_min, int32_t in_max, int32_t out_min, int32_t out_max)
+{
+    if (in_max == in_min) return out_min;
+    bool rising = in_max > in_min;
+    if (rising ? value >= in_max : value <= in_max) return out_max;
+    if (rising ? value <= in_min : value >= in_min) return out_min;
+    return (int32_t) (((int64_t) value - in_min) * ((int64_t) out_max - out_min) / ((int64_t) in_max - in_min) + out_min);
+}
+
+/* A value in +-2^30, the reach of a bound range's ends: a random factor cut to 31 bits, or an edge. */
+static int32_t bound_draw(void)
+{
+    static const int32_t edges[] = { 0, 1, -1, 2, 359, 360, 0x7FFF, -0x8000, (1 << 29) - 1, -(1 << 29) + 1, (1 << 30) - 1, -(1 << 30) + 1 };
+    uint32_t pick = draw_bits();
+    return pick % 4 ? (int32_t) random_factor() / 2 : edges[pick / 4 % (sizeof edges / sizeof edges[0])];
+}
+
+static void double_steps_and_value_map_are_exact(void)
+{
+    static const uint64_t edges[] = { 0, 0x8000000000000000ull, 1, 0x000FFFFFFFFFFFFFull, 0x0010000000000000ull, 0x3FD0000000000000ull,
+                                      0x3FDFFFFFFFFFFFFFull, 0x3FE0000000000000ull, 0x3FE0000000000001ull, 0x3FF8000000000000ull,
+                                      0x4004000000000000ull, 0x41DFFFFFFFC00000ull, 0x41DFFFFFFFE00000ull, 0x41DFFFFFFFFFFFFFull,
+                                      0x41E0000000000000ull, 0xC1E0000000000000ull, 0xC1E0000000000001ull, 0x43E0000000000000ull,
+                                      0x7FEFFFFFFFFFFFFFull, 0x7FF0000000000000ull, 0xFFF0000000000000ull, 0x7FF8000000000000ull,
+                                      0x7FF0000000000001ull };
+    long misses = 0, rounded = 0, saturated = 0;
+    for (long draw = 0; draw < 3000000; draw++) {
+        uint64_t bits;
+        unsigned shift = (unsigned) (draw % 32);
+        if (draw < (long) (sizeof edges / sizeof edges[0]) * 32) {
+            bits = edges[draw / 32];
+        } else if (draw % 3) {   /* a step count and a fraction near it: halves and their neighbours */
+            double near_step = ((double) (int32_t) draw_bits() / (double) (1u << (draw_bits() % 32)) + (draw_bits() % 5) * 0.25) / (double) (1u << shift);
+            memcpy(&bits, &near_step, sizeof bits);
+            bits += (uint64_t) (int) (draw_bits() % 5) - 2;
+        } else {
+            bits = (uint64_t) draw_bits() << 32 | draw_bits();
+        }
+        double value;
+        memcpy(&value, &bits, sizeof value);
+        int32_t got = double_steps(value, shift), want = reference_steps(value, shift);
+        misses += got != want;
+        rounded += got != 0 && got != INT32_MIN && got != INT32_MAX;
+        saturated += got == INT32_MIN || got == INT32_MAX;
+    }
+    near(misses, 0, "a double in steps of 2^-shift from its 32-bit words is the 64-bit form's, held to int32: every shift 0..31");
+    near(rounded > 1000000 && saturated > 100000, 1, "and the draws round in range and saturate past it");
+    misses = 0;
+    for (long draw = 0; draw < 3000000; draw++) {
+        int32_t in_min = bound_draw(), in_max = bound_draw(), out_min = bound_draw(), out_max = bound_draw(), value = bound_draw();
+        if (draw % 2) value = in_min + (int32_t) ((int64_t) (in_max - (int64_t) in_min) * (draw_bits() % 1024) / 1024);
+        misses += native_value_map(value, in_min, in_max, out_min, out_max) != reference_map(value, in_min, in_max, out_min, out_max);
+    }
+    near(misses, 0, "a value mapped between ranges with ends in +-2^30 is the 64-bit product's, exactly, three million draws");
+}
+
 int main(int nargs, const char *argv[])
 {
     linear();
@@ -1070,6 +1151,7 @@ int main(int nargs, const char *argv[])
     polar_parts();
     placement_rounds_exactly();
     wide_products_are_exact();
+    double_steps_and_value_map_are_exact();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;
