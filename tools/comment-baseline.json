@@ -426,18 +426,6 @@
    "lines": 42,
    "words": 503
   },
-  "lumilang/include/lumilang_debug.h::0871f5f8ec": {
-   "file": "lumilang/include/lumilang_debug.h",
-   "line": 130,
-   "lines": 10,
-   "words": 137
-  },
-  "lumilang/include/lumilang_debug.h::79d3ad393c": {
-   "file": "lumilang/include/lumilang_debug.h",
-   "line": 115,
-   "lines": 8,
-   "words": 101
-  },
   "lumilang/include/lumilang_fonts.h::484e1fd117": {
    "file": "lumilang/include/lumilang_fonts.h",
    "line": 1,
@@ -2678,19 +2666,19 @@
   },
   "plugin/host/os/host_scenario.c::4b2e90da08": {
    "file": "plugin/host/os/host_scenario.c",
-   "line": 202,
+   "line": 199,
    "lines": 10,
    "words": 103
   },
   "plugin/host/os/host_scenario.c::9781e479ff": {
    "file": "plugin/host/os/host_scenario.c",
-   "line": 392,
+   "line": 389,
    "lines": 41,
    "words": 428
   },
   "plugin/host/os/host_scenario.c::f07b55c30b": {
    "file": "plugin/host/os/host_scenario.c",
-   "line": 310,
+   "line": 307,
    "lines": 20,
    "words": 199
   },
@@ -4568,6 +4556,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5125,
+ "measured": 5122,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

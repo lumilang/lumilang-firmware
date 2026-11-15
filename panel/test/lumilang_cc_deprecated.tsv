@@ -2,7 +2,6 @@ file	function	call	count	object_build
 lumilang/engine/lumilang.c	lumilang_resume	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_unload	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_unload	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_action.inc	on_tap	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	3	yes
 lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	shown	lv_obj_has_flag	1	yes
