@@ -57,7 +57,7 @@ TEXT_PATCH_DROPPED = (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved 
                       '    if (0) moved |= tree_patch_text(c, r, node, relayout);')
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
-SHAPES_NO_TEMPLATE = (SHAPES, '    unsigned parts = LUMILANG_TPL_OFF ? 0u : run_parts(repeat, &nested, &inner);\n', '    unsigned parts = run_parts(repeat, &nested, &inner) * 0u;\n')
+SHAPES_NO_TEMPLATE = (SHAPES, '    unsigned parts = LUMILANG_TEMPLATES ? run_parts(repeat, &nested, &inner) : 0u;\n', '    unsigned parts = run_parts(repeat, &nested, &inner) * 0u;\n')
 SHAPES_COMPILE_LOOKUP_LINEAR = [(SCOPE, '        uint16_t middle = (uint16_t) ((low + high) / 2u);\n        LUMILANG_COUNT(s_expr_probes++);', '        uint16_t middle = low;\n        LUMILANG_COUNT(s_expr_probes++);')]
 SHAPES_DIRTY_NEW_DROPPED = [(SHAPES, '    if (sh->vis) dirty_add(d, &sh->drawn);\n}', '    if (0 && sh->vis) dirty_add(d, &sh->drawn);\n}')]
 SHAPES_DIRTY_OLD_DROPPED = [(SHAPES, '    if (had) dirty_add(d, before);\n', '    if (0 && had) dirty_add(d, before);\n')]
@@ -935,8 +935,8 @@ MUTATIONS = {
              '    unsigned length = number_text(value, decimals < 0 ? 4 : decimals + 1, pad, out);')]),
         ('text lists are patched in place', 'a state that moved their keys patches them in place, building nothing', [TEXT_PATCH_DROPPED]),
         ('another key passes every list over', 'a state that moved another key passes every list over', [
-            (TREE_DOCUMENT, '    if (!s_wr_on || !r->keys || (r->keys & write_mask())) return false;',
-             '    if (1) return false;')]),
+            (TREE_DOCUMENT, '    if (!keys || (keys & write_mask())) return false;',
+             '    if (keys || !(keys & write_mask())) return false;')]),
         ('a key with no value prints nothing', 'a key with no value prints nothing, in place', [
             (VALUE, '    else if (v != VALUE_ABSENT) value_format(',
              '    else value_format(')]),
