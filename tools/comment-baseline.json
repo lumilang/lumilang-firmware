@@ -416,13 +416,13 @@
   },
   "lumilang/include/lumilang.h::1ba663c57a": {
    "file": "lumilang/include/lumilang.h",
-   "line": 107,
+   "line": 101,
    "lines": 37,
    "words": 403
   },
   "lumilang/include/lumilang.h::5c56754782": {
    "file": "lumilang/include/lumilang.h",
-   "line": 282,
+   "line": 276,
    "lines": 41,
    "words": 471
   },
@@ -2658,29 +2658,11 @@
    "lines": 12,
    "words": 115
   },
-  "plugin/host/os/host_scenario.c::31032cb116": {
+  "plugin/host/os/host_scenario.c::e41e80e8ad": {
    "file": "plugin/host/os/host_scenario.c",
    "line": 1,
    "lines": 53,
-   "words": 571
-  },
-  "plugin/host/os/host_scenario.c::4b2e90da08": {
-   "file": "plugin/host/os/host_scenario.c",
-   "line": 199,
-   "lines": 10,
-   "words": 103
-  },
-  "plugin/host/os/host_scenario.c::9781e479ff": {
-   "file": "plugin/host/os/host_scenario.c",
-   "line": 382,
-   "lines": 41,
-   "words": 428
-  },
-  "plugin/host/os/host_scenario.c::f07b55c30b": {
-   "file": "plugin/host/os/host_scenario.c",
-   "line": 300,
-   "lines": 20,
-   "words": 199
+   "words": 562
   },
   "plugin/host/platform/fake_httpd.c::6eac66b3a6": {
    "file": "plugin/host/platform/fake_httpd.c",
@@ -4556,6 +4538,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5118,
+ "measured": 5110,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
