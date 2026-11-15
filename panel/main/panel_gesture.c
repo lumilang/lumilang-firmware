@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#include "builtin_doc.h"
 #include "display_options.h"
 #include "display_test.h"
 #include "lumilang.h"
@@ -304,33 +305,12 @@ int panel_gesture_inset(void)
  * node's own `opacity`, which draws no layer. A display class (#41) may later
  * ask for the opaque form, or for no follow at all on e-paper. */
 
-/* The handle and the "already home" pill, one document in its layer: a sample patches its state, never its text.
+/* The handle and the "already home" pill, one document in its layer (screens/sys_gesture.lumi.json): a sample
+ * patches its state, never its text.
  * Rings are 0.5 mm borders, so the boxes step by 1 mm and the doubled ring covers the outer one; 2.5 mm radii are half
  * the 5 mm thickness. The fill steps by `fill` (0 seen; 1 to 3 claimed, by thirds of the way to the commit), as a
  * records node reads no bound opacity. */
 #define HANDLE_LAYER "sys_gesture"
-#define STEP(condition, key, value) "{\"state\":\"" condition "\",\"" key "\":" #value ",\"duration\":0}"
-static const char HANDLE_DOC[] =
-    "{\"lumilang\":1,\"id\":\"sys_gesture\",\"classes\":{"
-    "\"handle\":{\"opacity\":0,\"while\":[{\"state\":\"{up}\",\"opacity\":100,\"duration\":[80,180]}]},"
-    "\"go\":{\"opacity\":0,\"border-width\":\"1mm\",\"border-color\":\"fg\",\"border-radius\":\"3.5mm\","
-    "\"while\":[" STEP("{go}", "opacity", 100) "]},"
-    "\"outer\":{\"border-width\":\"0.5mm\",\"border-color\":\"fg\",\"border-radius\":\"3mm\"},"
-    "\"fill\":{\"background-color\":\"accent\",\"border-width\":\"0.5mm\",\"border-color\":\"bg\",\"border-radius\":\"2.5mm\","
-    "\"background-opacity\":40,\"while\":["
-    STEP("{fill >= 1}", "background-opacity", 70) "," STEP("{fill >= 2}", "background-opacity", 80) ","
-    STEP("{fill >= 3}", "background-opacity", 90) "," STEP("{go}", "background-opacity", 100) "]},"
-    "\"mark\":{\"color\":\"on-accent\"},"
-    "\"pill\":{\"background-color\":\"surface-2\",\"background-opacity\":90,\"border-radius\":\"2mm\",\"color\":\"fg\"}},"
-    "\"root\":{\"type\":\"box\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
-    "{\"type\":\"box\",\"id\":\"sys_gesture_handle\",\"class\":\"handle\",\"at\":[\"{x}\",\"{y}\"],\"width\":\"{w + 2mm}\","
-    "\"height\":\"{h + 2mm}\",\"children\":["
-    "{\"type\":\"box\",\"class\":\"go\",\"at\":[50,50],\"width\":\"100%\",\"height\":\"100%\"},"
-    "{\"type\":\"box\",\"class\":\"outer\",\"at\":[50,50],\"width\":\"{w + 1mm}\",\"height\":\"{h + 1mm}\"},"
-    "{\"type\":\"box\",\"class\":\"fill\",\"at\":[50,50],\"width\":\"{w}\",\"height\":\"{h}\"},"
-    "{\"type\":\"label\",\"id\":\"sys_gesture_mark\",\"class\":\"mark\",\"at\":[50,50],\"text\":\"{mark}\"}]},"
-    "{\"type\":\"box\",\"id\":\"sys_said\",\"class\":\"pill\",\"at\":[50,50],\"hidden\":\"{said == 0}\",\"padding\":\"2mm\","
-    "\"children\":[{\"type\":\"label\",\"text\":\"already home\"}]}]}}";
 
 /* What the layer's document is told: the handle's box (its centre in hundredths of a percent of the glass), its fill,
  * step, mark and second ring, whether it is up, and whether the pill is. Kept, so the way out fades the handle drawn last. */
@@ -362,7 +342,7 @@ static void handle_patch(void)
     if (s_handle_loaded && lumilang_layer_patch(HANDLE_LAYER, state) != LUMILANG_ERR_INVALID_STATE) return;
     if (s_handle_refused) return;
     lumilang_report_t report;   /* first use, or the layer lost it */
-    s_handle_loaded = lumilang_layer_load(HANDLE_LAYER, HANDLE_DOC, state, &report) == LUMILANG_OK;
+    s_handle_loaded = builtin_layer_load(HANDLE_LAYER, state, &report) == LUMILANG_OK;
     s_handle_refused = !s_handle_loaded;
     if (s_handle_refused) ESP_LOGW(TAG, "the gesture handle's document was refused");
 }
@@ -691,14 +671,6 @@ static void pan_service(void)
 
 void panel_gesture_service(void)
 {
-    /* Before the started guard, because the sheet's cover is not a gesture -
-     * it is a property of the sheet being up, and this file is where the sheet
-     * goes up and comes down (GEST_SETTINGS and GEST_HOME below). It is here
-     * rather than in main.c's loop for the reason a reader will ask about:
-     * the loop already calls this function once a pass, and adding a second
-     * call there would grow lvgl_task, which is at its complexity baseline.
-     * @req UI-22 */
-    ui_settings_service();
     panel_backlight_service();   /* @req UI-120 */
 
     if (!s_started) {

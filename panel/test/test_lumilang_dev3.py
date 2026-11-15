@@ -24,4 +24,6 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_dev3", __doc__, records=True))
+    # the closed-layer check reads lvglcmp's counting allocator (cmp_heap.c), which needs the allocator wrapped at link time
+    sys.exit(run("test_lumilang_dev3", __doc__, cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup"],
+                 records=True))

@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "builtin_doc.h"
 #include "esp_err.h"
 #include "lumilang.h"
 #include "panel.h"
@@ -31,49 +32,6 @@ static const char *TAG = "ui.wifi";
  * sixteen and the ones past eight are reported in the status line rather than
  * drawn. */
 #define WIFI_ROWS 8
-
-static const char DOC[] =
-    "{\"lumilang\":1,\"id\":\"wifi\","
-    "\"classes\":{"
-      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      "\"ap\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"},"
-      /* `on-accent`, not `background-color`: the token the theme *chooses* against the
-       * accent, rather than the ground a page is painted on. See the same
-       * style in ui_clock.c for what naming `background-color` here measured at. UI-11. */
-      "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1.5mm\",\"color\":\"on-accent\"},"
-      "\"alt\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
-    /* On a round panel the content is the inscribed square - 70% of the
-     * diameter, TOUCH.md rule 13 - and that is a proportion of the glass and
-     * not a distance across it. `pad: 3mm` was here and could not be right at
-     * two densities at once: it is 18 px on the bench and 54 px on the 1.43"
-     * round, where the curve wants 68. The body takes the share instead, the
-     * root centres it, and the Scan/Not now row stops hanging off the rim.
-     * See ui_clock.c, which had the same line and the same fault. */
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
-      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"type\":\"col\",\"id\":\"wifi_body\",\"width\":\"fill\",\"height\":\"fill\","
-      "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},"
-      "\"gap\":\"2mm\",\"children\":["
-      "{\"type\":\"label\",\"id\":\"wifi_status\",\"text\":\"{status}\","
-       "\"class\":\"sub\",\"width\":\"fill\",\"max-lines\":2},"
-      /* 2 mm between rows, which is TOUCH.md rule 3's floor and not a
-       * margin: adjacent 7 mm targets one millimetre apart are a list where
-       * a mis-aim joins the wrong network, and joining the wrong network is
-       * a restart away from being noticed. */
-      "{\"type\":\"col\",\"id\":\"wifi_list\",\"width\":\"fill\",\"height\":\"fill\","
-       "\"gap\":\"2mm\",\"scroll\":\"y\",\"scroll-snap\":\"child\","
-       "\"each\":{\"$\":\"aps\",\"limit\":8},\"children\":["
-        "{\"type\":\"button\",\"id\":\"wifi_ap\",\"width\":\"fill\",\"height\":\"7mm\","
-         "\"class\":\"ap\",\"text\":\"{.label}\","
-         "\"on\":{\"tap\":{\"emit\":{\"$\":\".verb\"}}}}]},"
-      "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"2mm\",\"children\":["
-        "{\"type\":\"button\",\"id\":\"wifi_scan\",\"width\":\"fill\",\"height\":\"7mm\","
-         "\"class\":\"go\",\"text\":\"" LV_SYMBOL_REFRESH "  Scan\","
-         "\"disabled\":\"{scanning == 1}\","
-         "\"on\":{\"tap\":{\"emit\":\"" V_SCAN "\"}}},"
-        "{\"type\":\"button\",\"id\":\"wifi_skip\",\"width\":\"fill\",\"height\":\"7mm\","
-         "\"class\":\"alt\",\"text\":\"Not now\","
-         "\"on\":{\"tap\":{\"emit\":\"" V_SKIP "\"}}}]}]}]}}";
 
 /* The state is the scan. Eight rows, each carrying a label and the verb its
  * button emits, both of which are strings from a radio and are escaped rather
@@ -134,15 +92,18 @@ static void build_state(char *out)
 
 static void draw(void)
 {
-    char *state = malloc(STATE_MAX);
-    if (!state) {
+    char *doc = builtin_doc("wifi"), *state = malloc(STATE_MAX);
+    if (!doc || !state) {
         ESP_LOGE(TAG, "no room to draw the network picker - leaving what is on the glass");
+        free(doc);
+        free(state);
         return;
     }
     build_state(state);
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load_local(DOC, state, &rep);
+    esp_err_t err = lumilang_load_local(doc, state, &rep);
     free(state);
+    free(doc);
     if (err != ESP_OK) {
         /* DEV-9: leave whatever is on the glass. A board that cannot draw the
          * network picker is still a board somebody can read the time on. */
@@ -227,23 +188,6 @@ static void first_scan(lv_timer_t *t)
 
 /* ---------------------------------------------------------------- page two */
 
-static const char PASSWORD_DOC[] =
-    "{\"lumilang\":1,\"id\":\"wifi_pw\","
-    "\"classes\":{"
-      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      "\"alt\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
-      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"type\":\"col\",\"width\":\"fill\",\"when\":{\"round\":{\"width\":\"70%\"}},"
-      "\"gap\":\"2mm\",\"children\":["
-      "{\"type\": \"label\", \"id\": \"wifi_who\", \"text\": \"{ssid}\", \"width\": \"fill\", \"max-lines\": 2},"
-      "{\"type\":\"input\",\"id\":\"wifi_password\",\"kind\":\"password\","
-       "\"placeholder\":\"password\",\"max-length\":63,\"on\":{\"submit\":\"" VERB_JOIN "\"}},"
-      "{\"type\":\"label\",\"id\":\"wifi_saving\",\"text\":\"{status}\","
-       "\"class\":\"sub\",\"width\":\"fill\",\"max-lines\":2},"
-      "{\"type\":\"button\",\"id\":\"wifi_back\",\"width\":\"fill\",\"height\":\"7mm\","
-       "\"class\":\"alt\",\"text\":\"Back\",\"on\":{\"tap\":{\"emit\":\"" VERB_BACK "\"}}}]}]}}";
-
 static char s_password[64];
 
 static void show_password(const char *status)
@@ -252,10 +196,12 @@ static void show_password(const char *status)
     int used = snprintf(state, sizeof(state), "{\"status\":\"%s\",\"ssid\":\"", status);
     lumilang_json_escape(state + used, sizeof(state) - used - 3, s_ssid);
     strlcat(state, "\"}", sizeof(state));
+    char *doc = builtin_doc("wifi_password");
     lumilang_report_t report;
-    if (lumilang_load_local(PASSWORD_DOC, state, &report) != ESP_OK) {
+    if (!doc || lumilang_load_local(doc, state, &report) != ESP_OK) {
         ESP_LOGE(TAG, "the password page did not render - leaving what is on the glass");
     }
+    free(doc);
 }
 
 /* One tick between saying so and doing it: panel_wifi_provision() restarts the board. */
