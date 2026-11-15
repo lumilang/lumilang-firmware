@@ -689,8 +689,11 @@ MUTATIONS = {
     ],
     "test_lumilang_global": [
         ('a global with no host value shows its default', 'shows its declared default, not a state key of that name', [
-            (GLOBAL, '    *out = lumiv_ok(v) ? v : d;',
-             '    *out = v;')]),
+            (GLOBAL, '    *out = fed ? lumiv_of(s_g_doc, slot->node) : declared;',
+             '    *out = fed ? lumiv_of(s_g_doc, slot->node) : lumiv_none();')]),
+        ('a moved global reads again only its readers', 'a moved global reads again only the record that reads it', [
+            (SCOPE, '        if (keys_noting()) rd_bucket(bucket);',
+             '        if (keys_noting()) rd_bucket(0);')]),
         ('a moved global is patched, nothing built', 'a moved global is patched into the widget bound to it', [
             (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
              '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
@@ -701,8 +704,8 @@ MUTATIONS = {
             (LUMILANG, '    if (!retained_up()) return 0;\n    s_wr_on = s_server_pass = true;',
              '    s_wr_on = s_server_pass = true;')]),
         ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
-             '    s_g_moved = true;')]),
+            (GLOBAL, '    if (s_g_want & (1u << slot)) s_g_moved |=',
+             '    s_g_moved |=')]),
         ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
             (GLOBAL, '    return g && (s_g_want & (1u << (g - s_global)));',
              '    return g != NULL;')]),
@@ -713,8 +716,8 @@ MUTATIONS = {
             (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
              '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
         ('a component reads the global unscoped', "inside a component a declared global is the host's", [
-            (SCOPE, '    if (global_of(lumis_globals(t), name, len, &g)) {',
-             '    if (LUMIS_INDEX(s) == 0 && global_of(lumis_globals(t), name, len, &g)) {')]),
+            (SCOPE, '    if (global_of(lumis_globals(t), name, len, &g, &bucket)) {',
+             '    if (LUMIS_INDEX(s) == 0 && global_of(lumis_globals(t), name, len, &g, &bucket)) {')]),
         ('a set naming a global is dropped', "a `set` naming a global is dropped: the host's value stays", [
             (LOCAL, '    if (global_is(owned_globals(), key, klen)) {\n',
              '    if (global_is(owned_globals(), key, klen)) {\n        char name[LUMILANG_NAME_LENGTH];\n        snprintf(name, sizeof name, "%.*s", (int) klen, key);\n        return lumilang_value_set_number(name, atof(lit)) && lumilang_values_apply() >= 0;\n')]),
@@ -722,8 +725,8 @@ MUTATIONS = {
             (GLOBAL, 'strpbrk(key, "\\"\\\\")',
              'strpbrk(key, "\\\\")')]),
         ('unchanged sets make one patch', 'a hundred thousand unchanged sets make at most one patch', [
-            (GLOBAL, '        return true;\n    g->kind = kind;',
-             '        (void) 0;\n    g->kind = kind;')]),
+            (GLOBAL, '        return true;\n    bool was_fed',
+             '        (void) 0;\n    bool was_fed')]),
     ],
     "test_panel_globals": [
         ('an hour document is fed once a minute', 'binding only g.time.hour, an hour of seconds is one patch', [
@@ -750,8 +753,8 @@ MUTATIONS = {
             (PANEL_GLOBALS, '    feed_and_plan();\n    lumilang_values_apply();\n    return true;',
              '    feed_and_plan();\n    lumilang_values_apply();\n    feed_system(s_system_want);\n    lumilang_values_apply();\n    return true;')]),
         ('an unmoved figure is no patch', 'a system figure that did not move makes no patch', [
-            (GLOBAL, '        return true;\n    g->kind = kind;',
-             '        (void) 0;\n    g->kind = kind;')]),
+            (GLOBAL, '        return true;\n    bool was_fed',
+             '        (void) 0;\n    bool was_fed')]),
         ('a figure the board lacks stays cleared', 'stay cleared where the board has none', [
             (PANEL_GLOBALS, '    s_system_want = wanted_of(SYSTEM_KEY, S_N) & s_system_readable;',
              '    s_system_want = wanted_of(SYSTEM_KEY, S_N);')]),
@@ -780,8 +783,8 @@ MUTATIONS = {
             (PANEL_TIME, '0123456789+-,./:<>"',
              '0123456789+-,./:<>%"')]),
         ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
-             '    s_g_moved = true;')]),
+            (GLOBAL, '    if (s_g_want & (1u << slot)) s_g_moved |=',
+             '    s_g_moved |=')]),
     ],
     "test_lumilang_guard": [
         ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [
