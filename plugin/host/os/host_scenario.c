@@ -1050,7 +1050,7 @@ int main(int argc, char **argv)
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
                     hit_name, verb_name, scrolled, x, y);
-        lumilang_dump_tree(lv_screen_active());
+        lumilang_dump_tree();
         rc = shoot(file);
         if (rc) {
             break;
