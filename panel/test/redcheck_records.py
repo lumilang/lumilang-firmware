@@ -701,8 +701,8 @@ MUTATIONS = {
             (LUMILANG, '    if (!retained_up()) return 0;\n    s_wr_on = s_server_pass = true;',
              '    s_wr_on = s_server_pass = true;')]),
         ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved |= 1u << g->bucket;',
-             '    s_g_moved |= 1u << g->bucket;')]),
+            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
+             '    s_g_moved = true;')]),
         ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
             (GLOBAL, '    return g && (s_g_want & (1u << (g - s_global)));',
              '    return g != NULL;')]),
@@ -738,15 +738,17 @@ MUTATIONS = {
         ('before a sync only valid is fed', 'an unsynced clock shows the declared defaults and valid 0', [
             (PANEL_GLOBALS, '        if (valid || k == K_VALID) lumilang_value_set_number(KEY[k], v[k]);',
              '        if (valid || k != K_VALID) lumilang_value_set_number(KEY[k], v[k]);')]),
-        ('the table is the contract', "the injector's keys are globals.json's time and battery keys", [
+        ('the table is the contract', "the injector's keys are globals.json's time, battery and system keys", [
             (PANEL_GLOBALS, '[K_WEEKDAY] = "g.time.weekday"',
              '[K_WEEKDAY] = "g.time.wday"')]),
         ('no system key, no figure read', 'a document that declares no system key reads no system figure', [
             (PANEL_GLOBALS, '    feed_system(s_system_want);',
              '    feed_system(wanted_of(SYSTEM_KEY, S_N) | 1u);')]),
         ('system keys ride the clock pass', 'declared system keys are fed once a second in the clock', [
-            (PANEL_GLOBALS, '    bool each_second = s_system_want ||',
-             '    bool each_second =')]),
+            (PANEL_GLOBALS, '    feed_system(s_system_want);\n    bool each_second',
+             '    bool each_second'),
+            (PANEL_GLOBALS, '    feed_and_plan();\n    lumilang_values_apply();\n    return true;',
+             '    feed_and_plan();\n    lumilang_values_apply();\n    feed_system(s_system_want);\n    lumilang_values_apply();\n    return true;')]),
         ('an unmoved figure is no patch', 'a system figure that did not move makes no patch', [
             (GLOBAL, '        return true;\n    g->kind = kind;',
              '        (void) 0;\n    g->kind = kind;')]),
@@ -778,8 +780,8 @@ MUTATIONS = {
             (PANEL_TIME, '0123456789+-,./:<>"',
              '0123456789+-,./:<>%"')]),
         ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved |= 1u << g->bucket;',
-             '    s_g_moved |= 1u << g->bucket;')]),
+            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
+             '    s_g_moved = true;')]),
     ],
     "test_lumilang_guard": [
         ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [
