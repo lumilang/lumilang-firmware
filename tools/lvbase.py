@@ -296,13 +296,14 @@ def callgrind_row(tree, binaries, document, state, again, scratch):
     if annotated.returncode:
         return {"status": f"callgrind_annotate {annotated.returncode}"}
     row = {phase: inclusive_ir(annotated.stdout, phase) for phase in PHASES}
-    row["status"] = "ok" if reported and reported.get("ok") and row["build"] and row["draw"] else outcome(ran)
+    row["status"] = "ok" if reported and reported.get("ok") and row["build"] and row["draw"] else outcome(ran, reported)
     return row
 
 
-def outcome(ran):
-    """A render that did not report ok: `refused` when the records build refused the document (an outcome, stored), else a failure."""
-    return "refused" if "document refused" in ran.stderr or "@@RECORDS" in ran.stderr else f"fail {ran.returncode}"
+def outcome(ran, reported):
+    """A render that drew nothing: `refused` when the engine refused the document (an outcome, stored), else a failure."""
+    refused = (reported or {}).get("err") or "document refused" in ran.stderr or "@@RECORDS" in ran.stderr
+    return "refused" if refused else f"fail {ran.returncode}"
 
 
 def parallel(function, items, jobs):
@@ -346,7 +347,7 @@ def wasm_ram(tree, binaries, document, state, again):
     boot = next((json.loads(line[6:])["used"] for line in ran.stdout.splitlines() if line.startswith("@@MEM ")), None)
     reported = phases_line(ran.stdout) or {}
     if boot is None or not isinstance(reported.get("build"), dict) or not isinstance(reported.get("draw"), dict):
-        return {"status": outcome(ran)}
+        return {"status": outcome(ran, reported)}
     return dict(ram_figures(reported, boot), status="ok")
 
 
