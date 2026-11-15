@@ -56,7 +56,7 @@ FH1	lv-obj-del-f-text	-	42	48
 FD1	lv-obj-del-f-text	-	5	5
 FK1	lv-obj-del-f-text	-	9	11
 SC1	lv-obj-del-step9	-	2	2
-DP1	lv-obj-del-e-cache	-	36	38
+DP1	lv-obj-del-e-cache	-	30	34
 KL1	lv-obj-del-e-cache	-	10	12
 RB1	lv-obj-del-e-cache	-	15	21
 TF1	lv-obj-del-e-next	-	3	3

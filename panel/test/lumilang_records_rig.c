@@ -100,21 +100,21 @@ void rig_run(uint32_t ms)
     s_asked = 0;
 }
 
-static bool row_of(lv_obj_t *object, const char *id, lumilang_dump_record_t *row)
+static bool row_of(bool top, const char *id, lumilang_dump_record_t *row)
 {
-    for (int index = 0; lumilang_dump_row(object, index, row); index++)
+    for (int index = 0; lumilang_dump_row(top, index, row); index++)
         if (row->id && !strcmp(row->id, id) && !row->hidden) return true;
     return false;
 }
 
 bool rig_record(const char *id, lumilang_dump_record_t *row)
 {
-    return row_of(lv_screen_active(), id, row) || row_of(lv_layer_top(), id, row);
+    return row_of(false, id, row) || row_of(true, id, row);
 }
 
 bool rig_row(int index, lumilang_dump_record_t *row)
 {
-    return lumilang_dump_row(lv_screen_active(), index, row);
+    return lumilang_dump_row(false, index, row);
 }
 
 const char *rig_text(const char *id)
@@ -286,7 +286,7 @@ int rig_rows_in(void *pane)
 {
     lumilang_dump_record_t row;
     int rows = 0;
-    while (lumilang_dump_row(pane, rows, &row)) rows++;
+    while (lumilang_dump_row(pane == rig_overlay(), rows, &row)) rows++;
     return rows;
 }
 
