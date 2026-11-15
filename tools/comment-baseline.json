@@ -398,13 +398,13 @@
   },
   "lumilang/engine/lumilang_dump.c::84173b7248": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 409,
+   "line": 249,
    "lines": 23,
    "words": 267
   },
   "lumilang/engine/lumilang_dump.c::87e6abbaf2": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 42,
+   "line": 15,
    "lines": 10,
    "words": 127
   },
