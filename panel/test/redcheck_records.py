@@ -692,17 +692,17 @@ MUTATIONS = {
             (GLOBAL, '    *out = lumiv_ok(v) ? v : d;',
              '    *out = v;')]),
         ('a moved global is patched, nothing built', 'a moved global is patched into the widget bound to it', [
-            (LUMILANG, '    if (fast_patch(s_state_owned)) {\n        s_g_patches++;',
-             '    if (s_g_moved && fast_patch(s_state_owned)) {\n        s_g_patches++;')]),
+            (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
+             '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
         ('a patched global starts its look', 'a patched global starts the look whose condition it makes true', [
             (TREE_LOOKS, '            else if (en->cond == LC_BIND || en->cond == LC_CHANGE) any |= look_eval(&n, en, c, now);',
              '            else if (en->cond == LC_CHANGE) any |= look_eval(&n, en, c, now);')]),
         ('a feed under another screen patches nothing', "a feed while the document's screen is not the one shown", [
-            (LUMILANG, '    if (!retained_up()) return 0;\n    if (fast_patch(s_state_owned)) {',
-             '    if (fast_patch(s_state_owned)) {')]),
+            (LUMILANG, '    if (!retained_up()) return 0;\n    s_wr_on = s_server_pass = true;',
+             '    s_wr_on = s_server_pass = true;')]),
         ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
-             '    s_g_moved = true;')]),
+            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved |= 1u << g->bucket;',
+             '    s_g_moved |= 1u << g->bucket;')]),
         ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
             (GLOBAL, '    return g && (s_g_want & (1u << (g - s_global)));',
              '    return g != NULL;')]),
@@ -710,8 +710,8 @@ MUTATIONS = {
             (GLOBAL, '        if (s_g_want_cb) s_g_want_cb();',
              '        (void) s_g_want_cb;')]),
         ('a hidden flip is one patch pass', 'a global that flips a `hidden` is one patch pass', [
-            (LUMILANG, '    if (fast_patch(s_state_owned)) {\n        s_g_patches++;',
-             '    if (s_g_moved && fast_patch(s_state_owned)) {\n        s_g_patches++;')]),
+            (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
+             '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
         ('a component reads the global unscoped', "inside a component a declared global is the host's", [
             (SCOPE, '    if (global_of(lumis_globals(t), name, len, &g)) {',
              '    if (LUMIS_INDEX(s) == 0 && global_of(lumis_globals(t), name, len, &g)) {')]),
@@ -778,8 +778,8 @@ MUTATIONS = {
             (PANEL_TIME, '0123456789+-,./:<>"',
              '0123456789+-,./:<>%"')]),
         ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
-             '    s_g_moved = true;')]),
+            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved |= 1u << g->bucket;',
+             '    s_g_moved |= 1u << g->bucket;')]),
     ],
     "test_lumilang_guard": [
         ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [
