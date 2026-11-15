@@ -32,3 +32,4 @@ FS1	lv-obj-readers-ctrl	-	6	7
 SK1	lv-obj-del-p-scroll-keep	-	22	25
 GS1	lv-obj-shell-gesture	-	17	20
 GS2	lv-obj-shell-gesture	-	45	45
+GS3	lv-obj-shell-gesture	-	4	4
