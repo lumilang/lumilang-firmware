@@ -242,7 +242,7 @@ int rig_children(void) { return (int) lv_obj_get_child_count(lv_screen_active())
 
 const char *rig_shown(void) { return lumilang_ground_said(); }
 
-bool rig_top_hidden(void) { return lv_obj_is_hidden(lv_layer_top()); }
+bool rig_layers_refused(void) { return lumilang_unloaded(); }   /* the unload freed every layer and builds none */
 
 static bool s_watched_gone;
 
