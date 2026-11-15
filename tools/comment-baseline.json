@@ -86,7 +86,7 @@
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 5341,
+   "line": 5342,
    "lines": 18,
    "words": 167
   },
@@ -98,7 +98,7 @@
   },
   ".github/workflows/build.yml::3184036df6": {
    "file": ".github/workflows/build.yml",
-   "line": 4834,
+   "line": 4835,
    "lines": 17,
    "words": 166
   },
@@ -110,13 +110,13 @@
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 5228,
+   "line": 5229,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::3c0ca910ca": {
    "file": ".github/workflows/build.yml",
-   "line": 4691,
+   "line": 4692,
    "lines": 65,
    "words": 769
   },
@@ -128,7 +128,7 @@
   },
   ".github/workflows/build.yml::4c006a4996": {
    "file": ".github/workflows/build.yml",
-   "line": 3516,
+   "line": 3517,
    "lines": 15,
    "words": 146
   },
@@ -146,13 +146,13 @@
   },
   ".github/workflows/build.yml::5bb3e3d879": {
    "file": ".github/workflows/build.yml",
-   "line": 4165,
+   "line": 4166,
    "lines": 15,
    "words": 168
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 4592,
+   "line": 4593,
    "lines": 9,
    "words": 106
   },
@@ -170,13 +170,13 @@
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 5261,
+   "line": 5262,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 5178,
+   "line": 5179,
    "lines": 15,
    "words": 137
   },
@@ -194,7 +194,7 @@
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 5157,
+   "line": 5158,
    "lines": 20,
    "words": 213
   },
@@ -212,7 +212,7 @@
   },
   ".github/workflows/build.yml::9eb525d054": {
    "file": ".github/workflows/build.yml",
-   "line": 4477,
+   "line": 4478,
    "lines": 41,
    "words": 432
   },
@@ -242,7 +242,7 @@
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 4781,
+   "line": 4782,
    "lines": 14,
    "words": 181
   },
@@ -426,18 +426,6 @@
    "lines": 42,
    "words": 503
   },
-  "lumilang/include/lumilang_debug.h::0871f5f8ec": {
-   "file": "lumilang/include/lumilang_debug.h",
-   "line": 130,
-   "lines": 10,
-   "words": 137
-  },
-  "lumilang/include/lumilang_debug.h::79d3ad393c": {
-   "file": "lumilang/include/lumilang_debug.h",
-   "line": 115,
-   "lines": 8,
-   "words": 101
-  },
   "lumilang/include/lumilang_fonts.h::484e1fd117": {
    "file": "lumilang/include/lumilang_fonts.h",
    "line": 1,
@@ -476,21 +464,15 @@
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 573,
+   "line": 537,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 422,
+   "line": 386,
    "lines": 22,
    "words": 259
-  },
-  "lumilang/test_render_boundary.py::71383add2e": {
-   "file": "lumilang/test_render_boundary.py",
-   "line": 357,
-   "lines": 36,
-   "words": 446
   },
   "lumilang/test_render_boundary.py::8a6c1e290f": {
    "file": "lumilang/test_render_boundary.py",
@@ -1710,18 +1692,6 @@
    "lines": 15,
    "words": 141
   },
-  "panel/test/lumilangprof/report.py::007738e012": {
-   "file": "panel/test/lumilangprof/report.py",
-   "line": 49,
-   "lines": 19,
-   "words": 194
-  },
-  "panel/test/lumilangprof/trace.c::0e5261cfb5": {
-   "file": "panel/test/lumilangprof/trace.c",
-   "line": 1,
-   "lines": 30,
-   "words": 299
-  },
   "panel/test/fuzz_luminode.c::c02a873379": {
    "file": "panel/test/fuzz_luminode.c",
    "line": 1,
@@ -2696,19 +2666,19 @@
   },
   "plugin/host/os/host_scenario.c::4b2e90da08": {
    "file": "plugin/host/os/host_scenario.c",
-   "line": 202,
+   "line": 199,
    "lines": 10,
    "words": 103
   },
   "plugin/host/os/host_scenario.c::9781e479ff": {
    "file": "plugin/host/os/host_scenario.c",
-   "line": 385,
+   "line": 382,
    "lines": 41,
    "words": 428
   },
   "plugin/host/os/host_scenario.c::f07b55c30b": {
    "file": "plugin/host/os/host_scenario.c",
-   "line": 303,
+   "line": 300,
    "lines": 20,
    "words": 199
   },
@@ -4586,6 +4556,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5147,
+ "measured": 5121,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
