@@ -80,17 +80,10 @@ void panel_confirm_restart(void)
 
 static confirm_input_t input_here(void)
 {
-    confirm_input_t input = CONFIRM_DIGITS;
-    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
-        lv_indev_type_t type = lv_indev_get_type(indev);
-        if (type == LV_INDEV_TYPE_POINTER) {
-            return CONFIRM_TOUCH;
-        }
-        if (type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER) {
-            input = CONFIRM_KEYS;
-        }
-    }
-    return input;
+    bool pointer;
+    int keypads;
+    panel_input_devices(&pointer, &keypads);
+    return pointer ? CONFIRM_TOUCH : keypads ? CONFIRM_KEYS : CONFIRM_DIGITS;
 }
 
 /* The picture's whole state as s_view and the ask say, loaded with its document or patched over it. */
