@@ -1,7 +1,7 @@
 /* The panel's console strip (NET-3) and FPS graph (UI-33) as documents in their named layers, on the records build:
  * what each shows, where, that a press passes through them, that each is loaded once from the packed screens and patched
- * after, and that a screen swap keeps them.
- * @req NET-3 @req UI-33 @req UI-162 */
+ * after, and that a screen swap keeps them; and the navigation bar loaded from its plain text, not the bundle.
+ * @req NET-3 @req UI-33 @req UI-162 @req FMT-31 */
 #include <stdio.h>
 #include <string.h>
 
@@ -127,14 +127,34 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     else passed();
 }
 
+static void the_navigation_bar_loads_without_the_bundle(void)
+{
+    lumilang_report_t report;
+    lumilang_dump_record_t row;
+    lumibundle_t bundle;
+    int loads = s_layer_loads;
+    int entry = lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops(), NULL) == LUMIBUNDLE_OK
+                    ? lumibundle_find(&bundle, "sys_nav", strlen("sys_nav")) : -2;
+    lumilang_err_t result = builtin_layer_load("sys_nav", "{\"bar\":1,\"pill\":0,\"hint\":0}", &report);
+    rig_run(rig_now() + 5);
+    bool shown = rig_record_in(rig_overlay(), "nav_back", &row);
+    start("the navigation bar loads once into its layer from its plain text while the bundle holds no entry for it");
+    if (result != LUMILANG_OK || s_layer_loads != loads + 1 || !shown || entry != -1)
+        broke("result %d, %d loads, back key shown %d, bundle entry %d (-2: the bundle did not open).", (int) result,
+              s_layer_loads - loads, shown, entry);
+    else passed();
+    lumilang_layer_close("sys_nav");
+}
+
 int main(void)
 {
-    printf("NET-3 and UI-33: the console strip and the FPS graph in their layers\n\n");
+    printf("NET-3, UI-33 and FMT-31: the console strip, the FPS graph and the navigation bar in their layers\n\n");
     world();
     lumilang_layers_name(LAYER_NAMES, sizeof LAYER_NAMES / sizeof LAYER_NAMES[0]);
     the_console_shows_the_last_four_lines_along_the_bottom();
     the_console_survives_a_screen_swap();
     the_fps_graph_is_a_trend_in_the_top_right_corner();
-    printf("\nNET-3 and UI-33: %d check(s), %d failure(s)\n", checks, fails);
+    the_navigation_bar_loads_without_the_bundle();
+    printf("\nNET-3, UI-33 and FMT-31: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

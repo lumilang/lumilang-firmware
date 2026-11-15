@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """screenpack - the panel's own screen documents as one FMT-14 bundle, each entry minified and deflated.
 
-    python3 panel/main/screens/screenpack.py <directory>   write <directory>/builtin_docs.inc
-    python3 panel/main/screens/screenpack.py --cached      print a cached directory holding it, for the host tiers
+    python3 panel/main/screens/screenpack.py <directory>   write <directory>/builtin_docs.inc and builtin_plain.inc
+    python3 panel/main/screens/screenpack.py --cached      print a cached directory holding them, for the host tiers
 
-Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes the .inc (the bundle as C
-bytes) and inflates one entry at load through the port's ops (the ROM's tinfl on a chip). Exit 0 wrote or printed,
-2 could not (a file that is not JSON is named). @req FMT-31
+Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
+bundle as C bytes) and inflates one entry at load through the port's ops (the ROM's tinfl on a chip). A document
+in PLAIN is no entry: builtin_plain.inc holds its minified text as a C string, loaded with no inflate. Exit 0
+wrote or printed, 2 could not (a file that is not JSON is named). @req FMT-31
 """
 import argparse
 import hashlib
@@ -21,29 +22,49 @@ import fetchdep  # noqa: E402
 from lumilangpack import minified  # noqa: E402
 from lumibundle import Entry, pack  # noqa: E402
 
-OUT = "builtin_docs.inc"
+OUT, PLAIN_OUT = "builtin_docs.inc", "builtin_plain.inc"
+# Inflating borrows about 11 KB of heap; a navigation bar that fails to load leaves the panel without back and home.
+PLAIN = ("sys_nav",)
 
 
 def documents():
     return sorted(HERE.glob("*.lumi.json"))
 
 
-def bundle() -> bytes:
-    entries = []
+def texts():
+    """Each document's name and its minified text."""
     for path in documents():
         try:
-            text = minified(json.loads(path.read_text(encoding="utf-8")))
+            yield path.name.removesuffix(".lumi.json"), minified(json.loads(path.read_text(encoding="utf-8")))
         except ValueError as error:
             raise OSError(f"{path.relative_to(ROOT)} is not JSON: {error}") from None
-        entries.append(Entry(path.name.removesuffix(".lumi.json"), "document", text, "deflate"))
-    return pack(entries)
+
+
+def bundle() -> bytes:
+    return pack([Entry(name, "document", text, "deflate") for name, text in texts() if name not in PLAIN])
+
+
+def string_literal(text: bytes) -> str:
+    """`text` as a C string literal: printable ASCII as itself, quote and backslash escaped, `?` (a trigraph's start)
+    and every other byte in octal."""
+    def char(byte):
+        if byte in b'"\\':
+            return "\\" + chr(byte)
+        return chr(byte) if 32 <= byte < 127 and byte != ord("?") else f"\\{byte:03o}"
+    return '"' + "".join(map(char, text)) + '"'
+
+
+def plain() -> str:
+    """builtin_plain.inc: one `{name, text}` row per PLAIN document."""
+    return "".join(f'{{"{name}", {string_literal(text)}}},\n' for name, text in texts() if name in PLAIN)
 
 
 def generate(directory) -> None:
-    data = bundle()
+    data, rows = bundle(), plain()
     lines = (", ".join(str(byte) for byte in data[start:start + 24]) for start in range(0, len(data), 24))
     Path(directory).mkdir(parents=True, exist_ok=True)
     (Path(directory) / OUT).write_text(",\n".join(lines) + "\n")
+    (Path(directory) / PLAIN_OUT).write_text(rows)
 
 
 def cached():
@@ -55,8 +76,8 @@ def cached():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("directory", nargs="?", help=f"write {OUT} here")
-    parser.add_argument("--cached", action="store_true", help="print a cached directory holding it")
+    parser.add_argument("directory", nargs="?", help=f"write {OUT} and {PLAIN_OUT} here")
+    parser.add_argument("--cached", action="store_true", help="print a cached directory holding them")
     args = parser.parse_args(argv)
     if not args.cached and not args.directory:
         parser.error("name a directory, or --cached")

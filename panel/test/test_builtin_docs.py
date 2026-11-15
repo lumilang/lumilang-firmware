@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The panel's own screen documents (panel/main/screens) as screenpack packs them: each entry reads back as its file
-minified, every `sys.` verb a document emits is a string panel/main defines, and the board-settings check's document
-says what confirm_pattern.c measures for it, the navigation bar's height navbar.h's inset and the console's line count
-net_console.c's. No C literal in panel/main holds a document but the fallbacks below.
+"""The panel's own screen documents (panel/main/screens) as screenpack packs them: each entry, and each plain text C
+reads (the navigation bar's), reads back as its file minified, every `sys.` verb a document emits is a string
+panel/main defines, and the board-settings check's document says what confirm_pattern.c measures for it, the
+navigation bar's height navbar.h's inset and the console's line count net_console.c's. No C literal in panel/main
+holds a document but the fallbacks below.
 
     python3 panel/test/test_builtin_docs.py          run
     python3 panel/test/test_builtin_docs.py --help   this text
 
 Exits non-zero naming each failure. @req FMT-31
 """
+import ast
 import json
 import re
 import sys
@@ -40,18 +42,28 @@ def macro(source, name):
     return found.group(1).strip('"') if found else None
 
 
+def plain_texts():
+    """builtin_plain.inc's rows read back as C would: name -> text."""
+    rows = re.findall(r'^\{"(\w+)", (".*")\},$', screenpack.plain(), re.M)
+    return {name: ast.literal_eval("b" + literal) for name, literal in rows}
+
+
 def entry_failures(sources):
-    """Each entry against its file, and its verbs against panel/main's defines."""
+    """Each entry and plain text against its file, and its verbs against panel/main's defines."""
     defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
     _, entries = read(screenpack.bundle())
+    plain = plain_texts()
+    found = [(entry.name, data, entry.codec == "deflate") for entry, data in entries]
+    found += [(name, text, True) for name, text in plain.items()]
     files = {path.name.removesuffix(".lumi.json"): path for path in screenpack.documents()}
-    if sorted(entry.name for entry, _ in entries) != sorted(files):
-        yield f"the bundle holds {sorted(entry.name for entry, _ in entries)}, the directory {sorted(files)}"
-    for entry, data in entries:
-        doc = json.loads(files[entry.name].read_text(encoding="utf-8"))
-        if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or entry.codec != "deflate":
-            yield f"{entry.name}: the entry is not its file minified and deflated"
-        yield from (f"{entry.name}: emits {verb}, which no #define in panel/main names"
+    if sorted(name for name, _, _ in found) != sorted(files) or sorted(plain) != sorted(screenpack.PLAIN):
+        yield (f"the bundle holds {sorted(entry.name for entry, _ in entries)}, the plain texts {sorted(plain)}, "
+               f"the directory {sorted(files)}")
+    for name, data, packed in found:
+        doc = json.loads(files[name].read_text(encoding="utf-8"))
+        if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or not packed:
+            yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified"
+        yield from (f"{name}: emits {verb}, which no #define in panel/main names"
                     for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
 
 
