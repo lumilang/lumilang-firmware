@@ -20,6 +20,7 @@ the function that makes it (its part from DWARF), and fails on
 The staged entries are today's uses, each dated and pointing at its row in issue #3964, removed as they go.
 
     python3 tools/mathhelpers.py check --built FILE    each target in FILE (CI's built-images), as CI runs it
+    python3 tools/mathhelpers.py int64 --built FILE    the int64 rules alone, a step of their own: green while the list drifts
     python3 tools/mathhelpers.py measure BUILD_DIR     one image's calls as JSON
     python3 tools/mathhelpers.py selftest              break it, and confirm each break is caught
 
@@ -143,9 +144,16 @@ def measure(build_directory):
             for function, helpers in calls_in(shown.stdout).items()}
 
 
+def lumilang_int64(target, measured):
+    """Each int64 helper call in lumilang.c: FMT-30 allows none, staged or not."""
+    return [f"{target}: {function} ({found['part']}) calls {helper} x{sites}: FMT-30 allows no int64 helper, staged or not; "
+            "write it in 32-bit words (lumilang_math.h's fixed_* forms)"
+            for function, found in sorted(measured.items()) for helper, sites in sorted(found["helpers"].items()) if kind_of(helper) == "int64"]
+
+
 def judge(target, measured, listed):
     """(failures, used) of one target's calls against the list; used: the staged (function, helper) pairs met."""
-    failures, used = [], set()
+    failures, used = lumilang_int64(target, measured), set()
     owned, exceptions = set(listed["owns"]), listed["exceptions"]
     staged = listed["staged"].get(target, {})
     for function, found in sorted(measured.items()):
@@ -153,8 +161,6 @@ def judge(target, measured, listed):
         for helper, sites in sorted(found["helpers"].items()):
             kind = kind_of(helper)
             if kind == "int64":
-                failures.append(f"{target}: {function} ({part}) calls {helper} x{sites}: FMT-30 allows no int64 helper, staged "
-                                "or not; write it in 32-bit words (lumilang_math.h's fixed_* forms)")
                 continue
             if kind in exceptions.get(part, {}).get("kinds", []) or (kind == "float" and function in listed.get("cold", {})):
                 continue
@@ -233,9 +239,21 @@ def command_check(arguments):
         failures += target_failures
         used_by_target[target] = used
     failures += stale(listed, used_by_target)
+    return reported(failures, len(used_by_target), "")
+
+
+def command_int64(arguments):
+    listed = json.loads(LIST.read_text())
+    failures, images = [], built_targets(arguments.built)
+    for target, build in images:
+        failures += lumilang_int64(target, measure(build)) + int64_problems(target, listed, component_int64(build))
+    return reported(failures, len(images), " int64")
+
+
+def reported(failures, images, rules):
     for line in failures:
         print("FAIL", line)
-    print(f"mathhelpers: {len(used_by_target)} image(s), {len(failures)} problem(s)")
+    print(f"mathhelpers{rules}: {images} image(s), {len(failures)} problem(s)")
     return 1 if failures else 0
 
 
@@ -306,6 +324,8 @@ def selftest_relocations():
         (int64_problems("c3", named, [("luminode.c.obj", "__lshrdi3")]) or not int64_problems("s3", named, [("luminode.c.obj", "__lshrdi3")]),
          "an int64 helper of another object is judged against another image's int64_objects"),
         (not int64_problems("c3", named, []), "a stale int64_objects entry is not reported"),
+        (len(lumilang_int64("c3", {"at_pos": {"part": "lumilang_build.inc", "helpers": {"__divdi3": 1, "__adddf3": 1}}})) != 1,
+         "the int64 step does not take exactly the int64 helper of lumilang.c"),
     ]
     return [what for failed, what in checks if failed]
 
@@ -341,12 +361,13 @@ def main(argv=None):
     check.add_argument("--built", required=True)
     check.add_argument("--base")
     check.add_argument("--pull")
+    commands.add_parser("int64").add_argument("--built", required=True)
     measure_command = commands.add_parser("measure")
     measure_command.add_argument("build")
     commands.add_parser("selftest")
     arguments = parser.parse_args(argv)
     try:
-        return {"check": command_check, "measure": command_measure, "selftest": command_selftest}[arguments.command](arguments)
+        return {"check": command_check, "int64": command_int64, "measure": command_measure, "selftest": command_selftest}[arguments.command](arguments)
     except Refused as refusal:
         print(f"mathhelpers: {refusal}", file=sys.stderr)
         return 2
