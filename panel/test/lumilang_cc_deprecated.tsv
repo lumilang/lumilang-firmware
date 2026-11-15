@@ -7,7 +7,6 @@ lumilang/engine/lumilang_action.inc	on_tap	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_drag.inc	chain_give	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_has_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_remove_flag	1	yes
-lumilang/engine/lumilang_style.inc	style_ground	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_add_flag	3	no
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_remove_flag	1	no
 lumilang/engine/lumilang_tree_island.inc	tree_unhook	lv_obj_remove_flag	1	no
