@@ -162,22 +162,22 @@ static void inv_held(void)
     band_done(d, was);
 }
 
-/* Five cards in a scrolled column, the third below the fold. It shrinks: the cards after it move up by the layout,
- * what the column spans shrinks and its bar grows. Unpatched, nothing invalidates the grown bar. */
+/* Five cards stacked in a scrolled box, the last below the fold. It shrinks: what the box spans shrinks and its bar
+ * grows. Unpatched, lv_obj_refr_size() invalidates no bar for a child outside the view. */
 static void bars_follow(void)
 {
     lv_display_t *was = lv_display_get_default(), *d = band_display();
     lv_obj_t *list = lv_obj_create(lv_display_get_screen_active(d));
     lv_obj_set_size(list, W, H);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ON);
     lv_obj_t *card[5];
     for (int i = 0; i < 5; i++) {
         card[i] = lv_obj_create(list);
         lv_obj_set_size(card[i], W - 40, 100);
+        lv_obj_set_pos(card[i], 0, i * 110);
     }
     lv_refr_now(d);
-    lv_obj_set_height(card[2], 40);
+    lv_obj_set_height(card[4], 40);
     lv_obj_update_layout(list);
     lv_area_t hor, ver;
     lv_obj_get_scrollbar_area(list, &hor, &ver);

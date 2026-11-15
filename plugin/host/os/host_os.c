@@ -146,8 +146,8 @@ static void host_os_apply_rotate(bool rotate)
     /* Closed again, same as a person tapping out of settings: the app
      * underneath is what this flag is actually asking about (UI-22 keeps it
      * undrawn, not unchanged, while the sheet is up), and the sheet's own
-     * document redraws correctly regardless - it is one more
-     * lumilang_load_into() call, made on every settings action already. */
+     * document redraws correctly regardless - it is one more load of
+     * its document, made on every settings action already. */
     ui_settings_event("sys.close");
     /* A second of settling, the same way the boot settle loop above does,
      * so anything that ticks on its own gets the chance too. */

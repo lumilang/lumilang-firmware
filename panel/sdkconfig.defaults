@@ -276,6 +276,9 @@ CONFIG_LV_USE_SWITCH=n
 # @req UI-31 LumiLang draws a scale as a shapes group of repeats (lumilang_scale.inc), so lv_scale.c and lv_line.c leave the image.
 CONFIG_LV_USE_SCALE=n
 CONFIG_LV_USE_LINE=n
+# LumiLang lays out its records itself (lumilang_tree_layout.inc) and no object is laid out by LVGL, so lv_flex.c and lv_grid.c leave the image.
+CONFIG_LV_USE_FLEX=n
+CONFIG_LV_USE_GRID=n
 CONFIG_LV_USE_TABLE=n
 CONFIG_LV_USE_TABVIEW=n
 CONFIG_LV_USE_TEXTAREA=n

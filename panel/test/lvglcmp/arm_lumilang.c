@@ -7,7 +7,7 @@
  * panel a document arrives from the server and the device does not compose
  * it. What is measured is what a device does - parse it, cost it, build it.
  *
- * lumilang_load() is the path used, not lumilang_load_into(), because
+ * lumilang_load() is the path used, because
  * lumilang_load() is what a panel app calls: it is the one that owns a screen,
  * deletes the previous tree before building the replacement (CAP-1), retains
  * the parsed document so a refusal can be undone (DEV-9), and keeps it alive
