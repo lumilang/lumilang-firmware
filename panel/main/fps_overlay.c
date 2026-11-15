@@ -1,11 +1,13 @@
 /* @req UI-33
  * The FPS graph counts the display's own finished refreshes and draws them once a sample, as LVGL's monitor did, with
- * no monitor linked; off, neither the graph nor the count exists. The graph is the document in the layer sys_fps, a
- * trend fed one reading a sample by a state patch, never loaded again. */
+ * no monitor linked; off, neither the graph nor the count exists. The graph is the document in the layer sys_fps
+ * (screens/sys_fps.lumi.json: 80x30 px, 2 px in from the top right corner), a trend fed one reading a sample by a state
+ * patch, never loaded again. */
 #include "fps_overlay.h"
 
 #include <stdio.h>
 
+#include "builtin_doc.h"
 #include "esp_log.h"
 #include "lumilang.h"
 #include "lvgl.h"
@@ -13,18 +15,6 @@
 #define FPS_SAMPLE_MS 300   /* LVGL's monitor's own period, so a figure reads as it did */
 
 static const char *TAG = "fps";
-
-/* 80x30 px in the top right corner, 2 px in: a few seconds on the smallest board (320x240), clear of the centre a sheet
- * or pill wants; 30 samples of 0..60 fps (LV_DEF_REFR_PERIOD is 33 ms) over the inset box. */
-static const char GRAPH[] =
-    "{\"lumilang\":1,"
-    "\"classes\":{\"card\":{\"background-color\":\"bg\",\"background-opacity\":50,\"border-color\":\"fg\","
-    "\"border-width\":2,\"border-radius\":\"1mm\",\"padding\":1},"
-    "\"trace\":{\"stroke-color\":\"fg\",\"stroke-width\":2}},"
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":2,\"align\":\"end\",\"children\":["
-    "{\"type\":\"box\",\"class\":\"card\",\"width\":80,\"height\":30,\"children\":["
-    "{\"type\":\"line\",\"id\":\"sys_trend\",\"class\":\"trace\",\"width\":\"fill\",\"height\":\"fill\","
-    "\"poc-trend\":{\"value\":\"{fps}\",\"count\":30,\"min\":0,\"max\":60}}]}]}}";
 
 static lv_timer_t *s_sampler;
 static uint32_t s_refreshes, s_sampled_at;
@@ -62,7 +52,7 @@ static void sample(lv_timer_t *timer)
 static void create(lv_display_t *display)
 {
     lumilang_report_t report;
-    lumilang_err_t result = lumilang_layer_load("sys_fps", GRAPH, "{\"fps\":0}", &report);
+    lumilang_err_t result = builtin_layer_load("sys_fps", "{\"fps\":0}", &report);
     if (result != LUMILANG_OK) {
         ESP_LOGW(TAG, "the FPS graph was refused (%s)", lumilang_err_name(result));
         return;

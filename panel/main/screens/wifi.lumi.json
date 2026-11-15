@@ -1,0 +1,122 @@
+{
+  "lumilang": 1,
+  "id": "wifi",
+  "classes": {
+    "sub": {
+      "font": "label",
+      "color": "muted"
+    },
+    "ap": {
+      "background-color": "surface-1",
+      "border-radius": "1.5mm",
+      "color": "fg"
+    },
+    "go": {
+      "background-color": "accent",
+      "border-radius": "1.5mm",
+      "color": "on-accent"
+    },
+    "alt": {
+      "background-color": "surface-1",
+      "border-radius": "1.5mm",
+      "color": "fg"
+    }
+  },
+  "root": {
+    "type": "col",
+    "width": "fill",
+    "height": "fill",
+    "padding": "1mm",
+    "justify": "center",
+    "align": "center",
+    "children": [
+      {
+        "type": "col",
+        "id": "wifi_body",
+        "width": "fill",
+        "height": "fill",
+        "when": {
+          "round": {
+            "width": "70%",
+            "height": "70%"
+          }
+        },
+        "gap": "2mm",
+        "children": [
+          {
+            "type": "label",
+            "id": "wifi_status",
+            "text": "{status}",
+            "class": "sub",
+            "width": "fill",
+            "max-lines": 2
+          },
+          {
+            "type": "col",
+            "id": "wifi_list",
+            "width": "fill",
+            "height": "fill",
+            "gap": "2mm",
+            "scroll": "y",
+            "scroll-snap": "child",
+            "each": {
+              "$": "aps",
+              "limit": 8
+            },
+            "children": [
+              {
+                "type": "button",
+                "id": "wifi_ap",
+                "width": "fill",
+                "height": "7mm",
+                "class": "ap",
+                "text": "{.label}",
+                "on": {
+                  "tap": {
+                    "emit": {
+                      "$": ".verb"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "width": "fill",
+            "gap": "2mm",
+            "children": [
+              {
+                "type": "button",
+                "id": "wifi_scan",
+                "width": "fill",
+                "height": "7mm",
+                "class": "go",
+                "text": "\uf021  Scan",
+                "disabled": "{scanning == 1}",
+                "on": {
+                  "tap": {
+                    "emit": "sys.wifi.scan"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "id": "wifi_skip",
+                "width": "fill",
+                "height": "7mm",
+                "class": "alt",
+                "text": "Not now",
+                "on": {
+                  "tap": {
+                    "emit": "sys.wifi.skip"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

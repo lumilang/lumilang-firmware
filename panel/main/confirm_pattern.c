@@ -8,47 +8,10 @@
 #include "lvgl.h"
 
 #define STRIP_HEIGHT 8   /* the strip's 128 x 8 picture below the text, in a 1 px frame */
-#define TITLE_TEXT "Keep this screen setup?"   /* measured here, drawn by the document */
+#define TITLE_TEXT "Keep this screen setup?"   /* measured here, drawn by screens/confirm.lumi.json (test_builtin_docs) */
 #define FOOTER_TEXT "If not, the last working setup comes back."
-#define STRINGIFY(value) #value
-#define TEXT_OF(value) STRINGIFY(value)
 
-/* The corners are a repeat in the order of confirm_corner_t. The strip is eight steps from black to white, each a 4x4
- * Bayer dither of its own density, as an LVGL one-bit image: a one-bit glass shows it as drawn. Classes r1..r6 are the
- * font roles caption..display (r2, label, unused), so a state names a line's face by its rung plus one. */
-const char CONFIRM_PATTERN_DOCUMENT[] =
-    "{\"lumilang\":1,\"id\":\"confirm\",\"classes\":{\"c\":{\"border-color\":\"#000000\",\"border-width\":2,"
-    "\"justify\":\"center\",\"align\":\"center\"},\"thick\":{\"border-width\":4},"
-    "\"round\":{\"border-radius\":32767},\"ink\":{\"background-color\":\"#000000\"},\"red\":{\"background-color\":"
-    "\"#c62828\"},\"l\":{\"width\":\"fill\",\"text-align\":\"center\",\"color\":\"#000000\"},"
-    "\"r1\":{\"font\":\"caption\"},\"r3\":{\"font\":\"body\"},"
-    "\"r4\":{\"font\":\"title\"},\"r5\":{\"font\":\"numeral\"},\"r6\":{\"font\":\"display\"}},"
-    "\"root\":{\"type\":\"box\",\"width\":\"100%\",\"height\":\"100%\",\"style\":{\"background-color\":"
-    "\"#ffffff\"},\"on\":{\"tap\":{\"set\":{\"pressed\":1}}},\"children\":["
-    "{\"type\":\"repeat\",\"count\":4,\"children\":[{\"type\":\"col\",\"width\":\"{side}\",\"height\":\"{side}\","
-    "\"at\":[\"{i % 3 ? right : left}\",\"{i < 2 ? top : bottom}\"],\"hidden\":\"{!coded && shown != i}\","
-    "\"class\":[\"c\",\"{coded ? 'ink' : side >= 40 ? 'thick' : ''}\",\"{round ? 'round' : ''}\"],\"children\":["
-    "{\"type\":\"box\",\"width\":\"{floor(side / 3)}\",\"height\":\"{floor(side / 3)}\",\"hidden\":\"{coded}\","
-    "\"class\":\"ink\"}]}]},"
-    "{\"type\":\"box\",\"id\":\"confirm_miss\",\"width\":10,\"height\":10,\"at\":[\"{miss_x}\",\"{miss_y}\"],"
-    "\"hidden\":\"{!missed}\",\"class\":\"{paper ? 'ink' : 'red'}\",\"style\":{\"border-radius\":5}},"
-    "{\"type\":\"col\",\"width\":\"{band_w}\",\"height\":\"{band_h}\",\"at\":[50,\"{band_y}\"],\"gap\":0,"
-    "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"type\":\"label\",\"hidden\":\"{!title}\",\"class\":[\"l\",\"{title ? 'r{title}' : ''}\"],"
-    "\"text\":\"" TITLE_TEXT "\"},"
-    "{\"type\":\"label\",\"max-lines\":16,\"id\":\"confirm_hint\",\"class\":[\"l\",\"r{ask_font}\"],\"text\":\"{hint == 1 ? 'Missed: touch "
-    "the square shown ({misses} of " TEXT_OF(CONFIRM_MISSES) ").' : hint == 2 ? 'Type {digits} on the setup page.' : ask}\"},"
-    "{\"type\":\"label\",\"id\":\"confirm_code\",\"hidden\":\"{!coded}\",\"class\":[\"l\",\"r{code}\"],\"text\":\"{digits}\"},"
-    "{\"type\":\"label\",\"max-lines\":16,\"id\":\"confirm_count\",\"class\":[\"l\",\"r{count}\"],\"text\":\"{paper ? 'E-paper refreshes "
-    "slowly: wait up to 15 s.' : seconds < 0 ? '' : coded || hint == 2 ? '{seconds} s' : seconds}\"},"
-    "{\"type\":\"label\",\"max-lines\":16,\"hidden\":\"{!footer}\",\"class\":[\"l\",\"{footer ? 'r{footer}' : ''}\"],"
-    "\"text\":\"" FOOTER_TEXT "\"}]},"
-    "{\"type\":\"box\",\"width\":130,\"height\":10,\"at\":[50,\"{strip_y}\"],\"hidden\":\"{!coded}\","
-    "\"style\":{\"border-color\":\"#000000\",\"border-width\":1},\"children\":[{\"type\":\"image\",\"id\":\"confirm_strip\","
-    "\"alt\":\"eight steps from black to white\",\"fit\":\"none\",\"width\":128,\"height\":8,\"src\":{\"data\":"
-    "\"GQcAAIAACAAQAAAAAAAA//////8AAAAAAAAREVVVVVV3d///AAAiIqqqqqqqqru7/////wAAAABERFVVVVVVVd3d//8AAIiIqqqqqu7u////////"
-    "AAAAAAAAERFVVVVVd3f//wAAIiKqqqqqqqq7u/////8AAAAARERVVVVVVVXd3f//AACIiKqqqqru7v///////w==\"}}]}]}}";
-
+/* screens/confirm.lumi.json repeats its corners in confirm_corner_t's order; its classes r1..r6 are these rungs. */
 /* Rungs of the font ladder plus one (1 caption .. 6 display), 0 leaving the line out. */
 enum { RUNG_CAPTION = 1, RUNG_LABEL, RUNG_BODY, RUNG_TITLE, RUNG_NUMERAL, RUNG_DISPLAY };
 /* The lines top to bottom; the code shows on a board without touch, and its countdown below it in caption. */

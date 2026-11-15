@@ -104,7 +104,7 @@
   },
   ".github/workflows/build.yml::32005e5698": {
    "file": ".github/workflows/build.yml",
-   "line": 3094,
+   "line": 3095,
    "lines": 20,
    "words": 225
   },
@@ -224,7 +224,7 @@
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 2935,
+   "line": 2936,
    "lines": 12,
    "words": 129
   },
@@ -236,7 +236,7 @@
   },
   ".github/workflows/build.yml::bf8720566b": {
    "file": ".github/workflows/build.yml",
-   "line": 3005,
+   "line": 3006,
    "lines": 29,
    "words": 296
   },
@@ -248,7 +248,7 @@
   },
   ".github/workflows/build.yml::c31152348c": {
    "file": ".github/workflows/build.yml",
-   "line": 2114,
+   "line": 2115,
    "lines": 11,
    "words": 121
   },
@@ -1340,7 +1340,7 @@
   },
   "panel/main/panel_gesture.c::a3f113e0cd": {
    "file": "panel/main/panel_gesture.c",
-   "line": 35,
+   "line": 36,
    "lines": 9,
    "words": 103
   },
@@ -1686,47 +1686,17 @@
    "lines": 10,
    "words": 108
   },
-  "panel/main/ui_clock.c::154558ed48": {
-   "file": "panel/main/ui_clock.c",
-   "line": 73,
-   "lines": 16,
-   "words": 208
-  },
   "panel/main/ui_clock.c::666285828a": {
    "file": "panel/main/ui_clock.c",
    "line": 1,
    "lines": 19,
    "words": 194
   },
-  "panel/main/ui_clock.c::b50729fbb1": {
-   "file": "panel/main/ui_clock.c",
-   "line": 60,
-   "lines": 13,
-   "words": 172
-  },
-  "panel/main/ui_clock.c::f0412d4c15": {
-   "file": "panel/main/ui_clock.c",
-   "line": 48,
-   "lines": 10,
-   "words": 124
-  },
   "panel/main/ui_clock.c::f0f4d344d5": {
    "file": "panel/main/ui_clock.c",
    "line": 186,
    "lines": 10,
    "words": 124
-  },
-  "panel/main/ui_lock.c::192e1f00ba": {
-   "file": "panel/main/ui_lock.c",
-   "line": 83,
-   "lines": 17,
-   "words": 219
-  },
-  "panel/main/ui_lock.c::780bab0e9b": {
-   "file": "panel/main/ui_lock.c",
-   "line": 118,
-   "lines": 10,
-   "words": 122
   },
   "panel/main/ui_lock.c::7c607042f8": {
    "file": "panel/main/ui_lock.c",
@@ -1739,18 +1709,6 @@
    "line": 1,
    "lines": 29,
    "words": 325
-  },
-  "panel/main/ui_lock.c::f7bed590f0": {
-   "file": "panel/main/ui_lock.c",
-   "line": 49,
-   "lines": 26,
-   "words": 330
-  },
-  "panel/main/ui_wifi.c::7b8b0070ef": {
-   "file": "panel/main/ui_wifi.c",
-   "line": 45,
-   "lines": 7,
-   "words": 105
   },
   "panel/test/esp_stub.c::cc044aea4b": {
    "file": "panel/test/esp_stub.c",
@@ -2636,67 +2594,67 @@
   },
   "plugin/host/harness.py::3e192fa277": {
    "file": "plugin/host/harness.py",
-   "line": 894,
+   "line": 905,
    "lines": 13,
    "words": 149
   },
   "plugin/host/harness.py::50d46db654": {
    "file": "plugin/host/harness.py",
-   "line": 1844,
+   "line": 1856,
    "lines": 15,
    "words": 172
   },
   "plugin/host/harness.py::6862f45442": {
    "file": "plugin/host/harness.py",
-   "line": 974,
+   "line": 985,
    "lines": 18,
    "words": 139
   },
   "plugin/host/harness.py::71142dc547": {
    "file": "plugin/host/harness.py",
-   "line": 1050,
+   "line": 1061,
    "lines": 17,
    "words": 146
   },
   "plugin/host/harness.py::729f2daea4": {
    "file": "plugin/host/harness.py",
-   "line": 744,
+   "line": 755,
    "lines": 10,
    "words": 115
   },
   "plugin/host/harness.py::9130690ce8": {
    "file": "plugin/host/harness.py",
-   "line": 2269,
+   "line": 2281,
    "lines": 9,
    "words": 112
   },
   "plugin/host/harness.py::945e809fcd": {
    "file": "plugin/host/harness.py",
-   "line": 334,
+   "line": 345,
    "lines": 9,
    "words": 109
   },
   "plugin/host/harness.py::d526ca3b35": {
    "file": "plugin/host/harness.py",
-   "line": 830,
+   "line": 841,
    "lines": 17,
    "words": 188
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1862,
+   "line": 1874,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::ed9dd5ce36": {
    "file": "plugin/host/harness.py",
-   "line": 817,
+   "line": 828,
    "lines": 11,
    "words": 114
   },
   "plugin/host/harness.py::f3e922dde5": {
    "file": "plugin/host/harness.py",
-   "line": 1161,
+   "line": 1172,
    "lines": 10,
    "words": 102
   },
@@ -4634,6 +4592,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5033,
+ "measured": 4981,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

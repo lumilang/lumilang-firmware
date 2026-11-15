@@ -28,11 +28,13 @@
  * two string compares a second and builds no widgets. @req CAP-1
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "builtin_doc.h"
 #include "esp_err.h"
 #include "lumilang.h"
 #include "panel.h"
@@ -46,102 +48,6 @@ static const char *TAG = "ui.lock";
 #define V_UNLOCK   "sys.unlock"
 #define V_NETSETUP "sys.netsetup"
 
-/* Laid out against the smallest panel this project ships (TOUCH.md rule 15).
- * Tokens only, never a hex literal: a document that names roles is re-themed
- * by the token model for free, and one that names colours has to be rewritten.
- *
- * The face is the unlock target and takes everything that is left, because a
- * lock screen with a small target is a lock screen people press four times.
- *
- * The Wi-Fi button used to be *inside* it - a nested target, which LVGL's hit
- * test and uicheck's `check_overlap` both understand - and that is retired,
- * because what separated the two was never a distance. It was the height of
- * the face: nesting puts the small target at the bottom of the big one, so
- * how far a finger aimed at the middle of the face lands from the Wi-Fi
- * button is half the face's height, and that is a different number on every
- * panel. On the 1.43" round it is 16 mm and nobody noticed. On the 1.28"
- * round - 240x240, the smallest glass in TOUCH.md's table - the face is
- * 22.7 mm across, so the gap is 3.0 mm, and an 8 mm contact aimed at the
- * middle of the lock screen reaches the button that opens network setup.
- * TOUCH-3, at that panel and no other.
- *
- * So they are siblings now with 2 mm between them, which is TOUCH.md rule 3's
- * floor written as the distance it is. The face grows into whatever is left
- * after one 7 mm row, so it is still the target that matters at every
- * geometry, and the separation is the same 2 mm on all six panels rather than
- * whatever the diameter happened to leave. It also retires the standing
- * "a touch target inside a touch target" advice, which was the same fact
- * arriving as a suggestion. */
-static const char DOC[] =
-    "{\"lumilang\":1,\"id\":\"lock\","
-    "\"classes\":{"
-      "\"clock\":{\"font\":\"title\",\"color\":\"fg\"},"
-      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      "\"hint\":{\"font\":\"caption\",\"color\":\"muted\"},"
-      "\"face\":{\"background-color\":\"bg\"},"
-      "\"go\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
-    /* The root is structure, and the face inside it is the target. That is
-     * one node more than "the root is the button", and it is what lets the
-     * face be pulled in on a round panel: the corners of a circle are not
-     * there, and a target that fills a bounding box is describing pixels the
-     * glass does not have (TOUCH.md rule 13).
-     *
-     * The inset on a round panel is a *share* of the glass and not a distance
-     * across it. This asked for `pad: 2mm` and that was the wrong kind of
-     * number twice over: 2 mm is 12 px at the bench's 150 dpi and 36 px on the
-     * 1.43" panel, while the inset the curve actually demands is
-     * (1 - 1/sqrt2)/2 of the diameter - 15% - whatever the density is. So the
-     * body takes 70% of the box on a round panel, which is TOUCH.md rule 13's
-     * inscribed square stated as the proportion it is, and the root centres
-     * it. Nothing here is a pixel count and nothing here is a corner.
-     *
-     * The body carries it rather than the face, because there are two things
-     * inside the circle now and they have to be inset together. */
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
-      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"type\":\"col\",\"id\":\"lock_body\",\"width\":\"fill\",\"height\":\"fill\","
-       "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},"
-       "\"gap\":\"2mm\",\"children\":["
-      "{\"type\":\"button\",\"id\":\"lock_face\",\"width\":\"fill\","
-      "\"height\":\"fill\","
-      "\"class\":\"face\",\"padding\":\"1mm\","
-      "\"on\":{\"tap\":{\"emit\":\"" V_UNLOCK "\"}},\"children\":["
-      /* `center` rather than `space-between`, because this column has two children
-       * now and not three: with the network row moved out from under it,
-       * `space-between` would pin the hint to the top of the face and the clock to
-       * the bottom of it and leave the middle - the part of a lock screen a
-       * person actually looks at - empty. */
-      "{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"center\","
-       "\"align\":\"center\",\"gap\":\"1mm\",\"children\":["
-        "{\"type\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
-         "\"class\":\"hint\",\"width\":\"fill\",\"text-align\":\"center\"},"
-        /* `w: fill` and `text-align`, not `align: center` on the column.
-         * This was written when `align` reached LVGL's per-item cross
-         * placement and not its track placement, so a column of hugging
-         * labels was centred *within the widest of them* and the group sat at
-         * the left edge - a renderer bug that read as a layout bug in the
-         * document. `align` now drives both (see lumilang.c), so the column form
-         * would work; this one is kept because two labels that span the
-         * column and centre their own text say the same thing in a way the
-         * renderer cannot read two ways, and changing it would move a screen
-         * that is already right. */
-        "{\"type\":\"col\",\"width\":\"fill\",\"gap\":\"1mm\","
-         "\"children\":["
-          "{\"type\":\"label\",\"id\":\"lock_time\",\"text\":\"{time}\","
-           "\"class\":\"clock\",\"width\":\"fill\",\"text-align\":\"center\"},"
-          "{\"type\":\"label\",\"id\":\"lock_date\",\"text\":\"{date}\","
-           "\"class\":\"sub\",\"width\":\"fill\",\"text-align\":\"center\"}]}]}]},"
-        /* Beside the face, not inside it, and 2 mm away from it - the body's
-         * gap. Its own height is the 7 mm floor, so the face gets the whole
-         * of the rest at every geometry and nothing here is a placement. */
-        "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"gap\":\"2mm\","
-         "\"children\":["
-          "{\"type\":\"label\",\"id\":\"lock_net\",\"text\":\"{net}\","
-           "\"class\":\"sub\",\"width\":\"fill\"},"
-          "{\"type\":\"button\",\"id\":\"lock_wifi\",\"width\":\"12mm\",\"height\":\"7mm\","
-           "\"class\":\"go\",\"text\":\"" LV_SYMBOL_WIFI "\","
-           "\"on\":{\"tap\":{\"emit\":\"" V_NETSETUP "\"}}}]}]}]}}";
-
 #define STATE_MAX 224
 static char s_state[STATE_MAX];
 
@@ -154,6 +60,7 @@ static char s_state[STATE_MAX];
  * because it holds no pointers into the tree at all.
  * @req PLG-30 */
 static uint64_t s_shown;
+static char *s_doc;   /* held while the screen is up so a tick does not inflate it again; the tick frees it @req FMT-31 */
 
 static void build_state(void)
 {
@@ -194,8 +101,11 @@ static void build_state(void)
 /* Render, and remember which document came out. */
 static void draw(void)
 {
+    if (!s_doc && !(s_doc = builtin_doc("lock"))) {
+        return;
+    }
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load_local(DOC, s_state, &rep);
+    esp_err_t err = lumilang_load_local(s_doc, s_state, &rep);
     if (err != ESP_OK) {
         /* DEV-9: whatever is on the glass stays on it. A refused render is
          * not a reason to show a person a black rectangle. */
@@ -212,7 +122,9 @@ static void tick(lv_timer_t *t)
 {
     (void) t;
     if (!s_shown || s_shown != lumilang_doc_id()) {
-        return;                  /* somebody else has the glass */
+        free(s_doc);   /* somebody else has the glass: the next show inflates it again */
+        s_doc = NULL;
+        return;
     }
     /* And not at all while the panel is off. @req UI-13
      *
