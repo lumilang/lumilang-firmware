@@ -48,3 +48,11 @@ lumilang_err_t builtin_layer_load(const char *name, const char *state_json, lumi
     free(text);   /* lumilang reads a document's text only while it parses it */
     return result;
 }
+
+bool builtin_screen_up(uint64_t shown, char **held)
+{
+    if (shown && shown == lumilang_doc_id()) return true;
+    free(*held);
+    *held = NULL;
+    return false;
+}

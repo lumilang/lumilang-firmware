@@ -41,7 +41,7 @@ static const char *TAG = "ui.clock";
 static char s_state[STATE_MAX];
 
 static uint64_t s_shown;   /* lumilang_doc_id() of our last render: another id up means the glass is somebody else's */
-static char *s_doc;   /* held while the screen is up so a tick does not inflate it again; the tick frees it @req FMT-31 */
+static char *s_doc;   /* held while the screen is up so a tick does not inflate it again; builtin_screen_up() frees it @req FMT-31 */
 
 /* Progress arrives from the OTA task, not the LVGL one. LVGL is not thread
  * safe, so the value is stashed and the UI picks it up on its own timer -
@@ -126,10 +126,8 @@ static void draw(void)
 static void tick(lv_timer_t *t)
 {
     (void) t;
-    if (!s_shown || s_shown != lumilang_doc_id()) {
-        free(s_doc);   /* somebody else has the glass: the next show inflates it again */
-        s_doc = NULL;
-        return;
+    if (!builtin_screen_up(s_shown, &s_doc)) {
+        return;   /* somebody else has the glass */
     }
     if (lumilang_touch_down()) {
         return;
