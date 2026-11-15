@@ -1758,42 +1758,6 @@
    "lines": 26,
    "words": 330
   },
-  "panel/main/ui_recycler.c::2ed3120ac6": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 257,
-   "lines": 17,
-   "words": 182
-  },
-  "panel/main/ui_recycler.c::3cca756507": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 456,
-   "lines": 17,
-   "words": 181
-  },
-  "panel/main/ui_recycler.c::90613b3c3f": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 245,
-   "lines": 10,
-   "words": 101
-  },
-  "panel/main/ui_recycler.c::f5d9894c02": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 1,
-   "lines": 58,
-   "words": 523
-  },
-  "panel/main/ui_recycler.c::fa32e02f91": {
-   "file": "panel/main/ui_recycler.c",
-   "line": 312,
-   "lines": 11,
-   "words": 112
-  },
-  "panel/main/ui_recycler.h::390be9ff24": {
-   "file": "panel/main/ui_recycler.h",
-   "line": 2,
-   "lines": 40,
-   "words": 407
-  },
   "panel/main/ui_settings.c::62e0ca8e67": {
    "file": "panel/main/ui_settings.c",
    "line": 819,

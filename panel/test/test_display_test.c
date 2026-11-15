@@ -20,8 +20,13 @@ esp_log_level_t host_log_level = ESP_LOG_ERROR;   /* the shim's logger reads it;
 
 static char loaded[32768];
 static int loads, closes, settings_hidden, hook_calls, keypads_present;
-static bool overlay_up, refuse_next, pointer_present, screen_round;
+static bool overlay_up, refuse_next, pointer_present, screen_round, checking;
 static int screen_width = 480, screen_height = 480, screen_dpi = 160;
+
+bool panel_confirm_showing(void)
+{
+    return checking;
+}
 
 lumilang_screen_t lumilang_screen(void)
 {
@@ -291,6 +296,19 @@ static void test_refused(void)
     expect(!display_test_active(), "refused: a refused redraw (the strip leaving) ends the test rather than claim an overlay");
 }
 
+static void test_check_on_the_glass(void)
+{
+    checking = true;
+    int drawn = loads;
+    display_test_event(DISPLAY_TEST_VERB);
+    advance(10);
+    expect(!display_test_start(DISPLAY_TEST_ALIGN) && !display_test_active() && loads == drawn,
+           "check: while a board-settings check is on the glass the test loads nothing over it");
+    checking = false;
+    expect(display_test_start(DISPLAY_TEST_ALIGN), "check: once it is over the test starts (the check can fail)");
+    finish_test();
+}
+
 static void test_burst(void)
 {
     display_test_start(DISPLAY_TEST_BURST);
@@ -452,6 +470,7 @@ int main(int argc, char **argv)
     test_request();
     test_settings_seam();
     test_refused();
+    test_check_on_the_glass();
     test_burst();
     test_phases();
     test_round_strip();
