@@ -45,12 +45,11 @@ void rig_screen_other(void);
 /* How often the display has been asked to redraw, an area marked by LVGL or by the records, since the last frame
  * drew. */
 int rig_invalidated(void);
-/* A container for lumilang_load_into(): the left half of the top layer, else the right half of the screen; how many
- * record rows a document loaded into it shows (0: none). */
-void *rig_pane(bool on_top);
+/* `doc_json` loaded in the layer RIG_SHEET, named on the first load (refused when the test named its own layers). */
+#define RIG_SHEET "rig_sheet"
+lumilang_err_t rig_sheet_load(const char *doc_json, const char *state_json, lumilang_report_t *report);
+/* How many record rows `pane` shows (0: none). */
 int rig_rows_in(void *pane);
-/* `pane` deleted with what it holds, as a sheet's container goes. */
-void rig_pane_delete(void *pane);
 /* As rig_record(), among the records `pane` draws; a NULL pane is the screen's then the top layer's. */
 bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
 /* The top layer's object, under which the tree dump gives the host's layers (lumilang_layers_name()), as a pane. */

@@ -6,12 +6,14 @@
 
 Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
 bundle as C bytes) and inflates one entry at load through the port's ops (the ROM's tinfl on a chip). A document
-in PLAIN is no entry: builtin_plain.inc holds its minified text as a C string, loaded with no inflate. Exit 0
-wrote or printed, 2 could not (a file that is not JSON is named). @req FMT-31
+in PLAIN is no entry: builtin_plain.inc holds its minified text as a C string, loaded with no inflate. A string
+"$NAME" for a MACROS name becomes its #define's value and unit, so the C's copy is the only one. Exit 0 wrote or
+printed, 2 could not (a file that is not JSON, or a macro not found, is named). @req FMT-31
 """
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -25,17 +27,31 @@ from lumibundle import Entry, pack  # noqa: E402
 OUT, PLAIN_OUT = "builtin_docs.inc", "builtin_plain.inc"
 # Inflating borrows about 11 KB of heap; a navigation bar that fails to load leaves the panel without back and home.
 PLAIN = ("sys_nav",)
+MACROS = {"NAVBAR_TARGET_MM": ("navbar.h", "mm")}
 
 
 def documents():
     return sorted(HERE.glob("*.lumi.json"))
 
 
+def substituted(text):
+    """`text` with each "$NAME" string of MACROS as its header's #define with the unit."""
+    for name, (header, unit) in MACROS.items():
+        found = re.search(rf"#define {name}\s+([\d.]+)", (HERE.parent / header).read_text(encoding="utf-8"))
+        if not found:
+            raise OSError(f"panel/main/{header} defines no {name}")
+        text = text.replace(f'"${name}"', f'"{float(found.group(1)):g}{unit}"')
+    left = re.search(r'"\$([A-Z][A-Z0-9_]*)"', text)
+    if left:
+        raise OSError(f"{left.group(1)} is no name in screenpack's MACROS")
+    return text
+
+
 def texts():
     """Each document's name and its minified text."""
     for path in documents():
         try:
-            yield path.name.removesuffix(".lumi.json"), minified(json.loads(path.read_text(encoding="utf-8")))
+            yield path.name.removesuffix(".lumi.json"), minified(json.loads(substituted(path.read_text(encoding="utf-8"))))
         except ValueError as error:
             raise OSError(f"{path.relative_to(ROOT)} is not JSON: {error}") from None
 
@@ -69,7 +85,8 @@ def generate(directory) -> None:
 
 def cached():
     digest = hashlib.sha256()
-    for path in (Path(__file__).resolve(), ROOT / "tools" / "lumilangpack" / "lumibundle.py", *documents()):
+    headers = (HERE.parent / header for header, _ in MACROS.values())
+    for path in (Path(__file__).resolve(), ROOT / "tools" / "lumilangpack" / "lumibundle.py", *headers, *documents()):
         digest.update(path.read_bytes())
     return fetchdep.cached(f"screenpack-{digest.hexdigest()[:12]}", generate)
 
