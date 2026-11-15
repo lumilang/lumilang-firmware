@@ -518,7 +518,7 @@
                   },
                   {
                     "type": "label",
-                    "id": "set_lightv",
+                    "id": "set_light_state",
                     "text": "{light}",
                     "class": "k"
                   }
