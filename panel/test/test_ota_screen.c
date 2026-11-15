@@ -82,8 +82,8 @@ static void clear_lets_the_document_go(void)
              rig_children(), shown());
     expect("an accepted update clears the glass before it writes", cleared && doc && !lumilang_doc_id());
     const void *notice = rig_screen();
-    expect("one label is the screen up, and costs less than the document did",
-           rig_children() == 1 && rig_memory_used() < before);
+    expect("the ground alone is the screen up, and costs less than the document did",
+           rig_children() == 0 && rig_memory_used() < before);
     expect("it says the update started", !strcmp(shown(), "Updating firmware\n0 %"));
     snprintf(got, sizeof got, "settings hidden %d, gestures %d, top layer hidden %d", s_settings_hidden,
              s_gestures, rig_top_hidden());
@@ -97,7 +97,7 @@ static void clear_lets_the_document_go(void)
     snprintf(got, sizeof got, "%s, memory %u -> %u, %d objects", lumilang_err_name(result), (unsigned) held,
              (unsigned) rig_memory_used(), rig_children());
     expect("a render while the update holds the glass is refused and builds nothing",
-           result == LUMILANG_ERR_INVALID_STATE && rig_memory_used() == held && rig_children() == 1 && rig_screen() == notice);
+           result == LUMILANG_ERR_INVALID_STATE && rig_memory_used() == held && rig_children() == 0 && rig_screen() == notice);
 }
 
 static void progress_on_lcd_and_paper(void)

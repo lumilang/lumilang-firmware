@@ -6,7 +6,7 @@
  *
  * lumilang_swipe() is what panel_gesture.c calls once per committed edge stroke;
  * the two callbacks counted here are everything that leaves the renderer for
- * MQTT, so "no traffic" is both counts at zero; it asks lumilang_strip_claimed()
+ * MQTT, so "no traffic" is both counts at zero; it asks lumilang_claims_at()
  * on a press in a strip. @req UI-53 @req UI-57 @req UI-4
  */
 #include "lumilang_input.h"
@@ -147,7 +147,7 @@ static bool claimed_on(const char *id)
 {
     lumilang_dump_record_t row;
     if (!rig_record(id, &row)) return false;
-    return lumilang_strip_claimed((row.area.x1 + row.area.x2) / 2, (row.area.y1 + row.area.y2) / 2) && row.strip_claimed;
+    return (lumilang_claims_at((row.area.x1 + row.area.x2) / 2, (row.area.y1 + row.area.y2) / 2) & LUMILANG_CLAIM_STRIP) && row.strip_claimed;
 }
 
 static void a_drag_or_touch_action_none_claims_the_strip(void)
@@ -163,6 +163,37 @@ static void a_drag_or_touch_action_none_claims_the_strip(void)
            rep.excluded == 2 && claim && drag && !plain);
 }
 
+/* The x a record `id` stands at, or INT32_MIN when it is not shown. */
+static int32_t left_of(const char *id)
+{
+    lumilang_dump_record_t row;
+    return rig_record(id, &row) && rig_width(id) >= 0 ? row.area.x1 : INT32_MIN;
+}
+
+/* @req UI-98: a page drag moves the screen; one shown while the finger is down follows it and rests as a fresh build puts it. */
+static void a_record_shown_during_a_page_drag_rests_in_place(void)
+{
+    const char *doc = PAGES("{\"left\":{\"set\":{\"page\":" NEXT "}}}");
+    world();
+    rig_load(doc, "{\"page\":1}", &rep);
+    int32_t fresh_shown = left_of("p1"), fresh_kept = left_of("now");
+    world();
+    rig_load(doc, "{\"page\":0}", &rep);
+    lumilang_screen_shift(60);
+    lumilang_patch("{\"page\":1}", &rep);
+    rig_run(rig_now() + 5);
+    int32_t during_shown = left_of("p1"), during_kept = left_of("now");
+    lumilang_screen_shift(0);
+    rig_run(rig_now() + 5);
+    int32_t rest_shown = left_of("p1"), rest_kept = left_of("now");
+    snprintf(got, sizeof got, "p1 x: fresh %d, dragged 60 %d, released %d; now x: fresh %d, dragged %d, released %d",
+             (int) fresh_shown, (int) during_shown, (int) rest_shown, (int) fresh_kept, (int) during_kept, (int) rest_kept);
+    expect("a record shown mid-drag moves with the page and, as one shown before, rests where a fresh build puts it",
+           fresh_shown != INT32_MIN && during_shown == fresh_shown + 60 && rest_shown == fresh_shown
+           && during_kept == fresh_kept + 60 && rest_kept == fresh_kept);
+}
+
 RUN_ALL(a_swipe_sets_the_page_with_no_traffic, rapid_swipes_change_once_each,
         an_emit_beside_the_set_reports_it, an_emit_only_swipe_is_unchanged,
-        a_screen_somebody_else_deletes_claims_no_swipe, a_drag_or_touch_action_none_claims_the_strip)
+        a_screen_somebody_else_deletes_claims_no_swipe, a_drag_or_touch_action_none_claims_the_strip,
+        a_record_shown_during_a_page_drag_rests_in_place)
