@@ -1,13 +1,36 @@
 {
- "about": "FMT-30: the libgcc int64, double and float helpers lumilang.c calls. owns: the value language's parts, which call no int64 or double helper; exceptions: the kinds a part may call (single float, the value language's one exception); staged: today's uses per image and function, dated and pointing at the function's rows in #3964. int64_objects: the int64 helpers (`__*di3`) LumiLang's other objects still reference on some image, by object; lumilang.c may reference none. `moved`: a helper a record function took over from the object function it replaced, removed before the first deletion wave after F2 (DEC-286). The list only shrinks (tools/mathhelpers.py).",
+ "about": "FMT-30: the libgcc int64, double and float helpers lumilang.c calls. owns: the value language's parts, which call no int64 or double helper; exceptions: the kinds a part may call (single float, the value language's one exception); staged: today's uses per image and function, dated and pointing at the function's rows in #3964. int64_objects: per image, the int64 helpers (`__*di3`) LumiLang's other objects still reference; lumilang.c may reference none. `moved`: a helper a record function took over from the object function it replaced, removed before the first deletion wave after F2 (DEC-286). The list only shrinks (tools/mathhelpers.py).",
  "owns": ["lumilang_value.inc", "lumilang_value_number.inc", "lumilang_value_use.inc", "lumilang_text_value.inc"],
  "exceptions": {"lumilang_value.inc": {"kinds": ["float"]}, "lumilang_value_number.inc": {"kinds": ["float"]}, "lumilang_value_use.inc": {"kinds": ["float"]}, "lumilang_text_value.inc": {"kinds": []}},
  "cold": {},
  "hot": ["^patch_", "frame", "_cb$", "^lumilang_values_apply$", "^value_evaluate$"],
  "int64_objects": {
-  "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
-  "lumilang_theme.c.obj": {"helpers": ["__ashldi3", "__ashrdi3", "__divdi3"], "date": "2026-11-15", "issue": "#3964"},
-  "lumilang_words.c.obj": {"helpers": ["__lshrdi3"], "date": "2026-11-15", "issue": "#3964"}
+  "esp32-4mb": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__ashldi3", "__ashrdi3", "__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_words.c.obj": {"helpers": ["__lshrdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32c3-4mb": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__ashldi3", "__ashrdi3", "__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_words.c.obj": {"helpers": ["__lshrdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32p4": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32s3": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32s3-4mb": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32s3-4mb-quad": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  }
  },
  "staged": {
   "esp32c3-4mb": {
