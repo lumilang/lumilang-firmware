@@ -5,7 +5,6 @@ forward: bound_group
 forward: cost_node
 forward: cost_walk
 forward: expr_reads_in
-forward: focus_prune
 forward: focus_return
 forward: focus_want
 forward: lumis_counted
@@ -23,7 +22,6 @@ forward: render_parsed
 forward: render_tree_doc
 forward: s3_build
 forward: shapes_cache_stale
-forward: shapes_of
 forward: shapes_snap_forget
 forward: shapes_state
 forward: shapes_track

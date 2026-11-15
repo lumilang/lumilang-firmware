@@ -857,6 +857,65 @@ static void two_layers_showing_one_picture_fetch_it_each(void)
     else passed();
 }
 
+#define DOC_SHAPES(id) "{\"lumilang\":1,\"root\":{\"type\":\"shapes\",\"id\":\"" id "\",\"width\":40,\"height\":20,\"children\":[{\"type\":\"box\",\"width\":4,\"height\":4}]}}"
+#define DOC_COVER(opacity) "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"id\":\"cover\",\"width\":\"fill\",\"height\":\"fill\",\"style\":{\"background-color\":\"#204060\",\"background-opacity\":" opacity "}}}"
+
+/* The shapes drawn while layer `high` loads `doc`, which draws the whole glass again; UINT32_MAX: the load was refused. */
+static uint32_t shapes_drawn_under(const char *doc)
+{
+    lumilang_report_t report;
+    uint32_t before = lumilang_shapes_drawn;
+    if (lumilang_layer_load("high", doc, NULL, &report) != ESP_OK) return UINT32_MAX;
+    rig_run(rig_now() + 5);
+    return lumilang_shapes_drawn - before;
+}
+
+/* @req UI-22 @req UI-162 */
+static void a_layer_that_covers_the_glass_hides_what_lies_beneath(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_SHAPES("app"), NULL, &report);
+    lumilang_layer_load("low", DOC_SHAPES("low"), NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t corner = shapes_drawn_under(DOC_CORNER), cover = shapes_drawn_under(DOC_COVER("100"));
+    uint32_t see_through = shapes_drawn_under(DOC_COVER("50")), before = lumilang_shapes_drawn;
+    lumilang_layer_close("high");
+    rig_run(rig_now() + 5);
+    uint32_t closed = lumilang_shapes_drawn - before;
+    start("under a layer that covers the glass opaquely neither the app nor a lower layer is drawn; a corner or a see-through one hides nothing");
+    if (corner != 2 || cover || see_through != 2 || closed != 2)
+        broke("shapes drawn (want 2, 0, 2, 2): %u under a corner, %u under the cover, %u under a see-through one, %u once it closed.", corner, cover, see_through, closed);
+    else passed();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+}
+
+/* @req UI-162 */
+static void a_layer_stays_up_when_the_screen_is_swapped(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_SHAPES("app"), NULL, &report);
+    lumilang_layer_load("low", DOC_SHAPES("low"), NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t before = lumilang_shapes_drawn;
+    rig_screen_replace();
+    rig_run(rig_now() + 5);
+    uint32_t swapped = lumilang_shapes_drawn - before;
+    before = lumilang_shapes_drawn;
+    rig_load(DOC_SHAPES("next"), NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t loaded = lumilang_shapes_drawn - before;
+    esp_err_t patched = lumilang_layer_patch("low", "{}");
+    start("a layer up when the screen is swapped stays up and drawn, over the next app too");
+    if (swapped != 1 || loaded != 2 || patched != ESP_OK)
+        broke("shapes drawn (want 1, 2): %u once the screen was swapped, %u over the next app; a patch %s.", swapped, loaded, esp_err_to_name(patched));
+    else passed();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+}
+
 static void a_state_patch_over_a_foreign_screen_is_refused(void)
 {
     lumilang_report_t rep;
@@ -1022,6 +1081,8 @@ int main(void)
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
+    a_layer_that_covers_the_glass_hides_what_lies_beneath();
+    a_layer_stays_up_when_the_screen_is_swapped();
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
