@@ -18,7 +18,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_backdrop import EX, ROOT, STATE, THEME, clock_faces_render_binary, libdoc  # noqa: E402  the same carrier
+from render_test_util import ROOT, clock_faces_render_binary  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "lumilang"))
+import libdoc  # noqa: E402
+
+EX = ROOT / "lumilang" / "examples" / "ha_concepts"
+STATE = json.loads((EX / "ha_concepts.state.json").read_text())
+THEME = (EX / "ha_concepts-lumen-dark.theme.json").read_text()
 
 
 def settle(exe, doc, before, after):

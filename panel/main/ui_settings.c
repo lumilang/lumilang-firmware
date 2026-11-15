@@ -917,7 +917,6 @@ void ui_settings_show(void)
     }
     lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_sheet);
-    navbar_raise();                         /* the bar stays above the sheet */
     /* After the render succeeded and not before it, so the failure path above
      * is reached with the app still on the glass. @req UI-22 */
     cover_app();
