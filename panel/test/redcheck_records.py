@@ -551,21 +551,19 @@ MUTATIONS = {
     "test_ota_screen": [
         ("an update lets the document go", "an accepted update clears the glass before it writes", [
             (OTA, "    lumilang_unload();\n    panel_display_full_next();", "    panel_display_full_next();")]),
-        ("the notice is one label", "one label is the screen up, and costs less", [
-            (LUMILANG, "    ground_label(screen);   /* after", "    ground_label(screen);\n    ground_label(screen);   /* after")]),
-        ("the notice costs less than the document", "one label is the screen up, and costs less", [
+        ("the notice is the ground alone", "the ground alone is the screen up, and costs less", [
+            (LUMILANG, "    lv_obj_add_event_cb(screen, ground_draw,", "    lv_obj_create(screen);\n    lv_obj_add_event_cb(screen, ground_draw,")]),
+        ("the notice costs less than the document", "the ground alone is the screen up, and costs less", [
             (LUMILANG, "    screen_replace(screen, old);   /* ours", "    lv_screen_load(screen); (void) old;   /* ours"),
             (LUMILANG, "    if (s_tracked_scr) lv_obj_delete(s_tracked_scr);   /* ours, not up",
              "    if (0) lv_obj_delete(s_tracked_scr);   /* ours, not up")]),
         ("the notice says the update started", "it says the update started", [
-            (LUMILANG, "    if (label && strcmp(text_get(label), notice)) text_set(label, notice);",
-             "    if (0) text_set(label, notice);")]),
-        ("the dump reads the notice's text", "it says the update started", [
-            (TEXT, "bool lumilang_text_is(lv_obj_t *object) { return text_is(object); }",
-             "bool lumilang_text_is(lv_obj_t *object) { (void) object; return false; }")]),
+            (LUMILANG, "strcmp(s_said, notice) && text_keep(&s_said, notice))", "strcmp(s_said, notice) && 0)")]),
+        ("the rig reads the ground's words", "it says the update started", [
+            (LUMILANG, "{ return s_said ? s_said : \"\"; }", "{ return \"\"; }")]),
         ("the top layer is hidden", "and the top layer is hidden", [
-            (LUMILANG, "    lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);\n    ground_label",
-             "    lv_obj_add_flag(lv_layer_top(), 0);\n    ground_label")]),
+            (LUMILANG, "    lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);\n    ground_say",
+             "    lv_obj_add_flag(lv_layer_top(), 0);\n    ground_say")]),
         ("a render while it holds the glass is refused", "a render while the update holds the glass is refused", [
             (LUMILANG, "    if (s_unloaded) return LUMILANG_ERR_INVALID_STATE;", "    if (0) return LUMILANG_ERR_INVALID_STATE;")]),
         ("a backlit panel shows each percentage", "a backlit panel shows each percentage", [

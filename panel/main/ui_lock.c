@@ -145,22 +145,15 @@ static const char DOC[] =
 #define STATE_MAX 224
 static char s_state[STATE_MAX];
 
-/* The screen our last render produced, or NULL once somebody else has taken
- * the glass.
+/* The document our last render put up, as lumilang_doc_id() names it.
  *
  * This is the whole of what used to be four widget pointers and a forget()
  * callback. A screen belongs to whoever rendered it last: when a plugin's
- * view goes up, lumilang_load() deletes this one and the callback below says
- * so, and the tick stops re-rendering. Nothing here holds a pointer into a
- * tree it does not own, because it holds no pointers into the tree at all.
+ * view goes up, lumilang_doc_id() names another document and the tick stops
+ * re-rendering. Nothing here holds a pointer into a tree it does not own,
+ * because it holds no pointers into the tree at all.
  * @req PLG-30 */
-static lv_obj_t *s_scr;
-
-static void gone(lv_event_t *e)
-{
-    (void) e;
-    s_scr = NULL;
-}
+static uint64_t s_shown;
 
 static void build_state(void)
 {
@@ -198,13 +191,7 @@ static void build_state(void)
              hhmm, date, esc);
 }
 
-/* Render, and remember which screen came out.
- *
- * The event callback is added only when the screen object actually changed.
- * lumilang_load() answers an unchanged document and state by leaving the
- * screen it already built on the glass, and adding a delete callback on every
- * tick to a screen that lives for hours would be a list that grows once a
- * second - the shape of leak this file was rewritten to remove. */
+/* Render, and remember which document came out. */
 static void draw(void)
 {
     lumilang_report_t rep;
@@ -216,19 +203,16 @@ static void draw(void)
                       "on the glass", esp_err_to_name(err));
         return;
     }
-    lv_obj_t *now = lv_screen_active();
-    if (now != s_scr) {
-        s_scr = now;
-        lv_obj_add_event_cb(now, gone, LV_EVENT_DELETE, NULL);
-    }
+    /* @lv-obj-del GS3 draw.arm: lv_obj_add_event_cb -> lumilang_doc_id */
+    s_shown = lumilang_doc_id();
 }
 
 /* Once a second, and free when nothing moved. */
 static void tick(lv_timer_t *t)
 {
     (void) t;
-    if (!s_scr || s_scr != lv_screen_active()) {
-        return;                  /* somebody else has the glass; see gone() */
+    if (!s_shown || s_shown != lumilang_doc_id()) {
+        return;                  /* somebody else has the glass */
     }
     /* And not at all while the panel is off. @req UI-13
      *
