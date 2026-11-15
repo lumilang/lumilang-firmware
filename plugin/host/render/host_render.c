@@ -145,18 +145,17 @@ static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
 /* @req WEB-10 - the pointer a resumed frame drives, the same shape
  * plugin/host/board/host_board.c's g_board_pointer is: a position and a
- * pressed bit, read by LVGL's own indev task rather than by anything in
+ * pressed bit, read on LumiLang's pointer clock rather than by anything in
  * this file. `--touch`, `--tap` and `--drag` write it; nothing else does, so a document with no
  * touch never sees a state but RELEASED at 0,0 and renders exactly as it
- * always has. Registered once, in engine_init(), and re-pointed at each
- * display display_open() creates - an indev outlives the display it reads
+ * always has. Started once, in engine_init(); it reads whichever display
+ * display_open() created last - the clock outlives the display it reads
  * through, a resumed frame's whole reason to exist. */
 static int32_t s_touch_x, s_touch_y;
 static int s_touch_down;
-static lv_indev_t *s_indev;
 
 /* #1705 - each press and release, with its own point, as panel_display.c's
- * edge ring keeps them: LVGL reads on a 33 ms timer, so a first move that
+ * edge ring keeps them: LumiLang reads on a 33 ms clock, so a first move that
  * lands before that read would otherwise be the press point, and a relative
  * drag would see no travel. Handed over before the live point. */
 #define TOUCH_EDGES 8
@@ -171,22 +170,14 @@ static void touch_set(int32_t x, int32_t y, int down)
     s_touch_x = x; s_touch_y = y; s_touch_down = down;
 }
 
-static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void touch_read(void)
 {
-    (void) indev;
-    int32_t x = s_touch_x, y = s_touch_y;
-    int down = s_touch_down;
-    if (s_edge_tail != s_edge_head) {
-        unsigned edge = s_edge_tail++ % TOUCH_EDGES;
-        x = s_edge[edge].x;
-        y = s_edge[edge].y;
-        down = s_edge[edge].down;
-        data->continue_reading = 1;   /* then the rest, then the live point */
+    if (!s_disp) return;   /* between displays: the edges wait for the next one */
+    for (; s_edge_tail != s_edge_head; s_edge_tail++) {
+        unsigned edge = s_edge_tail % TOUCH_EDGES;
+        lumilang_input(s_edge[edge].x, s_edge[edge].y, s_edge[edge].down, lv_tick_get());   /* @req UI-113 */
     }
-    lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
-    data->point.x = x;
-    data->point.y = y;
-    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
 }
 
 /* The display. @req WEB-10 */
@@ -261,7 +252,6 @@ static void display_open(int w, int h, int dpi)
     }
     lv_display_set_default(s_disp);
     ctx_display(s_disp);
-    if (s_indev) lv_indev_set_display(s_indev, s_disp);
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
@@ -1379,13 +1369,9 @@ static void engine_init(void)
     hp_render_hook = draw;
     plug_set_doc_ops(&plug_doc_luminode_ops);
     hp_patch_hook = draw_patch;
-    /* @req WEB-10 - one pointer indev for the process's life, same reasoning
-     * as s_engine_up: a real board has one touch controller, not one per
-     * boot, and re-creating it every geometry would lose whatever LVGL's own
-     * gesture/scroll state machine was mid-tracking. */
-    s_indev = lv_indev_create();
-    lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(s_indev, touch_read_cb);
+    /* @req WEB-10 - one pointer clock for the process's life, as s_engine_up:
+     * a real board has one touch controller, not one per boot. */
+    lumilang_pointer_start(touch_read);
 }
 
 /* Back to what a process holds before its first frame. LVGL schedules its
@@ -1397,13 +1383,7 @@ static void engine_init(void)
 static void engine_reset(void)
 {
     lv_anim_delete_all();
-    /* @req WEB-10 - unhooked before the display it reads through is freed,
-     * same reasoning as this function's own header comment about a running
-     * animation: an indev is a second thing LVGL calls back into on a timer,
-     * and lv_timer_handler() below runs before display_open() gives it a new
-     * display to point at. */
-    if (s_indev) lv_indev_set_display(s_indev, NULL);
-    display_close();
+    display_close();   /* @req WEB-10: touch_read() reads nothing until display_open() makes the next */
     host_clock_set_us(0);
     lv_timer_handler();
 }
