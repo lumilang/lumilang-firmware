@@ -689,8 +689,8 @@ MUTATIONS = {
     ],
     "test_lumilang_global": [
         ('a global with no host value shows its default', 'shows its declared default, not a state key of that name', [
-            (GLOBAL, '    *out = fed ? lumiv_of(s_g_doc, slot->node) : declared;',
-             '    *out = fed ? lumiv_of(s_g_doc, slot->node) : lumiv_none();')]),
+            (GLOBAL, '    *out = fed ? lumiv_of(s_global_document, slot->node) : declared;',
+             '    *out = fed ? lumiv_of(s_global_document, slot->node) : lumiv_none();')]),
         ('a moved global reads again only its readers', 'a moved global reads again only the record that reads it', [
             (SCOPE, '        if (keys_noting()) rd_bucket(bucket);',
              '        if (keys_noting()) rd_bucket(0);')]),
@@ -704,14 +704,14 @@ MUTATIONS = {
             (LUMILANG, '    if (!retained_up()) return 0;\n    s_wr_on = s_server_pass = true;',
              '    s_wr_on = s_server_pass = true;')]),
         ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
-            (GLOBAL, '    if (s_g_want & (1u << slot)) s_g_moved |=',
-             '    s_g_moved |=')]),
+            (GLOBAL, '    if (s_global_want & (1u << slot)) s_global_moved |=',
+             '    s_global_moved |=')]),
         ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
-            (GLOBAL, '    return g && (s_g_want & (1u << (g - s_global)));',
+            (GLOBAL, '    return g && (s_global_want & (1u << (g - s_global)));',
              '    return g != NULL;')]),
         ('the want callback only on a change', 'the want callback is silent for a document with no globals', [
-            (GLOBAL, '        if (s_g_want_cb) s_g_want_cb();',
-             '        (void) s_g_want_cb;')]),
+            (GLOBAL, '        if (s_global_want_callback) s_global_want_callback();',
+             '        (void) s_global_want_callback;')]),
         ('a hidden flip is one patch pass', 'a global that flips a `hidden` is one patch pass', [
             (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
              '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
@@ -783,8 +783,8 @@ MUTATIONS = {
             (PANEL_TIME, '0123456789+-,./:<>"',
              '0123456789+-,./:<>%"')]),
         ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
-            (GLOBAL, '    if (s_g_want & (1u << slot)) s_g_moved |=',
-             '    s_g_moved |=')]),
+            (GLOBAL, '    if (s_global_want & (1u << slot)) s_global_moved |=',
+             '    s_global_moved |=')]),
     ],
     "test_lumilang_guard": [
         ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [
