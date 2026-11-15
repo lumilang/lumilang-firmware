@@ -275,9 +275,12 @@ static void display_open(int w, int h, int dpi)
      * which is the point of the tier. */
     lumilang_set_shape(s_shape);
     lumilang_set_scale(s_scale);
-    /* After the display, because the bar lives on its top layer - and the
-     * mode is applied with the shape, so a round panel asked for buttons
-     * gets what a device would give it. */
+    /* The panel's layers, named once as main.c names them; the bar is drawn in
+     * one of them, and the mode is applied with the shape, so a round panel
+     * asked for buttons gets what a device would give it. @req UI-162 */
+    static const char *const layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps" };
+    static bool named;
+    named = named || lumilang_layers_name(layer_names, sizeof layer_names / sizeof layer_names[0]) == LUMILANG_OK;
     navbar_apply(navbar_mode_from(s_nav), !strcmp(s_shape, "round"));
 }
 
@@ -1643,10 +1646,8 @@ static int run_phases(const render_opts_t *o)
     ph_steady(t, n);
     ph_frames_print("steady", t, n, s_ph_px - px);
     /* the caches: since boot, and held now */
-    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"backdrop_fills\":%u,\"backdrop_blits\":%u,"
-           "\"backdrop_refused\":%u,\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn),
-           (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits, (unsigned) lumilang_backdrop_fills,
-           (unsigned) lumilang_backdrop_blits, (unsigned) lumilang_backdrop_refused, lumilang_cache_debug_bytes());
+    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn),
+           (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits, lumilang_cache_debug_bytes());
     lumilang_cache_policy_t policy;
     lumilang_scaled_stats_t scaled;
     lumilang_get_cache_policy(&policy);
