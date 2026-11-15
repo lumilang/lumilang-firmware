@@ -1,5 +1,6 @@
 /*
- * A four-line console over every view: the document in the layer sys_console.
+ * A four-line console over every view: the document in the layer sys_console (screens/sys_console.lumi.json), an
+ * opaque strip along the bottom of the glass, legible over any app, that takes no press.
  *
  * Two tasks are involved and only one of them may touch LVGL: whoever answers
  * a control verb runs on the channel's reader task, and everything here that
@@ -16,22 +17,14 @@
 
 #include "freertos/FreeRTOS.h"
 
+#include "builtin_doc.h"
 #include "lumilang.h"
 
-/* Four lines of label type. A strip any taller starts competing with the app
- * for the screen, which would make the console something people want removed. */
+/* Four lines of label type, the document's max-lines (test_builtin_docs). A strip any taller starts competing with the
+ * app for the screen, which would make the console something people want removed. */
 #define LINES 4
 #define COLS  52
 
-/* An opaque strip along the bottom of the glass, legible over any app, that takes no press, so the app keeps its touches. */
-static const char CONSOLE[] =
-    "{\"lumilang\":1,"
-    "\"classes\":{\"strip\":{\"background-color\":\"surface-1\",\"padding\":4},"
-    "\"said\":{\"color\":\"ok\",\"font\":\"label\"}},"
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"end\",\"children\":["
-    "{\"type\":\"col\",\"class\":\"strip\",\"width\":\"fill\",\"height\":74,\"children\":["
-    "{\"type\":\"label\",\"id\":\"sys_lines\",\"class\":\"said\",\"width\":\"fill\",\"max-lines\":4,"
-    "\"text-overflow\":\"clip\",\"text\":\"{lines}\"}]}]}}";
 #define STATE_OPEN "{\"lines\":\""
 #define STATE_CLOSE "\"}"
 
@@ -87,7 +80,7 @@ void net_console_service(void)
     lumilang_err_t result = s_up ? lumilang_layer_patch("sys_console", state) : LUMILANG_ERR_INVALID_STATE;
     if (result != LUMILANG_OK) {
         lumilang_report_t report;
-        result = lumilang_layer_load("sys_console", CONSOLE, state, &report);   /* first, or after the display went */
+        result = builtin_layer_load("sys_console", state, &report);   /* first, or after the display went */
     }
     s_up = result == LUMILANG_OK;
 }

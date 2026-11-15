@@ -12,7 +12,8 @@ Exits non-zero if the build fails or any check does.
 
 import sys
 
-from lumilang_cc import run
+from lumilang_cc import harness, run
 
 if __name__ == "__main__":
-    sys.exit(run("test_shell_layers", __doc__, records=True))
+    packed = f"-I{harness.screens_dir()}"   # builtin_doc.c's builtin_docs.inc
+    sys.exit(run("test_shell_layers", __doc__, cflags=[packed], records=True))

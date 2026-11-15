@@ -7,7 +7,10 @@
 #include "lumilang_records_rig.h"
 #include "lumilang_theme.h"
 
+#include "builtin_doc.c"
 #include "confirm_pattern.c"
+#include "lumibundle.c"
+#include "lumibundle_host.c"
 
 #define INK 0x0000
 #define PAPER 0xffff
@@ -58,8 +61,10 @@ static bool put(const confirm_geometry_t *geometry, const confirm_ask_t *ask, co
     document_text_t text = {.text = state, .size = sizeof state};
     confirm_pattern_state(&text, geometry, ask, view, paper);
     lumilang_report_t report;
-    bool done = text.used < text.size && (load ? lumilang_overlay_load("confirm", CONFIRM_PATTERN_DOCUMENT, state, &report) :
-                                                 lumilang_overlay_patch(state)) == LUMILANG_OK;
+    char *doc = load ? builtin_doc("confirm") : NULL;
+    bool done = text.used < text.size && (load ? doc && lumilang_overlay_load("confirm", doc, state, &report) == LUMILANG_OK :
+                                                 lumilang_overlay_patch(state) == LUMILANG_OK);
+    free(doc);
     rig_run(rig_now() + 20);
     return done;
 }
@@ -76,6 +81,9 @@ static bool patch(const confirm_geometry_t *geometry, const confirm_ask_t *ask, 
 
 static confirm_geometry_t glass(int width, int height, int dpi, bool round)
 {
+    static const char *const layers[] = {"sys_overlay"};   /* kept by lumilang: main.c names the panel's layers once */
+    static bool named;
+    named = named || lumilang_layers_name(layers, 1) == LUMILANG_OK;
     rig_boot(width, height);
     lumilang_set_dpi(dpi);
     lumilang_set_shape(round ? "round" : "rect");

@@ -24,6 +24,7 @@
 
 #include "cJSON.h"
 #include "luminode.h"
+#include "lumilang_imath.h"   /* lumilang_fnv64 */
 
 #include "esp_heap_caps.h"   /* the host shim: fake_heap_spiram_free */
 
@@ -2111,6 +2112,18 @@ static void old_value_forms(void)
     }
 }
 
+/* lumilang_fnv64 is standard FNV-1a 64 from the standard basis: the published vectors, and a split feed lands where one
+ * pass does (plug_doc.c streams a document in pieces and must reach lumilang.c's identity). */
+static void fnv64_vectors(void)
+{
+    start("fnv64");
+    ok(LUMILANG_FNV64_BASIS == 0xCBF29CE484222325ULL, "fnv64 basis is the standard one");
+    ok(lumilang_fnv64(LUMILANG_FNV64_BASIS, "", 0) == 0xCBF29CE484222325ULL, "fnv64 of nothing is the basis");
+    ok(lumilang_fnv64(LUMILANG_FNV64_BASIS, "a", 1) == 0xAF63DC4C8601EC8CULL, "fnv64 of a");
+    ok(lumilang_fnv64(LUMILANG_FNV64_BASIS, "foobar", 6) == 0x85944171F73967E8ULL, "fnv64 of foobar");
+    ok(lumilang_fnv64(lumilang_fnv64(LUMILANG_FNV64_BASIS, "foo", 3), "bar", 3) == lumilang_fnv64(LUMILANG_FNV64_BASIS, "foobar", 6), "fnv64 split feed");
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);   /* LeakSanitizer exits without flushing */
@@ -2133,6 +2146,7 @@ int main(int argc, char **argv)
     in_psram();
     a_whole_text_bounds_its_pool();
     reclaimed();
+    fnv64_vectors();
     refusals_free_everything();
     merging();
     merge_gives_back();

@@ -16,4 +16,5 @@ import sys
 from lumilang_cc import harness, run
 
 if __name__ == "__main__":
-    sys.exit(run("test_confirm_pattern", __doc__, cflags=harness.MONO_FLAGS, records=True))   # MONO_FLAGS: the one-bit faces e-paper draws in
+    packed = f"-I{harness.screens_dir()}"   # builtin_doc.c's builtin_docs.inc
+    sys.exit(run("test_confirm_pattern", __doc__, cflags=[*harness.MONO_FLAGS, packed], records=True))   # MONO_FLAGS: the one-bit faces e-paper draws in

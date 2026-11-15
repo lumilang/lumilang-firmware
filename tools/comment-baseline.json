@@ -74,7 +74,7 @@
   },
   ".github/workflows/build.yml::0d146eb384": {
    "file": ".github/workflows/build.yml",
-   "line": 3366,
+   "line": 3342,
    "lines": 14,
    "words": 133
   },
@@ -86,7 +86,7 @@
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 5365,
+   "line": 5341,
    "lines": 18,
    "words": 167
   },
@@ -98,25 +98,25 @@
   },
   ".github/workflows/build.yml::3184036df6": {
    "file": ".github/workflows/build.yml",
-   "line": 4858,
+   "line": 4834,
    "lines": 17,
    "words": 166
   },
   ".github/workflows/build.yml::32005e5698": {
    "file": ".github/workflows/build.yml",
-   "line": 3094,
+   "line": 3095,
    "lines": 20,
    "words": 225
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 5252,
+   "line": 5228,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::3c0ca910ca": {
    "file": ".github/workflows/build.yml",
-   "line": 4715,
+   "line": 4691,
    "lines": 65,
    "words": 769
   },
@@ -128,7 +128,7 @@
   },
   ".github/workflows/build.yml::4c006a4996": {
    "file": ".github/workflows/build.yml",
-   "line": 3540,
+   "line": 3516,
    "lines": 15,
    "words": 146
   },
@@ -146,13 +146,13 @@
   },
   ".github/workflows/build.yml::5bb3e3d879": {
    "file": ".github/workflows/build.yml",
-   "line": 4189,
+   "line": 4165,
    "lines": 15,
    "words": 168
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 4616,
+   "line": 4592,
    "lines": 9,
    "words": 106
   },
@@ -170,13 +170,13 @@
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 5285,
+   "line": 5261,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 5202,
+   "line": 5178,
    "lines": 15,
    "words": 137
   },
@@ -194,7 +194,7 @@
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 5181,
+   "line": 5157,
    "lines": 20,
    "words": 213
   },
@@ -212,7 +212,7 @@
   },
   ".github/workflows/build.yml::9eb525d054": {
    "file": ".github/workflows/build.yml",
-   "line": 4501,
+   "line": 4477,
    "lines": 41,
    "words": 432
   },
@@ -224,7 +224,7 @@
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 2935,
+   "line": 2936,
    "lines": 12,
    "words": 129
   },
@@ -236,19 +236,19 @@
   },
   ".github/workflows/build.yml::bf8720566b": {
    "file": ".github/workflows/build.yml",
-   "line": 3005,
+   "line": 3006,
    "lines": 29,
    "words": 296
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 4805,
+   "line": 4781,
    "lines": 14,
    "words": 181
   },
   ".github/workflows/build.yml::c31152348c": {
    "file": ".github/workflows/build.yml",
-   "line": 2114,
+   "line": 2115,
    "lines": 11,
    "words": 121
   },
@@ -257,12 +257,6 @@
    "line": 1041,
    "lines": 12,
    "words": 114
-  },
-  ".github/workflows/build.yml::c714df7b3f": {
-   "file": ".github/workflows/build.yml",
-   "line": 3245,
-   "lines": 18,
-   "words": 179
   },
   ".github/workflows/build.yml::e5c2a506da": {
    "file": ".github/workflows/build.yml",
@@ -404,13 +398,13 @@
   },
   "lumilang/engine/lumilang_dump.c::84173b7248": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 429,
+   "line": 409,
    "lines": 23,
    "words": 267
   },
   "lumilang/engine/lumilang_dump.c::87e6abbaf2": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 63,
+   "line": 42,
    "lines": 10,
    "words": 127
   },
@@ -488,13 +482,13 @@
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 574,
+   "line": 573,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 423,
+   "line": 422,
    "lines": 22,
    "words": 259
   },
@@ -1328,19 +1322,19 @@
   },
   "panel/main/panel_gesture.c::0d81ed9e8e": {
    "file": "panel/main/panel_gesture.c",
-   "line": 149,
+   "line": 150,
    "lines": 15,
    "words": 168
   },
   "panel/main/panel_gesture.c::2e528c442f": {
    "file": "panel/main/panel_gesture.c",
-   "line": 234,
+   "line": 235,
    "lines": 16,
    "words": 166
   },
   "panel/main/panel_gesture.c::a3f113e0cd": {
    "file": "panel/main/panel_gesture.c",
-   "line": 35,
+   "line": 36,
    "lines": 9,
    "words": 103
   },
@@ -1686,51 +1680,21 @@
    "lines": 10,
    "words": 108
   },
-  "panel/main/ui_clock.c::154558ed48": {
-   "file": "panel/main/ui_clock.c",
-   "line": 73,
-   "lines": 16,
-   "words": 208
-  },
   "panel/main/ui_clock.c::666285828a": {
    "file": "panel/main/ui_clock.c",
    "line": 1,
    "lines": 19,
    "words": 194
   },
-  "panel/main/ui_clock.c::b50729fbb1": {
-   "file": "panel/main/ui_clock.c",
-   "line": 60,
-   "lines": 13,
-   "words": 172
-  },
-  "panel/main/ui_clock.c::f0412d4c15": {
-   "file": "panel/main/ui_clock.c",
-   "line": 48,
-   "lines": 10,
-   "words": 124
-  },
   "panel/main/ui_clock.c::f0f4d344d5": {
    "file": "panel/main/ui_clock.c",
-   "line": 186,
+   "line": 116,
    "lines": 10,
    "words": 124
-  },
-  "panel/main/ui_lock.c::192e1f00ba": {
-   "file": "panel/main/ui_lock.c",
-   "line": 83,
-   "lines": 17,
-   "words": 219
-  },
-  "panel/main/ui_lock.c::780bab0e9b": {
-   "file": "panel/main/ui_lock.c",
-   "line": 118,
-   "lines": 10,
-   "words": 122
   },
   "panel/main/ui_lock.c::7c607042f8": {
    "file": "panel/main/ui_lock.c",
-   "line": 217,
+   "line": 127,
    "lines": 10,
    "words": 133
   },
@@ -1739,84 +1703,6 @@
    "line": 1,
    "lines": 29,
    "words": 325
-  },
-  "panel/main/ui_lock.c::f7bed590f0": {
-   "file": "panel/main/ui_lock.c",
-   "line": 49,
-   "lines": 26,
-   "words": 330
-  },
-  "panel/main/ui_settings.c::62e0ca8e67": {
-   "file": "panel/main/ui_settings.c",
-   "line": 819,
-   "lines": 13,
-   "words": 153
-  },
-  "panel/main/ui_settings.c::6caa36a527": {
-   "file": "panel/main/ui_settings.c",
-   "line": 78,
-   "lines": 10,
-   "words": 129
-  },
-  "panel/main/ui_settings.c::7b48d7dd3f": {
-   "file": "panel/main/ui_settings.c",
-   "line": 404,
-   "lines": 12,
-   "words": 145
-  },
-  "panel/main/ui_settings.c::8419aab850": {
-   "file": "panel/main/ui_settings.c",
-   "line": 601,
-   "lines": 27,
-   "words": 310
-  },
-  "panel/main/ui_settings.c::86d2ac5c04": {
-   "file": "panel/main/ui_settings.c",
-   "line": 696,
-   "lines": 77,
-   "words": 791
-  },
-  "panel/main/ui_settings.c::968c823f3e": {
-   "file": "panel/main/ui_settings.c",
-   "line": 520,
-   "lines": 27,
-   "words": 313
-  },
-  "panel/main/ui_settings.c::a1e1bbfe81": {
-   "file": "panel/main/ui_settings.c",
-   "line": 1,
-   "lines": 38,
-   "words": 398
-  },
-  "panel/main/ui_settings.c::c2bccd9c80": {
-   "file": "panel/main/ui_settings.c",
-   "line": 456,
-   "lines": 18,
-   "words": 222
-  },
-  "panel/main/ui_settings.c::c46a1a8bdf": {
-   "file": "panel/main/ui_settings.c",
-   "line": 477,
-   "lines": 15,
-   "words": 160
-  },
-  "panel/main/ui_settings.c::d880b3baa2": {
-   "file": "panel/main/ui_settings.c",
-   "line": 389,
-   "lines": 13,
-   "words": 154
-  },
-  "panel/main/ui_settings.c::e1d4005839": {
-   "file": "panel/main/ui_settings.c",
-   "line": 338,
-   "lines": 40,
-   "words": 439
-  },
-  "panel/main/ui_wifi.c::7b8b0070ef": {
-   "file": "panel/main/ui_wifi.c",
-   "line": 45,
-   "lines": 7,
-   "words": 105
   },
   "panel/test/esp_stub.c::cc044aea4b": {
    "file": "panel/test/esp_stub.c",
@@ -1926,71 +1812,11 @@
    "lines": 9,
    "words": 114
   },
-  "panel/test/test_lumilang_algo.c::01e4563c35": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 1136,
-   "lines": 24,
-   "words": 246
-  },
-  "panel/test/test_lumilang_algo.c::26e6672b67": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 867,
-   "lines": 11,
-   "words": 121
-  },
-  "panel/test/test_lumilang_algo.c::2db8a5a211": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 773,
-   "lines": 9,
-   "words": 118
-  },
-  "panel/test/test_lumilang_algo.c::34e0ac9a4b": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 1561,
-   "lines": 11,
-   "words": 124
-  },
-  "panel/test/test_lumilang_algo.c::3c98939c9e": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 352,
-   "lines": 9,
-   "words": 106
-  },
-  "panel/test/test_lumilang_algo.c::6d4339362b": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 917,
-   "lines": 24,
-   "words": 289
-  },
-  "panel/test/test_lumilang_algo.c::9702f92606": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 444,
-   "lines": 9,
-   "words": 108
-  },
-  "panel/test/test_lumilang_algo.c::a21ca19968": {
-   "file": "panel/test/test_lumilang_algo.c",
+  "panel/test/test_lumilang_oom.c::3582402825": {
+   "file": "panel/test/test_lumilang_oom.c",
    "line": 1,
-   "lines": 48,
-   "words": 429
-  },
-  "panel/test/test_lumilang_algo.c::b64d811a9e": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 2256,
-   "lines": 20,
-   "words": 210
-  },
-  "panel/test/test_lumilang_algo.c::b67ca6fe71": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 1524,
-   "lines": 10,
-   "words": 110
-  },
-  "panel/test/test_lumilang_algo.c::b7f60ed008": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 1572,
-   "lines": 32,
-   "words": 368
+   "lines": 13,
+   "words": 117
   },
   "panel/test/test_luminode.c::3bd0529e79": {
    "file": "panel/test/test_luminode.c",
@@ -2762,67 +2588,67 @@
   },
   "plugin/host/harness.py::3e192fa277": {
    "file": "plugin/host/harness.py",
-   "line": 894,
+   "line": 905,
    "lines": 13,
    "words": 149
   },
   "plugin/host/harness.py::50d46db654": {
    "file": "plugin/host/harness.py",
-   "line": 1844,
+   "line": 1856,
    "lines": 15,
    "words": 172
   },
   "plugin/host/harness.py::6862f45442": {
    "file": "plugin/host/harness.py",
-   "line": 974,
+   "line": 985,
    "lines": 18,
    "words": 139
   },
   "plugin/host/harness.py::71142dc547": {
    "file": "plugin/host/harness.py",
-   "line": 1050,
+   "line": 1061,
    "lines": 17,
    "words": 146
   },
   "plugin/host/harness.py::729f2daea4": {
    "file": "plugin/host/harness.py",
-   "line": 744,
+   "line": 755,
    "lines": 10,
    "words": 115
   },
   "plugin/host/harness.py::9130690ce8": {
    "file": "plugin/host/harness.py",
-   "line": 2269,
+   "line": 2282,
    "lines": 9,
    "words": 112
   },
   "plugin/host/harness.py::945e809fcd": {
    "file": "plugin/host/harness.py",
-   "line": 334,
+   "line": 345,
    "lines": 9,
    "words": 109
   },
   "plugin/host/harness.py::d526ca3b35": {
    "file": "plugin/host/harness.py",
-   "line": 830,
+   "line": 841,
    "lines": 17,
    "words": 188
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1862,
+   "line": 1874,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::ed9dd5ce36": {
    "file": "plugin/host/harness.py",
-   "line": 817,
+   "line": 828,
    "lines": 11,
    "words": 114
   },
   "plugin/host/harness.py::f3e922dde5": {
    "file": "plugin/host/harness.py",
-   "line": 1161,
+   "line": 1172,
    "lines": 10,
    "words": 102
   },
@@ -3020,7 +2846,7 @@
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1253,
+   "line": 1258,
    "lines": 9,
    "words": 116
   },
@@ -3032,7 +2858,7 @@
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1241,
+   "line": 1246,
    "lines": 9,
    "words": 109
   },
@@ -3050,7 +2876,7 @@
   },
   "plugin/host/scenario.py::74b87bfd01": {
    "file": "plugin/host/scenario.py",
-   "line": 529,
+   "line": 544,
    "lines": 8,
    "words": 102
   },
@@ -4760,6 +4586,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5254,
+ "measured": 5146,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

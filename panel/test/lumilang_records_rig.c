@@ -288,6 +288,13 @@ uint32_t rig_memory_used(void)
     return (uint32_t) (monitor.total_size - monitor.free_size + mallinfo2().uordblks);
 }
 
+uint32_t rig_pool_blocks(void)
+{
+    lv_mem_monitor_t monitor;
+    lv_mem_monitor(&monitor);
+    return monitor.used_cnt;
+}
+
 lumilang_err_t rig_sheet_load(const char *doc_json, const char *state_json, lumilang_report_t *report)
 {
     static const char *const layers[] = { RIG_SHEET };

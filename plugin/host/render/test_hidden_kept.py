@@ -36,6 +36,8 @@ def tree(exe, doc, *states):
     args = ["--state", json.dumps(states[0])]
     if len(states) > 1:
         args += ["--again-state", json.dumps(states[1])]
+    if len(states) > 2:
+        args += ["--again2-state", json.dumps(states[2]), "--again2-ms", "0"]
     r = subprocess.run([str(exe), "--size", f"{W}x{H}", "--dpi", "150", "--doc", str(doc)] + args, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"test_hidden_kept: render exited {r.returncode}: {r.stderr[-300:]}")
@@ -65,6 +67,8 @@ def main():
             fails.append("a subtree reading `tick` is removed when hidden, not kept")
         if "p0" in tree(exe, paths["pages"], {"tab": 0}, {"tab": 1}):
             fails.append("a page its key leaves is removed, not kept")
+        if "p1" in tree(exe, paths["pages"], {"tab": 0}, {"tab": 1}, {"tab": 0}):
+            fails.append("a page first shown by a patch is removed when its key leaves it")
     for f in fails:
         print(f"FAIL {f}")
     print(f"test_hidden_kept: {'FAIL' if fails else 'ok'} ({len(fails)} failure(s))")

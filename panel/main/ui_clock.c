@@ -18,11 +18,13 @@
  * side of it: a state key, not a widget pointer.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "builtin_doc.h"
 #include "esp_err.h"
 #include "lumilang.h"
 #include "lumilang_input.h"
@@ -35,86 +37,11 @@ static const char *TAG = "ui.clock";
 #define V_LOCK   "sys.lock"
 #define V_UPDATE "sys.update"
 
-/* Tokens only. The bar and the message are in the document whether or not
- * there is an update running - `hidden` is a binding on the state, so an
- * update starting is a state change and not a different document. That is
- * what keeps the two renders comparable: same document, same size class,
- * different state, and SPEC.md section 9's determinism rule still holds. */
-static const char DOC[] =
-    "{\"lumilang\":1,\"id\":\"clock\","
-    "\"classes\":{"
-      "\"clock\":{\"font\":\"title\",\"color\":\"fg\"},"
-      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      /* `on-accent` and not `background-color`. The two are near-black in a dark theme and
-       * the difference is invisible in a screenshot, but only one of them is
-       * *chosen* against the accent: lumilang_theme.c decides `on-accent` per
-       * direction, mode and display so that `on-accent/accent` clears the
-       * floor the theme states for it, and `background-color` is the ground a page is
-       * painted on and is graded against `fg` and `muted`. Naming `background-color` here
-       * asked for a foreground on a surface it does not belong to, and it
-       * measured Lc 66.6 against a floor of 75 - a whole class of primary
-       * button that was legible against the hard-coded tokens this predates
-       * and is not against Hearth's. UI-11. */
-      "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1.5mm\",\"color\":\"on-accent\"},"
-      "\"alt\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
-    /* The extra inset on a round panel is the inscribed square: about 70% of
-     * the diameter is the budget, not the bounding box, and the two buttons
-     * along the bottom are exactly what falls off the curve without it.
-     * TOUCH.md rule 13.
-     *
-     * This said `pad: 3mm` and the comment above it was already right about
-     * the geometry - which is how it went unnoticed that a millimetre cannot
-     * express it. The inscribed square is a *share* of the diameter, the same
-     * share on every panel; 3 mm is 18 px on the bench and 54 px on the 1.43"
-     * round, and what the curve wants there is 68. So the body takes 70% of
-     * the box when the panel is round and the root centres it, which is the
-     * proportion rule 13 states, at any density. The body is one node and it
-     * exists so that no child of it has to know the shape of the glass. */
-    /* And the body scrolls, which is the other half of the same statement.
-     * Fitting the inscribed square is not a promise this screen can make: at
-     * 240x240 the square is 21 mm across and what is in here is a clock, a
-     * version line, a message, a progress bar and two buttons at the 7 mm
-     * floor. It came to 136 px of content in 126 px of box, so the Update and
-     * Lock buttons were laid out 4 px past the bottom and clipped there -
-     * drawn, short of the floor, and never reachable, because a pinned
-     * container shows what fits and loses the rest.
-     *
-     * `scroll: "y"` makes the overflow a drag away instead of gone, which is
-     * the answer SPEC.md section 6 gives and the one ui_settings.c's sheet
-     * already takes. On every other panel there is nothing to scroll and
-     * nothing changes. The id is what makes it safe on this screen
-     * in particular: lumilang.c keeps a scrolling view's offset by id across a
-     * re-render, and this one re-renders every second, so without it a person
-     * reaching for Lock would be scrolled back to the top a tick later. */
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
-      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"type\":\"col\",\"id\":\"clk_body\",\"width\":\"fill\",\"height\":\"fill\","
-      "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},\"scroll\":\"y\","
-      "\"gap\":\"1mm\",\"align\":\"center\",\"children\":["
-      "{\"type\":\"label\",\"id\":\"clk_time\",\"text\":\"{time}\","
-       "\"class\":\"clock\"},"
-      "{\"type\":\"label\",\"id\":\"clk_ver\",\"text\":\"{ver}\","
-       "\"class\":\"sub\"},"
-      "{\"type\":\"spacer\"},"
-      "{\"type\":\"label\",\"id\":\"clk_msg\",\"text\":\"{msg}\","
-       "\"class\":\"sub\",\"width\":\"fill\",\"max-lines\":2,\"text-align\":\"center\"},"
-      "{\"type\":\"bar\",\"id\":\"clk_bar\",\"width\":\"fill\",\"height\":8,"
-       "\"hidden\":\"{shown == 0}\","
-       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
-      "{\"type\":\"spacer\"},"
-      "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"2mm\",\"children\":["
-        "{\"type\":\"button\",\"id\":\"clk_update\",\"width\":\"fill\",\"height\":\"7mm\","
-         "\"class\":\"go\",\"text\":\"" LV_SYMBOL_DOWNLOAD "  Update\","
-         "\"disabled\":\"{busy == 1}\","
-         "\"on\":{\"tap\":{\"emit\":\"" V_UPDATE "\"}}},"
-        "{\"type\":\"button\",\"id\":\"clk_lock\",\"width\":\"fill\",\"height\":\"7mm\","
-         "\"class\":\"alt\",\"text\":\"" LV_SYMBOL_EYE_CLOSE "  Lock\","
-         "\"on\":{\"tap\":{\"emit\":\"" V_LOCK "\"}}}]}]}]}}";
-
 #define STATE_MAX 256
 static char s_state[STATE_MAX];
 
 static uint64_t s_shown;   /* lumilang_doc_id() of our last render: another id up means the glass is somebody else's */
+static char *s_doc;   /* held while the screen is up so a tick does not inflate it again; builtin_screen_up() frees it @req FMT-31 */
 
 /* Progress arrives from the OTA task, not the LVGL one. LVGL is not thread
  * safe, so the value is stashed and the UI picks it up on its own timer -
@@ -172,8 +99,11 @@ static void build_state(void)
 
 static void draw(void)
 {
+    if (!s_doc && !(s_doc = builtin_doc("clock"))) {
+        return;
+    }
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load_local(DOC, s_state, &rep);
+    esp_err_t err = lumilang_load_local(s_doc, s_state, &rep);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the clock screen did not render (%s) - leaving what is "
                       "on the glass", esp_err_to_name(err));
@@ -196,7 +126,10 @@ static void draw(void)
 static void tick(lv_timer_t *t)
 {
     (void) t;
-    if (!s_shown || s_shown != lumilang_doc_id() || lumilang_touch_down()) {
+    if (!builtin_screen_up(s_shown, &s_doc)) {
+        return;   /* somebody else has the glass */
+    }
+    if (lumilang_touch_down()) {
         return;
     }
     /* And not while the panel is off. @req UI-13

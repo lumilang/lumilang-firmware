@@ -247,7 +247,7 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes",
                 "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level",
-                "document_room"}
+                "document_room", "above_bar"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
@@ -518,6 +518,21 @@ def lit(step, want):
         if "light_level" in want and step.get("light_level") != want["light_level"] else []
 
 
+def cleared(step, want):
+    """@req UI-22: each node named lies wholly above the navigation bar, the dump's `bar` (none: the whole glass)."""
+    panel = step["document"]["panel"]
+    top = panel["h"] - panel.get("bar", 0)
+    boxes = {widget["name"]: widget for widget in visible(step["widgets"]) if widget["name"]}
+    bad = []
+    for wanted in want.get("above_bar") or []:
+        box = boxes.get(wanted)
+        if not box:
+            bad.append(f"{wanted!r} is not on the screen, so it is above no bar")
+        elif box["y"] + box["h"] > top:
+            bad.append(f"{wanted!r} reaches y {box['y'] + box['h']}, under the navigation bar from y {top}")
+    return bad
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
@@ -559,7 +574,7 @@ def grade(step, want, ctx):
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
     bad += _grade_scrolled(step, want)
-    bad += paper(step, want) + turned(step, want) + lit(step, want) + roomed(step, want)
+    bad += paper(step, want) + turned(step, want) + lit(step, want) + roomed(step, want) + cleared(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:

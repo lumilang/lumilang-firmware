@@ -1,0 +1,196 @@
+{
+  "lumilang": 1,
+  "id": "confirm",
+  "classes": {
+    "c": {
+      "border-color": "#000000",
+      "border-width": 2,
+      "justify": "center",
+      "align": "center"
+    },
+    "thick": {
+      "border-width": 4
+    },
+    "round": {
+      "border-radius": 32767
+    },
+    "ink": {
+      "background-color": "#000000"
+    },
+    "red": {
+      "background-color": "#c62828"
+    },
+    "l": {
+      "width": "fill",
+      "text-align": "center",
+      "color": "#000000"
+    },
+    "r1": {
+      "font": "caption"
+    },
+    "r3": {
+      "font": "body"
+    },
+    "r4": {
+      "font": "title"
+    },
+    "r5": {
+      "font": "numeral"
+    },
+    "r6": {
+      "font": "display"
+    }
+  },
+  "root": {
+    "type": "box",
+    "width": "100%",
+    "height": "100%",
+    "style": {
+      "background-color": "#ffffff"
+    },
+    "on": {
+      "tap": {
+        "set": {
+          "pressed": 1
+        }
+      }
+    },
+    "children": [
+      {
+        "type": "repeat",
+        "count": 4,
+        "children": [
+          {
+            "type": "col",
+            "width": "{side}",
+            "height": "{side}",
+            "at": [
+              "{i % 3 ? right : left}",
+              "{i < 2 ? top : bottom}"
+            ],
+            "hidden": "{!coded && shown != i}",
+            "class": [
+              "c",
+              "{coded ? 'ink' : side >= 40 ? 'thick' : ''}",
+              "{round ? 'round' : ''}"
+            ],
+            "children": [
+              {
+                "type": "box",
+                "width": "{floor(side / 3)}",
+                "height": "{floor(side / 3)}",
+                "hidden": "{coded}",
+                "class": "ink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "confirm_miss",
+        "width": 10,
+        "height": 10,
+        "at": [
+          "{miss_x}",
+          "{miss_y}"
+        ],
+        "hidden": "{!missed}",
+        "class": "{paper ? 'ink' : 'red'}",
+        "style": {
+          "border-radius": 5
+        }
+      },
+      {
+        "type": "col",
+        "width": "{band_w}",
+        "height": "{band_h}",
+        "at": [
+          50,
+          "{band_y}"
+        ],
+        "gap": 0,
+        "justify": "center",
+        "align": "center",
+        "children": [
+          {
+            "type": "label",
+            "hidden": "{!title}",
+            "class": [
+              "l",
+              "{title ? 'r{title}' : ''}"
+            ],
+            "text": "Keep this screen setup?"
+          },
+          {
+            "type": "label",
+            "max-lines": 16,
+            "id": "confirm_hint",
+            "class": [
+              "l",
+              "r{ask_font}"
+            ],
+            "text": "{hint == 1 ? 'Missed: touch the square shown ({misses} of 3).' : hint == 2 ? 'Type {digits} on the setup page.' : ask}"
+          },
+          {
+            "type": "label",
+            "id": "confirm_code",
+            "hidden": "{!coded}",
+            "class": [
+              "l",
+              "r{code}"
+            ],
+            "text": "{digits}"
+          },
+          {
+            "type": "label",
+            "max-lines": 16,
+            "id": "confirm_count",
+            "class": [
+              "l",
+              "r{count}"
+            ],
+            "text": "{paper ? 'E-paper refreshes slowly: wait up to 15 s.' : seconds < 0 ? '' : coded || hint == 2 ? '{seconds} s' : seconds}"
+          },
+          {
+            "type": "label",
+            "max-lines": 16,
+            "hidden": "{!footer}",
+            "class": [
+              "l",
+              "{footer ? 'r{footer}' : ''}"
+            ],
+            "text": "If not, the last working setup comes back."
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "width": 130,
+        "height": 10,
+        "at": [
+          50,
+          "{strip_y}"
+        ],
+        "hidden": "{!coded}",
+        "style": {
+          "border-color": "#000000",
+          "border-width": 1
+        },
+        "children": [
+          {
+            "type": "image",
+            "id": "confirm_strip",
+            "alt": "eight steps from black to white",
+            "fit": "none",
+            "width": 128,
+            "height": 8,
+            "src": {
+              "data": "GQcAAIAACAAQAAAAAAAA//////8AAAAAAAAREVVVVVV3d///AAAiIqqqqqqqqru7/////wAAAABERFVVVVVVVd3d//8AAIiIqqqqqu7u////////AAAAAAAAERFVVVVVd3f//wAAIiKqqqqqqqq7u/////8AAAAARERVVVVVVVXd3f//AACIiKqqqqru7v///////w=="
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
