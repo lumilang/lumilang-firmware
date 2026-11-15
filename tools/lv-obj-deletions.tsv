@@ -30,6 +30,9 @@ OL1	lv-obj-del-a8-layers2	-	4	5
 CC1	lv-obj-readers-ctrl	-	9	9
 FS1	lv-obj-readers-ctrl	-	6	7
 SK1	lv-obj-del-p-scroll-keep	-	22	25
+NB1	lv-obj-del-a8-layers2	-	36	39
+DC1	lv-obj-del-a8-layers2	-	11	11
+DC2	lv-obj-del-a8-layers2	-	1	1
 FA1	lv-obj-del-f-text	-	21	26
 FR1	lv-obj-del-f-text	-	16	17
 FI1	lv-obj-del-f-text	-	13	13
