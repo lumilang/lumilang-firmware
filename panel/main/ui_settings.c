@@ -6,7 +6,7 @@
  *
  * Panel-owned, not a plugin, so every image has it. LumiLang keeps the layer over every screen and draws nothing beneath it
  * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches the key it
- * moved and the bar's room, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c.
+ * moved and the bar's or pill's room, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -87,7 +87,9 @@ static bool s_handed_off;
 /* Every row is 7 mm, the floor, or a 320x240 sheet has Restart below the glass (TOUCH.md rule 15); Restart sits at the
  * far end from the rows people touch (rule 8); `on-accent` and `fg` on `surface-1`, `danger` outlined, are graded pairs
  * (UI-11). The root's opaque ground lets LumiLang skip the app beneath (UI-22); the rows scroll (UI-5) in what the
- * navigation bar, the layer above, leaves: `bar` px, 0 without one. */
+ * navigation layer above leaves: the bar's `bar` px, or the edge pill's height, as it takes taps (TOUCH.md rule 22). */
+#define QUOTED(value)  #value
+#define TEXT_OF(value) QUOTED(value)
 static const char SHEET[] =
     "{\"lumilang\":1,\"id\":\"settings\","
     "\"classes\":{"
@@ -142,7 +144,8 @@ static const char SHEET[] =
     INFO_LINE("", "light", "set_lightv", "light") "]},"
     "{\"type\":\"button\",\"id\":\"set_restart\",\"class\":\"warn\","
     "\"text\":\"Restart\",\"on\":{\"tap\":{\"emit\":\"" VERB_RESTART "\"}}}]},"
-    "{\"type\":\"box\",\"height\":\"{bar}\"}]}}";   /* @req UI-22 */
+    "{\"type\":\"box\",\"height\":\"{bar}\"},"   /* @req UI-22 */
+    "{\"type\":\"box\",\"hidden\":\"{pill == 0}\",\"height\":\"" TEXT_OF(NAVBAR_TARGET_MM) "mm\"}]}}";
 
 /* The state the sheet reads, written as JSON into `text`; a value that does not fit is cut, never overrun. */
 typedef struct {
@@ -180,10 +183,11 @@ static void put_number(state_writer_t *writer, const char *key, int value)
     put(writer, "%s\"%s\":%d", writer->used > 1 ? "," : "", key, value);
 }
 
-/* The room the sheet leaves at its bottom for the navigation bar, as navbar_apply() told LumiLang, in document pixels. */
+/* The sheet's bottom room: the bar as navbar_apply() told LumiLang, in document pixels, and whether the edge pill is up. */
 static void put_bar(state_writer_t *writer)
 {
     put_number(writer, "bar", LUMILANG_UNPX(lumilang_screen().bar_inset));
+    put_number(writer, "pill", navbar_mode() == NAV_EDGE);
 }
 
 /* @req UI-120. What the light is, said as a fact of this board: a board that does not dim says so, and the bench has no light at all. */
@@ -318,7 +322,7 @@ static char *sheet_state(void)
     return writer.text;
 }
 
-/* The one key a pick moved, and the bar's height a navigation pick may have moved; LUMILANG_ERR_INVALID_STATE means no sheet
+/* The one key a pick moved, and the bar and pill a navigation pick may have moved; LUMILANG_ERR_INVALID_STATE means no sheet
  * is up any more. */
 static void patch_text(const char *key, const char *value)
 {
