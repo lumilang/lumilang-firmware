@@ -63,7 +63,6 @@
   "A look holds while its condition does, and moves in and out": 13,
   "A look's steps the glass cannot show draw no frame": 2,
   "A module reads I2C and echoes over UART through the real interpreter": 1,
-  "A moving look is drawn over a copy of what lies under it, pixel for pixel": 4,
   "A note in a document is ignored": 34,
   "A plugin's logic, on this machine (tier 1)": 13,
   "A pool too full for a transform fails that draw, not the panel": 2,

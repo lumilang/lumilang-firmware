@@ -50,6 +50,8 @@ void panel_confirm_wake(void);
 void panel_confirm_restart(void);
 void panel_confirm_start(void);
 void panel_confirm_command(char *args);
+/* panel_confirm.c: a check is on the glass; it holds lumilang's one overlay until its verdict, so nothing else opens one. */
+bool panel_confirm_showing(void);
 /* panel_setup_mqtt.c: a verdict waiting for up/setup is said if the broker is bound. */
 void panel_setup_mqtt_connected(void);
 

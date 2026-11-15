@@ -2,116 +2,57 @@
 #include "confirm_pattern.h"
 
 #include <math.h>
+#include <string.h>
 
-#include "lumilang.h"
 #include "lumilang_fonts.h"
+#include "lvgl.h"
 
-#define STRIP_STEPS 8
-#define STRIP_STEP_PIXELS 16
-#define STRIP_PIXELS (STRIP_STEPS * STRIP_STEP_PIXELS)
-#define STRIP_ROWS 4   /* the 4x4 Bayer pattern, tiled to STRIP_HEIGHT */
-#define STRIP_HEIGHT (2 * STRIP_ROWS)
+#define STRIP_HEIGHT 8   /* the strip's 128 x 8 picture below the text, in a 1 px frame */
+#define TITLE_TEXT "Keep this screen setup?"   /* measured here, drawn by the document */
+#define FOOTER_TEXT "If not, the last working setup comes back."
+#define STRINGIFY(value) #value
+#define TEXT_OF(value) STRINGIFY(value)
 
-/* Eight steps from black to white, each a 4x4 Bayer dither of its own density: one bit per pixel, so a one-bit glass
- * shows it as drawn. */
-static const uint8_t STRIP_MAP[] = {
-    0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff,   /* palette: 0 black, 1 white (bytes B G R A) */
-    0x00,0x00,0x00,0x00,0x00,0x00,0x11,0x11,0x55,0x55,0x55,0x55,0x77,0x77,0xff,0xff,
-    0x00,0x00,0x22,0x22,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xbb,0xbb,0xff,0xff,0xff,0xff,
-    0x00,0x00,0x00,0x00,0x44,0x44,0x55,0x55,0x55,0x55,0x55,0x55,0xdd,0xdd,0xff,0xff,
-    0x00,0x00,0x88,0x88,0xaa,0xaa,0xaa,0xaa,0xee,0xee,0xff,0xff,0xff,0xff,0xff,0xff,
-};
+/* The corners are a repeat in the order of confirm_corner_t. The strip is eight steps from black to white, each a 4x4
+ * Bayer dither of its own density, as an LVGL one-bit image: a one-bit glass shows it as drawn. Classes r1..r6 are the
+ * font roles caption..display (r2, label, unused), so a state names a line's face by its rung plus one. */
+const char CONFIRM_PATTERN_DOCUMENT[] =
+    "{\"lumilang\":1,\"id\":\"confirm\",\"classes\":{\"c\":{\"border-color\":\"#000000\",\"border-width\":2,"
+    "\"justify\":\"center\",\"align\":\"center\"},\"thick\":{\"border-width\":4},"
+    "\"round\":{\"border-radius\":32767},\"ink\":{\"background-color\":\"#000000\"},\"red\":{\"background-color\":"
+    "\"#c62828\"},\"l\":{\"width\":\"fill\",\"text-align\":\"center\",\"color\":\"#000000\"},"
+    "\"r1\":{\"font\":\"caption\"},\"r3\":{\"font\":\"body\"},"
+    "\"r4\":{\"font\":\"title\"},\"r5\":{\"font\":\"numeral\"},\"r6\":{\"font\":\"display\"}},"
+    "\"root\":{\"type\":\"box\",\"width\":\"100%\",\"height\":\"100%\",\"style\":{\"background-color\":"
+    "\"#ffffff\"},\"on\":{\"tap\":{\"set\":{\"pressed\":1}}},\"children\":["
+    "{\"type\":\"repeat\",\"count\":4,\"children\":[{\"type\":\"col\",\"width\":\"{side}\",\"height\":\"{side}\","
+    "\"at\":[\"{i % 3 ? right : left}\",\"{i < 2 ? top : bottom}\"],\"hidden\":\"{!coded && shown != i}\","
+    "\"class\":[\"c\",\"{coded ? 'ink' : side >= 40 ? 'thick' : ''}\",\"{round ? 'round' : ''}\"],\"children\":["
+    "{\"type\":\"box\",\"width\":\"{floor(side / 3)}\",\"height\":\"{floor(side / 3)}\",\"hidden\":\"{coded}\","
+    "\"class\":\"ink\"}]}]},"
+    "{\"type\":\"box\",\"id\":\"confirm_miss\",\"width\":10,\"height\":10,\"at\":[\"{miss_x}\",\"{miss_y}\"],"
+    "\"hidden\":\"{!missed}\",\"class\":\"{paper ? 'ink' : 'red'}\",\"style\":{\"border-radius\":5}},"
+    "{\"type\":\"col\",\"width\":\"{band_w}\",\"height\":\"{band_h}\",\"at\":[50,\"{band_y}\"],\"gap\":0,"
+    "\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"hidden\":\"{!title}\",\"class\":[\"l\",\"{title ? 'r{title}' : ''}\"],"
+    "\"text\":\"" TITLE_TEXT "\"},"
+    "{\"type\":\"label\",\"max-lines\":16,\"id\":\"confirm_hint\",\"class\":[\"l\",\"r{ask_font}\"],\"text\":\"{hint == 1 ? 'Missed: touch "
+    "the square shown ({misses} of " TEXT_OF(CONFIRM_MISSES) ").' : hint == 2 ? 'Type {digits} on the setup page.' : ask}\"},"
+    "{\"type\":\"label\",\"id\":\"confirm_code\",\"hidden\":\"{!coded}\",\"class\":[\"l\",\"r{code}\"],\"text\":\"{digits}\"},"
+    "{\"type\":\"label\",\"max-lines\":16,\"id\":\"confirm_count\",\"class\":[\"l\",\"r{count}\"],\"text\":\"{paper ? 'E-paper refreshes "
+    "slowly: wait up to 15 s.' : seconds < 0 ? '' : coded || hint == 2 ? '{seconds} s' : seconds}\"},"
+    "{\"type\":\"label\",\"max-lines\":16,\"hidden\":\"{!footer}\",\"class\":[\"l\",\"{footer ? 'r{footer}' : ''}\"],"
+    "\"text\":\"" FOOTER_TEXT "\"}]},"
+    "{\"type\":\"box\",\"width\":130,\"height\":10,\"at\":[50,\"{strip_y}\"],\"hidden\":\"{!coded}\","
+    "\"style\":{\"border-color\":\"#000000\",\"border-width\":1},\"children\":[{\"type\":\"image\",\"id\":\"confirm_strip\","
+    "\"alt\":\"eight steps from black to white\",\"fit\":\"none\",\"width\":128,\"height\":8,\"src\":{\"data\":"
+    "\"GQcAAIAACAAQAAAAAAAA//////8AAAAAAAAREVVVVVV3d///AAAiIqqqqqqqqru7/////wAAAABERFVVVVVVVd3d//8AAIiIqqqqqu7u////////"
+    "AAAAAAAAERFVVVVVd3f//wAAIiKqqqqqqqq7u/////8AAAAARERVVVVVVVXd3f//AACIiKqqqqru7v///////w==\"}}]}]}}";
 
-static const lv_image_dsc_t STRIP = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_I1, .w = STRIP_PIXELS, .h = STRIP_ROWS,
-               .stride = STRIP_PIXELS / 8},
-    .data_size = sizeof(STRIP_MAP),
-    .data = STRIP_MAP,
-};
-
-/* The strip's rows, drawn STRIP_HEIGHT / STRIP_ROWS times down the object. */
-static void draw_strip(lv_event_t *event)
-{
-    lv_area_t rows;
-    lv_obj_get_coords(lv_event_get_current_target(event), &rows);
-    rows.y2 = rows.y1 + STRIP_ROWS - 1;
-    lv_draw_image_dsc_t image;
-    lv_draw_image_dsc_init(&image);
-    image.src = &STRIP;
-    for (int band = 0; band < STRIP_HEIGHT / STRIP_ROWS; band++, lv_area_move(&rows, 0, STRIP_ROWS)) {
-        lv_draw_image(lv_event_get_layer(event), &image, &rows);
-    }
-}
-
-static const char *const TITLE = "Keep this screen setup?", *const FOOTER = "If not, the last working setup comes back.";
-static const char *const PATIENCE = "E-paper refreshes slowly: wait up to 15 s.";
-
-void confirm_pattern_paint(const confirm_pattern_t *pattern, const confirm_ask_t *ask)
-{
-    confirm_corner_t shown = confirm_ask_target(ask);
-    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        if (pattern->targets[corner]) {
-            lv_obj_set_hidden(pattern->targets[corner], corner != (int) shown);
-        }
-    }
-}
-
-static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font)
-{
-    lv_obj_t *line = lumilang_text_create(parent);
-    lumilang_text_set(line, text);
-    lv_obj_set_style_text_font(line, font, 0);
-    lv_obj_set_style_text_color(line, lv_color_black(), 0);
-    lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(line, LV_PCT(100));
-    return line;
-}
-
-static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int width, int height)
-{
-    lv_obj_t *box = lv_obj_create(parent);
-    lv_obj_remove_style_all(box);
-    lv_obj_set_pos(box, x, y);
-    lv_obj_set_size(box, width, height);
-    lv_obj_set_clickable(box, false);
-    return box;
-}
-
-static void build_targets(confirm_pattern_t *pattern, lv_obj_t *root, const confirm_geometry_t *geometry, bool paper)
-{
-    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        int x, y;
-        confirm_corner_box(geometry, (confirm_corner_t) corner, &x, &y);
-        lv_obj_t *target = plain(root, x, y, geometry->target, geometry->target);
-        lv_obj_set_style_border_color(target, lv_color_black(), 0);
-        lv_obj_set_style_border_width(target, geometry->target >= 40 ? 4 : 2, 0);
-        lv_obj_set_style_radius(target, geometry->round ? LV_RADIUS_CIRCLE : 0, 0);
-        lv_obj_t *dot = plain(target, 0, 0, geometry->target / 3, geometry->target / 3);   /* where to press */
-        lv_obj_center(dot);
-        lv_obj_set_style_bg_color(dot, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-        pattern->targets[corner] = target;
-    }
-    lv_obj_t *miss = plain(root, 0, 0, 10, 10);
-    lv_obj_set_style_radius(miss, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(miss, paper ? lv_color_black() : lv_color_hex(0xC62828), 0);
-    lv_obj_set_style_bg_opa(miss, LV_OPA_COVER, 0);
-    lv_obj_set_hidden(miss, true);
-    pattern->miss = miss;
-}
-
-/* A solid mark in each corner: the glass reaches its corners, and a mirror or swap still shows in the code. */
-static void build_marks(lv_obj_t *root, const confirm_geometry_t *geometry)
-{
-    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        int x, y;
-        confirm_corner_box(geometry, (confirm_corner_t) corner, &x, &y);
-        lv_obj_t *mark = plain(root, x, y, geometry->target, geometry->target);
-        lv_obj_set_style_bg_color(mark, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(mark, geometry->round ? LV_RADIUS_CIRCLE : 0, 0);
-    }
-}
+/* Rungs of the font ladder plus one (1 caption .. 6 display), 0 leaving the line out. */
+enum { RUNG_CAPTION = 1, RUNG_LABEL, RUNG_BODY, RUNG_TITLE, RUNG_NUMERAL, RUNG_DISPLAY };
+/* The lines top to bottom; the code shows on a board without touch, and its countdown below it in caption. */
+enum { LINE_TITLE, LINE_ASK, LINE_CODE, LINE_COUNT, LINE_FOOTER, LINES };
 
 /* The band the text may use: between the top and bottom targets, as wide as the glass is at the band's edge. */
 static void text_band(const confirm_geometry_t *geometry, int *top, int *height, int *width)
@@ -130,39 +71,38 @@ static void text_band(const confirm_geometry_t *geometry, int *top, int *height,
     *width -= 8;
 }
 
-typedef struct {
-    const lv_font_t *title, *ask, *count, *footer;   /* NULL: the line is left out */
-    const lv_font_t *code;                           /* the code of a board without touch, as large as fits */
-} confirm_fonts_t;
-
-static int text_height(const char *text, const lv_font_t *font, int width)
+/* Pixels `text` takes in rung `rung`'s face wrapped to `width`; none for a line left out. */
+static int text_height(const char *text, int rung, int width)
 {
-    lv_point_t size;
-    lv_text_get_size(&size, text, font, 0, 0, width, LV_TEXT_FLAG_NONE);
+    lv_point_t size = {0};
+    if (rung && text) {
+        lv_text_get_size(&size, text, lumilang_font_rung(rung - 1), 0, 0, width, LV_TEXT_FLAG_NONE);
+    }
     return size.y;
 }
 
-/* The fullest set of lines that fits the band, richest first; `coded`: a small line follows the code. */
-static confirm_fonts_t pick_fonts(const char *ask, int band, int width, bool coded)
+/* The fullest set of lines that fits the band, richest first, into `rungs`; the last is taken unmeasured. */
+static void pick_fonts(unsigned char rungs[LINES], const char *ask, int band, int width, bool coded)
 {
-    static const confirm_fonts_t CHOICES[] = {
-        {&lumilang_title_22, &lumilang_body_17, &lumilang_numeral_44, &lumilang_body_17, &lumilang_display_62},
-        {NULL, &lumilang_body_17, &lumilang_numeral_44, &lumilang_caption_12, &lumilang_display_62},
-        {NULL, &lumilang_caption_12, &lumilang_numeral_44, NULL, &lumilang_numeral_44},
-        {NULL, &lumilang_caption_12, &lumilang_title_22, NULL, &lumilang_title_22},
+    static const unsigned char CHOICES[][LINES] = {
+        {RUNG_TITLE, RUNG_BODY, RUNG_DISPLAY, RUNG_NUMERAL, RUNG_BODY},
+        {0, RUNG_BODY, RUNG_DISPLAY, RUNG_NUMERAL, RUNG_CAPTION},
+        {0, RUNG_CAPTION, RUNG_NUMERAL, RUNG_NUMERAL, 0},
+        {0, RUNG_CAPTION, RUNG_TITLE, RUNG_TITLE, 0},
     };
+    const char *texts[LINES] = {TITLE_TEXT, ask, coded ? "0" : NULL, "0", FOOTER_TEXT};
     size_t last = sizeof(CHOICES) / sizeof(CHOICES[0]) - 1;
-    for (size_t choice = 0; choice < last; choice++) {
-        const confirm_fonts_t *candidate = &CHOICES[choice];
-        int need = (candidate->title ? text_height(TITLE, candidate->title, width) : 0) +
-                   text_height(ask, candidate->ask, width) +
-                   (coded ? candidate->code->line_height + lumilang_caption_12.line_height : candidate->count->line_height) +
-                   (candidate->footer ? text_height(FOOTER, candidate->footer, width) : 0);
-        if (need <= band) {
-            return *candidate;
+    for (size_t choice = 0;; choice++) {
+        memcpy(rungs, CHOICES[choice], LINES);
+        rungs[LINE_COUNT] = coded ? RUNG_CAPTION : rungs[LINE_COUNT];
+        int need = 0;
+        for (int line = 0; choice < last && line < LINES; line++) {
+            need += text_height(texts[line], rungs[line], width);
+        }
+        if (choice == last || need <= band) {
+            return;
         }
     }
-    return CHOICES[last];
 }
 
 static bool has_keys(void)
@@ -176,71 +116,46 @@ static bool has_keys(void)
     return false;
 }
 
-static void build_text(confirm_pattern_t *pattern, lv_obj_t *root, const confirm_geometry_t *geometry,
-                       const confirm_ask_t *ask)
+/* What the test asks of the person on `input`, before a miss or the switch to digits says more. */
+static const char *ask_line(const confirm_ask_t *ask, confirm_input_t input)
 {
-    bool coded = ask->input != CONFIRM_TOUCH;
-    int top, band, width;
-    text_band(geometry, &top, &band, &width);
-    if (coded) {
-        band -= STRIP_HEIGHT + 6;
-    }
     bool button = ask->later && has_keys() && !ask->fitting;   /* @req HW-144 */
-    const char *line = ask->fitting ? "Press each square firmly as it appears." :
-        ask->input == CONFIRM_TOUCH ? (button ? "Touch each square as it appears, or press any key." : "Touch each square as it appears.") :
-        ask->input == CONFIRM_KEYS ? "Do you see this code? Type it on the setup page, or press any key." :
+    return ask->fitting ? "Press each square firmly as it appears." :
+        input == CONFIRM_TOUCH ? (button ? "Touch each square as it appears, or press any key." : "Touch each square as it appears.") :
+        input == CONFIRM_KEYS ? "Do you see this code? Type it on the setup page, or press any key." :
         "Do you see this code? Type it on the setup page.";
-    confirm_fonts_t fonts = pick_fonts(line, band, width, coded);
-    lv_obj_t *column = plain(root, (geometry->width - width) / 2, top, width, band);
-    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(column, false);
-    if (fonts.title) {
-        label(column, TITLE, fonts.title);
-    }
-    pattern->hint = label(column, line, fonts.ask);
-    if (coded) {
-        pattern->code = label(column, ask->digits, fonts.code);
-        pattern->countdown = label(column, "", &lumilang_caption_12);
-    } else {
-        pattern->countdown = label(column, "", fonts.count);
-    }
-    if (fonts.footer) {
-        label(column, FOOTER, fonts.footer);
-    }
-    if (coded) {
-        lv_obj_t *frame = plain(root, (geometry->width - STRIP_PIXELS) / 2 - 1, top + band + 2, STRIP_PIXELS + 2, STRIP_HEIGHT + 2);
-        lv_obj_set_style_border_color(frame, lv_color_black(), 0);
-        lv_obj_set_style_border_opa(frame, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(frame, 1, 0);
-        pattern->strip = plain(frame, 0, 0, STRIP_PIXELS, STRIP_HEIGHT);
-        lv_obj_add_event_cb(pattern->strip, draw_strip, LV_EVENT_DRAW_MAIN, NULL);
-    }
 }
 
-void confirm_pattern_seconds(const confirm_pattern_t *pattern, const confirm_ask_t *ask, int left, bool paper)
+void confirm_pattern_state(document_text_t *out, const confirm_geometry_t *geometry, const confirm_ask_t *ask,
+                           const confirm_view_t *view, bool paper)
 {
-    if (paper) {
-        lumilang_text_set(pattern->countdown, PATIENCE);
-    } else if (ask->input == CONFIRM_TOUCH) {
-        lumilang_text_format(pattern->countdown, "%d", left);
-    } else {
-        lumilang_text_format(pattern->countdown, "%d s", left);
-    }
-}
-
-void confirm_pattern_build(confirm_pattern_t *pattern, lv_obj_t *root, const confirm_geometry_t *geometry,
-                           const confirm_ask_t *ask, bool paper)
-{
-    *pattern = (confirm_pattern_t) {0};
-    lumilang_fonts_ready();   /* the faces below are filled lazily, mono on e-paper */
+    confirm_input_t input = view->hint == CONFIRM_HINT_TYPE ? CONFIRM_TOUCH : ask->input;   /* laid out before the switch */
+    bool coded = input != CONFIRM_TOUCH;
     confirm_geometry_t layout = *geometry;
-    if (ask->input == CONFIRM_TOUCH) {
-        build_targets(pattern, root, geometry, paper);
-        confirm_pattern_paint(pattern, ask);
-    } else {
+    if (coded) {
         layout.target = geometry->target / 3 > 8 ? geometry->target / 3 : 8;
-        build_marks(root, &layout);
     }
-    build_text(pattern, root, &layout, ask);
+    int side = layout.target, left, top, right, bottom, band_top, band, width;
+    confirm_corner_box(&layout, CONFIRM_TOP_LEFT, &left, &top);
+    confirm_corner_box(&layout, CONFIRM_BOTTOM_RIGHT, &right, &bottom);
+    text_band(&layout, &band_top, &band, &width);
+    band -= coded ? STRIP_HEIGHT + 6 : 0;
+    const char *asked = ask_line(ask, input);
+    unsigned char rungs[LINES];
+    pick_fonts(rungs, asked, band, width, coded);
+    document_put(out, "{\"side\":%d,\"round\":%d,\"paper\":%d,\"coded\":%d,\"ask\":\"%s\",\"digits\":\"%s\","
+                 "\"title\":%d,\"ask_font\":%d,\"code\":%d,\"count\":%d,\"footer\":%d,\"band_w\":%d,\"band_h\":%d,"
+                 "\"shown\":%d,\"missed\":%d,\"hint\":%d,\"misses\":%d,\"seconds\":%d",
+                 side, layout.round, paper, coded, asked, ask->digits, rungs[LINE_TITLE], rungs[LINE_ASK], rungs[LINE_CODE],
+                 rungs[LINE_COUNT], rungs[LINE_FOOTER], width, band, (int) confirm_ask_target(ask), view->missed,
+                 (int) view->hint, ask->misses, view->seconds);
+    /* Each `at` as the document names it, its first pixel and size; x keys on the width, y keys on the height. */
+    static const char AT_KEYS[][8] = {"left", "top", "right", "bottom", "miss_x", "miss_y", "band_y", "strip_y"};
+    int first[] = {left, top, right, bottom, view->miss_x - 5, view->miss_y - 5, band_top, band_top + band + 2};
+    int size[] = {side, side, side, side, 10, 10, band, STRIP_HEIGHT + 2};
+    for (int key = 0; key < (int) (sizeof first / sizeof first[0]); key++) {
+        int hundredths = document_hundredths(first[key], size[key], key % 2 || key >= 6 ? layout.height : layout.width);
+        document_put(out, ",\"%s\":%d.%02d", AT_KEYS[key], hundredths / 100, hundredths % 100);
+    }
+    document_put(out, "}");
 }
