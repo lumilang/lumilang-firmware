@@ -1,5 +1,6 @@
 {
   "lumilang": 1,
+  "id": "sys_fps",
   "classes": {
     "card": {
       "background-color": "bg",

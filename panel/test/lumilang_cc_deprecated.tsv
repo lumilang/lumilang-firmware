@@ -1,6 +1,2 @@
 file	function	call	count	object_build
 lumilang/engine/lumilang_display.inc	surface_hook	lv_obj_remove_flag	1	no
-lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	3	yes
-lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_focus.inc	shown	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_style.inc	plain_reach	lv_obj_has_flag	1	yes

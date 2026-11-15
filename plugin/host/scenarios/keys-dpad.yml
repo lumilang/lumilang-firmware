@@ -1,4 +1,5 @@
 # A direction pad with act and back (no board in the tree has one): arrows move spatially, never wrap.
+# At 400x300 and 119 dpi the launcher is `regular` (UI-97): Calculator and Clock on a line, Plugins alone below.
 #
 # the scheme the board's keys make and the focus they move:
 # @req UI-100
@@ -40,22 +41,22 @@ steps:
     target: right
     expect:
       hit: open_clock-face
-  - name: right-again
-    do: key
-    target: right
-    expect:
-      hit: open_plugin-manager
   - name: no-wrap
     do: key
     target: right
     expect:
-      hit: open_plugin-manager
+      hit: open_clock-face
   - name: left
     do: key
     target: left
     expect:
-      hit: open_clock-face
+      hit: open_calculator
   - name: down
+    do: key
+    target: down
+    expect:
+      hit: open_plugin-manager
+  - name: down-to-the-bar
     do: key
     target: down
     expect:
@@ -81,13 +82,13 @@ steps:
     do: key
     target: up
     expect:
-      hit: open_clock-face
+      hit: open_plugin-manager
   - name: act
     do: key
     target: act
     expect:
-      open: clock-face
-      dispatched: [open.clock-face]
+      open: plugin-manager
+      dispatched: [open.plugin-manager]
   - name: back
     do: key
     target: back

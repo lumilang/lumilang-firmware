@@ -410,7 +410,7 @@ int main(int argc, char **argv)
     fflush(stdout);
 
     if (want_tree) {
-        lumilang_dump_tree(lv_screen_active());
+        lumilang_dump_tree();
     } else {
         lumilang_dump_panel();
     }

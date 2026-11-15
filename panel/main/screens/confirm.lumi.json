@@ -12,7 +12,7 @@
       "border-width": 4
     },
     "round": {
-      "border-radius": 32767
+      "border-radius": 512
     },
     "ink": {
       "background-color": "#000000"
@@ -43,6 +43,7 @@
   },
   "root": {
     "type": "box",
+    "id": "confirm",
     "width": "100%",
     "height": "100%",
     "style": {

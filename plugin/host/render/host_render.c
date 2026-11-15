@@ -1316,7 +1316,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     }
 
     if (o->want_tree) {
-        lumilang_dump_tree(lv_screen_active());
+        lumilang_dump_tree();
         route_line();
     } else {
         lumilang_dump_panel();
@@ -1873,7 +1873,7 @@ int lumilang_frame(void)
 __attribute__((export_name("lumilang_tree")))
 int lumilang_tree(void)
 {
-    lumilang_dump_tree(lv_screen_active());
+    lumilang_dump_tree();
     fflush(stdout);
     return 0;
 }
