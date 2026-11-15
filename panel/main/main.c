@@ -269,21 +269,15 @@ static const char *EMPTY_VIEW =
     "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"warn\"},"
     "\"why\":{\"font\":\"label\",\"color\":\"muted\"}}}";
 
-/* Whether render() last actually built a screen - lumilang.h's own contract
- * for app_main()'s DEV-9 check below: comparing lv_screen_active() to a
- * saved pointer is only valid across one lumilang_load() call, and this path
- * makes two (ui_wifi_show()/ui_lock_show(), then plug_home()); the second
- * screen can reuse the first's just-freed address, which v9.6.0's changed
- * struct sizes made this boot sequence start doing. Starts true so the
- * pointer check alone still governs the wifi/lock-only path, where one call
- * is all there is. */
+/* Whether render() last built the app's view: false only after a refusal, since at boot the view can still be on its way
+ * while no document is up. */
 static bool s_last_plug_render_ok = true;
 
 /* Out of lvgl_task() so the two-part DEV-9 condition costs this function's
  * own complexity budget rather than lvgl_task()'s already-high one. */
-static bool nothing_drawn_yet(lv_obj_t *before)
+static bool nothing_drawn_yet(void)
 {
-    return lv_screen_active() == before && !s_last_plug_render_ok;
+    return !lumilang_doc_id() && !s_last_plug_render_ok;
 }
 
 /* What a render or a patch made of the view, for plug_render_result(). */
@@ -606,7 +600,6 @@ static void lvgl_task(void *arg)
     /* Stored credentials or not, the panel opens on its own screen: the picker is for Settings and the lock screen's Wi-Fi key. @req PROV-1 */
     ESP_LOGI(TAG, "first screen: %s", boot_screen_choose(true, panel_wifi_have_creds()) == BOOT_CONNECT
                                           ? "own screen, connecting" : "own screen, offline");
-    lv_obj_t *before = lv_screen_active();
     ui_lock_show();
     panel_display_backlight(true);
     boot_open();
@@ -621,7 +614,7 @@ static void lvgl_task(void *arg)
      * guarantee, only the last thing worth trying: this view is two nodes and
      * a pool with room for fewer refuses it too, and then all a board can do
      * is say so in the log, which lumilang.c does. */
-    if (nothing_drawn_yet(before)) {
+    if (nothing_drawn_yet()) {
         render(NULL, NULL);
     }
 
