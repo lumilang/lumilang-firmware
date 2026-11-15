@@ -416,19 +416,19 @@
   },
   "lumilang/include/lumilang.h::1ba663c57a": {
    "file": "lumilang/include/lumilang.h",
-   "line": 122,
+   "line": 119,
    "lines": 37,
    "words": 403
   },
   "lumilang/include/lumilang.h::c40213fc80": {
    "file": "lumilang/include/lumilang.h",
-   "line": 110,
+   "line": 107,
    "lines": 9,
    "words": 105
   },
   "lumilang/include/lumilang.h::e9deba6c35": {
    "file": "lumilang/include/lumilang.h",
-   "line": 284,
+   "line": 281,
    "lines": 42,
    "words": 503
   },
@@ -440,7 +440,7 @@
   },
   "lumilang/include/lumilang_debug.h::79d3ad393c": {
    "file": "lumilang/include/lumilang_debug.h",
-   "line": 112,
+   "line": 115,
    "lines": 8,
    "words": 101
   },
@@ -488,13 +488,13 @@
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 536,
+   "line": 537,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 385,
+   "line": 386,
    "lines": 22,
    "words": 259
   },
@@ -4682,6 +4682,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5173,
+ "measured": 5170,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

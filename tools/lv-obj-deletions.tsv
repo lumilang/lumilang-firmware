@@ -48,6 +48,7 @@ GS1	lv-obj-shell-gesture	-	17	20
 GS2	lv-obj-shell-gesture	-	45	45
 GS3	lv-obj-shell-gesture	-	4	4
 FX1	lv-obj-del-f-text	-	21	24
+CV1	lv-obj-card-values	-	9	9
 RG1	lv-obj-del-e-cache	-	2	3
-FQ1	lv-obj-del-e-cache	-	1	1
+FU1	lv-obj-del-e-cache	-	1	1
 FH1	lv-obj-del-f-text	-	42	48
