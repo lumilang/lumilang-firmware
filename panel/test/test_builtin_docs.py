@@ -60,7 +60,7 @@ def entry_failures(sources):
         yield (f"the bundle holds {sorted(entry.name for entry, _ in entries)}, the plain texts {sorted(plain)}, "
                f"the directory {sorted(files)}")
     for name, data, packed in found:
-        doc = json.loads(files[name].read_text(encoding="utf-8"))
+        doc = json.loads(screenpack.substituted(files[name].read_text(encoding="utf-8")))
         if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or not packed:
             yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified"
         yield from (f"{name}: emits {verb}, which no #define in panel/main names"

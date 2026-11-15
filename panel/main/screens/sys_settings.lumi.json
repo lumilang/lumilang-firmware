@@ -653,7 +653,7 @@
       {
         "type": "box",
         "hidden": "{pill == 0}",
-        "height": "7mm"
+        "height": "$NAVBAR_TARGET_MM"
       }
     ]
   }
