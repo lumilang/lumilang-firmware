@@ -560,7 +560,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     pixel_fix_touch(panel_rotation_frame(), &point_x, &point_y);   /* @req HW-95: LVGL's lines are not the glass's */
     x = point_x;
     y = point_y;
-    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
+    lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
     data->state   = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;

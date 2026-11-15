@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "core/lv_global.h"
 #include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
+#include "lumilang.h"
 #include "lumilang_colors.h"
 #include "lumilang_icons.h"
 #include "lumilang_input.h"
@@ -60,7 +61,7 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 static void pointer_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
-    lumilang_touch_sample(s_at.x, s_at.y, s_down, lv_tick_get());
+    lumilang_input(s_at.x, s_at.y, s_down, lv_tick_get());
     data->point = s_at;
     data->state = s_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -73,7 +74,6 @@ void rig_boot(int32_t width, int32_t height)
         setvbuf(stdout, NULL, _IONBF, 0);   /* else its buffer is malloc'd at the first print, inside a memory read */
     }
     if (s_display) lv_display_delete(s_display);
-    lv_theme_default_deinit();   /* else lv_display_create() keeps the last display's theme paddings */
     free(s_pixels);
     uint32_t bytes = (uint32_t) width * (uint32_t) height * 2u;
     s_pixels = malloc(bytes);
@@ -98,7 +98,7 @@ void rig_boot(int32_t width, int32_t height)
 
 uint32_t rig_now(void) { return s_now; }
 
-/* By hand each sweep last ran now: lv_refr_now() runs animations too, and must find no time passed. */
+/* By hand each sweep last ran now: lumilang_refresh_now() runs animations too, and must find no time passed. */
 static void sweeps_held(void)
 {
     lv_ll_t *list = &LV_GLOBAL_DEFAULT()->anim_state.anim_ll;
@@ -114,7 +114,7 @@ void rig_run(uint32_t ms)
         lv_timer_handler();
     }
     sweeps_held();
-    lv_refr_now(s_display);
+    lumilang_refresh_now();
     s_asked = 0;
 }
 
@@ -173,7 +173,7 @@ void rig_finger_on(const char *id, bool down, int32_t x, int32_t y, uint32_t ms)
     rig_run(rig_now());
 }
 
-void rig_press_taken(void) { lv_indev_wait_release(s_pointer); }
+void rig_press_taken(void) { lumilang_input_cancel(); }
 
 bool rig_key(const char *name, int32_t *x, int32_t *y)
 {

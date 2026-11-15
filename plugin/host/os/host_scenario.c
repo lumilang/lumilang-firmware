@@ -175,12 +175,9 @@ static void pressed_names(char *hit, size_t hit_room, char *verb, size_t verb_ro
     if (!pressed) {
         pressed = pressed_obj(lv_layer_top());
     }
-    const char *name = pressed ? lumilang_obj_id(pressed) : NULL, *tap = NULL, *change = NULL;
-    if (pressed) {
-        lumilang_node_verbs(pressed, &tap, &change);
-    }
+    const char *name = pressed ? lumilang_obj_id(pressed) : NULL;
     snprintf(hit, hit_room, "%s", name ? name : "");
-    snprintf(verb, verb_room, "%s", tap ? tap : "");
+    snprintf(verb, verb_room, "%s", "");   /* a verb is a record's alone */
 }
 
 /* The view a stroke scrolls, by name: a record scroller, else the widget LVGL's input device scrolls; untouched: none. */
@@ -1031,7 +1028,7 @@ int main(int argc, char **argv)
             break;
         }
 
-        lv_refr_now(NULL);
+        lumilang_refresh_now();
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
                     hit_name, verb_name, scrolled, x, y);
