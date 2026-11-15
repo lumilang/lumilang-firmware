@@ -15,6 +15,7 @@
 #include "lumilang_records_rig.h"
 #include "luminode.h"
 #include "plug_doc.h"
+#include "lvglcmp/cmp_heap.c"   /* the heap counted: test_lumilang_dev3.py links the allocator with --wrap */
 
 /* --------------------------------------------------------------- inputs --- */
 
@@ -745,6 +746,40 @@ static void the_overlay_takes_a_state_without_a_load(void)
     else passed();
 }
 
+#define DOC_HAS "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"held\",\"text\":\"held\",\"hidden\":\"{!has(shown)}\"}]}}"
+
+/* @req DEV-3 */
+static void a_layer_patch_moves_only_the_keys_it_names(void)
+{
+    lumilang_report_t report;
+    world();
+    esp_err_t loaded = lumilang_overlay_load("dev3", DOC, S_A, &report);
+    rig_run(rig_now() + 5);
+    esp_err_t patched = lumilang_overlay_patch("{\"time\":\"10:20:31\"}");
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t text = { 0 }, bar = { 0 };
+    bool read = rig_record_in(rig_overlay(), "txt", &text) && rig_record_in(rig_overlay(), "bar", &bar);
+    start("a layer patch moves the keys it names and keeps every other");
+    if (loaded != ESP_OK || patched != ESP_OK || !read || !text.text || strcmp(text.text, "10:20:31") || bar.hidden)
+        broke("load %s, patch %s, read %d, text \"%s\", bar hidden %d.", esp_err_to_name(loaded), esp_err_to_name(patched), read,
+              text.text ? text.text : "(none)", bar.hidden);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+    lumilang_overlay_load("dev3", DOC_HAS, S_A, &report);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t held = { 0 };
+    bool before = rig_record_in(rig_overlay(), "held", &held) && !held.hidden;
+    esp_err_t removed = lumilang_overlay_patch("{\"shown\":null}");
+    rig_run(rig_now() + 5);
+    bool after = rig_record_in(rig_overlay(), "held", &held) && !held.hidden;   /* a hidden record is not dumped */
+    start("and a null in a layer patch removes its key");
+    if (removed != ESP_OK || !before || after) broke("patch %s, shown while held %d, shown once removed %d.", esp_err_to_name(removed), before, after);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+}
+
 static char s_heard[16];
 static void heard(const lumilang_event_t *event) { snprintf(s_heard, sizeof s_heard, "%s", event->verb ? event->verb : ""); }
 
@@ -794,25 +829,42 @@ static void the_layers_stack_in_their_named_order(void)
     lumilang_on_event(NULL);
 }
 
-/* @req UI-162 */
+typedef struct { size_t heap; uint32_t blocks; } held_t;
+
+/* Held, exactly: C heap bytes counted, LVGL's pool in blocks (mallinfo2() moves with glibc's cache, pool bytes with fit). */
+static held_t held_now(void)
+{
+    cmp_heap_t heap;
+    cmp_heap_read(&heap);
+    return (held_t) { heap.live, rig_pool_blocks() };
+}
+
+/* @req UI-162 @req DEV-3 */
 static void a_closed_layer_holds_nothing(void)
 {
     lumilang_report_t report;
     world();
     rig_load(DOC_TAPPED("app"), NULL, &report);
-    lumilang_layer_load("low", DOC_CORNER, NULL, &report);   /* once first: a first build allocates what every later one reuses */
-    rig_run(rig_now() + 5);
-    lumilang_layer_close("low");
-    rig_run(rig_now() + 5);
-    uint32_t closed = rig_memory_used();
-    lumilang_layer_load("low", DOC_CORNER, NULL, &report);
-    rig_run(rig_now() + 5);
-    uint32_t up = rig_memory_used();
-    lumilang_layer_close("low");
-    rig_run(rig_now() + 5);
-    start("a layer with no document up holds none");
-    printf("  C heap and LVGL pool in use: %u B closed, %u B with the layer up, %u B closed again [host, 480x320]\n", closed, up, rig_memory_used());
-    if (rig_memory_used() > closed) broke("%u B closed, %u B up, %u B closed again.", closed, up, rig_memory_used());
+    held_t closed = { 0 }, up = { 0 }, worst = { 0 };
+    int refused = 0;
+    for (int cycle = 0; cycle <= 5; cycle++) {   /* cycle 0 first: a first build allocates what every later one reuses */
+        lumilang_layer_load("low", DOC, S_A, &report);
+        refused += lumilang_layer_patch("low", "{\"time\":\"10:20:31\"}") != ESP_OK;   /* merged into the layer's state */
+        rig_run(rig_now() + 5);
+        up = held_now();
+        lumilang_layer_close("low");
+        rig_run(rig_now() + 5);
+        held_t now = held_now();
+        if (!cycle) closed = now;
+        if (now.heap > worst.heap) worst.heap = now.heap;
+        if (now.blocks > worst.blocks) worst.blocks = now.blocks;
+    }
+    start("a layer with no document up holds none, over five loads each patched");
+    printf("  C heap %zu B closed, %zu B up, at most %zu B closed again; LVGL pool %u, %u, at most %u blocks [host, 480x320]\n",
+           closed.heap, up.heap, worst.heap, closed.blocks, up.blocks, worst.blocks);
+    if (refused || up.heap <= closed.heap || worst.heap > closed.heap || worst.blocks > closed.blocks)
+        broke("%d patch(es) refused; heap %zu, %zu, %zu B; pool %u, %u, %u blocks.", refused, closed.heap, up.heap, worst.heap, closed.blocks,
+              up.blocks, worst.blocks);
     else passed();
     start("a load, patch or close naming no layer is refused, and so is a patch with none up");
     esp_err_t nowhere = lumilang_layer_load("nowhere", DOC_CORNER, NULL, &report), empty = lumilang_layer_patch("low", "{}");
@@ -1078,6 +1130,7 @@ int main(void)
     a_render_reports_its_depth();
     a_state_patch_over_a_foreign_screen_is_refused();
     the_overlay_takes_a_state_without_a_load();
+    a_layer_patch_moves_only_the_keys_it_names();
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
