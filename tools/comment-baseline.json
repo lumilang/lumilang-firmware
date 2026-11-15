@@ -416,19 +416,13 @@
   },
   "lumilang/include/lumilang.h::1ba663c57a": {
    "file": "lumilang/include/lumilang.h",
-   "line": 119,
+   "line": 107,
    "lines": 37,
    "words": 403
   },
-  "lumilang/include/lumilang.h::c40213fc80": {
-   "file": "lumilang/include/lumilang.h",
-   "line": 107,
-   "lines": 9,
-   "words": 105
-  },
   "lumilang/include/lumilang.h::e9deba6c35": {
    "file": "lumilang/include/lumilang.h",
-   "line": 281,
+   "line": 264,
    "lines": 42,
    "words": 503
   },
@@ -1722,11 +1716,11 @@
    "lines": 18,
    "words": 188
   },
-  "panel/test/lvglcmp/arm_lumilang.c::db75d36f2d": {
+  "panel/test/lvglcmp/arm_lumilang.c::eeb80d3472": {
    "file": "panel/test/lvglcmp/arm_lumilang.c",
    "line": 1,
    "lines": 17,
-   "words": 164
+   "words": 162
   },
   "panel/test/lvglcmp/arm_raw.c::3e92e82ef8": {
    "file": "panel/test/lvglcmp/arm_raw.c",
@@ -1784,19 +1778,19 @@
   },
   "panel/test/test_lumilang_action.c::6eb11d77fb": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 371,
+   "line": 362,
    "lines": 9,
    "words": 102
   },
   "panel/test/test_lumilang_action.c::7fc615d6b1": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 334,
+   "line": 325,
    "lines": 7,
    "words": 101
   },
   "panel/test/test_lumilang_action.c::b40cf91ccf": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 502,
+   "line": 493,
    "lines": 9,
    "words": 114
   },
