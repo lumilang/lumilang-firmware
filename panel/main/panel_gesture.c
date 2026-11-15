@@ -214,19 +214,19 @@ static void drop_stroke(void)
     s_pending_swipe = NULL;
 }
 
-void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
+void panel_gesture_start(int w, int h, int dpi, bool round)
 {
     gest_panel_t p = { .w = w, .h = h, .dpi = LUMILANG_PX(dpi), .round = round };
     gest_init(&s_g, &p);
     gest_pan_init(&s_pan, &p);
 
-    if (indev) {
+    if (lumilang_pointer_reads(0)) {
         lumilang_input_filter(read_cb);
 
         /* And how often it is asked, which is the number this whole feature
          * turned out to rest on. @req UI-3
          *
-         * LVGL creates a pointer's read timer at LV_DEF_REFR_PERIOD, which is
+         * LumiLang's pointer clock starts at LV_DEF_REFR_PERIOD, which is
          * 33 ms unless a project says otherwise and which nothing here did.
          * At that rate the first sample of a stroke can be 6.6 mm inside the
          * glass before anything looks - GEST_STRIP_MM is 4 - so gest_edge_at()
@@ -239,10 +239,7 @@ void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
          * is also the *display* refresh period, and the display has no reason
          * to redraw at the rate a finger has to be watched at. Two rates, two
          * timers, one line. */
-        lv_timer_t *rt = lv_indev_get_read_timer(indev);
-        if (rt) {
-            lv_timer_set_period(rt, GEST_SAMPLE_MS);
-        }
+        lumilang_pointer_reads(GEST_SAMPLE_MS);
     }
     s_started = true;
 

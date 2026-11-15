@@ -141,10 +141,7 @@ esp_err_t panel_keys_start(const panel_config_t *c)
 /* @req UI-118 */
 void panel_input_devices(bool *pointer, int *keypads)
 {
-    *pointer = false;
-    for (lv_indev_t *device = lv_indev_get_next(NULL); device; device = lv_indev_get_next(device)) {
-        *pointer = *pointer || lv_indev_get_type(device) == LV_INDEV_TYPE_POINTER;
-    }
+    *pointer = lumilang_pointer_reads(0);
     *keypads = s_k.scheme.scheme != KS_NONE;
 }
 

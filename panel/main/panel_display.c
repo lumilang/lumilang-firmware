@@ -1565,7 +1565,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
 
     open_touch(c);
     if (s_touch) {
-        panel_input_start(s_lv_disp, s_touch, s_touch_bus, s_touch_resistive);
+        panel_input_start(s_touch, s_touch_bus, s_touch_resistive);
     }
 
     start_rotation(c, span);

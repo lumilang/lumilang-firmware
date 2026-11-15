@@ -8,8 +8,9 @@
 #include "esp_lcd_touch.h"
 #include "lvgl.h"
 
-/* The indev and the sampling task, once the touch controller is open; `bus` is the I2C bus it sits on, NULL on SPI. */
-void panel_input_start(lv_display_t *display, esp_lcd_touch_handle_t touch, i2c_master_bus_handle_t bus, bool resistive);
+/* The pointer read on LumiLang's clock and the sampling task, once the touch controller is open; `bus` is the I2C bus it
+ * sits on, NULL on SPI. */
+void panel_input_start(esp_lcd_touch_handle_t touch, i2c_master_bus_handle_t bus, bool resistive);
 
 void panel_input_note_flush(void);   /* from the transfer ISR */
 void panel_input_flush_stamp(void);   /* a whole flush is on the glass; the caller then hands LVGL its buffer */

@@ -1109,10 +1109,6 @@ bool ctrl_display(char *out, size_t n)
     if (!d) {
         return false;
     }
-    lv_indev_t *in = lv_indev_get_next(NULL);
-    while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
-        in = lv_indev_get_next(in);
-    }
     char classes[64];   /* lumilang_report_t's `classes` @req DEV-25 */
     if (!lumilang_display_classes(classes, sizeof(classes))) classes[0] = '\0';
     return (size_t) snprintf(out, n,
@@ -1121,7 +1117,7 @@ bool ctrl_display(char *out, size_t n)
                  (int) lv_display_get_horizontal_resolution(d),
                  (int) lv_display_get_vertical_resolution(d),
                  lumilang_screen().dpi, lumilang_screen().shape,
-                 in ? "true" : "false",
+                 lumilang_pointer_reads(0) ? "true" : "false",
                  panel_display_epd_palette() ?: color_name(lv_display_get_color_format(d)),   /* HW-46: a palette's ink set */
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
 }
@@ -1258,11 +1254,7 @@ bool ctrl_device(char *out, size_t n)
         d.h = (int) lv_display_get_vertical_resolution(disp);
         d.render = render_name(lv_display_get_color_format(disp));
     }
-    lv_indev_t *in = lv_indev_get_next(NULL);
-    while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
-        in = lv_indev_get_next(in);
-    }
-    d.touch = in != NULL;
+    d.touch = lumilang_pointer_reads(0);
     d.dpi = lumilang_screen().dpi;
     d.shape = lumilang_screen().shape;
     d.inset = lumilang_screen().safe_inset;
@@ -2182,7 +2174,7 @@ esp_err_t ctrl_init(void)
         return err;
     }
 
-    if (lv_indev_get_next(NULL)) {
+    if (lumilang_pointer_reads(0)) {
         lumilang_input_filter(ctrl_read_cb);
     } else {
         /* Said rather than assumed. Every other verb still works; TAP, SWIPE

@@ -47,7 +47,7 @@
 /* Start recognising on this pointer. Geometry and density are the panel's own,
  * the same numbers lumilang_set_dpi() is given, because a gesture threshold in
  * millimetres is worth no more than the density it is converted with. */
-void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round);
+void panel_gesture_start(int w, int h, int dpi, bool round);
 
 /* Called once per pass of the UI loop, on the LVGL task. Draws the overlay
  * and performs whatever committed.
@@ -81,7 +81,7 @@ int panel_gesture_inset(void);
  * this is where it meets a panel.
  *
  * It lives behind the same wrapper as the gestures because it is the same
- * chokepoint: the read callback panel_gesture_start() installs is the one
+ * chokepoint: the input filter panel_gesture_start() installs is the one
  * place every touch passes through before any widget is offered it, so
  * "waking presses nothing" lands once and cannot be forgotten by a plugin, a
  * screen or the navigation bar. It sits *above* the recogniser rather than
