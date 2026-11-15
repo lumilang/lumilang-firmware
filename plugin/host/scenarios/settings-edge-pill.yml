@@ -1,0 +1,82 @@
+# With edge navigation the pill overlays the bottom centre; the settings sheet leaves its height free, so Restart at
+# the scroll end takes its tap, and a stroke up from the pill still goes home. Same steps as settings-edge-pill-small.yml at 320x240.
+# @req UI-22
+# @req UI-3
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-edge-pill.yml --out /tmp/settings-edge-pill
+
+scenario: settings-edge-pill
+title: Restart at the end of the sheet is clear of the edge pill and takes its tap; a stroke up from the pill goes home
+
+panel:
+  size: 480x480
+  shape: rect
+  nav: edge
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: open-the-sheet
+    do: drag
+    x: 240
+    y: 2
+    dy: 150
+    expect:
+      present: [set_wifi, set_nav, nav_edge]
+
+  - name: sheet-end
+    do: scroll_to
+    target: set_restart
+    expect:
+      present: [set_restart, nav_edge]
+      dispatched: []
+
+  - name: stroke-up-from-the-pill
+    # From the pill's centre, inside the bottom 4 mm strip: 80 px is 13.5 mm at 150 dpi, just past the 12 mm commit
+    # (TOUCH.md rule 21); the harness's ten samples are too slow for a shorter fling to commit.
+    do: drag
+    target: nav_edge
+    dy: -80
+    expect:
+      scrolled: ""
+      dispatched: []
+      ota: {restarts: 0}
+      absent: [set_restart]
+      at_home: true
+
+  - name: open-again
+    do: drag
+    x: 240
+    y: 2
+    dy: 150
+    expect:
+      present: [set_wifi, nav_edge]
+
+  - name: sheet-end-again
+    do: scroll_to
+    target: set_restart
+    expect:
+      present: [set_restart]
+      dispatched: []
+
+  - name: tap-restart
+    # Last: the panel restarts, which ends this image. Before the sheet left the pill's room the tap went home.
+    do: tap
+    target: set_restart
+    expect:
+      hit: set_restart
+      dispatched: [sys.restart]
+      ota: {restarts: 1}

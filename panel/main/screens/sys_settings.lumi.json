@@ -649,6 +649,11 @@
       {
         "type": "box",
         "height": "{bar}"
+      },
+      {
+        "type": "box",
+        "hidden": "{pill == 0}",
+        "height": "7mm"
       }
     ]
   }
