@@ -36,7 +36,8 @@ static esp_err_t view_in(const char *doc, const char *state_json, lumilang_repor
     uint64_t fp = 0;
     size_t len = 0;
     plug_doc_t *taken = plug_view_take();   /* NULL: none handed over */
-    return lumilang_load_parsed(taken ? plug_doc_unwrap(taken, &fp, &len) : NULL, fp, len, state_json, rep);
+    luminode_doc_t *tree = taken ? plug_doc_unwrap(taken, &fp, &len) : NULL;   /* first: the call reads fp and len as arguments */
+    return lumilang_load_parsed(tree, fp, len, state_json, rep);
 }
 
 esp_err_t lumilang_render_view(const char *doc, const char *state_json, lumilang_report_t *rep)
