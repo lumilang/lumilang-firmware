@@ -54,7 +54,7 @@ static int tree(void *pane, char *buffer)
 {
     lumilang_dump_record_t row;
     int index = 0;
-    for (; lumilang_dump_record_fn && lumilang_dump_record_fn(pane, index, &row); index++)
+    for (; lumilang_dump_row(pane, index, &row); index++)
         add(buffer, "%s|%s|%s|%s|%d|%d\n", FIELD(row.id), FIELD(row.tap), FIELD(row.change), FIELD(row.hold), row.drag,
             row.hidden);
     return index;
@@ -70,7 +70,7 @@ static void on_value(const char *verb, const char *from, double value) { add(s_t
 static int ids_in(void *pane, char (*ids)[48], bool *drags, int count)
 {
     lumilang_dump_record_t row;
-    for (int index = 0; count < TAPS && lumilang_dump_record_fn && lumilang_dump_record_fn(pane, index, &row); index++)
+    for (int index = 0; count < TAPS && lumilang_dump_row(pane, index, &row); index++)
         if (row.id && !row.hidden) {
             drags[count] = row.drag;
             snprintf(ids[count++], sizeof ids[0], "%s", row.id);
