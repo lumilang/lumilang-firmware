@@ -63,580 +63,592 @@
   },
   "root": {
     "type": "col",
-    "id": "set_sheet",
     "width": "fill",
     "height": "fill",
     "style": {
       "background-color": "bg"
     },
-    "padding": "0.5mm",
-    "scroll": "y",
-    "gap": "2mm",
+    "gap": 0,
     "children": [
       {
-        "type": "row",
-        "class": "line",
+        "type": "col",
+        "id": "set_sheet",
+        "width": "fill",
+        "grow": 1,
+        "padding": "0.5mm",
+        "scroll": "y",
+        "gap": "2mm",
         "children": [
           {
-            "type": "label",
-            "id": "set_title",
-            "text": "Device",
-            "class": "h"
-          },
-          {
-            "type": "spacer"
+            "type": "row",
+            "class": "line",
+            "children": [
+              {
+                "type": "label",
+                "id": "set_title",
+                "text": "Device",
+                "class": "h"
+              },
+              {
+                "type": "spacer"
+              },
+              {
+                "type": "button",
+                "id": "set_close",
+                "width": "12mm",
+                "height": "7mm",
+                "class": "go",
+                "text": "\uf077",
+                "on": {
+                  "tap": {
+                    "emit": "sys.close"
+                  }
+                }
+              }
+            ]
           },
           {
             "type": "button",
-            "id": "set_close",
-            "width": "12mm",
-            "height": "7mm",
-            "class": "go",
-            "text": "\uf077",
+            "id": "set_home",
+            "class": "row",
             "on": {
               "tap": {
-                "emit": "sys.close"
+                "emit": "sys.home"
               }
-            }
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_home",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.home"
-          }
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "\uf015  Home",
-            "class": "v"
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_wifi",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.wifi"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "line",
-            "children": [
-              {
-                "type": "label",
-                "text": "Wi-Fi",
-                "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_net",
-                "text": "{network}",
-                "class": "k"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "col",
-        "class": "info",
-        "children": [
-          {
-            "type": "row",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "time",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_time",
-                "text": "{time}",
-                "class": "v"
-              }
-            ]
-          },
-          {
-            "type": "row",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "sntp",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_sntp",
-                "text": "{sntp}",
-                "class": "v"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_nav",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.nav"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "line",
-            "children": [
-              {
-                "type": "label",
-                "text": "Navigation",
-                "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_navv",
-                "text": "{navigation}",
-                "class": "k"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_fps",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.fps"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "line",
-            "children": [
-              {
-                "type": "label",
-                "text": "FPS chart",
-                "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_fpsv",
-                "text": "{fps}",
-                "class": "k"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "col",
-        "hidden": "{!has(rotation)}",
-        "class": "field",
-        "children": [
-          {
-            "type": "label",
-            "text": "Rotation",
-            "class": "k"
-          },
-          {
-            "type": "input",
-            "id": "set_rot",
-            "kind": "segmented",
-            "class": "wide",
-            "options": [
-              "0",
-              "90",
-              "180",
-              "270"
-            ],
-            "value": {
-              "$": "rotation"
             },
-            "on": {
-              "submit": "sys.rotate"
-            }
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_dtest",
-        "hidden": "{!has(display_test)}",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.dtest"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "line",
             "children": [
               {
                 "type": "label",
-                "text": "Display test",
+                "text": "\uf015  Home",
                 "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "text": "\uf054",
-                "class": "k"
               }
             ]
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_display",
-        "hidden": "{!has(display_options)}",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.display"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "line",
-            "children": [
-              {
-                "type": "label",
-                "text": "Display",
-                "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "text": "\uf054",
-                "class": "k"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "col",
-        "hidden": "{!has(sleep)}",
-        "class": "field",
-        "children": [
-          {
-            "type": "label",
-            "text": "Sleep",
-            "class": "k"
           },
           {
-            "type": "input",
-            "id": "set_sleep",
-            "kind": "segmented",
-            "class": "wide",
-            "options": [
-              "off",
-              "deep"
-            ],
-            "value": {
-              "$": "sleep"
+            "type": "button",
+            "id": "set_wifi",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.wifi"
+              }
             },
-            "on": {
-              "submit": "sys.sleep"
-            }
-          }
-        ]
-      },
-      {
-        "type": "col",
-        "hidden": "{!has(sleep)}",
-        "class": "field",
-        "children": [
-          {
-            "type": "label",
-            "text": "Check in every",
-            "class": "k"
-          },
-          {
-            "type": "input",
-            "id": "set_checkin",
-            "kind": "segmented",
-            "class": "wide",
-            "options": [
-              "5 min",
-              "15 min",
-              "1 hour",
-              "4 hours"
-            ],
-            "value": {
-              "$": "checkin"
-            },
-            "on": {
-              "submit": "sys.checkin"
-            }
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_ota",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.ota_check"
-          }
-        },
-        "children": [
-          {
-            "type": "row",
-            "class": "line",
             "children": [
               {
-                "type": "label",
-                "text": "Check for updates",
-                "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_otav",
-                "text": "{update}",
-                "class": "k"
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Wi-Fi",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_net",
+                    "text": "{network}",
+                    "class": "k"
+                  }
+                ]
               }
             ]
-          }
-        ]
-      },
-      {
-        "type": "col",
-        "hidden": "{!has(level)}",
-        "class": "field",
-        "children": [
-          {
-            "type": "label",
-            "text": "Backlight",
-            "class": "k"
           },
           {
-            "type": "row",
-            "width": "fill",
-            "align": "center",
+            "type": "col",
+            "class": "info",
             "children": [
               {
-                "type": "box",
-                "width": "4.5mm",
-                "height": "1mm"
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "time",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_time",
+                    "text": "{time}",
+                    "class": "v"
+                  }
+                ]
               },
               {
-                "type": "slider",
-                "id": "set_bright",
-                "grow": 1,
-                "height": "7mm",
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "sntp",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_sntp",
+                    "text": "{sntp}",
+                    "class": "v"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_nav",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.nav"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Navigation",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_navv",
+                    "text": "{navigation}",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_fps",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.fps"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "FPS chart",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_fpsv",
+                    "text": "{fps}",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "hidden": "{!has(rotation)}",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Rotation",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_rot",
+                "kind": "segmented",
+                "class": "wide",
+                "options": [
+                  "0",
+                  "90",
+                  "180",
+                  "270"
+                ],
                 "value": {
-                  "$": "level"
+                  "$": "rotation"
                 },
                 "on": {
-                  "change": {
-                    "emit": "sys.brightness"
-                  }
+                  "submit": "sys.rotate"
                 }
-              },
-              {
-                "type": "box",
-                "width": "4.5mm",
-                "height": "1mm"
               }
             ]
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_light",
-        "hidden": "{!has(switch)}",
-        "class": "row",
-        "on": {
-          "tap": {
-            "emit": "sys.light"
-          }
-        },
-        "children": [
+          },
           {
-            "type": "row",
-            "class": "line",
+            "type": "button",
+            "id": "set_dtest",
+            "hidden": "{!has(display_test)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.dtest"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Display test",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "text": "\uf054",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_display",
+            "hidden": "{!has(display_options)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.display"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Display",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "text": "\uf054",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "hidden": "{!has(sleep)}",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Sleep",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_sleep",
+                "kind": "segmented",
+                "class": "wide",
+                "options": [
+                  "off",
+                  "deep"
+                ],
+                "value": {
+                  "$": "sleep"
+                },
+                "on": {
+                  "submit": "sys.sleep"
+                }
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "hidden": "{!has(sleep)}",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Check in every",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_checkin",
+                "kind": "segmented",
+                "class": "wide",
+                "options": [
+                  "5 min",
+                  "15 min",
+                  "1 hour",
+                  "4 hours"
+                ],
+                "value": {
+                  "$": "checkin"
+                },
+                "on": {
+                  "submit": "sys.checkin"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_ota",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.ota_check"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Check for updates",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_otav",
+                    "text": "{update}",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "hidden": "{!has(level)}",
+            "class": "field",
             "children": [
               {
                 "type": "label",
                 "text": "Backlight",
-                "class": "v"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_lightv",
-                "text": "{light}",
                 "class": "k"
+              },
+              {
+                "type": "row",
+                "width": "fill",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "box",
+                    "width": "4.5mm",
+                    "height": "1mm"
+                  },
+                  {
+                    "type": "slider",
+                    "id": "set_bright",
+                    "grow": 1,
+                    "height": "7mm",
+                    "value": {
+                      "$": "level"
+                    },
+                    "on": {
+                      "change": {
+                        "emit": "sys.brightness"
+                      }
+                    }
+                  },
+                  {
+                    "type": "box",
+                    "width": "4.5mm",
+                    "height": "1mm"
+                  }
+                ]
               }
             ]
+          },
+          {
+            "type": "button",
+            "id": "set_light",
+            "hidden": "{!has(switch)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.light"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Backlight",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_lightv",
+                    "text": "{light}",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "class": "info",
+            "children": [
+              {
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "image",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_ver",
+                    "text": "{image}",
+                    "class": "v"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "set",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_setid",
+                    "text": "{set}",
+                    "class": "v"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "store",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_store",
+                    "text": "{store}",
+                    "class": "v"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "hidden": "{!has(control)}",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "control",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_link",
+                    "text": "{control}",
+                    "class": "v"
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "light",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_lightv",
+                    "text": "{light}",
+                    "class": "v"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_restart",
+            "class": "warn",
+            "text": "Restart",
+            "on": {
+              "tap": {
+                "emit": "sys.restart"
+              }
+            }
           }
         ]
       },
       {
-        "type": "col",
-        "class": "info",
-        "children": [
-          {
-            "type": "row",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "image",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_ver",
-                "text": "{image}",
-                "class": "v"
-              }
-            ]
-          },
-          {
-            "type": "row",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "set",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_setid",
-                "text": "{set}",
-                "class": "v"
-              }
-            ]
-          },
-          {
-            "type": "row",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "store",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_store",
-                "text": "{store}",
-                "class": "v"
-              }
-            ]
-          },
-          {
-            "type": "row",
-            "hidden": "{!has(control)}",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "control",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_link",
-                "text": "{control}",
-                "class": "v"
-              }
-            ]
-          },
-          {
-            "type": "row",
-            "class": "pair",
-            "children": [
-              {
-                "type": "label",
-                "text": "light",
-                "class": "k"
-              },
-              {
-                "type": "spacer"
-              },
-              {
-                "type": "label",
-                "id": "set_lightv",
-                "text": "{light}",
-                "class": "v"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "button",
-        "id": "set_restart",
-        "class": "warn",
-        "text": "Restart",
-        "on": {
-          "tap": {
-            "emit": "sys.restart"
-          }
-        }
+        "type": "box",
+        "height": "{bar}"
       }
     ]
   }

@@ -152,3 +152,10 @@ steps:
       present: [set_wifi, set_nav, set_close]
       resident: [status, search]
       document_room: dlc35010r
+
+  - name: sheet-end
+    # The sheet's rows scroll in what the bar drawn over it leaves: Restart, the last, comes whole above it (UI-22).
+    do: scroll_to
+    target: set_restart
+    expect:
+      above_bar: [set_restart]

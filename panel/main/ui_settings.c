@@ -5,8 +5,8 @@
  * @req DEV-9
  *
  * Panel-owned, not a plugin, so every image has it. LumiLang keeps the layer over every screen and draws nothing beneath it
- * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches only the keys
- * it moved, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c, the one network screen.
+ * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches the key it
+ * moved and the bar's room, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -65,11 +65,10 @@ static bool s_handed_off;
 #define VERB_SLEEP      "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
 #define VERB_INTERVAL   "sys.checkin"
 
-/* screens/sys_settings.lumi.json is laid out against the smallest panel this project ships (TOUCH.md rule 15): every
- * row is 7 mm, the floor, or a 320x240 sheet has its restart button below the glass. `on-accent` and `fg` on
- * `surface-1` with a `danger` outline are the theme's graded pairs (UI-11); Restart sits at the far end from the rows
- * people touch (TOUCH.md rule 8). The root scrolls (UI-5); its opaque ground lets LumiLang skip the app beneath (UI-22);
- * the navigation bar is the layer above it. */
+/* screens/sys_settings.lumi.json: every row is 7 mm, the floor, or a 320x240 sheet has Restart below the glass (TOUCH.md
+ * rule 15); Restart sits at the far end from the rows people touch (rule 8); `on-accent` and `fg` on `surface-1`, `danger`
+ * outlined, are graded pairs (UI-11). The root's opaque ground lets LumiLang skip the app beneath (UI-22); the rows scroll
+ * (UI-5) in what the navigation bar, the layer above, leaves: `bar` px, 0 without one. */
 
 /* The state the sheet reads, written as JSON into `text`; a value that does not fit is cut, never overrun. */
 typedef struct {
@@ -105,6 +104,12 @@ static void put_text(state_writer_t *writer, const char *key, const char *value)
 static void put_number(state_writer_t *writer, const char *key, int value)
 {
     put(writer, "%s\"%s\":%d", writer->used > 1 ? "," : "", key, value);
+}
+
+/* The room the sheet leaves at its bottom for the navigation bar, as navbar_apply() told LumiLang, in document pixels. */
+static void put_bar(state_writer_t *writer)
+{
+    put_number(writer, "bar", LUMILANG_UNPX(lumilang_screen().bar_inset));
 }
 
 /* @req UI-120. What the light is, said as a fact of this board: a board that does not dim says so, and the bench has no light at all. */
@@ -208,6 +213,7 @@ static void put_image(state_writer_t *writer)
 static void put_rows(state_writer_t *writer)
 {
     put_text(writer, "navigation", navbar_mode_name(navbar_mode()));
+    put_bar(writer);
     put_text(writer, "fps", fps_overlay_enabled() ? "on" : "off");   /* @req UI-33 */
     board_io_orientation_t turn;
     if (panel_orient_live_capable() && panel_orient_state(&turn)) put(writer, ",\"rotation\":\"%d\"", turn.degrees);   /* @req UI-115 @req UI-18 */
@@ -238,13 +244,15 @@ static char *sheet_state(void)
     return writer.text;
 }
 
-/* The one key a pick moved; LUMILANG_ERR_INVALID_STATE means no sheet is up any more. */
+/* The one key a pick moved, and the bar's height a navigation pick may have moved; LUMILANG_ERR_INVALID_STATE means no sheet
+ * is up any more. */
 static void patch_text(const char *key, const char *value)
 {
     char text[64];
     state_writer_t writer = { .text = text, .room = sizeof text };
     put(&writer, "{");
     put_text(&writer, key, value);
+    put_bar(&writer);
     put(&writer, "}");
     if (lumilang_layer_patch(LAYER, text) == LUMILANG_ERR_INVALID_STATE) s_up = false;
 }
