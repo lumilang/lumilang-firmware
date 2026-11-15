@@ -4778,6 +4778,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5409,
+ "measured": 5280,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

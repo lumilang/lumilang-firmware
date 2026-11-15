@@ -5,7 +5,6 @@ forward: bound_group
 forward: cost_node
 forward: cost_walk
 forward: expr_reads_in
-forward: focus_prune
 forward: focus_return
 forward: focus_want
 forward: lumis_counted
