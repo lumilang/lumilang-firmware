@@ -189,22 +189,30 @@ LAYERED = {"lumilang": 1, "id": "layered", "root": {"type": "col", "width": "fil
         "type": "col", "id": "pane", "padding": 6, "children": [{"type": "label", "text": "Pairing code 1234"}]}}]}
 
 
+def layered(exe, doc, theme):
+    """Each plane's ground, the layer's pane row and the colour drawn inside it; None when the render shows no such rows."""
+    r = subprocess.run([str(exe), "--size", SIZES[0], "--doc", str(doc), "--raw", "/tmp/theme_live_layered"], capture_output=True,
+                       text=True, env={**os.environ, "LUMILANG_THEME": theme})
+    rows = [json.loads(ln[4:]) for ln in r.stdout.splitlines() if ln.startswith("@@W ")]
+    plane = {w["layer"]: w["bg"] for w in rows if w.get("depth") == 0}
+    pane = next((w for w in rows if w["layer"] == "top" and w["name"].endswith("pane")), None)
+    if r.returncode or set(plane) != {"screen", "top"} or not pane:
+        return None
+    frame = Path(f"/tmp/theme_live_layered-{SIZES[0]}.rgb").read_bytes()
+    at = ((pane["y"] + 2) * int(SIZES[0].split("x")[0]) + pane["x"] + 2) * 3
+    return plane, pane, "#" + frame[at:at + 3].hex()
+
+
 def check_ground(exe):
     """The top plane paints nothing: its row and a row in a layer that paints nothing are on the theme's bg, as drawn."""
     doc = Path("/tmp/theme_live_layered.json")
     doc.write_text(json.dumps(LAYERED))
     for theme in ("hearth-dark", "hearth-light"):
-        r = subprocess.run([str(exe), "--size", SIZES[0], "--doc", str(doc), "--raw", "/tmp/theme_live_layered"], capture_output=True,
-                           text=True, env={**os.environ, "LUMILANG_THEME": theme})
-        rows = [json.loads(ln[4:]) for ln in r.stdout.splitlines() if ln.startswith("@@W ")]
-        plane = {w["layer"]: w["bg"] for w in rows if w.get("depth") == 0}
-        pane = next((w for w in rows if w["layer"] == "top" and w["name"].endswith("pane")), None)
-        if r.returncode or set(plane) != {"screen", "top"} or not pane:
-            fail(f"{theme}: no screen and top plane with the layer's pane (exit {r.returncode})")
+        found = layered(exe, doc, theme)
+        if not found:
+            fail(f"{theme}: no screen and top plane with the layer's pane")
             continue
-        frame = Path(f"/tmp/theme_live_layered-{SIZES[0]}.rgb").read_bytes()
-        at = ((pane["y"] + 2) * int(SIZES[0].split("x")[0]) + pane["x"] + 2) * 3
-        drawn = "#" + frame[at:at + 3].hex()
+        plane, pane, drawn = found
         if plane["top"] != plane["screen"] or pane["bg"] != drawn:
             fail(f"{theme}: top plane on {plane['top']}, the screen on {plane['screen']}; the layer's pane on {pane['bg']}, drawn {drawn}")
         if theme == "hearth-dark" and drawn == "#ffffff":
