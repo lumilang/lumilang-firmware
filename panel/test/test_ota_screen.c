@@ -85,10 +85,10 @@ static void clear_lets_the_document_go(void)
     expect("the ground alone is the screen up, and costs less than the document did",
            rig_children() == 0 && rig_memory_used() < before);
     expect("it says the update started", !strcmp(shown(), "Updating firmware\n0 %"));
-    snprintf(got, sizeof got, "settings hidden %d, gestures %d, top layer hidden %d", s_settings_hidden,
-             s_gestures, rig_top_hidden());
-    expect("the settings sheet goes, gestures stop, and the top layer is hidden",
-           s_settings_hidden == 1 && !s_gestures && rig_top_hidden());
+    snprintf(got, sizeof got, "settings hidden %d, gestures %d, layers refused %d", s_settings_hidden,
+             s_gestures, rig_layers_refused());
+    expect("the settings sheet goes, gestures stop, and no layer can go up",
+           s_settings_hidden == 1 && !s_gestures && rig_layers_refused());
 
     lumilang_report_t report;
     uint32_t held = rig_memory_used();
@@ -135,11 +135,11 @@ static void failure_puts_the_view_back(void)
     expect("for 3 s, with the document still let go", s_refreshes == 0 && !lumilang_doc_id());
     pass_ms(20);
     lumilang_dump_record_t row;
-    snprintf(got, sizeof got, "refreshes %d, doc %llx, notice deleted %d, gestures %d, top hidden %d", s_refreshes,
-             (unsigned long long) lumilang_doc_id(), rig_watched_gone(), s_gestures, rig_top_hidden());
+    snprintf(got, sizeof got, "refreshes %d, doc %llx, notice deleted %d, gestures %d, layers refused %d", s_refreshes,
+             (unsigned long long) lumilang_doc_id(), rig_watched_gone(), s_gestures, rig_layers_refused());
     expect("then the app renders again, the indicator is gone and input is back",
            s_refreshes == 1 && s_rebuilt && rig_record("a", &row) && rig_watched_gone() && s_gestures
-               && !rig_top_hidden());
+               && !rig_layers_refused());
 }
 
 static void no_app_gets_the_lock_screen(void)
