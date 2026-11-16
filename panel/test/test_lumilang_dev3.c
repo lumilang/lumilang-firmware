@@ -893,7 +893,7 @@ static bool rooms_lead(char key[8], int32_t *into)
     lumilang_dump_record_t list = { 0 }, row;
     if (!rig_record_in(rig_overlay(), "rooms", &list) || !list.virt) return false;
     int first = ((const lumilang_virt_t *) list.virt)->view_first;
-    for (int index = 0; lumilang_dump_row(rig_overlay(), index, &row); index++)
+    for (int index = 0; lumilang_dump_row(true, index, &row); index++)
         if (row.item == first && row.text) {
             snprintf(key, 8, "%s", row.text);
             *into = list.area.y1 - row.area.y1;
