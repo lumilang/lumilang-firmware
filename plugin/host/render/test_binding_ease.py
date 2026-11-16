@@ -184,6 +184,13 @@ def check_grey_and_slots(tmp):
     if done.returncode or '"rebuilt":false' not in done.stdout or '"running":16' not in "".join(running):
         faults.append(f"sunburst: a new `levels` should patch and run 16 animations, one per "
                       f"eased slot: exit {done.returncode}, {running}")
+    with TemporaryDirectory() as tmp:   # the control: another document is a rebuild, so `rebuilt` false above can fail
+        other = Path(tmp) / "other.lumi.json"
+        other.write_text('{"lumilang": 1, "id": "other", "root": {"type": "col", "children": [{"type": "text", "text": "other"}]}}')
+        built = run([str(a) for a in [exe, "--no-tree", "--doc", SUNBURST, "--size", f"{W}x{H}", "--state", json.dumps(first),
+                                      "--again", "--again-doc", other]], capture_output=True, text=True)
+        if built.returncode or '"rebuilt":true' not in built.stdout:
+            faults.append(f"another document should answer rebuilt true: exit {built.returncode}, {built.stdout[-200:]}")
     return faults
 
 
