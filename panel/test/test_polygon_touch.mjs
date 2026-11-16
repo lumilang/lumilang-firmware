@@ -1,5 +1,5 @@
 /* A polygon with a press is touchable where it is drawn, and a pad inflates that area, through render.wasm's resident
- * instance: real touch samples on the real LVGL click path. A star and a U (concave) fire inside and not in the notch;
+ * instance: real touch samples through LumiLang's press path. A star and a U (concave) fire inside and not in the notch;
  * `zone.pad` reaches round the outline and no further, a polygon has no default pad, the nearest centre wins where two pads overlap, a drag starts in the pad, and a thousand random taps agree
  * with a reference that never sees the integers. @req UI-88 @req UI-64
  *
