@@ -1,0 +1,105 @@
+# On the two-key e-paper board a burst of step keys draws once, 250 ms after its last key; keys a second apart draw
+# each (lumilang_focus.inc epd_hold_refresh). Three keys 70 ms apart: 35 ms down, 35 ms up, as the 30 ms debounce allows.
+#
+# panel/test/test_epd_frame.py runs this under HOST_EPD=1:
+# @req UI-101
+#
+#     HOST_EPD=1 python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/epd-key-burst.yml --out /tmp/epd-key-burst
+
+scenario: epd-key-burst
+title: Three step keys close together draw once on e-paper, three apart draw each
+
+panel:
+  size: 400x300   # boards/nm-epd-420.yml
+  shape: rect
+  nav: buttons
+  keys: {step: 45, act: 0}
+  touch: false
+  dpi: 119
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: home
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      open: launcher
+      flushes: 1
+  - name: next
+    do: key
+    target: step
+    expect:
+      hit: open_clock-face
+      flushes: 1
+  - name: rest
+    do: wait
+    ms: 2000
+    expect:
+      flushes: 0
+  - name: burst-1
+    do: key
+    target: step
+    hold_ms: 35
+    after_ms: 35
+    expect:
+      flushes: 0
+  - name: burst-2
+    do: key
+    target: step
+    hold_ms: 35
+    after_ms: 35
+    expect:
+      flushes: 0
+  - name: burst-3
+    do: key
+    target: step
+    hold_ms: 35
+    after_ms: 35
+    expect:
+      flushes: 0
+  - name: burst-rest
+    do: wait
+    ms: 2000
+    expect:
+      flushes: 1
+      flushes_at_least: 1
+  - name: apart-1
+    do: key
+    target: step
+    hold_ms: 35
+    after_ms: 1000
+    expect:
+      flushes: 1
+      flushes_at_least: 1
+  - name: apart-2
+    do: key
+    target: step
+    hold_ms: 35
+    after_ms: 1000
+    expect:
+      flushes: 1
+      flushes_at_least: 1
+  - name: apart-3
+    do: key
+    target: step
+    hold_ms: 35
+    after_ms: 1000
+    expect:
+      flushes: 1
+      flushes_at_least: 1

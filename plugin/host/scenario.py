@@ -245,7 +245,7 @@ def read_document(path):
 # verb that did.
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
-                "dispatched", "display", "scrolled", "resident", "flushes",
+                "dispatched", "display", "scrolled", "resident", "flushes", "flushes_at_least",
                 "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level",
                 "document_room", "above_bar"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
@@ -436,6 +436,8 @@ def paper(step, want):
     bad, theme = [], (step["panel"] or {}).get("theme")
     if "flushes" in want and step["flushed"] > want["flushes"]:
         bad.append(f"flushes during this step: at most {want['flushes']}, got {step['flushed']}")
+    if "flushes_at_least" in want and step["flushed"] < want["flushes_at_least"]:
+        bad.append(f"flushes during this step: at least {want['flushes_at_least']}, got {step['flushed']}")
     if "theme" in want and theme != want["theme"]:
         bad.append(f"the theme: expected {want['theme']!r}, got {theme!r}")
     if "bg" in want and step["bg"] != want["bg"]:
