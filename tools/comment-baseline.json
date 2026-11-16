@@ -2786,19 +2786,19 @@
   },
   "plugin/host/render/host_render.c::0b67ede4c5": {
    "file": "plugin/host/render/host_render.c",
-   "line": 441,
+   "line": 431,
    "lines": 9,
    "words": 106
   },
   "plugin/host/render/host_render.c::3016184038": {
    "file": "plugin/host/render/host_render.c",
-   "line": 369,
+   "line": 359,
    "lines": 9,
    "words": 117
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1257,
+   "line": 1247,
    "lines": 9,
    "words": 116
   },
@@ -2810,7 +2810,7 @@
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1245,
+   "line": 1235,
    "lines": 9,
    "words": 109
   },
@@ -4538,6 +4538,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5110,
+ "measured": 5107,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
