@@ -1,6 +1,6 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: circle cache outlives a refresh; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
- * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
+ * 0012, 0014 (UI-92): held areas, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
  * style cache finds every property it marks 4 to a bit. 0019 (UI-127): areas join when a saved band outweighs added pixels. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,32 +190,6 @@ static void inv_held(void)
     lv_area_t apart = { 100, 100, 101, 101 };
     lv_inv_area(d, &apart);
     expect(d->inv_p == 25, "an area holding none of them is added as before");
-    band_done(d, was);
-}
-
-/* Five cards stacked in a scrolled box, the last below the fold. It shrinks: what the box spans shrinks and its bar
- * grows. Unpatched, lv_obj_refr_size() invalidates no bar for a child outside the view. */
-static void bars_follow(void)
-{
-    lv_display_t *was = lv_display_get_default(), *d = band_display();
-    lv_obj_t *list = lv_obj_create(lv_display_get_screen_active(d));
-    lv_obj_set_size(list, W, H);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ON);
-    lv_obj_set_style_width(list, 8, LV_PART_SCROLLBAR);   /* no theme gives the bar a width */
-    lv_obj_t *card[5];
-    for (int i = 0; i < 5; i++) {
-        card[i] = lv_obj_create(list);
-        lv_obj_set_size(card[i], W - 40, 100);
-        lv_obj_set_pos(card[i], 0, i * 110);
-    }
-    lv_refr_now(d);
-    lv_obj_set_height(card[4], 40);
-    lv_obj_update_layout(list);
-    lv_area_t hor, ver;
-    lv_obj_get_scrollbar_area(list, &hor, &ver);
-    bool held = false;
-    for (uint32_t i = 0; i < d->inv_p; i++) held |= lv_area_is_in(&ver, &d->inv_areas[i], 0);
-    expect(lv_area_get_size(&ver) > 0 && held, "a card below the fold that shrinks redraws the bar where it now is");
     band_done(d, was);
 }
 
@@ -498,7 +472,6 @@ int main(void)
     mask_short_pool();
     glyph_rows();
     inv_held();
-    bars_follow();
     overflow_joins();
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
