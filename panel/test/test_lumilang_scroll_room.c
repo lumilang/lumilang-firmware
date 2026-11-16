@@ -88,7 +88,7 @@ static void kept_on_patch(void)
     rig_load(PICKED, "{\"t\":1}", &report);
     lumilang_dump_record_t card = row_of("c0");
     swipe(-400, 0);
-    swipe(0, -400);
+    swipe(0, -60);   /* short of the end, so the two offsets differ and a swap of the axes shows */
     lumilang_dump_record_t dragged = row_of("c0");
     snprintf(got, sizeof got, "dragged left then up, the cards moved (%d,%d)", (int) (dragged.area.x1 - card.area.x1), (int) (dragged.area.y1 - card.area.y1));
     check("setup: a drag across then down moves a two-way row on both axes", dragged.area.x1 < card.area.x1 && dragged.area.y1 < card.area.y1, got);
