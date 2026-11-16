@@ -692,7 +692,7 @@ MUTATIONS = {
             (GLOBAL, '    *out = fed ? lumiv_of(s_global_document, slot->node) : declared;',
              '    *out = fed ? lumiv_of(s_global_document, slot->node) : lumiv_none();')]),
         ('a moved global reads again only its readers', 'a moved global reads again only the record that reads it', [
-            (SCOPE, '        if (keys_noting()) rd_bucket(bucket);',
+            (SCOPE, '        if (keys_noting()) rd_bucket((uint8_t) (global - 1));',
              '        if (keys_noting()) rd_bucket(0);')]),
         ('a moved global is patched, nothing built', 'a moved global is patched into the widget bound to it', [
             (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
@@ -704,7 +704,7 @@ MUTATIONS = {
             (LUMILANG, '    if (!retained_up()) return 0;\n    s_wr_on = s_server_pass = true;',
              '    s_wr_on = s_server_pass = true;')]),
         ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
-            (GLOBAL, '    if (s_global_want & (1u << slot)) s_global_moved |=',
+            (GLOBAL, '    if (s_global_want & (1u << slot))   /* the buckets global_of notes */\n        s_global_moved |=',
              '    s_global_moved |=')]),
         ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
             (GLOBAL, '    return g && (s_global_want & (1u << (g - s_global)));',
@@ -716,8 +716,8 @@ MUTATIONS = {
             (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
              '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
         ('a component reads the global unscoped', "inside a component a declared global is the host's", [
-            (SCOPE, '    if (global_of(lumis_globals(t), name, len, &g, &bucket)) {',
-             '    if (LUMIS_INDEX(s) == 0 && global_of(lumis_globals(t), name, len, &g, &bucket)) {')]),
+            (SCOPE, '    unsigned global = global_of(lumis_globals(t), name, len, &g);',
+             '    unsigned global = LUMIS_INDEX(s) == 0 ? global_of(lumis_globals(t), name, len, &g) : 0;')]),
         ('a set naming a global is dropped', "a `set` naming a global is dropped: the host's value stays", [
             (LOCAL, '    if (global_is(owned_globals(), key, klen)) {\n',
              '    if (global_is(owned_globals(), key, klen)) {\n        char name[LUMILANG_NAME_LENGTH];\n        snprintf(name, sizeof name, "%.*s", (int) klen, key);\n        return lumilang_value_set_number(name, atof(lit)) && lumilang_values_apply() >= 0;\n')]),
@@ -783,7 +783,7 @@ MUTATIONS = {
             (PANEL_TIME, '0123456789+-,./:<>"',
              '0123456789+-,./:<>%"')]),
         ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
-            (GLOBAL, '    if (s_global_want & (1u << slot)) s_global_moved |=',
+            (GLOBAL, '    if (s_global_want & (1u << slot))   /* the buckets global_of notes */\n        s_global_moved |=',
              '    s_global_moved |=')]),
     ],
     "test_lumilang_guard": [
