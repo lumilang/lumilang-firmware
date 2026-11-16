@@ -19,10 +19,10 @@ import harness  # noqa: E402
 
 def main():
     try:
-        lib = harness.build_lvgl(quiet=True)
+        lib = harness.build_lvgl(quiet=True, depth=harness.WITH_OBJECTS)
         exe = harness.BUILD / "test_lvgl_patches"
         units = [(HERE / "test_lvgl_patches.c", "test_lvgl_patches")]
-        objs, _ = harness.compile_all(units, [harness.OPT, "-std=gnu17", "-g"] + harness.lv_flags(),
+        objs, _ = harness.compile_all(units, [harness.OPT, "-std=gnu17", "-g"] + harness.lv_flags(harness.WITH_OBJECTS),
                                       harness.BUILD / "obj-lvgl-patches", "test_lvgl_patches")
         harness.link(objs, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])
     except harness.Refused as e:

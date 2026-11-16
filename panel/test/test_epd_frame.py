@@ -45,11 +45,11 @@ STROKES = {"h1": 1, "h2": 2, "h3": 3, "ht": 1, "v1": 1, "v2": 2, "v3": 3}   # ht
 
 def frame_test():
     try:
-        lib = harness.build_lvgl(quiet=True)
+        lib = harness.build_lvgl(quiet=True, depth=harness.WITH_OBJECTS)
         exe = harness.BUILD / "test_epd_frame"
         flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{ROOT / 'components' / 'board_io' / 'include'}",
                   f"-I{harness.HOST / 'shim'}"]
-                 + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags() + harness.MONO_FLAGS)
+                 + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags(harness.WITH_OBJECTS) + harness.MONO_FLAGS)
         sources = [ROOT / "panel" / "test" / "test_epd_frame.c"]
         sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with
         objects, _ = harness.compile_all([(path, "epd_frame__" + path.stem) for path in sources], flags,
