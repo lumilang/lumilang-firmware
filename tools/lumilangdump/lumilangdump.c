@@ -50,7 +50,7 @@ static void glyph_gaps(const lv_font_t *font, const char *text, char *out, size_
 }
 
 /* @lv-obj-del DP1 inside_scrollable,judged_object,judged_record: lv_obj_get_parent lv_obj_has_flag*2 lv_obj_get_coords -> extra_fields */
-/* @lv-obj-del DP1 judged_object: lv_obj_get_style_flex_grow lv_obj_get_layer_type -> extra_fields */
+/* @lv-obj-del DP1 judged_object: lv_obj_get_layer_type -> extra_fields */
 static void extra_fields(const lumilang_dump_record_t *row, FILE *out)
 {
     const lv_area_t *area = &row->area;

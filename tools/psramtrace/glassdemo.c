@@ -33,7 +33,6 @@ static const uint32_t PLEN_MS[] = { 10000, 5000, 10000, 5000 };
 static uint32_t s_us[MAXS];
 static int s_n, s_rendered, s_phase = P_WAIT, s_cycle, s_yaw;
 static int64_t s_phase_t0, s_step_t0;
-static bool s_render_seen;
 static lv_obj_t *s_screen;
 
 static int cmp(const void *a, const void *b)
@@ -44,14 +43,8 @@ static int cmp(const void *a, const void *b)
 
 static void refr_cb(lv_event_t *e)
 {
-    lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_RENDER_START) {
-        s_render_seen = true;
-        return;
-    }
-    if (c != LV_EVENT_REFR_READY || !s_render_seen) return;
-    s_render_seen = false;
-    s_rendered++;
+    (void) e;
+    s_rendered++;   /* a frame as fps_overlay.c counts one: the frame timer runs only when woken by an invalidation */
 }
 
 static void phase_end(int64_t now)
@@ -124,7 +117,6 @@ static void first_screen(void)
     if (started) return;
     started = true;
     lv_display_t *d = lv_display_get_default();
-    lv_display_add_event_cb(d, refr_cb, LV_EVENT_RENDER_START, NULL);
     lv_display_add_event_cb(d, refr_cb, LV_EVENT_REFR_READY, NULL);
     s_phase_t0 = esp_timer_get_time();
     lv_timer_create(step, 1, NULL);

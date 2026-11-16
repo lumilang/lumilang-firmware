@@ -143,7 +143,7 @@ static const struct count_case { const char *what, *count; int want; } COUNT_CAS
     {"a negative count is none", ",\"count\":-1", 0},
     {"count 256 is clamped to 255", ",\"count\":256", 255},
     {"a missing count is none", "", 0},
-    {"a text count draws none: the records build refuses it by name", ",\"count\":\"3\"", -1},
+    {"a text count is none", ",\"count\":\"3\"", 0},
 };
 
 static void a_repeat_of_instances_makes_repeat_count_copies(void)
