@@ -13,13 +13,14 @@ inclusive of ph_build/ph_draw/ph_patch/ph_settle [host, 480x480], run twice); sc
 --screens: Ir and RAM after build [wasm32, 480x480], run twice); ram.json (LumiLang heap + LVGL pool after build of every
 corpus document [wasm32, 480x480]); corpus.json.gz (every corpus document's picture hash and dump rows [host harness,
 480x480 and 320x240]); manifest.json (tool version, toolchains, flags, minutes per stage, and the host build's lab state:
-its tree's path and a hash of each file its compiles read outside the tree). A run where any build or row
+its tree's path, a hash of each file its compiles read outside the tree, and MEASURED, the one environment every
+measured binary runs in, whatever the caller's holds: its size moves Ir as a path's length does). A run where any build or row
 failed, or whose two runs disagree on a row's outcome, stores nothing and exits 1.
 
 `compare` builds only TREE (a directory, or a ref checked out as a worktree) with its own flags and prints flash per
 chip against the 256 B gate, every band row slower than base, the screens, RAM and every document whose picture or dump
 differs; it refuses when the head's host build ran in another lab state than the base's (a tree path of another length, or
-a file read outside the tree that differs), as a worktree of a ref at the base's path does not. `--only DOCS` (a file of paths, or a comma list of path parts) limits the band, RAM and corpus to those
+a file read outside the tree that differs, or another MEASURED), as a worktree of a ref at the base's path does not. `--only DOCS` (a file of paths, or a comma list of path parts) limits the band, RAM and corpus to those
 documents; `--image` also links both chips' images; esp32s3-4mb is built only when esp32c3-4mb rose by more than 128 B, or
 with `--both-chips`; `--parts` picks of chips,band,screens,ram,corpus.
 @req MEA-9
@@ -63,6 +64,11 @@ CREDENTIAL_ENVIRONMENT = ("PANEL_MQTT_", "MQTT_LINK_", "MQTT_USERNAME", "MQTT_PA
 ENVIRONMENT = {name: value for name, value in os.environ.items() if not name.startswith(CREDENTIAL_ENVIRONMENT)}
 ENVIRONMENT.update(LUMILANG_THEME="lumen-dark", HOST_JOBS="2", MAKEFLAGS="-j2", CMAKE_BUILD_PARALLEL_LEVEL="2",
                    IDF_CCACHE_ENABLE="0", CCACHE_DISABLE="1")
+
+# The whole environment of a measured run, alike in every lab; the engine's TREE_TRACE and TREE_STATES stay out.
+MEASURED = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+# False until integration's stores are remade with MEASURED: until then a store without it is warned of, not refused.
+MEASURED_REQUIRED = False
 
 
 class Refused(Exception):
@@ -163,7 +169,8 @@ def build_state(tree):
             read.update(os.path.realpath(word) for word in depend.read_text(errors="replace").split()
                         if word.startswith("/") and not word.endswith(":"))
     outside = [path for path in sorted(read) if not path.startswith((f"{root}/", "/usr/")) and os.path.isfile(path)]
-    return {"tree": str(root), "files": {path: hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16] for path in outside}}
+    return {"tree": str(root), "files": {path: hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16] for path in outside},
+            "environment": MEASURED}
 
 
 def check_state(base, head):
@@ -172,6 +179,13 @@ def check_state(base, head):
         print("lvbase compare: the base names no build state (made before lvbase recorded one): its rows may be stale")
         return
     why = []
+    if "environment" not in base and MEASURED_REQUIRED:
+        why.append("the base's rows were measured in its caller's environment, not in MEASURED: make the store again")
+    elif "environment" not in base:
+        print("lvbase compare: the base names no measured environment (made before lvbase ran its binaries in MEASURED): "
+              "its rows may differ by what the size of its caller's environment moved")
+    elif base["environment"] != head["environment"]:
+        why.append(f"the base was measured in the environment {base['environment']} and the head in {head['environment']}")
     if len(base["tree"]) != len(head["tree"]):
         why.append(f"the base was built at {base['tree']} ({len(base['tree'])} characters) and the head at {head['tree']} "
                    f"({len(head['tree'])}): a path's length moves Ir; compare a ref, which builds where the base was built")
@@ -342,7 +356,7 @@ def callgrind_row(tree, binaries, document, state, again, scratch):
         command += ["--again-state", again]
     try:
         ran = run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *command, "--doc", str(document),
-                   "--phases", "1"], tree, timeout=1800)
+                   "--phases", "1"], tree, timeout=1800, environment=MEASURED)
     except subprocess.TimeoutExpired:
         output.unlink(missing_ok=True)
         return {"status": "timeout"}
@@ -398,7 +412,7 @@ def wasm_ram(tree, binaries, document, state, again):
     if state is not None:
         command[-4:-4] = ["--state", state] + (["--again-state", again] if again else [])
     try:
-        ran = run(command, tree, timeout=600)
+        ran = run(command, tree, timeout=600, environment=MEASURED)
     except subprocess.TimeoutExpired:
         return {"status": "timeout"}
     boot = next((json.loads(line[6:])["used"] for line in ran.stdout.splitlines() if line.startswith("@@MEM ")), None)
