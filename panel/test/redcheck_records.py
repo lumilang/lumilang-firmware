@@ -40,6 +40,7 @@ LINE_DRAW, LINE_GEOM, FLOW = (ENGINE / name for name in ("lumilang_line_draw.inc
 ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilang_route.inc", "lumilang_tree_route.inc",
                                                                      "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
 GLOBAL, TREE_LOOKS = ENGINE / "lumilang_global.inc", ENGINE / "lumilang_tree_looks.inc"
+TREE_SCROLL = ENGINE / "lumilang_tree_input_scroll.inc"
 TREE_BOUND, TREE_TOGGLE = ENGINE / "lumilang_tree_values_bound.inc", ENGINE / "lumilang_tree_toggle.inc"
 TREE_SHAPES, VALUE_USE = ENGINE / "lumilang_tree_shapes.inc", ENGINE / "lumilang_value_use.inc"
 PANEL_GLOBALS, PANEL_TIME = (ROOT / "panel" / "main" / name for name in ("panel_globals.c", "panel_time.h"))
@@ -547,6 +548,71 @@ MUTATIONS = {
              '        local_repaint(false, false);')]),
         ("a deleted screen claims no swipe", "by nobody once its screen is deleted", [
             (LUMILANG, "    memset(s_swipe, 0, sizeof(s_swipe));\n}", "}")]),
+    ],
+    "test_lumilang_snap": [
+        # the snap code removed: no scroller snaps
+        ("one page forward", "a throw past the next page from page 1 stops at page 2", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("one page back", "a throw back past the previous page from page 3 stops at page 2", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("a slow release rests on the nearest page", "a release between the neighbours rests on the nearest page", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("counted from the nearer page, forward", "a swipe begun nearer page 1 than page 2 counts from page 1", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("counted from the nearer page, back", "a swipe begun nearer page 2 than page 1 counts from page 2", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("the first page goes one on", "a throw forward from the first page stops at the second", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("the last page goes one back", "a throw back from the last page stops at the one before", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("a row's travel down is not judged", "travel down a row is not judged", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("one page down", "a throw down past the next page stops at it", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("one page up", "a throw up past the previous page stops at it", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("a col's travel across is not judged", "travel across a col is not judged", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("both ways: the flow is held", "both axes are held, each to its own page", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("both ways: a slow release on its page", "one axis inside its neighbours, the other thrown", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("a swipe mid-sweep is judged", "an animation's end mid-drag does not cancel the swipe", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("a scroll no finger made is not snapped", "a scroll nobody's finger is on is left alone", [
+            (TREE_SCROLL, "    tree_scroll_put(scroller, tree_clamp(0, offset, end));\n    return end;",
+             "    offset = tree_clamp(0, offset, end);\n    if (record_get_press_kind(scroller) & TIN_SNAP) offset -= "
+             "tree_snap_point(scroller, LV_COORD_MIN, LV_COORD_MAX, record_get_scroll(scroller) - offset);\n"
+             "    tree_scroll_put(scroller, offset);\n    return end;")]),
+        ("a swipe counts from its own press", "a drag LVGL reset is not judged by the next throw", [
+            (TREE_SCROLL, "    s_tree_scroll.start = tree_sweep_end(r);",
+             "    static int32_t kept;\n    s_tree_scroll.start = kept;\n    kept = tree_sweep_end(r);")]),
+        # a patch never begins a drag again on records; the drag limit and the press's start both hold the page
+        ("a patch mid-drag does not move the swipe's start", "a patch in one press does not move where the swipe began", [
+            (TREE_SCROLL, "static int32_t tree_scroll_limit(int32_t taken, int32_t diff)\n{\n",
+             "static int32_t tree_scroll_limit(int32_t taken, int32_t diff)\n{\n    return diff;\n"),
+            (TREE_SCROLL, "    tree_scroll_move(vect);\n}",
+             "    s_tree_scroll.start = tree_sweep_end(&s_tree.n[s_tree.scroller]);\n    tree_scroll_move(vect);\n}")]),
+        # a hidden record has no box to rest on, so only the start counted from it (the next claim) shows the skip
+        ("a hidden child is no page", "a hidden child is no page", [
+            (TREE_SCROLL, "    if ((r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)",
+             "    if (0 && (r->flags & (TF_SCROLL_X | TF_SCROLL_Y)) && lumiv_is_str(snap) && lumiv_vocab(snap) == LUMIVV_CHILD)")]),
+        ("a swipe counts from a shown page", "a swipe is counted from a visible page", [
+            (TREE_SCROLL, "        if (kid->flags & TF_HIDDEN) continue;", "        if (0) continue;")]),
     ],
     "test_ota_screen": [
         ("an update lets the document go", "an accepted update clears the glass before it writes", [
