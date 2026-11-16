@@ -411,9 +411,9 @@ void arm_swap(cmp_screen_t to, int n)
     }
 }
 
-/* @lv-obj-del SW1 arm_teardown: lv_obj_create lv_screen_load lv_obj_delete -> lumilang_unload */
 void arm_teardown(void)
 {
+    /* @lv-obj-del SW1 arm_teardown.arm: lv_obj_create lv_obj_delete -> lumilang_unload */
     lumilang_unload();   /* the document is LumiLang's tree, not LVGL's screen: deleting that closes nothing */
 }
 
