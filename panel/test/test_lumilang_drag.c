@@ -2,8 +2,8 @@
  * against the value range, wrap and accumulate, relative travel, the step a
  * release snaps to, and where the finger is read: the slop, the dead zone
  * and the grab area; and a knob's blend of turn and height by the finger's distance
- * from it (#1268); and the fixed-point rounding a box's place and a millimetre length take (lumilang_math.h).
- * @req UI-57 @req UI-68 @req UI-7
+ * from it (#1268); lumilang_math.h's integer forms and the arc's value map, exactly.
+ * @req UI-57 @req UI-68 @req UI-7 @req FMT-30 @req SEC-22
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_drag test_lumilang_drag.c -I../../lumilang/engine -I../../lumilang/include -lm && ./test_lumilang_drag
  */
@@ -12,6 +12,8 @@
 #include "lumilang_drag_math.h"
 #include "lumilang_zone_math.h"
 #include "lumilang_math.h"
+#define LUMILANG_AMALGAMATION   /* lumilang_native.inc's value map, alone */
+#include "lumilang_native.inc"
 #include "theme/lumilang_theme_data.h"   /* LUMILANG_SIN_Q, the table fx_sin_deg() reads: the firmware links it from lumilang_theme.c */
 
 static int checks, fails;
@@ -973,6 +975,161 @@ static void placement_rounds_exactly(void)
 
 }
 
+/* The two-word products against a 64-bit reference; the misses each helper had. */
+enum { WIDE, HALVES, SIGNED, SIGNED_HALVES, FLOOR, ROUND, CROSS, CROSS_SIGN, PRODUCT_HELPERS };
+static long product_misses[PRODUCT_HELPERS];
+
+static uint64_t two_words(uint32_t high, uint32_t low) { return (uint64_t) high << 32 | low; }
+
+static void product_pair(uint32_t first, uint32_t second, unsigned shift)
+{
+    uint64_t unsigned_product = (uint64_t) first * second;
+    int64_t signed_product = (int64_t) (int32_t) first * (int32_t) second;
+    uint32_t high, low;
+    fixed_multiply_wide(first, second, &high, &low);
+    product_misses[WIDE] += two_words(high, low) != unsigned_product;
+    fixed_product_halves(first, second, &high, &low);
+    product_misses[HALVES] += two_words(high, low) != unsigned_product;
+    fixed_signed_product_halves((int32_t) first, (int32_t) second, &high, &low);
+    product_misses[SIGNED_HALVES] += two_words(high, low) != (uint64_t) signed_product;
+    fixed_multiply_signed((int32_t) first, (int32_t) second, &high, &low);
+    product_misses[SIGNED] += two_words(high, low) != (uint64_t) signed_product;
+    product_misses[FLOOR] += fixed_wide_floor(high, low, shift) != (int32_t) (uint32_t) (signed_product >> shift);
+    product_misses[ROUND] += fixed_multiply_round((int32_t) first, (int32_t) second, shift)
+                             != (int32_t) (uint32_t) ((signed_product + ((int64_t) 1 << (shift - 1))) >> shift);
+}
+
+static void product_cross(int32_t first, int32_t second, int32_t third, int32_t fourth)
+{
+    int64_t want = (int64_t) first * second - (int64_t) third * fourth;
+    uint32_t high, low;
+    fixed_cross_wide(first, second, third, fourth, &high, &low);
+    product_misses[CROSS] += two_words(high, low) != (uint64_t) want;
+    product_misses[CROSS_SIGN] += fixed_cross_sign(first, second, third, fourth) != (want > 0) - (want < 0);
+}
+
+/* xorshift32, cut to a random width and sign: carries across the 16-bit halves and small factors both come up. */
+static uint32_t random_factor(void)
+{
+    static uint32_t state = 2463534242u;
+    uint32_t words[3];
+    for (int word = 0; word < 3; word++) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        words[word] = state;
+    }
+    uint32_t factor = words[0] >> (words[1] % 32);
+    return words[2] & 1 ? 0u - factor : factor;
+}
+
+static void wide_products_are_exact(void)
+{
+    static const uint32_t edges[] = { 0, 1, 2, 3, 0x7FFFu, 0x8000u, 0xFFFFu, 0x10000u, 0x10001u, 0x8000FFFFu, 0x7FFF8000u,
+                                      0xFFFF0000u, 0x12345678u, 0xDEADBEEFu, 0x7FFFFFFFu, 0x80000000u, 0x80000001u,
+                                      0xFFFFFFFEu, 0xFFFFFFFFu };
+    enum { EDGES = sizeof edges / sizeof edges[0] };
+    for (unsigned first = 0; first < EDGES; first++)
+        for (unsigned second = 0; second < EDGES; second++) {
+            for (unsigned shift = 1; shift <= 32; shift++) product_pair(edges[first], edges[second], shift);
+            for (unsigned third = 0; third < EDGES; third++)
+                for (unsigned fourth = 0; fourth < EDGES; fourth++)
+                    product_cross((int32_t) edges[first], (int32_t) edges[second], (int32_t) edges[third], (int32_t) edges[fourth]);
+        }
+    for (long draw = 0; draw < 1000000; draw++) {
+        uint32_t first = random_factor(), second = random_factor();
+        product_pair(first, second, 1 + (first ^ second) % 32);
+        product_cross((int32_t) first, (int32_t) second, (int32_t) random_factor(), (int32_t) random_factor());
+    }
+    near(product_misses[WIDE], 0, "a x b in two words is exact on this ISA's core, every edge pair and a million random");
+    near(product_misses[HALVES], 0, "and from four 16-bit products, the core of an ISA without a high multiply");
+    near(product_misses[SIGNED], 0, "a signed product in two words is exact on this ISA's core");
+    near(product_misses[SIGNED_HALVES], 0, "and from the unsigned halves, each negative factor's partner taken off");
+    near(product_misses[FLOOR], 0, "a two-word value shifted 1..32 and floored keeps its low 32 bits");
+    near(product_misses[ROUND], 0, "a product over 2^shift rounds half up, for every shift 1..32");
+    near(product_misses[CROSS], 0, "a x b - c x d is exact in two words, every edge quadruple");
+    near(product_misses[CROSS_SIGN], 0, "and its sign is -1, 0 or 1 as the exact value's");
+}
+
+/* The int64 form double_steps() had, held to int32 as its callers hold it: the reference. */
+static int32_t reference_steps(double value, unsigned shift)
+{
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    int exponent = (int) (bits >> 52 & 0x7FFu) - 1023 + (int) shift;
+    bool negative = bits >> 63;
+    if (exponent >= 62) return exponent - (int) shift == 1024 && (bits << 12) ? 0 : negative ? INT32_MIN : INT32_MAX;
+    if (exponent < -2) return 0;
+    uint64_t mantissa = (bits & 0xFFFFFFFFFFFFFull) | 1ull << 52, raw;
+    int drop = 52 - exponent;
+    if (drop <= 0) {
+        raw = mantissa << -drop;
+    } else {
+        uint64_t half = (uint64_t) 1 << (drop - 1), rest = mantissa & ((half << 1) - 1);
+        raw = mantissa >> drop;
+        raw += rest > half || (rest == half && (raw & 1));
+    }
+    int64_t steps = negative ? -(int64_t) raw : (int64_t) raw;
+    return steps < INT32_MIN ? INT32_MIN : steps > INT32_MAX ? INT32_MAX : (int32_t) steps;
+}
+
+/* lv_map() with its product in 64 bits, as native_value_map() had it: the reference. */
+static int32_t reference_map(int32_t value, int32_t in_min, int32_t in_max, int32_t out_min, int32_t out_max)
+{
+    if (in_max == in_min) return out_min;
+    bool rising = in_max > in_min;
+    if (rising ? value >= in_max : value <= in_max) return out_max;
+    if (rising ? value <= in_min : value >= in_min) return out_min;
+    return (int32_t) (((int64_t) value - in_min) * ((int64_t) out_max - out_min) / ((int64_t) in_max - in_min) + out_min);
+}
+
+/* A value in +-2^30, the reach of a bound range's ends: a random factor cut to 31 bits, or an edge. */
+static int32_t bound_draw(void)
+{
+    static const int32_t edges[] = { 0, 1, -1, 2, 359, 360, 0x7FFF, -0x8000, (1 << 29) - 1, -(1 << 29) + 1, (1 << 30) - 1, -(1 << 30) + 1 };
+    uint32_t pick = draw_bits();
+    return pick % 4 ? (int32_t) random_factor() / 2 : edges[pick / 4 % (sizeof edges / sizeof edges[0])];
+}
+
+static void double_steps_and_value_map_are_exact(void)
+{
+    static const uint64_t edges[] = { 0, 0x8000000000000000ull, 1, 0x000FFFFFFFFFFFFFull, 0x0010000000000000ull, 0x3FD0000000000000ull,
+                                      0x3FDFFFFFFFFFFFFFull, 0x3FE0000000000000ull, 0x3FE0000000000001ull, 0x3FF8000000000000ull,
+                                      0x4004000000000000ull, 0x41DFFFFFFFC00000ull, 0x41DFFFFFFFE00000ull, 0x41DFFFFFFFFFFFFFull,
+                                      0x41E0000000000000ull, 0xC1E0000000000000ull, 0xC1E0000000000001ull, 0x43E0000000000000ull,
+                                      0x7FEFFFFFFFFFFFFFull, 0x7FF0000000000000ull, 0xFFF0000000000000ull, 0x7FF8000000000000ull,
+                                      0x7FF0000000000001ull };
+    long misses = 0, rounded = 0, saturated = 0;
+    for (long draw = 0; draw < 3000000; draw++) {
+        uint64_t bits;
+        unsigned shift = (unsigned) (draw % 32);
+        if (draw < (long) (sizeof edges / sizeof edges[0]) * 32) {
+            bits = edges[draw / 32];
+        } else if (draw % 3) {   /* a step count and a fraction near it: halves and their neighbours */
+            double near_step = ((double) (int32_t) draw_bits() / (double) (1u << (draw_bits() % 32)) + (draw_bits() % 5) * 0.25) / (double) (1u << shift);
+            memcpy(&bits, &near_step, sizeof bits);
+            bits += (uint64_t) (int) (draw_bits() % 5) - 2;
+        } else {
+            bits = (uint64_t) draw_bits() << 32 | draw_bits();
+        }
+        double value;
+        memcpy(&value, &bits, sizeof value);
+        int32_t got = double_steps(value, shift), want = reference_steps(value, shift);
+        misses += got != want;
+        rounded += got != 0 && got != INT32_MIN && got != INT32_MAX;
+        saturated += got == INT32_MIN || got == INT32_MAX;
+    }
+    near(misses, 0, "a double in steps of 2^-shift from its 32-bit words is the 64-bit form's, held to int32: every shift 0..31");
+    near(rounded > 1000000 && saturated > 100000, 1, "and the draws round in range and saturate past it");
+    misses = 0;
+    for (long draw = 0; draw < 3000000; draw++) {
+        int32_t in_min = bound_draw(), in_max = bound_draw(), out_min = bound_draw(), out_max = bound_draw(), value = bound_draw();
+        if (draw % 2) value = in_min + (int32_t) ((int64_t) (in_max - (int64_t) in_min) * (draw_bits() % 1024) / 1024);
+        misses += native_value_map(value, in_min, in_max, out_min, out_max) != reference_map(value, in_min, in_max, out_min, out_max);
+    }
+    near(misses, 0, "a value mapped between ranges with ends in +-2^30 is the 64-bit product's, exactly, three million draws");
+}
+
 int main(int nargs, const char *argv[])
 {
     linear();
@@ -993,6 +1150,8 @@ int main(int nargs, const char *argv[])
     polar_in_integers();
     polar_parts();
     placement_rounds_exactly();
+    wide_products_are_exact();
+    double_steps_and_value_map_are_exact();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;

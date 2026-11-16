@@ -1,7 +1,8 @@
 /* A hit shape's arithmetic, asked directly: a star and a U as unions of convex pieces against a reference that never
- * sees the pieces, every pixel along their shared edges, a circle and an ellipse, and either winding. @req UI-88
+ * sees the pieces, every pixel along their shared edges, a circle and an ellipse, either winding, and random circles and
+ * ellipses against the int64 test the 32-bit one replaced. @req UI-88 @req FMT-30
  *
- *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_hit test_lumilang_hit.c -I../main -lm && ./test_lumilang_hit
+ *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_hit test_lumilang_hit.c -I../main -I../../lumilang/engine -I../../lumilang/include -lm && ./test_lumilang_hit
  */
 #include <math.h>
 #include <stdio.h>
@@ -9,6 +10,7 @@
 #include <string.h>
 
 #include "lumilang_hit_math.h"
+#include "theme/lumilang_theme_data.h"   /* LUMILANG_SIN_Q, which lumilang_math.h's fx_sin_deg() reads: the firmware links it from lumilang_theme.c */
 
 static int checks, fails;
 
@@ -268,6 +270,90 @@ static void rects_and_round(void)
     ok(!hit_test(e.w, w, h, 0, 0) && hit_test(e.w, w, h, 60, 40), "an ellipse misses the box corner and hits its centre");
 }
 
+/* The int64 test hit_test() had for one circle or ellipse: the reference its 32-bit form must match. */
+static bool reference_round(int kind, int32_t centre_x, int32_t centre_y, int32_t first, int32_t second, int32_t width, int32_t height,
+                            int32_t x, int32_t y)
+{
+    hit_pt_t unit = hit_unit(x, y, width, height);
+    int32_t side = width < height ? width : height;
+    int64_t radius_x = kind == HIT_CIRCLE ? ((int64_t) first * side + width / 2) / width : first;
+    int64_t radius_y = kind == HIT_CIRCLE ? ((int64_t) first * side + height / 2) / height : second;
+    int64_t across = unit.x - centre_x, down = unit.y - centre_y;
+    return radius_x > 0 && radius_y > 0
+           && (across * radius_y) * (across * radius_y) + (down * radius_x) * (down * radius_x) <= (radius_x * radius_y) * (radius_x * radius_y);
+}
+
+static uint32_t s_draw = 2463534242u;
+
+static uint32_t draw(void)
+{
+    s_draw ^= s_draw << 13;
+    s_draw ^= s_draw >> 17;
+    s_draw ^= s_draw << 5;
+    return s_draw;
+}
+
+/* An int16 word: an edge, or a random one. */
+static int32_t word_draw(void)
+{
+    static const int32_t edges[] = { -32768, -32767, -1, 0, 1, 2, HIT_MIN, HIT_ONE / 2, HIT_ONE, HIT_MAX, 32766, 32767 };
+    uint32_t pick = draw();
+    return pick % 3 ? (int16_t) draw() : edges[pick / 3 % (sizeof edges / sizeof edges[0])];
+}
+
+/* A box side a record holds (int16): small ones most, and the largest. */
+static int32_t side_draw(void)
+{
+    uint32_t pick = draw();
+    return pick % 8 == 0 ? 32767 - (int32_t) (pick >> 3) % 3 : 1 + (int32_t) ((pick >> 3) % (pick % 2 ? 64u : 2048u));
+}
+
+/* Circles and ellipses of every int16 centre and radius in boxes up to 32767 px, at points in and around the box, and
+ * ellipses through the point, where the test is an equality. */
+static void round_matches_int64(void)
+{
+    long wrong = 0, inside = 0, outside = 0;
+    for (long shape = 0; shape < 200000; shape++) {
+        int kind = shape % 2 ? HIT_CIRCLE : HIT_ELLIPSE;
+        int32_t centre_x = word_draw(), centre_y = word_draw(), first = word_draw(), second = word_draw();
+        int32_t width = side_draw(), height = side_draw();
+        blob_t blob;
+        blob_init(&blob);
+        blob_round(&blob, kind, centre_x, centre_y, first, second);
+        for (int point = 0; point < 40; point++) {
+            int32_t x = (int32_t) (draw() % (3u * (uint32_t) width)) - width, y = (int32_t) (draw() % (3u * (uint32_t) height)) - height;
+            bool want = reference_round(kind, centre_x, centre_y, first, second, width, height, x, y);
+            wrong += hit_test(blob.w, width, height, x, y) != want;
+            inside += want;
+            outside += !want;
+        }
+    }
+    char message[160];
+    snprintf(message, sizeof message, "8M points of 200,000 random circles and ellipses: %ld differ from the int64 test (%ld in, %ld out)",
+             wrong, inside, outside);
+    ok(wrong == 0 && inside > 100000 && outside > 100000, message);
+    static const int32_t RIM[][4] = { { 3, 0, 4, 0 }, { 5, 0, 0, 0 }, { 0, 0, 5, 0 }, { 3, 0, 4, 1 }, { 5, 1, 0, 0 } };   /* across = scale x [0] + [1], down = scale x [2] + [3] */
+    wrong = inside = 0;
+    for (long shape = 0; shape < 200000; shape++) {   /* radii 5 x scale: on the rim, or one unit out */
+        int32_t width = side_draw(), height = side_draw(), x = (int32_t) (draw() % (uint32_t) width), y = (int32_t) (draw() % (uint32_t) height);
+        int32_t scale_x = 1 + (int32_t) (draw() % 6553), scale_y = 1 + (int32_t) (draw() % 6553);
+        const int32_t *rim = RIM[shape % 5];
+        uint32_t signs = draw();
+        hit_pt_t unit = hit_unit(x, y, width, height);
+        int32_t centre_x = unit.x - (signs & 1 ? -1 : 1) * (scale_x * rim[0] + rim[1]);
+        int32_t centre_y = unit.y - (signs & 2 ? -1 : 1) * (scale_y * rim[2] + rim[3]);
+        if (centre_x < INT16_MIN || centre_x > INT16_MAX || centre_y < INT16_MIN || centre_y > INT16_MAX) continue;
+        blob_t ellipse;
+        blob_init(&ellipse);
+        blob_round(&ellipse, HIT_ELLIPSE, centre_x, centre_y, 5 * scale_x, 5 * scale_y);
+        bool want = reference_round(HIT_ELLIPSE, centre_x, centre_y, 5 * scale_x, 5 * scale_y, width, height, x, y);
+        wrong += hit_test(ellipse.w, width, height, x, y) != want;
+        inside += want;
+    }
+    snprintf(message, sizeof message, "and ellipses through the point, on the rim or one unit out: %ld differ (%ld on the rim)", wrong, inside);
+    ok(wrong == 0 && inside > 50000, message);
+}
+
 /* Either winding is the same area: the test is which side of every edge, not a sign. */
 static void winding(void)
 {
@@ -289,6 +375,7 @@ int main(void)
     random_points();
     rects_and_round();
     winding();
+    round_matches_int64();
     printf("UI-88 hit shapes: %d checks, %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
