@@ -1,5 +1,5 @@
-/* @req UI-127. What one more refresh band and one more pixel cost on a board, and so how many pixels LVGL's join (patch
- * 0019) may add to two dirty areas to draw them as one. Portable C: no ESP-IDF here, so a host test runs it. */
+/* @req UI-127. What one more refresh band and one more pixel cost on a board, and so how many pixels LumiLang's join
+ * (lumilang_set_join_slack) may add to two dirty areas to draw them as one. Portable C: no ESP-IDF here, so a host test runs it. */
 #pragma once
 
 #include <stdbool.h>

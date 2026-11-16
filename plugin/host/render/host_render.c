@@ -509,7 +509,7 @@ static void usage(void)
         "                            the pixels it changed, on stderr - host_inval.inc)\n"        "              [--inval-script FILE]  (with --phases, native: events a line, each one's\n"
         "                            invalidation summed and stale-checked - invalscan)\n"
         "              [--band-lines N]  (--partial's band height, 40; 0 the whole frame)\n"
-        "              [--join-slack N]  (LVGL patch 0019's slack: areas apart join to save a band; 0 LVGL's join)\n"
+        "              [--join-slack N]  (px a band costs: areas apart join to save a band; 0 only areas that overlap)\n"
         "              [--scaled-cache BYTES]  (the cache policy's budget for scaled images; 0 turns them off)\n"
         "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
         "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
@@ -842,13 +842,12 @@ static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
 /* @req UI-28 - --partial alongside the two repeatable array flags, so
  * every flag this requirement did not add stays in the four groups above
  * unchanged. */
-/* --inval and --inval-script: host_inval.inc; --join-slack: LVGL patch 0019's, which joins what is invalidated. */
+/* --inval and --inval-script: host_inval.inc; --join-slack: lumilang_set_join_slack(), which joins what is invalidated. */
 static int parse_inval_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (!strcmp(argv[*i], "--inval")) { s_inv = 1; return 1; }
     if (!strcmp(argv[*i], "--join-slack") && *i + 1 < argc) {   /* @req UI-127 */
-        extern uint32_t lv_refr_join_slack_px;
-        lv_refr_join_slack_px = (uint32_t) atoi(argv[++*i]);
+        lumilang_set_join_slack((uint32_t) atoi(argv[++*i]));
         return 1;
     }
     if (strcmp(argv[*i], "--inval-script") || *i + 1 >= argc) return 0;

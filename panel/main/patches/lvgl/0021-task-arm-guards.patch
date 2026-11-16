@@ -1,0 +1,61 @@
+lvgl 9.6: a draw task kind LumiLang never queues leaves the dispatch with its LUMILANG_LV_NO_ flag
+
+With LUMILANG_LV_NO_SHADOW, _BLUR, _TRIANGLE or _LINE set to 1 that case of execute_drawing() is empty, so nothing references
+the box shadow, blur, triangle or line drawer (nor lv_draw_line_iterate) and the linker drops them; the drawer files stay as
+LVGL ships them. LumiLang draws its own shadows, fills its polygons and strokes its lines (lumilang_shadow.inc,
+lumilang_poly_raster.inc), and nothing sets a blur. Unset, nothing differs. A host build with LUMILANG_LV_GUARD_TRAP asserts if
+such a task is ever drawn. Not reported upstream (display-fleet: flash plan row 4).
+
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -408,6 +408,12 @@
+     return 0;
+ }
+ #endif
++/*LumiLang: a LUMILANG_LV_NO_<kind> flag empties that kind's arm, so nothing references its drawer and the linker drops it*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++#define LUMILANG_LV_GUARDED(kind) LV_ASSERT_MSG(false, "a task this build cut was drawn (LUMILANG_LV_NO_" #kind ")")
++#else
++#define LUMILANG_LV_GUARDED(kind)
++#endif
+ static void execute_drawing(lv_draw_task_t * t)
+ {
+     LV_PROFILER_DRAW_BEGIN;
+@@ -420,7 +426,11 @@
+             lv_draw_sw_border(t, t->draw_dsc, &t->area);
+             break;
+         case LV_DRAW_TASK_TYPE_BOX_SHADOW:
++#if defined(LUMILANG_LV_NO_SHADOW) && LUMILANG_LV_NO_SHADOW
++            LUMILANG_LV_GUARDED(SHADOW);
++#else
+             lv_draw_sw_box_shadow(t, t->draw_dsc, &t->area);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_LETTER:
+             lv_draw_sw_letter(t, t->draw_dsc, &t->area);
+@@ -435,13 +445,25 @@
+             lv_draw_sw_arc(t, t->draw_dsc, &t->area);
+             break;
+         case LV_DRAW_TASK_TYPE_LINE:
++#if defined(LUMILANG_LV_NO_LINE) && LUMILANG_LV_NO_LINE
++            LUMILANG_LV_GUARDED(LINE);
++#else
+             lv_draw_line_iterate(t, t->draw_dsc, lv_draw_sw_line);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_BLUR:
++#if defined(LUMILANG_LV_NO_BLUR) && LUMILANG_LV_NO_BLUR
++            LUMILANG_LV_GUARDED(BLUR);
++#else
+             lv_draw_sw_blur(t, t->draw_dsc, &t->area);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_TRIANGLE:
++#if defined(LUMILANG_LV_NO_TRIANGLE) && LUMILANG_LV_NO_TRIANGLE
++            LUMILANG_LV_GUARDED(TRIANGLE);
++#else
+             lv_draw_sw_triangle(t, t->draw_dsc);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_LAYER:
+             lv_draw_sw_layer(t, t->draw_dsc, &t->area);

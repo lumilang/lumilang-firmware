@@ -1,15 +1,15 @@
 """@req UI-92 @req DEV-3 - a change repaints what it changes: moved edges, moved boxes, a swapped paint; nothing it left is stale.
 
-    python3 plugin/host/render/test_narrow_repaint.py
+    python3 plugin/host/render/test_narrow_repaint.py [CASE ...]
 
-Three documents, each patched step by step (render_test_util.patch_step()): the renderer's own full redraw
+Each case's document is patched step by step (render_test_util.patch_step()): the renderer's own full redraw
 (`--inval`) must find no pixel the partial frames missed, the patched glass must equal the new state built fresh,
-and the first step of each must stay within its bound, which the whole-area repaint before UI-92 broke.
+and a step with a bound must stay within it, which the whole-area repaint before UI-92 broke. Named cases run alone.
 
   lines    line_repaint() invalidates what the moved edges sweep (a fill's flat sweep is nothing), never the line's
            whole bounds, and lines far apart stay apart: a level fill in a clipped pane, a meniscus, a stroke and an
            outlined triangle each move a point (126 k px before, about 40 k after).
-  boxes    a plain box changes only from each moved edge to where it went (patches/lvgl/0004, and a `shapes` box the
+  boxes    a plain box changes only from each moved edge to where it went (tree_moved_inv, and a `shapes` box the
            same): bars that grow, boxes that slide, rounded, bordered, outlined and graded (28,710 px before, 7,107).
   rails    a slider fill from 1 % to 60 % wide, as a box and a `shapes` box: a width that changes the clamp on its
            corner radius repaints the corners of the edge that held too.
@@ -28,6 +28,8 @@ and the first step of each must stay within its bound, which the whole-area repa
   runs     a `shapes` group a patch shows or hides, holding repeats stored once as templates (boxes in even steps, ticks
            and closed polygons turned by their index, bars sized by a bound value, boxes lit by a class condition), repaints every instance, not the template's first alone; templates reading a key in
            their `hidden`, `at` or `rotate` repaint the instances it changes, and nothing is stale.
+  bars     a scroller's last card, below the fold, shrinks and grows back: the bar's length follows what the scroller
+           spans, so its old pixels repaint where nothing in view changed (tree_bar_invalidate).
 """
 import json
 import re
@@ -166,6 +168,10 @@ RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background-co
                     {"type": "label", "class": "num", "text": pick(calc("i < lvl"), "on", "off"),
                      "at": {"radius": 30, "angle": calc("i * 40 + turn")}, "hidden": calc("turn > i * 5 + 40")}]}]}]}}
 
+CARD = {"type": "box", "width": "fill", "height": 90, "style": {"background-color": "surface-2"}}
+BARS = {"lumilang": 1, "id": "bar_follows", "root": {"type": "col", "width": "fill", "height": "fill", "gap": 8, "scroll": "y",
+                                                  "children": [CARD, CARD, CARD, CARD, dict(CARD, height=calc("v"))]}}
+
 READS = {"show": 1, "lvl": 2, "shift": 0, "turn": 0, "bars": [4, 8, 12, 16, 20, 24], "names": ["a", "bb", "ccc", "d", "ee", "f"]}
 
 # name, document, [(state before, state after, the area the step may invalidate or None)]
@@ -193,41 +199,55 @@ CASES = [
          ({}, {"names": ["a", "bb", "ccc", "d", "ee", "f"], "shift": 6}), ({"shift": 6}, {"shift": 6, "names": ["", "", "", "", "", ""]}),
          ({}, {"lvl": 4, "turn": 12}), ({"lvl": 4}, {"lvl": 4, "turn": 80}), ({"turn": 80}, {"turn": 0, "lvl": 0}),
          ({"names": ["11", "22", "33", "44", "55", "66"]}, {"names": ["22", "11", "44", "33", "66", "55"]}))]),
+    ("bars", BARS, [({"v": 120}, {"v": 30}, None), ({"v": 30}, {"v": 120}, None)]),
 ]
 
 
-def chain_step(exe, doc, motions):
+def chain_step(binary, doc, motions):
     """Patches through `motions` on one tree: its phases, the area the last invalidated, and whether its last
     framebuffer hash (`--inval`) is the last state's built fresh."""
     def run(args):
-        r = render_at(exe, doc, W, H, ["--partial", *args, "--phases", "2", "--inval"], "hearth-dark")
-        return (json.loads(re.search(r"^@@PHASES (\{.*\})$", r.stdout, re.M).group(1)),
-                [json.loads(m) for m in re.findall(r"^@@INV (\{.*\})$", r.stderr, re.M)])
-    states = [json.dumps({"note": "a", "motion": m}) for m in motions]
-    ph, inv = run(["--state", states[0], "--again-state", states[1], *sum((["--then-state", m] for m in states[2:]), [])])
-    return ph, inv[-1]["area_px"], inv[-1]["fb"] == run(["--state", states[-1]])[1][0]["fb"]
+        result = render_at(binary, doc, W, H, ["--partial", *args, "--phases", "2", "--inval"], "hearth-dark")
+        return (json.loads(re.search(r"^@@PHASES (\{.*\})$", result.stdout, re.M).group(1)),
+                [json.loads(line) for line in re.findall(r"^@@INV (\{.*\})$", result.stderr, re.M)])
+    states = [json.dumps({"note": "a", "motion": motion}) for motion in motions]
+    phases, invalidated = run(["--state", states[0], "--again-state", states[1],
+                               *sum((["--then-state", state] for state in states[2:]), [])])
+    return phases, invalidated[-1]["area_px"], invalidated[-1]["fb"] == run(["--state", states[-1]])[1][0]["fb"]
 
 
-def main():
-    exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+def chosen(names):
+    """The cases `names` picks, every case when it is empty."""
+    if {"-h", "--help"} & set(names):
+        sys.exit(__doc__)
+    unknown = set(names) - {name for name, _, _ in CASES}
+    if unknown:
+        sys.exit(f"test_narrow_repaint: no case {', '.join(sorted(unknown))}")
+    return [entry for entry in CASES if not names or entry[0] in names]
+
+
+def main(names):
+    cases = chosen(names)
+    binary = clock_faces_render_binary(ROOT, f"{W}x{H}")
     fails = steps = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for name, body, case in CASES:
+        for name, body, case in cases:
             doc = Path(tmp) / f"{name}.lumi.json"
             doc.write_text(json.dumps(body))
-            for n, (was, now, bound) in enumerate(case):
-                ph, area, same = patch_step(exe, doc, W, H, was, now, tmp, f"{name}{n}")
-                moved = {k: (was.get(k), v) for k, v in now.items() if was.get(k) != v}
+            for number, (was, now, bound) in enumerate(case):
+                phases, area, same = patch_step(binary, doc, W, H, was, now, tmp, f"{name}{number}")
+                moved = {key: (was.get(key), value) for key, value in now.items() if was.get(key) != value}
                 narrow = bound is None or area < bound
-                fails += step_verdict(f"{name} {moved}", ph, area, same, narrow and not ph.get("patch_rebuilt"))
+                fails += step_verdict(f"{name} {moved}", phases, area, same, narrow and not phases.get("patch_rebuilt"))
                 steps += 1
         doc = Path(tmp) / "lists.lumi.json"
-        for motions in LIST_CHAINS:
-            ph, area, same = chain_step(exe, doc, motions)
-            fails += step_verdict(f"lists rows {' -> '.join(str(len(m)) for m in motions)}", ph, area, same, area < W * H)
+        for motions in LIST_CHAINS if any(name == "lists" for name, _, _ in cases) else []:
+            phases, area, same = chain_step(binary, doc, motions)
+            fails += step_verdict(f"lists rows {' -> '.join(str(len(motion)) for motion in motions)}", phases, area, same,
+                                  area < W * H)
             steps += 1
     return verdicts(steps, fails)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

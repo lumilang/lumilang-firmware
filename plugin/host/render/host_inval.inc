@@ -11,11 +11,12 @@ static void inv_stale(void) {}
 static int inv_script(const char *path) { (void) path; return 0; }
 #else
 #include <execinfo.h>
-#include "lvgl_private.h"   /* the display's joined areas, read at LV_EVENT_RENDER_START */
+#include "lvgl_private.h"   /* the display's joined areas, read at a refresh's first flush */
 
 static uint8_t *s_inv_prev, *s_inv_join, *s_inv_raw, *s_inv_edge, *s_inv_got;
 static struct { uint32_t raw, areas, overflow; uint64_t raw_px, area_px, union_px; } s_inv_f;
 static int s_inv_frame;
+static bool s_inv_unread;   /* a refresh started whose joined areas are not read yet */
 
 /* A script step's sums, and the call stacks of its large raw areas and of the calls that overflowed LVGL's 32. */
 enum { INV_STACKS = 8, INV_DEPTH = 28 };
@@ -81,6 +82,12 @@ static void inv_cb(lv_event_t *e)
         }
         return;
     }
+    s_inv_unread = true;   /* LV_EVENT_REFR_START: LumiLang's frame sends no RENDER_START, so its first flush reads them */
+}
+
+/* The refresh's joined areas, as the display's list holds them while its bands are drawn. */
+static void inv_joined(void)
+{
     memset(s_inv_join, 0, (size_t) s_w * s_h);
     for (uint32_t i = 0; i < s_disp->inv_p; i++) {
         if (s_disp->inv_area_joined[i]) continue;
@@ -105,13 +112,17 @@ static void inv_open(void)
         exit(EXIT_FAILURE);
     }
     lv_display_add_event_cb(s_disp, inv_cb, LV_EVENT_INVALIDATE_AREA, NULL);
-    lv_display_add_event_cb(s_disp, inv_cb, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(s_disp, inv_cb, LV_EVENT_REFR_START, NULL);
 }
 
 /* A flushed band's border. */
 static void inv_band(const lv_area_t *a)
 {
     if (!s_inv) return;
+    if (s_inv_unread) {
+        s_inv_unread = false;
+        inv_joined();
+    }
     for (int32_t x = a->x1; x <= a->x2; x++) s_inv_edge[(size_t) a->y1 * s_w + x] = s_inv_edge[(size_t) a->y2 * s_w + x] = 1;
     for (int32_t y = a->y1; y <= a->y2; y++) s_inv_edge[(size_t) y * s_w + a->x1] = s_inv_edge[(size_t) y * s_w + a->x2] = 1;
 }
