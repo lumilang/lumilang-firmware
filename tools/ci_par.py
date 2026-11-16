@@ -8,8 +8,8 @@ Each COMMAND runs under `bash -e`, its output and errors captured together; N at
 no NAME it is its own. Every command runs whatever an earlier one did, so `-j 1` is the loop over a list of
 tests (CI-49). A command still running after --timeout seconds is stopped with everything it started. In
 argument order, each as soon as it and those before it end: `PASS NAME (12s)` alone, or `FAIL NAME (12s)`
-and everything it printed; then one `::error::` line naming each that failed, and exit 1. Side by side (N above 1) only for commands that read shared inputs and write nowhere
-another one reads.
+and everything it printed; then one `::error::` line naming each that failed, and exit 1. Side by side
+(N above 1) only for commands that read shared inputs and write nowhere another one reads.
 """
 import argparse
 import os
