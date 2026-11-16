@@ -1040,8 +1040,8 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
     }
 }
 
-/* @req UI-127. LVGL (patch 0019) draws two dirty areas as one when the pixels their union adds cost less than the
- * band it saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
+/* @req UI-127. LumiLang's frame draws two dirty areas as one when the pixels their union adds cost less than the band it
+ * saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
 #define JOIN_CPU BOARD_IO_CPU_XTENSA
 #else
@@ -1049,7 +1049,6 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
 #endif
 static void start_area_join(const panel_config_t *config, int span)
 {
-    extern uint32_t lv_refr_join_slack_px;
     static const board_io_flush_bus_t buses[] = {
         [PANEL_BUS_SPI] = BOARD_IO_FLUSH_SPI, [PANEL_BUS_I80] = BOARD_IO_FLUSH_I80, [PANEL_BUS_RGB] = BOARD_IO_FLUSH_RGB,
         [PANEL_BUS_DSI] = BOARD_IO_FLUSH_DSI, [PANEL_BUS_QSPI] = BOARD_IO_FLUSH_QSPI,
@@ -1060,8 +1059,9 @@ static void start_area_join(const panel_config_t *config, int span)
         .data_lines = config->data_width, .cpu = JOIN_CPU, .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         .overlapped = s_flush_async && draw_buffer_count(config, span) == 2,
     };
-    lv_refr_join_slack_px = board_io_join_slack_px(&board);
-    ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) lv_refr_join_slack_px);
+    uint32_t slack = board_io_join_slack_px(&board);
+    lumilang_set_join_slack(slack);
+    ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) slack);
 }
 
 static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
