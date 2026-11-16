@@ -44,7 +44,7 @@ static void inv_stack(char why, uint64_t px)
     t->depth = d, t->n = 1, t->px = px, t->why = why;
 }
 
-/* Whether LVGL will join its areas into one box on this one (patches/lvgl/0014): none holds it and all 32 are taken. */
+/* Whether the display's areas join into one box on this one (surface_keep(), lumilang_display.inc): none holds it and all 32 are taken. */
 static int inv_overflows(const lv_area_t *a)
 {
     if (s_disp->inv_p < LV_INV_BUF_SIZE) return 0;
@@ -191,7 +191,7 @@ static uint64_t inv_redraw(lv_area_t *bb, uint64_t *off)
     s_inv_ev.on = 0;
     lumilang_refresh_now();   /* what an animation invalidated after the last refresh is the next one's, not stale */
     memcpy(s_inv_prev, s_rgb, (size_t) s_w * s_h * 3);
-    lv_obj_invalidate(lv_screen_active());
+    lumilang_redraw();
     lumilang_refresh_now();
     uint64_t st = inv_diff(s_inv_prev, bb, off);
     if (st && s_inv_got) memcpy(s_inv_got, s_inv_prev, (size_t) s_w * s_h * 3);   /* for inv_dump() */

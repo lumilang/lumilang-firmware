@@ -1,11 +1,10 @@
 lvgl 9.6: the sw circle cache outlives a refresh; a radius no longer drawn is the one replaced
 
-lv_refr.c freed every cached quarter circle at the end of each refresh (lv_draw_sw_mask_cleanup()), so
-every frame recomputed each corner radius it drew (circ_calc_aa4()) at least once, and the next frame
-again. The cache is now kept, and each entry's life halves at the end of a refresh, so the radii a new
-document draws replace those an old one drew. Pixels are unchanged: an entry holds what circ_calc_aa4()
-computes for its radius. Between refreshes the pool keeps the entries' buffers (radius * 6 + 6 B each).
-Not reported upstream (display-fleet: LVGL caches study, 2026-10-07).
+The sw circle cache outlives a frame: lv_draw_sw_mask_age(), which the port calls at the end of its frame (LumiLang's
+refresh_frame_cb), halves each entry's life instead of freeing every cached quarter circle, so a frame no longer
+recomputes each corner radius it draws (circ_calc_aa4()) and the radii a new document draws replace those an old one
+drew. Pixels are unchanged: an entry holds what circ_calc_aa4() computes for its radius. Between frames the pool keeps
+the entries' buffers (radius * 6 + 6 B each). Not reported upstream (display-fleet: LVGL caches study, 2026-10-07).
 
 A circle the pool cannot hold no longer halts the panel. circ_calc_aa4() and create_non_cached_mask_radius()
 asserted on each allocation (LV_ASSERT_MALLOC) ahead of the NULL path LVGL already has, so a short pool stopped the
@@ -15,27 +14,6 @@ per-line radius mask checks nothing more), so that draw is skipped and the frame
 callers that ignore lv_draw_sw_mask_radius_init()'s result (the image clip radius, LumiLang's line clip) never read a
 NULL circle. Pixels with room in the pool are unchanged.
 
---- a/src/core/lv_refr.c
-+++ b/src/core/lv_refr.c
-@@ -40,6 +40,9 @@
- static void lv_refr_join_area(void);
- static void refr_invalid_areas(void);
- static void refr_sync_areas(void);
-+#if LV_DRAW_SW_COMPLEX == 1
-+void lv_draw_sw_mask_age(void);   /*lv_draw_sw_mask.c; a patched header would lose its relative includes*/
-+#endif
- static void refr_area(const lv_area_t * area_p, int32_t y_offset);
- static void refr_configured_layer(lv_layer_t * layer);
- static void refr_obj_and_children(lv_layer_t * layer, lv_obj_t * top_obj);
-@@ -469,7 +472,7 @@ void lv_display_refr_timer(lv_timer_t * timer)
- refr_finish:
- 
- #if LV_DRAW_SW_COMPLEX == 1
--    lv_draw_sw_mask_cleanup();
-+    lv_draw_sw_mask_age();
- #endif
- 
-     lv_display_send_event(disp_refr, LV_EVENT_REFR_READY, NULL);
 --- a/src/draw/sw/lv_draw_sw_mask.c
 +++ b/src/draw/sw/lv_draw_sw_mask.c
 @@ -124,6 +124,14 @@ void lv_draw_sw_mask_cleanup(void)

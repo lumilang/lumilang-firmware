@@ -1009,6 +1009,142 @@
       ],
       "doc": "plugin/plugins/clock-faces/greenglow.lumi.json",
       "why": "the clock face the fleet ships with a scale for its hour and minute marks"
+    },
+    {
+      "id": "grid-1-build",
+      "screen": "grid",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the keypad's grid at 1 key: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
+    },
+    {
+      "id": "grid-4-build",
+      "screen": "grid",
+      "n": 4,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the keypad's grid at 4 keys: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
+    },
+    {
+      "id": "grid-12-build",
+      "screen": "grid",
+      "n": 12,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the keypad's grid at 12 keys: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
+    },
+    {
+      "id": "grid-39-build",
+      "screen": "grid",
+      "n": 39,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the keypad's grid at 39 keys: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
+    },
+    {
+      "id": "list-10-build",
+      "screen": "list",
+      "n": 10,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the list at 10 rows: how build cost and pool grow with the row count (list-build is 50)"
+    },
+    {
+      "id": "list-20-build",
+      "screen": "list",
+      "n": 20,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the list at 20 rows: how build cost and pool grow with the row count (list-build is 50)"
+    },
+    {
+      "id": "list-100-build",
+      "screen": "list",
+      "n": 100,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the list at 100 rows: how build cost and pool grow with the row count (list-build is 50)"
+    },
+    {
+      "id": "list-200-build",
+      "screen": "list",
+      "n": 200,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the list at 200 rows: how build cost and pool grow with the row count (list-build is 50)"
+    },
+    {
+      "id": "clock-cycles",
+      "screen": "value",
+      "n": 1,
+      "op": "cycle",
+      "cycles": 10,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "ten build/teardown cycles of the one-value screen: the pool comes back and its free space stays whole"
+    },
+    {
+      "id": "list-cycles",
+      "screen": "list",
+      "n": 50,
+      "op": "cycle",
+      "cycles": 10,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "ten build/teardown cycles of the 50-row list: the pool comes back and its free space stays whole"
     }
-  ]
+  ],
+  "ladder": {
+    "why": "the practical ceiling: each screen built at growing N, one process per N (a crash is an answer), up to the first N that fails or is refused",
+    "grid": [
+      12,
+      24,
+      39,
+      60,
+      80,
+      100,
+      120,
+      150,
+      200,
+      260
+    ],
+    "list": [
+      10,
+      50,
+      100,
+      200,
+      300,
+      400,
+      500
+    ]
+  }
 }

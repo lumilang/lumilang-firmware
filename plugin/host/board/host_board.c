@@ -151,7 +151,6 @@ static esp_err_t bring_up_doc(int w, int h)
 #if LUMILANG_DENSITY
 /* @req DEV-19: the document is w x h; a density-d panel is d x that in pixels. What bring_up_doc()
  * made at 1x is remade here at d x, in host_render.c's order (theme after the 1x display). */
-#include "../render/hidpi/density_theme.h"
 
 static int s_density = 1;      /* the caller's choice, never the display's */
 
@@ -177,7 +176,7 @@ static esp_err_t densify(void)
     if (!s_rgb || !s_draw) {
         return ESP_ERR_NO_MEM;
     }
-    density_theme(s_disp, s_density, s_w, s_h);
+    lv_display_set_resolution(s_disp, s_w, s_h);
     lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) s_w * s_h * 2,
                            LV_DISPLAY_RENDER_MODE_FULL);
     lumilang_set_density(s_density);

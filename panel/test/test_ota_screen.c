@@ -77,13 +77,13 @@ static void clear_lets_the_document_go(void)
     uint32_t before = rig_memory_used();
     uint64_t doc = lumilang_doc_id();
     bool cleared = ota_screen_begin();
-    snprintf(got, sizeof got, "cleared %d, doc %llx -> %llx, memory %u -> %u, %d objects, text '%s'", cleared,
+    snprintf(got, sizeof got, "cleared %d, doc %llx -> %llx, memory %u -> %u, %d rows, text '%s'", cleared,
              (unsigned long long) doc, (unsigned long long) lumilang_doc_id(), (unsigned) before, (unsigned) rig_memory_used(),
-             rig_children(), shown());
+             rig_rows_in(false), shown());
     expect("an accepted update clears the glass before it writes", cleared && doc && !lumilang_doc_id());
     const void *notice = rig_screen();
     expect("the ground alone is the screen up, and costs less than the document did",
-           rig_children() == 0 && rig_memory_used() < before);
+           rig_rows_in(false) == 0 && rig_memory_used() < before);
     expect("it says the update started", !strcmp(shown(), "Updating firmware\n0 %"));
     snprintf(got, sizeof got, "settings hidden %d, gestures %d, layers refused %d", s_settings_hidden,
              s_gestures, rig_layers_refused());
@@ -94,10 +94,10 @@ static void clear_lets_the_document_go(void)
     uint32_t held = rig_memory_used();
     lumilang_err_t result = lumilang_load(APP_DOC, NULL, &report);
     rig_run(rig_now() + 5);
-    snprintf(got, sizeof got, "%s, memory %u -> %u, %d objects", lumilang_err_name(result), (unsigned) held,
-             (unsigned) rig_memory_used(), rig_children());
+    snprintf(got, sizeof got, "%s, memory %u -> %u, %d rows", lumilang_err_name(result), (unsigned) held,
+             (unsigned) rig_memory_used(), rig_rows_in(false));
     expect("a render while the update holds the glass is refused and builds nothing",
-           result == LUMILANG_ERR_INVALID_STATE && rig_memory_used() == held && rig_children() == 0 && rig_screen() == notice);
+           result == LUMILANG_ERR_INVALID_STATE && rig_memory_used() == held && rig_rows_in(false) == 0 && rig_screen() == notice);
 }
 
 static void progress_on_lcd_and_paper(void)

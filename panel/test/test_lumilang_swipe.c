@@ -130,7 +130,7 @@ static void an_emit_only_swipe_is_unchanged(void)
 }
 
 /* The claimed verbs are names in the document's arena, which goes with its screen: a stale claim would read freed memory. */
-static void a_screen_somebody_else_deletes_claims_no_swipe(void)
+static void a_dropped_screen_claims_no_swipe(void)
 {
     world();
     rig_load(PAGES("{\"left\":{\"emit\":\"page.next\"}}"), "{\"page\":0}", &rep);
@@ -139,7 +139,7 @@ static void a_screen_somebody_else_deletes_claims_no_swipe(void)
     rig_screen_replace();
     bool still = lumilang_swipe_verb("left") != NULL, reported = lumilang_swipe("left");
     snprintf(got, sizeof got, "claimed %d before; after: claimed %d, swipe reported %d, %d verb(s)", claimed, still, reported, s_verbs);
-    expect("a swipe is claimed while its document is up, and by nobody once its screen is deleted", claimed && !still && !reported && !s_verbs);
+    expect("a swipe is claimed while its document is up, and by nobody once its screen is dropped", claimed && !still && !reported && !s_verbs);
 }
 
 /* A record's centre claimed, as panel_gesture.c asks it, and its dump row's gesture field saying so. */
@@ -195,5 +195,5 @@ static void a_record_shown_during_a_page_drag_rests_in_place(void)
 
 RUN_ALL(a_swipe_sets_the_page_with_no_traffic, rapid_swipes_change_once_each,
         an_emit_beside_the_set_reports_it, an_emit_only_swipe_is_unchanged,
-        a_screen_somebody_else_deletes_claims_no_swipe, a_drag_or_touch_action_none_claims_the_strip,
+        a_dropped_screen_claims_no_swipe, a_drag_or_touch_action_none_claims_the_strip,
         a_record_shown_during_a_page_drag_rests_in_place)
