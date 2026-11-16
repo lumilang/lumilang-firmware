@@ -254,6 +254,65 @@ static void masked_opacity_words(void)
            "a masked fill at an opacity draws, four mask bytes at a time, the pixels one pixel a call draws (0017)");
 }
 
+/* The general transform's pixel of an A8 picture at source point (xu, yu) in 256ths: its four taps, 0 past the picture. */
+static uint8_t four_taps(const uint8_t *src, int32_t w, int32_t h, int32_t stride, int32_t xu, int32_t yu)
+{
+    if (xu >> 8 < 0 || xu >> 8 >= w || yu >> 8 < 0 || yu >> 8 >= h) return 0;
+    int32_t xo = xu - 0x80, yo = yu - 0x80;
+    uint32_t a[4];
+    for (int i = 0; i < 4; i++) {
+        int32_t sx = (xo >> 8) + (i & 1), sy = (yo >> 8) + (i >> 1);
+        a[i] = sx >= 0 && sx < w && sy >= 0 && sy < h ? src[sy * stride + sx] : 0;
+    }
+    uint32_t fx = (uint32_t) xo & 0xFF, fy = (uint32_t) yo & 0xFF;
+    uint32_t top = a[0] * (256 - fx) + a[1] * fx, bottom = a[2] * (256 - fx) + a[3] * fx;
+    return (uint8_t) ((top * (256 - fy) + bottom * fy) >> 16);
+}
+
+/* 0030: random A8 pictures of 1-140 px, scaled 1/32-12x on each axis about a corner or a point inside, their rows
+ * drawn from left of the picture to past it, against the four taps at each pixel's source point as the unturned
+ * transform finds it (the steps 16384 x 1024 / scale, clamped to the last row and column). */
+static void scaled_a8_rows(void)
+{
+    enum { SIDE = 140, WIDE = 600, ROWS = 40 };
+    static uint8_t source[SIDE * (SIDE + 4)], drawn[WIDE * ROWS];
+    int differ = 0, cases = 0;
+    srand(29);
+    for (int trial = 0; trial < 3000; trial++) {
+        int32_t w = 1 + rand() % SIDE, h = 1 + rand() % SIDE, stride = w + rand() % 4;
+        for (int at = 0; at < stride * h; at++)
+            source[at] = (uint8_t) (rand() % 4 ? rand() % 256 : 255 * (rand() % 2));
+        lv_draw_image_dsc_t image;
+        lv_draw_image_dsc_init(&image);
+        image.scale_x = 8 + rand() % 2993;
+        image.scale_y = trial % 5 ? 8 + rand() % 2993 : image.scale_x;
+        image.pivot.x = rand() % 4 ? 0 : rand() % w - 2;
+        image.pivot.y = rand() % 4 ? 0 : rand() % h - 2;
+        image.antialias = 1;
+        int32_t width = 1 + rand() % WIDE, rows = 1 + rand() % ROWS;
+        int32_t left = rand() % (w * image.scale_x / 256 + 40) - 20, top = rand() % (h * image.scale_y / 256 + 40) - 20;
+        lv_area_t area = { left, top, left + width - 1, top + rows - 1 };
+        lv_draw_sw_transform(&area, source, w, h, stride, &image, NULL, LV_COLOR_FORMAT_A8, drawn);
+        int32_t step_x = 16777216 / image.scale_x, step_y = 16777216 / image.scale_y;
+        int32_t x_from = -image.pivot.x * 65536 / image.scale_x + image.pivot.x * 256 + 0x80;
+        int32_t y_from = -image.pivot.y * 65536 / image.scale_y + image.pivot.y * 256 + 0x80;
+        int bad = 0;
+        for (int32_t y = 0; y < rows; y++) {
+            int32_t yu = y_from + ((step_y * (top + y)) >> 8);
+            if (yu > (h - 1) * 256 + 0x80) yu = (h - 1) * 256 + 0x80;
+            for (int32_t x = 0; x < width; x++) {
+                int32_t xu = x_from + ((step_x * (left + x)) >> 8);
+                if (xu > (w - 1) * 256 + 0x80) xu = (w - 1) * 256 + 0x80;
+                bad |= drawn[y * width + x] != four_taps(source, w, h, stride, xu, yu);
+            }
+        }
+        differ += bad;
+        cases++;
+    }
+    printf("      %d of %d scaled A8 pictures differ\n", differ, cases);
+    expect(differ == 0, "a scaled, unturned A8 picture's rows draw the four-tap pixels (0030)");
+}
+
 /* 0018 (@req UI-126): every built-in property set alone, read back through the cache. A missed mark returns the
  * default instead. The value is a pointer to zeroes, so no property reads past it; nothing is drawn or laid out. */
 static uint8_t style_zeroes[256];
@@ -515,6 +574,7 @@ int main(void)
     inv_held();
     overflow_joins();
     masked_opacity_words();
+    scaled_a8_rows();
     style_cache_read_back(lv_screen_active());
     guarded_kinds();
 #if LUMILANG_PIXEL_METER

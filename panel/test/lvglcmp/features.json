@@ -189,7 +189,6 @@
     "lumilang_press.inc",
     "lumilang_hit.inc",
     "lumilang_hit_math.h",
-    "lumilang_zone.inc",
     "lumilang_zone_math.h"
    ]
   },
