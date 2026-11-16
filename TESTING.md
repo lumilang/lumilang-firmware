@@ -46,7 +46,7 @@ correctness claim it can back — not restated, extended:
   both. It is only as strong as its weakest side: `test_wasm_conformance.py`
   is currently WAMR-for-x86-64 against itself, so it cannot see an esp-idf
   platform-layer build failure in either direction (#264).
-- **Mutation-proof testing** (`redcheck_lumilang_action.py`, below) proves that
+- **Mutation-proof testing** (`redcheck_records.py`, below) proves that
   an assertion would notice a wrong answer, which is a claim none of the
   above make on their own — a check can execute every line of the code it
   is "testing" and still be checking nothing about it.
@@ -105,10 +105,10 @@ only go down," recording which named assertions have been demonstrated able
 to fail, against which commit, refreshed by re-running the confirmation
 rather than by hand.
 
-`redcheck_lumilang_action.py` (#256) is the existing proof this is buildable,
-not a hypothetical. It mutates `lumilang_action.inc` and `lumilang_build.inc` at
-24 named deciding lines, re-runs `test_lumilang_action.py`, and records which
-of the suite's 59 checks go red — 38 do; the other 21 are fixture guards, a
+`panel/test/redcheck_records.py` is the existing proof this is buildable,
+not a hypothetical. For each claim of a host test on the records build it
+breaks the engine at the line that decides it, re-runs the test, and wants
+that claim's own check to fail; the `... renders` checks are fixture guards, a
 different kind of assertion. It distinguishes a mutation the checks caught
 (`RED`) from one they missed (`NOT RED`, a real finding) from one that
 simply failed to compile (`BROKEN MUTATION` — proof the compiler works, not
