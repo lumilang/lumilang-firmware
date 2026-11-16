@@ -96,6 +96,9 @@ async function frames(mod, s, n, dt, tree) {
     return seq;
 }
 
+/* A frame's work as the docs page counts it: the timers and LumiLang's frame, less the flush, which on a board is DMA. */
+const frameWork = (sc) => sc.lv_timer_handler + sc.lumilang_refresh_now - sc.flush_cb;
+
 /* The docs page's count per second (LumiLangScreen.jsx) over `ms` of resumed
  * frames `dt` apart, sunburst fed a new `levels` every 240 ms as its page is. */
 async function perSecond(dt, ms = 3000) {
@@ -112,7 +115,7 @@ async function perSecond(dt, ms = 3000) {
         if (t) a.push("--resume", "--same-doc");
         inst.files.set("cmd", enc.encode(a.join("\0")));
         const sc = meter.measure(() => inst.call()).meter.scopes;
-        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_patch : 0);
+        if (t) work += frameWork(sc) + (state !== prev ? sc.lumilang_patch : 0);
         prev = state;
     }
     return work * 1000 / (ms - dt);
@@ -144,6 +147,8 @@ async function checks() {
     const records = createMeter(modM).names.includes("tree_draw");
     check(drawn === last.m.drawn && (records || drawn === last.m.scopes.lv_obj_redraw),
           `widget draws sum to the ${records ? "outermost lv_obj_redraw and tree_draw scopes" : "lv_obj_redraw scope"} (${drawn.toLocaleString()})`);
+    check(first.m.drawn > 0 && frameWork(first.m.scopes) >= first.m.drawn,
+          `the first frame's work holds its draws (${frameWork(first.m.scopes).toLocaleString()} >= ${first.m.drawn.toLocaleString()})`);
 
     // Each divides the 240 ms feed, so every frame rate sees the same readings at the same moments.
     const rates = [await perSecond(16), await perSecond(48), await perSecond(120)];
