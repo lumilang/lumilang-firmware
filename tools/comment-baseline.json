@@ -408,11 +408,11 @@
    "lines": 37,
    "words": 403
   },
-  "lumilang/include/lumilang.h::5c56754782": {
+  "lumilang/include/lumilang.h::b8a5e67824": {
    "file": "lumilang/include/lumilang.h",
    "line": 279,
-   "lines": 41,
-   "words": 471
+   "lines": 30,
+   "words": 337
   },
   "lumilang/include/lumilang_fonts.h::484e1fd117": {
    "file": "lumilang/include/lumilang_fonts.h",
@@ -1292,13 +1292,13 @@
   },
   "panel/main/panel_gesture.c::0d81ed9e8e": {
    "file": "panel/main/panel_gesture.c",
-   "line": 143,
+   "line": 148,
    "lines": 15,
    "words": 168
   },
   "panel/main/panel_gesture.c::90a7bab7f3": {
    "file": "panel/main/panel_gesture.c",
-   "line": 226,
+   "line": 231,
    "lines": 16,
    "words": 164
   },
@@ -4526,6 +4526,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5100,
+ "measured": 5094,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
