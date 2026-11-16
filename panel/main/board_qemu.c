@@ -222,9 +222,8 @@ esp_err_t board_display_init(lv_display_t **out_disp)
 
     lv_display_set_flush_cb(disp, flush_cb);
     /* @req UI-127. The bench's panel has no bus: the join prices a band and a pixel by the CPU alone. */
-    extern uint32_t lv_refr_join_slack_px;
-    lv_refr_join_slack_px = board_io_join_slack_px(&(board_io_flush_board_t) {.bus = BOARD_IO_FLUSH_VIRTUAL,
-                                                                              .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ});   /* any CPU: 1000 */
+    lumilang_set_join_slack(board_io_join_slack_px(&(board_io_flush_board_t) {.bus = BOARD_IO_FLUSH_VIRTUAL,
+                                                                          .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ}));   /* any CPU: 1000 */
     /* @req HW-70. The bench is an rgb panel: it turns on the CPU, in bands only (a direct framebuffer has no
      * flush to turn). Nothing is stored here: the bench has no board configuration. */
     pixel_fix_panel_t glass = {.bus = "rgb", .pixel_aspect = BOARD_PIXEL_ASPECT,

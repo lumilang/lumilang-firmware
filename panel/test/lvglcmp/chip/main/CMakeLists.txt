@@ -51,8 +51,8 @@ idf_component_get_property(lvgl_dir lvgl__lvgl COMPONENT_DIR)
 set(lvhook "${root}/panel/main/lvhook")
 target_compile_definitions(${lvgl_lib} PUBLIC LV_ASSERT_USE_CUSTOM_INCLUDE=1 "LV_ASSERT_CUSTOM_INCLUDE=\"lv_assert_hook.h\"")
 target_include_directories(${lvgl_lib} PUBLIC "${lvhook}")
-# The guards of panel/main/CMakeLists.txt (patches 0021-0027): LVGL code the product never reaches. A raw app of tier 2
-# draws LVGL's own box shadow and triangles, so it keeps those two. Every raw app draws lines, so none has 0028 (LINE).
+# The guards of panel/main/CMakeLists.txt (the LUMILANG_LV_NO_ patches): LVGL code the product never reaches. A raw app of tier 2
+# draws LVGL's own box shadow and triangles, so it keeps those two. Every raw app draws lines, so none sets LINE.
 set(guards SHADOW BLUR TRIANGLE TILED_IMAGE CLIP_CORNER FS CACHE_STORE)
 if(arm STREQUAL "raw" AND tier GREATER 1)
     list(REMOVE_ITEM guards SHADOW TRIANGLE)
