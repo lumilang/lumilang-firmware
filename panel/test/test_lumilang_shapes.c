@@ -469,10 +469,12 @@ static bool drawn_rows(int n, int h)
 }
 
 /* A box at the group's bound radius, half its shorter side, across a group whose height is a state key's. */
-static const char *DOC_RADIUS =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
-    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":\"{gh}\",\"binding\":{\"r\":\"{floor(min(w, h) / 2)}\"},\"children\":["
-    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":\"{r * 100 / w}\",\"y\":50}}]}]}}";
+#define RADIUS_DOC(HEIGHT) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":" HEIGHT ",\"binding\":{\"r\":\"{floor(min(w, h) / 2)}\"},\"children\":[" \
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":\"{r * 100 / w}\",\"y\":50}}]}]}}"
+
+static const char *DOC_RADIUS = RADIUS_DOC("\"{gh}\"");
 
 /* Whether the frame painted one rectangle, centred `x` px from the group's left edge. */
 static bool drawn_once_at(int32_t x)
@@ -481,7 +483,8 @@ static bool drawn_once_at(int32_t x)
     return rect_draws() == 1 && area && (area->x1 + area->x2) / 2 >= x - 1 && (area->x1 + area->x2) / 2 <= x + 1;
 }
 
-/* @req UI-31: a group's `binding` reads its laid-out size as `w` and `h`, and again once a patch resizes it. */
+/* @req UI-31: a group's `binding` reads its laid-out size as `w` and `h`, never a state key, and again once a patch resizes
+ * it. */
 static void a_binding_reads_the_group_size(void)
 {
     lumilang_report_t report;
@@ -494,6 +497,14 @@ static void a_binding_reads_the_group_size(void)
     frame_over("meter");
     start("resized to 40 px high by a patch, the binding reads it: 20 px in");
     if (!drawn_once_at(20)) broke("%d rect(s), the first centred at x %d", rect_draws(), rect_draw(0) ? (int) ((rect_draw(0)->x1 + rect_draw(0)->x2) / 2) : -1);
+    else passed();
+    uint32_t reads_before, reads_after, points_evaluated;
+    world();
+    lumilang_eval_debug_counts(&reads_before, &points_evaluated);
+    render(RADIUS_DOC("60"), "{\"w\":7,\"h\":9}", &report);
+    lumilang_eval_debug_counts(&reads_after, &points_evaluated);
+    start("a binding of the group's size reads no state key, before its first layout as after");
+    if (reads_after != reads_before) broke("%u state key(s) read", (unsigned) (reads_after - reads_before));
     else passed();
 }
 
@@ -816,11 +827,11 @@ static uint32_t s_loaded;
 /* The clock run to `ms` after the load, its frames drawn; the state keys read past the memo meanwhile. */
 static uint32_t tick_frame(uint32_t ms)
 {
-    uint32_t reads_before, reads_after, evals;
+    uint32_t reads_before, reads_after, points_evaluated;
     inv_reset();
-    lumilang_eval_debug_counts(&reads_before, &evals);
+    lumilang_eval_debug_counts(&reads_before, &points_evaluated);
     rig_run(s_loaded + ms);
-    lumilang_eval_debug_counts(&reads_after, &evals);
+    lumilang_eval_debug_counts(&reads_after, &points_evaluated);
     return reads_after - reads_before;
 }
 
