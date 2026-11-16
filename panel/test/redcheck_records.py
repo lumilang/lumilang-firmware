@@ -890,8 +890,8 @@ MUTATIONS = {
             (DISPLAY, '    return LUMILANG_PX((int32_t) lumim_millimetres_px(milli, dpi));',
              '    return LUMILANG_PX((int32_t) lumim_millimetres_px(milli, dpi) + 1);')]),
         ('1000mm is held at 4096 and counted', '1000mm is 5906 px: held at 4096 and counted', [
-            (DISPLAY, '    if (milli > LUMILANG_SIZE_MAX * 25400u / dpi) return mm_to_px(milli / 1000.0);',
-             '    if (milli > LUMILANG_SIZE_MAX * 25400u / dpi) return LUMILANG_PX(LUMILANG_SIZE_MAX);')]),
+            (DISPLAY, '        return LUMILANG_PX(size_in_range_int((int32_t) (milli / 25400u * dpi + milli % 25400u * dpi / 25400u), 0));',
+             '        return LUMILANG_PX(LUMILANG_SIZE_MAX);')]),
         ('max-lines 1e30 is held at 16', 'max-lines 1e30 is held at 16', [
             (BUILD, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 133,',
              '    LUMILOG(W, 133,')]),
