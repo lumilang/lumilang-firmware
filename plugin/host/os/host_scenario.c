@@ -58,6 +58,7 @@
 #include <unistd.h>
 
 #include "lvgl.h"
+#include "lvgl_private.h"   /* the refresh timer's callback */
 
 #include "board.h"
 #include "cJSON.h"
@@ -99,6 +100,13 @@ static void pump_ms(int32_t ms)
         host_clock_advance_us((int64_t) s_tick_ms * 1000);
     }
     host_task_pump();
+}
+
+/* The step's last frame, unless the display's clock holds its frames (an e-paper key burst): the panel draws none. */
+static void step_frame(void)
+{
+    lv_timer_t *refresh = lv_display_get_refr_timer(lv_display_get_default());
+    if (!refresh || refresh->timer_cb != lv_timer_pause) lumilang_refresh_now();
 }
 
 /* ------------------------------------------------------- finding a target */
@@ -796,7 +804,7 @@ int main(int argc, char **argv)
             break;
         }
 
-        lumilang_refresh_now();
+        step_frame();
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
                     hit_name, verb_name, scrolled, x, y);

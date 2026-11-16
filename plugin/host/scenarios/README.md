@@ -203,6 +203,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
 | `light_level: N` | the level the backlight was last told to show, 1-100 (0 before any; UI-120) |
 | `flushes: N` | the panel flushed at most N frames during this step (`0` on a `wait`: nothing redrew) |
+| `flushes_at_least: N` | the panel flushed at least N frames during this step (a frame held back came) |
 | `theme: ID` | the panel's theme id (`@@PANEL`), e.g. `hearth-light-mono` |
 | `bg: "#RRGGBB"` | token `bg` is that colour |
 
