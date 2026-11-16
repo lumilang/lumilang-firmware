@@ -803,6 +803,7 @@ void app_main(void)
 #endif
 
     lumilang_hooks();
+    lumilang_redraw();   /* the first frame paints the ground: nothing else draws before the first document */
     plug_hooks();
 
     /* The control channel, on every backend, before the LVGL task exists.
