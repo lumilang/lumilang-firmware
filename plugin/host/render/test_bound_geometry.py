@@ -94,7 +94,8 @@ def main():
         built = subprocess.run([str(clock_faces_render_binary(ROOT, SIZE)), "--size", SIZE, "--doc", str(Path(tmp) / "geo.lumi.json"),
                                 "--state", json.dumps(A), "--again", "--again-doc", str(other)], capture_output=True, text=True)
         again = next((json.loads(line[8:]) for line in built.stdout.splitlines() if line.startswith("@@AGAIN ")), None)
-        check(again is not None and again.get("rebuilt") is True, f"another document answers rebuilt true ({again})")
+        check(built.returncode == 0 and again is not None and again.get("rebuilt") is True,
+              f"another document answers rebuilt true (exit {built.returncode}, {again})")
         check(w["fill"]["w"] == 150, f"the patched `%` width (fill w {w['fill']['w']}, want 150)")
         check(near(centre(w["thumb"])[0], 150), f"the patched `at` (thumb cx {centre(w['thumb'])[0]}, want 150)")
         dx, dy = centre(w["dot"])
