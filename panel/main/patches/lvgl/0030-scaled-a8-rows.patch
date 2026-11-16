@@ -1,0 +1,87 @@
+lvgl 9.6: an area of an A8 picture scaled about its corner mixes each source column's two taps once a row
+
+transform_a8() found every pixel's source point, tested it and its four taps against the picture's edges and mixed the
+four: 136.6 host Ir a pixel of a 64 px glow stretched to 432 px in 8-row areas. A picture at rest in its fit is scaled
+about its top left corner and not turned, so every row of an area reads one source row pair: transform_a8_scaled()
+mixes a source column's two taps by the row's fy once, when the row's pixels reach that column, and each pixel mixes
+the two columns it lies between by its fx. These are the same four products summed in another order at the same source
+points (lv_draw_sw_transform()'s own steps, clamps and anchor, without the 64-bit arithmetic its products under 2^30 do
+not need), so every pixel is the same. A tap past the last row or column weighs 0 there and reads the last one. Two
+mixed columns are kept, no buffer: no stack and no column limit. It is asked in the unturned branch after LVGL's setup,
+so a turned picture pays nothing, for an antialiased A8 picture anchored at its corner, steps under 2^17 (a scale of
+half or more) and an area inside 8192 px; any other area goes through transform_a8() as before, which stays inlined in
+the row loop. Not reported upstream (display-fleet: a stretched glow's first draw was 79 % lv_draw_sw_transform).
+
+--- a/src/draw/sw/lv_draw_sw_transform.c
++++ b/src/draw/sw/lv_draw_sw_transform.c
+@@ -106,6 +106,8 @@
+ #endif
+ 
+ #if LV_DRAW_SW_SUPPORT_A8
++static bool transform_a8_scaled(const lv_area_t * dest_area, const uint8_t * src, int32_t src_stride,
++                                int32_t step_x, int32_t step_y, int32_t last_x, int32_t last_y, uint8_t * abuf);
+ static void transform_a8(const uint8_t * src, int32_t src_w, int32_t src_h, int32_t src_stride,
+                          int32_t xs_ups, int32_t ys_ups, int32_t xs_step, int32_t ys_step,
+                          int32_t x_start, int32_t x_end, int32_t xs_clamp_ups,
+@@ -240,6 +242,11 @@
+     if(is_rotated == false) {
+         xs_clamp_ups = (src_w - 1) * 256 + 0x80;
+         ys_clamp_ups = (src_h - 1) * 256 + 0x80;
++#if LV_DRAW_SW_SUPPORT_A8
++        /*LumiLang: an A8 picture scaled about its corner, by rows of columns mixed once; a turned one pays nothing*/
++        if(src_cf == LV_COLOR_FORMAT_A8 && aa && x0_ups == 0x80 && y0_ups == 0x80 &&
++           transform_a8_scaled(dest_area, src_buf, src_stride, sxx, syy, xs_clamp_ups - 0x80, ys_clamp_ups - 0x80, dest_buf)) return;
++#endif
+     }
+ 
+     int32_t x_start = dest_area->x1;
+@@ -1341,6 +1348,49 @@
+ 
+ #if LV_DRAW_SW_SUPPORT_A8
+ 
++/**
++ * An area of an A8 image scaled about its top left corner and not turned (a picture at rest in its fit), with
++ * lv_draw_sw_transform()'s own steps and clamps: a pixel's source point less 0x80 is (step * x) >> 8 clamped to
++ * `last_x` and `last_y`, the last column's and row's 256ths. Every row reads one source row pair, so each source
++ * column's two taps are mixed by the row's fy once, as the row's pixels reach the column, and each pixel mixes its two
++ * columns by its fx: the four products of transform_a8() summed in another order at its source points (without the
++ * 64-bit arithmetic products under 2^30 do not need), so the same pixels. A tap past the last row or
++ * column weighs 0 there and reads the last one. False, leaving the area to the row loop, for any other area.
++ * (display-fleet)
++ */
++static bool transform_a8_scaled(const lv_area_t * dest_area, const uint8_t * src, int32_t src_stride,
++                                int32_t step_x, int32_t step_y, int32_t last_x, int32_t last_y, uint8_t * abuf)
++{
++    /*steps under 2^17 (a scale of half or more) and an area inside 8192 px: x * step and y * step stay under 2^30*/
++    if((uint32_t)((step_x | step_y) >> 4 | dest_area->x1 | dest_area->y1 | (dest_area->x2 + 1) | dest_area->y2) >= 8192) return false;
++    int32_t y;
++    for(y = dest_area->y1; y <= dest_area->y2; y++) {
++        int32_t yo = LV_MIN((step_y * y) >> 8, last_y);
++        int32_t fy = yo & 0xFF;
++        const uint8_t * top = src + (yo >> 8) * src_stride;
++        const uint8_t * bottom = fy ? top + src_stride : top;
++        int32_t acc = step_x * dest_area->x1;
++        /*`c0` holds column `at` mixed by the row's fy, `c1` the next (the last one past the end)*/
++        int32_t at = (LV_MIN(acc >> 8, last_x) >> 8) - 2;
++        int32_t c0 = 0, c1 = 0;
++        int32_t x;
++        for(x = dest_area->x1; x <= dest_area->x2; x++) {
++            int32_t xo = LV_MIN(acc >> 8, last_x);
++            acc += step_x;
++            if(at != xo >> 8) {
++                do {
++                    at++;
++                    int32_t c = LV_MIN(at + 1, last_x >> 8);
++                    c0 = c1;
++                    c1 = (top[c] << 8) + (bottom[c] - top[c]) * fy;
++                } while(at != xo >> 8);
++            }
++            *abuf++ = (uint8_t)(((c0 << 8) + (c1 - c0) * (xo & 0xFF)) >> 16);
++        }
++    }
++    return true;
++}
++
+ static void transform_a8(const uint8_t * src, int32_t src_w, int32_t src_h, int32_t src_stride,
+                          int32_t xs_ups, int32_t ys_ups, int32_t xs_step, int32_t ys_step,
+                          int32_t x_start, int32_t x_end, int32_t xs_clamp_ups,
