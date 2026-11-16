@@ -5,7 +5,8 @@
     python3 panel/test/test_lumilang_scroll_room.py --help     this text
 
 A box scrolls as far as its taller child runs past its view; a row written to scroll both ways scrolls down as well as
-across; a child placed by `at` gives no room and is no snap page.
+across, and a patch that reads it again keeps it where it was on both axes; a child placed by `at` gives
+no room and is no snap page.
 
 @req UI-5
 """

@@ -15,6 +15,11 @@ static const char *const BOX = CENTRED("{\"type\":\"box\",\"id\":\"view\",\"widt
 #define CARD(k) "{\"type\":\"box\",\"id\":\"c" #k "\",\"width\":80,\"height\":240}"
 static const char *const BOTH = CENTRED("{\"type\":\"row\",\"id\":\"view\",\"width\":100,\"height\":100,\"padding\":0,\"gap\":0,"
                                         "\"scroll\":\"both\",\"children\":[" CARD(0) "," CARD(1) "," CARD(2) "]}");
+/* BOTH, its look picked by the state: a patch that moves `t` past 5 reads the row again where it stands. */
+static const char *const PICKED = "{\"lumilang\":1,\"id\":\"room\",\"classes\":{\"calm\":{\"background-color\":\"cool\",\"padding\":0},"
+                                  "\"hot\":{\"background-color\":\"ok\",\"padding\":0}},\"root\":{\"type\":\"col\",\"justify\":\"center\","
+                                  "\"align\":\"center\",\"children\":[{\"type\":\"row\",\"id\":\"view\",\"width\":100,\"height\":100,"
+                                  "\"gap\":0,\"scroll\":\"both\",\"class\":\"{t > 5 ? 'hot' : 'calm'}\",\"children\":[" CARD(0) "," CARD(1) "," CARD(2) "]}]}}";
 /* One page 500 px tall that rests at 0, and a child placed by `at` 85 px down the view. */
 static const char *const PLACED = CENTRED("{\"type\":\"box\",\"id\":\"view\",\"width\":80,\"height\":118,\"padding\":9,\"scroll\":\"y\","
                                           "\"scroll-snap\":\"child\",\"children\":[{\"type\":\"box\",\"id\":\"tall\",\"width\":40,\"height\":500},"
@@ -77,6 +82,26 @@ static void both_ways(void)
            both.area.y1 == down.area.y1 && both.area.x1 - down.area.x1 == -view.scroll_max);
 }
 
+static void kept_on_patch(void)
+{
+    world();
+    rig_load(PICKED, "{\"t\":1}", &report);
+    lumilang_dump_record_t card = row_of("c0");
+    swipe(-400, 0);
+    swipe(0, -400);
+    lumilang_dump_record_t dragged = row_of("c0");
+    snprintf(got, sizeof got, "dragged left then up, the cards moved (%d,%d)", (int) (dragged.area.x1 - card.area.x1), (int) (dragged.area.y1 - card.area.y1));
+    check("setup: a drag across then down moves a two-way row on both axes", dragged.area.x1 < card.area.x1 && dragged.area.y1 < card.area.y1, got);
+    int builds = lumilang_builds_debug();
+    lumilang_patch("{\"t\":9}", &report);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t after = row_of("c0");
+    snprintf(got, sizeof got, "the patch moved the cards (%d,%d), builds %d -> %d", (int) (after.area.x1 - dragged.area.x1),
+             (int) (after.area.y1 - dragged.area.y1), builds, lumilang_builds_debug());
+    expect("a patch that reads a two-way row again after a drag down leaves it where it was on both axes",
+           after.area.x1 == dragged.area.x1 && after.area.y1 == dragged.area.y1 && builds == lumilang_builds_debug());
+}
+
 static void floating(void)
 {
     world();
@@ -92,4 +117,4 @@ static void floating(void)
     expect("a child placed by `at` in a snapping box is no page", was == 80 && at == 0);
 }
 
-RUN_ALL(box_room, both_ways, floating)
+RUN_ALL(box_room, both_ways, kept_on_patch, floating)
