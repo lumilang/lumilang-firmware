@@ -14,7 +14,9 @@ statement of "which kind reads which key" that the checker and the engine's igno
 
 HOW IT IS MEASURED. Every kind is drawn by render_harness-trace (`lumilang/render_harness/build.py --trace`) twice per
 key: once plain and once with the key added in that place. The key is READ there when the drawing changes, the pixels
-or the laid-out tree (`--dump`'s ids, boxes, flags, verbs, notes). A key lumiv_get() fetched without changing anything,
+or the laid-out tree (`--dump`'s ids, boxes, flags, verbs, notes), or what a finger does: a press on a grid over the
+screen, a drag and a hold, each hashed as what took the press, what claims it, what the document reported and the tree
+left after (a key read only at touch time, `hit`, `zone`, `drag`, `touch-action`). A key lumiv_get() fetched without changing anything,
 or one that changed nothing at all, is inert there. A key that never draws (`id`, `note`, the carriers `class`,
 `style`, `when`, `children`, `type`) is not probed: STRUCTURAL says why, once.
 
@@ -310,7 +312,7 @@ def probes(schema, active, kinds=None, keys=None):
 
 
 def render(docs):
-    """One @@PROBE result per document: (ok, pixels, tree, ignored, {key: reads})."""
+    """One @@PROBE result per document: (ok, pixels, tree, ignored, {key: reads}, touch)."""
     if not RENDERER.exists():
         unable(f"kindkeys: {RENDERER.relative_to(ROOT)} is not built: python3 lumilang/render_harness/build.py --trace")
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as lines:
@@ -328,8 +330,8 @@ def render(docs):
         if not line.startswith("@@PROBE "):
             continue
         parts = line.split()
-        reads = {names.get(int(key_id), key_id): int(count) for key_id, count in (pair.split(":") for pair in parts[6:])}
-        results.append((parts[2] == "ok", parts[3], parts[4], int(parts[5]), reads))
+        reads = {names.get(int(key_id), key_id): int(count) for key_id, count in (pair.split(":") for pair in parts[7:])}
+        results.append((parts[2] == "ok", parts[3], parts[4], int(parts[6]), reads, parts[5]))
     if len(results) != len(docs):
         unable(f"kindkeys: the renderer answered {len(results)} of {len(docs)} documents "
                  f"(exit {run.returncode}): {run.stderr[-800:]}")
@@ -400,9 +402,9 @@ def measure(schema, kinds=None, keys=None):
             ruled = bool(rule_findings(verdict) - rule_findings(base_verdict))
             cell["rule_refused" if ruled else "rule_passed"] = True
         cell["why"] |= others - set(base_verdict["errors"])
-        pixels, tree = shot[0] and shot[1] != base_shot[1], shot[0] and shot[2] != base_shot[2]
-        cell["effect"] |= pixels or tree
-        cell["signals"].update({"pixels"} if pixels else set(), {"tree"} if tree else set())
+        pixels, tree, touch = (shot[0] and shot[at] != base_shot[at] for at in (1, 2, 5))
+        cell["effect"] |= pixels or tree or touch
+        cell["signals"].update(name for name, moved in (("pixels", pixels), ("tree", tree), ("touch", touch)) if moved)
         cell["read"] |= shot[4].get(key, 0) > base_shot[4].get(key, 0)
         cell["reported"] |= shot[3] > base_shot[3]
     return out
@@ -638,7 +640,7 @@ def selftest():
 def show_probes(schema, args):
     """Each probe's drawing and verdict, for `show`."""
     for (kind, place, key, value_index, variant, doc), shot, verdict in judge(probes(schema, active_class(), args.kind, args.key)):
-        print(kind, place, key, "plain" if value_index is None else f"value {value_index}", f"variant {variant}", shot[:4],
+        print(kind, place, key, "plain" if value_index is None else f"value {value_index}", f"variant {variant}", (*shot[:4], shot[5]),
               {name: count for name, count in shot[4].items() if name == key}, verdict["errors"][:2])
         if args.verbose:
             print("   ", json.dumps(doc["root"]["children"][0], separators=(",", ":"))[:400])
