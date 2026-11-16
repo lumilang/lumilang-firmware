@@ -40,7 +40,7 @@ LOGIC, VALIDATE = "probe logic and board data", "lumilang documents"
 FAILED = {"failure", "cancelled", "timed_out"}
 SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
 OS_JOBS = ("os-e2e", "os-e2e-web")
-RUN_ALL = OS_JOBS + ("logic", "validate")
+RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "lvglcmp")
 # A command that is a test: a script named test_*, or one given `check` or `selftest`; `ci_when.py ... -- CMD` runs CMD.
 TEST = re.compile(r"^(?:\[[^]]*\] *\|\| *)?(?:\w+=\S* +)*(?:python3|node|bash)(?: +-\w+)* +(\S+)(?: +(\S+))?")
 STATUS = re.compile(r"\b(?:success|failure|always|cancelled)\(\)")
