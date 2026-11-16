@@ -14,8 +14,9 @@ whose script names `ci-trees`, `ci9-stop` or `ci_stop.py red` (taking back and p
 the reports) is left to run. A job that ends first is untouched: its result is its own.
 
 GitHub skips a step whose `if:` names no status function once an earlier step failed, so in the RUN_ALL
-jobs every step but the OS jobs' gate names one (`!cancelled()` for a check), and the last step runs `red`
-under `failure()`: it reads this run attempt's jobs (JOBS, $GH_TOKEN), takes the one on $RUNNER_NAME and names each red step;
+jobs every step but the gate names one (`!cancelled()` for a check; in the panel and lvglcmp jobs only the steps after
+their setup, SETUP_UNTIL), and the last step runs `red` under `failure()`, itself or through RED_STEPS: it reads this
+run attempt's jobs (JOBS, $GH_TOKEN), takes the one on $RUNNER_NAME and names each red step;
 the steps that started after a CI-9 stop are counted, not named. It exits 1 whatever it could read. In the OS jobs a
 step runs at most one test (TEST) outside `tools/ci_par.py`, whose `-j 1` runs each whatever an earlier one did; every
 step of build.yml has a `timeout-minutes` no longer than its job's, so a hang ends in its own step. In no run block of any
@@ -40,7 +41,10 @@ LOGIC, VALIDATE = "probe logic and board data", "lumilang documents"
 FAILED = {"failure", "cancelled", "timed_out"}
 SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
 OS_JOBS = ("os-e2e", "os-e2e-web")
-RUN_ALL = OS_JOBS + ("logic", "validate")
+RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "lvglcmp")
+RED_STEPS = "./.github/actions/red-steps"
+# Each job's last setup step: the steps up to it stop at a red one, the steps after it run whatever it said.
+SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "lvglcmp": "Take the parked host build tree back (CI-12)"}
 # A command that is a test: a script named test_*, or one given `check` or `selftest`; `ci_when.py ... -- CMD` runs CMD.
 TEST = re.compile(r"^(?:\[[^]]*\] *\|\| *)?(?:\w+=\S* +)*(?:python3|node|bash)(?: +-\w+)* +(\S+)(?: +(\S+))?")
 STATUS = re.compile(r"\b(?:success|failure|always|cancelled)\(\)")
@@ -165,21 +169,31 @@ def tests(run):
 
 def run_all_findings(job_id, steps):
     """Each step a red step before it would skip or, in an OS job, that hides a red test; a last step that names none."""
-    out = [f"{job_id}/{ci_workflow.step_key(step)}: its `if:` names no status function, so a red step before it skips it"
-           for step in steps if step.get("id") != "gate" and step.get("if") is not False
-           and not STATUS.search(str(step.get("if", "")))]
+    keys = [ci_workflow.step_key(step) for step in steps]
+    until = SETUP_UNTIL.get(job_id)
+    if until and until not in keys:
+        return [f"{job_id}: no step is called {until!r}, so the steps that must run after a red one are unknown"]
+    out = [f"{job_id}/{key}: its `if:` names no status function, so a red step before it skips it"
+           for key, step in list(zip(keys, steps))[keys.index(until) + 1 if until else 0:]
+           if step.get("id") != "gate" and step.get("if") is not False and not STATUS.search(str(step.get("if", "")))]
     out += [f"{job_id}/{ci_workflow.step_key(step)}: {tests(step.get('run'))} tests one after another, so a red one hides "
             "the rest: run them through `python3 tools/ci_par.py -j 1`" for step in steps
             if job_id in OS_JOBS and tests(step.get("run")) > 1]
-    last = steps[-1] if steps else {}
-    if "ci_stop.py red" not in str(last.get("run", "")) or "failure()" not in str(last.get("if", "")):
-        out.append(f"{job_id}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`")
-    return out
+    return out + ([] if ends_red(steps[-1] if steps else {}) else
+                  [f"{job_id}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"])
+
+
+def ends_red(last):
+    """Whether a job's last step runs `red`, itself or through RED_STEPS, under `failure()`."""
+    return ("ci_stop.py red" in str(last.get("run", "")) or last.get("uses") == RED_STEPS) and "failure()" in str(last.get("if", ""))
 
 
 def findings(workflow):
     """run_all_findings for each RUN_ALL job, then each step of any job with no timeout of its own within its job's."""
     out = [finding for job_id in RUN_ALL for finding in run_all_findings(job_id, ci_workflow.steps(workflow["jobs"][job_id]))]
+    action = Path(ci_workflow.ROOT, RED_STEPS, "action.yml")
+    if "run: python3 tools/ci_stop.py red\n" not in (action.read_text() if action.exists() else ""):
+        out.append(f"{RED_STEPS}/action.yml does not run `python3 tools/ci_stop.py red`")
     for job_id, job in (workflow.get("jobs") or {}).items():
         out += [f"{job_id}/{ci_workflow.step_key(step)}: no `timeout-minutes` at most its job's {job.get('timeout-minutes')}"
                 for step in ci_workflow.steps(job)
@@ -458,8 +472,9 @@ def selftest():
 
 def selftest_red(check):
     """A red early step, held against the rule GitHub applies to the steps after it, and named at the end."""
-    def job_with(condition, last="python3 tools/ci_stop.py red", run="true", minutes=5):
-        steps = [{"id": "gate", "run": "true"}, {"name": "red first", "if": "steps.gate.outputs.run == 'true' && !cancelled()", "run": "exit 1"},
+    def job_with(condition, last="python3 tools/ci_stop.py red", run="true", minutes=5, setup="!cancelled()"):
+        steps = [{"id": "gate", "run": "true"}, {"name": "build", "if": f"steps.gate.outputs.run == 'true' && {setup}", "run": "true"},
+                 *({"name": until, "if": "steps.gate.outputs.run == 'true' && !cancelled()", "run": "exit 1"} for until in SETUP_UNTIL.values()),
                  {"name": "later", "if": condition, "run": run}, {"name": "off", "if": False, "run": "true"},
                  {"name": "names", "if": "failure() && steps.gate.outputs.run == 'true'", "run": last}]
         steps = [dict(step, **{"timeout-minutes": minutes}) for step in steps]
@@ -472,7 +487,13 @@ def selftest_red(check):
           not any(findings(job_with(f"steps.gate.outputs.run == 'true' && {status}"))
                   for status in ("!cancelled()", "always()", "failure()", "success()")))
     check("a job that does not end naming its red steps is named",
-          findings(job_with("!cancelled()", last="true"))[-1] == "validate: its last step does not run `python3 tools/ci_stop.py red` under `failure()`")
+          findings(job_with("!cancelled()", last="true"))[-1] == f"{RUN_ALL[-1]}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"
+          and not run_all_findings("panel", [{"name": SETUP_UNTIL["panel"]}, {"if": "failure()", "uses": RED_STEPS}]))
+    setup = findings(job_with("!cancelled()", setup="true"))
+    check("a plain `if:` in the setup of panel or lvglcmp is no finding, in another job it is, and so is a setup step that is gone",
+          [finding.split(":")[0] for finding in setup] == [f"{job_id}/build" for job_id in RUN_ALL if job_id not in SETUP_UNTIL]
+          and run_all_findings("panel", [{"name": "build", "run": "true"}]) == [
+              f"panel: no step is called {SETUP_UNTIL['panel']!r}, so the steps that must run after a red one are unknown"])
     serial = "python3 tools/ci_when.py --step x --check || exit 0\npython3 a/test_one.py   # why\nHOST=1 python3 b/test_two.py"
     check("two tests one per line, a check and a selftest joined by &&, or a test behind ci_when's -- are named in the OS jobs only",
           [finding.split(":")[0] for finding in findings(job_with("!cancelled()", run=serial))] == ["os-e2e/later", "os-e2e-web/later"]
@@ -482,7 +503,7 @@ def selftest_red(check):
           not findings(job_with("!cancelled()", run="python3 lumilang/render_harness/build.py\npython3 tools/ci_par.py -j 1 "
                                 "'python3 a/test_one.py' \\\n  'python3 b/test_two.py'")))
     check("a step with no timeout, or one past its job's, is named in any job",
-          len(findings(job_with("!cancelled()", minutes=None))) == 5 * len(RUN_ALL)
+          len(findings(job_with("!cancelled()", minutes=None))) == (5 + len(SETUP_UNTIL)) * len(RUN_ALL)
           and findings(job_with("!cancelled()", minutes=11))[0] == "os-e2e/true: no `timeout-minutes` at most its job's 10")
     try:
         real = findings(ci_workflow.load())
@@ -559,7 +580,8 @@ if __name__ == "__main__":
         sys.exit(red())
     if cmd == "check":
         found = findings(ci_workflow.load()) + [finding for label, workflow in other_workflows() for finding in drop_findings(label, workflow)]
-        print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} runs after a red one, and each job ends "
+        print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} (of {' and '.join(SETUP_UNTIL)} after their setup) "
+              "runs after a red one, and each job ends "
               f"naming them; no step of {', '.join(OS_JOBS)} hides a test behind a red one; every step has its timeout; no run block "
               "of any workflow drops a test's failure")
         sys.exit(1 if found else 0)
