@@ -1042,6 +1042,10 @@ MUTATIONS = {
              '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    (void) at;')]),
     ],
     "test_lumilang_shapes": [
+        ('a full list first drops the areas another holds', 'twenty bars that grow keep 24 areas on the bars', [
+            (DISPLAY, '    if (d->inv_p >= LV_INV_BUF_SIZE) {\n        uint16_t count = 0;', '    if (false) {\n        uint16_t count = 0;')]),
+        ('a still full list joins into the bounds', 'a 33rd area apart joins all into their bounds', [
+            (DISPLAY, '        surface_dirty_as_one(d, &a);\n', '        surface_dirty_as_one(d, &a);\n        a = surface_area();\n')]),
         ('templates count to the cap', 'four templates of 16 x 16 boxes: 1024 drawn', [SHAPES_CAP_TIGHT]),
         ('one past the cap beside templates', 'one box more beside the templates, 1025: none drawn', [SHAPES_CAP_LOOSE]),
         ('nested instances count to the cap', '16 rows of 16 instances of 4 boxes: 1024 drawn', [SHAPES_CAP_TIGHT]),
