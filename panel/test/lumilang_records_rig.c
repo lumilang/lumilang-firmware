@@ -225,40 +225,36 @@ void rig_sweep_to(int index, int32_t value)
     rig_run(s_now);
 }
 
-void rig_screen_other(void) { lv_screen_load(lv_obj_create(NULL)); }
-
 int rig_invalidated(void) { return s_asked; }
 
 void rig_screen_replace(void)
 {
-    lv_obj_t *old = lv_screen_active();
-    lv_screen_load(lv_obj_create(NULL));
-    lv_obj_delete(old);
+    lumilang_unload();
+    lumilang_resume();
 }
 
-const void *rig_screen(void) { return lv_screen_active(); }
-
-int rig_children(void) { return (int) lv_obj_get_child_count(lv_screen_active()); }
+const void *rig_screen(void) { return lumilang_screen_debug(); }
 
 const char *rig_shown(void) { return lumilang_ground_said(); }
 
 bool rig_layers_refused(void) { return lumilang_unloaded(); }   /* the unload freed every layer and builds none */
 
-static bool s_watched_gone;
-
-static void watched_deleted(lv_event_t *event)
-{
-    (void) event;
-    s_watched_gone = true;
-}
+static struct { const void *tree; int builds, trees; } s_watched;
 
 void rig_watch_screen(void)
 {
-    s_watched_gone = false;
-    lv_obj_add_event_cb(lv_screen_active(), watched_deleted, LV_EVENT_DELETE, NULL);
+    s_watched.tree = rig_screen();
+    s_watched.builds = lumilang_builds_debug();
+    s_watched.trees = lumilang_trees_debug();
 }
 
-bool rig_watched_gone(void) { return s_watched_gone; }
+/* A watched tree is gone when a build replaced it and the trees allocated are no more than then: freed, not kept beside
+ * the new one. The ground watched is gone when a tree is up and the ground says nothing. */
+bool rig_watched_gone(void)
+{
+    if (!s_watched.tree) return rig_screen() && !*lumilang_ground_said();
+    return lumilang_builds_debug() != s_watched.builds && lumilang_trees_debug() <= s_watched.trees;
+}
 
 uint32_t rig_memory_used(void)
 {

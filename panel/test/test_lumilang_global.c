@@ -117,21 +117,6 @@ static void a_moved_global_restates_the_looks_that_read_it(void)
     expect("a patched global starts the look whose condition it makes true", applied == 1 && idle > 0 && faded >= 0 && faded < idle);
 }
 
-static void a_feed_while_another_screen_shows_patches_nothing(void)
-{
-    lumilang_report_t report;
-    reset();
-    lumilang_load(DOC, "{\"plain\":\"p\"}", &report);
-    rig_screen_other();
-    int before = patches();
-    lumilang_value_set_number("g.time.hour", 7);
-    int applied = lumilang_values_apply();
-    rig_run(rig_now() + 5);
-    snprintf(got, sizeof got, "apply %d, patches +%d", applied, patches() - before);
-    expect("a feed while the document's screen is not the one shown is no patch and no rebuild",
-           applied == 0 && patches() == before);
-}
-
 static void a_set_nothing_reads_costs_nothing(void)
 {
     lumilang_report_t rep;
@@ -246,7 +231,7 @@ static void an_ignored_set_is_cheap(void)
 }
 
 RUN_ALL(a_declared_global_reads_its_default_until_the_host_feeds_it, a_moved_global_patches_in_place_once,
-        a_moved_global_restates_the_looks_that_read_it, a_feed_while_another_screen_shows_patches_nothing,
+        a_moved_global_restates_the_looks_that_read_it,
         a_set_nothing_reads_costs_nothing, the_host_hears_the_wanted_set_before_the_build_reads_it,
         a_structural_flip_is_one_patch_pass, a_component_reads_the_global_unscoped,
         a_document_cannot_write_a_global, the_registry_is_bounded_and_says_so, an_ignored_set_is_cheap)

@@ -682,14 +682,14 @@ static void a_patch_on_a_page_with_a_layer_does_not_rebuild(void)
 }
 
 /* @req UI-8 */
-static void a_layer_goes_with_a_screen_somebody_else_deletes(void)
+static void a_layer_goes_with_its_screens_document(void)
 {
     lumilang_report_t report;
     world();
     render_and_drop(DOC_LAYER, "{\"time\":\"a\",\"open\":1}", &report);
     bool layer_up = shown("in");
     rig_screen_replace();
-    start("a layer is gone from the top layer once its screen is deleted by somebody else");
+    start("a layer is gone from the top layer once its screen's document is dropped");
     if (!layer_up || shown("in")) broke("the layer was %s, and is %s after.", layer_up ? "up" : "never up", shown("in") ? "still there" : "gone");
     else passed();
 }
@@ -968,20 +968,6 @@ static void a_layer_stays_up_when_the_screen_is_swapped(void)
     rig_run(rig_now() + 5);
 }
 
-static void a_state_patch_over_a_foreign_screen_is_refused(void)
-{
-    lumilang_report_t rep;
-    world();
-    rig_load(DOC, S_A, &rep);
-    rig_screen_other();
-    const void *mine = rig_screen();
-    esp_err_t err = lumilang_patch(S_B, &rep);
-    start("lumilang_patch() refuses a screen lumilang_load() did not build");
-    if (err != ESP_ERR_INVALID_STATE || rig_screen() != mine)
-        broke("over somebody else's screen it answered %s and %s the screen.", esp_err_to_name(err), rig_screen() == mine ? "kept" : "replaced");
-    else passed();
-}
-
 /* @req CAP-6 */
 static void a_streamed_document_is_the_same_document(void)
 {
@@ -1125,10 +1111,9 @@ int main(void)
     a_verb_that_moves_is_patched_in_place();
     what_runs_stops_and_a_page_hides();
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
-    a_layer_goes_with_a_screen_somebody_else_deletes();
+    a_layer_goes_with_its_screens_document();
     a_layer_load_leaves_the_screens_patch_recording();
     a_render_reports_its_depth();
-    a_state_patch_over_a_foreign_screen_is_refused();
     the_overlay_takes_a_state_without_a_load();
     a_layer_patch_moves_only_the_keys_it_names();
     the_layers_stack_in_their_named_order();

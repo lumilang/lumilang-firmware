@@ -620,9 +620,7 @@ MUTATIONS = {
         ("the notice is the ground alone", "the ground alone is the screen up, and costs less", [
             (LUMILANG, "    lv_obj_add_event_cb(screen, ground_draw,", "    lv_obj_create(screen);\n    lv_obj_add_event_cb(screen, ground_draw,")]),
         ("the notice costs less than the document", "the ground alone is the screen up, and costs less", [
-            (LUMILANG, "    screen_replace(screen, old);   /* ours", "    lv_screen_load(screen); (void) old;   /* ours"),
-            (LUMILANG, "    if (s_tracked_scr) lv_obj_delete(s_tracked_scr);   /* ours, not up",
-             "    if (0) lv_obj_delete(s_tracked_scr);   /* ours, not up")]),
+            (LUMILANG, "    screen_forget();   /* the ground alone", "    (void) 0;   /* the ground alone")]),
         ("the notice says the update started", "it says the update started", [
             (LUMILANG, "strcmp(s_said, notice) && text_keep(&s_said, notice))", "strcmp(s_said, notice) && 0)")]),
         ("the rig reads the ground's words", "it says the update started", [
@@ -1019,9 +1017,8 @@ MUTATIONS = {
         ('a dismissed layer goes', 'and dismissing the layer takes it away', [
             (TREE_DOCUMENT, '    return scrim != TREE_NONE;\n}',
              '    return false;\n}')]),
-        ('a layer goes with its screen', 'a layer is gone from the top layer once its screen is deleted by somebody else', [
-            (TREE_ISLAND, '        tree_drop(tree, false);\n        s_tree_screen_gone(event);', '        s_tree_screen_gone(event);'),
-            (LUMILANG, '        s_tracked_scr = NULL;\n        forget_document();', '        s_tracked_scr = NULL;')]),
+        ('a layer goes with its screen', "a layer is gone from the top layer once its screen's document is dropped", [
+            (LUMILANG, '    screen_forget();   /* the ground alone', '    swap_out();   /* the ground alone')]),
         ("a sheet leaves the screen's patching", "a sheet rendered over the screen does not make the screen's next value rebuild", [
             (LUMILANG, '    sheet_clear(parent, true);\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);',
              '    sheet_clear(parent, true);\n    s_fp_describes_screen = false;\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);')]),

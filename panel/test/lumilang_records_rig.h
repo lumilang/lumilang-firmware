@@ -38,10 +38,8 @@ int32_t rig_width(const char *id);
 /* How far that record sits from centred in its parent, as a centre alignment's offset: what `at` places; false: none
  * shown. */
 bool rig_offset(const char *id, int32_t *x, int32_t *y);
-/* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
+/* The document and its trees dropped, the way an update clears the glass (lumilang_unload() then lumilang_resume()). */
 void rig_screen_replace(void);
-/* Another screen shown, the document's kept behind it, as a settings screen covers it. */
-void rig_screen_other(void);
 /* How often the display has been asked to redraw, an area marked by LVGL or by the records, since the last frame
  * drew. */
 int rig_invalidated(void);
@@ -54,13 +52,11 @@ int rig_rows_in(bool top);
 bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
 /* The top layer's object, under which the tree dump gives the host's layers (lumilang_layers_name()), as a pane. */
 void *rig_overlay(void);
-/* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
- * objects among them, one line each; whether the top layer is hidden. */
+/* The screen's tree up, as an address to compare (NULL: the ground); the ground's words; whether layers are refused. */
 const void *rig_screen(void);
-int rig_children(void);
 const char *rig_shown(void);
 bool rig_layers_refused(void);
-/* The screen up watched from now on: whether it has been deleted since. */
+/* The screen up watched from now on: whether a new one has replaced it and freed it since. */
 void rig_watch_screen(void);
 bool rig_watched_gone(void);
 /* Bytes LVGL's pool and the C heap hold: a records document lives in the heap, its screen in the pool. */
@@ -104,6 +100,8 @@ int32_t rig_bar(const char *id, int32_t min, int32_t max);
 uint16_t rig_pixel(int32_t x, int32_t y);
 /* lumilang.c's own count of screens built (LUMILANG_TEST_COUNTERS): a patch leaves it where it was. */
 int lumilang_builds_debug(void);
+const void *lumilang_screen_debug(void);
+int lumilang_trees_debug(void);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)
