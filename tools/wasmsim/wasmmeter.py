@@ -34,9 +34,9 @@ from wasmcheck import IMM, IMM_FC, leb, skip_imm, wname  # noqa: E402
 
 enc, vec, section = wasmcheck._u, wasmcheck._vec, wasmcheck._sec
 
-# widget_text() runs once per dumped @@W line, in order: the widget map.
+# dump_plane_row() runs once per dumped plane line, in order: the plane map.
 DEFAULT_SCOPES = ("lumilang_patch", "lv_timer_handler", "lv_refr_now",
-                  "tick_bracket", "lv_obj_redraw:1", "widget_text:0", "flush_cb")
+                  "tick_bracket", "lv_obj_redraw:1", "dump_plane_row:0", "flush_cb")
 RECORDS_SCOPES = ("tree_draw:2", "tree_dump_fields:0")
 
 I32 = 0x7F

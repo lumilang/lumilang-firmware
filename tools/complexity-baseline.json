@@ -188,10 +188,6 @@
    40,
    261
   ],
-  "plugin/host/os/host_scenario.c::reveal": [
-   22,
-   72
-  ],
   "plugin/host/real/real_cap_https.c::request_ok": [
    22,
    40

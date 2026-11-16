@@ -22,6 +22,7 @@ and the first step of each must stay within its bound, which the whole-area repa
            (an alarm tag, a heading whose colour follows a direction) is repainted in place too, its box laid out again.
   lists    a value beside an `each`, and the list's own array growing, shrinking, emptying or changing an item: the
            value is patched, the list's rows realised again where it stands, a hugging list too; no screen rebuild.
+           A list shrunk and grown back on one tree shows the rows it parked again (`--then-state`).
   trend    a state that changes another key adds a sample the trace already holds: a flat trace repaints nothing (the
            network screen's trend, its whole 91 k px box on every message before).
   runs     a `shapes` group a patch shows or hides, holding repeats stored once as templates (boxes in even steps, ticks
@@ -29,12 +30,13 @@ and the first step of each must stay within its bound, which the whole-area repa
            their `hidden`, `at` or `rotate` repaint the instances it changes, and nothing is stale.
 """
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from render_test_util import ROOT, clock_faces_render_binary, patch_step, step_verdict, verdicts  # noqa: E402
+from render_test_util import ROOT, clock_faces_render_binary, patch_step, render_at, step_verdict, verdicts  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from lumilangvalues import calc, pick, read  # noqa: E402
 
@@ -130,6 +132,7 @@ LIST_STEPS = [({"note": "a", "motion": MOTION}, {"note": "b", "motion": MOTION},
     ({"note": "a", "motion": MOTION}, {"note": "a", "motion": now}, None) for now in
     (MOTION + MOTION[:1], MOTION[:1], [], [dict(MOTION[0], ago="3 min")] + MOTION[1:], MOTION[::-1])] + [
     ({"note": "a", "motion": was}, {"note": "a", "motion": MOTION}, None) for was in (MOTION[:1], [])]
+LIST_CHAINS = [[MOTION, [], MOTION[:2]], [MOTION, MOTION[:1], MOTION + MOTION[:1]], [MOTION[:1], MOTION, MOTION[:1]]]
 
 TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "label", "text": read("note")},
@@ -193,6 +196,18 @@ CASES = [
 ]
 
 
+def chain_step(exe, doc, motions):
+    """Patches through `motions` on one tree: its phases, the area the last invalidated, and whether its last
+    framebuffer hash (`--inval`) is the last state's built fresh."""
+    def run(args):
+        r = render_at(exe, doc, W, H, ["--partial", *args, "--phases", "2", "--inval"], "hearth-dark")
+        return (json.loads(re.search(r"^@@PHASES (\{.*\})$", r.stdout, re.M).group(1)),
+                [json.loads(m) for m in re.findall(r"^@@INV (\{.*\})$", r.stderr, re.M)])
+    states = [json.dumps({"note": "a", "motion": m}) for m in motions]
+    ph, inv = run(["--state", states[0], "--again-state", states[1], *sum((["--then-state", m] for m in states[2:]), [])])
+    return ph, inv[-1]["area_px"], inv[-1]["fb"] == run(["--state", states[-1]])[1][0]["fb"]
+
+
 def main():
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     fails = steps = 0
@@ -206,6 +221,11 @@ def main():
                 narrow = bound is None or area < bound
                 fails += step_verdict(f"{name} {moved}", ph, area, same, narrow and not ph.get("patch_rebuilt"))
                 steps += 1
+        doc = Path(tmp) / "lists.lumi.json"
+        for motions in LIST_CHAINS:
+            ph, area, same = chain_step(exe, doc, motions)
+            fails += step_verdict(f"lists rows {' -> '.join(str(len(m)) for m in motions)}", ph, area, same, area < W * H)
+            steps += 1
     return verdicts(steps, fails)
 
 
