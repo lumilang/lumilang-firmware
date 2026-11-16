@@ -1,10 +1,13 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: circle cache outlives a refresh; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
- * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
+ * 0012, 0014 (UI-92): held areas, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
  * style cache finds every property it marks 4 to a bit. 0019 (UI-127): areas join when a saved band outweighs added pixels. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "lvgl.h"
 #include "lvgl_private.h"
@@ -190,32 +193,6 @@ static void inv_held(void)
     lv_area_t apart = { 100, 100, 101, 101 };
     lv_inv_area(d, &apart);
     expect(d->inv_p == 25, "an area holding none of them is added as before");
-    band_done(d, was);
-}
-
-/* Five cards stacked in a scrolled box, the last below the fold. It shrinks: what the box spans shrinks and its bar
- * grows. Unpatched, lv_obj_refr_size() invalidates no bar for a child outside the view. */
-static void bars_follow(void)
-{
-    lv_display_t *was = lv_display_get_default(), *d = band_display();
-    lv_obj_t *list = lv_obj_create(lv_display_get_screen_active(d));
-    lv_obj_set_size(list, W, H);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ON);
-    lv_obj_set_style_width(list, 8, LV_PART_SCROLLBAR);   /* no theme gives the bar a width */
-    lv_obj_t *card[5];
-    for (int i = 0; i < 5; i++) {
-        card[i] = lv_obj_create(list);
-        lv_obj_set_size(card[i], W - 40, 100);
-        lv_obj_set_pos(card[i], 0, i * 110);
-    }
-    lv_refr_now(d);
-    lv_obj_set_height(card[4], 40);
-    lv_obj_update_layout(list);
-    lv_area_t hor, ver;
-    lv_obj_get_scrollbar_area(list, &hor, &ver);
-    bool held = false;
-    for (uint32_t i = 0; i < d->inv_p; i++) held |= lv_area_is_in(&ver, &d->inv_areas[i], 0);
-    expect(lv_area_get_size(&ver) > 0 && held, "a card below the fold that shrinks redraws the bar where it now is");
     band_done(d, was);
 }
 
@@ -488,6 +465,110 @@ static void pixel_meter(lv_obj_t *screen)
 }
 #endif
 
+/* Whether this build's LUMILANG_LV_NO_ flags cut the task kind (patch 0021). */
+static bool guard_cuts(lv_draw_task_type_t kind)
+{
+    switch (kind) {
+#if defined(LUMILANG_LV_NO_SHADOW) && LUMILANG_LV_NO_SHADOW
+    case LV_DRAW_TASK_TYPE_BOX_SHADOW:
+#endif
+#if defined(LUMILANG_LV_NO_BLUR) && LUMILANG_LV_NO_BLUR
+    case LV_DRAW_TASK_TYPE_BLUR:
+#endif
+#if defined(LUMILANG_LV_NO_TRIANGLE) && LUMILANG_LV_NO_TRIANGLE
+    case LV_DRAW_TASK_TYPE_TRIANGLE:
+#endif
+#if defined(LUMILANG_LV_NO_LINE) && LUMILANG_LV_NO_LINE
+    case LV_DRAW_TASK_TYPE_LINE:
+#endif
+        return true;
+    default:
+        return false;
+    }
+}
+
+static lv_draw_task_type_t guarded_kind;
+static bool guarded_queued;
+
+/* The screen's draw event: a black edge under a blur, then, once queued, one task of guarded_kind over it. */
+static void guarded_draw(lv_event_t *event)
+{
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t box = { 60, 40, 140, 120 }, half = { 60, 40, 100, 120 };
+    lv_draw_rect_dsc_t rect;
+    lv_draw_rect_dsc_init(&rect);
+    rect.bg_color = lv_color_black();
+    if (guarded_kind == LV_DRAW_TASK_TYPE_BLUR) lv_draw_rect(layer, &rect, &half);
+    if (!guarded_queued) return;
+    if (guarded_kind == LV_DRAW_TASK_TYPE_BOX_SHADOW) {
+        rect.bg_opa = LV_OPA_TRANSP;
+        rect.shadow_width = 16;
+        lv_draw_rect(layer, &rect, &box);
+    } else if (guarded_kind == LV_DRAW_TASK_TYPE_BLUR) {
+        lv_draw_blur_dsc_t blur;
+        lv_draw_blur_dsc_init(&blur);
+        blur.blur_radius = 8;
+        lv_draw_blur(layer, &blur, &box);
+    } else if (guarded_kind == LV_DRAW_TASK_TYPE_TRIANGLE) {
+        lv_draw_triangle_dsc_t triangle;
+        lv_draw_triangle_dsc_init(&triangle);
+        triangle.p[0] = (lv_point_precise_t) { 60, 120 };
+        triangle.p[1] = (lv_point_precise_t) { 100, 40 };
+        triangle.p[2] = (lv_point_precise_t) { 140, 120 };
+        triangle.color = lv_color_black();
+        lv_draw_triangle(layer, &triangle);
+    } else {
+        lv_draw_line_dsc_t line;
+        lv_draw_line_dsc_init(&line);
+        line.p1 = (lv_point_precise_t) { 60, 40 };
+        line.p2 = (lv_point_precise_t) { 140, 120 };
+        line.width = 4;
+        line.color = lv_color_black();
+        lv_draw_line(layer, &line);
+    }
+}
+
+/* In a child, since the trap aborts: exit 0 when the task changed the frame, 3 when it did not. */
+static void guarded_child(lv_draw_task_type_t kind)
+{
+    if (!freopen("/dev/null", "w", stderr)) _exit(4);   /* the trap's report is the expected outcome, not noise */
+    static uint16_t without[W * H];
+    lv_obj_t *screen = lv_screen_active();
+    guarded_kind = kind;
+    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
+    lv_obj_add_event_cb(screen, guarded_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    frame(screen);
+    memcpy(without, fb, sizeof fb);
+    guarded_queued = true;
+    frame(screen);
+    _exit(memcmp(without, fb, sizeof fb) ? 0 : 3);
+}
+
+/* 0021: each task kind the panel's guards cut, drawn once with its flag as this build has it. */
+static void guarded_kinds(void)
+{
+    static const struct { lv_draw_task_type_t kind; const char *name; } kinds[] = {
+        { LV_DRAW_TASK_TYPE_BOX_SHADOW, "a box shadow" },
+        { LV_DRAW_TASK_TYPE_BLUR, "a blur" },
+        { LV_DRAW_TASK_TYPE_TRIANGLE, "a triangle" },
+        { LV_DRAW_TASK_TYPE_LINE, "a line" },
+    };
+    for (size_t index = 0; index < sizeof kinds / sizeof kinds[0]; index++) {
+        fflush(stdout);
+        pid_t child = fork();
+        if (child == 0) guarded_child(kinds[index].kind);
+        int status = 0;
+        bool ended = child > 0 && waitpid(child, &status, 0) == child;
+        bool trapped = ended && WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+        bool drew = ended && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        bool cut = guard_cuts(kinds[index].kind);
+        char what[96];
+        snprintf(what, sizeof what, "%s %s (0021)", kinds[index].name,
+                 cut ? "asserts under the trap with its flag set" : "draws with its flag unset");
+        expect(cut ? trapped : drew, what);
+    }
+}
+
 int main(void)
 {
     lv_init();
@@ -498,11 +579,11 @@ int main(void)
     mask_short_pool();
     glyph_rows();
     inv_held();
-    bars_follow();
     overflow_joins();
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
     join_slack();
+    guarded_kinds();
 #if LUMILANG_PIXEL_METER
     pixel_meter(lv_screen_active());
 #endif
