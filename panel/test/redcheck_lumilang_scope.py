@@ -3,7 +3,7 @@
 
     python3 panel/test/redcheck_lumilang_scope.py
 
-Evidence for the suite, not part of it (redcheck_lumilang_action.py's shape):
+Evidence for the suite, not part of it:
 for each branch that decides how a name reads in a component scope, it breaks
 panel/main at exactly that line, rebuilds render_harness, runs
 test_lumilang_templates.py, test_lumilang_scope.py and test_lumilang_expand.py, records what went red and puts the bytes it read
