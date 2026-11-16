@@ -11,7 +11,8 @@ $GH_TOKEN) and, when either ends failed, cancelled or timed out, writes the reas
 $RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each fails at
 once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log. A step
 whose script names `ci-trees`, `ci9-stop` or `ci_stop.py red` (taking back and parking the build trees,
-the reports) is left to run. A job that ends first is untouched: its result is its own.
+the reports) is left to run. A job that ends first is untouched: its result is its own. The step that starts `watch` is skipped on the pull request
+whose head branch is EXEMPT_BRANCH, so that one runs every step.
 
 GitHub skips a step whose `if:` names no status function once an earlier step failed, so in the RUN_ALL
 jobs every step but the gate names one (`!cancelled()` for a check; in the panel and lvglcmp jobs only the steps after
@@ -43,6 +44,8 @@ SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
 OS_JOBS = ("os-e2e", "os-e2e-web")
 RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "lvglcmp")
 RED_STEPS = "./.github/actions/red-steps"
+STOP_ACTION = ".github/actions/os-host-tier/action.yml"   # starts `watch`
+EXEMPT_BRANCH = "lv-obj-records-poc"   # its pull request runs every step, so every red shows
 # Each job's last setup step: the steps up to it stop at a red one, the steps after it run whatever it said.
 SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "lvglcmp": "Take the parked host build tree back (CI-12)"}
 # A command that is a test: a script named test_*, or one given `check` or `selftest`; `ci_when.py ... -- CMD` runs CMD.
@@ -183,14 +186,24 @@ def run_all_findings(job_id, steps):
                   [f"{job_id}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"])
 
 
+def stop_findings(action_text):
+    """The step that starts `watch` must skip itself on the exempt head branch, or a red cheap job hides that pull request's OS steps. @req CI-9"""
+    want = f"github.head_ref != '{EXEMPT_BRANCH}'"
+    steps = (ci_workflow.parse(action_text).get("runs") or {}).get("steps") or []
+    if [step.get("if") for step in steps if "ci_stop.py watch" in str(step.get("run", ""))] == [want]:
+        return []
+    return [f"{STOP_ACTION}: the one step that runs `ci_stop.py watch` lacks `if: {want}`, so a red cheap job stops the {EXEMPT_BRANCH} pull request's OS steps"]
+
+
 def ends_red(last):
     """Whether a job's last step runs `red`, itself or through RED_STEPS, under `failure()`."""
     return ("ci_stop.py red" in str(last.get("run", "")) or last.get("uses") == RED_STEPS) and "failure()" in str(last.get("if", ""))
 
 
 def findings(workflow):
-    """run_all_findings for each RUN_ALL job, then each step of any job with no timeout of its own within its job's."""
+    """run_all_findings for each RUN_ALL job, the stop step's exception, then each step of any job with no timeout of its own within its job's."""
     out = [finding for job_id in RUN_ALL for finding in run_all_findings(job_id, ci_workflow.steps(workflow["jobs"][job_id]))]
+    out += stop_findings(Path(ci_workflow.ROOT, STOP_ACTION).read_text())
     action = Path(ci_workflow.ROOT, RED_STEPS, "action.yml")
     if "run: python3 tools/ci_stop.py red\n" not in (action.read_text() if action.exists() else ""):
         out.append(f"{RED_STEPS}/action.yml does not run `python3 tools/ci_stop.py red`")
@@ -467,6 +480,7 @@ def selftest():
     step.kill()
     check("the stopped step's own stdout receives the line", "failed first (CI-9 stop)" in got)
     selftest_red(check)
+    selftest_exempt(check)
     return 0 if ok else 1
 
 
@@ -548,6 +562,16 @@ def selftest_red(check):
     selftest_dropped(check)
 
 
+def selftest_exempt(check):
+    """The step that starts the stop skips the exempt pull request; copies with that dropped or aimed at another branch are named."""
+    real = Path(ci_workflow.ROOT, STOP_ACTION).read_text()
+    unguarded = real.replace(f"      if: github.head_ref != '{EXEMPT_BRANCH}'\n", "")
+    elsewhere = real.replace(EXEMPT_BRANCH, "main")
+    check("the step that runs `watch` skips the exempt head branch", not stop_findings(real))
+    check("a mutant without that `if:` fails, and so does one that names another branch",
+          unguarded != real and elsewhere != real and len(stop_findings(unguarded)) == 1 and len(stop_findings(elsewhere)) == 1)
+
+
 def selftest_dropped(check):
     """Each way a test's failure leaves its step green under `bash -e`, and the forms that keep it."""
     batch20 = ("python3 tools/ci_shard.py --step 'os-e2e/A state look' --check || exit 0\npython3 lumilang/test_focus_layers.py\n"
@@ -583,7 +607,7 @@ if __name__ == "__main__":
         print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} (of {' and '.join(SETUP_UNTIL)} after their setup) "
               "runs after a red one, and each job ends "
               f"naming them; no step of {', '.join(OS_JOBS)} hides a test behind a red one; every step has its timeout; no run block "
-              "of any workflow drops a test's failure")
+              "of any workflow drops a test's failure; the step that starts the stop skips the exempt pull request")
         sys.exit(1 if found else 0)
     if cmd == "selftest":
         sys.exit(selftest())
