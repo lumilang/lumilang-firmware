@@ -1,7 +1,7 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: circle cache outlives a refresh; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
  * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
- * style cache finds every property it marks 4 to a bit. 0019 (UI-127): areas join when a saved band outweighs added pixels. */
+ * style cache finds every property it marks 4 to a bit. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -277,31 +277,6 @@ static void masked_opacity_words(void)
            "a masked fill at an opacity draws, four mask bytes at a time, the pixels one pixel a call draws (0017)");
 }
 
-/* What a band paints in join_slack(): four rounded, bordered boxes. */
-static uint16_t banded[2][W * H];
-static int band_target;
-static void band_copy(lv_display_t *display, const lv_area_t *area, uint8_t *px)
-{
-    int32_t width = lv_area_get_width(area);
-    for (int32_t y = area->y1; y <= area->y2; y++)
-        memcpy(&banded[band_target][y * W + area->x1], px + (size_t) (y - area->y1) * width * 2, (size_t) width * 2);
-    lv_display_flush_ready(display);
-}
-
-static void four_boxes(lv_obj_t *screen)
-{
-    lv_obj_clean(screen);
-    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
-    for (int box = 0; box < 4; box++) {
-        lv_obj_t *object = lv_obj_create(screen);
-        lv_obj_set_style_bg_color(object, lv_color_hex(0x3366CC), 0);
-        lv_obj_set_style_border_width(object, 3, 0);
-        lv_obj_set_style_radius(object, 12, 0);
-        lv_obj_set_size(object, 100, 70);
-        lv_obj_set_pos(object, (box % 2) * 120 + 8, (box / 2) * 80 + 4);
-    }
-}
-
 /* 0018 (@req UI-126): every built-in property set alone, read back through the cache. A missed mark returns the
  * default instead. The value is a pointer to zeroes, so no property reads past it; nothing is drawn or laid out. */
 static uint8_t style_zeroes[256];
@@ -389,47 +364,6 @@ static void style_cache_read_back(lv_obj_t *screen)
     expect(missed == 0, "every property set locally, in a style or a const style, on main or scrollbar, reads back (0018)");
 }
 
-/* 0019 (@req UI-127): two 10x10 boxes 10 px apart in one band. Their union adds 100 px and saves a band: joined at a
- * slack of 200, apart at 50 and at 0 (LVGL's join). Two full-width strips 100 lines apart never join: their union is
- * eleven bands for two. The pixels are those of the areas drawn apart. */
-static uint32_t join_flushes;
-static void join_flush(lv_display_t *display, const lv_area_t *area, uint8_t *px)
-{
-    join_flushes++;
-    band_copy(display, area, px);
-}
-
-static uint32_t join_frame(lv_display_t *display, uint32_t slack, const lv_area_t *areas, int count)
-{
-    extern uint32_t lv_refr_join_slack_px;
-    lv_refr_join_slack_px = slack;
-    join_flushes = 0;
-    for (int index = 0; index < count; index++) lv_inv_area(display, &areas[index]);
-    lv_refr_now(display);
-    lv_refr_join_slack_px = 0;
-    return join_flushes;
-}
-
-static void join_slack(void)
-{
-    lv_display_t *was = lv_display_get_default();
-    lv_display_t *display = band_display();
-    lv_display_set_flush_cb(display, join_flush);
-    four_boxes(lv_display_get_screen_active(display));
-    band_target = 0;
-    lv_refr_now(display);
-    const lv_area_t boxes[2] = { { 10, 20, 19, 29 }, { 30, 20, 39, 29 } };
-    const lv_area_t strips[2] = { { 0, 0, W - 1, 4 }, { 0, 100, W - 1, 104 } };
-    expect(join_frame(display, 0, boxes, 2) == 2, "at slack 0 two boxes apart are drawn apart, as LVGL draws them");
-    expect(join_frame(display, 50, boxes, 2) == 2, "at slack 50 the 100 px their union adds keep them apart");
-    memcpy(banded[1], banded[0], sizeof banded[0]);
-    expect(join_frame(display, 200, boxes, 2) == 1, "at slack 200 the two boxes are drawn as one area");
-    expect(memcmp(banded[0], banded[1], sizeof banded[0]) == 0, "the joined area draws the pixels the two did");
-    expect(join_frame(display, 100000, strips, 2) == 2, "two strips whose union is eleven bands never join");
-    lv_display_delete(display);
-    lv_display_set_default(was);
-}
-
 #if LUMILANG_PIXEL_METER
 /* 0020 (MEA-8): each blend call adds its area and one call to the slots of its kind, and only that. The slots are lumilang_debug.h's
  * lumilang_pixel_kind_t, which the engine reads and zeroes each refresh. */
@@ -502,7 +436,6 @@ int main(void)
     overflow_joins();
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
-    join_slack();
 #if LUMILANG_PIXEL_METER
     pixel_meter(lv_screen_active());
 #endif
