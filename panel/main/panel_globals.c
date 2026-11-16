@@ -135,11 +135,16 @@ static bool system_read(unsigned key, int32_t *value)
     default: return false;
     }
 }
-#else
+#elif defined(PANEL_GLOBALS_FIGURES)
 /* The host's figures: test_panel_globals.c, which includes this file, defines these. */
 static unsigned system_readable(void);
 static void system_start(unsigned want);
 static bool system_read(unsigned key, int32_t *value);
+#else
+/* Any other host build (the e-paper rig) reads no system figure. */
+static unsigned system_readable(void) { return 0; }
+static void system_start(unsigned want) { (void) want; }
+static bool system_read(unsigned key, int32_t *value) { (void) key; (void) value; return false; }
 #endif
 
 static unsigned wanted_of(const char *const *keys, int count)

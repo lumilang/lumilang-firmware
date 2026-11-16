@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include "lumilang_records_rig.h"
+#define PANEL_GLOBALS_FIGURES
 #include "panel_globals.c"   /* the injector itself, its port swapped for the fake clock below */
 
 bool panel_time_now(time_t *out) { (void) out; return false; }
