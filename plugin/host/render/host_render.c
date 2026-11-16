@@ -829,15 +829,19 @@ static int parse_doc_arg(int argc, char **argv, int *i, render_opts_t *o)
 static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
-    if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
-    if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
-    if (!strcmp(a, "--again2-doc") && *i + 1 < argc)   { o->again2_doc = argv[++*i]; return 1; }
-    if (!strcmp(a, "--then-state") && *i + 1 < argc && o->then_count < 8) { o->then_states[o->then_count++] = argv[++*i]; return 1; }
-    if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
-    if (!strcmp(a, "--expr-ref") && *i + 1 < argc) { o->expr_ref = argv[++*i]; return 1; }
-    if (!strcmp(a, "--flow-state") && *i + 1 < argc) { o->flow_state_id = argv[++*i]; return 1; }
-    if (!strcmp(a, "--bracket-ms") && *i + 1 < argc)   { o->bracket_ms = atoi(argv[++*i]); return 1; }
-    return 0;
+    if (!strcmp(a, "--anim-count")) { o->anim_count = 1; return 1; }
+    if (*i + 1 >= argc) return 0;
+    const char *value = argv[*i + 1];
+    if (!strcmp(a, "--again2-state"))     o->again2_state = value;
+    else if (!strcmp(a, "--again2-ms"))   o->again2_ms = atoi(value);
+    else if (!strcmp(a, "--again2-doc"))  o->again2_doc = value;
+    else if (!strcmp(a, "--then-state") && o->then_count < 8) o->then_states[o->then_count++] = value;
+    else if (!strcmp(a, "--expr-ref"))    o->expr_ref = value;
+    else if (!strcmp(a, "--flow-state"))  o->flow_state_id = value;
+    else if (!strcmp(a, "--bracket-ms"))  o->bracket_ms = atoi(value);
+    else return 0;
+    ++*i;
+    return 1;
 }
 
 /* @req UI-28 - --partial alongside the two repeatable array flags, so
@@ -1220,10 +1224,10 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
 {
     pump_clock_ms(esp_timer_get_time() / 1000
                   + (o->again2_ms >= 0 ? o->again2_ms : 0));
-    lumilang_report_t rep2 = { 0 };
-    esp_err_t err2 = render_file(o->again2_doc ? o->again2_doc : doc_path, o->again2_state, &rep2);
-    if (err2 != ESP_OK) {
-        fprintf(stderr, "lumilang_load (again2): %s\n", esp_err_to_name(err2));
+    lumilang_report_t report = { 0 };
+    esp_err_t result = render_file(o->again2_doc ? o->again2_doc : doc_path, o->again2_state, &report);
+    if (result != ESP_OK) {
+        fprintf(stderr, "lumilang_load (again2): %s\n", esp_err_to_name(result));
         exit(3);
     }
     printf("@@AGAIN2 {\"ms\":%d}\n", o->again2_ms);
