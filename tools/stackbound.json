@@ -520,11 +520,6 @@
   },
   "context_why": "What a task's stack holds besides its calls, esp32s3, IDF 5.5, measured from the headers and the ELF: an interrupt or context-switch frame, XT_STK_FRMSZ = 316 (xtensa_context.h), saved on the task's own stack before the handler moves to the ISR stack; the coprocessor save area at the top of every task stack, XT_CP_SIZE = 192 (port.c uxInitialiseStackCPSA); the TLS block, .flash.tdata = 16; and the 32 bytes CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK guards at the bottom. 316 + 192 + 16 + 32 = 556, rounded to the 16-byte stack alignment. No task wrapper: CONFIG_FREERTOS_TASK_FUNCTION_WRAPPER is off, so a task's function is its first frame.",
   "levels": {
-    "lumilang.c:build": {
-      "depth": 14,
-      "bytes": 384,
-      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of build() on the LVGL task: a document nested deeper is refused (adopt_doc) and never built (build). 14 x 384 = 5376 B of the task's 12288; 14 is the deepest that left 25% free on QEMU esp32s3's worst measured shape with the app-switch chain (#1534), 16 left 24%. Main before this was 1392 B a level (build_node 800 and build_children_inner 464 inlined every apply_*() helper), which is what left 2248 B on glass. A level is build 224 B, 320 B through a repeat (build_repeat 96); every part of its frame is LEVEL_PART or noinline (lumilang_internal.h), so lumilang.c's size cannot move it: equal at --param inline-unit-growth 0 to 400 (#1780)."
-    },
     "lv_obj_refr": {
       "depth": 18,
       "bytes": 416,
@@ -533,7 +528,7 @@
     "lumilang.c:lumis_value": {
       "depth": 32,
       "bytes": 384,
-      "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 288 B (lumis_instance 128, at most XP_DEPTH 8 of them): 8 x 288 + 24 x 160 = 6144 B at most, before any widget is built; pinned as build's (#1780). It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
+      "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 288 B (lumis_instance 128, at most XP_DEPTH 8 of them): 8 x 288 + 24 x 160 = 6144 B at most, before any widget is built (#1780). It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
     },
     "lumilang.c:compile_pick": {
       "depth": 8,
