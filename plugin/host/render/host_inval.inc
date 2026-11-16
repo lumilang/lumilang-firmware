@@ -44,7 +44,7 @@ static void inv_stack(char why, uint64_t px)
     t->depth = d, t->n = 1, t->px = px, t->why = why;
 }
 
-/* Whether LVGL will join its areas into one box on this one (patches/lvgl/0014): none holds it and all 32 are taken. */
+/* Whether the display's areas join into one box on this one (surface_keep(), lumilang_display.inc): none holds it and all 32 are taken. */
 static int inv_overflows(const lv_area_t *a)
 {
     if (s_disp->inv_p < LV_INV_BUF_SIZE) return 0;
