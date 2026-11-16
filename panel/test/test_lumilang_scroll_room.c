@@ -5,7 +5,7 @@
 #define SETTLE 1000   /* ms for the sweep after a lift to end */
 
 static char got[200];
-static lumilang_report_t rep;
+static lumilang_report_t report;
 
 #define CENTRED(node) "{\"lumilang\":1,\"id\":\"room\",\"root\":{\"type\":\"col\",\"justify\":\"center\",\"align\":\"center\",\"children\":[" node "]}}"
 /* A box 100 px tall, no padding, and one child 500 px tall. */
@@ -43,7 +43,7 @@ static void swipe(int32_t dx, int32_t dy)
 static void box_room(void)
 {
     world();
-    rig_load(BOX, NULL, &rep);
+    rig_load(BOX, NULL, &report);
     lumilang_dump_record_t view = row_of("view"), tall = row_of("tall");
     int32_t inset = tall.area.y1 - view.area.y1, overflow = 500 - (view.area.y2 - view.area.y1 + 1 - 2 * inset);
     snprintf(got, sizeof got, "view scrolls '%s' to %d, the child runs %d px past it", view.scroll, view.scroll_max, (int) overflow);
@@ -59,7 +59,7 @@ static void box_room(void)
 static void both_ways(void)
 {
     world();
-    rig_load(BOTH, NULL, &rep);
+    rig_load(BOTH, NULL, &report);
     lumilang_dump_record_t view = row_of("view"), card = row_of("c0");
     snprintf(got, sizeof got, "view scrolls '%s', %d px across", view.scroll, view.scroll_max);
     check("setup: a row written to scroll both ways has room across", !strcmp(view.scroll, "xy") && view.scroll_max > 0, got);
@@ -80,7 +80,7 @@ static void both_ways(void)
 static void floating(void)
 {
     world();
-    rig_load(PLACED, NULL, &rep);
+    rig_load(PLACED, NULL, &report);
     lv_area_t box, seen;
     lumilang_node_reveal("view", 80, &box, &seen);
     rig_run(rig_now() + SETTLE);
