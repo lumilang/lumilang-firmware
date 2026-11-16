@@ -1,60 +1,103 @@
 #!/usr/bin/env python3
-"""ci_par - run independent commands side by side and print each one's result whole, in the order given. @req CI-12
+"""ci_par - run commands, side by side or one after another, and print each one's result whole, in the order given. @req CI-12
 
-    python3 tools/ci_par.py [-j N] "NAME :: COMMAND"...
+    python3 tools/ci_par.py [-j N] [--timeout SECONDS] "NAME :: COMMAND"...
     python3 tools/ci_par.py selftest
 
-Each COMMAND runs under `bash -e`, output captured; N at a time (default 4). Afterwards, in argument
-order: `PASS NAME (12s)` alone, or `FAIL NAME (12s)` and everything it printed. Exit 1 if any failed.
-Only for commands that read shared inputs and write nowhere another one reads.
+Each COMMAND runs under `bash -e`, its output and errors captured together; N at a time (default 4). Every
+command runs whatever an earlier one did, so `-j 1` is the loop over a list of tests (CI-49). A command still
+running after --timeout seconds is stopped with everything it started. Afterwards, in argument order:
+`PASS NAME (12s)` alone, or `FAIL NAME (12s)` and everything it printed; then one `::error::` line naming each
+that failed, and exit 1. Side by side (N above 1) only for commands that read shared inputs and write nowhere
+another one reads.
 """
+import argparse
+import os
+import signal
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 
-def one(spec):
-    name, cmd = spec.split(" :: ", 1)
-    t = time.monotonic()
-    r = subprocess.run(["bash", "-e", "-c", cmd], capture_output=True, text=True)
-    return name, r.returncode, time.monotonic() - t, r.stdout + r.stderr
+def one(entry, timeout=None):
+    name, command = entry.split(" :: ", 1)
+    start = time.monotonic()
+    # Its own process group only under a timeout, so that a stop reaches what it started; else the step's signals do.
+    process = subprocess.Popen(["bash", "-e", "-c", command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, start_new_session=timeout is not None)
+    try:
+        out = process.communicate(timeout=timeout)[0]
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        out = process.communicate()[0] + f"stopped: still running after {timeout:g} s\n"
+    return name, process.returncode, time.monotonic() - start, out
 
 
-def run(specs, jobs):
+def run(entries, jobs, timeout=None):
     with ThreadPoolExecutor(jobs) as pool:
-        results = list(pool.map(one, specs))
-    for name, rc, secs, out in results:
-        print(f"{'PASS' if rc == 0 else 'FAIL'} {name} ({secs:.0f}s)")
-        if rc:
-            print("\n".join("    " + ln for ln in out.rstrip().splitlines()))
-    return 1 if any(rc for _, rc, _, _ in results) else 0
+        results = list(pool.map(lambda entry: one(entry, timeout), entries))
+    for name, code, seconds, out in results:
+        print(f"{'PASS' if code == 0 else 'FAIL'} {name} ({seconds:.0f}s)")
+        if code:
+            print("\n".join("    " + line for line in out.rstrip().splitlines()))
+    red = [name for name, code, _, _ in results if code]
+    if red:
+        print(f"::error::{len(red)} of {len(results)} failed: {', '.join(red)}")
+    return 1 if red else 0
+
+
+def quiet(*arguments):
+    """run(*arguments)'s exit status and what it printed."""
+    import contextlib
+    import io
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = run(*arguments)
+    return code, buffer.getvalue()
+
+
+def side_by_side_case():
+    code, text = quiet(["slow :: sleep 1; echo slow-out", "bad :: echo bad-out; exit 3", "good :: echo hidden"], 3)
+    lines = text.splitlines()
+    return (code == 1 and lines[0].startswith("PASS slow") and lines[1].startswith("FAIL bad") and "    bad-out" in lines
+            and "hidden" not in text and "slow-out" not in text)
+
+
+def one_after_another_case():
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="ci-par-") as scratch:
+        mark = os.path.join(scratch, "later")
+        code, text = quiet(["first :: exit 1", f"later :: touch {mark}", "last :: echo err >&2; false"], 1)
+        return (code == 1 and os.path.exists(mark) and text.splitlines()[-1] == "::error::2 of 3 failed: first, last"
+                and "    err" in text)
+
+
+def timeout_case():
+    start = time.monotonic()
+    code, text = quiet(["hangs :: sleep 30 & wait", "after :: true"], 1, 0.5)
+    return (code == 1 and time.monotonic() - start < 10 and "stopped: still running after 0.5 s" in text
+            and "PASS after" in text and text.splitlines()[-1] == "::error::1 of 2 failed: hangs")
 
 
 def selftest():
-    import contextlib
-    import io
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc = run(["slow :: sleep 1; echo slow-out", "bad :: echo bad-out; exit 3", "good :: echo hidden"], 3)
-    lines = buf.getvalue().splitlines()
-    ok = (rc == 1 and lines[0].startswith("PASS slow") and lines[1].startswith("FAIL bad")
-          and "    bad-out" in lines and "hidden" not in buf.getvalue() and "slow-out" not in buf.getvalue())
-    print("ci_par selftest:", "ok" if ok else "FAILED\n" + buf.getvalue())
-    return 0 if ok else 1
+    cases = {"side by side, in argument order: a pass alone, a fail with its output": side_by_side_case,
+             "one after another, a red first command runs the later ones and the end names each red one": one_after_another_case,
+             "a command past --timeout is stopped with what it started, named, and the next one runs": timeout_case}
+    failures = [name for name, case in cases.items() if not case()]
+    print("ci_par selftest:", "FAILED: " + "; ".join(failures) if failures else "ok")
+    return 1 if failures else 0
 
 
 def main():
-    argv = sys.argv[1:]
-    if argv == ["selftest"]:
+    if sys.argv[1:] == ["selftest"]:
         return selftest()
-    if not argv or argv[0] in ("-h", "--help") or not (argv[0] != "-j" or len(argv) > 2):
-        print(__doc__)
-        return 0 if argv and argv[0] in ("-h", "--help") else 2
-    jobs = 4
-    if argv[0] == "-j":
-        jobs, argv = int(argv[1]), argv[2:]
-    return run(argv, jobs)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("-j", dest="jobs", type=int, default=4, help="commands at a time (default 4)")
+    parser.add_argument("--timeout", type=float, help="seconds before a command is stopped")
+    parser.add_argument("entries", nargs="+", metavar="NAME :: COMMAND")
+    arguments = parser.parse_args()
+    return run(arguments.entries, arguments.jobs, arguments.timeout)
 
 
 if __name__ == "__main__":
