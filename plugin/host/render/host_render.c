@@ -497,7 +497,7 @@ static void usage(void)
         "              [--patch JSON] [--again-patch JSON]  (--state read in\n"
         "                            640-byte pieces and each patch merged in\n"
         "                            as trees, as lumilang-remote does - CAP-6)\n"
-        "              [--again2-state JSON --again2-ms N] [--anim-count]  (with --phases: a\n"
+        "              [--again2-state JSON --again2-ms N] [--again2-doc FILE] [--anim-count]  (with --phases: a\n"
         "                            second patch N ms into the settle frames)\n"
         "              [--then-state JSON]...  (with --phases: up to 8 more patches, in turn,\n"
         "                            each timed with the heap after it and its 30 settle frames)\n"
@@ -695,7 +695,7 @@ typedef struct {
     const char *again_doc;
     const char *theme, *again_theme;
     int again;
-    const char *again2_state;
+    const char *again2_state, *again2_doc;
     int again2_ms;
     const char *then_states[8];
     int then_count;
@@ -831,6 +831,7 @@ static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
     const char *a = argv[*i];
     if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
     if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--again2-doc") && *i + 1 < argc)   { o->again2_doc = argv[++*i]; return 1; }
     if (!strcmp(a, "--then-state") && *i + 1 < argc && o->then_count < 8) { o->then_states[o->then_count++] = argv[++*i]; return 1; }
     if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
     if (!strcmp(a, "--expr-ref") && *i + 1 < argc) { o->expr_ref = argv[++*i]; return 1; }
@@ -1220,7 +1221,7 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
     pump_clock_ms(esp_timer_get_time() / 1000
                   + (o->again2_ms >= 0 ? o->again2_ms : 0));
     lumilang_report_t rep2 = { 0 };
-    esp_err_t err2 = render_file(doc_path, o->again2_state, &rep2);
+    esp_err_t err2 = render_file(o->again2_doc ? o->again2_doc : doc_path, o->again2_state, &rep2);
     if (err2 != ESP_OK) {
         fprintf(stderr, "lumilang_load (again2): %s\n", esp_err_to_name(err2));
         exit(3);
