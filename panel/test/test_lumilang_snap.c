@@ -8,7 +8,7 @@
 #define SETTLE 1000   /* ms for the sweep after a lift to end */
 
 static char got[200];
-static lumilang_report_t rep;
+static lumilang_report_t report;
 
 #define PAGE(k, size) "{\"type\":\"box\",\"id\":\"p" #k "\"," size ",\"hidden\":\"{gone == " #k "}\"}"
 #define PAGES(size) PAGE(0, size) "," PAGE(1, size) "," PAGE(2, size) "," PAGE(3, size) "," PAGE(4, size)
@@ -38,7 +38,7 @@ static lumilang_dump_record_t pager(void)
 static void build(const char *doc, const char *state)
 {
     world();
-    rig_load(doc, state, &rep);
+    rig_load(doc, state, &report);
     lumilang_dump_record_t row;
     check("setup: the document built", rig_record("pager", &row), "no pager is shown");
 }
@@ -173,7 +173,7 @@ static void one_press(void)
     int32_t x = box.area.x2 - 4, y = (box.area.y1 + box.area.y2) / 2;
     rig_finger(x, y, true, rig_now() + 20);
     for (int step = 1; step <= 12; step++) rig_finger(x - step * 10, y, true, rig_now() + 10);
-    lumilang_patch("{\"gone\":-2}", &rep);
+    lumilang_patch("{\"gone\":-2}", &report);
     for (int step = 13; step <= 28; step++) rig_finger(x - step * 10, y, true, rig_now() + 10);
     rig_finger(x - 280, y, false, rig_now() + 10);
     rig_run(rig_now() + SETTLE);
