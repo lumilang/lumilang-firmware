@@ -46,7 +46,8 @@ PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
           "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
                     "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
-EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies", "Drag maths")}   # no line: Knob sweep runs Drag maths' binary
+EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies", "Drag maths",
+                        "Every red step of this part is named at its end")}   # no line: Knob sweep runs Drag maths' binary
 
 
 def sharded_steps(workflow, job):
