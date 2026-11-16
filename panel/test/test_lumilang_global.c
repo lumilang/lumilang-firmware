@@ -19,6 +19,10 @@ static const char *DOC = HOUR_DOC("");
 static const char *NIGHT =
     "{\"lumilang\":1,\"id\":\"n\",\"globals\":{\"g.time.hour\":12},\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\": \"label\", \"id\": \"moon\", \"text\": \"moon\", \"hidden\": \"{g.time.hour < 18}\"}]}}";
+static const char *TWO =
+    "{\"lumilang\":1,\"id\":\"t\",\"globals\":{\"g.time.hour\":12,\"g.time.valid\":0},\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\": \"label\", \"id\": \"h\", \"text\": \"{g.time.hour}\"},"
+    "{\"type\": \"label\", \"id\": \"v\", \"text\": \"{g.time.valid}\"}]}}";
 static const char *PLAIN =
     "{\"lumilang\": 1, \"id\": \"p\", \"root\": {\"type\": \"label\", \"id\": \"s\", \"text\": \"{plain}\"}}";
 static const char *COMP =
@@ -84,6 +88,24 @@ static void a_moved_global_patches_in_place_once(void)
     rig_run(rig_now() + 5);
     snprintf(got, sizeof got, "width %d straight after the apply, %d after a frame", (int) straight_after, (int) rig_width("h"));
     expect("and the screen is laid out at once, so a dump straight after describes it", straight_after == rig_width("h"));
+}
+
+static void a_moved_global_reads_again_only_its_readers(void)
+{
+    lumilang_report_t report;
+    uint32_t skipped_before, skipped, missed;
+    reset();
+    lumilang_load(TWO, NULL, &report);
+    lumilang_value_set_number("g.time.hour", 7);
+    lumilang_value_set_number("g.time.valid", 1);
+    lumilang_values_apply();
+    lumilang_keys_debug_counts(&skipped_before, &missed);
+    lumilang_value_set_number("g.time.hour", 8);
+    int applied = lumilang_values_apply();
+    lumilang_keys_debug_counts(&skipped, &missed);
+    snprintf(got, sizeof got, "apply %d, hour \"%s\", passed over %u", applied, text("h"), (unsigned) (skipped - skipped_before));
+    expect("a moved global reads again only the record that reads it",
+           applied == 1 && !strcmp(text("h"), "8") && !strcmp(text("v"), "1") && skipped - skipped_before == 1);
 }
 
 /* The ink `id` draws: each pixel's distance from the ground beside it, summed; a look that fades it lowers it. */
@@ -197,15 +219,15 @@ static void a_document_cannot_write_a_global(void)
 
 static void the_registry_is_bounded_and_says_so(void)
 {
-    enum { slots = 16 };   /* LUMILANG_GLOBAL_MAX, which stays inside lumilang.c */
+    enum { slots = 19 };   /* LUMILANG_GLOBAL_MAX, which stays inside lumilang.c */
+    static char keys[slots + 4][8];   /* a slot keeps its setter's key: these outlive the registry */
     reset();
-    char key[32];
     int taken = 0, had;
     bool quoted = lumilang_value_set_number("g.\"q", 1);   /* refused while there is room */
     lumilang_values_debug(&had);
     for (int key_index = 0; key_index < slots + 4; key_index++) {
-        snprintf(key, sizeof key, "g.t.k%d", key_index);
-        taken += lumilang_value_set_number(key, key_index);
+        snprintf(keys[key_index], sizeof keys[key_index], "g.t.k%d", key_index);
+        taken += lumilang_value_set_number(keys[key_index], key_index);
     }
     int count;
     lumilang_values_debug(&count);
@@ -231,6 +253,7 @@ static void an_ignored_set_is_cheap(void)
 }
 
 RUN_ALL(a_declared_global_reads_its_default_until_the_host_feeds_it, a_moved_global_patches_in_place_once,
+        a_moved_global_reads_again_only_its_readers,
         a_moved_global_restates_the_looks_that_read_it,
         a_set_nothing_reads_costs_nothing, the_host_hears_the_wanted_set_before_the_build_reads_it,
         a_structural_flip_is_one_patch_pass, a_component_reads_the_global_unscoped,

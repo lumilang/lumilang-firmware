@@ -62,6 +62,9 @@ CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_FREERTOS_HZ=1000
+# @req UI-164. CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS (g.sys.cpu) stays off until every
+# image links and boots with FreeRTOS software timers off: the counters keep timers.c
+# linked and start its task, about 2.5 KB of heap for nothing (DEC-316).
 # @req UI-90 @req DEV-21. A task that outgrows its stack panics at once, naming the task,
 # instead of writing over its neighbour: the end-of-stack watchpoint stops the
 # store that crosses it, the canary catches what slips past at the next switch.

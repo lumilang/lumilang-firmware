@@ -753,32 +753,35 @@ MUTATIONS = {
     ],
     "test_lumilang_global": [
         ('a global with no host value shows its default', 'shows its declared default, not a state key of that name', [
-            (GLOBAL, '    *out = lumiv_ok(v) ? v : d;',
-             '    *out = v;')]),
+            (GLOBAL, '    *out = fed ? lumiv_of(s_global_document, slot->node) : declared;',
+             '    *out = fed ? lumiv_of(s_global_document, slot->node) : lumiv_none();')]),
+        ('a moved global reads again only its readers', 'a moved global reads again only the record that reads it', [
+            (SCOPE, '        if (keys_noting()) rd_bucket((uint8_t) (global - 1));',
+             '        if (keys_noting()) rd_bucket(0);')]),
         ('a moved global is patched, nothing built', 'a moved global is patched into the widget bound to it', [
-            (LUMILANG, '    if (fast_patch(s_state_owned)) {\n        s_g_patches++;',
-             '    if (s_g_moved && fast_patch(s_state_owned)) {\n        s_g_patches++;')]),
+            (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
+             '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
         ('a patched global starts its look', 'a patched global starts the look whose condition it makes true', [
             (TREE_LOOKS, '            else if (en->cond == LC_BIND || en->cond == LC_CHANGE) any |= look_eval(&n, en, c, now);',
              '            else if (en->cond == LC_CHANGE) any |= look_eval(&n, en, c, now);')]),
         ('a feed under another screen patches nothing', "a feed while the document's screen is not the one shown", [
-            (LUMILANG, '    if (!retained_up()) return 0;\n    if (fast_patch(s_state_owned)) {',
-             '    if (fast_patch(s_state_owned)) {')]),
+            (LUMILANG, '    if (!retained_up()) return 0;\n    s_wr_on = s_server_pass = true;',
+             '    s_wr_on = s_server_pass = true;')]),
         ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
-             '    s_g_moved = true;')]),
+            (GLOBAL, '    if (s_global_want & (1u << slot))   /* the buckets global_of notes */\n        s_global_moved |=',
+             '    s_global_moved |=')]),
         ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
-            (GLOBAL, '    return g && (s_g_want & (1u << (g - s_global)));',
+            (GLOBAL, '    return g && (s_global_want & (1u << (g - s_global)));',
              '    return g != NULL;')]),
         ('the want callback only on a change', 'the want callback is silent for a document with no globals', [
-            (GLOBAL, '        if (s_g_want_cb) s_g_want_cb();',
-             '        (void) s_g_want_cb;')]),
+            (GLOBAL, '        if (s_global_want_callback) s_global_want_callback();',
+             '        (void) s_global_want_callback;')]),
         ('a hidden flip is one patch pass', 'a global that flips a `hidden` is one patch pass', [
-            (LUMILANG, '    if (fast_patch(s_state_owned)) {\n        s_g_patches++;',
-             '    if (s_g_moved && fast_patch(s_state_owned)) {\n        s_g_patches++;')]),
+            (LUMILANG, '    bool patched = fast_patch(s_state_owned);\n    s_wr_on = s_server_pass = false;\n    if (patched) {',
+             '    bool patched = false;\n    s_wr_on = s_server_pass = false;\n    if (patched) {')]),
         ('a component reads the global unscoped', "inside a component a declared global is the host's", [
-            (SCOPE, '    if (global_of(lumis_globals(t), name, len, &g)) {',
-             '    if (LUMIS_INDEX(s) == 0 && global_of(lumis_globals(t), name, len, &g)) {')]),
+            (SCOPE, '    unsigned global = global_of(lumis_globals(t), name, len, &g);',
+             '    unsigned global = LUMIS_INDEX(s) == 0 ? global_of(lumis_globals(t), name, len, &g) : 0;')]),
         ('a set naming a global is dropped', "a `set` naming a global is dropped: the host's value stays", [
             (LOCAL, '    if (global_is(owned_globals(), key, klen)) {\n',
              '    if (global_is(owned_globals(), key, klen)) {\n        char name[LUMILANG_NAME_LENGTH];\n        snprintf(name, sizeof name, "%.*s", (int) klen, key);\n        return lumilang_value_set_number(name, atof(lit)) && lumilang_values_apply() >= 0;\n')]),
@@ -786,25 +789,39 @@ MUTATIONS = {
             (GLOBAL, 'strpbrk(key, "\\"\\\\")',
              'strpbrk(key, "\\\\")')]),
         ('unchanged sets make one patch', 'a hundred thousand unchanged sets make at most one patch', [
-            (GLOBAL, '        return true;\n    g->kind = kind;',
-             '        (void) 0;\n    g->kind = kind;')]),
+            (GLOBAL, '        return true;\n    bool was_fed',
+             '        (void) 0;\n    bool was_fed')]),
     ],
     "test_panel_globals": [
         ('an hour document is fed once a minute', 'binding only g.time.hour, an hour of seconds is one patch', [
             (PANEL_GLOBALS, ': (uint32_t) (60000 - ms % 60000) + 20;',
              ': 1000u;')]),
         ('no time global, no timer', 'a document that declares no time global costs no feeding at all', [
-            (PANEL_GLOBALS, '    s_period = !want ? 0 :',
-             '    s_period = !want ? 60000 :')]),
+            (PANEL_GLOBALS, ' : !want ? 0 :',
+             ' : !want ? 60000 :')]),
         ('seconds tick only while declared', 'g.time.second is a 1 s timer only while a document declares it', [
-            (PANEL_GLOBALS, '(want & (1u << K_SECOND)) ? 1000 :',
-             '(want & (1u << K_SECOND)) ? 2000 :')]),
+            (PANEL_GLOBALS, '    s_period = each_second ? 1000 :',
+             '    s_period = each_second ? 2000 :')]),
         ('before a sync only valid is fed', 'an unsynced clock shows the declared defaults and valid 0', [
             (PANEL_GLOBALS, '        if (valid || k == K_VALID) lumilang_value_set_number(KEY[k], v[k]);',
              '        if (valid || k != K_VALID) lumilang_value_set_number(KEY[k], v[k]);')]),
-        ('the table is the contract', "the injector's keys are globals.json's time and battery keys", [
+        ('the table is the contract', "the injector's keys are globals.json's time, battery and system keys", [
             (PANEL_GLOBALS, '[K_WEEKDAY] = "g.time.weekday"',
              '[K_WEEKDAY] = "g.time.wday"')]),
+        ('no system key, no figure read', 'a document that declares no system key reads no system figure', [
+            (PANEL_GLOBALS, '    feed_system(s_system_want);',
+             '    feed_system(wanted_of(SYSTEM_KEY, S_N) | 1u);')]),
+        ('system keys ride the clock pass', 'declared system keys are fed once a second in the clock', [
+            (PANEL_GLOBALS, '    feed_system(s_system_want);\n    bool each_second',
+             '    bool each_second'),
+            (PANEL_GLOBALS, '    feed_and_plan();\n    lumilang_values_apply();\n    return true;',
+             '    feed_and_plan();\n    lumilang_values_apply();\n    feed_system(s_system_want);\n    lumilang_values_apply();\n    return true;')]),
+        ('an unmoved figure is no patch', 'a system figure that did not move makes no patch', [
+            (GLOBAL, '        return true;\n    bool was_fed',
+             '        (void) 0;\n    bool was_fed')]),
+        ('a figure the board lacks stays cleared', 'stay cleared where the board has none', [
+            (PANEL_GLOBALS, '    s_system_want = wanted_of(SYSTEM_KEY, S_N) & s_system_readable;',
+             '    s_system_want = wanted_of(SYSTEM_KEY, S_N);')]),
         ('an LCD level moves once a minute', 'a discharge from 100 to 0 % estimated from the voltage', [
             (PANEL_GLOBALS, '#define LCD_LEVEL_MS 60000',
              '#define LCD_LEVEL_MS 0')]),
@@ -830,8 +847,8 @@ MUTATIONS = {
             (PANEL_TIME, '0123456789+-,./:<>"',
              '0123456789+-,./:<>%"')]),
         ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
-            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
-             '    s_g_moved = true;')]),
+            (GLOBAL, '    if (s_global_want & (1u << slot))   /* the buckets global_of notes */\n        s_global_moved |=',
+             '    s_global_moved |=')]),
     ],
     "test_lumilang_guard": [
         ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [

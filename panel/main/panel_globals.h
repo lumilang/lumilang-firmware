@@ -1,8 +1,9 @@
 #pragma once
 /* The globals this firmware feeds a document (lumilang-tools globals.json, UI-89): g.time.*, from the panel's clock in the
- * zone Home Assistant gave it (HA-40), and g.batt.*, from the cell power_sleep reads (UI-125). Fed only while the
- * document on the glass declares a key; none declared costs one compare per UI loop and nothing else. UI task only.
- * @req UI-89 @req HA-40 @req UI-125 */
+ * zone Home Assistant gave it (HA-40), g.batt.*, from the cell power_sleep reads (UI-125), and g.sys.*, the panel's own
+ * heap, chip temperature and load (UI-164). Fed only while the document on the glass declares a key; none declared
+ * costs one compare per UI loop and nothing else. UI task only.
+ * @req UI-89 @req HA-40 @req UI-125 @req UI-164 */
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -15,7 +16,7 @@ void panel_globals_init(panel_globals_clock_t clock);
 /* From the UI loop: feeds what is wanted when it is due and patches once if any moved. True: it fed. */
 bool panel_globals_service(void);
 
-/* The feed period now: 0 none, 1000 while g.time.second is declared, else to the next minute. */
+/* The feed period now: 0 none, 1000 while g.time.second or a system key is declared, else to the next minute. */
 uint32_t panel_globals_period(void);
 
 /* @req UI-125. A reading of the cell, as power_sleep takes it: what g.batt.* is fed from. */
