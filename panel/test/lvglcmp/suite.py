@@ -366,6 +366,26 @@ def record_pixels(scenario, results, scratch):
             f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.raw.fb")
 
 
+def ladder(binary, plan):
+    """Per screen, the arm's rows at growing N up to the first that fails or is refused: the largest N up is its ceiling."""
+    rows = {}
+    for screen, counts in plan.items():
+        rows[screen] = []
+        for count in counts:
+            out, _, status = sh([str(binary), "--screen", screen, "--n", str(count), "--op", "build"])
+            pool, refused = at(out, "POOL"), bool(at(out, "REFUSED"))
+            rows[screen].append({"n": count, "rc": status, "refused": refused, "pool_max": max((row["max_used"] for row in pool), default=None)})
+            if status or refused:
+                break
+    return rows
+
+
+def ceiling(rows):
+    """The largest N an arm put up, per screen."""
+    return {screen: max((row["n"] for row in screen_rows if not row["rc"] and not row["refused"]), default=0)
+            for screen, screen_rows in rows.items()}
+
+
 def native_arm():
     """NATIVE's record: the raw arm's row per scenario, and its sections."""
     record = json.loads(NATIVE.read_text())
@@ -408,6 +428,9 @@ def run(bindir, quick=False, no_ir=False):
         record_pixels(sc, res, tmp)
         print(f"  {sc['id']}", file=sys.stderr)
     res["gaps"] = gap_rows(res, plan)
+    steps = {screen: counts for screen, counts in json.loads(SCENARIOS.read_text())["ladder"].items() if screen != "why"}
+    res["ladder"] = {"lumilang": ladder(bindir / "cmp.lumi.os", steps), "raw": json.loads(NATIVE.read_text())["ladder"]}
+    print(f"  ladder ceiling: lumilang {ceiling(res['ladder']['lumilang'])}, raw {ceiling(res['ladder']['raw'])}", file=sys.stderr)
     return res
 
 
