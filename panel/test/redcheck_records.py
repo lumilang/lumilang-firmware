@@ -3,7 +3,7 @@
 
     python3 panel/test/redcheck_records.py [--list] [driver ...]
 
-Evidence for the suite, not part of it (redcheck_lumilang_action.py's shape): for each claim of a test built with
+Evidence for the suite, not part of it: for each claim of a test built with
 lumilang_cc.run(records=True), it breaks the engine at the line that decides the claim, runs the test's driver and wants
 the claim's own check reported FAIL; then it puts back the bytes it read, in a `finally`. A claim whose check stays green
 prints NOT RED, a mutation that does not build BROKEN MUTATION, a claim already failing unmutated NOT GREEN FIRST; each
