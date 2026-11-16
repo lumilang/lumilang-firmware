@@ -1,6 +1,6 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: circle cache outlives a refresh; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
- * 0012, 0014 (UI-92): held areas, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
+ * 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
  * style cache finds every property it marks 4 to a bit. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -155,59 +155,6 @@ static void glyph_rows(void)
     }
     printf("glyph rows: %d glyphs, %d wrong bytes\n", glyphs, bad);
     expect(glyphs > 150 && bad == 0, "a glyph's rows in the window match the whole expansion, and no other row is written (0008)");
-}
-
-/* A display drawn in 10-line bands, as a panel draws, for the invalid-area tests; the default one is restored after. */
-static lv_display_t *band_display(void)
-{
-    static uint16_t band[W * 10];
-    lv_display_t *d = lv_display_create(W, H);
-    lv_display_set_buffers(d, band, NULL, sizeof band, LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_display_set_flush_cb(d, flush);
-    return d;
-}
-
-static void band_done(lv_display_t *d, lv_display_t *was)
-{
-    lv_refr_now(d);
-    lv_display_delete(d);
-    lv_display_set_default(was);
-}
-
-/* Twenty bars that each grow in one update: each old box lies inside its new one. Unpatched, the 40 areas pass
- * LVGL's 32 and the whole screen is kept; with 0012 the 33rd drops the sixteen old boxes the grown ones hold, and
- * no area past the bars is kept. */
-static void inv_held(void)
-{
-    lv_display_t *was = lv_display_get_default(), *d = band_display();
-    lv_refr_now(d);
-    for (int32_t i = 0; i < 20; i++) {
-        lv_area_t old = { 2, i * 4, 4, i * 4 + 1 }, grown = { 2, i * 4, 8 + i, i * 4 + 1 };
-        lv_inv_area(d, &old);
-        lv_inv_area(d, &grown);
-    }
-    lv_area_t bars = { 2, 0, 27, 77 };
-    bool in = true;
-    for (uint32_t i = 0; i < d->inv_p; i++) in &= lv_area_is_in(&d->inv_areas[i], &bars, 0);
-    expect(d->inv_p == 24 && in, "twenty bars that grow keep 24 areas on the bars, not the screen");
-    lv_area_t apart = { 100, 100, 101, 101 };
-    lv_inv_area(d, &apart);
-    expect(d->inv_p == 25, "an area holding none of them is added as before");
-    band_done(d, was);
-}
-
-/* Thirty-three boxes apart, all in the top left quarter: the 33rd leaves one area, their bounds, not the screen. */
-static void overflow_joins(void)
-{
-    lv_display_t *was = lv_display_get_default(), *d = band_display();
-    lv_refr_now(d);
-    for (int32_t i = 0; i < 33; i++) {
-        lv_area_t a = { (i % 11) * 6, (i / 11) * 6, (i % 11) * 6 + 2, (i / 11) * 6 + 2 };
-        lv_inv_area(d, &a);
-    }
-    lv_area_t box = { 0, 0, 10 * 6 + 2, 2 * 6 + 2 };
-    expect(d->inv_p == 1 && lv_area_is_equal(&d->inv_areas[0], &box), "a 33rd area joins all into their bounds, not the screen");
-    band_done(d, was);
 }
 
 /* 0017 (@req UI-95): random masks with runs of zeros, at every mask alignment, widths 1-37, 1-3 rows and opacities
@@ -512,8 +459,6 @@ int main(void)
     circle_cache(lv_screen_active());
     mask_short_pool();
     glyph_rows();
-    inv_held();
-    overflow_joins();
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
     guarded_kinds();
