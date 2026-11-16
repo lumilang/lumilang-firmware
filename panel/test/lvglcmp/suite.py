@@ -76,6 +76,7 @@ DETERMINISM
   it has not been observed to here.
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -90,6 +91,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 SCENARIOS = HERE / "scenarios.json"
 BASELINE = HERE / "baseline.json"
+# The raw arm, measured once on the last tree whose LVGL linked its objects with their patches (#4145), and never run again:
+# its figures, and the frame buffers of the `gap` scenarios gzipped by digest.
+NATIVE = ROOT / "benchmarks" / "lvglcmp-native.json"
 
 # How much worse a figure may get before `check` fails, per metric.
 #
@@ -354,9 +358,18 @@ def record_identity(scenario, arms, measured, results):
 
 def record_pixels(scenario, results, scratch):
     """How many pixels a `gap` scenario's two arms differ in: they draw different screens, and by how much is a figure."""
-    if scenario.get("gap") and len(results["scenarios"][scenario["id"]]["arms"]) > 1:
+    arms = results["scenarios"][scenario["id"]]["arms"]
+    if scenario.get("gap") and len(arms) > 1:
+        native = NATIVE.with_name(NATIVE.stem) / f"{arms['raw'].get('fb')}.fb.gz"
+        Path(f"{scratch}/{scenario['id']}.raw.fb").write_bytes(gzip.decompress(native.read_bytes()))
         results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
             f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.raw.fb")
+
+
+def native_arm():
+    """NATIVE's record: the raw arm's row per scenario, and its sections."""
+    record = json.loads(NATIVE.read_text())
+    return record["scenarios"], record["sections"], f"; the raw arm from {NATIVE.relative_to(ROOT)} ({record['commit'][:12]}, not re-run)"
 
 
 def run(bindir, quick=False, no_ir=False):
@@ -367,27 +380,29 @@ def run(bindir, quick=False, no_ir=False):
         plan = plan[:4]
 
     need_valgrind_unless_no_ir(no_ir)
-    have = [a for a in ("lumilang", "raw", "fastpath")
+    have = [a for a in ("lumilang", "fastpath")
             if (bindir / f"cmp.{a}.os").exists()]
     for a in have:
         refuse_the_mock(bindir / f"cmp.{a}.os")
+    native, native_sections, native_note = native_arm()
 
     res = {
         "taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block "
-                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale and lv_line on, with patch 0015, for the raw scale screens",
-        "arms": have,
-        "sections": {a: sections(bindir, a) for a in have},
+                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale and lv_line on, with patch 0015, for the raw scale screens" + native_note,
+        "arms": have + ["raw"],
+        "sections": {**{a: sections(bindir, a) for a in have}, "raw": native_sections},
         "scenarios": {},
         "identity": [],
         "pending_diff": [],
         "pending_done": [],
     }
     for sc in plan:
-        arms = [a for a in sc["arms"] if a in have]
+        arms = [a for a in sc["arms"] if a in res["arms"]]
         if not arms:
             continue
-        row = {a: measure(sc, a, bindir, tmp, no_ir) for a in arms}
+        row = {a: native.get(sc["id"], {"error": "not in the native record"}) if a == "raw" else measure(sc, a, bindir, tmp, no_ir)
+               for a in arms}
         res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
         record_identity(sc, arms, row, res)
         record_pixels(sc, res, tmp)

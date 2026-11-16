@@ -6,7 +6,8 @@
 Two binaries, never one:
 
     cmp.lumilang.<variant>   lumilang/engine/lumilang.c + luminode + the theme + a document
-    cmp.raw.<variant>     the same screens as lv_*() calls, and nothing else
+    cmp.stock.<variant>   the same screens as lv_*() calls, and nothing else, on stock LVGL objects: never
+                          the native figures, which suite.py reads from benchmarks/lvglcmp-native.json
 
 They are separate executables because half the question is what each arm
 costs in .bss, .data and .text, and a single binary carrying both arms cannot
@@ -117,7 +118,7 @@ ARMS = {
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
                         + _luminode(ENGINE) + LUMILANG_FONTS,
-    "raw":   lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,
+    "stock": lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,   # stock LVGL, unpatched objects
 }
 if FASTPATH:
     ARMS["fastpath"] = (lambda cj: [HERE / "arm_lumilang.c",
