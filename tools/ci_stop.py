@@ -18,7 +18,10 @@ jobs every step but the OS jobs' gate names one (`!cancelled()` for a check), an
 under `failure()`: it reads this run attempt's jobs (JOBS, $GH_TOKEN), takes the one on $RUNNER_NAME and names each red step;
 the steps that started after a CI-9 stop are counted, not named. It exits 1 whatever it could read. In the OS jobs a
 step runs at most one test (TEST) outside `tools/ci_par.py`, whose `-j 1` runs each whatever an earlier one did; every
-step of build.yml has a `timeout-minutes` no longer than its job's, so a hang ends in its own step. @req CI-49
+step of build.yml has a `timeout-minutes` no longer than its job's, so a hang ends in its own step. In no run block of any
+workflow or composite action can a test fail and leave its step green: a test before the last `&&` of a list that is not
+the script's last, one whose `||` neither exits nor records it, a pipe stage without pipefail, a background one, one in an
+`sh -c` without -e or a ci_par member, and one handed a program's output by `$( )` (`dropped`). @req CI-49
 """
 import datetime
 import json
@@ -181,7 +184,197 @@ def findings(workflow):
         out += [f"{job_id}/{ci_workflow.step_key(step)}: no `timeout-minutes` at most its job's {job.get('timeout-minutes')}"
                 for step in ci_workflow.steps(job)
                 if not 0 < (step.get("timeout-minutes") or 0) <= (job.get("timeout-minutes") or 360)]
+    return out + drop_findings("", workflow)
+
+
+# Read as bash reads a step's script, not line by line: what drops a test's failure under GitHub's `bash -e {0}`.
+WORD = r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|`[^`]*`|\$\((?:[^()]|\([^()]*\))*\)|\\.|[^\s;&|()'"`\\])+"""
+SHELL = re.compile(r"\\\n|[ \t]+|#[^\n]*|\d*[<>]&\d*-?|&>>?|&&|\|\||;;|[;&|\n()]|" + WORD)
+HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)")
+SEPARATORS = ("&&", "||", ";;", ";", "&", "|", "\n")
+GATES = ("ci_when.py", "ci_shard.py")   # their --check asks whether a step runs; it tests nothing
+PROGRAM = re.compile(r"\$\(\s*(?:python3|node|bash|sh|npm|git)\b")
+RAISES = re.compile(r"\bexit +(?:[1-9]|\"?\$)|^\s*false\b|\breturn +[1-9]|^\s*\w+=")   # an `||` handler that fails, or records it
+LEADING = ("then", "else", "do", "done", "fi", "esac", "!")
+
+
+def shell_tokens(script):
+    """Words and separators of a script; a heredoc's body, comments, blanks and line continuations dropped."""
+    lines, delimiter = [], None
+    for line in script.splitlines():
+        if delimiter:
+            delimiter = None if line.strip() == delimiter else delimiter
+            continue
+        lines.append(line)
+        found = HEREDOC.search(line.replace("<<<", ""))
+        delimiter = found.group(1) if found else None
+    return [token for token in SHELL.findall("\n".join(lines)) if token.strip(" \t") and token[0] != "#" and token != "\\\n"]
+
+
+def group_end(tokens, start):
+    """The index of the `}` or `)` that closes the group opened at `start`."""
+    depth = 0
+    for index in range(start, len(tokens)):
+        depth += (tokens[index] in ("{", "(")) - (tokens[index] in ("}", ")"))
+        if depth == 0:
+            return index
+    return len(tokens)
+
+
+def shell_stages(tokens):
+    """[stage, or a separator]: a stage is ('cmd', words) or ('group', tokens) for a { } or ( ) block."""
+    out, index = [], 0
+    while index < len(tokens):
+        if tokens[index] in ("{", "("):
+            end = group_end(tokens, index)
+            out.append(("group", tokens[index + 1:end]))
+            index = end + 1
+        elif tokens[index] in SEPARATORS:
+            out.append(tokens[index])
+            index += 1
+        else:
+            end = next((later for later in range(index, len(tokens)) if tokens[later] in SEPARATORS), len(tokens))
+            out.append(("cmd", tokens[index:end]))
+            index = end
+    return [stage for stage in out if stage != ("cmd", [])]
+
+
+def keywords(words, state):
+    """The command words without bash's keywords, updating state's condition, loop depth and set -e / pipefail."""
+    words = list(words)
+    while words and (words[0] in LEADING or words[0].endswith(")") and "(" not in words[0]):
+        head = words.pop(0)
+        state["loop"] += {"do": 1, "done": -1}.get(head, 0)
+        state["condition"] = state["condition"] and head not in ("then", "do")
+        state["negated"] |= head == "!"
+    if words[:1] and words[0] in ("if", "elif", "while", "until"):
+        state["condition"] = True
+        words.pop(0)
+    if words[:1] == ["set"]:
+        set_options(words, state)
+    header = words[:1] and words[0] in ("for", "case", "select") or words[-1:] and words[-1].endswith("()")
+    return [] if header else words
+
+
+def set_options(words, state):
+    """`set -e`, `set +e` and `set -o pipefail`, in the order a script gives them."""
+    flags = [word for word in words if word[:1] in "-+" and "e" in word and word not in ("-o", "+o")]
+    state["stops"] = flags[-1][0] == "-" if flags else state["stops"]
+    state["pipefail"] = state["pipefail"] or "pipefail" in words
+
+
+def and_or_lists(tokens, state):
+    """[(pipelines, operators, how it ends, state at its time)]: each pipeline a list of stages."""
+    out, pipes, operators = [], [[]], []
+    for stage in shell_stages(tokens) + ["\n"]:
+        if stage in ("&&", "||"):
+            pipes.append([])
+            operators.append(stage)
+        elif stage in ("\n", ";", ";;", "&"):
+            if pipes[0]:
+                out.append((pipes, operators, stage, dict(state)))
+            pipes, operators = [[]], []
+            state["negated"] = False
+        elif stage != "|":
+            words = keywords(stage[1], state) if stage[0] == "cmd" else None
+            if stage[0] == "group" or words:
+                pipes[-1].append(stage if words is None else ("cmd", words))
     return out
+
+
+def is_test(words):
+    """A command that tests: a test_* program, one given check, selftest or --check, ci_par, npm test or node --test."""
+    names = [word.rsplit("/", 1)[-1] for word in words if not re.match(r"\w+=", word)][:4]
+    if names[:1] in (["echo"], ["printf"]) or any(name in GATES for name in names):
+        return False
+    return (any(name.startswith("test_") or name == "ci_par.py" for name in names) or bool({"check", "selftest", "--check"} & set(names[1:3]))
+            or names[:2] in (["npm", "test"], ["node", "--test"]))
+
+
+def inner_script(words):
+    """(script, stops on error, pipefail) of `bash -ec '...'` or `sh -c '...'`, else None."""
+    flags = [word for word in words[1:] if word.startswith("-")]
+    body = next((word for word in words[1:] if not word.startswith("-")), "")
+    if words[:1] not in (["bash"], ["sh"]) or not any("c" in flag for flag in flags) or body[:1] not in "'\"" or not body:
+        return None
+    return body[1:-1], any("e" in flag for flag in flags), "pipefail" in words
+
+
+def reaches(pipes, operators, index, final, stops):
+    """Whether a failing pipeline `index` of an and-or list fails the script: a later `||` must fail too, else -e or the end."""
+    handler = next((later + 1 for later in range(index, len(operators)) if operators[later] == "||"), None)
+    if handler is not None:
+        return bool(RAISES.search(" ".join(word for _, value in pipes[handler] for word in value)))
+    return final or stops and index == len(pipes) - 1
+
+
+def dropped(script, stops=True, pipefail=False, outer=True):
+    """Each test in a script (text, or a group's tokens) whose failure cannot fail it; outer=False when its own status is dropped."""
+    state = {"condition": False, "loop": 0, "negated": False, "stops": stops, "pipefail": pipefail}
+    lists = and_or_lists(shell_tokens(script) if isinstance(script, str) else script, state)
+    out = []
+    for number, (pipes, operators, end, flags) in enumerate(lists):
+        final = number == len(lists) - 1 and flags["loop"] == 0
+        if flags["condition"] or flags["negated"]:   # a condition's status is read where it is written
+            continue
+        for index, pipe in enumerate(pipes):
+            for place, (kind, value) in enumerate(pipe):
+                counts = (outer and end != "&" and (place == len(pipe) - 1 or flags["pipefail"])
+                          and reaches(pipes, operators, index, final, flags["stops"]))
+                out += dropped_in_stage(kind, value, counts, flags)
+    return out
+
+
+def dropped_in_stage(kind, value, counts, flags):
+    """dropped() for one stage: a group, `bash -c`, ci_par's members and ci_when's command are scripts of their own."""
+    if kind == "group":
+        return dropped(value, flags["stops"], flags["pipefail"], counts)
+    words = value[value.index("--") + 1:] if "--" in value and any(word.endswith("ci_when.py") for word in value) else value
+    inner = inner_script(words)
+    if inner:
+        return dropped(*inner, outer=counts)
+    out = [found for member in queued_scripts(words) for found in dropped(member, outer=counts)]
+    if is_test(words) and not counts:
+        out.append(" ".join(words))
+    elif is_test(words) and any(PROGRAM.search(word) for word in words if word[:1] != "'"):   # single quotes expand nothing here
+        out.append(" ".join(words) + "  (a failing $( ) only empties the argument)")
+    return out
+
+
+def queued_scripts(words):
+    """The scripts a ci_par call runs, each under `bash -e`; none for any other command."""
+    if not any(word.endswith("ci_par.py") for word in words):
+        return []
+    return [word[1:-1].split(" :: ", 1)[-1] for word in words if word[:1] in "'\"" and word[-1:] == word[:1]]
+
+
+def shell_of(step, job, workflow):
+    """Whether the step's shell sets pipefail: GitHub's `shell: bash` does, its default `bash -e {0}` does not."""
+    shell = (step.get("shell") or ((job.get("defaults") or {}).get("run") or {}).get("shell")
+             or ((workflow.get("defaults") or {}).get("run") or {}).get("shell") or "")
+    return shell == "bash" or "pipefail" in shell
+
+
+def drop_findings(label, workflow):
+    """One finding per run block of any job in which a test can fail and leave the step green."""
+    out = []
+    for job_id, job in (workflow.get("jobs") or {}).items():
+        for step in ci_workflow.steps(job):
+            found = dropped(str(step.get("run") or ""), pipefail=shell_of(step, job, workflow)) if step.get("run") else []
+            if found:
+                out.append(f"{label}{job_id}/{ci_workflow.step_key(step)}: {len(found)} test(s) can fail and leave the step green "
+                           f"({'; '.join(command[:90] for command in found)}): give each a line of its own, or run them through ci_par")
+    return out
+
+
+def other_workflows(root=ci_workflow.ROOT):
+    """(label, workflow) of every workflow but build.yml and every composite action, as one job each."""
+    for path in sorted((root / ".github" / "workflows").glob("*.yml")):
+        if path.name != Path(ci_workflow.WORKFLOW).name:
+            yield f"{path.name}: ", ci_workflow.parse(path.read_text())
+    for path in sorted((root / ".github" / "actions").glob("*/action.y*ml")):
+        steps = (ci_workflow.parse(path.read_text()).get("runs") or {}).get("steps") or []
+        yield f"{path.parent.name}/action.yml: ", {"jobs": {"action": {"steps": steps}}}
 
 
 def red_steps(jobs, runner, stopped_since=None):
@@ -331,6 +524,31 @@ def selftest_red(check):
             code = red(reader(answer), runner, wait=lambda seconds: None)
         check(f"`red` exits 1 and says so when the steps are {name}", code == 1 and want in out.getvalue())
     check("`red` reads this run attempt's jobs", asked[0] == "a/repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100")
+    selftest_dropped(check)
+
+
+def selftest_dropped(check):
+    """Each way a test's failure leaves its step green under `bash -e`, and the forms that keep it."""
+    batch20 = ("python3 tools/ci_shard.py --step 'os-e2e/A state look' --check || exit 0\npython3 lumilang/test_focus_layers.py\n"
+               "python3 lumilang/test_states.py && python3 lumilang/test_text_label.py && python3 lumilang/test_focus_edit.py\n"
+               "python3 lumilang/test_focus_spatial.py")
+    check("batch 20's press step drops each test of its && chain but the last, and nothing else",
+          dropped(batch20) == ["python3 lumilang/test_states.py", "python3 lumilang/test_text_label.py"])
+    lose = {"|| true": "python3 t.py check || true\necho", "a pipe without pipefail": "python3 a/test_q.py | tee x",
+            "a group behind || true": "{ python3 a/test_q.py; echo; } || true", "&& in a loop": "for t in a b; do python3 x/test_$t.py && echo; done",
+            "sh -c without -e": "sh -c 'python3 a/test_a.py; echo'", "a ci_par member": "python3 tools/ci_par.py -j 1 'python3 a/test_a.py && x; y'",
+            "a background test": "python3 a/test_a.py &\nwait", "ci_par itself behind || true": "python3 tools/ci_par.py 'echo' || true",
+            "a lister's output in $( )": 'python3 w.py check --examples "$(python3 x.py --names)"'}
+    check("a test is found dropped behind " + ", ".join(lose), all(dropped(script) for script in lose.values()))
+    keep = {"the last list": "echo\npython3 a/test_x.py && python3 b/test_y.py", "|| rc=1": "python3 t.py check || rc=1\nexit $rc",
+            "|| { ...; exit 1; }": "python3 a.py check || { echo bad; exit 1; }\necho", "pipefail": "set -o pipefail\npython3 a/test_q.py | tee x\necho",
+            "a condition": "if python3 a/test_q.py; then echo; fi\necho", "bash -ec": "bash -ec 'python3 a/test_a.py; echo'",
+            "a heredoc": "cat <<'EOF'\npython3 a/test_a.py && x\nEOF\necho", "a gate": "python3 tools/ci_when.py --step x --check || exit 0\necho",
+            "a name read first": 'names=$(python3 x.py --names); python3 w.py check --examples "$names"\necho'}
+    check("none is found in " + ", ".join(keep), not any(dropped(script) for script in keep.values()))
+    workflow = {"jobs": {"logic": {"steps": [{"name": "chain", "run": batch20}, {"name": "piped", "shell": "bash", "run": "python3 a/test_q.py | tee x"}]}}}
+    check("a run block of any job is named once with its count, and `shell: bash` sets pipefail",
+          [finding.split(" (")[0] for finding in drop_findings("w.yml: ", workflow)] == ["w.yml: logic/chain: 2 test(s) can fail and leave the step green"])
 
 
 if __name__ == "__main__":
@@ -340,9 +558,10 @@ if __name__ == "__main__":
     if cmd == "red":
         sys.exit(red())
     if cmd == "check":
-        found = findings(ci_workflow.load())
+        found = findings(ci_workflow.load()) + [finding for label, workflow in other_workflows() for finding in drop_findings(label, workflow)]
         print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} runs after a red one, and each job ends "
-              f"naming them; no step of {', '.join(OS_JOBS)} hides a test behind a red one; every step has its timeout")
+              f"naming them; no step of {', '.join(OS_JOBS)} hides a test behind a red one; every step has its timeout; no run block "
+              "of any workflow drops a test's failure")
         sys.exit(1 if found else 0)
     if cmd == "selftest":
         sys.exit(selftest())
