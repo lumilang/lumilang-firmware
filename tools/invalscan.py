@@ -179,9 +179,9 @@ def scrolled(e):
     return any("lv_obj_scroll_by_raw" in s["fns"] for s in e["stacks"])
 
 
-def themed(e):
+def themed(event):
     """A theme that recolours at least 90 % of the screen (its ground) repaints it whole by right; one that changes less does not."""
-    return e["label"] == "theme" and e["changed_px"] * 10 >= e["screen_px"] * 9
+    return event["label"] == "theme" and event["changed_px"] * 10 >= event["screen_px"] * 9
 
 
 def flagged(e):

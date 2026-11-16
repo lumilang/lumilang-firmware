@@ -44,7 +44,7 @@ TILE = {"lumilang": 1, "id": "tile", "root": {"type": "col", "width": "fill", "h
 # A screen with no hex literal: a scroller, a toggle, a button and a slider, each touched before the theme changes.
 KEPT = {"lumilang": 1, "id": "kept", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "col", "id": "list", "width": 200, "height": 80, "scroll": "y", "style": {"background-color": "surface-1"},
-     "children": [{"type": "label", "id": f"r{i}", "text": f"Row {i}", "height": 30, "style": {"color": "fg"}} for i in range(8)]},
+     "children": [{"type": "label", "id": f"r{row}", "text": f"Row {row}", "height": 30, "style": {"color": "fg"}} for row in range(8)]},
     {"type": "toggle", "id": "sw", "value": {"$": "sw"}},
     {"type": "button", "id": "go", "width": 120, "height": 40, "on": {"tap": {"emit": "go.tap"}},
      "children": [{"type": "label", "text": "Go"}]},
@@ -125,10 +125,10 @@ def check_in_place(exe, tile):
     kept = Path("/tmp/theme_live_kept.json")
     kept.write_text(json.dumps(KEPT))
     _, _, boxes = render(exe, kept, SIZES[0], *KEPT_STATE, tree=True)
-    track = next(y + h // 2 for name, _, y, _, h in boxes if name == "lvl")
+    track = next(y + height // 2 for name, _, y, _, height in boxes if name == "lvl")
     untouched, _, _ = render(exe, kept, SIZES[0], *KEPT_STATE, "--theme-msg", json.dumps(HA_DARK))
     for what, touch in TOUCHES.items():
-        touch = [arg.replace("TRACK", str(track)) for arg in touch]
+        touch = [word.replace("TRACK", str(track)) for word in touch]
         live, _, _ = render(exe, kept, SIZES[0], *KEPT_STATE, *touch, "--again-theme-msg", json.dumps(HA_DARK))
         fresh, _, _ = render(exe, kept, SIZES[0], *KEPT_STATE, "--theme-msg", json.dumps(HA_DARK), *touch)
         if fresh == untouched:
