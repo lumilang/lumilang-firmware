@@ -292,7 +292,7 @@ static uint8_t four_taps(const uint8_t *src, int32_t w, int32_t h, int32_t strid
     return (uint8_t) ((top * (256 - fy) + bottom * fy) >> 16);
 }
 
-/* 0029: random A8 pictures of 1-140 px, scaled 1/32-12x on each axis about a corner or a point inside, their rows
+/* 0030: random A8 pictures of 1-140 px, scaled 1/32-12x on each axis about a corner or a point inside, their rows
  * drawn from left of the picture to past it, against the four taps at each pixel's source point as the unturned
  * transform finds it (the steps 16384 x 1024 / scale, clamped to the last row and column). */
 static void scaled_a8_rows(void)
@@ -333,7 +333,7 @@ static void scaled_a8_rows(void)
         cases++;
     }
     printf("      %d of %d scaled A8 pictures differ\n", differ, cases);
-    expect(differ == 0, "a scaled, unturned A8 picture's rows draw the four-tap pixels (0029)");
+    expect(differ == 0, "a scaled, unturned A8 picture's rows draw the four-tap pixels (0030)");
 }
 
 /* What a band paints in join_slack(): four rounded, bordered boxes. */
