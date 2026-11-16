@@ -42,7 +42,6 @@
 #include "epd_frame.h"
 #include "esp_timer.h"
 #if LUMILANG_DENSITY
-#include "hidpi/density_theme.h"
 #endif
 
 /* @req UI-37 - what the router did on this screen, after the frame: how
@@ -235,7 +234,7 @@ static void display_open(int w, int h, int dpi)
 #if LUMILANG_DENSITY
     /* At the panel's own size first, so LVGL's theme sizes itself for it. */
     s_disp = lv_display_create(w / s_density, h / s_density);
-    if (s_density > 1) density_theme(s_disp, s_density, w, h);
+    if (s_density > 1) lv_display_set_resolution(s_disp, w, h);   /* created at the 1x size; LumiLang scales by LUMILANG_DENSITY */
 #else
     s_disp = lv_display_create(w, h);
 #endif

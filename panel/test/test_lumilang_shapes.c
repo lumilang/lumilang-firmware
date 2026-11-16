@@ -98,7 +98,7 @@ static void rects_over_group(void)
 static int frame_over(const char *id)
 {
     if (!group_at(id)) return -1;
-    lv_obj_invalidate(lv_screen_active());
+    lumilang_redraw();
     s_rects = 0;
     rig_run(rig_now() + 5);
     rects_over_group();
@@ -1134,7 +1134,7 @@ static void turned_records_project_once(void)
     uint32_t runs_before = lumilang_value_debug_trig_runs();
     for (int band = 0; band < 4; band++) {
         lv_area_t strip = { s_group.x1, s_group.y1 + band * 25, s_group.x2, s_group.y1 + band * 25 + 24 };
-        lv_obj_invalidate_area(lv_screen_active(), &strip);
+        lv_inv_area(NULL, &strip);
         rig_run(rig_now() + 5);
     }
     uint32_t computed = lumilang_value_debug_trig_runs() - runs_before;
@@ -1487,7 +1487,7 @@ static void strokes_in_bands(const char *doc, char *out, size_t cap)
     for (int band = 0, at = 0; shown && band < 10 && (size_t) at < cap; band++) {
         lv_area_t strip = { 0, band * 20, 199, band * 20 + 19 };
         s_rects = 0;
-        lv_obj_invalidate_area(lv_screen_active(), &strip);
+        lv_inv_area(NULL, &strip);
         rig_run(rig_now() + 5);
         int inked;
         uint32_t hash = pixels_hashed(&strip, &inked);

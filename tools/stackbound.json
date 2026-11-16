@@ -525,11 +525,6 @@
       "bytes": 384,
       "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of build() on the LVGL task: a document nested deeper is refused (adopt_doc) and never built (build). 14 x 384 = 5376 B of the task's 12288; 14 is the deepest that left 25% free on QEMU esp32s3's worst measured shape with the app-switch chain (#1534), 16 left 24%. Main before this was 1392 B a level (build_node 800 and build_children_inner 464 inlined every apply_*() helper), which is what left 2248 B on glass. A level is build 224 B, 320 B through a repeat (build_repeat 96); every part of its frame is LEVEL_PART or noinline (lumilang_internal.h), so lumilang.c's size cannot move it: equal at --param inline-unit-growth 0 to 400 (#1780)."
     },
-    "lv_obj_refr": {
-      "depth": 18,
-      "bytes": 416,
-      "why": "LVGL's refresh recurses lv_obj_refr -> lv_obj_redraw once per level of the widget tree: a document's LUMILANG_MAX_DEPTH levels plus the screen and a layer's hold, scrim and sheet. patches/lvgl/0002 takes the branches few widgets take out of that frame: a plain level is 176 B, and 416 B is a level that is both layered and a clip-corner container. It was 640 B for every level, which with the leaf's drawing is what an 8-deep art document (Lichtenstein) spent on glass."
-    },
     "lumilang.c:lumis_value": {
       "depth": 32,
       "bytes": 384,
