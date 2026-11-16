@@ -16,6 +16,7 @@
 #include "lumilang_theme.h"
 #include "misc/lv_area_private.h"
 #include "display/lv_display_private.h"   /* the glass's list is the display's: inv_areas, inv_p */
+#include "core/lv_refr_private.h"
 
 void lumilang_dirty_debug(const lv_area_t *area);   /* LUMILANG_TEST_HOOKS: an area marked as the ground and the layers mark one */
 
