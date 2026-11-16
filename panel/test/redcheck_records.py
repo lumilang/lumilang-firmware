@@ -3,7 +3,7 @@
 
     python3 panel/test/redcheck_records.py [--list] [driver ...]
 
-Evidence for the suite, not part of it (redcheck_lumilang_action.py's shape): for each claim of a test built with
+Evidence for the suite, not part of it: for each claim of a test built with
 lumilang_cc.run(records=True), it breaks the engine at the line that decides the claim, runs the test's driver and wants
 the claim's own check reported FAIL; then it puts back the bytes it read, in a `finally`. A claim whose check stays green
 prints NOT RED, a mutation that does not build BROKEN MUTATION, a claim already failing unmutated NOT GREEN FIRST; each
@@ -213,12 +213,12 @@ MUTATIONS = {
              '    int n = s_rt->out.n_findings + 1;'),
         ]),
         ('and that route is dropped, not drawn', 'and that route is dropped, not drawn', [
-            (TREE_ROUTE, '    return found == TREE_NONE ? NULL : (lv_obj_t *) (uintptr_t) (found + 1u);',
-             '    return (lv_obj_t *) (uintptr_t) ((found == TREE_NONE ? 0u : found) + 1u);'),
+            (TREE_ROUTE, '    return found == TREE_NONE ? 0 : (uint16_t) (found + 1u);',
+             '    return (uint16_t) ((found == TREE_NONE ? 0u : found) + 1u);'),
         ]),
         ('the oldest sample is at the left edge, 0 at the bottom', 'the oldest sample is at the left edge, 0 at the bottom', [
-            (LINE_GEOM, '        ld->pt[i].y = (lv_value_precise_t) (h - (int32_t) ((int64_t) (v - ld->x->trend_min) * h / range));',
-             '        ld->pt[i].y = (lv_value_precise_t) ((i ? h : 0) - (int32_t) ((int64_t) (v - ld->x->trend_min) * h / range));'),
+            (LINE_GEOM, '        ld->pt[i].y = (lv_value_precise_t) (h - lumim_scale_truncated(h, sign * (v - ld->x->trend_min), LV_MAX(sign * range, 1)));',
+             '        ld->pt[i].y = (lv_value_precise_t) ((i ? h : 0) - lumim_scale_truncated(h, sign * (v - ld->x->trend_min), LV_MAX(sign * range, 1)));'),
         ]),
         ('and the newest is at the right edge, still at the bottom', 'and the newest is at the right edge, still at the bottom', [
             (LINE_GEOM, '        ld->pt[i].x = (lv_value_precise_t) (i * w / (ld->x->trend_count - 1));',
@@ -237,8 +237,8 @@ MUTATIONS = {
              '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_HOLD), tap, sizeof tap);'),
         ]),
         ("a slider's `on.change` verb is read back off the widget", "a slider's `on.change` verb is read back off the widget", [
-            (TREE_DUMP, '    row->change = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_CHANGE), change, sizeof change);',
-             '    row->change = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), change, sizeof change);'),
+            (TREE_DUMP, '    row->change = tree_kind_changes(r->kind) ? tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_CHANGE), change, sizeof change) : NULL;',
+             '    row->change = tree_kind_changes(r->kind) ? tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), change, sizeof change) : NULL;'),
         ]),
         ('an `on.hold` verb is read back off the widget', 'an `on.hold` verb is read back off the widget', [
             (TREE_DUMP, '    row->hold = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_HOLD), hold, sizeof hold);',
@@ -301,7 +301,7 @@ MUTATIONS = {
         ('and that is not counted: a key the state does not hold keeps the default quietly',
          'and that is not counted: a key the state does not hold keeps the default quietly', [
             (TREE_BUILD, '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP))) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */',
-             '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP)) && (action_verb(c, NULL, lumiv_get(on, LUMIK_TAP)) || true)) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */'),
+             '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP)) && (action_verb(c, lumiv_get(on, LUMIK_TAP)) || true)) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */'),
         ]),
     ],
     "test_lumilang_expr": [
