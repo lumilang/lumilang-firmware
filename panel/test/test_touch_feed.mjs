@@ -24,10 +24,9 @@ if (!existsSync(HARNESS)) {
 }
 const { panel, check, fail } = await touchPanels("test_touch_feed", process.argv[2]);
 
-/* Each pointer read callback in a file: its name and body, braces matched. */
-function readCallbacks(source) {
+/* Each file-scope function in a file whose head matches `head`: its name and body, braces matched. */
+function functions(source, head) {
   const found = [];
-  const head = /^static void (\w+)\(lv_indev_t \*\w+, lv_indev_data_t \*\w+\)\n\{/gm;
   for (let match; (match = head.exec(source));) {
     let depth = 1, at = head.lastIndex;
     while (depth && at < source.length) depth += { "{": 1, "}": -1 }[source[at++]] || 0;
@@ -39,11 +38,12 @@ function readCallbacks(source) {
 function feeds() {
   for (const file of ["panel/main/panel_input.c", "panel/main/board_qemu.c", "plugin/host/render/host_render.c", "plugin/host/board/host_board.c",
     "lumilang/render_harness/render_harness.c"]) {
-    const pointer = readCallbacks(readFileSync(join(ROOT, file), "utf8")).filter((read) => /LV_INDEV_STATE_PRESSED/.test(read.body) && /->point/.test(read.body));   /* a keypad read presses too */
-    const unfed = pointer.filter((read) => (read.body.match(/->state\s*=/g) || []).length
-      > (read.body.match(/lumilang_input\(/g) || []).length);
-    check(pointer.length === 1 && !unfed.length,
-      `${file}: its one pointer read hands every sample to lumilang_input() (${pointer.map((read) => read.name)}; unfed: ${unfed.map((read) => read.name)})`);
+    const source = readFileSync(join(ROOT, file), "utf8");
+    const pointer = functions(source, /^static (?:void|bool) (\w+)\(void\)\n\{/gm).filter((read) => /\blumilang_input\(/.test(read.body));
+    const lvgl = functions(source, /^static void (\w+)\(lv_indev_t \*\w+, lv_indev_data_t \*\w+\)\n\{/gm).map((read) => read.name);   /* an LVGL read: a sample LumiLang never sees */
+    if (/\blv_indev_create\(/.test(source)) lvgl.push("lv_indev_create");
+    check(pointer.length === 1 && !lvgl.length,
+      `${file}: its one pointer read hands every sample to lumilang_input() (${pointer.map((read) => read.name)}; LVGL reads: ${lvgl})`);
   }
 }
 

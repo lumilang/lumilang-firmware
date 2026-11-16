@@ -1,4 +1,4 @@
-/* A node's `hit` shape through render.wasm's resident instance: real touch samples on the real LVGL click path.
+/* A node's `hit` shape through render.wasm's resident instance: real touch samples through LumiLang's press path.
  * A star and a U as unions of convex pieces are touchable everywhere inside and nowhere in a notch; a circle is round in
  * a wide box; a thousand random taps agree with a reference that never sees the pieces; a stroke across a seam, a press
  * on a seam pixel and a press in one piece with the release in another are one tap or one drag; a drag leaves the shape
@@ -140,17 +140,18 @@ async function holds() {
   check(q === "hh.hold", `a hold in one piece reports once (${q})`);
 }
 
-/* The pool a shaped node takes is under what lumilangcheck charges for it. */
-async function pool() {
-  const used = async (hit) => {
-    const p = await panel(doc({ type: "col", children: [node("k", hit, { width: 100, height: 100 })] }));
-    const mem = p.frame(1000, null, false).out.split("\n").filter((l) => l.startsWith("@@MEM")).map((l) => JSON.parse(l.slice(5)));
-    return mem[mem.length - 1].used;
+/* The memory a shaped node takes is under what lumilangcheck charges for it: LumiLang's heap after the build, where a record
+ * keeps its shape's pieces, less what the same `hit` costs as document on a node with no press, which keeps its box. */
+async function heap() {
+  const live = async (hit, pressless) => {
+    const p = await panel(doc({ type: "col", children: [node("k", hit, { width: 100, height: 100, ...(pressless ? { on: undefined } : {}) })] }));
+    const lumilang = p.frame(1000, null, false).out.split("\n").filter((l) => l.startsWith("@@LUMILANG ")).map((l) => JSON.parse(l.slice(8)));
+    return lumilang[lumilang.length - 1].heap_live;
   };
-  const bare = await used(undefined);
+  const press = await live(undefined) - await live(undefined, true);
   for (const [what, hit] of [["a circle", { shape: "circle", at: [50, 50], radius: 50 }], ["a U", U.pieces], ["a star", star().pieces]]) {
-    const took = (await used(hit)) - bare;
-    check(took > 0 && took <= hitBytes(hit), `${what} takes ${took} B of pool, under the ${hitBytes(hit)} B lumilangcheck charges`);
+    const took = (await live(hit)) - (await live(hit, true)) - press;
+    check(took > 0 && took <= hitBytes(hit), `${what} takes ${took} B of LumiLang's heap, under the ${hitBytes(hit)} B lumilangcheck charges`);
   }
 }
 
@@ -236,6 +237,6 @@ async function refusals() {
   check(tapAt(p, w.short.x + 30, w.short.y + 30) === "short.tap", "a refused hit leaves the node its rectangle");
 }
 
-for (const t of [shapes, round, seams, holds, pool, noPad, childInNotch, dragUnion, leaving, refusals]) await t();
+for (const t of [shapes, round, seams, holds, heap, noPad, childInNotch, dragUnion, leaving, refusals]) await t();
 console.log(`UI-88 hit shapes: ${fail.length} failure(s)`);
 process.exitCode = fail.length ? 1 : 0;
