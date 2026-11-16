@@ -81,6 +81,7 @@
         "type": "box",
         "id": "sys_gesture_handle",
         "class": "handle",
+        "hidden": "{!shown}",
         "at": [
           "{x}",
           "{y}"
