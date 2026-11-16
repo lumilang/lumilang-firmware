@@ -1,0 +1,58 @@
+lvgl 9.6: a row of a scaled, unturned A8 image mixes each source column's two taps once, then two columns per pixel
+
+transform_a8() found every pixel's source point, tested it and its four taps against the picture's edges and mixed the
+four: 147.6 host Ir a pixel of a 64 px glow stretched to 432 px. A row of an image that is scaled and not turned (its
+columns clamped, so ys_step is 0) reads one source row pair throughout, so each source column's two taps are mixed by
+the row's fy once, then each pixel mixes its two columns by its fx: the same four products summed in another order, so
+every pixel is the same (27.5 host Ir a pixel there). It takes rows from the centre of the picture's first row and
+column on, at a scale of 1 or more and x in 0..32767, so x * step stays under 2^31 and no tap needs an edge test (one
+past the last row or column weighs 0 and reads the last). The columns live on the stack (130, 260 B); a row reading
+more takes the general path. Not reported upstream (display-fleet: a stretched glow's first draw was 79 %
+lv_draw_sw_transform).
+
+--- a/src/draw/sw/lv_draw_sw_transform.c
++++ b/src/draw/sw/lv_draw_sw_transform.c
+@@ -1351,6 +1351,43 @@
+     int32_t w = x_end - x_start;
+ 
+     int32_t x;
++
++    /*LumiLang: a row of a picture that is scaled and not turned (the columns clamped, so ys_step is 0) at a scale
++     *of 1 or more, with x in 0..32767 (x * step stays under 2^31), from the centre of the picture's first row and
++     *column on. Its source row pair is the same for every pixel, so each source column's two taps are mixed once
++     *(`col`), then each pixel mixes its two columns: the four products of the general path summed in another order,
++     *so the same pixels. A tap past the last row or column weighs 0 there, so it reads the last one. A row reading more
++     *columns than `col` holds takes the general path.*/
++    if(aa && xs_clamp_ups != INT32_MAX && (uint32_t)(xs_step - 1) < 65536 && x_start >= 0 && x_end <= 32767 &&
++       ys_ups >= 0x80 && xs_ups + ((xs_step * x_start) >> 8) >= 0x80) {
++        int32_t acc = xs_step * x_start;
++        int32_t col_from = (LV_MIN(xs_ups + (acc >> 8), xs_clamp_ups) - 0x80) >> 8;
++        int32_t col_to = (LV_MIN(xs_ups + ((acc + xs_step * (w - 1)) >> 8), xs_clamp_ups) - 0x80) >> 8;
++        uint16_t col[130];
++        if(col_to + 2 - col_from <= 130) {
++            int32_t yo = ys_ups - 0x80;
++            uint32_t fy = yo & 0xFF;
++            const uint8_t * top = src + (yo >> 8) * src_stride;
++            const uint8_t * bottom = src + LV_MIN((yo >> 8) + 1, src_h - 1) * src_stride;
++            int32_t c;
++            for(c = col_from; c <= col_to + 1; c++) {
++                int32_t at = LV_MIN(c, src_w - 1);
++                col[c - col_from] = (uint16_t)(top[at] * (256 - fy) + bottom[at] * fy);
++            }
++            /*xo less col_from's 256ths: the same fraction, and the column's place in `col`*/
++            int32_t from = xs_ups - 0x80 - col_from * 256;
++            int32_t clamp = xs_clamp_ups - 0x80 - col_from * 256;
++            for(x = 0; x < w; x++) {
++                int32_t xo = LV_MIN(from + (acc >> 8), clamp);
++                acc += xs_step;
++                const uint16_t * v = &col[xo >> 8];
++                uint32_t fx = xo & 0xFF;
++                abuf[x] = (uint8_t)((v[0] * (256 - fx) + v[1] * fx) >> 16);
++            }
++            return;
++        }
++    }
++
+     for(x = 0; x < w; x++) {
+         int32_t x_abs = x + x_start;
+         int32_t xu = xs_ups_start + ((xs_step * x_abs) >> 8);
