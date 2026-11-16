@@ -1,9 +1,37 @@
 {
- "about": "FMT-30: the libgcc int64, double and float helpers lumilang.c calls. owns: the value language's parts, which call no int64 or double helper; exceptions: the kinds a part may call (single float, the value language's one exception); staged: today's uses per image and function, dated and pointing at the function's rows in #3964. `moved`: a helper a record function took over from the object function it replaced, removed before the first deletion wave after F2 (DEC-286). The list only shrinks (tools/mathhelpers.py).",
+ "about": "FMT-30: the libgcc int64, double and float helpers lumilang.c calls. owns: the value language's parts, which call no int64 or double helper; exceptions: the kinds a part may call (single float, the value language's one exception); staged: today's uses per image and function, dated and pointing at the function's rows in #3964. int64_objects: per image, the int64 helpers (`__*di3`) LumiLang's other objects still reference; lumilang.c may reference none. `moved`: a helper a record function took over from the object function it replaced, removed before the first deletion wave after F2 (DEC-286). The list only shrinks (tools/mathhelpers.py).",
  "owns": ["lumilang_value.inc", "lumilang_value_number.inc", "lumilang_value_use.inc", "lumilang_text_value.inc"],
  "exceptions": {"lumilang_value.inc": {"kinds": ["float"]}, "lumilang_value_number.inc": {"kinds": ["float"]}, "lumilang_value_use.inc": {"kinds": ["float"]}, "lumilang_text_value.inc": {"kinds": []}},
  "cold": {},
  "hot": ["^patch_", "frame", "_cb$", "^lumilang_values_apply$", "^value_evaluate$"],
+ "int64_objects": {
+  "esp32-4mb": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__ashldi3", "__ashrdi3", "__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_words.c.obj": {"helpers": ["__lshrdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32c3-4mb": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__ashldi3", "__ashrdi3", "__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_words.c.obj": {"helpers": ["__lshrdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32p4": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32s3": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32s3-4mb": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  },
+  "esp32s3-4mb-quad": {
+   "lumilang_route.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"},
+   "lumilang_theme.c.obj": {"helpers": ["__divdi3"], "date": "2026-11-15", "issue": "#3964"}
+  }
+ },
  "staged": {
   "esp32c3-4mb": {
    "drag_angle": {"helpers": ["__floatunsisf", "__mulsf3"], "types": ["float"], "date": "2026-11-14", "issue": "#4145"},
@@ -12,7 +40,6 @@
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "double_steps": {"helpers": ["__ashldi3", "__lshrdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "drag_axis_read": {"helpers": ["__divdf3", "__extendsfdf2", "__floatsidf", "__muldf3", "__truncdfsf2"], "types": ["double"], "date": "2026-11-08", "issue": "#3964"},
    "drag_begin": {"helpers": ["__extendsfdf2", "__gedf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "drag_ease_cb": {"helpers": ["__adddf3", "__extendsfdf2", "__floatsidf", "__muldf3", "__subdf3", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -39,7 +66,6 @@
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__floatsisf", "__gtdf2", "__ltdf2", "__mulsf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "hit_test": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -57,7 +83,6 @@
    "mm_length_px": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__floatunsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_milli_px": {"helpers": ["__divdf3", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_to_px": {"helpers": ["__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "native_value_map": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "on_change": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3", "__floatsisf"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
@@ -128,7 +153,6 @@
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "hit_test": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -143,7 +167,6 @@
    "look_put_own": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "mm_milli_px": {"helpers": ["__divdf3", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_to_px": {"helpers": ["__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "native_value_map": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "on_change": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
@@ -201,7 +224,6 @@
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "hit_test": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -215,7 +237,6 @@
    "look_image_place": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_milli_px": {"helpers": ["__divdf3", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_to_px": {"helpers": ["__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "native_value_map": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "on_change": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "run_instance_table": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -273,7 +294,6 @@
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "hit_test": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -288,7 +308,6 @@
    "look_put_own": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "mm_milli_px": {"helpers": ["__divdf3", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_to_px": {"helpers": ["__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "native_value_map": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "on_change": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
@@ -350,7 +369,6 @@
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "hit_test": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -365,7 +383,6 @@
    "look_put_own": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "mm_milli_px": {"helpers": ["__divdf3", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_to_px": {"helpers": ["__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "native_value_map": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "on_change": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
@@ -404,7 +421,6 @@
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate$isra$0": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "double_steps": {"helpers": ["__ashldi3", "__lshrdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "drag_axis_read": {"helpers": ["__divdf3", "__extendsfdf2", "__floatsidf", "__muldf3", "__truncdfsf2"], "types": ["double"], "date": "2026-11-08", "issue": "#3964"},
    "drag_begin": {"helpers": ["__extendsfdf2", "__gedf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "drag_ease_cb": {"helpers": ["__adddf3", "__extendsfdf2", "__floatsidf", "__muldf3", "__subdf3", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -426,7 +442,6 @@
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "hit_test": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -442,7 +457,6 @@
    "mm_length_px$isra$0": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__floatunsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_milli_px": {"helpers": ["__divdf3", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "mm_to_px": {"helpers": ["__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "native_value_map": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "on_change": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
