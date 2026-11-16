@@ -59,7 +59,7 @@ void *rig_overlay(void);
 const void *rig_screen(void);
 int rig_children(void);
 const char *rig_shown(void);
-bool rig_top_hidden(void);
+bool rig_layers_refused(void);
 /* The screen up watched from now on: whether it has been deleted since. */
 void rig_watch_screen(void);
 bool rig_watched_gone(void);
