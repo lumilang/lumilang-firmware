@@ -870,6 +870,64 @@ static void a_layer_patch_reads_its_looks_in_its_own_state(void)
     }
 }
 
+/* A keyed list realised as it scrolls, its rooms 12 mm each. */
+#define DOC_ROOMS "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[{\"type\":\"col\"," \
+    "\"id\":\"rooms\",\"width\":\"fill\",\"height\":\"fill\",\"scroll\":\"y\",\"gap\":0,\"each\":{\"$\":\"rooms\",\"limit\":60," \
+    "\"overflow\":\"scroll\",\"overscan\":1},\"children\":[{\"type\":\"button\",\"width\":\"fill\",\"height\":\"12mm\",\"text\":\"{.key}\"}]}]}}"
+
+/* Rooms r0 to r19 by their keys, `first` (NULL: none) before them. */
+static const char *rooms_state(const char *first)
+{
+    static char text[320];   /* 21 rooms of {"key":"r19"} and a comma, in {"rooms":[...]} */
+    int length = snprintf(text, sizeof text, "{\"rooms\":[");
+    if (first) length += snprintf(text + length, sizeof text - (size_t) length, "{\"key\":\"%s\"},", first);
+    for (int room = 0; room < 20; room++)
+        length += snprintf(text + length, sizeof text - (size_t) length, "%s{\"key\":\"r%d\"}", room ? "," : "", room);
+    snprintf(text + length, sizeof text - (size_t) length, "]}");
+    return text;
+}
+
+/* The key of the room leading the overlay's list in `key`, and how far its view lies into it; false: none shown. */
+static bool rooms_lead(char key[8], int32_t *into)
+{
+    lumilang_dump_record_t list = { 0 }, row;
+    if (!rig_record_in(rig_overlay(), "rooms", &list) || !list.virt) return false;
+    int first = ((const lumilang_virt_t *) list.virt)->view_first;
+    for (int index = 0; lumilang_dump_row(rig_overlay(), index, &row); index++)
+        if (row.item == first && row.text) {
+            snprintf(key, 8, "%s", row.text);
+            *into = list.area.y1 - row.area.y1;
+            return true;
+        }
+    return false;
+}
+
+/* @req HA-2 */
+static void a_layer_patch_keeps_its_lists_lead_item(void)
+{
+    lumilang_report_t report;
+    char before[8] = "", after[8] = "";
+    int32_t into_before = 0, into_after = 0;
+    world();
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    lumilang_overlay_load("dev3", DOC_ROOMS, rooms_state(NULL), &report);
+    rig_run(rig_now() + 5);
+    void *list = lumilang_tree_scroller_debug("rooms", 5);
+    if (list) lumilang_tree_scroll_debug(list, 420, NULL);
+    rig_run(rig_now() + 5);
+    bool led = rooms_lead(before, &into_before);
+    esp_err_t patched = lumilang_overlay_patch(rooms_state("new"));
+    rig_run(rig_now() + 5);
+    bool leads = rooms_lead(after, &into_after);
+    start("a layer's scrolled list keeps the item that led it when a patch inserts one before it");
+    if (!led || !strcmp(before, "r0") || patched != ESP_OK || !leads || strcmp(after, before) || into_after != into_before)
+        broke("scrolled to %s, %d px into it; patch %s; then %s, %d px into it.", led ? before : "(none)", (int) into_before,
+              esp_err_to_name(patched), leads ? after : "(none)", (int) into_after);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+}
+
 typedef struct { size_t heap; uint32_t blocks; } held_t;
 
 /* Held, exactly: C heap bytes counted, LVGL's pool in blocks (mallinfo2() moves with glibc's cache, pool bytes with fit). */
@@ -1173,6 +1231,7 @@ int main(void)
     the_overlay_takes_a_state_without_a_load();
     a_layer_patch_moves_only_the_keys_it_names();
     a_layer_patch_reads_its_looks_in_its_own_state();
+    a_layer_patch_keeps_its_lists_lead_item();
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
