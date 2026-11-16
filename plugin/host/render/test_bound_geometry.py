@@ -71,6 +71,17 @@ def near(a, b, tol=1.0):
     return abs(a - b) <= tol
 
 
+def another_document_rebuilds(tmp):
+    """The control for the `rebuilt` false checks: another document after geo is a rebuild, so they can fail."""
+    other = Path(tmp) / "other.lumi.json"
+    other.write_text('{"lumilang": 1, "id": "other", "root": {"type": "col", "children": [{"type": "text", "text": "other"}]}}')
+    built = subprocess.run([str(clock_faces_render_binary(ROOT, SIZE)), "--size", SIZE, "--doc", str(Path(tmp) / "geo.lumi.json"),
+                            "--state", json.dumps(A), "--again", "--again-doc", str(other)], capture_output=True, text=True)
+    again = next((json.loads(line[8:]) for line in built.stdout.splitlines() if line.startswith("@@AGAIN ")), None)
+    return (built.returncode == 0 and again is not None and again.get("rebuilt") is True,
+            f"another document answers rebuilt true (exit {built.returncode}, {again})")
+
+
 def main():
     import math
     import tempfile
@@ -89,6 +100,7 @@ def main():
 
         rec, w = render(tmp, DOC, A, B)
         check(rec is not None and rec.get("rebuilt") is False, f"a new state patches, no rebuild ({rec})")
+        check(*another_document_rebuilds(tmp))
         check(w["fill"]["w"] == 150, f"the patched `%` width (fill w {w['fill']['w']}, want 150)")
         check(near(centre(w["thumb"])[0], 150), f"the patched `at` (thumb cx {centre(w['thumb'])[0]}, want 150)")
         dx, dy = centre(w["dot"])
