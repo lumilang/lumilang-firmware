@@ -12,12 +12,14 @@ compile command read from its compile_commands.json); band.json (EMPTY and every
 inclusive of ph_build/ph_draw/ph_patch/ph_settle [host, 480x480], run twice); screens.json (the compared screens of
 --screens: Ir and RAM after build [wasm32, 480x480], run twice); ram.json (LumiLang heap + LVGL pool after build of every
 corpus document [wasm32, 480x480]); corpus.json.gz (every corpus document's picture hash and dump rows [host harness,
-480x480 and 320x240]); manifest.json (tool version, toolchains, flags, minutes per stage). A run where any build or row
+480x480 and 320x240]); manifest.json (tool version, toolchains, flags, minutes per stage, and the host build's lab state:
+its tree's path and a hash of each file its compiles read outside the tree). A run where any build or row
 failed, or whose two runs disagree on a row's outcome, stores nothing and exits 1.
 
 `compare` builds only TREE (a directory, or a ref checked out as a worktree) with its own flags and prints flash per
 chip against the 256 B gate, every band row slower than base, the screens, RAM and every document whose picture or dump
-differs. `--only DOCS` (a file of paths, or a comma list of path parts) limits the band, RAM and corpus to those
+differs; it refuses when the head's host build ran in another lab state than the base's (a tree path of another length, or
+a file read outside the tree that differs), as a worktree of a ref at the base's path does not. `--only DOCS` (a file of paths, or a comma list of path parts) limits the band, RAM and corpus to those
 documents; `--image` also links both chips' images; esp32s3-4mb is built only when esp32c3-4mb rose by more than 128 B, or
 with `--both-chips`; `--parts` picks of chips,band,screens,ram,corpus.
 @req MEA-9
@@ -51,6 +53,7 @@ SIZES = ("480x480", "320x240")
 CONTROLS = ("thermostat", "turntable_house_v2", "sonos_mixer")
 GATE_BYTES = 256
 LEAN_RISE = 128
+STATE_DIRECTORIES = ("lumilang/render_harness/build", "plugin/host/build", "tools/wasmsim/build")
 FREE_FLOOR = 5 << 30
 KEEP_HEADS = 3
 EMPTY_DOCUMENT = '{"lumilang":1,"id":"empty","root":{"type":"col","width":"fill","height":"fill"}}'
@@ -148,6 +151,35 @@ def build_host(tree):
     if missing:
         raise Refused(f"the host build left no {', '.join(missing)}")
     return binaries
+
+
+def build_state(tree):
+    """The lab state a host build ran in: its tree's path, whose length moves Ir, and a hash of every file its compiles
+    read outside the tree and /usr (the LVGL and cJSON mounts, the fetchdep caches), as the build's .d files name them."""
+    root = tree.resolve()
+    read = set()
+    for directory in STATE_DIRECTORIES:
+        for depend in (root / directory).rglob("*.d"):
+            read.update(os.path.realpath(word) for word in depend.read_text(errors="replace").split()
+                        if word.startswith("/") and not word.endswith(":"))
+    outside = [path for path in sorted(read) if not path.startswith((f"{root}/", "/usr/")) and os.path.isfile(path)]
+    return {"tree": str(root), "files": {path: hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16] for path in outside}}
+
+
+def check_state(base, head):
+    """Refuse a comparison of two builds made in different lab states, naming what differs."""
+    if not base:
+        print("lvbase compare: the base names no build state (made before lvbase recorded one): its rows may be stale")
+        return
+    why = []
+    if len(base["tree"]) != len(head["tree"]):
+        why.append(f"the base was built at {base['tree']} ({len(base['tree'])} characters) and the head at {head['tree']} "
+                   f"({len(head['tree'])}): a path's length moves Ir; compare a ref, which builds where the base was built")
+    differing = sorted(path for path in base["files"].keys() | head["files"].keys() if base["files"].get(path) != head["files"].get(path))
+    if differing:
+        why.append(f"{len(differing)} files the builds read outside their trees differ: {', '.join(differing[:8])}")
+    if why:
+        raise Refused("the two arms were built in different lab states: " + "; ".join(why))
 
 
 def compile_flags(command, tree):
@@ -549,6 +581,7 @@ def make(options):
         if set(parts) - {"chips"}:
             started = time.time()
             binaries = build_host(tree)
+            manifest["state"] = build_state(tree)
             manifest["minutes"]["host_build"] = round((time.time() - started) / 60, 1)
             measure_host_parts(tree, binaries, options, parts, stored, manifest, scratch)
         for part in parts:
@@ -780,7 +813,7 @@ def compare(options):
           + (" with uncommitted changes" if dirty else "") + (f", only {len(only)} document patterns" if only else ""))
     try:
         require_room(tree)
-        lines = compare_parts(tree, directory, parts, options, only, scratch)
+        lines = compare_parts(tree, directory, parts, options, only, scratch, manifest.get("state"))
     finally:
         if made_tree and not options.keep_tree:
             drop_worktree(repository, tree)
@@ -804,11 +837,13 @@ def compare_band(tree, binaries, base, only, jobs, scratch):
     return band_lines(band_verdicts(base["rows"], rows), changed)
 
 
-def compare_parts(tree, directory, parts, options, only, scratch):
+def compare_parts(tree, directory, parts, options, only, scratch, state=None):
     lines, started = [], time.time()
     if "chips" in parts:
         lines += compare_chips(tree, read_part(directory, "chips"), options)
     binaries = build_host(tree) if set(parts) - {"chips"} else None
+    if binaries:
+        check_state(state, build_state(tree))
     if "band" in parts:
         lines += compare_band(tree, binaries, read_part(directory, "band"), only, options.jobs, scratch)
     if "screens" in parts:
