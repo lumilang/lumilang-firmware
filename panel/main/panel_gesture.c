@@ -74,6 +74,11 @@ static bool     s_last_back_eaten;
 #define SAID_MS 1200
 static uint32_t s_said_until;
 
+/* The handle's way out, the `handle` class's 180 ms (screens/sys_gesture.lumi.json): then it is hidden, as the objects
+ * hid theirs at their fade's end, and no reader grades a handle nobody sees. @req UI-11 */
+#define GONE_MS 180
+static uint32_t s_gone_until;
+
 /* The escapes switched off and the panel gone dark mid-stroke take the handle off at once, above its definition. */
 static void handle_kill(void);
 
@@ -305,7 +310,7 @@ int panel_gesture_inset(void)
 typedef struct {
     int32_t centre_x, centre_y, width, height, fill;
     const char *mark;   /* a literal: compared by address */
-    bool up, go, said;
+    bool up, go, said, shown;
 } handle_state_t;
 static handle_state_t s_handle = { .mark = "" }, s_drawn;
 static bool s_handle_loaded, s_handle_refused;   /* refused: tried again by the next stroke, not by every sample */
@@ -322,8 +327,8 @@ static void handle_patch(void)
     if ((s_handle_loaded || s_handle_refused) && !memcmp(&s_handle, &s_drawn, sizeof s_handle)) return;
     char state[160];
     snprintf(state, sizeof state,
-             "{\"up\":%d,\"go\":%d,\"said\":%d,\"x\":%d.%02d,\"y\":%d.%02d,\"w\":%d,\"h\":%d,\"fill\":%d,\"mark\":\"%s\"}",
-             s_handle.up, s_handle.go, s_handle.said, (int) (s_handle.centre_x / 100), (int) (s_handle.centre_x % 100),
+             "{\"up\":%d,\"go\":%d,\"said\":%d,\"shown\":%d,\"x\":%d.%02d,\"y\":%d.%02d,\"w\":%d,\"h\":%d,\"fill\":%d,\"mark\":\"%s\"}",
+             s_handle.up, s_handle.go, s_handle.said, s_handle.shown, (int) (s_handle.centre_x / 100), (int) (s_handle.centre_x % 100),
              (int) (s_handle.centre_y / 100), (int) (s_handle.centre_y % 100), (int) s_handle.width,
              (int) s_handle.height, (int) s_handle.fill, s_handle.mark);
     s_drawn = s_handle;
@@ -338,8 +343,8 @@ static void handle_patch(void)
 /* Off now, with no transition, the pill too: the escapes switched off, or the panel dark under a stroke never released. */
 static void handle_kill(void)
 {
-    s_handle.up = s_handle.said = s_handle_loaded = s_handle_refused = false;
-    s_said_until = 0;
+    s_handle.up = s_handle.said = s_handle.shown = s_handle_loaded = s_handle_refused = false;
+    s_said_until = s_gone_until = 0;
     /* @lv-obj-del GS2 handle_kill.arm: lv_obj_add_flag -> lumilang_layer_close */
     lumilang_layer_close(HANDLE_LAYER);
 }
@@ -410,7 +415,8 @@ static void handle_show(void)
     s_handle.go = go;
     s_handle.mark = directed ? handle_symbol(direction_x, direction_y) : "";
     if (!s_handle.up) s_handle_refused = false;
-    s_handle.up = true;
+    s_handle.up = s_handle.shown = true;
+    s_gone_until = 0;
     /* @lv-obj-del GS2 handle_show.arm: lv_obj_set_style_bg_color lv_obj_set_style_radius lv_obj_set_style_text_color -> handle_patch */
     /* @lv-obj-del GS2 handle_show.arm: lv_obj_remove_flag lv_obj_move_foreground -> handle_patch */
     handle_patch();
@@ -691,6 +697,11 @@ void panel_gesture_service(void)
         handle_show();
     } else if (s_handle.up) {
         s_handle.up = false;
+        s_gone_until = now_ms() + GONE_MS;
+        handle_patch();
+    } else if (s_gone_until && now_ms() >= s_gone_until) {
+        s_gone_until = 0;
+        s_handle.shown = false;
         handle_patch();
     }
 

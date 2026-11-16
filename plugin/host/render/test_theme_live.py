@@ -2,6 +2,7 @@
 # @req UI-61
 # @req FMT-9
 # @req UI-97
+# @req UI-2
 """A theme a server sets on a running screen draws what that theme draws from the start.
 
     python3 plugin/host/render/test_theme_live.py
@@ -16,7 +17,8 @@ again instead, and still match. OVERRIDDEN: a hex colour a later class overrides
 text run or a shapes text, builds the screen again as on a widget. BACK: a cleared message draws the panel's own
 theme again. REPORT: names the theme contract, an unreadable colour is walked and named, an unknown key
 refused, and night ignores colours. PAPER: e-paper is light whatever is stored or served, a refused
-mode reported as ignored; mono on an LCD keeps its dark.
+mode reported as ignored; mono on an LCD keeps its dark. GROUND: with a layer up, the tree dump grounds the top plane
+and an unpainted row in the layer on what is drawn under them, the theme's bg, never LVGL's default white.
 """
 import json
 import os
@@ -231,12 +233,48 @@ def check_paper(exe, tile):
                  f"want {theme}, ignored {ignored}, paper {want.hex()}")
 
 
+LAYERED = {"lumilang": 1, "id": "layered", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+    {"type": "label", "text": "under"}]},
+    "layers": [{"id": "note", "anchor": "center", "dismiss": "none", "root": {
+        "type": "col", "id": "pane", "padding": 6, "children": [{"type": "label", "text": "Pairing code 1234"}]}}]}
+
+
+def layered(exe, doc, theme):
+    """Each plane's ground, the layer's pane row and the colour drawn inside it; None when the render shows no such rows."""
+    r = subprocess.run([str(exe), "--size", SIZES[0], "--doc", str(doc), "--raw", "/tmp/theme_live_layered"], capture_output=True,
+                       text=True, env={**os.environ, "LUMILANG_THEME": theme})
+    rows = [json.loads(ln[4:]) for ln in r.stdout.splitlines() if ln.startswith("@@W ")]
+    plane = {w["layer"]: w["bg"] for w in rows if w.get("depth") == 0}
+    pane = next((w for w in rows if w["layer"] == "top" and w["name"].endswith("pane")), None)
+    if r.returncode or set(plane) != {"screen", "top"} or not pane:
+        return None
+    frame = Path(f"/tmp/theme_live_layered-{SIZES[0]}.rgb").read_bytes()
+    at = ((pane["y"] + 2) * int(SIZES[0].split("x")[0]) + pane["x"] + 2) * 3
+    return plane, pane, "#" + frame[at:at + 3].hex()
+
+
+def check_ground(exe):
+    """The top plane paints nothing: its row and a row in a layer that paints nothing are on the theme's bg, as drawn."""
+    doc = Path("/tmp/theme_live_layered.json")
+    doc.write_text(json.dumps(LAYERED))
+    for theme in ("hearth-dark", "hearth-light"):
+        found = layered(exe, doc, theme)
+        if not found:
+            fail(f"{theme}: no screen and top plane with the layer's pane")
+            continue
+        plane, pane, drawn = found
+        if plane["top"] != plane["screen"] or pane["bg"] != drawn:
+            fail(f"{theme}: top plane on {plane['top']}, the screen on {plane['screen']}; the layer's pane on {pane['bg']}, drawn {drawn}")
+        if theme == "hearth-dark" and drawn == "#ffffff":
+            fail("control: the dark theme draws white under the pane, so LVGL's default white would pass")
+
+
 def main():
     exe = render_binary(ROOT, "clock-faces", SIZES[0])
     tile = Path("/tmp/theme_live_tile.json")
     tile.write_text(json.dumps(TILE))
-    for check in (check_live, check_in_place, check_many, check_split, check_overridden, check_back, check_report, check_paper):
-        check(exe) if check in (check_live, check_overridden) else check(exe, tile)
+    for check in (check_live, check_in_place, check_many, check_split, check_overridden, check_back, check_report, check_paper, check_ground):
+        check(exe) if check in (check_live, check_overridden, check_ground) else check(exe, tile)
     print("FAILED" if FAILS else "all passed")
     return 1 if FAILS else 0
 

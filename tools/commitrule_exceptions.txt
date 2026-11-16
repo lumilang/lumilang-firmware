@@ -1,0 +1,3 @@
+# Commits the commit rule (CI-46, tools/commitrule.py) lets pass: full hash, date, decision, reason. A further entry needs the owner's go.
+# An entry whose commit the pull request does not add fails the rule: once its commit is on main, the next pull request removes it.
+2793ec3c38091645c459a293da2873482890a5a3 2026-11-16 DEC-317 its title is 73 characters, and a rewrite needs a force-push

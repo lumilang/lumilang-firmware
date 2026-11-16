@@ -5,6 +5,7 @@
 import argparse
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -133,6 +134,28 @@ class HostBuild(unittest.TestCase):
                     subprocess.run([environment.get("HOSTCC", "cc"), "-c", str(source), "-o", str(source.with_suffix(".o"))], check=True)
                     self.assertEqual(lvbase.carries_path(source.with_suffix(".o"), tree), carries)
             self.assertIn(b"lvgl/src/obj.c", (lvgl / "obj.o").read_bytes())
+
+class LabState(unittest.TestCase):
+    def test_a_build_state_hashes_what_its_compiles_read_outside_the_tree(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            tree, outside = Path(scratch) / "tree", Path(scratch) / "cache" / "board.h"
+            (tree / "plugin/host/build").mkdir(parents=True)
+            outside.parent.mkdir()
+            outside.write_text("#define A 1\n")
+            (tree / "inside.h").write_text("")
+            (tree / "plugin/host/build/a.d").write_text(f"a.o: {tree}/inside.h \\\n {outside} /usr/include/stdio.h\n")
+            state = lvbase.build_state(tree)
+            self.assertEqual(list(state["files"]), [os.path.realpath(outside)])
+            outside.write_text("#define A 2\n")
+            with self.assertRaisesRegex(lvbase.Refused, "1 files the builds read outside their trees differ: .*board.h"):
+                lvbase.check_state(state, lvbase.build_state(tree))
+
+    def test_a_head_built_at_a_path_of_another_length_is_refused(self):
+        base = {"tree": "/workspace/.tmp/lvbase/scratch/wt-aaaaaaaaaaaa", "files": {"/c/x.h": "1"}}
+        lvbase.check_state(base, dict(base, tree="/workspace/.tmp/lvbase/scratch/wt-bbbbbbbbbbbb"))
+        with self.assertRaisesRegex(lvbase.Refused, "a path's length moves Ir"):
+            lvbase.check_state(base, dict(base, tree="/workspace"))
+
 
 class Reading(unittest.TestCase):
     def test_a_secret_looking_define_is_never_stored(self):
