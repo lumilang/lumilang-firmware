@@ -19,6 +19,8 @@ static lv_display_t *s_display;
 static uint8_t *s_pixels;
 static bool s_by_hand, s_direct;
 static int s_asked, s_marked;
+static unsigned s_asked_from;   /* LumiLang's wakes counted when s_asked was last zeroed (lumilang_frames_asked_debug()) */
+unsigned lumilang_frames_asked_debug(void);
 static lv_area_t s_marks[RIG_INV_KEPT];
 
 static uint32_t clock_read(void) { return s_now; }
@@ -98,6 +100,7 @@ void rig_run(uint32_t ms)
     sweeps_held();
     lumilang_refresh_now();
     s_asked = 0;
+    s_asked_from = lumilang_frames_asked_debug();
 }
 
 static bool row_of(bool top, const char *id, lumilang_dump_record_t *row)
@@ -225,7 +228,7 @@ void rig_sweep_to(int index, int32_t value)
     rig_run(s_now);
 }
 
-int rig_invalidated(void) { return s_asked; }
+int rig_invalidated(void) { return s_asked + (int) (lumilang_frames_asked_debug() - s_asked_from); }
 
 void rig_screen_replace(void)
 {
