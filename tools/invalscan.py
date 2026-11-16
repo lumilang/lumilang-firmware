@@ -15,7 +15,7 @@ named from the binary's symbols. `report` lists the events that invalidate >= 90
 than 4x the pixels they change (and >= 5 % of the screen more), grouped by cause, and exits 1 on a stale
 pixel. `same` compares two runs' panels frame by frame and lists the events whose pixels differ. `check` (CI) runs
 the GUARD documents and fails on a frame invalidating >= 90 % of the screen in any event but the open, a scroll
-(every pixel of the scroller moves) and the KNOWN ones, on a stale pixel, or on a document whose own patch settles on
+(every pixel of the scroller moves), a theme that recolours 90 % of the screen and the KNOWN ones, on a stale pixel, or on a document whose own patch settles on
 a panel a fresh build of the patched state does not draw. Native only: needs `python3 tools/wasmsim/wasmsim.py build` once.
 
 @req UI-92
@@ -179,6 +179,11 @@ def scrolled(e):
     return any("lv_obj_scroll_by_raw" in s["fns"] for s in e["stacks"])
 
 
+def themed(e):
+    """A theme that recolours at least 90 % of the screen (its ground) repaints it whole by right; one that changes less does not."""
+    return e["label"] == "theme" and e["changed_px"] * 10 >= e["screen_px"] * 9
+
+
 def flagged(e):
     scr, drew = e["screen_px"], max(1, e["drew"])
     over = e["union_px"] > 4 * e["changed_px"] and e["union_px"] - e["changed_px"] >= scr * drew // 20
@@ -198,7 +203,7 @@ def native(exe=None):
 def checked(r):
     """Whether a guarded event passes: no full-screen frame unless a scroll or KNOWN, no stale pixel; says why not."""
     ok = True
-    if r["full"] and not (KNOWN.get((r["doc"], r["label"])) or scrolled(r)):
+    if r["full"] and not (KNOWN.get((r["doc"], r["label"])) or scrolled(r) or themed(r)):
         causes = sorted({cause(st) for st in r["stacks"]}) or ["LVGL's 32 areas overflowed" if r["overflow"] else "many areas"]
         print(f"invalscan: {r['doc']} {r['label']}: {r['full']} frame(s) invalidate the whole screen "
               f"({r['union_px']:,} px for {r['changed_px']:,} changed): {' ; '.join(causes)}")
