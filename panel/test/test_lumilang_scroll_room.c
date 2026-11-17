@@ -355,6 +355,44 @@ static void column_scroll_off_under_a_finger(void)
     expect("a column whose scroll a patch takes away under the finger sweeps nowhere at the lift", held > 0 && rig_sweeps() == 0);
 }
 
+/* A page that hides under a finger dragging a record in it: the records past the page's mark are cut, and the finger's next
+ * moves and its lift must not read the scroller the cut took. A reader of the one before the records is a heap overflow only a
+ * sanitizer sees (test_lumilang_scroll_room.py builds with one). The subject scrolls by its class or by its own key. */
+#define PAGED(subject) "{\"lumilang\":1,\"id\":\"paged\",\"classes\":{\"sc\":{\"scroll\":\"y\"},\"scb\":{\"scroll\":\"both\"},\"off\":{\"padding\":0}," \
+    "\"f\":{\"background-color\":\"accent\"}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"col\",\"id\":\"pg1\",\"hidden\":\"{pg != 1}\",\"children\":[" \
+    subject ",{\"type\":\"label\",\"text\":\"page one\"}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\",\"children\":[{\"type\":\"button\"," \
+    "\"id\":\"sub2\",\"width\":100,\"height\":140,\"padding\":0,\"class\":\"{t > 5 ? 'scb' : 'sc'}\",\"children\":[{\"type\":\"box\",\"width\":600," \
+    "\"height\":700,\"class\":\"f\"}]}]}]}}"
+#define PICKED(kind) "{\"type\":\"" kind "\",\"id\":\"sub\",\"width\":200,\"height\":80,\"padding\":4,\"class\":\"{t > 5 ? 'scb' : 'sc'}\"," \
+    "\"on\":{\"tap\":{\"set\":{\"t\":\"{t > 5 ? 2 : 9}\"}}},\"children\":[{\"type\":\"box\",\"width\":300,\"height\":700,\"class\":\"f\"}]}"
+static const char *const PAGED_BUTTON = PAGED(PICKED("button"));
+static const char *const PAGED_BOX = PAGED(PICKED("box"));
+static const char *const PAGED_STATIC = PAGED("{\"type\":\"box\",\"id\":\"sub\",\"width\":200,\"height\":80,\"padding\":4,\"scroll\":\"y\"," \
+    "\"on\":{\"tap\":{\"set\":{\"t\":\"{t > 5 ? 2 : 9}\"}}},\"children\":[{\"type\":\"box\",\"width\":300,\"height\":700,\"class\":\"f\"}]}");
+
+static void page_hidden_under_drag(const char *what, const char *doc)
+{
+    world();
+    rig_load(doc, "{\"t\":7,\"label\":\"\",\"pg\":1}", &report);
+    lumilang_dump_record_t sub = row_of("sub");
+    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y - 40, true, rig_now() + 10);
+    lumilang_patch("{\"pg\":2}", &report);
+    rig_run(rig_now() + 5);
+    rig_finger(x, y - 80, true, rig_now() + 10);
+    rig_finger(x, y - 80, false, rig_now() + 10);
+    rig_run(rig_now() + SETTLE);
+    lumilang_dump_record_t shown;
+    bool second = rig_record("sub2", &shown), first = rig_record("sub", &shown);
+    snprintf(got, sizeof got, "%s: page two's record shows %d, page one's %d", what, second, first);
+    expect("a page hidden under a finger that scrolls a record in it lets the finger move on and lift", second && !first);
+}
+
+static void page_hidden_under_button_drag(void) { page_hidden_under_drag("a button that scrolls by its class", PAGED_BUTTON); }
+static void page_hidden_under_box_drag(void) { page_hidden_under_drag("a box that scrolls by its class", PAGED_BOX); }
+static void page_hidden_under_static_drag(void) { page_hidden_under_drag("a box written to scroll", PAGED_STATIC); }
+
 RUN_ALL(box_room, both_ways, kept_on_patch, floating, buttons_scroll, button_press_and_bar, captioned_button, shapes_scroll,
         button_scroll_off_in_focus_sweep, button_scroll_off_in_snap_sweep, row_scroll_off_before_screen_drop,
-        column_scroll_off_under_a_finger)
+        column_scroll_off_under_a_finger, page_hidden_under_button_drag, page_hidden_under_box_drag, page_hidden_under_static_drag)
