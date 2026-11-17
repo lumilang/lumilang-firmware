@@ -108,7 +108,8 @@
         "raw",
         "fastpath"
       ],
-      "why": "a virtualised each against a hand-written recycler - the same algorithm, interpreted against compiled"
+      "why": "a virtualised each against a hand-written recycler - the same algorithm, interpreted against compiled. The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
+      "expect_identical": false
     },
     {
       "id": "list-hoisted",
@@ -120,7 +121,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item."
+      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item. The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
+      "expect_identical": false
     },
     {
       "id": "list-scroll",
@@ -185,7 +187,8 @@
         "raw",
         "fastpath"
       ],
-      "why": "open, close, open. Does the pool come back, and does anything creep across three of them"
+      "why": "open, close, open. Does the pool come back, and does anything creep across three of them. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
+      "expect_identical": false
     },
     {
       "id": "pool-worst",
@@ -1063,7 +1066,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "the list at 10 rows: how build cost and pool grow with the row count (list-build is 50)"
+      "why": "the list at 10 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
+      "expect_identical": false
     },
     {
       "id": "list-20-build",
@@ -1074,7 +1078,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "the list at 20 rows: how build cost and pool grow with the row count (list-build is 50)"
+      "why": "the list at 20 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
+      "expect_identical": false
     },
     {
       "id": "list-100-build",
@@ -1085,7 +1090,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "the list at 100 rows: how build cost and pool grow with the row count (list-build is 50)"
+      "why": "the list at 100 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
+      "expect_identical": false
     },
     {
       "id": "list-200-build",
@@ -1096,7 +1102,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "the list at 200 rows: how build cost and pool grow with the row count (list-build is 50)"
+      "why": "the list at 200 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
+      "expect_identical": false
     },
     {
       "id": "clock-cycles",
@@ -1108,7 +1115,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "ten build/teardown cycles of the one-value screen: the pool comes back and its free space stays whole"
+      "why": "ten build/teardown cycles of the one-value screen: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
+      "expect_identical": false
     },
     {
       "id": "list-cycles",
@@ -1120,7 +1128,8 @@
         "lumilang",
         "raw"
       ],
-      "why": "ten build/teardown cycles of the 50-row list: the pool comes back and its free space stays whole"
+      "why": "ten build/teardown cycles of the 50-row list: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
+      "expect_identical": false
     }
   ],
   "ladder": {
