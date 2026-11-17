@@ -168,30 +168,29 @@ def generated_document(scenario, binary, scratch):
 
 
 def argv_for(sc, binary, tmp, fb=None):
-    a = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
+    argv = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
          "--op", sc["op"]]
     if "scroll" in sc:
-        a += ["--scroll", str(sc["scroll"])]
+        argv += ["--scroll", str(sc["scroll"])]
     if "cycles" in sc:
-        a += ["--cycles", str(sc["cycles"])]
+        argv += ["--cycles", str(sc["cycles"])]
     if sc["op"] == "swap":
-        a += ["--swap-to", sc.get("swap_to", "grid"),
+        argv += ["--swap-to", sc.get("swap_to", "grid"),
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
-        a += ["--hoist"]
+        argv += ["--hoist"]
     if "doc" in sc or sc["screen"] in SCALE_SCREENS:
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
         doc = ROOT / sc["doc"] if "doc" in sc else generated_document(sc, binary, tmp)
-        a += ["--doc", str(libdoc.resolved_path(doc, tmp))]
-    if "doc" in sc:
-        if "state" in sc:
-            p = Path(tmp) / (sc["id"] + ".state")
-            p.write_text(sc["state"])
-            a += ["--state-file", str(p)]
+        argv += ["--doc", str(libdoc.resolved_path(doc, tmp))]
+    if "doc" in sc and "state" in sc:
+        state_path = Path(tmp) / (sc["id"] + ".state")
+        state_path.write_text(sc["state"])
+        argv += ["--state-file", str(state_path)]
     if fb:
-        a += ["--fb", fb]
-    return a
+        argv += ["--fb", fb]
+    return argv
 
 
 # One name per measured region. The two `sheet` ops are the only ones whose
