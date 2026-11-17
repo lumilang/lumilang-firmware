@@ -511,6 +511,10 @@
   "issue": 3522,
   "detail": "an end lies off the glass on this board"
  },
+ "torture_home_full#ol.desk.slider@rect800x480:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
  "touch_arbitration#blind@docs:D2": {
   "issue": 3519,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
