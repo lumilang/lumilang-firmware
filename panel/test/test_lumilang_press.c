@@ -37,7 +37,7 @@ static void on_value(const char *verb, const char *from, double value)
     "{\"type\":\"bar\",\"id\":\"level\",\"height\":\"6mm\",\"value\":{\"$\":\"lv\",\"min\":0,\"max\":1000}}," \
     "{\"type\":\"bar\",\"id\":\"down\",\"height\":\"6mm\",\"value\":{\"$\":\"flag\",\"min\":0,\"max\":1}}," SHOWN "]}}"
 
-/* `drag` on a shapes group's own node, as apply_drag() takes it on main; a size patch's drag stays unread here, a
+/* `drag` on a shapes group's own node, as apply_drag() takes it on main; a size patch's drag stays unread: base behaviour, a
  * named difference from main. A 200 px group writing `lv`. */
 #define SHAPES_DOC(drag) \
     "{\"lumilang\":1,\"id\":\"press\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"shapes\",\"id\":\"track\",\"width\":200,\"height\":20," \

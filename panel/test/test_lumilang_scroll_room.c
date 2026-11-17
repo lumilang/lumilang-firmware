@@ -43,14 +43,14 @@ static const struct { const char *what, *doc; bool snaps; } BUTTONS[] = {
 /* A shapes group whose class scrolls (and snaps) and, to measure the lane against, a box scroller: each holds a fill
  * as wide as its content box. The group's shapes are laid out in its content box less the scrollbar lane, as the box's
  * children are (main's apply_scroll() pads the object); a group reads `scroll` from its class only (kind-keys.json): its own
- * node key stays unread, a named difference from main. */
+ * node key stays unread: base behaviour, a named difference from main. */
 #define WIDE_SHAPE "{\"type\":\"box\",\"class\":\"f\",\"width\":\"100%\",\"height\":\"100%\"}"
 static const char *const SHAPES_SCROLL = SCROLLER("shapes", "\"class\":\"s\"", WIDE_SHAPE);
 static const char *const SHAPES_SNAP = SCROLLER("shapes", "\"class\":\"sn\"", WIDE_SHAPE);
 static const char *const SHAPES_STILL = SCROLLER("shapes", "\"class\":\"f\"", WIDE_SHAPE);
 static const char *const SHAPES_OWN = SCROLLER("shapes", "\"scroll\":\"y\"", WIDE_SHAPE);
 static const char *const BOX_LANE = SCROLLER("box", "\"scroll\":\"y\"", "{\"type\":\"box\",\"id\":\"wide\",\"width\":\"100%\",\"height\":20}");
-/* A captioned button keeps no scroll: its slot holds the caption. */
+/* Base behaviour, a named difference from main (main scrolls it): a captioned button keeps no scroll, its slot holds the caption. */
 static const char *const CAPTIONED = SCROLLER("button", "\"scroll\":\"y\",\"text\":\"Go\"", TALLS);
 
 static lumilang_dump_record_t row_of(const char *id)
