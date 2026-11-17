@@ -808,8 +808,8 @@ def resolve_tree(repository, reference, scratch):
 def parse_only(text):
     if not text:
         return []
-    path = Path(text)
-    return path.read_text().split() if path.is_file() else [part for part in text.split(",") if part]
+    # is_file raises ENAMETOOLONG for a list longer than a file name; isfile answers False for it.
+    return Path(text).read_text().split() if os.path.isfile(text) else [part for part in text.split(",") if part]
 
 
 def compare(options):

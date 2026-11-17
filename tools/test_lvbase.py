@@ -195,5 +195,20 @@ class Reading(unittest.TestCase):
         self.assertEqual((verdicts["build"], verdicts["draw"], verdicts["patch"]), ("within", "higher", "within"))
 
 
+class Only(unittest.TestCase):
+    def test_a_comma_list_longer_than_a_file_name_is_read_as_names(self):
+        names = [f"document-{number:03d}" for number in range(40)]
+        self.assertEqual(lvbase.parse_only(",".join(names)), names)
+
+    def test_a_file_of_paths_is_read_as_its_words(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "only.txt"
+            path.write_text("heatpump_house\npages\n")
+            self.assertEqual(lvbase.parse_only(str(path)), ["heatpump_house", "pages"])
+
+    def test_no_list_means_no_limit(self):
+        self.assertEqual(lvbase.parse_only(""), [])
+
+
 if __name__ == "__main__":
     unittest.main()
