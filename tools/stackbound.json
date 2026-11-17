@@ -544,7 +544,7 @@
     "lumilang.c:tree_draw": {
       "depth": 14,
       "bytes": 320,
-      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, 208 B, a scaled look's adds tree_draw_layered's 112 B (320 B); every rect, label and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level, and so does the cached copy's draw (tree_copy_show 224 B), which with cache_draw 144 B and tree_copy_draw 48 B is open once on a path, not once a level (`reentry` below). Inlined, a level was 320 B plain and 512 B through a copy. A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
+      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, 208 B, a scaled look's adds tree_draw_layered's 112 B (320 B); every rect, label, ring and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level, and so does the cached copy's draw (tree_copy_show 224 B), which with cache_draw 144 B and tree_copy_draw 48 B is open once on a path, not once a level (`reentry` below). Inlined, a level was 384 B plain and 576 B through a copy (esp32s3 ship build, 2026-11-17). A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
     },
     "lumilang.c:tree_layout": {
       "depth": 14,
