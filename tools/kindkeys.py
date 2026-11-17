@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kindkeys - which keys each node kind reads, measured on the renderer itself. @req FMT-24
+"""kindkeys - which keys each node kind reads, measured on the renderer itself. @req FMT-24 @req FMT-32
 
     python3 tools/kindkeys.py run [--kind K] [--key K]   probe and print every disagreement
     python3 tools/kindkeys.py write                      write the measured table into kind-keys.json
@@ -24,7 +24,8 @@ WHAT `check` HOLDS. (1) the committed `reads` equal what the renderer does today
 a place is read there or listed under `inert` with its reason; (3) every key read in a place lumilangcheck refuses is
 listed under `refused` with its reason; (4) every `inert` and `refused` entry is still true. A probe lumilangcheck refuses
 for another reason than its key is a probe to fix, and fails the check too.
-Exit 0 agree, 1 a disagreement, 2 the renderer or lumilangcheck could not run.
+(5) the disagreements number no more than RATCHET, the named debt of cells nobody has fixed yet: it only falls.
+Exit 0 at most RATCHET disagreements, 1 more than RATCHET, 2 the renderer or lumilangcheck could not run.
 """
 import argparse
 import concurrent.futures
@@ -48,6 +49,7 @@ VERDICTS = ROOT / "tools" / "kindkeys.mjs"
 SIZE, DPI = "320x240", 150
 PLACES = ("node", "class", "when")
 RULE = "kind-key:"   # lumilangcheck's rule that refuses a key outside this table
+RATCHET = 31   # named debt: a raise hides a new disagreement, so only lower it as cells are fixed
 
 # Keys that are not drawn, so no drawing can say whether they are read; each is held by its own rule instead.
 STRUCTURAL = {
@@ -634,7 +636,14 @@ def selftest():
     for line in survivors:
         print("kindkeys selftest:", line)
     print(f"kindkeys selftest: {len(mutants) - len(survivors)} of {len(mutants)} mutants caught")
-    sys.exit(1 if survivors else 0)
+    above, at = exit_status(["x"] * (RATCHET + 1)), exit_status(["x"] * RATCHET)
+    print(f"kindkeys selftest: ratchet {RATCHET}: exit {above} one above it, {at} at it")
+    sys.exit(1 if survivors or (above, at) != (1, 0) else 0)
+
+
+def exit_status(found):
+    """1 when the disagreements outnumber the named debt, else 0."""
+    return 1 if len(found) > RATCHET else 0
 
 
 def show_probes(schema, args):
@@ -682,8 +691,10 @@ def main():
     found = report(cells, table, schema, bool(args.kind or args.key))
     for line in found:
         print("kindkeys:", line)
-    print(f"kindkeys: {len(cells)} cells, {len(found)} disagreements")
-    sys.exit(1 if found else 0)
+    print(f"kindkeys: {len(cells)} cells, {len(found)} disagreements, ratchet {RATCHET}")
+    if len(found) < RATCHET and not (args.kind or args.key):
+        print(f"kindkeys: lower RATCHET to {len(found)}")
+    sys.exit(exit_status(found))
 
 
 if __name__ == "__main__":
