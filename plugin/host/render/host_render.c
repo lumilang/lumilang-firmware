@@ -714,7 +714,7 @@ typedef struct {
     int redraw, keys;
 #ifndef __WASMSIM__
     int gesture_drag;
-    const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS] */
+    const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS], several joined by ';' */
     const char *sweep;     /* --sweep ID=FROM:TO:STEP */
 #endif
     int touch_have, touch_x, touch_y, touch_down;
@@ -984,18 +984,18 @@ static void drag_raw_frame(FILE *f)
 }
 
 /* --tap X,Y, --drag X,Y0,Y1,FRAMES[,SETTLE_MS] or --drag-xy X0,Y0,X1,Y1,FRAMES[,SETTLE_MS[,BACK]] through the indev,
- * in document px, BACK more frames returning to X0,Y0 before the lift; own symbol for --toggle-collect=bench_gesture. */
-static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
+ * in document px, BACK more frames returning to X0,Y0 before the lift. */
+static void bench_stroke(const render_opts_t *o, const char *stroke)
 {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0, frames = 0, settle = 400, back = 0, got;
     if (o->gesture_drag == 2)
-        got = sscanf(o->gesture, "%d,%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle, &back) - 1;
+        got = sscanf(stroke, "%d,%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle, &back) - 1;
     else {
-        got = sscanf(o->gesture, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x0, &y0, &y1, &frames, &settle);
+        got = sscanf(stroke, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x0, &y0, &y1, &frames, &settle);
         x1 = x0;
     }
     if (got < (o->gesture_drag ? 4 : 2))
-        bench_die(2, "--tap wants X,Y, --drag X,Y0,Y1,FRAMES and --drag-xy X0,Y0,X1,Y1,FRAMES, got", o->gesture);
+        bench_die(2, "--tap wants X,Y, --drag X,Y0,Y1,FRAMES and --drag-xy X0,Y0,X1,Y1,FRAMES, got", stroke);
     if (!o->gesture_drag) y1 = y0;
     int64_t t = esp_timer_get_time() / 1000;
     s_touch_x = DEV(x0); s_touch_y = DEV(y0); s_touch_down = 1;
@@ -1013,6 +1013,15 @@ static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
     if (raw) fclose(raw);
     s_touch_down = 0;
     pump_clock_ms(t += settle);
+}
+
+/* Each ';'-joined stroke of the gesture in turn; own symbol for --toggle-collect=bench_gesture. */
+static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
+{
+    for (const char *stroke = o->gesture; stroke; stroke = strchr(stroke, ';')) {
+        if (*stroke == ';') stroke++;
+        bench_stroke(o, stroke);
+    }
 }
 
 typedef struct { uint32_t steps, moves, records; uint64_t fnv; } sweep_stat_t;
