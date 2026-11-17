@@ -1,6 +1,8 @@
 /* UI-5: a node written to scroll gets room for the content past its view on every axis it scrolls, on the records
  * build, driven by a finger. Expectations come from SPEC "Scroll" and "Place by position: `at`". @req UI-5 */
 #include "lumilang_records_rig.h"
+#include "lumilang_input.h"
+#include "lumilang_keys.h"
 
 #define SETTLE 1000   /* ms for the sweep after a lift to end */
 
@@ -60,16 +62,22 @@ static lumilang_dump_record_t row_of(const char *id)
     return row;
 }
 
-/* A finger down in the view's middle, moved by (dx, dy) 10 px each 10 ms, held still, lifted, and the sweep left to end. */
-static void swipe(int32_t dx, int32_t dy)
+/* A finger down in the middle of record `id`, moved by (dx, dy) 10 px each 10 ms, held still and lifted: a sweep the lift starts is left running. */
+static void drag_on(const char *id, int32_t dx, int32_t dy)
 {
-    lumilang_dump_record_t view = row_of("view");
-    int32_t x = (view.area.x1 + view.area.x2) / 2, y = (view.area.y1 + view.area.y2) / 2;
+    lumilang_dump_record_t at = row_of(id);
+    int32_t x = (at.area.x1 + at.area.x2) / 2, y = (at.area.y1 + at.area.y2) / 2;
     int steps = (int) LV_MAX(LV_ABS(dx), LV_ABS(dy)) / 10;
     rig_finger(x, y, true, rig_now() + 20);
     for (int step = 1; step <= steps; step++) rig_finger(x + dx * step / steps, y + dy * step / steps, true, rig_now() + 10);
     rig_finger(x + dx, y + dy, true, rig_now() + 150);
     rig_finger(x + dx, y + dy, false, rig_now() + 10);
+}
+
+/* A drag on the view, and the sweep after the lift left to end. */
+static void swipe(int32_t dx, int32_t dy)
+{
+    drag_on("view", dx, dy);
     rig_run(rig_now() + SETTLE);
 }
 
@@ -251,4 +259,102 @@ static void shapes_scroll(void)
            && own.scroll && !own.scroll[0] && kept == own.area.x2);
 }
 
-RUN_ALL(box_room, both_ways, kept_on_patch, floating, buttons_scroll, button_press_and_bar, captioned_button, shapes_scroll)
+/* A patch that takes a record's scroll away while its sweep or bar fade runs: the animation goes with the scroll. A
+ * button's slot holds its scroller until the scroll is off, then its caption, which a late sweep frame would overwrite;
+ * a rebuilt screen frees the record an animation still holds. The class picks the scroll from the state, as a patch moves it. */
+#define KID(index, tall) "{\"type\":\"button\",\"id\":\"kid" #index "\",\"text\":\"k" #index "\",\"width\":60,\"height\":" #tall \
+    ",\"on\":{\"tap\":{\"set\":{\"t\":\"{t}\"}}}}"
+#define PICKED_BUTTON(tall, pick) "{\"lumilang\":1,\"id\":\"swept\",\"classes\":{\"sc\":{\"scroll\":\"y\"},\"sn\":{\"scroll\":\"y\",\"scroll-snap\":\"child\"}," \
+    "\"off\":{\"padding\":0}},\"root\":{\"type\":\"col\",\"justify\":\"center\",\"align\":\"center\",\"children\":[{\"type\":\"button\",\"id\":\"sub\"," \
+    "\"width\":120,\"height\":" #tall ",\"padding\":0,\"class\":\"" pick "\",\"children\":[" KID(0, 130) "," KID(1, 170) "," KID(2, 210) "]}]}}"
+
+/* Whether the checks that follow a patch may run: a sweep left running writes the record's slot at its next frame. */
+static bool swept_clear(const char *what, int ran, int left)
+{
+    snprintf(got, sizeof got, "%d sweep(s) ran before the patch, %d after it", ran, left);
+    expect(what, ran > 0 && left == 0);
+    return left == 0;
+}
+
+static void caption_after_scroll_off(void)
+{
+    rig_run(rig_now() + SETTLE);
+    lumilang_dump_record_t view = row_of("sub");
+    snprintf(got, sizeof got, "after the sweep's time: scrolls '%s', text '%s'", text_of(view.scroll), text_of(view.text));
+    expect("a button that stopped scrolling holds no scroller where its caption is", !text_of(view.scroll)[0] && !text_of(view.text)[0]);
+}
+
+static void button_scroll_off_in_focus_sweep(void)
+{
+    world();
+    lumilang_focus_start(true, false);   /* animated: a focus move sweeps the scrollers above it */
+    rig_load(PICKED_BUTTON(100, "{t > 5 ? 'sc' : 'off'}"), "{\"t\":9}", &report);
+    int ran = rig_sweeps();
+    lumilang_patch("{\"t\":2}", &report);
+    if (swept_clear("a patch that takes a button's scroll away ends the sweep the keypad's focus began", ran, rig_sweeps())) caption_after_scroll_off();
+}
+
+static void button_scroll_off_in_snap_sweep(void)
+{
+    world();
+    lumilang_focus_start(false, true);   /* a key comes first, as the touch drag below scrolls the button only once the keypad's focus is up */
+    rig_load(PICKED_BUTTON(140, "{t > 5 ? 'sn' : 'off'}"), "{\"t\":7,\"label\":\"b\"}", &report);
+    (void) lumilang_focus_key(LUMILANG_KEY_PREV);
+    rig_run(rig_now() + 5);
+    drag_on("kid1", 0, -300);
+    int ran = rig_sweeps();
+    lumilang_patch("{\"t\":2}", &report);
+    if (swept_clear("a patch that takes a snapping button's scroll away ends the sweep after its lift", ran, rig_sweeps())) caption_after_scroll_off();
+}
+
+/* A list of rows that scroll where their item says so; a patch moves the items under them and reads each row again (a rebuild
+ * frees the records the same way a dropped screen does). */
+static const char *const ROWS = "{\"lumilang\":1,\"id\":\"rows\",\"classes\":{\"sc\":{\"scroll\":\"y\"},\"off\":{\"padding\":0},\"f\":{\"background-color\":\"accent\"}},"
+    "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"col\",\"id\":\"lst\",\"height\":400,\"scroll\":\"y\",\"each\":{\"$\":\"items\",\"limit\":40,\"overscan\":1},"
+    "\"children\":[{\"type\":\"button\",\"id\":\"row\",\"width\":40,\"height\":300,\"on\":{\"tap\":{\"set\":{\"t\":\"{t + 4}\"}}},\"children\":["
+    "{\"type\":\"box\",\"width\":40,\"height\":2000,\"class\":\"f\"},{\"type\":\"box\",\"width\":40000,\"height\":20,\"class\":\"f\"},"
+    "{\"type\":\"box\",\"width\":40,\"height\":500,\"class\":\"f\"}],\"class\":\"{.sel ? 'sc' : 'off'}\"}]}]}}";
+#define ITEM(index, picked) "{\"name\":\"n" #index "\",\"sel\":" #picked ",\"n\":" #index "}"
+static const char *const ROWS_STATE = "{\"t\":6,\"label\":\"a\",\"items\":[" ITEM(0, 1) "," ITEM(1, 1) "," ITEM(2, 0) "," ITEM(3, 0) "," ITEM(4, 0) "," ITEM(5, 0)
+    "," ITEM(6, 0) "," ITEM(7, 1) "]}";
+
+static void row_scroll_off_before_screen_drop(void)
+{
+    world();
+    rig_load(ROWS, ROWS_STATE, &report);
+    drag_on("lst", -60, 150);
+    int ran = rig_sweeps();
+    lumilang_patch("{\"t\":8}", &report);
+    int left = rig_sweeps();
+    snprintf(got, sizeof got, "%d sweep(s) ran before the patch, %d after it", ran, left);
+    expect("a patch that takes a row's scroll away ends its sweep and bar fade, so none is left to fire on the freed record", ran > 0 && left == 0);
+    if (left) return;
+    rig_screen_replace();
+    rig_run(rig_now() + SETTLE);
+}
+
+/* A column whose class picks a snapping scroll over three pages, each as tall as its view. */
+#define PAGE(index) "{\"type\":\"box\",\"id\":\"page" #index "\",\"width\":40,\"height\":100}"
+static const char *const PAGED = "{\"lumilang\":1,\"id\":\"paged\",\"classes\":{\"sn\":{\"scroll\":\"y\",\"scroll-snap\":\"child\"},\"off\":{\"padding\":0}},"
+    "\"root\":{\"type\":\"col\",\"justify\":\"center\",\"align\":\"center\",\"children\":[{\"type\":\"col\",\"id\":\"sub\",\"width\":80,\"height\":100,"
+    "\"padding\":0,\"class\":\"{t > 5 ? 'sn' : 'off'}\",\"children\":[" PAGE(0) "," PAGE(1) "," PAGE(2) "]}]}}";
+
+static void column_scroll_off_under_a_finger(void)
+{
+    world();
+    rig_load(PAGED, "{\"t\":7}", &report);
+    lumilang_dump_record_t view = row_of("sub");
+    int32_t x = (view.area.x1 + view.area.x2) / 2, y = (view.area.y1 + view.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    for (int step = 1; step <= 4; step++) rig_finger(x, y - 10 * step, true, rig_now() + 10);
+    int32_t held = row_of("sub").scroll_at;
+    lumilang_patch("{\"t\":2}", &report);
+    rig_finger(x, y - 40, true, rig_now() + 10);
+    rig_finger(x, y - 40, false, rig_now() + 10);
+    snprintf(got, sizeof got, "the finger had scrolled it to %d; after the patch took the scroll away and the lift %d sweep(s) run", (int) held, rig_sweeps());
+    expect("a column whose scroll a patch takes away under the finger sweeps nowhere at the lift", held > 0 && rig_sweeps() == 0);
+}
+
+RUN_ALL(box_room, both_ways, kept_on_patch, floating, buttons_scroll, button_press_and_bar, captioned_button, shapes_scroll,
+        button_scroll_off_in_focus_sweep, button_scroll_off_in_snap_sweep, row_scroll_off_before_screen_drop,
+        column_scroll_off_under_a_finger)
