@@ -37,6 +37,14 @@ static void on_value(const char *verb, const char *from, double value)
     "{\"type\":\"bar\",\"id\":\"level\",\"height\":\"6mm\",\"value\":{\"$\":\"lv\",\"min\":0,\"max\":1000}}," \
     "{\"type\":\"bar\",\"id\":\"down\",\"height\":\"6mm\",\"value\":{\"$\":\"flag\",\"min\":0,\"max\":1}}," SHOWN "]}}"
 
+/* `drag` on a shapes group's own node, as apply_drag() takes it on main; a size patch's drag stays unread here, a
+ * named difference from main. A 200 px group writing `lv`. */
+#define SHAPES_DOC(drag) \
+    "{\"lumilang\":1,\"id\":\"press\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"shapes\",\"id\":\"track\",\"width\":200,\"height\":20," \
+    drag "}," "{\"type\":\"bar\",\"id\":\"level\",\"height\":\"6mm\",\"value\":{\"$\":\"lv\",\"min\":0,\"max\":1000}}," SHOWN "]}}"
+#define SHAPES_DRAG "\"drag\":{\"x\":{\"set\":\"lv\",\"min\":0,\"max\":1000,\"step\":30}}"
+#define SHAPES_SIZES(keys) "\"when\":{\"round\":{" keys "},\"compact\":{" keys "},\"regular\":{" keys "},\"wide\":{" keys "},\"portrait\":{" keys "},\"landscape\":{" keys "}}"
+
 static const char *const KEEP = DOC(",\"pressed\":\"flag\"", "", ALL_EVENTS);
 static const char *const RESTORE = DOC(",\"release\":\"restore\"", "", "");
 static const char *const CLEAR = DOC(",\"release\":\"clear\"", "", "");
@@ -206,4 +214,19 @@ static void restored_and_cleared(void)
     put_back("clear leaves none, so the server's value shows, and reports nothing", CLEAR);
 }
 
-RUN_ALL(kept, restored_and_cleared, taken_away, given_to_the_scroll, tapped)
+static void shapes_drag(void)
+{
+    boot_with(SHAPES_DOC(SHAPES_DRAG));
+    drag_on("track", 50, 100, 1000);   /* 500 snaps to 510 */
+    snprintf(got, sizeof got, "a drag along a shapes group: the value bar reads %d; want 510", shown("level"));
+    expect("a drag on a shapes group's node writes its key", shown("level") == 510);
+    boot_with(SHAPES_DOC("\"hidden\":false"));
+    drag_on("track", 50, 100, 1000);
+    int32_t still = shown("level");
+    boot_with(SHAPES_DOC(SHAPES_SIZES(SHAPES_DRAG)));
+    drag_on("track", 50, 100, 1000);
+    snprintf(got, sizeof got, "a drag along a shapes group whose size patch states it: the value bar reads %d; with no drag %d", shown("level"), (int) still);
+    expect("a size patch's drag on a shapes group is not read: the same finger does what it does with none", shown("level") == still);
+}
+
+RUN_ALL(kept, restored_and_cleared, taken_away, given_to_the_scroll, tapped, shapes_drag)
