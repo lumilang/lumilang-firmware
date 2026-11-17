@@ -143,6 +143,20 @@ def doc_identity(text):
             "doc_bytes": len(text.encode()), "doc_values": values}
 
 
+def panel_form(name, text, work):
+    """`text` as a panel is sent it: scale, ticks and needle lowered by the library, as libdoc does for every other tool.
+
+    The renderer reads only that form (an unlowered one is `partial`: a placeholder and a warning), so a tree document naming
+    one is rendered lowered; any other text comes back as written."""
+    sys.path[:0] = [str(ROOT / "lumilang")]
+    import libdoc
+    folder = work / "docs"
+    folder.mkdir(exist_ok=True)
+    source = folder / f"{name}.lumi.json"
+    source.write_text(text)
+    return libdoc.resolved_text(source)
+
+
 def tree_doc(rev, name, repo=ROOT):
     """The document as the commit has it, or None when the commit has no such file."""
     for p in DOCS[name]:
@@ -410,6 +424,11 @@ def fixture_items(fixtures):
             for p in sorted(Path(fixtures).glob("*.lumi.json"))] if fixtures else []
 
 
+def lowered(name, text, work, current):
+    """Only the commit this checkout is at is lowered: its library and lumilanglib are the ones that lower its documents."""
+    return panel_form(name, text, work) if current and text is not None else text
+
+
 def measure_commit(rev, work, cache, docs, boards, fixtures, here=False, log=print, pr=None):
     """Rows for one commit: tree documents, fixtures; a failed build is one row with doc=board=*."""
     meta = commit_meta(rev, pr=pr)
@@ -419,7 +438,7 @@ def measure_commit(rev, work, cache, docs, boards, fixtures, here=False, log=pri
             raise RuntimeError(info["reason"])
         return [make_row(meta, "*", "*", "tree", None, "build_failed", {}, info["lvgl"])]
     wasm = Path(info["path"]) if here else cache.wasm(meta["commit"], work)
-    items = [(n, "tree", tree_doc(rev, n)) for n in docs] + fixture_items(fixtures)
+    items = [(name, "tree", lowered(name, tree_doc(rev, name), work, here or meta["commit"] == sha12("HEAD"))) for name in docs] + fixture_items(fixtures)
     try:
         return render_docs(items, meta, wasm, info["lvgl"], work, boards)
     finally:
