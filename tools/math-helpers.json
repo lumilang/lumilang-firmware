@@ -129,12 +129,10 @@
    "drag_snap": {"helpers": ["__adddf3", "__divsf3", "__extendsfdf2", "__muldf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "drag_track": {"helpers": ["__divsf3", "__extendsfdf2", "__floatsidf", "__gedf2", "__muldf3", "__subdf3"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "lumilang_stamp_admit": {"helpers": ["__fixdfsi"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "lumilang_values_set_json": {"helpers": ["__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_dbl$isra$0": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_int$isra$0": {"helpers": ["__fixdfsi", "__gedf2", "__ledf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -174,7 +172,8 @@
    "look_turn_shape": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divsf3": "look_put_own"}},
    "set_keys": {"helpers": ["__adddf3", "__divdf3", "__gtdf2", "__ltdf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-16", "issue": "#4145", "moved": {"__adddf3": "set_write", "__divdf3": "set_write", "__gtdf2": "set_write", "__ltdf2": "set_write", "__muldf3": "set_write", "__unorddf2": "set_write"}},
    "tree_drag_point_at": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divsf3": "drag_coordinates"}},
-   "tree_drag_send": {"helpers": ["__divdf3", "__divsf3", "__extendsfdf2", "__floatsidf", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divdf3": "drag_on", "__divsf3": "drag_on", "__extendsfdf2": "drag_on", "__floatsidf": "drag_on", "__truncdfsf2": "drag_on"}}
+   "tree_drag_send": {"helpers": ["__divdf3", "__divsf3", "__extendsfdf2", "__floatsidf", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divdf3": "drag_on", "__divsf3": "drag_on", "__extendsfdf2": "drag_on", "__floatsidf": "drag_on", "__truncdfsf2": "drag_on"}},
+   "global_store$constprop$0": {"helpers": ["__eqdf2"], "types": [], "date": "2026-11-17", "issue": "#4145", "cause": {"__eqdf2": "gcc names the clone global_store$constprop$0 here (a copy of `global_store`, batch 24 head 68465e3b346f); the same call as `global_store`'s before"}}
   },
   "esp32p4": {
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -189,7 +188,6 @@
    "drag_snap": {"helpers": ["__adddf3", "__extendsfdf2", "__muldf3", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "drag_track": {"helpers": ["__extendsfdf2", "__floatsidf", "__gedf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumilang_stamp_admit": {"helpers": ["__fixdfsi"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "lumilang_values_set_json": {"helpers": ["__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_dbl": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_int": {"helpers": ["__fixdfsi", "__gedf2", "__ledf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -308,12 +306,10 @@
    "drag_snap": {"helpers": ["__adddf3", "__divsf3", "__extendsfdf2", "__muldf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "drag_track": {"helpers": ["__divsf3", "__extendsfdf2", "__floatsidf", "__gedf2", "__muldf3", "__subdf3"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "lumilang_stamp_admit": {"helpers": ["__fixdfsi"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "lumilang_values_set_json": {"helpers": ["__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_dbl$isra$0": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_int$isra$0": {"helpers": ["__fixdfsi", "__gedf2", "__ledf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -353,7 +349,8 @@
    "look_turn_shape": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divsf3": "look_put_own"}},
    "set_keys": {"helpers": ["__adddf3", "__divdf3", "__gtdf2", "__ltdf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-16", "issue": "#4145", "moved": {"__adddf3": "set_write", "__divdf3": "set_write", "__gtdf2": "set_write", "__ltdf2": "set_write", "__muldf3": "set_write", "__unorddf2": "set_write"}},
    "tree_drag_point_at": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divsf3": "drag_coordinates"}},
-   "tree_drag_send": {"helpers": ["__divdf3", "__divsf3", "__extendsfdf2", "__floatsidf", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divdf3": "drag_on", "__divsf3": "drag_on", "__extendsfdf2": "drag_on", "__floatsidf": "drag_on", "__truncdfsf2": "drag_on"}}
+   "tree_drag_send": {"helpers": ["__divdf3", "__divsf3", "__extendsfdf2", "__floatsidf", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divdf3": "drag_on", "__divsf3": "drag_on", "__extendsfdf2": "drag_on", "__floatsidf": "drag_on", "__truncdfsf2": "drag_on"}},
+   "global_store$constprop$0": {"helpers": ["__eqdf2"], "types": [], "date": "2026-11-17", "issue": "#4145", "cause": {"__eqdf2": "gcc names the clone global_store$constprop$0 here (a copy of `global_store`, batch 24 head 68465e3b346f); the same call as `global_store`'s before"}}
   },
   "esp32-4mb": {
    "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
@@ -371,12 +368,10 @@
    "drag_snap": {"helpers": ["__adddf3", "__divsf3", "__extendsfdf2", "__muldf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "drag_track": {"helpers": ["__divsf3", "__extendsfdf2", "__floatsidf", "__gedf2", "__muldf3", "__subdf3"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "lumilang_stamp_admit": {"helpers": ["__fixdfsi"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "lumilang_values_set_json": {"helpers": ["__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_dbl$isra$0": {"helpers": ["__divdf3", "__floatsidf", "__floatunsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "lumiv_int$isra$0": {"helpers": ["__fixdfsi", "__gedf2", "__ledf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "fx_sin_d": {"helpers": ["__extendsfdf2", "__gtdf2", "__ltdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "global_refresh$part$0": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ltdf2", "__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "global_store": {"helpers": ["__eqdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "hit_units$isra$0": {"helpers": ["__adddf3", "__fixdfsi", "__gtdf2", "__ltdf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_layout": {"helpers": ["__ltdf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "keyboard_number_parse": {"helpers": ["__adddf3", "__divdf3", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -415,7 +410,8 @@
    "look_turn_shape": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divsf3": "look_put_own"}},
    "set_keys": {"helpers": ["__adddf3", "__divdf3", "__gtdf2", "__ltdf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-16", "issue": "#4145", "moved": {"__adddf3": "set_write", "__divdf3": "set_write", "__gtdf2": "set_write", "__ltdf2": "set_write", "__muldf3": "set_write", "__unorddf2": "set_write"}},
    "tree_drag_point_at": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divsf3": "drag_coordinates"}},
-   "tree_drag_send": {"helpers": ["__divdf3", "__divsf3", "__extendsfdf2", "__floatsidf", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divdf3": "drag_on", "__divsf3": "drag_on", "__extendsfdf2": "drag_on", "__floatsidf": "drag_on", "__truncdfsf2": "drag_on"}}
+   "tree_drag_send": {"helpers": ["__divdf3", "__divsf3", "__extendsfdf2", "__floatsidf", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-16", "issue": "#4145", "moved": {"__divdf3": "drag_on", "__divsf3": "drag_on", "__extendsfdf2": "drag_on", "__floatsidf": "drag_on", "__truncdfsf2": "drag_on"}},
+   "global_store$constprop$0": {"helpers": ["__eqdf2"], "types": [], "date": "2026-11-17", "issue": "#4145", "cause": {"__eqdf2": "gcc names the clone global_store$constprop$0 here (a copy of `global_store`, batch 24 head 68465e3b346f); the same call as `global_store`'s before"}}
   }
  }
 }
