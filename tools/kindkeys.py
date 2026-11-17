@@ -49,7 +49,7 @@ VERDICTS = ROOT / "tools" / "kindkeys.mjs"
 SIZE, DPI = "320x240", 150
 PLACES = ("node", "class", "when")
 RULE = "kind-key:"   # lumilangcheck's rule that refuses a key outside this table
-RATCHET = 49   # named debt: a raise hides a new disagreement, so only lower it as cells are fixed
+RATCHET = 31   # named debt: a raise hides a new disagreement, so only lower it as cells are fixed
 
 # Keys that are not drawn, so no drawing can say whether they are read; each is held by its own rule instead.
 STRUCTURAL = {
