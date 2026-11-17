@@ -58,10 +58,10 @@ BOUNDARY = {"lumilang_action.inc": 5, "lumilang_build.inc": 3, "lumilang_drag.in
             "lumilang_internal.h": 3, "lumilang_prop.inc": 4, "lumilang_shapes.inc": 5}
 # Checks the records build fails today, each `doc: check` as test_lumilang_templates.c names it: each must still fail,
 # and one that holds again fails the run until its line goes. Reads while patching: the template reads its instances'
-# keys more often than the written-out twin (audio_mixer ch1.fader.v 10 against 6, sonos_mixer and pages_sonos s1.vol.v
+# keys more often than the written-out twin (audio_mixer ch1.fader.v 10 against 6, sonos_mixer s1.vol.v
 # 8 against 2, ha_widgets_sliders 9 against 6). @req UI-58
 KNOWN = [f"{doc}.lumi.json: the same state keys read, patching" for doc in
-         ("audio_mixer", "ha_widgets_sliders", "pages_sonos", "sonos_mixer")]
+         ("audio_mixer", "ha_widgets_sliders", "sonos_mixer")]
 SCOPED_READ = re.compile(r"lumiv_get\([^()]*(?:\([^()]*\))*[^()]*, LUMIK_(?:_|SET|EMIT|ID|EXPR)\)")
 
 
