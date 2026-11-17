@@ -153,6 +153,20 @@ def refuse_the_mock(binary):
                  f"cascade, which are most of a render.")
 
 
+SCALE_SCREENS = ("scale41", "knurl121")   # the dials, written as `scale` nodes, which a panel is sent lowered (UI-31)
+
+
+def generated_document(scenario, binary, scratch):
+    """The document the lumilang arm generates for `scenario`, as the arm wrote it: the arm's `--dump-doc`, a build and nothing else."""
+    (Path(scratch) / "generated").mkdir(exist_ok=True)   # apart from the resolved copy, which libdoc writes under the same name
+    path = Path(scratch) / "generated" / f"{scenario['id']}.lumi.json"
+    done = subprocess.run([str(binary), "--screen", scenario["screen"], "--n", str(scenario.get("n", 1)), "--op", "build",
+                           "--dump-doc", str(path)], capture_output=True, text=True)
+    if done.returncode or not path.exists():
+        sys.exit(f"{binary} wrote no document for {scenario['id']}: exit {done.returncode}\n{done.stderr[-300:]}")
+    return path
+
+
 def argv_for(sc, binary, tmp, fb=None):
     a = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
          "--op", sc["op"]]
@@ -165,10 +179,12 @@ def argv_for(sc, binary, tmp, fb=None):
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
         a += ["--hoist"]
-    if "doc" in sc:
+    if "doc" in sc or sc["screen"] in SCALE_SCREENS:
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
-        a += ["--doc", str(libdoc.resolved_path(ROOT / sc["doc"], tmp))]
+        doc = ROOT / sc["doc"] if "doc" in sc else generated_document(sc, binary, tmp)
+        a += ["--doc", str(libdoc.resolved_path(doc, tmp))]
+    if "doc" in sc:
         if "state" in sc:
             p = Path(tmp) / (sc["id"] + ".state")
             p.write_text(sc["state"])
