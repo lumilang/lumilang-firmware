@@ -14,6 +14,11 @@
 #include "lumilang_ids.h"
 #include "lumilang_records_rig.h"
 #include "lumilang_theme.h"
+#include "misc/lv_area_private.h"
+#include "display/lv_display_private.h"   /* the glass's list is the display's: inv_areas, inv_p */
+#include "core/lv_refr_private.h"
+
+void lumilang_dirty_debug(const lv_area_t *area);   /* LUMILANG_TEST_HOOKS: an area marked as the ground and the layers mark one */
 
 /* Each lv_draw_rect() since the last frame began (test_lumilang_shapes.py links --wrap=lv_draw_rect). */
 #define RECTS_KEPT 1100   /* the cap claims draw 1024 */
@@ -98,7 +103,7 @@ static void rects_over_group(void)
 static int frame_over(const char *id)
 {
     if (!group_at(id)) return -1;
-    lv_obj_invalidate(lv_screen_active());
+    lumilang_redraw();
     s_rects = 0;
     rig_run(rig_now() + 5);
     rects_over_group();
@@ -464,10 +469,12 @@ static bool drawn_rows(int n, int h)
 }
 
 /* A box at the group's bound radius, half its shorter side, across a group whose height is a state key's. */
-static const char *DOC_RADIUS =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
-    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":\"{gh}\",\"binding\":{\"r\":\"{floor(min(w, h) / 2)}\"},\"children\":["
-    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":\"{r * 100 / w}\",\"y\":50}}]}]}}";
+#define RADIUS_DOC(HEIGHT) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":" HEIGHT ",\"binding\":{\"r\":\"{floor(min(w, h) / 2)}\"},\"children\":[" \
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":\"{r * 100 / w}\",\"y\":50}}]}]}}"
+
+static const char *DOC_RADIUS = RADIUS_DOC("\"{gh}\"");
 
 /* Whether the frame painted one rectangle, centred `x` px from the group's left edge. */
 static bool drawn_once_at(int32_t x)
@@ -476,7 +483,8 @@ static bool drawn_once_at(int32_t x)
     return rect_draws() == 1 && area && (area->x1 + area->x2) / 2 >= x - 1 && (area->x1 + area->x2) / 2 <= x + 1;
 }
 
-/* @req UI-31: a group's `binding` reads its laid-out size as `w` and `h`, and again once a patch resizes it. */
+/* @req UI-31: a group's `binding` reads its laid-out size as `w` and `h`, never a state key, and again once a patch resizes
+ * it. */
 static void a_binding_reads_the_group_size(void)
 {
     lumilang_report_t report;
@@ -489,6 +497,14 @@ static void a_binding_reads_the_group_size(void)
     frame_over("meter");
     start("resized to 40 px high by a patch, the binding reads it: 20 px in");
     if (!drawn_once_at(20)) broke("%d rect(s), the first centred at x %d", rect_draws(), rect_draw(0) ? (int) ((rect_draw(0)->x1 + rect_draw(0)->x2) / 2) : -1);
+    else passed();
+    uint32_t reads_before, reads_after, points_evaluated;
+    world();
+    lumilang_eval_debug_counts(&reads_before, &points_evaluated);
+    render(RADIUS_DOC("60"), "{\"w\":7,\"h\":9}", &report);
+    lumilang_eval_debug_counts(&reads_after, &points_evaluated);
+    start("a binding of the group's size reads no state key, before its first layout as after");
+    if (reads_after != reads_before) broke("%u state key(s) read", (unsigned) (reads_after - reads_before));
     else passed();
 }
 
@@ -811,11 +827,11 @@ static uint32_t s_loaded;
 /* The clock run to `ms` after the load, its frames drawn; the state keys read past the memo meanwhile. */
 static uint32_t tick_frame(uint32_t ms)
 {
-    uint32_t reads_before, reads_after, evals;
+    uint32_t reads_before, reads_after, points_evaluated;
     inv_reset();
-    lumilang_eval_debug_counts(&reads_before, &evals);
+    lumilang_eval_debug_counts(&reads_before, &points_evaluated);
     rig_run(s_loaded + ms);
-    lumilang_eval_debug_counts(&reads_after, &evals);
+    lumilang_eval_debug_counts(&reads_after, &points_evaluated);
     return reads_after - reads_before;
 }
 
@@ -1134,7 +1150,7 @@ static void turned_records_project_once(void)
     uint32_t runs_before = lumilang_value_debug_trig_runs();
     for (int band = 0; band < 4; band++) {
         lv_area_t strip = { s_group.x1, s_group.y1 + band * 25, s_group.x2, s_group.y1 + band * 25 + 24 };
-        lv_obj_invalidate_area(lv_screen_active(), &strip);
+        lv_inv_area(NULL, &strip);
         rig_run(rig_now() + 5);
     }
     uint32_t computed = lumilang_value_debug_trig_runs() - runs_before;
@@ -1487,7 +1503,7 @@ static void strokes_in_bands(const char *doc, char *out, size_t cap)
     for (int band = 0, at = 0; shown && band < 10 && (size_t) at < cap; band++) {
         lv_area_t strip = { 0, band * 20, 199, band * 20 + 19 };
         s_rects = 0;
-        lv_obj_invalidate_area(lv_screen_active(), &strip);
+        lv_inv_area(NULL, &strip);
         rig_run(rig_now() + 5);
         int inked;
         uint32_t hash = pixels_hashed(&strip, &inked);
@@ -1812,12 +1828,46 @@ static void a_repeat_instance_holds_little(void)
     else passed();
 }
 
+/* UI-92 on the glass's one list (surface_keep()): twenty bars that each grow in one update keep 24 areas on the bars,
+ * not the glass, and an area apart is added; 33 boxes apart in one corner join into their bounds, not the glass. */
+static void the_glass_list_drops_held_areas_and_joins_full(void)
+{
+    if (!meter_laid_out(DOC_LEVEL, "{\"lvl\":5}")) return;
+    rig_run(rig_now() + 5);
+    lv_display_t *d = lv_display_get_default();
+    start("twenty bars that grow keep 24 areas on the bars, not the glass");
+    uint16_t before = d->inv_p;
+    for (int32_t i = 0; i < 20; i++) {
+        lumilang_dirty_debug(&(lv_area_t) { 2, i * 4, 4, i * 4 + 1 });
+        lumilang_dirty_debug(&(lv_area_t) { 2, i * 4, 8 + i, i * 4 + 1 });
+    }
+    lv_area_t bars = { 2, 0, 27, 77 };
+    bool on = true;
+    for (uint16_t i = 0; i < d->inv_p; i++) on &= lv_area_is_in(&d->inv_areas[i], &bars, 0);
+    if (before || d->inv_p != 24 || !on) broke("%u area(s) before, %u after, all on the bars: %d", before, d->inv_p, on);
+    else passed();
+    start("an area holding none of them is added");
+    lumilang_dirty_debug(&(lv_area_t) { 100, 100, 101, 101 });
+    if (d->inv_p != 25) broke("%u area(s), want 25", d->inv_p);
+    else passed();
+    rig_run(rig_now() + 5);
+    start("a 33rd area apart joins all into their bounds, not the glass");
+    for (int32_t i = 0; i < 33; i++)
+        lumilang_dirty_debug(&(lv_area_t) { (i % 11) * 6, (i / 11) * 6, (i % 11) * 6 + 2, (i / 11) * 6 + 2 });
+    lv_area_t box = { 0, 0, 10 * 6 + 2, 2 * 6 + 2 };
+    if (d->inv_p != 1 || !lv_area_is_equal(&d->inv_areas[0], &box))
+        broke("%u area(s), the first %d,%d..%d,%d", d->inv_p, (int) d->inv_areas[0].x1, (int) d->inv_areas[0].y1, (int) d->inv_areas[0].x2, (int) d->inv_areas[0].y2);
+    else passed();
+    rig_run(rig_now() + 5);
+}
+
 int main(void)
 {
     printf("UI-59 - a `shapes` group, one record, repainted per child\n\n");
     rig_direct(true);
     a_group_is_one_record_that_draws_its_cells();
     a_relit_run_invalidates_only_its_cells();
+    the_glass_list_drops_held_areas_and_joins_full();
     a_scatter_stays_within_the_area_budget();
     an_unrelated_key_invalidates_nothing();
     a_widget_condition_reads_its_instance();

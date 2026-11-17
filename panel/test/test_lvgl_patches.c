@@ -1,7 +1,6 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
- * fails its draw task. 0007: circle cache outlives a refresh; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
- * 0012, 0014 (UI-92): held areas, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
- * style cache finds every property it marks 4 to a bit. */
+ * fails its draw task. 0007: circle cache outlives a frame; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
+ * 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0030: a scaled, unturned A8 picture draws row by row. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,37 +54,34 @@ static bool circle_cached(int32_t r)
     return false;
 }
 
-/* One rounded box per radius, 36 px so no radius here is clamped, six to a row. */
-static void rounded(lv_obj_t *scr, const int32_t *radii, int n)
+void lv_draw_sw_mask_age(void);   /* patch 0007, no header */
+
+/* One frame's radius masks, made and freed as a rounded box's draw does, then aged as the port's frame ages them. */
+static void radii_drawn(const int32_t *radii, int n)
 {
-    lv_obj_clean(scr);
     for (int i = 0; i < n; i++) {
-        lv_obj_t *b = lv_obj_create(scr);
-        lv_obj_remove_style_all(b);
-        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(b, radii[i], 0);
-        lv_obj_set_size(b, 36, 36);
-        lv_obj_set_pos(b, (i % 6) * 40, (i / 6) * 40);
+        lv_area_t box = { 0, 0, 35, 35 };
+        lv_draw_sw_mask_radius_param_t mask;
+        lv_draw_sw_mask_radius_init(&mask, &box, radii[i], false);
+        lv_draw_sw_mask_free_param(&mask);
     }
+    lv_draw_sw_mask_age();
 }
 
-static void circle_cache(lv_obj_t *scr)
+static void circle_cache(void)
 {
     static const int32_t first[] = { 18 };
     static const int32_t later[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
     int n = LV_DRAW_SW_CIRCLE_CACHE_SIZE < 16 ? LV_DRAW_SW_CIRCLE_CACHE_SIZE : 16;
-    rounded(scr, first, 1);
     for (int f = 0; f < 50; f++)   /* unaged, 50 uses of life would outlast every new radius */
-        frame(scr);
-    expect(circle_cached(18), "a radius drawn last refresh is still cached (0007 keeps the cache)");
-    rounded(scr, later, n);
+        radii_drawn(first, 1);
+    expect(circle_cached(18), "a radius drawn last frame is still cached (0007 keeps the cache)");
     for (int f = 0; f < 16; f++)
-        frame(scr);
+        radii_drawn(later, n);
     int held = 0;
     for (int i = 0; i < n; i++)
         held += circle_cached(later[i]);
     expect(held == n && !circle_cached(18), "a document's new radii replace a radius no longer drawn (0007 ages it)");
-    lv_obj_clean(scr);
 }
 /* 0007 (CAP-1): a circle the pool cannot hold fails its mask and not the panel. With the pool full, a radius mask is
  * refused (no LVGL assert), its corner row covers nothing so the draw is skipped, and the cache keeps no radius it did
@@ -155,59 +151,6 @@ static void glyph_rows(void)
     }
     printf("glyph rows: %d glyphs, %d wrong bytes\n", glyphs, bad);
     expect(glyphs > 150 && bad == 0, "a glyph's rows in the window match the whole expansion, and no other row is written (0008)");
-}
-
-/* A display drawn in 10-line bands, as a panel draws, for the invalid-area tests; the default one is restored after. */
-static lv_display_t *band_display(void)
-{
-    static uint16_t band[W * 10];
-    lv_display_t *d = lv_display_create(W, H);
-    lv_display_set_buffers(d, band, NULL, sizeof band, LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_display_set_flush_cb(d, flush);
-    return d;
-}
-
-static void band_done(lv_display_t *d, lv_display_t *was)
-{
-    lv_refr_now(d);
-    lv_display_delete(d);
-    lv_display_set_default(was);
-}
-
-/* Twenty bars that each grow in one update: each old box lies inside its new one. Unpatched, the 40 areas pass
- * LVGL's 32 and the whole screen is kept; with 0012 the 33rd drops the sixteen old boxes the grown ones hold, and
- * no area past the bars is kept. */
-static void inv_held(void)
-{
-    lv_display_t *was = lv_display_get_default(), *d = band_display();
-    lv_refr_now(d);
-    for (int32_t i = 0; i < 20; i++) {
-        lv_area_t old = { 2, i * 4, 4, i * 4 + 1 }, grown = { 2, i * 4, 8 + i, i * 4 + 1 };
-        lv_inv_area(d, &old);
-        lv_inv_area(d, &grown);
-    }
-    lv_area_t bars = { 2, 0, 27, 77 };
-    bool in = true;
-    for (uint32_t i = 0; i < d->inv_p; i++) in &= lv_area_is_in(&d->inv_areas[i], &bars, 0);
-    expect(d->inv_p == 24 && in, "twenty bars that grow keep 24 areas on the bars, not the screen");
-    lv_area_t apart = { 100, 100, 101, 101 };
-    lv_inv_area(d, &apart);
-    expect(d->inv_p == 25, "an area holding none of them is added as before");
-    band_done(d, was);
-}
-
-/* Thirty-three boxes apart, all in the top left quarter: the 33rd leaves one area, their bounds, not the screen. */
-static void overflow_joins(void)
-{
-    lv_display_t *was = lv_display_get_default(), *d = band_display();
-    lv_refr_now(d);
-    for (int32_t i = 0; i < 33; i++) {
-        lv_area_t a = { (i % 11) * 6, (i / 11) * 6, (i % 11) * 6 + 2, (i / 11) * 6 + 2 };
-        lv_inv_area(d, &a);
-    }
-    lv_area_t box = { 0, 0, 10 * 6 + 2, 2 * 6 + 2 };
-    expect(d->inv_p == 1 && lv_area_is_equal(&d->inv_areas[0], &box), "a 33rd area joins all into their bounds, not the screen");
-    band_done(d, was);
 }
 
 /* 0017 (@req UI-95): random masks with runs of zeros, at every mask alignment, widths 1-37, 1-3 rows and opacities
@@ -311,93 +254,6 @@ static void scaled_a8_rows(void)
     }
     printf("      %d of %d scaled A8 pictures differ\n", differ, cases);
     expect(differ == 0, "a scaled, unturned A8 picture's rows draw the four-tap pixels (0030)");
-}
-
-/* 0018 (@req UI-126): every built-in property set alone, read back through the cache. A missed mark returns the
- * default instead. The value is a pointer to zeroes, so no property reads past it; nothing is drawn or laid out. */
-static uint8_t style_zeroes[256];
-static lv_style_value_t style_value(void)
-{
-    lv_style_value_t value;
-    lv_memzero(&value, sizeof value);
-    value.ptr = style_zeroes;
-    return value;
-}
-
-static bool style_found(lv_obj_t *object, lv_part_t part, lv_style_prop_t property)
-{
-    return lv_obj_get_style_prop(object, part, property).ptr == style_zeroes;
-}
-
-static void style_cache_read_back(lv_obj_t *screen)
-{
-    static const lv_part_t parts[] = { LV_PART_MAIN, LV_PART_SCROLLBAR };
-    static lv_style_t added, other;
-    int missed = 0, checked = 0;
-    for (lv_style_prop_t property = 1; property < LV_STYLE_NUM_BUILT_IN_PROPS; property++) {
-        for (unsigned part_index = 0; part_index < sizeof parts / sizeof parts[0]; part_index++) {
-            lv_part_t part = parts[part_index];
-            lv_obj_t *local = lv_obj_create(screen);
-            lv_obj_set_local_style_prop(local, property, style_value(), part);
-            missed += !style_found(local, part, property);
-
-            lv_style_init(&added);
-            lv_style_set_prop(&added, property, style_value());
-            lv_obj_t *styled = lv_obj_create(screen);
-            lv_obj_add_style(styled, &added, part);
-            missed += !style_found(styled, part, property);
-
-            lv_style_const_prop_t const_props[] = { { .prop = property, .value = style_value() }, LV_STYLE_CONST_PROPS_END };
-            lv_style_t constant;
-            lv_style_init(&constant);
-            constant.values_and_props = const_props;
-            constant.prop_cnt = 255; /* LV_STYLE_CONST_INIT's marker and groups */
-            constant.has_group = 0xFFFFFFFF;
-            lv_obj_t *const_styled = lv_obj_create(screen);
-            lv_obj_add_style(const_styled, &constant, part);
-            missed += !style_found(const_styled, part, property);
-
-            /* a second style removed, or disabled, rebuilds the cache from the styles left */
-            lv_style_init(&other);
-            lv_style_set_opa(&other, LV_OPA_50);
-            lv_obj_add_style(styled, &other, part);
-            lv_obj_remove_style(styled, &other, part);
-            missed += !style_found(styled, part, property);
-            lv_obj_add_style(const_styled, &other, part);
-            lv_obj_style_set_disabled(const_styled, &other, part, true);
-            missed += !style_found(const_styled, part, property);
-            checked += 5;
-
-            lv_obj_delete(local);
-            lv_obj_delete(styled);
-            lv_obj_delete(const_styled);
-            lv_style_reset(&added);
-            lv_style_reset(&other);
-        }
-    }
-    lv_obj_t *parent = lv_obj_create(screen);
-    lv_obj_set_local_style_prop(parent, LV_STYLE_TEXT_LETTER_SPACE, style_value(), LV_PART_MAIN);
-    lv_obj_t *child = lv_obj_create(parent);
-    missed += !style_found(child, LV_PART_MAIN, LV_STYLE_TEXT_LETTER_SPACE)
-              + !style_found(child, LV_PART_SCROLLBAR, LV_STYLE_TEXT_LETTER_SPACE);
-    checked += 2;
-    lv_obj_delete(parent);
-
-    /* custom properties up to 255: one set on MAIN survives a rebuild of the other parts' cache */
-    lv_style_prop_t custom = lv_style_register_prop(LV_STYLE_PROP_FLAG_NONE);
-    while (custom != LV_STYLE_PROP_INV && custom < 250) custom = lv_style_register_prop(LV_STYLE_PROP_FLAG_NONE);
-    lv_obj_t *holder = lv_obj_create(screen);
-    lv_obj_set_local_style_prop(holder, custom, style_value(), LV_PART_MAIN);
-    lv_style_init(&other);
-    lv_style_set_opa(&other, LV_OPA_50);
-    lv_obj_add_style(holder, &other, LV_PART_SCROLLBAR);
-    lv_obj_remove_style(holder, &other, LV_PART_SCROLLBAR);
-    missed += custom == LV_STYLE_PROP_INV || !style_found(holder, LV_PART_MAIN, custom);
-    checked++;
-    lv_obj_delete(holder);
-    lv_style_reset(&other);
-    printf("      style cache: %d of %d properties read back\n", checked - missed, checked);
-    expect(missed == 0, "every property set locally, in a style or a const style, on main or scrollbar, reads back (0018)");
 }
 
 #if LUMILANG_PIXEL_METER
@@ -568,14 +424,11 @@ int main(void)
     lv_display_t *d = lv_display_create(W, H);
     lv_display_set_buffers(d, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(d, flush);
-    circle_cache(lv_screen_active());
+    circle_cache();
     mask_short_pool();
     glyph_rows();
-    inv_held();
-    overflow_joins();
     masked_opacity_words();
     scaled_a8_rows();
-    style_cache_read_back(lv_screen_active());
     guarded_kinds();
 #if LUMILANG_PIXEL_METER
     pixel_meter(lv_screen_active());

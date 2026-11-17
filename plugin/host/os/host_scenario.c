@@ -127,16 +127,10 @@ static void pressed_names(char *hit, size_t hit_room, char *verb, size_t verb_ro
     }
 }
 
-/* The view a stroke scrolls, by name: a record scroller, "?" for an object (it has no id); untouched: none. */
+/* The view a stroke scrolls, by name: a record scroller; untouched: none. */
 static void scrolling_name(char *scrolled, size_t scrolled_room)
 {
-    if (lumilang_tree_scrolling_debug(scrolled, scrolled_room)) {
-        return;
-    }
-    lv_indev_t *pointer = lv_indev_get_next(NULL);
-    if (pointer && lv_indev_get_scroll_obj(pointer)) {
-        snprintf(scrolled, scrolled_room, "%s", "?");
-    }
+    lumilang_tree_scrolling_debug(scrolled, scrolled_room);
 }
 
 /* @req HW-33 @req UI-100. The key of role `which` held `hold` ms, then `after` ms of frames; `hit` is the node focused after. */

@@ -156,6 +156,26 @@ class LabState(unittest.TestCase):
         with self.assertRaisesRegex(lvbase.Refused, "a path's length moves Ir"):
             lvbase.check_state(base, dict(base, tree="/workspace"))
 
+    def test_a_measured_run_sees_only_measured_whatever_its_caller_holds(self):
+        seen = []
+        done = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        with mock.patch.dict(os.environ, {"PADDING": "x" * 4096, "TREE_TRACE": "1"}), \
+             mock.patch.object(lvbase.subprocess, "run", side_effect=lambda *a, **k: seen.append(k.get("env")) or done):
+            lvbase.callgrind_row(Path("/t"), {"native": Path("/t/host_render")}, Path("/t/d.json"), None, None, Path("/s"))
+            lvbase.wasm_ram(Path("/t"), {"runner": Path("/t/wasmrun"), "wasm": Path("/t/render.wasm")}, Path("d.json"), None, None)
+        self.assertEqual(seen[0], lvbase.MEASURED)   # the callgrind run; seen[1] is callgrind_annotate's, not measured
+        self.assertEqual(seen[-1], lvbase.MEASURED)
+
+    def test_a_base_without_the_measured_environment_is_warned_of_and_another_refused(self):
+        head = {"tree": "/w/a", "files": {}, "environment": lvbase.MEASURED}
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            lvbase.check_state({"tree": "/w/b", "files": {}}, head)
+        self.assertIn("names no measured environment", out.getvalue())
+        with mock.patch.object(lvbase, "MEASURED_REQUIRED", True), self.assertRaisesRegex(lvbase.Refused, "make the store again"):
+            lvbase.check_state({"tree": "/w/b", "files": {}}, head)
+        with self.assertRaisesRegex(lvbase.Refused, "measured in the environment"):
+            lvbase.check_state(dict(head, environment={"PATH": "/bin"}), head)
+
 
 class Reading(unittest.TestCase):
     def test_a_secret_looking_define_is_never_stored(self):

@@ -520,11 +520,6 @@
   },
   "context_why": "What a task's stack holds besides its calls, esp32s3, IDF 5.5, measured from the headers and the ELF: an interrupt or context-switch frame, XT_STK_FRMSZ = 316 (xtensa_context.h), saved on the task's own stack before the handler moves to the ISR stack; the coprocessor save area at the top of every task stack, XT_CP_SIZE = 192 (port.c uxInitialiseStackCPSA); the TLS block, .flash.tdata = 16; and the 32 bytes CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK guards at the bottom. 316 + 192 + 16 + 32 = 556, rounded to the 16-byte stack alignment. No task wrapper: CONFIG_FREERTOS_TASK_FUNCTION_WRAPPER is off, so a task's function is its first frame.",
   "levels": {
-    "lv_obj_refr": {
-      "depth": 18,
-      "bytes": 416,
-      "why": "LVGL's refresh recurses lv_obj_refr -> lv_obj_redraw once per level of the widget tree: a document's LUMILANG_MAX_DEPTH levels plus the screen and a layer's hold, scrim and sheet. patches/lvgl/0002 takes the branches few widgets take out of that frame: a plain level is 176 B, and 416 B is a level that is both layered and a clip-corner container. It was 640 B for every level, which with the leaf's drawing is what an 8-deep art document (Lichtenstein) spent on glass."
-    },
     "lumilang.c:lumis_value": {
       "depth": 32,
       "bytes": 384,

@@ -42,7 +42,6 @@
 #include "epd_frame.h"
 #include "esp_timer.h"
 #if LUMILANG_DENSITY
-#include "hidpi/density_theme.h"
 #endif
 
 /* @req UI-37 - what the router did on this screen, after the frame: how
@@ -235,7 +234,7 @@ static void display_open(int w, int h, int dpi)
 #if LUMILANG_DENSITY
     /* At the panel's own size first, so LVGL's theme sizes itself for it. */
     s_disp = lv_display_create(w / s_density, h / s_density);
-    if (s_density > 1) density_theme(s_disp, s_density, w, h);
+    if (s_density > 1) lv_display_set_resolution(s_disp, w, h);   /* created at the 1x size; LumiLang scales by LUMILANG_DENSITY */
 #else
     s_disp = lv_display_create(w, h);
 #endif
@@ -355,6 +354,7 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep)
 
 extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
 extern void (*hp_patch_hook)(const plug_entry_t *app, const char *state_json);
+int lumilang_builds_debug(void);   /* lumilang.c: the screens built so far (LUMILANG_TEST_COUNTERS), which a patch leaves alone */
 
 /* A document straight off the disk, with no plugin behind it.
  *
@@ -1247,7 +1247,7 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
  * repeated here. */
 static void do_again(const render_opts_t *o, int first_nodes)
 {
-    lv_obj_t *before = lv_screen_active();
+    int before = lumilang_builds_debug();
     /* `--again-doc` is a *different* document for the second render, and
      * it exists for one question: what is left on the glass when the
      * second one is refused. A refusal has to leave the first document
@@ -1265,16 +1265,15 @@ static void do_again(const render_opts_t *o, int first_nodes)
     if (err != ESP_OK) {
         fprintf(stderr, "lumilang_load (again): %s\n", esp_err_to_name(err));
         if (!o->again_doc) exit(3);
-        /* `rebuilt` is the screen object's identity and is no longer the
-         * answer to DEV-9's question: lumilang_load() deletes a screen it
-         * can put back before building the replacement, so a refusal now
-         * comes back on a *new* screen object that carries the *first*
-         * document. `restored` is that document being what the renderer
-         * reports on the glass; the tree dump that follows is the proof. */
+        /* `rebuilt` is not DEV-9's answer: lumilang_load() drops a screen it
+         * can put back before building the replacement, so a refusal
+         * builds the *first* document again. `restored` is that document
+         * being what the renderer reports on the glass; the tree dump
+         * that follows is the proof. */
         const lumilang_report_t *now = lumilang_last_report();
         printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\","
                "\"restored\":%s,\"nodes_now\":%d}\n",
-               lv_screen_active() == before ? "false" : "true",
+               lumilang_builds_debug() == before ? "false" : "true",
                esp_err_to_name(err),
                now && now->nodes == first_nodes ? "true" : "false",
                now ? now->nodes : -1);
@@ -1283,7 +1282,7 @@ static void do_again(const render_opts_t *o, int first_nodes)
         return;
     }
     printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
-           lv_screen_active() == before ? "false" : "true",
+           lumilang_builds_debug() == before ? "false" : "true",
            o->again_state || o->again_patch ? "true" : "false");
     mem_at("again");
     expr_compiles_at(o->expr_ref, "again");
@@ -1549,13 +1548,13 @@ static __attribute__((noinline)) void ph_steady(int64_t *t, int n)
 /* --again-state / --again-patch: the patch timed, then its settle frames (and --again2-state within them). */
 static void ph_again(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
 {
-    lv_obj_t *was = lv_screen_active();
+    int was = lumilang_builds_debug();
     if (o->again_patch && !s_tree_state) s_tree_state = read_pieces(o->state ? o->state : "{}");   /* the state held */
     int64_t t0 = ph_ns();
     ph_patch(o->again_state, o->again_patch, rep);
     int64_t t1 = ph_ns();
     ph_mem("patch", t1 - t0);
-    printf(",\"patch_rebuilt\":%s", lv_screen_active() == was ? "false" : "true");
+    printf(",\"patch_rebuilt\":%s", lumilang_builds_debug() == was ? "false" : "true");
     uint64_t px = s_ph_px;
     int k = o->again2_state && o->again2_ms >= 0 ? LV_MIN(o->again2_ms / 33, 30) : 30;
     ph_settle(t, k);
@@ -1697,12 +1696,12 @@ static bool open_with_globals(render_opts_t *options, int *first_nodes)
 /* UI-89: globals set and applied after the frame, as a panel's host does, and what that cost. */
 static void again_globals(const char *json)
 {
-    lv_obj_t *was = lv_screen_active();
+    int was = lumilang_builds_debug();
     int took = lumilang_values_set_json(json);
     int how = took < 0 ? -1 : lumilang_values_apply();
     lv_timer_handler();   /* a rebuild it queued runs here, as on the panel's next pass */
     printf("@@GLOBALS {\"took\":%d,\"apply\":%d,\"rebuilt\":%s}\n", took, how,
-           lv_screen_active() == was ? "false" : "true");
+           lumilang_builds_debug() == was ? "false" : "true");
 }
 
 /* What the frame is drawn after: a second document, globals or theme, applied as a live panel would. */
@@ -1730,16 +1729,16 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
         return run_phases(o);
     }
 
-    /* The screen object's identity is the honest answer, the same one
-     * do_again() reads: lumilang_load() replaces it to rebuild and leaves it
-     * alone to patch. A document whose bindings are structural rebuilds on
-     * every frame however little changed, and then nothing can ease. */
-    lv_obj_t *before = lv_screen_active();
+    /* LumiLang's build count, as do_again() reads it: lumilang_load() builds to
+     * rebuild and leaves it alone to patch. A document whose bindings are
+     * structural rebuilds on every frame however little changed, and then
+     * nothing can ease. */
+    int before = lumilang_builds_debug();
     if (o->theme) apply_theme(o->theme, "before");
     int first_nodes = 0;
     if (!open_with_globals(o, &first_nodes)) return 2;
     printf("@@FRAME {\"rebuilt\":%s}\n",
-           before && lv_screen_active() == before ? "false" : "true");
+           lumilang_builds_debug() == before ? "false" : "true");
     if (o->doc_path && o->bracket_ms >= 0 && o->again_state) {
         run_bracket(o);
         *done = 1;
@@ -1924,11 +1923,8 @@ int32_t *lumilang_fb_dirty(void)
 enum { CTX_MAX = 65536, POOL_STEP = 64 * 1024, POOL_LOW = 64 * 1024 };
 typedef struct {
     bool used;
-    lv_ll_t disp_ll, indev_ll, group_ll;
+    lv_ll_t disp_ll;
     lv_display_t *disp_default;
-    lv_group_t *group_default;
-    lv_indev_t *indev_active;
-    lv_obj_t *indev_obj_active;
     lv_timer_state_t timer_state;
     lv_anim_state_t anim_state;
 } g_ctx_t;
@@ -2017,20 +2013,15 @@ int lumilang_ctx_select(int id)
     if (id == g_ctx_cur) return 0;
     lv_global_t *g = LV_GLOBAL_DEFAULT();
     g_ctx_t *o = &g_ctx[g_ctx_cur], *n = &g_ctx[id];
-    *o = (g_ctx_t) { true, g->disp_ll, g->indev_ll, g->group_ll, g->disp_default, g->group_default,
-                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state };
+    *o = (g_ctx_t) { true, g->disp_ll, g->disp_default, g->timer_state, g->anim_state };
     g_ctx_cur = id;
     if (n->used) {
-        g->disp_ll = n->disp_ll; g->indev_ll = n->indev_ll; g->group_ll = n->group_ll;
-        g->disp_default = n->disp_default; g->group_default = n->group_default;
-        g->indev_active = n->indev_active; g->indev_obj_active = n->indev_obj_active;
+        g->disp_ll = n->disp_ll; g->disp_default = n->disp_default;
         g->timer_state = n->timer_state; g->anim_state = n->anim_state;
         return 0;
     }
     lv_ll_init(&g->disp_ll, sizeof(lv_display_t));
-    lv_ll_init(&g->indev_ll, sizeof(lv_indev_t));
-    lv_group_init();
-    g->disp_default = NULL; g->group_default = NULL; g->indev_active = NULL; g->indev_obj_active = NULL;
+    g->disp_default = NULL;
     memset(&g->timer_state, 0, sizeof(g->timer_state));
     memset(&g->anim_state, 0, sizeof(g->anim_state));
     lv_timer_core_init();

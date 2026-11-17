@@ -23,7 +23,7 @@
  * layout or rasterisation (about 93% of a real render), so a share taken
  * against it is fictional (cJSON lookups: 3.3% on real LVGL, 28.5% on the
  * mock). Real lvgl.h defines LVGL_VERSION_MAJOR, the mock's does not; build.py
- * and run.py carry the link-time and run-time halves of this refusal. */
+ * and suite.py carry the link-time and run-time halves of this refusal. */
 #if !defined(LVGL_VERSION_MAJOR)
 #error "lvglcmp is linked against something that is not real LVGL (no LVGL_VERSION_MAJOR). \
 A benchmark against panel/test/lvmock has a fictional denominator: it fakes away the \

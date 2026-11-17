@@ -5,6 +5,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "lumilang.h"
 #include "panel.h"
 #include "pixel_fix.h"
 #include "plug.h"
@@ -149,9 +150,7 @@ static esp_err_t turn(int degrees, const char *choice)
     if (choice != s_rotate_by) {   /* apply() keeping the path hands s_rotate_by itself: no overlapping copy */
         strlcpy(s_rotate_by, choice, sizeof s_rotate_by);
     }
-    /* Setting the offset it has is LVGL's whole-display invalidation: a 180 turn moves every pixel. */
-    lv_display_set_offset(s_port.display, lv_display_get_offset_x(s_port.display),
-                          lv_display_get_offset_y(s_port.display));
+    lumilang_redraw();   /* a 180 turn moves every pixel */
     if (resized && s_started) {
         plug_refresh(NULL);   /* the app on the glass lays out again (UI-18) */
     }
