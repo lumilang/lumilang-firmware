@@ -11,7 +11,7 @@ structure and are not counted; the charges themselves are not counted.
 
 A scope wraps a named function so the host sees `meter.enter(scope, arg)`
 before and `meter.leave(scope)` after it, reading `meter_count` at each to
-attribute a span: `lv_obj_redraw:1` passes its second parameter (the widget)
+attribute a span: `tree_draw:2` passes its third parameter (the record)
 as `arg`. The wrapper runs uncharged, so scopes never change a count. The
 names go in a `meter.scopes` custom section, one per line, in id order. A
 records-only module (UI-157, it has `tree_draw`) adds RECORDS_SCOPES to the
@@ -36,7 +36,7 @@ enc, vec, section = wasmcheck._u, wasmcheck._vec, wasmcheck._sec
 
 # dump_plane_row() runs once per dumped plane line, in order: the plane map.
 DEFAULT_SCOPES = ("lumilang_patch", "lv_timer_handler", "lumilang_refresh_now",
-                  "tick_bracket", "lv_obj_redraw:1", "dump_plane_row:0", "flush_cb")
+                  "tick_bracket", "dump_plane_row:0", "flush_cb")
 RECORDS_SCOPES = ("tree_draw:2", "tree_dump_fields:0")
 
 I32 = 0x7F

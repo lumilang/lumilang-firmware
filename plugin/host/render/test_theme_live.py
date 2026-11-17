@@ -9,8 +9,10 @@
 
 LIVE: every lumilang/examples document, re-themed on the glass with Home
 Assistant's default dark theme, is byte-identical to the same document rendered
-in that theme from the start, and one with no hex literal keeps every widget
-and every box. SPLIT: two tokens that shared a colour and now differ are built
+in that theme from the start. KEPT: a theme changed live keeps every box, a
+scroller's offset after a drag, a toggle tapped, a slider dragged and a button
+held, each drawn as the theme from the start with the same touch. MANY: ten toggles
+tapped all stay tapped. SPLIT: two tokens that shared a colour and now differ are built
 again instead, and still match. OVERRIDDEN: a hex colour a later class overrides, on a
 text run or a shapes text, builds the screen again as on a widget. BACK: a cleared message draws the panel's own
 theme again. REPORT: names the theme contract, an unreadable colour is walked and named, an unknown key
@@ -42,6 +44,24 @@ TILE = {"lumilang": 1, "id": "tile", "root": {"type": "col", "width": "fill", "h
                   {"type": "label", "id": "state", "text": "On", "style": {"color": "muted"}}]},
     {"type": "image", "id": "icon", "src": "play", "alt": "Play", "tint": "light"},
     {"type": "bar", "id": "level", "value": 40, "width": 200}]}}
+# A screen with no hex literal: a scroller, a toggle, a button and a slider, each touched before the theme changes.
+KEPT = {"lumilang": 1, "id": "kept", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+    {"type": "col", "id": "list", "width": 200, "height": 80, "scroll": "y", "style": {"background-color": "surface-1"},
+     "children": [{"type": "label", "id": f"r{row}", "text": f"Row {row}", "height": 30, "style": {"color": "fg"}} for row in range(8)]},
+    {"type": "toggle", "id": "sw", "value": {"$": "sw"}},
+    {"type": "button", "id": "go", "width": 120, "height": 40, "on": {"tap": {"emit": "go.tap"}},
+     "children": [{"type": "label", "text": "Go"}]},
+    {"type": "slider", "id": "lvl", "value": {"$": "lvl"}, "width": 200, "on": {"change": {"emit": "lvl.set"}}}]}}
+KEPT_STATE = ["--state", json.dumps({"sw": 0, "lvl": 10})]
+# Ten toggles: more than the eight views and controls a theme's build once kept.
+MANY = {"lumilang": 1, "id": "many", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+    {"type": "row", "children": [{"type": "toggle", "id": f"t{n}", "value": 0} for n in range(row, row + 5)]}
+    for row in (0, 5)]}}
+LATE = ["--tick", "6000"]   # the frame's clock is absolute: ten taps take 4.7 s of it, and a theme after them waits for it
+TOUCHES = {"a scroller's offset after a drag": ["--drag", "100,70,10,8,300"],
+           "a toggle turned by a tap": ["--tap", "99,101"],
+           "a slider dragged": ["--drag-xy", "20,TRACK,180,TRACK,8,300"],
+           "a button held down": ["--touch", "99,143,1"]}
 FAILS = []
 
 
@@ -102,14 +122,44 @@ def check_live(exe):
 
 
 def check_in_place(exe, tile):
+    """What the person has on the screen outlives a theme changed live: the boxes, and each touch drawn as the same
+    touch on the theme from the start. UI-61's own claim, ported from 'not built again' (records build again)."""
     plain, _, before = render(exe, tile, SIZES[0], tree=True)
-    live, rep, after = render(exe, tile, SIZES[0], "--again-theme-msg", json.dumps(HA_DARK), tree=True)
-    if rep["rebuilt"]:
-        fail(f"a screen with no literal was built again: {rep}")
+    live, _, after = render(exe, tile, SIZES[0], "--again-theme-msg", json.dumps(HA_DARK), tree=True)
     if before != after or not before:
         fail("a widget or a box moved when the theme changed")
     if live == plain:
         fail("control: the theme changed nothing, so the checks above prove nothing")
+    kept = Path("/tmp/theme_live_kept.json")
+    kept.write_text(json.dumps(KEPT))
+    _, _, boxes = render(exe, kept, SIZES[0], *KEPT_STATE, tree=True)
+    track = next(y + height // 2 for name, _, y, _, height in boxes if name == "lvl")
+    untouched, _, _ = render(exe, kept, SIZES[0], *KEPT_STATE, "--theme-msg", json.dumps(HA_DARK))
+    for what, touch in TOUCHES.items():
+        touch = [word.replace("TRACK", str(track)) for word in touch]
+        live, _, _ = render(exe, kept, SIZES[0], *KEPT_STATE, *touch, "--again-theme-msg", json.dumps(HA_DARK))
+        fresh, _, _ = render(exe, kept, SIZES[0], *KEPT_STATE, "--theme-msg", json.dumps(HA_DARK), *touch)
+        if fresh == untouched:
+            fail(f"control: {what} drew nothing new, so its check proves nothing")
+        elif live != fresh:
+            fail(f"{what} is lost when the theme changes live")
+
+
+def check_many(exe, tile):
+    """Ten toggles tapped, then the theme changed live: every one is drawn as tapped."""
+    many = Path("/tmp/theme_live_many.json")
+    many.write_text(json.dumps(MANY))
+    _, _, boxes = render(exe, many, SIZES[0], tree=True)
+    taps = ";".join(f"{x + w // 2},{y + h // 2}" for name, x, y, w, h in boxes if name and name[0] == "t")
+    if taps.count(";") != 9:
+        fail(f"control: ten toggles wanted, found {taps.count(';') + 1}")
+    untouched, _, _ = render(exe, many, SIZES[0], *LATE, "--theme-msg", json.dumps(HA_DARK))
+    live, _, _ = render(exe, many, SIZES[0], *LATE, "--tap", taps, "--again-theme-msg", json.dumps(HA_DARK))
+    fresh, _, _ = render(exe, many, SIZES[0], *LATE, "--theme-msg", json.dumps(HA_DARK), "--tap", taps)
+    if fresh == untouched:
+        fail("control: ten taps drew nothing new, so the check proves nothing")
+    elif live != fresh:
+        fail("a toggle of ten tapped is lost when the theme changes live")
 
 
 def check_split(exe, tile):
@@ -223,7 +273,7 @@ def main():
     exe = render_binary(ROOT, "clock-faces", SIZES[0])
     tile = Path("/tmp/theme_live_tile.json")
     tile.write_text(json.dumps(TILE))
-    for check in (check_live, check_in_place, check_split, check_overridden, check_back, check_report, check_paper, check_ground):
+    for check in (check_live, check_in_place, check_many, check_split, check_overridden, check_back, check_report, check_paper, check_ground):
         check(exe) if check in (check_live, check_overridden, check_ground) else check(exe, tile)
     print("FAILED" if FAILS else "all passed")
     return 1 if FAILS else 0

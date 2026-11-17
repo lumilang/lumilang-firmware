@@ -151,7 +151,7 @@ class LabState(unittest.TestCase):
                 lvbase.check_state(state, lvbase.build_state(tree))
 
     def test_a_head_built_at_a_path_of_another_length_is_refused(self):
-        base = {"tree": "/workspace/.tmp/lvbase/scratch/wt-aaaaaaaaaaaa", "files": {"/c/x.h": "1"}}
+        base = {"tree": "/workspace/.tmp/lvbase/scratch/wt-aaaaaaaaaaaa", "files": {"/c/x.h": "1"}, "environment": lvbase.MEASURED}
         lvbase.check_state(base, dict(base, tree="/workspace/.tmp/lvbase/scratch/wt-bbbbbbbbbbbb"))
         with self.assertRaisesRegex(lvbase.Refused, "a path's length moves Ir"):
             lvbase.check_state(base, dict(base, tree="/workspace"))
@@ -168,10 +168,10 @@ class LabState(unittest.TestCase):
 
     def test_a_base_without_the_measured_environment_is_warned_of_and_another_refused(self):
         head = {"tree": "/w/a", "files": {}, "environment": lvbase.MEASURED}
-        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+        with mock.patch.object(lvbase, "MEASURED_REQUIRED", False), mock.patch("sys.stdout", new_callable=io.StringIO) as out:
             lvbase.check_state({"tree": "/w/b", "files": {}}, head)
         self.assertIn("names no measured environment", out.getvalue())
-        with mock.patch.object(lvbase, "MEASURED_REQUIRED", True), self.assertRaisesRegex(lvbase.Refused, "make the store again"):
+        with self.assertRaisesRegex(lvbase.Refused, "make the store again"):
             lvbase.check_state({"tree": "/w/b", "files": {}}, head)
         with self.assertRaisesRegex(lvbase.Refused, "measured in the environment"):
             lvbase.check_state(dict(head, environment={"PATH": "/bin"}), head)

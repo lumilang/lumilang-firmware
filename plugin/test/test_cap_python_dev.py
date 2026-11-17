@@ -165,8 +165,9 @@ def build_render(out: Path) -> Path | None:
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
                 CAPS / "cap_ble" / "include", HOST / "fakes"]
     library = harness.build_lvgl(quiet=True)
+    # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
-                            defines=("-DLUMILANG_RECORDS=1", *harness.lv_flags()),
+                            defines=("-DLUMILANG_RECORDS=1", "-DLUMILANG_TEST_HOOKS=1", *harness.lv_flags()),
                             libs=(str(library), f"-Wl,-rpath,{library.parent}"))
 
 

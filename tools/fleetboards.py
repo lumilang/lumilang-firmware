@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Every board in boards/*.yml as the renderer and lumilangcheck see it: its screen, density, shape, pixels, LVGL pool and
-size classes, and the manifest a document is checked against on it.
+"""Every board in boards/*.yml as the renderer and lumilangcheck see it: its screen, density, shape, pixels, LVGL pool,
+LumiLang heap and size classes, and the manifest a document is checked against on it.
 
     python3 tools/fleetboards.py            one line per board
     python3 tools/fleetboards.py --json     the same as JSON
@@ -8,7 +8,9 @@ size classes, and the manifest a document is checked against on it.
 The screen is the board's own (`panel.width` x `panel.height`, turned by `panel.rotation`), not TOUCH.md section 13's
 design geometries; the density is panel_dpi()'s (whole-millimetre glass, else the diagonal, else 150); the pool is
 CONFIG_LV_MEM_SIZE in the sdkconfig fragments the board's image class builds with (plugc's sdk_selection()), or
-INTERNAL_POOL_BYTES when the class is the PSRAM tier and the board has none (lv_pool_alloc.c, HW-32); the
+INTERNAL_POOL_BYTES when the class is the PSRAM tier and the board has none (lv_pool_alloc.c, HW-32); the heap is
+the room for one document above LUMINODE_HEAP_RESERVE: the board's PSRAM less that reserve, else the class's
+`document_heap` in plugin/targets.json; the
 classes are SPEC's (round; compact under 42 mm on the short side; wide past 100 mm on the long side; portrait or
 landscape), as lumilang-mcp's boardClasses() and the panel derive them. An e-paper board draws LVGL I1 and reads as `mono`.
 """
@@ -40,6 +42,23 @@ def internal_pool():
     """INTERNAL_POOL_BYTES: the pool a PSRAM-tier image takes from internal RAM when no PSRAM boots (lv_pool_alloc.c)."""
     text = (ROOT / "panel" / "main" / "lvhook" / "lv_pool_alloc.c").read_text()
     return int(re.search(r"^#define INTERNAL_POOL_BYTES (\d+)", text, re.M).group(1))
+
+
+@functools.cache
+def heap_reserve():
+    """LUMINODE_HEAP_RESERVE: what LumiLang's heap leaves free under any document (luminode.h)."""
+    text = (ROOT / "lumilang" / "include" / "luminode.h").read_text()
+    return int(re.search(r"^#define LUMINODE_HEAP_RESERVE (\d+)u", text, re.M).group(1))
+
+
+def heap_of(image_class, psram):
+    """The LumiLang heap one document may hold: the PSRAM less the reserve, else the class's recorded internal room."""
+    target = targets()[image_class]
+    if psram and target.get("psram_bytes"):
+        return target["psram_bytes"] - heap_reserve()
+    if "document_heap" not in target:
+        raise SystemExit(f"fleetboards: plugin/targets.json gives {image_class} no document_heap for a board without PSRAM")
+    return target["document_heap"]["bytes"]
 
 
 @functools.cache
@@ -89,7 +108,7 @@ def profile(board):
         pool = min(pool, internal_pool())
     return {"id": board["id"], "w": width, "h": height, "dpi": dpi, "shape": shape, "chip": board["mcu"]["chip"],
             "image_class": image_class, "psram": psram,
-            "pool": pool, "epaper": epaper, "color": "i1" if epaper else None,
+            "pool": pool, "heap": heap_of(image_class, psram), "epaper": epaper, "color": "i1" if epaper else None,
             "display": "mono" if epaper else "colour", "classes": classes_of(width, height, dpi, shape)}
 
 
@@ -132,10 +151,11 @@ def shadows_drawn(image_class):
 
 
 def harness_args(board):
-    """render_harness's arguments for this board's screen, pixels and LVGL pool."""
+    """render_harness's arguments for this board's screen, pixels, LVGL pool and LumiLang heap."""
     args = ["--size", f"{board['w']}x{board['h']}", "--dpi", str(board["dpi"]), "--shape", board["shape"],
-            "--pool", str(board["pool"])]
-    return args + (["--color", board["color"]] if board["color"] else [])
+            "--pool", str(board["pool"]), "--heap", str(board["heap"])]
+    # A board with no PSRAM keeps no `cache` copy (UI-94), so none takes its heap.
+    return args + ([] if board["psram"] else ["--psram-free", "0"]) + (["--color", board["color"]] if board["color"] else [])
 
 
 def main():
@@ -148,7 +168,7 @@ def main():
         return 0
     for board in boards:
         print(f"{board['id']:32} {board['w']:>4}x{board['h']:<4} {board['dpi']:>3} dpi {board['shape']:5} "
-              f"{board['chip']:9} {board['image_class']:16} pool {board['pool']:>6} {board['display']:6} "
+              f"{board['chip']:9} {board['image_class']:16} pool {board['pool']:>6} heap {board['heap']:>8} {board['display']:6} "
               f"{','.join(board['classes'])}")
     return 0
 
