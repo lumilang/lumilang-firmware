@@ -504,7 +504,8 @@
     }
   },
   "reentry": {
-    "esp_log": "every log call below esp_log is an argument or state check inside the console's own write path (UART, USB-Serial-JTAG, ring buffer, lock); ESP-IDF has no guard against it, so one firing would recurse without end - a hang, not a depth this bound could hold - and they check handles fixed for the life of the image"
+    "esp_log": "every log call below esp_log is an argument or state check inside the console's own write path (UART, USB-Serial-JTAG, ring buffer, lock); ESP-IDF has no guard against it, so one firing would recurse without end - a hang, not a depth this bound could hold - and they check handles fixed for the life of the image",
+    "lumilang.c:cache_draw": "a record's copy is drawn into its surface once at a time: tree_copy_shown refuses while s_surf_filling is set (surf_fill, lumilang_cache.inc), so tree_copy_show, cache_draw and tree_copy_draw are open once on a path, whatever the document's depth"
   },
   "via": {
     "snprintf": {
@@ -542,8 +543,8 @@
     },
     "lumilang.c:tree_draw": {
       "depth": 14,
-      "bytes": 416,
-      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, a scaled look's adds tree_draw_layered's; every rect, label and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level. With them inlined a level was 1024 B, 14 of them past the task's 12288 B. A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
+      "bytes": 320,
+      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, 208 B, a scaled look's adds tree_draw_layered's 112 B (320 B); every rect, label and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level, and so does the cached copy's draw (tree_copy_show 224 B), which with cache_draw 144 B and tree_copy_draw 48 B is open once on a path, not once a level (`reentry` below). Inlined, a level was 320 B plain and 512 B through a copy. A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
     },
     "lumilang.c:tree_layout": {
       "depth": 14,
@@ -552,13 +553,13 @@
     },
     "lumilang.c:tree_content": {
       "depth": 14,
-      "bytes": 256,
-      "why": "LUMILANG_MAX_DEPTH levels of a record's content measure, tree_content -> tree_grid_rows -> tree_measure once a record level."
+      "bytes": 272,
+      "why": "LUMILANG_MAX_DEPTH levels of a record's content measure, tree_content 144 B -> tree_grid_rows 64 B -> tree_measure 64 B once a record level (esp32s3 ship build, 2026-11-17)."
     },
     "lumilang.c:tree_add_child": {
       "depth": 14,
-      "bytes": 368,
-      "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child -> tree_add -> tree_children once a document level (cost_walk refuses deeper at load); a repeat's children are one direct tree_add_child call inside the level its repeat counts."
+      "bytes": 464,
+      "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child 128 B -> tree_add 64 B -> tree_children 96 B -> tree_add_rows 176 B once a document level (cost_walk refuses deeper at load); a repeat's children are one direct tree_add_child call inside the level its repeat counts (esp32s3 ship build, 2026-11-17)."
     },
     "lumilang.c:tree_walk": {
       "depth": 14,

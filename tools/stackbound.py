@@ -21,7 +21,8 @@ and so is a frame GCC calls dynamic, and recursion through no function
 `recursion` declares with a depth (`reentry` is a depth of one). A task
 passes when chain + subtree + the interrupt context frame fits its stack with
 `margin` to spare. A `levels` entry is a recursion whose depth the code caps:
-what one level costs, by direct calls, must stay within its stated bytes. @req UI-90 @req DEV-21
+what one level costs, by direct calls, must stay within its stated bytes, a `reentry` function left out of it (it is
+open once on a path, not once a level). @req UI-90 @req DEV-21
 """
 import argparse
 import json
@@ -607,13 +608,14 @@ def level(g, fn):
     if fn not in g.frames:
         raise Unbounded(f"{g.short(fn)} has no frame in this build's graph: delete the level or name the function that took its place")
     back, todo = {fn}, [fn]
+    once = set(g.cfg.get("reentry", {}))   # open once on a path: a detour, not a part of what repeats per level
     callers = {}
     for f, cs in g.calls.items():
         for c in cs:
             callers.setdefault(c, set()).add(f)
     while todo:   # everything that reaches fn again
         for c in callers.get(todo.pop(), ()):
-            if c not in back:
+            if c not in back and (g.short(c) not in once or c == fn):
                 back.add(c)
                 todo.append(c)
     memo = {}
@@ -699,6 +701,11 @@ def selftest():
                                              "levels": {"mid": {"depth": 4, "bytes": budget}}})
                 bad += got != want
                 print(f"  {'ok  ' if got == want else 'FAIL'}  a level of 250 B against a budget of {budget}")
+            for budget, want in ((200, 0), (199, 1)):   # leaf re-enters once: not a part of mid's level, which is mid alone
+                got = check(d2, None, None, {**base, "reentry": {"mid": "declared", "leaf": "declared"},
+                                             "levels": {"mid": {"depth": 4, "bytes": budget}}})
+                bad += got != want
+                print(f"  {'ok  ' if got == want else 'FAIL'}  a level without its re-entered function, 200 B against a budget of {budget}")
             # task 100 + 3 x mid 200 + 2 x leaf 50 + cb 400 + context 10 = 1210
             deep = {**base, "recursion": {"mid": {"depth": 3, "why": "declared"}}}
             for stack, want, what in ((1620, 0, "a declared depth is counted: 1210 fits 1215"),
