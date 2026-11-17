@@ -189,7 +189,6 @@ static void button_press_and_bar(void)
     rig_load(BUTTONS[0].doc, NULL, &report);
     lumilang_dump_record_t view = row_of("view"), tall = row_of("tall");
     int32_t x = (tall.area.x1 + tall.area.x2) / 2, y = (view.area.y1 + view.area.y2) / 2;
-    rig_run(rig_now() + 50);
     uint16_t rest = rig_pixel(x, y);
     rig_finger(x, y, true, rig_now() + 20);
     rig_run(rig_now() + 300);
@@ -233,8 +232,7 @@ static void shapes_scroll(void)
     for (int at = 0; at < 2; at++) {
         world();
         rig_load(docs[at], NULL, &report);
-        rig_run(rig_now() + 50);
-        lumilang_dump_record_t view = row_of("view");
+            lumilang_dump_record_t view = row_of("view");
         int32_t y = (view.area.y1 + view.area.y2) / 2, end = run_from(view.area.x1, y);
         snprintf(got, sizeof got, "a shapes group whose class scrolls: scrolls '%s', snaps '%s', takes a press %d; its fill ends %d px "
                  "before its right edge, a box scroller's lane is %d", text_of(view.scroll), text_of(view.snap), view.clickable,
@@ -245,12 +243,10 @@ static void shapes_scroll(void)
     }
     world();
     rig_load(SHAPES_STILL, NULL, &report);
-    rig_run(rig_now() + 50);
     lumilang_dump_record_t still = row_of("view");
     int32_t full = run_from(still.area.x1, (still.area.y1 + still.area.y2) / 2);
     world();
     rig_load(SHAPES_OWN, NULL, &report);
-    rig_run(rig_now() + 50);
     lumilang_dump_record_t own = row_of("view");
     int32_t kept = run_from(own.area.x1, (own.area.y1 + own.area.y2) / 2);
     snprintf(got, sizeof got, "a still group's fill ends at %d of %d; one with its own scroll: scrolls '%s', ends at %d", (int) full,
@@ -393,6 +389,40 @@ static void page_hidden_under_button_drag(void) { page_hidden_under_drag("a butt
 static void page_hidden_under_box_drag(void) { page_hidden_under_drag("a box that scrolls by its class", PAGED_BOX); }
 static void page_hidden_under_static_drag(void) { page_hidden_under_drag("a box written to scroll", PAGED_STATIC); }
 
+/* The press that scrolled is no tap and no hold: an ancestor of the page that takes the press (a col with `on`) hears nothing
+ * from a drag whose scroller the page's hiding cut, at the lift or under a finger held still. A plain build sees it. */
+#define ANCESTOR(gesture, value) "{\"lumilang\":1,\"id\":\"ancestor\",\"classes\":{\"f\":{\"background-color\":\"accent\"}},\"root\":{\"type\":\"col\"," \
+    "\"id\":\"root\",\"on\":{\"" gesture "\":{\"set\":{\"msg\":\"" value "\"}}},\"children\":[{\"type\":\"col\",\"id\":\"pg1\",\"hidden\":\"{pg != 1}\"," \
+    "\"children\":[{\"type\":\"box\",\"id\":\"sub\",\"width\":200,\"height\":80,\"scroll\":\"y\",\"children\":[{\"type\":\"box\",\"width\":300," \
+    "\"height\":700,\"class\":\"f\"}]},{\"type\":\"label\",\"text\":\"page one\"}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\"," \
+    "\"children\":[{\"type\":\"label\",\"text\":\"page two\"}]},{\"type\":\"label\",\"id\":\"lbl\",\"text\":\"{msg}\"}]}}"
+
+static void ancestor_after_cut(const char *what, const char *doc, uint32_t held_ms)
+{
+    world();
+    rig_load(doc, "{\"msg\":\"-\",\"pg\":1}", &report);
+    lumilang_dump_record_t sub = row_of("sub");
+    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
+    snprintf(got, sizeof got, "the label reads '%s'", rig_text("lbl"));
+    check("setup: the label shows its state before the press", !strcmp(rig_text("lbl"), "-"), got);
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y - 40, true, rig_now() + 10);
+    lumilang_patch("{\"pg\":2,\"msg\":\"-\"}", &report);   /* a patch without msg blanks the label, which reads as no tap */
+    rig_run(rig_now() + held_ms + 5);
+    if (held_ms) rig_finger(x, y - 50, true, rig_now() + 10);
+    rig_finger(x, y - 50, false, rig_now() + 10);
+    rig_run(rig_now() + SETTLE);
+    snprintf(got, sizeof got, "%s: the label reads '%s'", what, rig_text("lbl"));
+    expect("a drag whose scroller a hidden page took fires no tap or hold of the node above the page", !strcmp(rig_text("lbl"), "-"));
+}
+
+static void page_hidden_under_drag_fires_no_ancestor(void)
+{
+    ancestor_after_cut("the lift of a drag", ANCESTOR("tap", "tapped"), 0);
+    ancestor_after_cut("a finger held still", ANCESTOR("hold", "held"), 700);
+}
+
 RUN_ALL(box_room, both_ways, kept_on_patch, floating, buttons_scroll, button_press_and_bar, captioned_button, shapes_scroll,
         button_scroll_off_in_focus_sweep, button_scroll_off_in_snap_sweep, row_scroll_off_before_screen_drop,
-        column_scroll_off_under_a_finger, page_hidden_under_button_drag, page_hidden_under_box_drag, page_hidden_under_static_drag)
+        column_scroll_off_under_a_finger, page_hidden_under_button_drag, page_hidden_under_box_drag, page_hidden_under_static_drag,
+        page_hidden_under_drag_fires_no_ancestor)
