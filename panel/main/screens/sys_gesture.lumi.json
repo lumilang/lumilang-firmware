@@ -123,6 +123,7 @@
             "type": "label",
             "id": "sys_gesture_mark",
             "class": "mark",
+            "hidden": "{!shown}",
             "at": [
               50,
               50
