@@ -67,8 +67,8 @@ ENVIRONMENT.update(LUMILANG_THEME="lumen-dark", HOST_JOBS="2", MAKEFLAGS="-j2", 
 
 # The whole environment of a measured run, alike in every lab; the engine's TREE_TRACE and TREE_STATES stay out.
 MEASURED = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
-# False until integration's stores are remade with MEASURED: until then a store without it is warned of, not refused.
-MEASURED_REQUIRED = False
+# A store made outside MEASURED is refused: integration's stores are made inside it since batch 23.
+MEASURED_REQUIRED = True
 
 
 class Refused(Exception):
