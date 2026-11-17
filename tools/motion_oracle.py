@@ -201,22 +201,34 @@ def resolve(name, path, out):
     return slug, text, document
 
 
-def build_cases(root, out, sizes, only):
-    """Every case: (size, slug, tags, scenario, flags, tick). `--only arm:NAME` is the arms of that name (every arm for `arm:`), any other TEXT the corpus documents whose path has it."""
+def corpus_cases(root, out, sizes, only):
+    """The cases of every tracked document whose path has `only` and whose text states motion or a control."""
     cases = []
-    arm_only = only[4:] if only and only.startswith("arm:") else None
-    for name, path in [] if arm_only is not None else documents(Path(root), only):
+    for name, path in documents(root, only):
         resolved = resolve(name, path, out)
         if resolved:
             slug, text, document = resolved
             tags, listed = corpus_scenarios(text, document)
             cases += [(size, slug, tags, scenario, flags, tick) for scenario, flags, ticks in listed for size in sizes for tick in ticks]
-    for arm, (probe, extra, arm_sizes, listed) in (ARMS if only is None or arm_only is not None else {}).items():
-        resolved = resolve(f"probe_{probe}", PROBES / f"{probe}.probe.json", out) if arm_only in (None, "", arm) else None
+    return cases
+
+
+def arm_cases(out, sizes, only_arm):
+    """The cases of the arm named `only_arm` (every arm when it is None or empty), from the probe documents."""
+    cases = []
+    for arm, (probe, extra, arm_sizes, listed) in ARMS.items():
+        resolved = resolve(f"probe_{probe}", PROBES / f"{probe}.probe.json", out) if only_arm in (None, "", arm) else None
         if resolved:
             cases += [(size, resolved[0], arm, f"{arm}:{scenario}", extra + flags, tick)
                       for scenario, flags, ticks in listed for size in arm_sizes or sizes for tick in ticks]
     return cases
+
+
+def build_cases(root, out, sizes, only):
+    """Every case: (size, slug, tags, scenario, flags, tick). `--only arm:NAME` is the arms of that name (every arm for `arm:`), any other TEXT the corpus documents whose path has it."""
+    arm_only = only[4:] if only and only.startswith("arm:") else None
+    corpus = [] if arm_only is not None else corpus_cases(Path(root), out, sizes, only)
+    return corpus + (arm_cases(out, sizes, arm_only) if only is None or arm_only is not None else [])
 
 
 def run_case(job):
