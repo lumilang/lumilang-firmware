@@ -213,23 +213,26 @@ static void captioned_button(void)
     expect("a button that states a caption keeps no scroll", view.scroll && !view.scroll[0]);
 }
 
+static const char *text_of(const char *text) { return text ? text : ""; }
+
 static void shapes_scroll(void)
 {
     world();
     rig_load(BOX_LANE, NULL, &report);
     int32_t lane = row_of("view").area.x2 - row_of("wide").area.x2;   /* the box scroller's lane: its padding is 0 */
     const char *const docs[] = { SHAPES_SCROLL, SHAPES_SNAP };
+    const char *const snaps[] = { "", "y" };
     for (int at = 0; at < 2; at++) {
         world();
         rig_load(docs[at], NULL, &report);
         rig_run(rig_now() + 50);
         lumilang_dump_record_t view = row_of("view");
         int32_t y = (view.area.y1 + view.area.y2) / 2, end = run_from(view.area.x1, y);
-        snprintf(got, sizeof got, "a shapes group whose class scrolls%s: scrolls '%s', snaps '%s', takes a press %d; its fill ends %d px "
-                 "before its right edge, a box scroller's lane is %d", at ? " and snaps" : "", view.scroll ? view.scroll : "",
-                 view.snap ? view.snap : "", view.clickable, (int) (view.area.x2 - end), (int) lane);
+        snprintf(got, sizeof got, "a shapes group whose class scrolls: scrolls '%s', snaps '%s', takes a press %d; its fill ends %d px "
+                 "before its right edge, a box scroller's lane is %d", text_of(view.scroll), text_of(view.snap), view.clickable,
+                 (int) (view.area.x2 - end), (int) lane);
         expect("a shapes group whose class scrolls takes the press and lays its shapes out short of the scrollbar lane",
-               view.scroll && !strcmp(view.scroll, "y") && view.snap && !strcmp(view.snap, at ? "y" : "") && view.clickable
+               view.scroll && !strcmp(view.scroll, "y") && view.snap && !strcmp(view.snap, snaps[at]) && view.clickable
                && lane > 0 && view.area.x2 - end == lane);
     }
     world();
@@ -243,7 +246,7 @@ static void shapes_scroll(void)
     lumilang_dump_record_t own = row_of("view");
     int32_t kept = run_from(own.area.x1, (own.area.y1 + own.area.y2) / 2);
     snprintf(got, sizeof got, "a still group's fill ends at %d of %d; one with its own scroll: scrolls '%s', ends at %d", (int) full,
-             (int) still.area.x2, own.scroll ? own.scroll : "", (int) kept);
+             (int) still.area.x2, text_of(own.scroll), (int) kept);
     expect("a group that does not scroll, or states scroll on its own node, keeps its shapes the full width", full == still.area.x2
            && own.scroll && !own.scroll[0] && kept == own.area.x2);
 }
