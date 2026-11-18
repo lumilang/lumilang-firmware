@@ -5,7 +5,7 @@
 #include "pool_hook.h"
 
 /* The pool the 4 MB boards without PSRAM run (HW-32): what an image of the PSRAM tier takes when the part did not boot. */
-#define INTERNAL_POOL_BYTES 32768
+#define INTERNAL_POOL_BYTES 20480
 
 static size_t s_bytes;
 
