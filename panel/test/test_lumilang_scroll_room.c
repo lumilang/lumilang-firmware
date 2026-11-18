@@ -426,7 +426,60 @@ static void page_hidden_under_drag_fires_no_ancestor(void)
     ancestor_after_cut("a finger held still", ANCESTOR("hold", "held"), 700);
 }
 
+/* An outer scroller that takes the press (it has an `on.tap`) and survives the cut: a page hidden before the finger's first move leaves the press to it, so the drag scrolls it;
+ * one hidden once a drag has begun leaves the finger no scroller (LVGL's object path acts the same in both orders). */
+#define OUTERED "{\"lumilang\":1,\"id\":\"outered\",\"classes\":{\"f\":{\"background-color\":\"accent\"}},\"root\":{\"type\":\"col\",\"children\":[" \
+    "{\"type\":\"col\",\"id\":\"outer\",\"height\":200,\"scroll\":\"y\",\"on\":{\"tap\":{\"set\":{\"msg\":\"tapped\"}}},\"children\":[{\"type\":\"box\",\"width\":10,\"height\":100},{\"type\":\"col\",\"id\":\"pg1\",\"hidden\":\"{pg != 1}\"," \
+    "\"children\":[{\"type\":\"box\",\"id\":\"sub\",\"width\":200,\"height\":80,\"scroll\":\"y\",\"children\":[{\"type\":\"box\",\"width\":300," \
+    "\"height\":700,\"class\":\"f\"}]}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\",\"children\":[{\"type\":\"label\",\"text\":\"page two\"}]}," \
+    "{\"type\":\"box\",\"width\":300,\"height\":700,\"class\":\"f\"}]}]}}"
+
+/* The outer scroller's offset after a finger moved 40 px three times up from `sub` (below a 100 px spacer, so the finger has room to go up), a patch hiding page one before the first move or after it. */
+static int outer_offset_after_hide(bool hidden_before_first_move)
+{
+    world();
+    rig_load(OUTERED, "{\"pg\":1}", &report);
+    lumilang_dump_record_t sub = row_of("sub");
+    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    if (hidden_before_first_move) lumilang_patch("{\"pg\":2}", &report);
+    for (int step = 1; step <= 3; step++) {
+        rig_finger(x, y - 40 * step, true, rig_now() + 10);
+        if (!hidden_before_first_move && step == 1) lumilang_patch("{\"pg\":2}", &report);
+    }
+    rig_finger(x, y - 120, false, rig_now() + 10);
+    rig_run(rig_now() + SETTLE);
+    return row_of("outer").scroll_at;
+}
+
+static void page_hidden_before_the_drag_hands_it_on(void)
+{
+    int before = outer_offset_after_hide(true), during = outer_offset_after_hide(false);
+    snprintf(got, sizeof got, "the outer scroller reads %d px when the page hides before the first move, %d px when it hides after it", before, during);
+    expect("a page hidden before a drag begins lets the outer scroller take it, one hidden under the drag leaves it none", before > 0 && during == 0);
+}
+
+/* A page shown again under the finger puts a new record in the slot the cut one held: the finger must not scroll it. */
+static void page_shown_again_under_drag_scrolls_nothing(void)
+{
+    world();
+    rig_load(ANCESTOR("tap", "tapped"), "{\"msg\":\"-\",\"pg\":1}", &report);
+    lumilang_dump_record_t sub = row_of("sub");
+    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y - 40, true, rig_now() + 10);
+    lumilang_patch("{\"pg\":2,\"msg\":\"-\"}", &report);
+    rig_finger(x, y - 60, true, rig_now() + 10);
+    lumilang_patch("{\"pg\":1,\"msg\":\"-\"}", &report);
+    rig_finger(x, y - 100, true, rig_now() + 10);
+    rig_finger(x, y - 140, true, rig_now() + 10);
+    lumilang_dump_record_t again = row_of("sub");
+    rig_finger(x, y - 140, false, rig_now() + 10);
+    snprintf(got, sizeof got, "the record a shown-again page puts in the cut one's slot scrolled to %d px", again.scroll_at);
+    expect("a page shown again under a finger that dragged its old record is not scrolled by that finger", again.scroll_at == 0);
+}
+
 RUN_ALL(box_room, both_ways, kept_on_patch, floating, buttons_scroll, button_press_and_bar, captioned_button, shapes_scroll,
         button_scroll_off_in_focus_sweep, button_scroll_off_in_snap_sweep, row_scroll_off_before_screen_drop,
         column_scroll_off_under_a_finger, page_hidden_under_button_drag, page_hidden_under_box_drag, page_hidden_under_static_drag,
-        page_hidden_under_drag_fires_no_ancestor)
+        page_hidden_under_drag_fires_no_ancestor, page_hidden_before_the_drag_hands_it_on, page_shown_again_under_drag_scrolls_nothing)
