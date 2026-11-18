@@ -355,6 +355,137 @@ static void column_scroll_off_under_a_finger(void)
     expect("a column whose scroll a patch takes away under the finger sweeps nowhere at the lift", held > 0 && rig_sweeps() == 0);
 }
 
+/* A page that hides under a finger dragging a record in it: the records past the page's mark are cut, and the finger's next
+ * moves and its lift must not read the scroller the cut took. A reader of the one before the records is a heap overflow only a
+ * sanitizer sees (test_lumilang_scroll_room.py builds with one). The subject scrolls by its class or by its own key. */
+#define PAGED(subject) "{\"lumilang\":1,\"id\":\"paged\",\"classes\":{\"sc\":{\"scroll\":\"y\"},\"scb\":{\"scroll\":\"both\"},\"off\":{\"padding\":0}," \
+    "\"f\":{\"background-color\":\"accent\"}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"col\",\"id\":\"pg1\",\"hidden\":\"{pg != 1}\",\"children\":[" \
+    subject ",{\"type\":\"label\",\"text\":\"page one\"}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\",\"children\":[{\"type\":\"button\"," \
+    "\"id\":\"sub2\",\"width\":100,\"height\":140,\"padding\":0,\"class\":\"{t > 5 ? 'scb' : 'sc'}\",\"children\":[{\"type\":\"box\",\"width\":600," \
+    "\"height\":700,\"class\":\"f\"}]}]}]}}"
+#define PICKED(kind) "{\"type\":\"" kind "\",\"id\":\"sub\",\"width\":200,\"height\":80,\"padding\":4,\"class\":\"{t > 5 ? 'scb' : 'sc'}\"," \
+    "\"on\":{\"tap\":{\"set\":{\"t\":\"{t > 5 ? 2 : 9}\"}}},\"children\":[{\"type\":\"box\",\"width\":300,\"height\":700,\"class\":\"f\"}]}"
+static const char *const PAGED_BUTTON = PAGED(PICKED("button"));
+static const char *const PAGED_BOX = PAGED(PICKED("box"));
+static const char *const PAGED_STATIC = PAGED("{\"type\":\"box\",\"id\":\"sub\",\"width\":200,\"height\":80,\"padding\":4,\"scroll\":\"y\"," \
+    "\"on\":{\"tap\":{\"set\":{\"t\":\"{t > 5 ? 2 : 9}\"}}},\"children\":[{\"type\":\"box\",\"width\":300,\"height\":700,\"class\":\"f\"}]}");
+
+static void page_hidden_under_drag(const char *what, const char *doc)
+{
+    world();
+    rig_load(doc, "{\"t\":7,\"label\":\"\",\"pg\":1}", &report);
+    lumilang_dump_record_t sub = row_of("sub");
+    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y - 40, true, rig_now() + 10);
+    lumilang_patch("{\"pg\":2}", &report);
+    rig_run(rig_now() + 5);
+    rig_finger(x, y - 80, true, rig_now() + 10);
+    rig_finger(x, y - 80, false, rig_now() + 10);
+    rig_run(rig_now() + SETTLE);
+    lumilang_dump_record_t shown;
+    bool second = rig_record("sub2", &shown), first = rig_record("sub", &shown);
+    snprintf(got, sizeof got, "%s: page two's record shows %d, page one's %d", what, second, first);
+    expect("a page hidden under a finger that scrolls a record in it lets the finger move on and lift", second && !first);
+}
+
+static void page_hidden_under_button_drag(void) { page_hidden_under_drag("a button that scrolls by its class", PAGED_BUTTON); }
+static void page_hidden_under_box_drag(void) { page_hidden_under_drag("a box that scrolls by its class", PAGED_BOX); }
+static void page_hidden_under_static_drag(void) { page_hidden_under_drag("a box written to scroll", PAGED_STATIC); }
+
+/* The press that scrolled is no tap and no hold: an ancestor of the page that takes the press (a col with `on`) hears nothing
+ * from a drag whose scroller the page's hiding cut, at the lift or under a finger held still. A plain build sees it. */
+#define ANCESTOR(gesture, value) "{\"lumilang\":1,\"id\":\"ancestor\",\"classes\":{\"f\":{\"background-color\":\"accent\"}},\"root\":{\"type\":\"col\"," \
+    "\"id\":\"root\",\"on\":{\"" gesture "\":{\"set\":{\"msg\":\"" value "\"}}},\"children\":[{\"type\":\"col\",\"id\":\"pg1\",\"hidden\":\"{pg != 1}\"," \
+    "\"children\":[{\"type\":\"box\",\"id\":\"sub\",\"width\":200,\"height\":80,\"scroll\":\"y\",\"children\":[{\"type\":\"box\",\"width\":300," \
+    "\"height\":700,\"class\":\"f\"}]},{\"type\":\"label\",\"text\":\"page one\"}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\"," \
+    "\"children\":[{\"type\":\"label\",\"text\":\"page two\"}]},{\"type\":\"label\",\"id\":\"lbl\",\"text\":\"{msg}\"}]}}"
+
+/* The finger down in the middle of `sub` and moved 40 px up, the drag begun; its position in x, y. */
+static void drag_sub_begun(int32_t *x, int32_t *y)
+{
+    lumilang_dump_record_t sub = row_of("sub");
+    *x = (sub.area.x1 + sub.area.x2) / 2;
+    *y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(*x, *y, true, rig_now() + 20);
+    rig_finger(*x, *y - 40, true, rig_now() + 10);
+}
+
+static void ancestor_after_cut(const char *what, const char *doc, uint32_t held_ms)
+{
+    world();
+    rig_load(doc, "{\"msg\":\"-\",\"pg\":1}", &report);
+    snprintf(got, sizeof got, "the label reads '%s'", rig_text("lbl"));
+    check("setup: the label shows its state before the press", !strcmp(rig_text("lbl"), "-"), got);
+    int32_t x, y;
+    drag_sub_begun(&x, &y);
+    lumilang_patch("{\"pg\":2,\"msg\":\"-\"}", &report);   /* a patch without msg blanks the label, which reads as no tap */
+    rig_run(rig_now() + held_ms + 5);
+    if (held_ms) rig_finger(x, y - 50, true, rig_now() + 10);
+    rig_finger(x, y - 50, false, rig_now() + 10);
+    rig_run(rig_now() + SETTLE);
+    snprintf(got, sizeof got, "%s: the label reads '%s'", what, rig_text("lbl"));
+    expect("a drag whose scroller a hidden page took fires no tap or hold of the node above the page", !strcmp(rig_text("lbl"), "-"));
+}
+
+static void page_hidden_under_drag_fires_no_ancestor(void)
+{
+    ancestor_after_cut("the lift of a drag", ANCESTOR("tap", "tapped"), 0);
+    ancestor_after_cut("a finger held still", ANCESTOR("hold", "held"), 700);
+}
+
+/* An outer scroller that takes the press (it has an `on.tap`) and survives the cut: a page hidden before the finger's first move leaves the press to it, so the drag scrolls it;
+ * one hidden once a drag has begun leaves the finger no scroller (LVGL's object path acts the same in both orders). */
+#define OUTERED "{\"lumilang\":1,\"id\":\"outered\",\"classes\":{\"f\":{\"background-color\":\"accent\"}},\"root\":{\"type\":\"col\",\"children\":[" \
+    "{\"type\":\"col\",\"id\":\"outer\",\"height\":200,\"scroll\":\"y\",\"on\":{\"tap\":{\"set\":{\"msg\":\"tapped\"}}},\"children\":[{\"type\":\"box\",\"width\":10,\"height\":100},{\"type\":\"col\",\"id\":\"pg1\",\"hidden\":\"{pg != 1}\"," \
+    "\"children\":[{\"type\":\"box\",\"id\":\"sub\",\"width\":200,\"height\":80,\"scroll\":\"y\",\"children\":[{\"type\":\"box\",\"width\":300," \
+    "\"height\":700,\"class\":\"f\"}]}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\",\"children\":[{\"type\":\"label\",\"text\":\"page two\"}]}," \
+    "{\"type\":\"box\",\"width\":300,\"height\":700,\"class\":\"f\"}]}]}}"
+
+/* The outer scroller's offset after a finger moved 40 px three times up from `sub` (below a 100 px spacer, so the finger has room to go up), a patch hiding page one before the first move or after it. */
+static int outer_offset_after_hide(bool hidden_before_first_move)
+{
+    world();
+    rig_load(OUTERED, "{\"pg\":1}", &report);
+    lumilang_dump_record_t sub = row_of("sub");
+    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    if (hidden_before_first_move) lumilang_patch("{\"pg\":2}", &report);
+    for (int step = 1; step <= 3; step++) {
+        rig_finger(x, y - 40 * step, true, rig_now() + 10);
+        if (!hidden_before_first_move && step == 1) lumilang_patch("{\"pg\":2}", &report);
+    }
+    rig_finger(x, y - 120, false, rig_now() + 10);
+    rig_run(rig_now() + SETTLE);
+    return row_of("outer").scroll_at;
+}
+
+static void page_hidden_before_the_drag_hands_it_on(void)
+{
+    int before = outer_offset_after_hide(true), during = outer_offset_after_hide(false);
+    snprintf(got, sizeof got, "the outer scroller reads %d px when the page hides before the first move, %d px when it hides after it", before, during);
+    expect("a page hidden before a drag begins lets the outer scroller take it, one hidden under the drag leaves it none", before > 0 && during == 0);
+}
+
+/* A page shown again under the finger puts a new record in the slot the cut one held: the finger must not scroll it. */
+static void page_shown_again_under_drag_scrolls_nothing(void)
+{
+    world();
+    rig_load(ANCESTOR("tap", "tapped"), "{\"msg\":\"-\",\"pg\":1}", &report);
+    int32_t x, y;
+    drag_sub_begun(&x, &y);
+    lumilang_patch("{\"pg\":2,\"msg\":\"-\"}", &report);
+    rig_finger(x, y - 60, true, rig_now() + 10);
+    lumilang_patch("{\"pg\":1,\"msg\":\"-\"}", &report);
+    rig_finger(x, y - 100, true, rig_now() + 10);
+    rig_finger(x, y - 140, true, rig_now() + 10);
+    lumilang_dump_record_t again = row_of("sub");
+    rig_finger(x, y - 140, false, rig_now() + 10);
+    snprintf(got, sizeof got, "the record a shown-again page puts in the cut one's slot scrolled to %d px", again.scroll_at);
+    expect("a page shown again under a finger that dragged its old record is not scrolled by that finger", again.scroll_at == 0);
+}
+
 RUN_ALL(box_room, both_ways, kept_on_patch, floating, buttons_scroll, button_press_and_bar, captioned_button, shapes_scroll,
         button_scroll_off_in_focus_sweep, button_scroll_off_in_snap_sweep, row_scroll_off_before_screen_drop,
-        column_scroll_off_under_a_finger)
+        column_scroll_off_under_a_finger, page_hidden_under_button_drag, page_hidden_under_box_drag, page_hidden_under_static_drag,
+        page_hidden_under_drag_fires_no_ancestor, page_hidden_before_the_drag_hands_it_on, page_shown_again_under_drag_scrolls_nothing)
