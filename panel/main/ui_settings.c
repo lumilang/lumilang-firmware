@@ -268,6 +268,9 @@ static void append_display_rows(void)
     if (display_options_available()) {
         append_screen_row("set_display", DISPLAY_OPTIONS_VERB, "Display");
     }
+    if (panel_touch_test_available()) {   /* after the others: a scenario that walks the rows by key keeps its order */
+        append_screen_row("set_touch", TOUCH_TEST_VERB, "Touch test");   /* @req HW-191 */
+    }
 }
 
 static void build(void)

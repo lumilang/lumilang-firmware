@@ -10,6 +10,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "board_io_orient.h"
 #include "xpt2046_fit.h"
 
 #define TRIAL "setuprvt"
@@ -394,8 +395,8 @@ void confirm_touch_unmap(bool swap_xy, bool mirror_x, bool mirror_y, int x_max, 
         *x = *y;
         *y = kept;
     }
-    *x = mirror_x ? x_max - *x : *x;
-    *y = mirror_y ? y_max - *y : *y;
+    *x = mirror_x ? (x_max - *x) & 0xffff : *x;   /* esp_lcd_touch's coordinates are 16 bits: a point past a maximum wrapped */
+    *y = mirror_y ? (y_max - *y) & 0xffff : *y;
 }
 
 int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t *geometry, int64_t now_ms)
@@ -423,6 +424,38 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
         ask->reason = CONFIRM_REASON_MISSES;
     }
     return -1;
+}
+
+/* Weak so a host test that never derives links without board_io_orient.c; on a board panel_rotation.c pulls it in (a weak reference pulls no archive member). */
+__attribute__((weak)) void board_io_touch_read(board_io_flip_t wiring, board_io_flip_t flipped, int mount, int degrees, int width, int height, int *x, int *y);
+
+/* @req HW-191. Whether `setting` of the touch-only keys (swap 4, mirror x 2, mirror y 1) reads every press inside the square it was shown on. */
+static bool setting_lands(const confirm_ask_t *ask, const panel_config_t *config, unsigned setting)
+{
+    board_io_flip_t wiring = {config->swap_xy, config->mirror_x, config->mirror_y};
+    board_io_flip_t flipped = {(setting & 4) != 0, (setting & 2) != 0, (setting & 1) != 0};
+    for (int press = 0; press < ask->touch_count; press++) {
+        const confirm_touch_t *touch = &ask->touches[press];
+        int x = touch->raw_x, y = touch->raw_y, left, top;
+        confirm_corner_box(&ask->geometry, (confirm_corner_t) touch->shown, &left, &top);
+        board_io_touch_read(wiring, flipped, config->rotation_mount, ask->geometry.rotation, config->width, config->height, &x, &y);
+        if (x < left || x >= left + ask->geometry.target || y < top || y >= top + ask->geometry.target) {   /* no raw point (-1) lands nowhere */
+            return false;
+        }
+    }
+    return true;
+}
+
+bool confirm_ask_solve_touch(const confirm_ask_t *ask, const panel_config_t *config, unsigned *setting)
+{
+    unsigned fits = 0;
+    for (unsigned candidate = 0; board_io_touch_read && candidate < 8 && ask->touch_count > 0; candidate++) {
+        if (setting_lands(ask, config, candidate)) {
+            *setting = candidate;
+            fits++;
+        }
+    }
+    return fits == 1;
 }
 
 bool confirm_needs_fit(const panel_config_t *config)
@@ -732,6 +765,44 @@ void screen_confirm_refused(const char *id)
 
 /* ---- the verdict ---------------------------------------------------------------------------------------------- */
 
+static unsigned touch_keys_of(const panel_config_t *config)
+{
+    return (config->touch_swap_axes ? 4u : 0) | (config->touch_mirror_x ? 2u : 0) | (config->touch_mirror_y ? 1u : 0);
+}
+
+static void touch_keys_set(panel_config_t *config, unsigned setting)
+{
+    config->touch_swap_axes = (setting & 4) != 0;
+    config->touch_mirror_x = (setting & 2) != 0;
+    config->touch_mirror_y = (setting & 1) != 0;
+}
+
+/* @req HW-191. A touch test three misses ended, on a configuration no derivation made: the touch setting that lands every press is
+ * proposed, to be asked again on a restart the caller makes. False, nothing stored, when no one setting does. */
+static bool derived_touch(const confirm_ask_t *ask, panel_config_t *config)
+{
+    char source[16] = "";
+    unsigned setting;
+    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
+    if (ask->input != CONFIRM_TOUCH || ask->reason != CONFIRM_REASON_MISSES || ask->fitting || !strcmp(source, "derived") ||
+        !strncasecmp(config->touch_controller, "XPT2046", 7) || !strncasecmp(config->touch_controller, "STMPE610", 8) ||
+        !confirm_ask_solve_touch(ask, config, &setting)) {
+        return false;
+    }
+    unsigned was = touch_keys_of(config);
+    touch_keys_set(config, setting);
+    if (panel_settings_propose(config, "derived", false) != ESP_OK) {
+        touch_keys_set(config, was);   /* the revert that follows is of the configuration that ran */
+        return false;
+    }
+    printf("{\"t\":\"confirm\",\"state\":\"derived\",\"tswap_xy\":%d,\"tmirror_x\":%d,\"tmirror_y\":%d}\n", config->touch_swap_axes,
+           config->touch_mirror_x, config->touch_mirror_y);
+    fflush(stdout);
+    panel_nvs_text_set(TRIAL, "why", "{\"t\":\"setup\",\"derived\":true,\"note\":\"touch worked out from the taps; asking again\"}");
+    panel_setup_mqtt_connected();
+    return true;
+}
+
 static void say_verdict(const confirm_ask_t *ask, const char *back_on)
 {
     bool kept = ask->state == CONFIRM_KEPT;
@@ -805,14 +876,16 @@ esp_err_t panel_settings_try(const panel_config_t *tried, const char *source, vo
     return ESP_OK;
 }
 
-/* The verdict on a live try: kept or undone, reported from the tried line; no restore, no restart. */
+/* The verdict on a live try: kept or undone, reported from the tried line; no restore, no restart, but a touch test's misses
+ * may derive the touch setting, which restarts into its trial. */
 static void try_verdict(const confirm_ask_t *ask)
 {
-    char *line = malloc(512);
+    char *line = malloc(512), source[16] = "";
     if (line && panel_nvs_text_get(TRIAL, "try", line, 512) && screen_confirm_sharing() && witnessed(ask)) {
         report_line(line, ask);
     }
     free(line);
+    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
     panel_nvs_erase(TRIAL, "try");
     panel_nvs_erase(TRIAL, "src");
     void (*then)(void) = ask->state == CONFIRM_KEPT ? s_keep : s_undo;
@@ -822,9 +895,14 @@ static void try_verdict(const confirm_ask_t *ask)
         then();
     }
     panel_config_t config;
-    if (ask->state == CONFIRM_KEPT && panel_config_load(&config) == ESP_OK) {
+    if (panel_config_load(&config) != ESP_OK) {
+        return;
+    }
+    if (ask->state == CONFIRM_KEPT) {
         store_fit(&config, ask);   /* after keep(), which stores the turn */
         digest_note("kept", &config);
+    } else if (!strcmp(source, "touch") && derived_touch(ask, &config)) {
+        panel_confirm_restart();
     }
 }
 
@@ -848,7 +926,7 @@ static void revert_settings(const panel_config_t *config, bool stored, char *bac
 {
     char source[16] = "";
     panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
-    if (!strcmp(source, "install") && config->id[0]) {
+    if ((!strcmp(source, "install") || !strcmp(source, "derived")) && config->id[0]) {
         digest_note("refused", config);   /* a built-in one comes back after the revert: not asked at every boot */
     }
     panel_config_t previous;   /* @req HW-141 */
@@ -895,6 +973,10 @@ void screen_confirm_verdict(const confirm_ask_t *ask)
         if (s_kept_hook) {
             s_kept_hook();
         }
+        return;
+    }
+    if (stored && derived_touch(ask, &config)) {
+        panel_confirm_restart();
         return;
     }
     revert_settings(&config, stored, back_on, sizeof(back_on));
