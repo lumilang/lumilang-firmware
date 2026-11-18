@@ -58,6 +58,8 @@ PRESS_TICKS = (30, 60, 100, 140, 220, 390, 410, 440, 480, 520, 600, 900)
 TAP_TICKS = (20, 36, 60, 100, 140, 200, 400)
 DENSE_TICKS = tuple(range(16, 624, 16))
 DENSE_STEP_TICKS = tuple(range(112, 720, 16))
+FLASH_TICKS = tuple(range(16, 1000, 16))   # two 450 ms flashes and a fade back to opaque
+FLASH_STEP_TICKS = tuple(range(112, 1000, 16))
 STEP = ["--state", "{step}", "--step-ms", "100"]
 MONO = ["--color", "i1", "--theme", "hearth-light", "--theme-display", "mono"]
 TAGS = {   # what makes a document a motion document: a key or a kind it states
@@ -119,6 +121,14 @@ ARMS = {
         ("step", STEP, STEP_TICKS),
         ("dense", STEP, DENSE_STEP_TICKS),
     ]),
+    # a fill colour that flashes under an opaque, translucent, faded, shadowed, rounded, hidden, later, nested, clipped or fading cover (damage clipping)
+    "occlude-a": ("occludea", [], None, [("flash", [], FLASH_TICKS), ("stop", STEP, FLASH_STEP_TICKS)]),
+    "occlude-b": ("occludeb", [], None, [("flash", [], FLASH_TICKS), ("stop", STEP, FLASH_STEP_TICKS)]),
+    "occlude-c": ("occludec", [], None, [("flash", [], FLASH_TICKS), ("stop", STEP, FLASH_STEP_TICKS)]),
+    # sceptic-a to f: covers over a flashing fill, 480x480 only (a cell is under the 16,384 px floor at 320x240): fading, bordered, hidden,
+    # many, shadowed, nested, rounded, scaled, in a scroller, under a faded ancestor, each control kind, a press and a theme message.
+    **{f"sceptic-{k}": (f"sceptic{k}", [], ("480x480",), [("flash", [], FLASH_TICKS), ("stop", STEP, FLASH_STEP_TICKS)] + extra)
+       for k, extra in (("a", []), ("b", []), ("c", []), ("d", []), ("e", [("press", press("kc", 120, 500), FLASH_TICKS), ("theme", STEP + ["--theme-at", "lumen-light@250"], (256, 272, 288, 304, 400))]), ("f", [("press", press("kb", 120, 500), FLASH_TICKS), ("press-overflow", press("ko", 120, 500), FLASH_TICKS)]))},
     "dense": ("controls", [], None, [
         ("press", press("b_while", 20, 200), DENSE_TICKS),
         ("transition", press("b_trans", 20, 200), DENSE_TICKS),
@@ -199,8 +209,9 @@ def resolve(name, path, out):
     except (Exception, SystemExit):   # a document the resolver refuses is not a motion document
         return None
     state = load_state(path.with_name(re.sub(r"\.(lumilang|probe)\.json$", ".state.json", path.name)))
+    steps = path.with_name(re.sub(r"\.probe\.json$", ".steps.json", path.name))   # a probe may state its own timeline of states
     (folder / "doc.json").write_text(text)
-    (folder / "step.json").write_text(json.dumps([state, perturbed(state)]))
+    (folder / "step.json").write_text(steps.read_text() if steps.is_file() and path.name.endswith(".probe.json") else json.dumps([state, perturbed(state)]))
     (folder / "state.json").write_text(json.dumps(state))
     return slug, text, document
 
