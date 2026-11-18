@@ -115,6 +115,10 @@ ARMS = {
         ("toggle-and-press", ["--tap", "t_a@20"] + press("b_a", 60, 220), (40, 70, 100, 140, 200, 240, 300, 400, 500)),
         ("lift", STEP, STEP_TICKS),
     ]),
+    "transition": ("transition", [], None, [
+        ("step", STEP, STEP_TICKS),
+        ("dense", STEP, DENSE_STEP_TICKS),
+    ]),
     "dense": ("controls", [], None, [
         ("press", press("b_while", 20, 200), DENSE_TICKS),
         ("transition", press("b_trans", 20, 200), DENSE_TICKS),
