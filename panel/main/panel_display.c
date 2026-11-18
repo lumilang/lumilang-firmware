@@ -1153,8 +1153,8 @@ static esp_err_t open_stmpe610(const panel_config_t *config)
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, &io), TAG,
                         "STMPE610 io");
     esp_lcd_touch_config_t touch = {
-        .x_max = config->swap_xy ? config->height : config->width,
-        .y_max = config->swap_xy ? config->width : config->height,
+        .x_max = panel_touch_swapped(config) ? config->height : config->width,
+        .y_max = panel_touch_swapped(config) ? config->width : config->height,
         .rst_gpio_num = -1,
         .int_gpio_num = -1,
         .flags = {.swap_xy = config->swap_xy, .mirror_x = config->mirror_x, .mirror_y = config->mirror_y},
@@ -1205,8 +1205,9 @@ static void open_touch(const panel_config_t *c)
         return;
     }
     /* The controller's frame, before the swap: upright at the mounting rotation (HW-70). esp_lcd_touch
-     * mirrors against these maxima, then swaps; panel_rotation_start() sets the flags. */
-    bool across = c->swap_xy != (c->rotation_mount % 180 != 0);
+     * mirrors against these maxima, then swaps; panel_rotation_start() sets the flags. The frame follows the swap
+     * in force, the touch-only keys' (HW-191) included. */
+    bool across = board_io_touch_across(panel_touch_swapped(c), c->rotation_mount);
     board_io_touch_t touch = {
         .x_max = across ? c->height : c->width,
         .y_max = across ? c->width  : c->height,
@@ -1374,6 +1375,7 @@ static void start_rotation(const panel_config_t *config, int span)
         .display = s_lv_disp, .width = config->width, .height = config->height,
         .bus = s_is_epd ? "epd" : bus_name(config->bus),
         .wiring = {config->swap_xy, config->mirror_x, config->mirror_y},
+        .touch_flipped = {config->touch_swap_axes, config->touch_mirror_x, config->touch_mirror_y},   /* @req HW-191 */
         .degrees = config->rotation, .mount = config->rotation_mount, .rotate_by = config->rotate_by,
         .flush_turns = !s_is_epd,
 #if SOC_MIPI_DSI_SUPPORTED

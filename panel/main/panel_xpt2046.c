@@ -71,8 +71,8 @@ esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *ou
     if (e != ESP_OK) {
         return e;
     }
-    s_w = c->swap_xy ? c->height : c->width;
-    s_h = c->swap_xy ? c->width : c->height;
+    s_w = panel_touch_swapped(c) ? c->height : c->width;
+    s_h = panel_touch_swapped(c) ? c->width : c->height;
     const int *fit = c->touch_calibration;
     s_cal = (xpt_cal_t) {fit[0], fit[1], fit[2], fit[3], fit[4]};
     if (!xpt_cal_ok(&s_cal)) {

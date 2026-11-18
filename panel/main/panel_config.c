@@ -644,6 +644,7 @@ static const field_t FIELDS[] = {
     ROW_TEXT("pwr", power_enable), ROW_TEXT("out", outputs), ROW_TEXT("wake", wake), ROW_TEXT("part", parts),
     ROW_TEXT("bsense", battery_sense),                                                /* @req HW-183 */
     ROW_TEXT("src", src),                                                             /* @req DEV-28 */
+    ROW_FLAG("tswap_xy", touch_swap_axes), ROW_FLAG("tmirror_x", touch_mirror_x), ROW_FLAG("tmirror_y", touch_mirror_y),   /* @req HW-191 */
 };
 #define FIELD_COUNT (sizeof(FIELDS) / sizeof(*FIELDS))
 
