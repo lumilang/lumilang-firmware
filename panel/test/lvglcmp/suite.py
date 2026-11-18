@@ -153,29 +153,44 @@ def refuse_the_mock(binary):
                  f"cascade, which are most of a render.")
 
 
+SCALE_SCREENS = ("scale41", "knurl121")   # the dials, written as `scale` nodes, which a panel is sent lowered (UI-31)
+
+
+def generated_document(scenario, binary, scratch):
+    """The document the lumilang arm generates for `scenario`, as the arm wrote it: the arm's `--dump-doc`, a build and nothing else."""
+    (Path(scratch) / "generated").mkdir(exist_ok=True)   # apart from the resolved copy, which libdoc writes under the same name
+    path = Path(scratch) / "generated" / f"{scenario['id']}.lumi.json"
+    done = subprocess.run([str(binary), "--screen", scenario["screen"], "--n", str(scenario.get("n", 1)), "--op", "build",
+                           "--dump-doc", str(path)], capture_output=True, text=True)
+    if done.returncode or not path.exists():
+        sys.exit(f"{binary} wrote no document for {scenario['id']}: exit {done.returncode}\n{done.stderr[-300:]}")
+    return path
+
+
 def argv_for(sc, binary, tmp, fb=None):
-    a = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
+    argv = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
          "--op", sc["op"]]
     if "scroll" in sc:
-        a += ["--scroll", str(sc["scroll"])]
+        argv += ["--scroll", str(sc["scroll"])]
     if "cycles" in sc:
-        a += ["--cycles", str(sc["cycles"])]
+        argv += ["--cycles", str(sc["cycles"])]
     if sc["op"] == "swap":
-        a += ["--swap-to", sc.get("swap_to", "grid"),
+        argv += ["--swap-to", sc.get("swap_to", "grid"),
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
-        a += ["--hoist"]
-    if "doc" in sc:
+        argv += ["--hoist"]
+    if "doc" in sc or sc["screen"] in SCALE_SCREENS:
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
-        a += ["--doc", str(libdoc.resolved_path(ROOT / sc["doc"], tmp))]
-        if "state" in sc:
-            p = Path(tmp) / (sc["id"] + ".state")
-            p.write_text(sc["state"])
-            a += ["--state-file", str(p)]
+        doc = ROOT / sc["doc"] if "doc" in sc else generated_document(sc, binary, tmp)
+        argv += ["--doc", str(libdoc.resolved_path(doc, tmp))]
+    if "doc" in sc and "state" in sc:
+        state_path = Path(tmp) / (sc["id"] + ".state")
+        state_path.write_text(sc["state"])
+        argv += ["--state-file", str(state_path)]
     if fb:
-        a += ["--fb", fb]
-    return a
+        argv += ["--fb", fb]
+    return argv
 
 
 # One name per measured region. The two `sheet` ops are the only ones whose

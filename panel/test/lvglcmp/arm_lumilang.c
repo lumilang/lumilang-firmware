@@ -131,8 +131,8 @@ static void doc_value(char *p, size_t n, bool hoist)
     hoist ? "" : "\"width\":\"fill\",");
 }
 
-/* The scale screens' document (cmp_scale.h): `count` dials of one `scale` node each, written the way the arc-scale bench's
- * sc41_scale and kn121_scale cases are. @req UI-124 */
+/* The scale screens' document (scale_screens.h): `count` dials of one `scale` node each, as an author writes them; suite.py
+ * lowers it through the library before the arm loads it, as a panel is sent it. @req UI-124 */
 static void doc_scale(char *text, size_t capacity, bool knurl, int count)
 {
     scale_screen_dial_t first = scale_screen_dial(knurl, count, 0);
@@ -184,6 +184,26 @@ static void doc_grid(char *p, size_t n, int keys, bool hoist)
     snprintf(p + at, n - at, "]}]}}");
 }
 
+/* The sheet shape (cmp_arm.h): the host's own sheet, a local document in a named layer (lumilang_layer_load), over a list that
+ * takes itself off the screen by its own `hidden` binding. The numbers are arm_raw.c's arm_sheet_open(): 13 rows of 40 px,
+ * 6 px padding and gap, radius 4. */
+#define SHEET_ROWS 13
+#define SHEET_LAYER "cmp_sheet"
+static bool s_sheet, s_covered;
+
+static void doc_sheet(char *text, size_t capacity)
+{
+    size_t at = (size_t) snprintf(text, capacity,
+        "{\"lumilang\":1,\"id\":\"" SHEET_LAYER "\",\"root\":{\"type\":\"col\",\"id\":\"cmp_sheet_rows\","
+        "\"width\":\"fill\",\"height\":\"fill\",\"scroll\":\"y\",\"padding\":6,\"gap\":6,"
+        "\"style\":{\"background-color\":\"#11161c\"},\"children\":[");
+    for (int row_index = 0; row_index < SHEET_ROWS; row_index++)
+        at += (size_t) snprintf(text + at, capacity - at,
+            "%s{\"type\":\"box\",\"width\":\"fill\",\"height\":40,"
+            "\"style\":{\"background-color\":\"#1c2430\",\"border-radius\":4}}", row_index ? "," : "");
+    snprintf(text + at, capacity - at, "]}}");
+}
+
 static void doc_list(char *p, size_t n, int rows, bool hoist)
 {
     snprintf(p, n,
@@ -191,17 +211,20 @@ static void doc_list(char *p, size_t n, int rows, bool hoist)
      "\"classes\":{\"row\":{\"background-color\":\"surface-2\",\"border-radius\":\"0.9mm\","
                           "\"color\":\"fg\",\"border-color\":\"outline\","
                           "\"border-width\":1,\"opacity\":100,\"padding\":\"1mm\"%s}},"
-     "\"root\":{\"type\":\"col\",\"id\":\"cmp_rows\",\"width\":\"fill\",\"height\":\"fill\","
+     "\"root\":%s{\"type\":\"col\",\"id\":\"cmp_rows\",%s\"width\":\"fill\",\"height\":\"fill\","
                "\"scroll\":\"y\",\"gap\":\"1mm\",\"padding\":\"1mm\","
                "\"each\":{\"$\":\"items\",\"limit\":%d},\"children\":["
        "{\"type\":\"row\",\"id\":\"cmp_row\",\"class\":\"row\",%s"
          "\"align\":\"center\","
         "\"children\":["
          "{\"type\":\"label\",\"id\":\"cmp_name\",\"text\":\"{.name}\","
-           "\"width\":\"fill\"}]}]}}",
+           "\"width\":\"fill\"}]}]}%s}",
     hoist ? ",\"width\":\"fill\",\"height\":\"9mm\"" : "",
+    s_sheet ? "{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[" : "",
+    s_sheet ? "\"hidden\":\"{covered}\"," : "",
     rows,
-    hoist ? "" : "\"width\":\"fill\",\"height\":\"9mm\",");
+    hoist ? "" : "\"width\":\"fill\",\"height\":\"9mm\",",
+    s_sheet ? "]}" : "");
 }
 
 /* --------------------------------------------------------------- state */
@@ -225,7 +248,8 @@ static char *s_items;
 static void state_list(int rows, int step)
 {
     size_t at = 0, n = (size_t) rows * 48 + 64;
-    at += (size_t) snprintf(s_items + at, n - at, "{\"items\":[");
+    if (s_sheet) at += (size_t) snprintf(s_items + at, n - at, "{\"covered\":%d,\"items\":[", s_covered);
+    else at += (size_t) snprintf(s_items + at, n - at, "{\"items\":[");
     for (int i = 0; i < rows; i++)
         at += (size_t) snprintf(s_items + at, n - at,
                                 "%s{\"name\":\"Item %d%s\"}",
@@ -390,6 +414,33 @@ void arm_scroll(int px)
     void *scroller = lumilang_tree_scroller_debug(s_scroll_id, strlen(s_scroll_id));
     if (!scroller) { printf("@@SCROLL {\"found\":false}\n"); return; }
     /* @lv-obj-del FS1 arm_scroll.arm: lv_obj_get_scroll_dir lv_obj_scroll_to_x lv_obj_scroll_to_y -> lumilang_tree_scroll_debug */
+    lumilang_tree_scroll_debug(scroller, px, NULL);
+}
+
+void arm_set_sheet(bool on) { s_sheet = on; }
+
+void arm_sheet_open(void)
+{
+    static const char *const names[] = { SHEET_LAYER };
+    char document[2048];
+    lumilang_report_t report;
+    doc_sheet(document, sizeof document);
+    if (lumilang_layers_name(names, 1) != ESP_OK || lumilang_layer_load(SHEET_LAYER, document, "{}", &report) != ESP_OK)
+        printf("@@REFUSED {\"where\":\"sheet\"}\n");
+}
+
+void arm_sheet_cover(void)
+{
+    s_covered = true;
+    state_list(s_n, 0);
+    esp_err_t refusal = lumilang_load(s_doc, state_now(), &s_rep);
+    if (refusal != ESP_OK) printf("@@REFUSED {\"where\":\"cover\",\"err\":%d}\n", (int) refusal);
+}
+
+void arm_sheet_scroll(int px)
+{
+    void *scroller = lumilang_tree_scroller_debug("cmp_sheet_rows", sizeof "cmp_sheet_rows" - 1);
+    if (!scroller) { printf("@@SCROLL {\"found\":false}\n"); return; }
     lumilang_tree_scroll_debug(scroller, px, NULL);
 }
 

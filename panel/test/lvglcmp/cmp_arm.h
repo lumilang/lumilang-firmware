@@ -18,7 +18,7 @@
  */
 #include <stdbool.h>
 
-/* SCREEN_SCALE41 and SCREEN_KNURL121: `n` dials, see scale_screens.h. The lumilang arm's are `scale` nodes, the raw arm's
+/* SCREEN_SCALE41 and SCREEN_KNURL121: `n` dials, see scale_screens.h. The lumilang arm's are `scale` nodes (lowered, suite.py), the raw arm's
  * lv_scale: the one pair of arms that do not draw one framebuffer (UI-124). */
 typedef enum { SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST, SCREEN_SCALE41, SCREEN_KNURL121 } cmp_screen_t;
 
@@ -74,6 +74,14 @@ void arm_scroll(int px);           /* one scroll step, along the node's own axis
  * replace, and distinct from arm_update() because the document text changes,
  * which takes every renderer off every fast path it has. */
 void arm_swap(cmp_screen_t to, int n);
+
+/* The sheet shape (UI-22): a full-screen opaque overlay of 13 scrolling rows over the screen already built. The lumilang arm's is
+ * a layer of its document, which arm_set_sheet(true) writes in before arm_prepare(); the raw arm's is an object on
+ * lv_layer_top(), made by arm_sheet_open(). `cover` hides the app beneath, as the panel does while a sheet is up. */
+void arm_set_sheet(bool on);
+void arm_sheet_open(void);
+void arm_sheet_cover(void);
+void arm_sheet_scroll(int px);     /* the rows scrolled px from the top, not drawn */
 
 /* Put the screen down and release everything the arm holds for it, so the
  * pool can be asked whether it came back. */
