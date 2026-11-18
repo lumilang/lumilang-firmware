@@ -3,9 +3,11 @@
 # stored configuration, not from this file. Applied after sdkconfig.defaults by plugin/targets.json's `fragments`;
 # under PANEL_SIM=1, before sdkconfig.qemu, so the bench keeps its own flash layout and takes only the RAM settings.
 
-# The pool is 24 KB, not the fleet's 96: no PSRAM, and on records no widget lives in it, only the screen and the draw.
-# Worst corpus draw at this geometry 13,780 B, the settings sheet opened over it +1,144 B (HW-32's note sizes it).
-CONFIG_LV_MEM_SIZE=24576
+# The pool is 20 KiB, not the fleet's 40: no PSRAM, and on records no widget lives in it, only LVGL's own. The tightest corpus
+# draw at 240x240 round is 11,476 B (parking_gauge, circle masks [wasm32]); the panel's layers add 2,088 B; plus the larger
+# of 25 % and 4 KiB is a 17,660 B floor (benchmarks/pool-floor.json, tools/test_pool_floor.py). Static RAM; 4 KiB steps,
+# since an 8 KiB step would put 24,576 B back for 4,096 B of heap. A short pool skips a masked draw (patch 0007); a gradient bar's layer past it halts (CAP-1).
+CONFIG_LV_MEM_SIZE=20480
 # No PSRAM, and the e-paper frame is allocated there (panel_display.c), so nothing draws L8.
 CONFIG_LV_DRAW_SW_SUPPORT_L8=n
 
