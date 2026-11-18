@@ -399,6 +399,18 @@ void confirm_touch_unmap(bool swap_xy, bool mirror_x, bool mirror_y, int x_max, 
     *y = mirror_y ? (y_max - *y) & 0xffff : *y;
 }
 
+/* @req HW-191. The next corner of `order` not touched yet, the one shown again when it is the last left: three misses are three corners while three remain. */
+static void aim_next(confirm_ask_t *ask)
+{
+    for (int index = 1; index <= CONFIRM_CORNERS; index++) {
+        int next = (ask->aim + index) % CONFIRM_CORNERS;
+        if (!(ask->reached & (1u << ask->order[next]))) {
+            ask->aim = (uint8_t) next;
+            return;
+        }
+    }
+}
+
 int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t *geometry, int64_t now_ms)
 {
     confirm_corner_t shown = confirm_ask_target(ask);
@@ -413,17 +425,16 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
     keep_touch(ask, x, y, shown, hit, now_ms);
     if (hit) {
         ask->reached |= (uint8_t) (1u << shown);
-        ask->shown_ms = since(ask, now_ms);   /* the next target appears now */
         if (++ask->step == CONFIRM_CORNERS && !ask->fitting) {
             ask->state = CONFIRM_KEPT;
         }
-        return (int) shown;
-    }
-    if (++ask->misses >= CONFIRM_MISSES) {
+    } else if (++ask->misses >= CONFIRM_MISSES) {
         ask->state = CONFIRM_REVERTED;
         ask->reason = CONFIRM_REASON_MISSES;
     }
-    return -1;
+    aim_next(ask);
+    ask->shown_ms = since(ask, now_ms);   /* the next target appears now */
+    return hit ? (int) shown : -1;
 }
 
 /* Weak so a host test that never derives links without board_io_orient.c; on a board panel_rotation.c pulls it in (a weak reference pulls no archive member). */

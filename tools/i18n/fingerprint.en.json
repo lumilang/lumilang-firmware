@@ -111,6 +111,7 @@
   "confirm.reached": "Corners reached: {n} of 4.",
   "confirm.wrong": "Those digits are not the ones on the screen; {tries} tries left.",
   "confirm.missed": "That touch missed the square shown ({n} of {of}).",
+  "confirm.derived": "The panel worked out the touch setting from your taps and asks again: touch each square once more.",
   "confirm.touchwrong": "Picture right, touch wrong",
   "confirm.nothing": "I do not see anything",
   "orient.link": "The text is mirrored or turned",

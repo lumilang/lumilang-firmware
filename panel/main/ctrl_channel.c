@@ -1910,37 +1910,6 @@ static void rotate_verb(const char *arguments)
     s_orient_pending = true;   /* armed last: see defer() */
 }
 
-/* @req HW-75 @req HW-191. TOUCH: the last raw touch point and the corner a test waits on; TOUCH TEST: four touches of the configuration in force. */
-static void touch_verb(const char *arguments)
-{
-    while (*arguments == ' ') {
-        arguments++;
-    }
-    if (!strcasecmp(arguments, "TEST")) {
-        esp_err_t started = panel_touch_test();
-        if (started == ESP_OK) {
-            reply("@@TOUCH {\"test\":true}\n");
-        } else {
-            reply("@@ERR TOUCH TEST refused: %s\n", esp_err_to_name(started));
-        }
-        return;
-    }
-    if (*arguments) {
-        reply("@@ERR TOUCH takes nothing, or TEST\n");
-        return;
-    }
-    int x, y, strength;
-    char raw[24] = "null", corner[24] = "null";
-    const char *shown = panel_confirm_shown();
-    if (panel_touch_raw(&x, &y, &strength)) {
-        snprintf(raw, sizeof(raw), "[%d,%d]", x, y);
-    }
-    if (shown) {
-        snprintf(corner, sizeof(corner), "\"%s\"", shown);
-    }
-    reply("@@TOUCH {\"raw\":%s,\"shown\":%s}\n", raw, corner);
-}
-
 /* @req HW-70. MADCTL <hex byte>: the glass test of whether a controller obeys register 0x36. */
 static void madctl_verb(const char *arguments)
 {
@@ -2092,7 +2061,6 @@ static const struct {
     {"EPDVARIANT", epd_variant_verb},
     {"ROTATE", rotate_verb},
     {"MADCTL", madctl_verb},
-    {"TOUCH", touch_verb},
     {"CHAIN", chain_verb},
     {"LOADER", loader_verb},
     {"POWER", power_verb},

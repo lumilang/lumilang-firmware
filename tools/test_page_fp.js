@@ -101,6 +101,25 @@ scenario('after the install the page says what the glass asks, counts down, and 
         'four corners touched and no QR to scan: the panel is sent no proof to answer');
 });
 
+scenario('a touch setting the panel worked out is said on the check until the verdict, in both languages (WEB-91)', async function confirmDerived() {
+  for (const [language, said] of [['en-US', 'The panel worked out the touch setting from your taps and asks again'], ['de-DE', 'Das Panel hat die Touch-Einstellung aus deinen Berührungen ermittelt']]) {
+    const page = await pickedAndStored({lang: language});
+    const words = () => page.$('fpConfirm').textContent.replace(/\s+/g, ' ').trim();
+    page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
+    await page.clock.advance(50);
+    check(!words().includes(said), language + ': nothing is said before the panel derives');
+    page.sim.say({t: 'confirm', state: 'derived', tswap_xy: 1, tmirror_x: 1, tmirror_y: 0});
+    await page.clock.advance(50);
+    check(words().includes(said), language + ': a derived setting is said: ' + words());
+    page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
+    await page.clock.advance(50);
+    check(words().includes(said) && words().includes('0'), language + ': and stays while the panel asks again: ' + words());
+    page.sim.say({t: 'confirm', state: 'kept', input: 'touch'});
+    await page.clock.advance(50);
+    check(!words().includes(said), language + ': the kept verdict replaces it');
+  }
+});
+
 scenario('a proof the panel shows is answered on the page in the open, with one field and one button (WEB-82)', async function proofOpen() {
   const local = await pickedAndStored({wifi: false});
   await confirmOnGlass(local, {state: 'kept', input: 'keys'});

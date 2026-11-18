@@ -201,6 +201,7 @@ static void on_input(lv_event_t *event)
             printf("{\"t\":\"confirm\",\"state\":\"reached\",\"corner\":\"%s\",\"next\":\"%s\"}\n",
                    confirm_corner_name((confirm_corner_t) corner), confirm_corner_name(confirm_ask_target(s_ask)));
         } else if (s_ask->input == CONFIRM_TOUCH) {
+            confirm_pattern_paint(&s_pattern, s_ask);   /* a miss moves the target on */
             lv_obj_set_pos(s_pattern.miss, point.x - 5, point.y - 5);
             lv_obj_set_hidden(s_pattern.miss, false);
             lumilang_text_format(s_pattern.hint, "Missed: touch the square shown (%d of %d).", s_ask->misses, CONFIRM_MISSES);

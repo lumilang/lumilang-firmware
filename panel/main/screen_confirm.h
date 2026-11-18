@@ -52,7 +52,7 @@ void panel_confirm_start(void);
 void panel_confirm_command(char *args);
 /* @req HW-191. The corner a touch test waits on now, or NULL. */
 const char *panel_confirm_shown(void);
-/* @req HW-191. Four touches asked of the configuration in force, as `TOUCH TEST` and the Settings row ask; three misses may derive
+/* @req HW-191. Four touches asked of the configuration in force, as the Settings row asks; three misses may derive
  * the touch setting. ESP_ERR_NOT_SUPPORTED without a touch or a stored configuration, ESP_ERR_INVALID_STATE while one is asked. */
 esp_err_t panel_touch_test(void);
 bool panel_touch_test_available(void);
@@ -107,8 +107,9 @@ typedef struct {
     confirm_state_t state;
     confirm_reason_t reason;
     uint8_t reached;              /* a bit per corner */
-    uint8_t order[CONFIRM_CORNERS];   /* the corners in the random order they are shown */
-    int step;                     /* how many of `order` were touched; order[step] is shown */
+    uint8_t order[CONFIRM_CORNERS];   /* the corners in the random order they are first shown */
+    uint8_t aim;                  /* the index in `order` of the corner shown */
+    int step;                     /* how many corners were touched */
     int misses;
     int64_t deadline_ms;
     char digits[3];
@@ -133,9 +134,9 @@ void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms
 static inline confirm_corner_t confirm_ask_target(const confirm_ask_t *ask)
 {
     return ask->input == CONFIRM_TOUCH && ask->state == CONFIRM_ASKING && ask->step < CONFIRM_CORNERS
-         ? (confirm_corner_t) ask->order[ask->step] : CONFIRM_CORNERS;
+         ? (confirm_corner_t) ask->order[ask->aim] : CONFIRM_CORNERS;
 }
-/* A press at (x, y), kept as evidence: the corner it reached, or -1 for a miss (CONFIRM_MISSES of them fail the test). */
+/* A press at (x, y), kept as evidence: the corner it reached, or -1 for a miss (CONFIRM_MISSES of them fail the test); a miss moves the target on. */
 int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t *geometry, int64_t now_ms);
 /* The controller's own point and strength for the press just kept, where the port knows them. */
 void confirm_ask_raw(confirm_ask_t *ask, int raw_x, int raw_y, int strength);

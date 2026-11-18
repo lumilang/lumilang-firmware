@@ -618,8 +618,9 @@ static void test_geometry(void)
     confirm_ask_t ask;
     confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
     CHECK(confirm_ask_touch(&ask, 240, 240, &SQUARE, 0) == -1 && ask.misses == 1, "the middle is a miss");
-    CHECK(confirm_ask_touch(&ask, 479, 0, &SQUARE, 0) == CONFIRM_TOP_RIGHT, "the shown target's last pixel counts");
-    CHECK(confirm_ask_touch(&ask, 479, 0, &SQUARE, 0) == -1, "and once only: the next target is elsewhere");
+    CHECK(confirm_ask_target(&ask) == CONFIRM_BOTTOM_RIGHT, "a miss moves the target on: this order showed the top right first");
+    CHECK(confirm_ask_touch(&ask, 479, 479, &SQUARE, 0) == CONFIRM_BOTTOM_RIGHT, "the shown target's last pixel counts");
+    CHECK(confirm_ask_touch(&ask, 479, 479, &SQUARE, 0) == -1, "and once only: the next target is elsewhere");
     for (int _ = 0; _ < 4; _++) {
         confirm_ask_touch(&ask, 240, 240, &SQUARE, 0);
     }
@@ -1310,10 +1311,41 @@ static void test_touch_derivation(void)
               "never another setting than the one that lands the taps; kept exactly when in force; the unmap recovers the point");
         CHECK(built[glass].right > 0, "and some misses are told apart");
     }
-    CHECK(built[0].right * 4 > (built[0].right + built[0].ambiguous) * 3, "a 720x1280 glass: three of four failed tests derive, the rest are one point tapped three times");
+    CHECK(built[0].ambiguous == 0 && built[1].ambiguous == 0 && built[2].ambiguous == 0, "every failed test derives: a miss shows another corner, so three misses are not one point");
     tally_t ignoring = sweep(tab5, READ_IGNORING_THE_ROTATION), after = sweep(tab5, READ_KEYS_AFTER_THE_TURN);
     CHECK(ignoring.wrong > 0 || ignoring.right < built[0].right, "a reading that ignores the shown rotation must fail the oracle");
     CHECK(after.wrong > 0 || after.right < built[0].right, "keys applied after the turn must fail the oracle");
+}
+
+/* Raw points a Tab5 reported for the corners of its landscape picture (top left, top right, bottom right, bottom left), and a failed trial's three presses on one. */
+static void test_recorded_tab5(void)
+{
+    printf("a Tab5's recorded presses\n");
+    static const int RAW[CONFIRM_CORNERS][2] = {{654, 74}, {664, 1240}, {99, 1218}, {69, 54}}, ONE_CORNER[3][2] = {{47, 60}, {50, 86}, {50, 86}};
+    panel_config_t config = board("tab5");
+    config.width = 720;
+    config.height = 1280;
+    config.rotation_mount = 90;
+    confirm_ask_t ask;
+    memset(&ask, 0, sizeof(ask));
+    ask.geometry = (confirm_geometry_t) {.width = 1280, .height = 720, .target = 116, .rotation = 90};
+    for (int press = 0; press < 3; press++) {
+        ask.touches[ask.touch_count++] = (confirm_touch_t) {.raw_x = (int16_t) ONE_CORNER[press][0], .raw_y = (int16_t) ONE_CORNER[press][1], .shown = CONFIRM_BOTTOM_LEFT};
+    }
+    unsigned setting = 99, fits = 0;
+    for (unsigned candidate = 0; candidate < 8; candidate++) {
+        fits += setting_lands(&ask, &config, candidate);
+    }
+    CHECK(fits == 2 && !confirm_ask_solve_touch(&ask, &config, &setting), "three presses on one corner fit two settings: no derivation, the test reverts as before");
+    for (int left_out = 0; left_out < CONFIRM_CORNERS; left_out++) {
+        ask.touch_count = 0;
+        for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
+            if (corner != left_out) {
+                ask.touches[ask.touch_count++] = (confirm_touch_t) {.raw_x = (int16_t) RAW[corner][0], .raw_y = (int16_t) RAW[corner][1], .shown = (uint8_t) corner};
+            }
+        }
+        CHECK(confirm_ask_solve_touch(&ask, &config, &setting) && setting == 6, "three presses on three different corners fit one setting, swap and mirror x");
+    }
 }
 
 static unit_t tab5_unit(void)
@@ -1502,6 +1534,7 @@ int main(void)
     test_derived_trial();
     test_derived_try();
     test_derivation_refused();
+    test_recorded_tab5();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }
