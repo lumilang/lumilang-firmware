@@ -401,16 +401,24 @@ static void page_hidden_under_static_drag(void) { page_hidden_under_drag("a box 
     "\"height\":700,\"class\":\"f\"}]},{\"type\":\"label\",\"text\":\"page one\"}]},{\"type\":\"col\",\"id\":\"pg2\",\"hidden\":\"{pg != 2}\"," \
     "\"children\":[{\"type\":\"label\",\"text\":\"page two\"}]},{\"type\":\"label\",\"id\":\"lbl\",\"text\":\"{msg}\"}]}}"
 
+/* The finger down in the middle of `sub` and moved 40 px up, the drag begun; its position in x, y. */
+static void drag_sub_begun(int32_t *x, int32_t *y)
+{
+    lumilang_dump_record_t sub = row_of("sub");
+    *x = (sub.area.x1 + sub.area.x2) / 2;
+    *y = (sub.area.y1 + sub.area.y2) / 2;
+    rig_finger(*x, *y, true, rig_now() + 20);
+    rig_finger(*x, *y - 40, true, rig_now() + 10);
+}
+
 static void ancestor_after_cut(const char *what, const char *doc, uint32_t held_ms)
 {
     world();
     rig_load(doc, "{\"msg\":\"-\",\"pg\":1}", &report);
-    lumilang_dump_record_t sub = row_of("sub");
-    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
     snprintf(got, sizeof got, "the label reads '%s'", rig_text("lbl"));
     check("setup: the label shows its state before the press", !strcmp(rig_text("lbl"), "-"), got);
-    rig_finger(x, y, true, rig_now() + 20);
-    rig_finger(x, y - 40, true, rig_now() + 10);
+    int32_t x, y;
+    drag_sub_begun(&x, &y);
     lumilang_patch("{\"pg\":2,\"msg\":\"-\"}", &report);   /* a patch without msg blanks the label, which reads as no tap */
     rig_run(rig_now() + held_ms + 5);
     if (held_ms) rig_finger(x, y - 50, true, rig_now() + 10);
@@ -464,10 +472,8 @@ static void page_shown_again_under_drag_scrolls_nothing(void)
 {
     world();
     rig_load(ANCESTOR("tap", "tapped"), "{\"msg\":\"-\",\"pg\":1}", &report);
-    lumilang_dump_record_t sub = row_of("sub");
-    int32_t x = (sub.area.x1 + sub.area.x2) / 2, y = (sub.area.y1 + sub.area.y2) / 2;
-    rig_finger(x, y, true, rig_now() + 20);
-    rig_finger(x, y - 40, true, rig_now() + 10);
+    int32_t x, y;
+    drag_sub_begun(&x, &y);
     lumilang_patch("{\"pg\":2,\"msg\":\"-\"}", &report);
     rig_finger(x, y - 60, true, rig_now() + 10);
     lumilang_patch("{\"pg\":1,\"msg\":\"-\"}", &report);
