@@ -189,6 +189,7 @@ static void button_press_and_bar(void)
     rig_load(BUTTONS[0].doc, NULL, &report);
     lumilang_dump_record_t view = row_of("view"), tall = row_of("tall");
     int32_t x = (tall.area.x1 + tall.area.x2) / 2, y = (view.area.y1 + view.area.y2) / 2;
+    rig_run(rig_now() + 50);
     uint16_t rest = rig_pixel(x, y);
     rig_finger(x, y, true, rig_now() + 20);
     rig_run(rig_now() + 300);
@@ -232,7 +233,8 @@ static void shapes_scroll(void)
     for (int at = 0; at < 2; at++) {
         world();
         rig_load(docs[at], NULL, &report);
-            lumilang_dump_record_t view = row_of("view");
+        rig_run(rig_now() + 50);
+        lumilang_dump_record_t view = row_of("view");
         int32_t y = (view.area.y1 + view.area.y2) / 2, end = run_from(view.area.x1, y);
         snprintf(got, sizeof got, "a shapes group whose class scrolls: scrolls '%s', snaps '%s', takes a press %d; its fill ends %d px "
                  "before its right edge, a box scroller's lane is %d", text_of(view.scroll), text_of(view.snap), view.clickable,
@@ -243,10 +245,12 @@ static void shapes_scroll(void)
     }
     world();
     rig_load(SHAPES_STILL, NULL, &report);
+    rig_run(rig_now() + 50);
     lumilang_dump_record_t still = row_of("view");
     int32_t full = run_from(still.area.x1, (still.area.y1 + still.area.y2) / 2);
     world();
     rig_load(SHAPES_OWN, NULL, &report);
+    rig_run(rig_now() + 50);
     lumilang_dump_record_t own = row_of("view");
     int32_t kept = run_from(own.area.x1, (own.area.y1 + own.area.y2) / 2);
     snprintf(got, sizeof got, "a still group's fill ends at %d of %d; one with its own scroll: scrolls '%s', ends at %d", (int) full,
