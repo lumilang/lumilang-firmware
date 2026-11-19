@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A binding's own `ease`, frame by frame. @req UI-49 @req UI-93
+"""A binding's own `ease`, frame by frame. @req UI-49 @req UI-93 @req UI-169
 
     python3 plugin/host/render/test_binding_ease.py [--print]
 
@@ -9,11 +9,11 @@ is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
 from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
 animations, two shapes reading one eased name share one, a `height` reading an
-eased name moves, an
-eased sweep, and a shape snapping far from where it was painted, drawn in the
-board's partial bands match a full redraw frame for frame, a bound `rotate`
-patches and eases, and points reading an eased entry move through the sweep. `--print` shows every curve's
-sequence.
+eased name moves, sunburst's and espresso's eased sweeps and a shape snapping far from
+where it was painted, drawn in the board's partial bands, match a full redraw frame for
+frame, a bound `rotate` patches and eases, points reading an eased entry move through
+the sweep, and a state change leaves a repeat's instances as a fresh build draws them
+(sunburst's sixteen petals). `--print` shows every curve's sequence.
 
 Frames come from lumilang/render_harness (`--state` array, `--step-ms`, every
 step applied before the clock reaches `--tick`), which this test does not
@@ -21,6 +21,7 @@ build: `python3 lumilang/render_harness/build.py` first.
 The grey class and the animation count come from tier 2's `render`.
 """
 import json
+import math
 import os
 import re
 import sys
@@ -344,6 +345,55 @@ def check_rotate(tmp):
     return faults
 
 
+PETALS = 16
+PETAL_COLOUR = (0xA6, 0xBA, 0xFF)   # sunburst's `fill-color`
+PETAL_SPREAD = 12                   # per channel: what the soft edge and the 565 panel move it by
+PETAL_MIN_PIXELS = 150              # of a petal's ~460 at 320x240: an edge bleeding into the next sector stays under it
+
+
+def petal_pixels(frame):
+    """The (x, y) of every pixel of `frame` in the petals' colour."""
+    return [(pixel % W, pixel // W) for pixel in range(len(frame) // 3)
+            if all(abs(frame[pixel * 3 + channel] - PETAL_COLOUR[channel]) < PETAL_SPREAD for channel in range(3))]
+
+
+def petals_drawn(inked, centre):
+    """Of the sixteen sectors round `centre` (the petals are 360 / 16 degrees apart), how many hold a petal's pixels."""
+    sectors = [0] * PETALS
+    for x, y in inked:
+        sectors[round(math.degrees(math.atan2(y - centre[1], x - centre[0])) / (360 / PETALS)) % PETALS] += 1
+    return sum(count >= PETAL_MIN_PIXELS for count in sectors)
+
+
+def without_ease(node):
+    """`node` with every `ease` key taken out."""
+    if isinstance(node, dict):
+        return {key: without_ease(value) for key, value in node.items() if key != "ease"}
+    return [without_ease(item) for item in node] if isinstance(node, list) else node
+
+
+def check_repeat_patch(directory):
+    """A state change reaches each instance of a repeat with its own `i` and the repeat's `total`: once its sweeps are
+    over, sunburst patched from one `levels` reading to the next is the frame that reading builds fresh, with its
+    sixteen petals, whether `levels` eases or snaps. @req UI-169"""
+    renderer = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    faults = []
+    plain = Path(directory) / "plain.lumi.json"
+    plain.write_text(json.dumps(without_ease(json.loads(SUNBURST.read_text()))))
+    first, second = json.loads(SUNBURST.with_suffix("").with_suffix(".sequence.json").read_text())[:2]
+    for doc in (SUNBURST, plain):
+        settled = ["--tick", str(MS * 4)]
+        fresh = render_raw(renderer, directory, f"{doc.stem}-fresh", doc, W, H, ["--state", json.dumps(second)] + settled)
+        patched = render_raw(renderer, directory, f"{doc.stem}-patched", doc, W, H,
+                             ["--state", json.dumps(first), "--again-state", json.dumps(second)] + settled)
+        inked = petal_pixels(fresh)
+        centre = (sum(x for x, _ in inked) / len(inked), sum(y for _, y in inked) / len(inked)) if inked else (W / 2, H / 2)
+        counts = (petals_drawn(inked, centre), petals_drawn(petal_pixels(patched), centre))   # fresh first: it shows the count can read sixteen
+        if patched != fresh or counts != (PETALS, PETALS):
+            faults.append(f"{doc.stem}: patched to a new `levels` it draws {counts[1]} of {PETALS} petals (built fresh {counts[0]})")
+    return faults
+
+
 def main():
     if not HARNESS.exists():
         sys.exit(f"build {HARNESS.name} first: python3 lumilang/render_harness/build.py")
@@ -352,7 +402,7 @@ def main():
         faults = check_curves(bar, "--print" in sys.argv)
         faults += check_snap_and_retarget(bar) + check_follow(bar) + check_grey_and_slots(tmp)
         faults += check_eased_name_in_h(tmp) + check_partial_matches_full(tmp) + check_rotate(tmp)
-        faults += check_eased_points(tmp)
+        faults += check_eased_points(tmp) + check_repeat_patch(tmp)
         faults += check_rebuild_stops_eases(tmp)
     print("".join(f"FAIL: {f}\n" for f in faults) + f"binding-ease: {len(faults)} failure(s)")
     return int(bool(faults))
