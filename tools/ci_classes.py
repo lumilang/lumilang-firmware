@@ -43,11 +43,12 @@ JOBS = {"prose": frozenset(), "register": frozenset(), "document": frozenset(),
         "firmware": None, "tooling": None}
 # A pointer whose code a gated job runs (#3092); the firmware builds read only setup_fields.json, which `host` compiles.
 POINTER_JOBS = {"lumilang-tools": frozenset({"os_e2e", "lvglcmp"})}
+# `host` runs the pattern suite, whose lumilang/libdoc.py reads node_modules/.bin/lumilanglib: a class that runs host runs npm.
 CLASS_GROUPS = {
     "prose": (), "register": ("reg", "ids"), "document": ("doc", "site", "npm", "reg"),
     "lumilang": ("lint", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg"),
     "firmware": ("lint", "host", "npm", "lang", "doc", "theme", "schema", "bound", "reg"),
-    "tooling": ("lint", "host", "reg", "bound", "cidog"), "submodule": ("sub",),
+    "tooling": ("lint", "host", "npm", "reg", "bound", "cidog"), "submodule": ("sub",),
 }
 # Every check here that imports or reads a pointer's tree; its own suites run in its own repository.
 # lumilang-tools carries the probe golden records, so its pin runs the host group.
@@ -218,6 +219,13 @@ def _jobs_problems():
     return out
 
 
+# @req CI-50
+def _npm_problems():
+    """Every group set a path can get that runs `host` also runs `npm`."""
+    sets = [*CLASS_GROUPS.items(), *POINTER_GROUPS.items(), *TOOLING_ONLY]
+    return [f"{name} runs host and not npm" for name, groups in sets if "host" in groups and "npm" not in groups]
+
+
 def _workflow_problems():
     """#1619: a lumilang-tools pin bump runs lumilanggen's staleness check in a cheap job; os-e2e skips it."""
     import ci_workflow
@@ -262,7 +270,7 @@ def selftest():
         print(("ok   " if ok else "FAIL ") + label)
         if not ok:
             bad.append("%s: got %s %s" % (label, sc["class"], sorted(sc["groups"])))
-    bad += _jobs_problems() + _workflow_problems() + _examples_problems()
+    bad += _jobs_problems() + _workflow_problems() + _npm_problems() + _examples_problems()
     print("\n".join("FAIL " + b for b in bad) or "ci_classes selftest: ok")
     return 1 if bad else 0
 

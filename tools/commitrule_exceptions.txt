@@ -1,11 +1,2 @@
 # Commits the commit rule (CI-46, tools/commitrule.py) lets pass: full hash, date, decision, reason. A further entry needs the owner's go.
-# An entry whose commit the pull request does not add fails the rule: once its commit is on main, the next pull request removes it.
-2793ec3c38091645c459a293da2873482890a5a3 2026-11-16 DEC-317 its title is 73 characters, and a rewrite needs a force-push
-44311fb576a8afdf7f46a570645d41ee0fa2f156 2026-11-17 DEC-322 a cherry-pick whose trailer line makes its message two lines, and a rewrite needs a force-push
-998a89bc0325d444aacae7e5ada6584822c035a7 2026-11-17 DEC-322 a cherry-pick whose trailer line makes its message two lines, and a rewrite needs a force-push
-ea7e1add5cd890f54921205a7c48f504d38b2525 2026-11-17 DEC-322 a cherry-pick whose trailer line makes its message two lines, and a rewrite needs a force-push
-035cd1bd3581c26f7c74746f1c23d81722a4fa8a 2026-11-18 DEC-322 an author LumiLangOptimiser <noreply@anthropic.com> from the parse lane merge that was later reverted, and a rewrite needs a force-push
-a8be05d5bef4a9f03e7c3f074181e706fa970af8 2026-11-18 DEC-322 an author LumiLangOptimiser <noreply@anthropic.com> from the parse lane merge that was later reverted, and a rewrite needs a force-push
-17ee493333310f59e811c08849b53be002871a69 2026-11-18 DEC-322 an author LumiLangOptimiser <noreply@anthropic.com> from the parse lane merge that was later reverted, and a rewrite needs a force-push
-0bf3e24d9249a5fd1e4da34955e0c1f5f4d71933 2026-11-18 DEC-322 an author LumiLangOptimiser <noreply@anthropic.com> from the parse lane merge that was later reverted, and a rewrite needs a force-push
-ebfb2dbfa709119f72ab1590a2c32621b475c25c 2026-11-18 DEC-322 a revert commit that came in with the kernel lane, whose message is two lines, and a rewrite needs a force-push
+# An entry whose commit the pull request does not add fails the rule, so once its commit is on main every other pull request is red until one deletes the entry.
