@@ -102,12 +102,6 @@
    "lines": 17,
    "words": 166
   },
-  ".github/workflows/build.yml::32005e5698": {
-   "file": ".github/workflows/build.yml",
-   "line": 3130,
-   "lines": 20,
-   "words": 225
-  },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
    "line": 5264,
@@ -4520,6 +4514,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5094,
+ "measured": 5136,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
