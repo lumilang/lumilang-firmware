@@ -811,7 +811,7 @@ static bool health_append(char *out, size_t size, size_t *at, const char *format
     return false;
 }
 
-/* @req DEV-46. NVS entries and the fullest namespaces, whole or not at all: last, so a short buffer loses only this. */
+/* @req DEV-46. NVS entries and the fullest namespaces, whole or not at all, ahead of the touch fields, which a short buffer loses first. */
 static void health_nvs(char *out, size_t size, size_t *at)
 {
     bool kept;
@@ -885,6 +885,19 @@ static void health_dsi(char *out, size_t size, size_t *at)
 #endif
 }
 
+/* @req HW-75 @req HW-191. The last raw touch point once one was sampled, and the corner a touch test waits on: what says which axis is wrong. */
+static void health_touch(char *out, size_t size, size_t *at)
+{
+    int x, y, strength;
+    const char *shown = panel_confirm_shown();
+    if (panel_touch_raw(&x, &y, &strength)) {
+        health_append(out, size, at, ",\"touch_raw\":[%d,%d]", x, y);
+    }
+    if (shown) {
+        health_append(out, size, at, ",\"touch_shown\":\"%s\"", shown);
+    }
+}
+
 static void health_append_presence(char *out, size_t size, size_t *at)
 {
     uint32_t boot_ms, recent_ms;
@@ -918,32 +931,9 @@ bool ctrl_health(char *out, size_t n)
         return false;
     }
 
-    /* The watermarks ride along, and are dropped rather than allowed to
-     * refuse the line. @req UI-21
-     *
-     * Every caller of this function owns its own buffer and each one sized it
-     * to the payload of the day - two here, and one in a plugin this tree
-     * composes but does not build in lockstep with the panel. A field added
-     * to the line above therefore turns "the buffer is a few bytes short"
-     * into "this board publishes nothing at all", on a retained topic, which
-     * leaves a late subscriber reading whatever was retained before the field
-     * existed. panel/CLAUDE.md names that as a trap and DEV-14 already paid
-     * it once, in three places at once.
-     *
-     * So the four are appended and not interpolated. A buffer that can hold
-     * everything DEV-12, DEV-13 and DEV-14 put on this line still gets a
-     * complete, valid line, exactly as long as it did before UI-21 - the
-     * object is closed where the core ended - and a buffer with 88 characters
-     * to spare gets the watermarks too. Nothing that published before stops
-     * publishing because of this change, which is the only property that
-     * makes adding a field to a retained topic safe.
-     *
-     * The `HEALTH` verb and the console line below both size their buffers to
-     * the full payload, so the path a person actually reads a redraw off
-     * always carries them; a subscriber that finds them absent is looking at
-     * a caller with a smaller buffer, not at a board that stopped measuring.
-     * snprintf truncates and terminates, so a failed append leaves a partial
-     * line behind - closing the object at `wrote` overwrites it. */
+    /* @req UI-21. Every field after the core is appended, not interpolated: a caller whose buffer is short drops the fields that do
+     * not fit and still publishes a whole line, which is what keeps a retained topic readable. A failed append leaves a partial
+     * field that closing the object at `at` overwrites. */
     panel_perf_t perf;
     panel_perf_read(&perf);
     size_t at = (size_t) wrote;
@@ -990,6 +980,7 @@ bool ctrl_health(char *out, size_t n)
                   (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
     health_append_presence(out, n, &at);
     health_nvs(out, n, &at);
+    health_touch(out, n, &at);   /* only after a touch: the NVS figures stay ahead of it when the buffer is short */
 
     return snprintf(out + at, n - at, "}") == 1;
 }

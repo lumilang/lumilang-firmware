@@ -35,6 +35,10 @@ board_io_flip_t board_io_touch_flip(board_io_flip_t wiring, board_io_flip_t flip
  * turn, but not both. These are the maxima's frame, before the swap. */
 bool board_io_touch_across(bool touch_swap_axes, int mount);
 
+/* @req HW-191. Where the panel reads the controller's own point (x, y) once the touch-only keys hold `flipped`: esp_lcd_touch's
+ * mirror against the maxima that board_io_touch_across() frames, then its swap. The maxima are open_touch()'s. */
+void board_io_touch_read(board_io_flip_t wiring, board_io_flip_t flipped, int mount, int degrees, int width, int height, int *x, int *y);
+
 /* Where `area` of the picture shown at `degrees` lands on the width x height panel. */
 board_io_area_t board_io_area_turned(board_io_area_t area, int degrees, int width, int height);
 

@@ -221,6 +221,7 @@ static void put_rows(state_writer_t *writer)
     if (panel_orient_live_capable() && panel_orient_state(&turn)) put(writer, ",\"rotation\":\"%d\"", turn.degrees);   /* @req UI-115 @req UI-18 */
     if (display_test_available(panel_display_is_epd())) put_number(writer, "display_test", 1);   /* @req UI-118 */
     if (display_options_available()) put_number(writer, "display_options", 1);   /* @req UI-119 */
+    if (panel_touch_test_available()) put_number(writer, "touch_test", 1);   /* @req HW-191 */
     if (panel_display_is_epd()) {   /* @req PWR-3: only a panel that can sleep, an e-paper one */
         put_text(writer, "sleep", power_text(true));
         put_text(writer, "checkin", power_text(false));

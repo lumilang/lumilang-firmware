@@ -201,8 +201,8 @@ static void on_emit(const char *verb, const char *from)
         /* The bar first, so a choice made on the transient bar retracts it
          * before it is acted on; then the display test's and the sheet's own
          * verbs; then the three navigation verbs, which go where the gestures go. */
-        if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || ui_settings_event(verb) ||
-            ui_lock_event(verb) || ui_clock_event(verb) ||
+        if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || panel_touch_test_event(verb) ||
+            ui_settings_event(verb) || ui_lock_event(verb) || ui_clock_event(verb) ||
             ui_wifi_event(verb) || panel_gesture_verb(verb)) {
             return;
         }

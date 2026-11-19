@@ -111,6 +111,7 @@
   "confirm.reached": "Erreichte Ecken: {n} von 4.",
   "confirm.wrong": "Das sind nicht die Ziffern auf dem Bildschirm; noch {tries} Versuche.",
   "confirm.missed": "Diese Berührung hat das gezeigte Quadrat verfehlt ({n} von {of}).",
+  "confirm.derived": "Das Panel hat die Touch-Einstellung aus deinen Berührungen ermittelt und fragt noch einmal: Tippe jedes Quadrat erneut an.",
   "confirm.touchwrong": "Bild stimmt, Berührung nicht",
   "confirm.nothing": "Ich sehe nichts",
   "orient.link": "Der Text ist gespiegelt oder gedreht",

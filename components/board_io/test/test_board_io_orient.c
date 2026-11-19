@@ -3,6 +3,7 @@
 #include "board_io_orient.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -295,6 +296,92 @@ static void touch_keys_find_every_frame(void)
     CHECK(touch_key_faults(small, true, RULE_FRAME_FROM_THE_PICTURE) > 0, "maxima from the picture's swap alone must fail the oracle");
 }
 
+/* @req HW-191. board_io_touch_read() against the oracle above: the settings that land every tap are the oracle's. esp_lcd_touch
+ * mirrors against the maximum itself, where the oracle's maxima are one under, so a tap may land a pixel off. */
+static bool reads_land(glass_t glass, int mount, int shown, board_io_flip_t wiring, board_io_flip_t frame, board_io_flip_t flipped)
+{
+    int mount_width = mount % 180 ? glass.height : glass.width, mount_height = mount % 180 ? glass.width : glass.height;
+    int shown_width = shown % 180 ? glass.height : glass.width, shown_height = shown % 180 ? glass.width : glass.height;
+    const int taps[][2] = {{0, 0}, {shown_width - 1, 0}, {shown_width - 1, shown_height - 1}, {0, shown_height - 1},
+                           {shown_width / 3, shown_height * 2 / 3}};
+    for (int tap = 0; tap < 5; tap++) {
+        board_io_area_t on_glass = board_io_area_turned(point(taps[tap][0], taps[tap][1]), shown, glass.width, glass.height);
+        board_io_area_t under = under_glass(on_glass.x1, on_glass.y1, mount, glass.width, glass.height);
+        int x = under.x1, y = under.y1;
+        touch_applied(frame, mount_width, mount_height, &x, &y);
+        board_io_touch_read(wiring, flipped, mount, shown, glass.width, glass.height, &x, &y);
+        if (abs(x - taps[tap][0]) > 1 || abs(y - taps[tap][1]) > 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void reading_follows_the_oracle(void)
+{
+    const glass_t glasses[] = {{480, 320}, {720, 1280}};
+    int faults = 0;
+    for (int glass = 0; glass < 2; glass++) {
+        for (int mount = 0; mount < 4; mount++) {
+            for (int shown = 0; shown < 4; shown++) {
+                for (unsigned wiring = 0; wiring < 8; wiring++) {
+                    for (unsigned frame = 0; frame < 8; frame++) {
+                        for (unsigned keys = 0; keys < 8; keys++) {
+                            faults += reads_land(glasses[glass], DEGREES[mount], DEGREES[shown], flip_of(wiring), flip_of(frame), flip_of(keys)) !=
+                                      taps_land(glasses[glass], false, DEGREES[mount], DEGREES[shown], flip_of(wiring), flip_of(frame), flip_of(keys),
+                                                RULE_AS_BUILT);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(faults == 0, "board_io_touch_read() lands the taps of %d settings otherwise than the oracle", faults);
+    int x = 700, y = 10;
+    board_io_touch_read(flip_of(0), flip_of(2), 0, 0, 480, 320, &x, &y);
+    CHECK(x == ((480 - 700) & 0xffff) && y == 10, "a point past a mirror's maximum wraps in 16 bits, as esp_lcd_touch's does: %d", x);
+}
+
+/* A touch somewhere on the glass, wired as the picture, that the keys `keys` read inside the full-width row at `top` of `height`. */
+static bool row_reachable(glass_t glass, unsigned keys, int top, int height)
+{
+    for (int y = 0; y < glass.height; y++) {
+        for (int x = 0; x < glass.width; x++) {
+            int read_x = x, read_y = y;
+            board_io_touch_read(flip_of(0), flip_of(keys), 0, 0, glass.width, glass.height, &read_x, &read_y);
+            if (read_x >= 0 && read_x < glass.width && read_y >= top && read_y < top + height) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* How many of the eight settings of the keys leave the full-width row at `top`, 50 high, out of every touch's reach. */
+static int settings_missing_row(glass_t glass, int top)
+{
+    int missing = 0;
+    for (unsigned keys = 0; keys < 8; keys++) {
+        missing += !row_reachable(glass, keys, top, 50);
+    }
+    return missing;
+}
+
+/* The Settings row "Touch test" is one full-width row. Where the keys in force are wrong some touch still lands on it, at any height
+ * on a landscape or square picture; on a portrait one only inside [height - width + 1, width), as a transposed touch's other axis is
+ * the short side, mirrored against the long. */
+static void a_full_width_row_is_reachable(void)
+{
+    const glass_t landscape = {1280, 720}, square = {480, 480}, portrait = {720, 1280};
+    CHECK(settings_missing_row(landscape, 0) == 0 && settings_missing_row(landscape, 335) == 0 && settings_missing_row(landscape, 670) == 0,
+          "a landscape picture: a row at the top, middle or bottom is out of reach of a setting");
+    CHECK(settings_missing_row(square, 0) == 0 && settings_missing_row(square, 215) == 0 && settings_missing_row(square, 430) == 0,
+          "a square picture: a row at the top, middle or bottom is out of reach of a setting");
+    CHECK(settings_missing_row(portrait, 1280 - 720 + 1) == 0, "a portrait picture: the row inside the band is out of reach of a setting");
+    CHECK(settings_missing_row(portrait, 0) > 0 && settings_missing_row(portrait, 1230) > 0,
+          "a portrait picture: a row at the top or the bottom is reachable under every setting, which the band's arithmetic says it is not");
+}
+
 /* Four quarter turns return any triple, and each is a rotation (an even number of reflections), never a mirror. */
 static void quarter_turns_stay_rotations(void)
 {
@@ -562,6 +649,8 @@ int main(void)
     no_key_leaves_the_touch_as_it_was();
     a_native_frame_controller_needs_swap_and_mirror_x();
     touch_keys_find_every_frame();
+    reading_follows_the_oracle();
+    a_full_width_row_is_reachable();
     quarter_turns_stay_rotations();
     paths_and_the_line();
     modes_are_the_paths_a_backend_takes_as_themselves();

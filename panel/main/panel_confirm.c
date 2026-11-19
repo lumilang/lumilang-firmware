@@ -70,6 +70,54 @@ void panel_confirm_wake(void)
     s_wake = true;
 }
 
+/* @req HW-191 */
+const char *panel_confirm_shown(void)
+{
+    confirm_corner_t corner = s_asking ? confirm_ask_target(s_ask) : CONFIRM_CORNERS;
+    return corner < CONFIRM_CORNERS ? confirm_corner_name(corner) : NULL;
+}
+
+/* @req HW-191. A touch test of the configuration in force: either outcome leaves it as it is, but three misses may derive the touch setting. */
+static void test_ended(void)
+{
+}
+
+/* A touch, a stored configuration to ask about (loaded into `config`) and this test's own timer. */
+static bool testable(panel_config_t *config)
+{
+    bool pointer;
+    int keypads;
+    panel_input_devices(&pointer, &keypads);
+    return s_ask && pointer && config && panel_config_load(config) == ESP_OK;
+}
+
+bool panel_touch_test_available(void)
+{
+    panel_config_t *config = malloc(sizeof(*config));
+    bool available = testable(config);
+    free(config);
+    return available;
+}
+
+esp_err_t panel_touch_test(void)
+{
+    panel_config_t *config = malloc(sizeof(*config));
+    esp_err_t outcome = !config ? ESP_ERR_NO_MEM : !testable(config) ? ESP_ERR_NOT_SUPPORTED
+                      : s_asking || s_wake ? ESP_ERR_INVALID_STATE   /* a second wake would ask again the moment the first ends */
+                      : panel_settings_try(config, "touch", test_ended, test_ended);
+    free(config);
+    return outcome;
+}
+
+bool panel_touch_test_event(const char *verb)
+{
+    bool ours = verb && !strcmp(verb, TOUCH_TEST_VERB);
+    if (ours && panel_touch_test() != ESP_OK) {
+        ESP_LOGW(TAG, "touch test: refused");
+    }
+    return ours;
+}
+
 void panel_confirm_restart(void)
 {
     vTaskDelay(pdMS_TO_TICKS(200));   /* the verdict line reaches the console first */
@@ -166,6 +214,7 @@ static void on_sample(lumilang_sample_t *sample)
     }
     lv_point_t point = {sample->x, sample->y};
     lv_display_rotate_point(lv_display_get_default(), &point);
+    confirm_corner_t aimed = confirm_ask_target(s_ask);   /* the third miss ends the test: nothing is shown after it */
     int corner = confirm_ask_touch(s_ask, (int) point.x, (int) point.y, &s_geometry, now_ms());
     if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
         confirm_ask_raw(s_ask, raw_x, raw_y, strength);
@@ -179,7 +228,8 @@ static void on_sample(lumilang_sample_t *sample)
         s_view = (confirm_view_t) {.hint = CONFIRM_HINT_MISSED, .missed = true, .miss_x = (int) point.x,
                                    .miss_y = (int) point.y, .seconds = s_view.seconds};
         repaint();
-        printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d}\n", s_ask->misses, CONFIRM_MISSES);
+        printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d,\"shown\":\"%s\",\"raw\":[%d,%d],\"read\":[%d,%d]}\n",
+               s_ask->misses, CONFIRM_MISSES, confirm_corner_name(aimed), raw_x, raw_y, (int) point.x, (int) point.y);
     }
     fflush(stdout);
 }

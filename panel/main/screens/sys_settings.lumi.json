@@ -361,6 +361,38 @@
             ]
           },
           {
+            "type": "button",
+            "id": "set_touch",
+            "hidden": "{!has(touch_test)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.touchtest"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Touch test",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "text": "\uf054",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "type": "col",
             "hidden": "{!has(sleep)}",
             "class": "field",

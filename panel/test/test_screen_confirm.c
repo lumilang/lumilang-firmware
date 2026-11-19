@@ -8,6 +8,10 @@
  */
 #include "../main/screen_confirm.c"
 
+#define board_io_touch_read real_touch_read   /* the oracle below reads through wrong rules too: the board's own under another name */
+#include "../../components/board_io/board_io_orient.c"
+#undef board_io_touch_read
+
 #include <assert.h>
 
 static int fails;
@@ -38,8 +42,12 @@ esp_err_t panel_config_keep_previous(void)
     s_kept_any = true;
     return ESP_OK;
 }
+static bool s_store_fails;   /* NVS refuses the write */
 esp_err_t panel_config_store(const panel_config_t *config)
 {
+    if (s_store_fails) {
+        return ESP_FAIL;
+    }
     s_current = *config;
     s_have_current = true;
     return ESP_OK;
@@ -92,8 +100,9 @@ int panel_setup_line(const panel_config_t *config, char *out, size_t size)
     int length = fit[0] != -1
         ? snprintf(out, size, "id=%s ctrl=ILI9341 bus=spi w=%d h=%d tctrl=XPT2046 tcs=33 tcal=%d,%d,%d,%d,%d", config->id,
                    config->width, config->height, fit[0], fit[1], fit[2], fit[3], fit[4])
-        : snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911 swap_xy=%d", config->id,
-                   config->width, config->height, config->swap_xy ? 1 : 0);
+        : snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911 swap_xy=%d tswap_xy=%d tmirror_x=%d tmirror_y=%d",
+                   config->id, config->width, config->height, config->swap_xy ? 1 : 0, config->touch_swap_axes ? 1 : 0,
+                   config->touch_mirror_x ? 1 : 0, config->touch_mirror_y ? 1 : 0);
     if (s_free_field || config->battery[0] != 0) {
         length += snprintf(out + length, size - (size_t) length, " batt=%d,0,-1,0", config->battery[0]);
     }
@@ -123,7 +132,7 @@ static void reset(void)
     s_have_previous = s_kept_any = false;
     memset(&s_built_in, 0, sizeof(s_built_in));
     s_restarts = s_wakes = s_mqtt_said = 0;
-    s_updated = false;
+    s_updated = s_store_fails = false;
     s_new_field = s_free_field = false;
     s_firmware = "0.9.0+launcher.abc1234";
     digest_note("kept", &s_current);   /* the glass confirmed it once */
@@ -609,8 +618,9 @@ static void test_geometry(void)
     confirm_ask_t ask;
     confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
     CHECK(confirm_ask_touch(&ask, 240, 240, &SQUARE, 0) == -1 && ask.misses == 1, "the middle is a miss");
-    CHECK(confirm_ask_touch(&ask, 479, 0, &SQUARE, 0) == CONFIRM_TOP_RIGHT, "the shown target's last pixel counts");
-    CHECK(confirm_ask_touch(&ask, 479, 0, &SQUARE, 0) == -1, "and once only: the next target is elsewhere");
+    CHECK(confirm_ask_target(&ask) == CONFIRM_BOTTOM_RIGHT, "a miss moves the target on: this order showed the top right first");
+    CHECK(confirm_ask_touch(&ask, 479, 479, &SQUARE, 0) == CONFIRM_BOTTOM_RIGHT, "the shown target's last pixel counts");
+    CHECK(confirm_ask_touch(&ask, 479, 479, &SQUARE, 0) == -1, "and once only: the next target is elsewhere");
     for (int _ = 0; _ < 4; _++) {
         confirm_ask_touch(&ask, 240, 240, &SQUARE, 0);
     }
@@ -1105,6 +1115,385 @@ static void test_fitted_by_the_test(void)
     CHECK(!ask.fitting, "and a keys test has nothing to fit");
 }
 
+/* ---- @req HW-191: the touch setting the taps give --------------------------------------------------------------- */
+
+/* The controller's reading is board_io_touch_read(): the oracle swaps in wrong ones to be seen to fail. */
+typedef enum { READ_AS_BUILT, READ_IGNORING_THE_ROTATION, READ_KEYS_AFTER_THE_TURN } read_rule_t;
+static read_rule_t s_rule;
+
+void board_io_touch_read(board_io_flip_t wiring, board_io_flip_t flipped, int mount, int degrees, int width, int height, int *x, int *y)
+{
+    if (s_rule == READ_KEYS_AFTER_THE_TURN) {
+        board_io_flip_t turned = board_io_flip_turned(wiring, mount - degrees);
+        board_io_flip_t after = {turned.swap_xy != flipped.swap_xy, turned.mirror_x != flipped.mirror_x, turned.mirror_y != flipped.mirror_y};
+        real_touch_read(after, (board_io_flip_t) {false, false, false}, degrees, degrees, width, height, x, y);
+        return;
+    }
+    real_touch_read(wiring, flipped, mount, s_rule == READ_IGNORING_THE_ROTATION ? mount : degrees, width, height, x, y);
+}
+
+typedef struct {
+    int width, height;
+} glass_t;
+
+static board_io_area_t pixel(int x, int y)
+{
+    return (board_io_area_t) {x, y, x, y};
+}
+
+/* test_board_io_orient.c's glass: the picture's pixel under a glass pixel, at `mount`. */
+static board_io_area_t under_glass(int x, int y, int mount, int width, int height)
+{
+    switch (mount) {
+    case 90:
+        return pixel(y, width - 1 - x);
+    case 180:
+        return pixel(width - 1 - x, height - 1 - y);
+    case 270:
+        return pixel(height - 1 - y, x);
+    default:
+        return pixel(x, y);
+    }
+}
+
+static board_io_flip_t flip_of(unsigned bits)
+{
+    return (board_io_flip_t) {(bits & 4) != 0, (bits & 2) != 0, (bits & 1) != 0};
+}
+
+typedef struct {
+    glass_t glass;
+    int mount, shown;
+    board_io_flip_t wiring;
+    int frame;   /* forward()'s bits: how the controller's frame differs from the picture at `mount` */
+} unit_t;
+
+static const int DEGREES[4] = {0, 90, 180, 270};
+
+static confirm_geometry_t shown_geometry(const unit_t *unit)
+{
+    int width = unit->shown % 180 ? unit->glass.height : unit->glass.width, height = unit->shown % 180 ? unit->glass.width : unit->glass.height;
+    return (confirm_geometry_t) {.width = width, .height = height, .target = (width < height ? width : height) / 6, .rotation = unit->shown};
+}
+
+/* The point the controller reports for a finger on the shown picture's pixel (x, y). */
+static void controller_point(const unit_t *unit, int x, int y, int *raw_x, int *raw_y)
+{
+    board_io_area_t on_glass = board_io_area_turned(pixel(x, y), unit->shown, unit->glass.width, unit->glass.height);
+    board_io_area_t under = under_glass(on_glass.x1, on_glass.y1, unit->mount, unit->glass.width, unit->glass.height);
+    *raw_x = under.x1;
+    *raw_y = under.y1;
+    forward(unit->frame, unit->mount % 180 ? unit->glass.height : unit->glass.width, unit->mount % 180 ? unit->glass.width : unit->glass.height, raw_x,
+            raw_y);
+}
+
+static void touch_middle(const confirm_geometry_t *geometry, confirm_corner_t corner, int *x, int *y)
+{
+    confirm_corner_box(geometry, corner, x, y);
+    *x += geometry->target / 2;
+    *y += geometry->target / 2;
+}
+
+/* The one setting of the keys that reads the middle of every target as the pixel under the finger; -1 none, -2 several. */
+static int true_setting(const unit_t *unit)
+{
+    confirm_geometry_t geometry = shown_geometry(unit);
+    int found = -1;
+    for (unsigned setting = 0; setting < 8; setting++) {
+        bool lands = true;
+        for (confirm_corner_t corner = 0; corner < CONFIRM_CORNERS; corner++) {
+            int want_x, want_y, x, y;
+            touch_middle(&geometry, corner, &want_x, &want_y);
+            controller_point(unit, want_x, want_y, &x, &y);
+            real_touch_read(unit->wiring, flip_of(setting), unit->mount, unit->shown, unit->glass.width, unit->glass.height, &x, &y);
+            lands = lands && abs(x - want_x) <= 1 && abs(y - want_y) <= 1;   /* esp_lcd_touch mirrors against the maximum itself: a pixel off */
+        }
+        if (lands) {
+            found = found == -1 ? (int) setting : -2;
+        }
+    }
+    return found;
+}
+
+static int s_unmap_faults;
+
+/* A person touching the middle of each target shown, on a panel whose keys hold `held`, until the test ends or `presses` are made;
+ * the raw point kept is the one the touch task recovers from what the picture read. */
+static void tap_through(const unit_t *unit, unsigned held, uint32_t shuffle, int presses, confirm_ask_t *ask)
+{
+    confirm_geometry_t geometry = shown_geometry(unit);
+    board_io_flip_t keys = flip_of(held), touch = board_io_touch_flip(unit->wiring, keys, unit->mount, unit->shown);
+    bool across = board_io_touch_across(unit->wiring.swap_xy != keys.swap_xy, unit->mount);
+    int x_max = across ? unit->glass.height : unit->glass.width, y_max = across ? unit->glass.width : unit->glass.height;
+    confirm_ask_begin(ask, CONFIRM_TOUCH, 0, "", shuffle);
+    for (int press = 0; press < presses && ask->state == CONFIRM_ASKING; press++) {
+        int want_x, want_y, raw_x, raw_y;
+        touch_middle(&geometry, confirm_ask_target(ask), &want_x, &want_y);
+        controller_point(unit, want_x, want_y, &raw_x, &raw_y);
+        int x = raw_x, y = raw_y;
+        real_touch_read(unit->wiring, keys, unit->mount, unit->shown, unit->glass.width, unit->glass.height, &x, &y);
+        confirm_ask_touch(ask, x, y, &geometry, press);
+        confirm_touch_unmap(touch.swap_xy, touch.mirror_x, touch.mirror_y, x_max, y_max, &x, &y);
+        s_unmap_faults += x != raw_x || y != raw_y;
+        confirm_ask_raw(ask, x, y, -1);
+    }
+}
+
+static panel_config_t config_of(const unit_t *unit, unsigned keys)
+{
+    panel_config_t config = board("unit");
+    config.width = unit->glass.width;
+    config.height = unit->glass.height;
+    config.swap_xy = unit->wiring.swap_xy;
+    config.mirror_x = unit->wiring.mirror_x;
+    config.mirror_y = unit->wiring.mirror_y;
+    config.rotation_mount = unit->mount;
+    config.touch_swap_axes = (keys & 4) != 0;
+    config.touch_mirror_x = (keys & 2) != 0;
+    config.touch_mirror_y = (keys & 1) != 0;
+    snprintf(config.touch_controller, sizeof(config.touch_controller), "GT911");
+    return config;
+}
+
+typedef struct {
+    int kept, right, ambiguous, wrong, skipped, faults;
+} tally_t;
+
+/* Every controller frame, mounting, shown rotation, picture wiring and setting in force, three orders of the targets. */
+static tally_t sweep(glass_t glass, read_rule_t rule)
+{
+    tally_t tally = {0};
+    s_unmap_faults = 0;
+    for (int mount_index = 0; mount_index < 4; mount_index++) {
+        for (int shown_index = 0; shown_index < 4; shown_index++) {
+            for (unsigned wiring = 0; wiring < 8; wiring++) {
+                for (int frame = 0; frame < 8; frame++) {
+                    unit_t unit = {glass, DEGREES[mount_index], DEGREES[shown_index], flip_of(wiring), frame};
+                    s_rule = READ_AS_BUILT;
+                    int truth = true_setting(&unit);
+                    for (unsigned held = 0; held < 8 && truth >= 0; held++) {
+                        for (uint32_t shuffle = 0; shuffle < 24; shuffle += 9) {
+                            confirm_ask_t ask;
+                            tap_through(&unit, held, shuffle, 16, &ask);
+                            panel_config_t config = config_of(&unit, held);
+                            unsigned setting = 99;
+                            s_rule = rule;
+                            bool one = ask.state == CONFIRM_REVERTED && confirm_ask_solve_touch(&ask, &config, &setting);
+                            s_rule = READ_AS_BUILT;
+                            tally.faults += (ask.state == CONFIRM_KEPT) != (held == (unsigned) truth);
+                            tally.kept += ask.state == CONFIRM_KEPT;
+                            tally.right += one && setting == (unsigned) truth;
+                            tally.wrong += one && setting != (unsigned) truth;
+                            tally.ambiguous += ask.state == CONFIRM_REVERTED && !one;
+                        }
+                    }
+                    tally.skipped += truth < 0;
+                }
+            }
+        }
+    }
+    tally.faults += s_unmap_faults;
+    return tally;
+}
+
+static void test_touch_derivation(void)
+{
+    printf("the touch setting the taps give\n");
+    const glass_t tab5 = {720, 1280}, wide = {480, 320}, square = {480, 480};
+    const glass_t glasses[] = {tab5, wide, square};
+    const char *const names[] = {"720x1280", "480x320", "480x480"};
+    tally_t built[3];
+    for (int glass = 0; glass < 3; glass++) {
+        built[glass] = sweep(glasses[glass], READ_AS_BUILT);
+        printf("  %s: %d kept, %d derived, %d ambiguous, %d wrong, %d without one true setting\n", names[glass], built[glass].kept,
+               built[glass].right, built[glass].ambiguous, built[glass].wrong, built[glass].skipped);
+        CHECK(built[glass].wrong == 0 && built[glass].faults == 0 && built[glass].skipped == 0,
+              "never another setting than the one that lands the taps; kept exactly when in force; the unmap recovers the point");
+        CHECK(built[glass].right > 0, "and some misses are told apart");
+    }
+    CHECK(built[0].ambiguous == 0 && built[1].ambiguous == 0 && built[2].ambiguous == 0, "every failed test derives: a miss shows another corner, so three misses are not one point");
+    tally_t ignoring = sweep(tab5, READ_IGNORING_THE_ROTATION), after = sweep(tab5, READ_KEYS_AFTER_THE_TURN);
+    CHECK(ignoring.wrong > 0 || ignoring.right < built[0].right, "a reading that ignores the shown rotation must fail the oracle");
+    CHECK(after.wrong > 0 || after.right < built[0].right, "keys applied after the turn must fail the oracle");
+}
+
+/* Raw points a Tab5 reported for the corners of its landscape picture (top left, top right, bottom right, bottom left), and a failed trial's three presses on one. */
+static void test_recorded_tab5(void)
+{
+    printf("a Tab5's recorded presses\n");
+    static const int RAW[CONFIRM_CORNERS][2] = {{654, 74}, {664, 1240}, {99, 1218}, {69, 54}}, ONE_CORNER[3][2] = {{47, 60}, {50, 86}, {50, 86}};
+    panel_config_t config = board("tab5");
+    config.width = 720;
+    config.height = 1280;
+    config.rotation_mount = 90;
+    confirm_ask_t ask;
+    memset(&ask, 0, sizeof(ask));
+    ask.geometry = (confirm_geometry_t) {.width = 1280, .height = 720, .target = 116, .rotation = 90};
+    for (int press = 0; press < 3; press++) {
+        ask.touches[ask.touch_count++] = (confirm_touch_t) {.raw_x = (int16_t) ONE_CORNER[press][0], .raw_y = (int16_t) ONE_CORNER[press][1], .shown = CONFIRM_BOTTOM_LEFT};
+    }
+    unsigned setting = 99, fits = 0;
+    for (unsigned candidate = 0; candidate < 8; candidate++) {
+        fits += setting_lands(&ask, &config, candidate);
+    }
+    CHECK(fits == 2 && !confirm_ask_solve_touch(&ask, &config, &setting), "three presses on one corner fit two settings: no derivation, the test reverts as before");
+    for (int left_out = 0; left_out < CONFIRM_CORNERS; left_out++) {
+        ask.touch_count = 0;
+        for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
+            if (corner != left_out) {
+                ask.touches[ask.touch_count++] = (confirm_touch_t) {.raw_x = (int16_t) RAW[corner][0], .raw_y = (int16_t) RAW[corner][1], .shown = (uint8_t) corner};
+            }
+        }
+        CHECK(confirm_ask_solve_touch(&ask, &config, &setting) && setting == 6, "three presses on three different corners fit one setting, swap and mirror x");
+    }
+}
+
+static unit_t tab5_unit(void)
+{
+    return (unit_t) {{720, 1280}, 90, 90, {false, false, false}, 6};   /* a controller reporting the glass's own portrait frame under a landscape mount */
+}
+
+static void keys_of(const panel_config_t *config, unsigned *keys)
+{
+    *keys = (config->touch_swap_axes ? 4u : 0) | (config->touch_mirror_x ? 2u : 0) | (config->touch_mirror_y ? 1u : 0);
+}
+
+static bool source_is(const char *want)
+{
+    char source[16] = "";
+    panel_nvs_text_get("setuprvt", "src", source, sizeof(source));
+    return !strcmp(source, want);
+}
+
+/* An install whose touch reads wrong: the first boot's trial, its taps all misses. */
+static void install_with_wrong_touch(const unit_t *unit, confirm_ask_t *ask)
+{
+    reset();
+    s_current = config_of(unit, 0);
+    screen_confirm_boot();
+    tap_through(unit, 0, 0, 16, ask);
+}
+
+static void test_derived_trial(void)
+{
+    printf("three misses work the touch out, once\n");
+    unit_t unit = tab5_unit();
+    int truth = true_setting(&unit);
+    confirm_ask_t ask;
+    install_with_wrong_touch(&unit, &ask);
+    CHECK(truth == 6 && ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_MISSES, "a touch that reads wrong misses three times; swap and mirror x set it right");
+    screen_confirm_verdict(&ask);
+    unsigned keys = 99;
+    keys_of(&s_current, &keys);
+    CHECK(s_restarts == 1 && pending() && source_is("derived") && s_have_current && keys == (unsigned) truth,
+          "the setting that lands them is stored on trial as derived, and the panel restarts into it");
+    CHECK(strstr(last_report(), "\"reason\":\"misses\"") && strstr(last_report(), "\"source\":\"install\""), "the failed first test is reported as it was");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "the next boot asks again");
+    tap_through(&unit, (unsigned) truth, 0, 16, &ask);
+    screen_confirm_verdict(&ask);
+    CHECK(ask.state == CONFIRM_KEPT && !pending() && s_restarts == 1 && digest_is("kept", &s_current), "four hits keep it");
+    CHECK(strstr(last_report(), "\"ok\":true") && strstr(last_report(), "\"source\":\"derived\""), "and the kept test is reported as derived");
+
+    install_with_wrong_touch(&unit, &ask);
+    screen_confirm_verdict(&ask);
+    screen_confirm_boot();
+    tap_through(&unit, 0, 0, 16, &ask);   /* the derived setting did not help either */
+    screen_confirm_verdict(&ask);
+    CHECK(s_restarts == 2 && !pending() && !s_have_current && digest_is("refused", &s_previous),
+          "a derived test that fails reverts as an install does: never derived twice, and not asked at every boot");
+}
+
+static void test_derived_try(void)
+{
+    printf("a touch test of the configuration in force\n");
+    unit_t unit = tab5_unit();
+    confirm_ask_t ask;
+    reset();
+    s_current = config_of(&unit, 0);
+    digest_note("kept", &s_current);
+    panel_settings_try(&s_current, "touch", kept_live, undone_live);
+    s_undone_calls = 0;
+    tap_through(&unit, 0, 0, 16, &ask);
+    screen_confirm_verdict(&ask);
+    unsigned keys = 99, was = 99;
+    keys_of(&s_current, &keys);
+    keys_of(&s_previous, &was);
+    CHECK(s_undone_calls == 1 && s_restarts == 1 && pending() && source_is("derived") && keys == 6 && was == 0,
+          "three misses store the derived setting on trial, the configuration in force kept to go back to");
+    CHECK(strstr(last_report(), "\"source\":\"touch\"") && strstr(last_report(), "\"reason\":\"misses\""), "the test itself is reported");
+    screen_confirm_boot();
+    tap_through(&unit, 0, 0, 16, &ask);
+    screen_confirm_verdict(&ask);
+    keys_of(&s_current, &keys);
+    CHECK(s_restarts == 2 && !pending() && keys == 0, "a derived setting that fails puts the configuration in force back");
+
+    reset();
+    s_current = config_of(&unit, 0);
+    digest_note("kept", &s_current);
+    panel_settings_try(&s_current, "touch", kept_live, undone_live);
+    tap_through(&unit, 6, 0, 16, &ask);
+    screen_confirm_verdict(&ask);
+    CHECK(ask.state == CONFIRM_KEPT && s_restarts == 0 && !pending(), "four hits change nothing");
+
+    reset();
+    s_current = config_of(&unit, 0);
+    digest_note("kept", &s_current);
+    panel_settings_try(&s_current, "settings", kept_live, undone_live);
+    tap_through(&unit, 0, 0, 16, &ask);
+    screen_confirm_verdict(&ask);
+    CHECK(s_restarts == 0 && !pending(), "a rotation's test that misses is undone and never derives");
+}
+
+static void test_derivation_refused(void)
+{
+    printf("no derivation without one setting\n");
+    unit_t unit = tab5_unit();
+    confirm_ask_t ask;
+    install_with_wrong_touch(&unit, &ask);
+    ask.touches[1].raw_x = -1;
+    unsigned setting = 99;
+    CHECK(!confirm_ask_solve_touch(&ask, &s_current, &setting) && setting == 99, "a press with no raw point lands nowhere, so no setting");
+    screen_confirm_verdict(&ask);
+    CHECK(s_restarts == 1 && !pending() && !s_have_current, "and the test reverts as before");
+
+    unit_t square = {{480, 480}, 0, 0, {false, false, false}, 0};
+    panel_config_t config = config_of(&square, 0);
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    ask.geometry = shown_geometry(&square);
+    for (int press = 0; press < 3; press++) {
+        ask.touches[ask.touch_count++] = (confirm_touch_t) {.raw_x = 30, .raw_y = 40, .shown = CONFIRM_TOP_LEFT};
+    }
+    CHECK(!confirm_ask_solve_touch(&ask, &config, &setting), "one corner thrice on a square panel cannot tell a swap from none: no setting");
+    ask.touch_count = 0;
+    CHECK(!confirm_ask_solve_touch(&ask, &config, &setting), "no press, no setting");
+
+    install_with_wrong_touch(&unit, &ask);
+    s_store_fails = true;
+    screen_confirm_verdict(&ask);
+    panel_config_t as_installed = config_of(&unit, 0);
+    CHECK(s_restarts == 1 && !pending() && digest_is("refused", &as_installed),
+          "a derived setting NVS cannot store reverts the install that ran, and refuses that configuration, not the derived one");
+
+    unit = tab5_unit();
+    reset();
+    s_current = config_of(&unit, 0);
+    snprintf(s_current.touch_controller, sizeof(s_current.touch_controller), "XPT2046");
+    screen_confirm_boot();
+    tap_through(&unit, 0, 0, 16, &ask);
+    screen_confirm_verdict(&ask);
+    CHECK(s_restarts == 1 && !pending() && !s_have_current, "a resistive touch reports ADC counts: never derived from");
+}
+
+static void test_unmap_wraps(void)
+{
+    printf("a mirror past its maximum\n");
+    int x = 700, y = 10;
+    forward(1, 480, 320, &x, &y);
+    x &= 0xffff;
+    confirm_touch_unmap(false, true, false, 480, 320, &x, &y);
+    CHECK(x == 700 && y == 10, "esp_lcd_touch's 16-bit wrap is undone: the controller's point is 700, not minus 65,000");
+}
+
 int main(void)
 {
     test_boot_steps();
@@ -1140,6 +1529,12 @@ int main(void)
     test_revert_keeps_board();
     test_grandfathered();
     test_fitted_by_the_test();
+    test_unmap_wraps();
+    test_touch_derivation();
+    test_derived_trial();
+    test_derived_try();
+    test_derivation_refused();
+    test_recorded_tab5();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }
