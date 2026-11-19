@@ -1,0 +1,39 @@
+{
+  "lumilang": 1,
+  "id": "sys_console",
+  "classes": {
+    "strip": {
+      "background-color": "surface-1",
+      "padding": 4
+    },
+    "said": {
+      "color": "ok",
+      "font": "label"
+    }
+  },
+  "root": {
+    "type": "col",
+    "width": "fill",
+    "height": "fill",
+    "justify": "end",
+    "children": [
+      {
+        "type": "col",
+        "class": "strip",
+        "width": "fill",
+        "height": 74,
+        "children": [
+          {
+            "type": "label",
+            "id": "sys_lines",
+            "class": "said",
+            "width": "fill",
+            "max-lines": 4,
+            "text-overflow": "clip",
+            "text": "{lines}"
+          }
+        ]
+      }
+    ]
+  }
+}

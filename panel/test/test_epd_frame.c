@@ -5,12 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "confirm_pattern.h"
 #include "epd_frame.h"
 #include "epd_ssd1683.h"
 #include "epd_variant.h"
 #include "epd_uc8179.h"
 #include "lumilang.h"
+#include "lumilang_dump.h"
 #include "lumilang_theme.h"
 
 #define W 400 /* boards/nm-epd-420.yml */
@@ -21,6 +21,7 @@ static uint8_t wire[STRIDE * H];
 static lv_area_t sent;
 static int flushes;
 static uint32_t greys;
+bool lumilang_tree_find_debug(const char *id, size_t len, lv_area_t *box);   /* a record's box by its id (lumilang_tree_dump.inc) */
 static int failures;
 
 /* The SSD1683 command stream, as epd_panel.c's send() would put it on the SPI bus. */
@@ -336,6 +337,17 @@ static lv_obj_t *shape(lv_obj_t *scr, int x, int y, int r, lv_opa_t opa)
     return o;
 }
 
+/* "Clock" in LVGL's default font, as a screen with no theme draws a text. */
+static void glyph_draw(lv_event_t *event)
+{
+    lv_area_t box;
+    lv_obj_get_coords(lv_event_get_current_target(event), &box);
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.text = "Clock";
+    lv_draw_label(lv_event_get_layer(event), &label, &box);
+}
+
 /* What reaches the pack from LVGL: shape edges whole (antialiasing off, patches/lvgl/0009), while a 4 bpp glyph and a
  * translucent fill still arrive grey - counted, so the host tier and the board's log can name them. */
 static void check_reductions(lv_display_t *d, lv_obj_t *scr)
@@ -354,14 +366,47 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
     expect(greys == 60 * 40, "a 50 % fill is 2400 grey pixels, counted");
     lv_obj_delete(veil);
-    lv_obj_t *text = lumilang_text_create(scr);
-    lumilang_text_set(text, "Clock");
-    lv_obj_set_pos(text, 200, 200);
+    lv_obj_t *glyph = shape(scr, 200, 200, 0, LV_OPA_TRANSP);
+    lv_obj_add_event_cb(glyph, glyph_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_refr_now(d);
     expect(greys > 0, "a 4 bpp glyph is grey at its edges, counted");
-    lv_obj_delete(text);
+    lv_obj_delete(glyph);
     lv_obj_delete(round);
     lv_refr_now(d);
+}
+
+/* Hazard: no document key sets a letter or line space, and a label record takes none from its parent (DEC-264). @req UI-7 */
+static void check_text_spacing(lv_obj_t *screen)
+{
+    enum { LETTER = 3, LINE = 11 };
+    static const char document[] =
+        "{\"lumilang\":1,\"id\":\"spacing\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"row\",\"children\":["
+        "{\"type\":\"label\",\"id\":\"run\",\"text\":\"spaced\"},{\"type\":\"label\",\"text\":\"out\"}]}]}}";
+    lv_obj_t *holder = lv_obj_create(screen);
+    lv_obj_remove_style_all(holder);
+    lv_obj_set_style_text_letter_space(holder, LETTER, 0);
+    lv_obj_set_style_text_line_space(holder, LINE, 0);
+    const lv_font_t *font = lv_obj_get_style_text_font(holder, LV_PART_MAIN);
+    lv_point_t wide, narrow;
+    lv_text_get_size(&wide, "spaced", font, LETTER, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&narrow, "spaced", font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    expect(wide.x != narrow.x, "a letter space would widen the text (the record check below can fail)");
+    lv_obj_delete(holder);
+    static const char *const layers[] = { "spacing" };
+    lumilang_layers_name(layers, 1);
+    lv_obj_t *plane = lv_layer_sys();   /* the layers' container: its spaces are what a text would take */
+    lv_obj_set_style_text_letter_space(plane, LETTER, 0);
+    lv_obj_set_style_text_line_space(plane, LINE, 0);
+    lumilang_report_t report;
+    lv_area_t area, plain_area;
+    bool drawn = lumilang_layer_load("spacing", document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &area);
+    expect(drawn, "a row of plain labels draws each as a label record");
+    lv_obj_remove_local_style_prop(plane, LV_STYLE_TEXT_LETTER_SPACE, 0);
+    lv_obj_remove_local_style_prop(plane, LV_STYLE_TEXT_LINE_SPACE, 0);
+    drawn = drawn && lumilang_layer_load("spacing", document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &plain_area);
+    expect(drawn && lv_area_get_width(&area) == lv_area_get_width(&plain_area) && lv_area_get_height(&area) == lv_area_get_height(&plain_area),
+           "a label record is as big over a spaced container as over a plain one: its glyph advances, no letter space");
+    lumilang_layer_close("spacing");
 }
 
 /* --- a tri-colour SSD1683: RGB565 drawn by LVGL, three inks, two planes (HW-46, UI-102) --- */
@@ -515,156 +560,6 @@ static void check_colour_stream(void)
     expect(!has(0x3c, 1, NULL) && e.partials == -1, "no init command, and the next frame is full");
 }
 
-/* --- @req HW-106: the screen a board without touch is confirmed by, as the NM-EPD-420 draws it --- */
-static int ink_at(int x, int y)
-{
-    return !((wire[y * STRIDE + x / 8] >> (7 - x % 8)) & 1);
-}
-
-static int ink_count(int x0, int y0, int x1, int y1)
-{
-    int count = 0;
-    for (int y = y0; y < y1; y++)
-        for (int x = x0; x < x1; x++)
-            count += ink_at(x, y);
-    return count;
-}
-
-/* Rows of the box that hold ink: the drawn height of the code, which the font's line height only bounds. */
-static int ink_rows(const lv_area_t *area)
-{
-    int rows = 0;
-    for (int y = area->y1; y <= area->y2; y++)
-        rows += ink_count(area->x1, y, area->x2 + 1, y + 1) > 0;
-    return rows;
-}
-
-static lv_obj_t *draw_pattern(lv_display_t *display, confirm_pattern_t *pattern, const confirm_ask_t *ask)
-{
-    confirm_geometry_t geometry = {.width = W, .height = H, .dpi = 119};   /* 4.2 in diagonal */
-    geometry.target = confirm_target_pixels(geometry.dpi, W, H);
-    lv_obj_t *root = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(root);
-    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(root, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
-    confirm_pattern_build(pattern, root, &geometry, ask, true);
-    confirm_pattern_seconds(pattern, ask, 45, true);
-    lv_obj_update_layout(root);
-    lv_refr_now(display);
-    return root;
-}
-
-#define MARK 16   /* a third of the 10 mm target at 119 dpi, as confirm_pattern.c sizes it */
-static int overlaps(const lv_area_t *area, int x, int y, int size)
-{
-    return area->x1 < x + size && area->x2 >= x && area->y1 < y + size && area->y2 >= y;
-}
-
-/* The code: tall enough in one bit, both digits inked, and not the same picture as another code. */
-static void check_code(lv_display_t *display, lv_obj_t *root, const confirm_pattern_t *pattern)
-{
-    lv_area_t code;
-    lv_obj_get_coords(pattern->code, &code);
-    expect(ink_rows(&code) >= 40, "the code is at least 40 pixel rows tall in one bit");
-    int middle = (code.x1 + code.x2) / 2;
-    expect(ink_count(code.x1, code.y1, middle, code.y2 + 1) > 40 && ink_count(middle, code.y1, code.x2 + 1, code.y2 + 1) > 40,
-           "and both digits carry ink");
-    static uint8_t first[sizeof wire];
-    memcpy(first, wire, sizeof wire);
-    lumilang_text_set(pattern->code, "74");
-    lv_obj_update_layout(root);
-    lv_refr_now(display);
-    expect(memcmp(first, wire, sizeof wire) != 0, "another code is another picture (the check can fail)");
-}
-
-/* Eight steps, black to white: each lighter than the one before, the first solid and the last empty. */
-static void check_strip(const confirm_pattern_t *pattern)
-{
-    lv_area_t strip;
-    lv_obj_get_coords(pattern->strip, &strip);
-    int cell = lv_area_get_width(&strip) / 8, previous = 1 << 30, lighter = 0, height = lv_area_get_height(&strip);
-    for (int step = 0; step < 8; step++) {
-        int dark = ink_count(strip.x1 + step * cell, strip.y1, strip.x1 + (step + 1) * cell, strip.y2 + 1);
-        lighter += dark < previous;
-        previous = dark;
-        if (step == 0)
-            expect(dark == cell * height, "the first step is solid black");
-    }
-    expect(lighter == 8 && previous == 0, "the strip has eight steps, each lighter than the last, the last white");
-}
-
-static void check_lines_clear(const confirm_pattern_t *pattern)
-{
-    int clear = 1;
-    const lv_obj_t *lines[] = {pattern->hint, pattern->code, pattern->countdown, pattern->strip};
-    for (size_t line = 0; line < sizeof lines / sizeof lines[0]; line++) {
-        lv_area_t box;
-        lv_obj_get_coords((lv_obj_t *) lines[line], &box);
-        clear &= box.x1 >= 0 && box.x2 < W && box.y1 >= 0 && box.y2 < H &&
-                 !overlaps(&box, 0, 0, MARK) && !overlaps(&box, W - MARK, 0, MARK) &&
-                 !overlaps(&box, 0, H - MARK, MARK) && !overlaps(&box, W - MARK, H - MARK, MARK);
-    }
-    expect(clear, "no line runs off the glass or over a corner mark");
-}
-
-/* The same screen on other glass: every line inside it (inside the circle when round), none over a corner mark. */
-static void check_other_glass(void)
-{
-    static const confirm_geometry_t GLASS[] = {
-        {.width = 240, .height = 240, .dpi = 167, .round = true}, {.width = 320, .height = 240, .dpi = 167},
-        {.width = 480, .height = 480, .dpi = 160}, {.width = 800, .height = 480, .dpi = 217},
-    };
-    static const confirm_input_t INPUTS[] = {CONFIRM_DIGITS, CONFIRM_KEYS};
-    int inside = 1;
-    for (size_t glass = 0; glass < sizeof GLASS / sizeof GLASS[0]; glass++) {
-        for (size_t input = 0; input < sizeof INPUTS / sizeof INPUTS[0]; input++) {
-            confirm_geometry_t geometry = GLASS[glass];
-            geometry.target = confirm_target_pixels(geometry.dpi, geometry.width, geometry.height);
-            confirm_ask_t ask = {.input = INPUTS[input], .state = CONFIRM_ASKING, .digits = "47"};
-            confirm_pattern_t pattern;
-            lv_obj_t *root = lv_obj_create(lv_layer_top());
-            lv_obj_remove_style_all(root);
-            lv_obj_set_size(root, geometry.width, geometry.height);
-            confirm_pattern_build(&pattern, root, &geometry, &ask, false);
-            lv_obj_update_layout(root);
-            lv_obj_t *lines[] = {pattern.hint, pattern.code, pattern.countdown, pattern.strip};
-            for (size_t line = 0; line < sizeof lines / sizeof lines[0]; line++) {
-                lv_area_t box;
-                lv_obj_get_coords(lines[line], &box);
-                int centre_x = geometry.width / 2, centre_y = geometry.height / 2, radius = centre_x;
-                int corners_in = 1;
-                for (int corner = 0; corner < 4; corner++) {
-                    int x = corner & 1 ? box.x2 : box.x1, y = corner & 2 ? box.y2 : box.y1;
-                    corners_in &= !geometry.round || (x - centre_x) * (x - centre_x) + (y - centre_y) * (y - centre_y) <= radius * radius;
-                }
-                inside &= corners_in && box.x1 >= 0 && box.x2 < geometry.width && box.y1 >= 0 && box.y2 < geometry.height;
-            }
-            lv_obj_delete(root);
-        }
-    }
-    expect(inside, "on round, wide and large glass every line of the code screen is inside it");
-}
-
-static void check_confirm_pattern(lv_display_t *display)
-{
-    setenv("LUMILANG_THEME_DISPLAY", "mono", 1);
-    lumilang_theme_init();
-    confirm_ask_t ask = {.input = CONFIRM_DIGITS, .state = CONFIRM_ASKING, .digits = "47"};
-    confirm_pattern_t pattern;
-    lv_obj_t *root = draw_pattern(display, &pattern, &ask);
-    expect(greys == 0, "the confirmation screen is black and white");
-    expect(ink_at(0, 0) && ink_at(W - 1, 0) && ink_at(0, H - 1) && ink_at(W - 1, H - 1), "a mark in each of the four corners");
-    expect(!strcmp(lumilang_text_get(pattern.countdown), "E-paper refreshes slowly: wait up to 15 s."),
-           "it asks for patience, with no seconds counted");
-    check_strip(&pattern);
-    check_lines_clear(&pattern);
-    check_code(display, root, &pattern);
-    lv_obj_delete(root);
-    check_other_glass();
-    lv_refr_now(display);
-}
-
 int main(void)
 {
     lv_init();
@@ -684,7 +579,7 @@ int main(void)
     lv_obj_clean(lv_layer_top()); /* the host config's perf overlay */
     lv_obj_clean(lv_layer_sys());
     memset(wire, 0x55, sizeof wire);
-    lv_refr_now(NULL);
+    lv_refr_now(d);   /* LVGL's own walk: lumilang_refresh_now() draws LumiLang's records only, never these raw boxes */
 
     expect(flushes == 1, "one flush per redraw");
     expect(sent.x1 == 0 && sent.y1 == 0 && sent.x2 == W - 1 && sent.y2 == H - 1,
@@ -701,10 +596,10 @@ int main(void)
 
     check_stream(wire);
     check_reductions(d, scr);
-    check_confirm_pattern(d);
     check_uc8179();
     check_colour_stream();
     check_colour();
+    check_text_spacing(scr);   /* a document loaded sets the theme up for every screen after it */
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");
     return failures != 0;

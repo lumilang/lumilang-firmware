@@ -50,6 +50,16 @@ void panel_confirm_wake(void);
 void panel_confirm_restart(void);
 void panel_confirm_start(void);
 void panel_confirm_command(char *args);
+/* panel_confirm.c: a check is on the glass; it holds lumilang's one overlay until its verdict, so nothing else opens one. */
+bool panel_confirm_showing(void);
+/* @req HW-191. The corner a touch test waits on now, or NULL. */
+const char *panel_confirm_shown(void);
+/* @req HW-191. Four touches asked of the configuration in force, as the Settings row asks; three misses may derive
+ * the touch setting. ESP_ERR_NOT_SUPPORTED without a touch or a stored configuration, ESP_ERR_INVALID_STATE while one is asked. */
+esp_err_t panel_touch_test(void);
+bool panel_touch_test_available(void);
+#define TOUCH_TEST_VERB "sys.touchtest"   /* the Settings row's tap */
+bool panel_touch_test_event(const char *verb);
 /* panel_setup_mqtt.c: a verdict waiting for up/setup is said if the broker is bound. */
 void panel_setup_mqtt_connected(void);
 
@@ -99,8 +109,9 @@ typedef struct {
     confirm_state_t state;
     confirm_reason_t reason;
     uint8_t reached;              /* a bit per corner */
-    uint8_t order[CONFIRM_CORNERS];   /* the corners in the random order they are shown */
-    int step;                     /* how many of `order` were touched; order[step] is shown */
+    uint8_t order[CONFIRM_CORNERS];   /* the corners in the random order they are first shown */
+    uint8_t aim;                  /* the index in `order` of the corner shown */
+    int step;                     /* how many corners were touched */
     int misses;
     int64_t deadline_ms;
     char digits[3];
@@ -125,9 +136,9 @@ void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms
 static inline confirm_corner_t confirm_ask_target(const confirm_ask_t *ask)
 {
     return ask->input == CONFIRM_TOUCH && ask->state == CONFIRM_ASKING && ask->step < CONFIRM_CORNERS
-         ? (confirm_corner_t) ask->order[ask->step] : CONFIRM_CORNERS;
+         ? (confirm_corner_t) ask->order[ask->aim] : CONFIRM_CORNERS;
 }
-/* A press at (x, y), kept as evidence: the corner it reached, or -1 for a miss (CONFIRM_MISSES of them fail the test). */
+/* A press at (x, y), kept as evidence: the corner it reached, or -1 for a miss (CONFIRM_MISSES of them fail the test); a miss moves the target on. */
 int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t *geometry, int64_t now_ms);
 /* The controller's own point and strength for the press just kept, where the port knows them. */
 void confirm_ask_raw(confirm_ask_t *ask, int raw_x, int raw_y, int strength);
@@ -135,6 +146,9 @@ void confirm_ask_raw(confirm_ask_t *ask, int raw_x, int raw_y, int strength);
 void confirm_ask_release(confirm_ask_t *ask, int64_t now_ms);
 /* esp_lcd_touch's software mirror then swap, undone: the controller's point for a mapped one. */
 void confirm_touch_unmap(bool swap_xy, bool mirror_x, bool mirror_y, int x_max, int y_max, int *x, int *y);
+/* @req HW-191. The one setting of the touch-only keys (swap 4, mirror x 2, mirror y 1) that reads every press inside the square it
+ * was shown on, from the raw points; false when none does or several do, *setting then meaningless. `config` is the one the test ran on. */
+bool confirm_ask_solve_touch(const confirm_ask_t *ask, const panel_config_t *config, unsigned *setting);
 /* @req HW-40. An XPT2046 configured without a usable tcal= is fitted by the test; confirm_ask_fitting() after begin. */
 bool confirm_needs_fit(const panel_config_t *config);
 void confirm_ask_fitting(confirm_ask_t *ask);

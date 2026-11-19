@@ -52,6 +52,17 @@ class Status(unittest.TestCase):
         self.assertEqual((i["doc_values"], i["doc_bytes"]), (6, 22))
 
 
+class PanelForm(unittest.TestCase):
+    def test_a_document_naming_no_lowered_kind_is_rendered_as_written(self):
+        text = json.dumps({"lumilang": 1, "id": "plain", "root": {"type": "box"}})
+        with tempfile.TemporaryDirectory() as work:
+            self.assertEqual(mh.panel_form("plain", text, Path(work)), text)
+
+    def test_no_commit_but_the_checked_out_one_is_lowered(self):
+        self.assertEqual(mh.lowered("d", "{}", Path("/nonexistent"), current=False), "{}")
+        self.assertIsNone(mh.lowered("d", None, Path("/nonexistent"), current=True))
+
+
 class Csv(unittest.TestCase):
     def test_append_dedupes_and_sorts(self):
         with tempfile.TemporaryDirectory() as d:

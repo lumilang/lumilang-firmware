@@ -11,9 +11,11 @@ structure and are not counted; the charges themselves are not counted.
 
 A scope wraps a named function so the host sees `meter.enter(scope, arg)`
 before and `meter.leave(scope)` after it, reading `meter_count` at each to
-attribute a span: `lv_obj_redraw:1` passes its second parameter (the widget)
+attribute a span: `tree_draw:2` passes its third parameter (the record)
 as `arg`. The wrapper runs uncharged, so scopes never change a count. The
-names go in a `meter.scopes` custom section, one per line, in id order.
+names go in a `meter.scopes` custom section, one per line, in id order. A
+records-only module (UI-157, it has `tree_draw`) adds RECORDS_SCOPES to the
+default: a record's draw and its @@W line, keyed by the record's index.
 
 Binaryen 123 has a --log-execution pass (function entries and loop heads,
 through an import) and no per-block counter, and no wasm rewriting toolkit is
@@ -32,9 +34,10 @@ from wasmcheck import IMM, IMM_FC, leb, skip_imm, wname  # noqa: E402
 
 enc, vec, section = wasmcheck._u, wasmcheck._vec, wasmcheck._sec
 
-# widget_text() runs once per dumped @@W line, in order: the widget map.
-DEFAULT_SCOPES = ("lumilang_patch", "lv_timer_handler", "lv_refr_now",
-                  "tick_bracket", "lv_obj_redraw:1", "widget_text:0", "flush_cb")
+# dump_plane_row() runs once per dumped plane line, in order: the plane map.
+DEFAULT_SCOPES = ("lumilang_patch", "lv_timer_handler", "lumilang_refresh_now",
+                  "tick_bracket", "dump_plane_row:0", "flush_cb")
+RECORDS_SCOPES = ("tree_draw:2", "tree_dump_fields:0")
 
 I32 = 0x7F
 PLAIN = set(range(0x45, 0xC5)) | {0x00, 0x01, 0x05, 0x0B, 0x0F, 0x1A, 0x1B, 0xD1}
@@ -179,14 +182,19 @@ def resolve_scopes(secs, specs):
     return out
 
 
-def meter(data, specs=DEFAULT_SCOPES):
-    """The metered twin of `data`, and the scope names in id order."""
+def default_scopes(module_sections):
+    """DEFAULT_SCOPES, with RECORDS_SCOPES for a records-only module."""
+    return DEFAULT_SCOPES + (RECORDS_SCOPES if "tree_draw" in func_names(module_sections).values() else ())
+
+
+def meter(data, wanted=None):
+    """The metered twin of `data`, and the scope names in id order; `wanted` (NAME[:ARG] each) None: default_scopes()."""
     secs = sections(data)
     body = dict(secs)
     kinds = [k for _, _, k in wasmcheck.imports(body[2])]
     n_imp_f, n_imp_g = kinds.count(0), kinds.count(3)
     params, ftypes = func_types(body[1], body[3])
-    scopes = resolve_scopes(secs, specs)
+    scopes = resolve_scopes(secs, wanted or default_scopes(secs))
     n_types = leb(body[1], 0)[0]
     g_count = n_imp_g + leb(body[6], 0)[0]
 
@@ -306,10 +314,10 @@ def main(argv=None):
     ap.add_argument("out")
     ap.add_argument("--scope", action="append",
                     help="NAME[:ARG] to wrap, repeatable; default "
-                         + " ".join(DEFAULT_SCOPES))
+                         + " ".join(DEFAULT_SCOPES) + ", and in a records-only module " + " ".join(RECORDS_SCOPES))
     a = ap.parse_args(argv)
     try:
-        out, names = meter(Path(a.inp).read_bytes(), tuple(a.scope or DEFAULT_SCOPES))
+        out, names = meter(Path(a.inp).read_bytes(), tuple(a.scope or ()))
     except Refused as e:
         print(f"wasmmeter: refused: {e}", file=sys.stderr)
         return 2

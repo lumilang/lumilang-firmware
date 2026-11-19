@@ -42,7 +42,6 @@
 #include "epd_frame.h"
 #include "esp_timer.h"
 #if LUMILANG_DENSITY
-#include "hidpi/density_theme.h"
 #endif
 
 /* @req UI-37 - what the router did on this screen, after the frame: how
@@ -145,18 +144,17 @@ static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
 /* @req WEB-10 - the pointer a resumed frame drives, the same shape
  * plugin/host/board/host_board.c's g_board_pointer is: a position and a
- * pressed bit, read by LVGL's own indev task rather than by anything in
+ * pressed bit, read on LumiLang's pointer clock rather than by anything in
  * this file. `--touch`, `--tap` and `--drag` write it; nothing else does, so a document with no
  * touch never sees a state but RELEASED at 0,0 and renders exactly as it
- * always has. Registered once, in engine_init(), and re-pointed at each
- * display display_open() creates - an indev outlives the display it reads
+ * always has. Started once, in engine_init(); it reads whichever display
+ * display_open() created last - the clock outlives the display it reads
  * through, a resumed frame's whole reason to exist. */
 static int32_t s_touch_x, s_touch_y;
 static int s_touch_down;
-static lv_indev_t *s_indev;
 
 /* #1705 - each press and release, with its own point, as panel_display.c's
- * edge ring keeps them: LVGL reads on a 33 ms timer, so a first move that
+ * edge ring keeps them: LumiLang reads on a 33 ms clock, so a first move that
  * lands before that read would otherwise be the press point, and a relative
  * drag would see no travel. Handed over before the live point. */
 #define TOUCH_EDGES 8
@@ -171,30 +169,21 @@ static void touch_set(int32_t x, int32_t y, int down)
     s_touch_x = x; s_touch_y = y; s_touch_down = down;
 }
 
-static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void touch_read(void)
 {
-    (void) indev;
-    int32_t x = s_touch_x, y = s_touch_y;
-    int down = s_touch_down;
-    if (s_edge_tail != s_edge_head) {
-        unsigned edge = s_edge_tail++ % TOUCH_EDGES;
-        x = s_edge[edge].x;
-        y = s_edge[edge].y;
-        down = s_edge[edge].down;
-        data->continue_reading = 1;   /* then the rest, then the live point */
+    if (!s_disp) return;   /* between displays: the edges wait for the next one */
+    for (; s_edge_tail != s_edge_head; s_edge_tail++) {
+        unsigned edge = s_edge_tail % TOUCH_EDGES;
+        lumilang_input(s_edge[edge].x, s_edge[edge].y, s_edge[edge].down, lv_tick_get());   /* @req UI-113 */
     }
-    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
-    data->point.x = x;
-    data->point.y = y;
-    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
 }
 
-/* The display, and the default theme lv_display_create() would otherwise reuse with its paddings. @req WEB-10 */
+/* The display. @req WEB-10 */
 static void display_close(void)
 {
     lv_display_delete(s_disp);
     s_disp = NULL;
-    lv_theme_default_deinit();
 }
 
 /* A band's lines: --partial's --band-lines, else (or 0) the whole frame. */
@@ -245,7 +234,7 @@ static void display_open(int w, int h, int dpi)
 #if LUMILANG_DENSITY
     /* At the panel's own size first, so LVGL's theme sizes itself for it. */
     s_disp = lv_display_create(w / s_density, h / s_density);
-    if (s_density > 1) density_theme(s_disp, s_density, w, h);
+    if (s_density > 1) lv_display_set_resolution(s_disp, w, h);   /* created at the 1x size; LumiLang scales by LUMILANG_DENSITY */
 #else
     s_disp = lv_display_create(w, h);
 #endif
@@ -262,7 +251,6 @@ static void display_open(int w, int h, int dpi)
     }
     lv_display_set_default(s_disp);
     ctx_display(s_disp);
-    if (s_indev) lv_indev_set_display(s_indev, s_disp);
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
@@ -275,9 +263,12 @@ static void display_open(int w, int h, int dpi)
      * which is the point of the tier. */
     lumilang_set_shape(s_shape);
     lumilang_set_scale(s_scale);
-    /* After the display, because the bar lives on its top layer - and the
-     * mode is applied with the shape, so a round panel asked for buttons
-     * gets what a device would give it. */
+    /* The panel's layers, named once as main.c names them; the bar is drawn in
+     * one of them, and the mode is applied with the shape, so a round panel
+     * asked for buttons gets what a device would give it. @req UI-162 */
+    static const char *const layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps" };
+    static bool named;
+    named = named || lumilang_layers_name(layer_names, sizeof layer_names / sizeof layer_names[0]) == LUMILANG_OK;
     navbar_apply(navbar_mode_from(s_nav), !strcmp(s_shape, "round"));
 }
 
@@ -363,6 +354,7 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep)
 
 extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
 extern void (*hp_patch_hook)(const plug_entry_t *app, const char *state_json);
+int lumilang_builds_debug(void);   /* lumilang.c: the screens built so far (LUMILANG_TEST_COUNTERS), which a patch leaves alone */
 
 /* A document straight off the disk, with no plugin behind it.
  *
@@ -436,23 +428,6 @@ static const lv_image_dsc_t *host_icon_get(const char *name, size_t n, lumilang_
     return NULL;
 }
 
-/* --scroll ID=PX: put a named scrolling container at an offset before the
- * screenshot is taken. A scrolling view has more than one visible state and
- * "what does the second screenful look like" is a question about the layout,
- * not about the input stack, so it is answered here rather than by
- * synthesising a drag. */
-static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
-{
-    const char *name = lumilang_obj_id(o);
-    if (name && !strcmp(name, id)) return o;
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
-        if (hit) return hit;
-    }
-    return NULL;
-}
-
 /* The pool at a named moment, so a document's real cost can be read off
  * instead of estimated.
  *
@@ -522,8 +497,10 @@ static void usage(void)
         "              [--patch JSON] [--again-patch JSON]  (--state read in\n"
         "                            640-byte pieces and each patch merged in\n"
         "                            as trees, as lumilang-remote does - CAP-6)\n"
-        "              [--again2-state JSON --again2-ms N] [--anim-count]  (with --phases: a\n"
+        "              [--again2-state JSON --again2-ms N] [--again2-doc FILE] [--anim-count]  (with --phases: a\n"
         "                            second patch N ms into the settle frames)\n"
+        "              [--then-state JSON]...  (with --phases: up to 8 more patches, in turn,\n"
+        "                            each timed with the heap after it and its 30 settle frames)\n"
         "              [--flow-state ID]  (a flow line's own phase_ms/loop_ms,\n"
         "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
@@ -532,7 +509,7 @@ static void usage(void)
         "                            the pixels it changed, on stderr - host_inval.inc)\n"        "              [--inval-script FILE]  (with --phases, native: events a line, each one's\n"
         "                            invalidation summed and stale-checked - invalscan)\n"
         "              [--band-lines N]  (--partial's band height, 40; 0 the whole frame)\n"
-        "              [--join-slack N]  (LVGL patch 0019's slack: areas apart join to save a band; 0 LVGL's join)\n"
+        "              [--join-slack N]  (px a band costs: areas apart join to save a band; 0 only areas that overlap)\n"
         "              [--scaled-cache BYTES]  (the cache policy's budget for scaled images; 0 turns them off)\n"
         "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
         "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
@@ -718,8 +695,10 @@ typedef struct {
     const char *again_doc;
     const char *theme, *again_theme;
     int again;
-    const char *again2_state;
+    const char *again2_state, *again2_doc;
     int again2_ms;
+    const char *then_states[8];
+    int then_count;
     int anim_count;
     const char *expr_ref;
     const char *flow_state_id;
@@ -732,12 +711,11 @@ typedef struct {
     int same_doc;
     const char *scrolls[8];
     int n_scrolls;
-    const char *xforms[8];   /* rotbench only, native builds - see bench_arg() */
-    int n_xforms, redraw, keys;
+    int redraw, keys;
 #ifndef __WASMSIM__
     int gesture_drag;
-    const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS] */
-    const char *sweep;     /* --sweep ID=FROM:TO:STEP[:MS] */
+    const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS], several joined by ';' */
+    const char *sweep;     /* --sweep ID=FROM:TO:STEP */
 #endif
     int touch_have, touch_x, touch_y, touch_down;
     int dpi, ticks, want_tree;
@@ -746,6 +724,15 @@ typedef struct {
     int phases;
     const char *inval_script;   /* --inval-script: host_inval.inc */
 } render_opts_t;
+
+#if LUMILANG_FRAMEBENCH
+/* --frame PATCH [--back PATCH] [--repeat N] [--warm W] [--no-flush]: the chip's FRAME verb on this harness (display-fleet-private's
+ * framebench module), the same JSON line. Only a build made with the switch has it. @req MEA-10 */
+static const char *s_frame_patch, *s_frame_back;
+static int s_frame_repeat = 1, s_frame_warm = 3;
+static bool s_frame_flush = true;
+int framebench_run_host(const char *patch, const char *back, int repeat, int warm, bool flush);
+#endif
 
 static void opts_defaults(render_opts_t *o)
 {
@@ -803,6 +790,19 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
+#if LUMILANG_FRAMEBENCH
+static int parse_frame_argument(int argc, char **argv, int *index)
+{
+    const char *option = argv[*index];
+    if (!strcmp(option, "--frame") && *index + 1 < argc)  { s_frame_patch = argv[++*index]; return 1; }
+    if (!strcmp(option, "--back") && *index + 1 < argc)   { s_frame_back = argv[++*index]; return 1; }   /* the patch that puts the screen back: each patch frame is followed by it */
+    if (!strcmp(option, "--repeat") && *index + 1 < argc) { s_frame_repeat = atoi(argv[++*index]); return 1; }
+    if (!strcmp(option, "--warm") && *index + 1 < argc)   { s_frame_warm = atoi(argv[++*index]); return 1; }
+    if (!strcmp(option, "--no-flush"))                { s_frame_flush = false; return 1; }
+    return 0;
+}
+#endif
+
 static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
@@ -814,7 +814,11 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--resume"))                 { o->resume = 1; return 1; }
     if (!strcmp(a, "--phases") && *i + 1 < argc) { o->phases = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--phases-hash")) { s_ph_hash = 1; return 1; }
+#if LUMILANG_FRAMEBENCH
+    return parse_frame_argument(argc, argv, i);
+#else
     return 0;
+#endif
 }
 
 static int parse_theme_arg(int argc, char **argv, int *i, render_opts_t *o)
@@ -851,25 +855,30 @@ static int parse_doc_arg(int argc, char **argv, int *i, render_opts_t *o)
 static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
-    if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
-    if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
-    if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
-    if (!strcmp(a, "--expr-ref") && *i + 1 < argc) { o->expr_ref = argv[++*i]; return 1; }
-    if (!strcmp(a, "--flow-state") && *i + 1 < argc) { o->flow_state_id = argv[++*i]; return 1; }
-    if (!strcmp(a, "--bracket-ms") && *i + 1 < argc)   { o->bracket_ms = atoi(argv[++*i]); return 1; }
-    return 0;
+    if (!strcmp(a, "--anim-count")) { o->anim_count = 1; return 1; }
+    if (*i + 1 >= argc) return 0;
+    const char *value = argv[*i + 1];
+    if (!strcmp(a, "--again2-state"))     o->again2_state = value;
+    else if (!strcmp(a, "--again2-ms"))   o->again2_ms = atoi(value);
+    else if (!strcmp(a, "--again2-doc"))  o->again2_doc = value;
+    else if (!strcmp(a, "--then-state") && o->then_count < 8) o->then_states[o->then_count++] = value;
+    else if (!strcmp(a, "--expr-ref"))    o->expr_ref = value;
+    else if (!strcmp(a, "--flow-state"))  o->flow_state_id = value;
+    else if (!strcmp(a, "--bracket-ms"))  o->bracket_ms = atoi(value);
+    else return 0;
+    ++*i;
+    return 1;
 }
 
 /* @req UI-28 - --partial alongside the two repeatable array flags, so
  * every flag this requirement did not add stays in the four groups above
  * unchanged. */
-/* --inval and --inval-script: host_inval.inc; --join-slack: LVGL patch 0019's, which joins what is invalidated. */
+/* --inval and --inval-script: host_inval.inc; --join-slack: lumilang_set_join_slack(), which joins what is invalidated. */
 static int parse_inval_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (!strcmp(argv[*i], "--inval")) { s_inv = 1; return 1; }
     if (!strcmp(argv[*i], "--join-slack") && *i + 1 < argc) {   /* @req UI-127 */
-        extern uint32_t lv_refr_join_slack_px;
-        lv_refr_join_slack_px = (uint32_t) atoi(argv[++*i]);
+        lumilang_set_join_slack((uint32_t) atoi(argv[++*i]));
         return 1;
     }
     if (strcmp(argv[*i], "--inval-script") || *i + 1 >= argc) return 0;
@@ -926,13 +935,11 @@ static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
-/* ---- Bench flags: rotbench.py's --xform/--redraw, scroll.py's
- * --sweep/--tap/--drag. Native only: render.wasm (__WASMSIM__, served by the
- * docs site) gets the no-op stubs below, so no shipped build carries them.
- * --xform ID=KIND:MS[:SCALE%] has LVGL, not the document, turn every node
- * whose id starts ID for ever: the buffer arm beside a document that turns
- * the same shape by its points. --redraw counts what LVGL asked to flush;
- * --keys-verify (UI-57) reads what a finger's write passed over: @@KEYS. */
+/* ---- Bench flags: rotbench.py's --redraw, scroll.py's --sweep/--tap/--drag.
+ * Native only: render.wasm (__WASMSIM__, served by the docs site) gets the
+ * no-op stubs below, so no shipped build carries them. --redraw counts what
+ * LVGL asked to flush; --keys-verify (UI-57) reads what a finger's write
+ * passed over: @@KEYS. */
 #ifndef __WASMSIM__
 static uint64_t s_flushed_px;
 static uint32_t s_flushes;
@@ -942,14 +949,6 @@ static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     s_flushed_px += (uint64_t) lv_area_get_size(area);
     s_flushes++;
     flush_cb(disp, area, px);
-}
-
-static int xform_arg(int argc, char **argv, int *i, render_opts_t *o)
-{
-    if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
-    if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
-    o->xforms[o->n_xforms++] = argv[++*i];
-    return 1;
 }
 
 static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
@@ -965,96 +964,26 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
     if (strcmp(argv[*i], "--psram-free") == 0 && *i + 1 < argc) { lumilang_cache_psram = strtoull(argv[++*i], NULL, 10); return 1; }
     if (strcmp(argv[*i], "--scene-moving") == 0 && *i + 1 < argc) { lumilang_s3_moving = atoi(argv[++*i]); return 1; }
-    return xform_arg(argc, argv, i, o);
+    return 0;
 }
 
-/* A bad --xform is the caller's mistake: say which, and stop (2 usage, 3 no node). */
+/* A bad bench flag is the caller's mistake: say which, and stop (2 usage, 3 nothing found, 4 a write failed). */
 static void __attribute__((noreturn)) bench_die(int code, const char *why, const char *what)
 {
-    fprintf(stderr, "--xform: %s: %s\n", why, what);
+    fprintf(stderr, "%s: %s\n", why, what);
     exit(code);
-}
-
-static void xf_rot(void *obj, int32_t v)      { lv_obj_set_style_transform_rotation(obj, v, 0); }
-static void xf_scale(void *obj, int32_t v)    { lv_obj_set_style_transform_scale(obj, v, 0); }
-static void image_turn(void *image, int32_t rotation) { lumilang_image_set_rotation(image, rotation); }
-static void image_scale(void *image, int32_t scale)   { lumilang_image_set_scale(image, scale); }
-
-typedef struct {
-    const char *kind;
-    lv_anim_exec_xcb_t set;
-    bool turn, img;   /* a full turn, else an icon swap's scale dip; the image's own, else a layer */
-} xform_kind_t;
-
-static const xform_kind_t XFORM_KINDS[] = {
-    { "rot",      xf_rot,      true,  false },
-    { "scale",    xf_scale,    false, false },
-    { "imgrot",   image_turn,  true,  true  },
-    { "imgscale", image_scale, false, true  },
-};
-
-static const xform_kind_t *xform_kind(const char *kind)
-{
-    for (size_t k = 0; k < sizeof XFORM_KINDS / sizeof XFORM_KINDS[0]; k++)
-        if (strcmp(XFORM_KINDS[k].kind, kind) == 0) return &XFORM_KINDS[k];
-    bench_die(2, "KIND is rot, scale, imgrot or imgscale, not", kind);
-}
-
-static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
-{
-    if (x->img && !lumilang_image_is(obj))
-        bench_die(2, "only an image node has its own transform", x->kind);
-    if (!x->img) {
-        lv_obj_set_style_transform_pivot_x(obj, lv_pct(50), 0);
-        lv_obj_set_style_transform_pivot_y(obj, lv_pct(50), 0);
-        /* a turn at a size the face lacks: the same layer, drawn scaled */
-        if (x->turn && pct != 100) lv_obj_set_style_transform_scale(obj, 256 * pct / 100, 0);
-    }
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, obj);
-    lv_anim_set_exec_cb(&a, x->set);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    if (x->turn) {
-        lv_anim_set_values(&a, 0, 3600);
-        lv_anim_set_duration(&a, (uint32_t) ms);
-    } else {   /* an icon swap's dip: 100% -> 92% and back */
-        int32_t full = x->img ? lumilang_image_get_scale(obj) : 256;
-        lv_anim_set_values(&a, full, full * 92 / 100);
-        lv_anim_set_duration(&a, (uint32_t) ms / 2);
-        lv_anim_set_reverse_duration(&a, (uint32_t) ms / 2);
-    }
-    lv_anim_set_path_cb(&a, x->turn ? lv_anim_path_linear : lv_anim_path_ease_in_out);
-    lv_anim_start(&a);
-}
-
-static int xform_walk(lv_obj_t *node, const char *stem, const xform_kind_t *x, int ms, int pct)
-{
-    const char *name = lumilang_obj_id(node);
-    int turned = name && strncmp(name, stem, strlen(stem)) == 0;
-    if (turned) xform_start(node, x, ms, pct);
-    uint32_t kids = lv_obj_get_child_count(node);
-    for (uint32_t c = 0; c < kids; c++)
-        turned += xform_walk(lv_obj_get_child(node, (int32_t) c), stem, x, ms, pct);
-    return turned;
 }
 
 /* Board cadence: the refresh timer fires every 33 ms. */
 #define FRAME_MS_BENCH 33
 
-static uint32_t tree_nodes(lv_obj_t *o)
+/* One scroll position and the frame after it, the scroller's last offset returned; own symbol for callgrind --toggle-collect=sweep_step. */
+/* @lv-obj-del RH1 sweep_step.arm: lv_obj_get_scroll_dir lv_obj_scroll_to_x lv_obj_scroll_to_y -> lumilang_tree_scroll_debug */
+static int32_t __attribute__((noinline)) sweep_step(void *scroller, int px, const lumilang_virt_t **window)
 {
-    uint32_t n = 1, k = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < k; i++) n += tree_nodes(lv_obj_get_child(o, (int32_t) i));
-    return n;
-}
-
-/* One scroll position and the frame after it; own symbol for callgrind --toggle-collect=sweep_step. */
-static void __attribute__((noinline)) sweep_step(lv_obj_t *node, int px, int ms)
-{
-    if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), ms ? LV_ANIM_ON : LV_ANIM_OFF);
-    else lv_obj_scroll_to_y(node, DEV(px), ms ? LV_ANIM_ON : LV_ANIM_OFF);
-    pump_clock_ms(esp_timer_get_time() / 1000 + (ms ? ms : FRAME_MS_BENCH));
+    int32_t end = lumilang_tree_scroll_debug(scroller, DEV(px), window);
+    pump_clock_ms(esp_timer_get_time() / 1000 + FRAME_MS_BENCH);
+    return end;
 }
 
 /* One finger move and the frame after it; own symbol for callgrind --toggle-collect=drag_frame. */
@@ -1071,28 +1000,28 @@ static FILE *drag_raw_open(const render_opts_t *o)
     if (!o->gesture_drag || !o->raw_prefix) return NULL;
     snprintf(path, sizeof(path), "%s-drag.rgb", o->raw_prefix);
     FILE *f = fopen(path, "wb");
-    if (!f) bench_die(4, "could not write", path);
+    if (!f) bench_die(4, "--raw: could not write", path);
     return f;
 }
 
 static void drag_raw_frame(FILE *f)
 {
-    if (f && fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, f) != (size_t) s_w * s_h * 3) bench_die(4, "short write of", "a drag frame");
+    if (f && fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, f) != (size_t) s_w * s_h * 3) bench_die(4, "--raw: short write of", "a drag frame");
 }
 
 /* --tap X,Y, --drag X,Y0,Y1,FRAMES[,SETTLE_MS] or --drag-xy X0,Y0,X1,Y1,FRAMES[,SETTLE_MS[,BACK]] through the indev,
- * in document px, BACK more frames returning to X0,Y0 before the lift; own symbol for --toggle-collect=bench_gesture. */
-static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
+ * in document px, BACK more frames returning to X0,Y0 before the lift. */
+static void bench_stroke(const render_opts_t *o, const char *stroke)
 {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0, frames = 0, settle = 400, back = 0, got;
     if (o->gesture_drag == 2)
-        got = sscanf(o->gesture, "%d,%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle, &back) - 1;
+        got = sscanf(stroke, "%d,%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle, &back) - 1;
     else {
-        got = sscanf(o->gesture, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x0, &y0, &y1, &frames, &settle);
+        got = sscanf(stroke, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x0, &y0, &y1, &frames, &settle);
         x1 = x0;
     }
     if (got < (o->gesture_drag ? 4 : 2))
-        bench_die(2, "--tap wants X,Y, --drag X,Y0,Y1,FRAMES and --drag-xy X0,Y0,X1,Y1,FRAMES, got", o->gesture);
+        bench_die(2, "--tap wants X,Y, --drag X,Y0,Y1,FRAMES and --drag-xy X0,Y0,X1,Y1,FRAMES, got", stroke);
     if (!o->gesture_drag) y1 = y0;
     int64_t t = esp_timer_get_time() / 1000;
     s_touch_x = DEV(x0); s_touch_y = DEV(y0); s_touch_down = 1;
@@ -1112,7 +1041,16 @@ static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
     pump_clock_ms(t += settle);
 }
 
-typedef struct { uint32_t steps, moves, peak_nodes, peak_kids; uint64_t fnv; } sweep_stat_t;
+/* Each ';'-joined stroke of the gesture in turn; own symbol for --toggle-collect=bench_gesture. */
+static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
+{
+    for (const char *stroke = o->gesture; stroke; stroke = strchr(stroke, ';')) {
+        if (*stroke == ';') stroke++;
+        bench_stroke(o, stroke);
+    }
+}
+
+typedef struct { uint32_t steps, moves, records; uint64_t fnv; } sweep_stat_t;
 
 /* Whether the virtual window differs from the last sample, which it becomes. */
 static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
@@ -1122,57 +1060,52 @@ static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
     return moved;
 }
 
-/* STEP px a frame from FROM to TO, the tree and the virtual window sampled after each. */
-static void sweep_walk(lv_obj_t *node, int from, int to, int step, sweep_stat_t *st)
+/* STEP px a frame from FROM to TO, the records and the virtual window sampled after each. */
+static void sweep_walk(void *scroller, const lumilang_virt_t *window, int from, int to, int step, sweep_stat_t *stats)
 {
-    const lumilang_virt_t *vt = lumilang_node_virt(node);
-    int last_first = vt ? vt->real_first : 0, last_n = vt ? vt->real_n : 0;
+    int last_first = window ? window->real_first : 0, last_n = window ? window->real_n : 0;
     int dir = to >= from ? 1 : -1, px = from;
     while ((to - px) * dir > 0) {
         px += dir * step;
         if ((to - px) * dir < 0) px = to;
-        sweep_step(node, px, 0);
-        st->steps++;
-        uint32_t n = tree_nodes(lv_screen_active()), kids = lv_obj_get_child_count(node);
-        if (n > st->peak_nodes) st->peak_nodes = n;
-        if (kids > st->peak_kids) st->peak_kids = kids;
-        st->moves += window_moved(vt, &last_first, &last_n);
+        sweep_step(scroller, px, &window);
+        stats->steps++;
+        /* @lv-obj-del RH1 sweep_walk.arm,tree_nodes: lv_obj_get_child_count*2 lv_obj_get_child -> lumilang_tree_records_debug */
+        uint32_t records = lumilang_tree_records_debug();
+        if (records > stats->records) stats->records = records;
+        stats->moves += window_moved(window, &last_first, &last_n);
         if (s_ph_hash)   /* --phases-hash: every step's whole panel folded in */
-            for (size_t i = 0, k = (size_t) s_w * s_h * 3; i < k; i++) st->fnv = (st->fnv ^ s_rgb[i]) * 1099511628211ULL;
+            for (size_t byte = 0, bytes = (size_t) s_w * s_h * 3; byte < bytes; byte++) stats->fnv = (stats->fnv ^ s_rgb[byte]) * 1099511628211ULL;
     }
 }
 
-/* --sweep ID=FROM:TO:STEP[:MS]: TO -1 is the end of the range, STEP 0 an eased scroll. Prints what was flushed, the tree and the pool. */
+/* --sweep ID=FROM:TO:STEP: TO -1 is the end of the range. Prints what was flushed, the records and the pool. */
 static void bench_sweep(const render_opts_t *o)
 {
     char id[64];
-    int from = 0, to = 0, step = 0, ms = 0;
+    int from = 0, to = 0, step = 0;
     const char *eq = strchr(o->sweep, '=');
-    if (!eq || (size_t) (eq - o->sweep) >= sizeof id || sscanf(eq + 1, "%d:%d:%d:%d", &from, &to, &step, &ms) < 3)
-        bench_die(2, "--sweep wants ID=FROM:TO:STEP[:MS], got", o->sweep);
+    if (!eq || (size_t) (eq - o->sweep) >= sizeof id || sscanf(eq + 1, "%d:%d:%d", &from, &to, &step) < 3 || step <= 0)
+        bench_die(2, "--sweep wants ID=FROM:TO:STEP, STEP above 0, got", o->sweep);
     snprintf(id, sizeof id, "%.*s", (int) (eq - o->sweep), o->sweep);
-    lv_obj_t *node = find_by_id(lv_screen_active(), id);
-    if (!node) bench_die(3, "no node with id", id);
-    sweep_step(node, from, 0);
-    if (to < 0) to = from + (int) (lv_obj_get_scroll_bottom(node) / DEV(1));
+    void *scroller = lumilang_tree_scroller_debug(id, strlen(id));
+    if (!scroller) bench_die(3, "--sweep: no scroller with id", id);
+    const lumilang_virt_t *window;
+    /* @lv-obj-del RH1 bench_sweep.arm: lv_obj_get_scroll_bottom -> sweep_step */
+    int32_t end = sweep_step(scroller, from, &window);
+    if (to < 0) to = (int) (end / DEV(1));
     s_flushed_px = 0; s_flushes = 0;
     if (!o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
     sweep_stat_t st = { .fnv = 14695981039346656037ULL };
     uint32_t fills = lumilang_cache_fills, blits = lumilang_cache_blits;
-    if (step) {
-        sweep_walk(node, from, to, step, &st);
-    } else {   /* one eased scroll of MS ms */
-        sweep_step(node, to, ms > 0 ? ms : 600);
-        st.steps = (ms > 0 ? ms : 600) / FRAME_MS_BENCH;
-    }
+    sweep_walk(scroller, window, from, to, step, &st);
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);
-    uint32_t end_nodes = tree_nodes(lv_screen_active());
-    printf("@@SWEEP {\"steps\":%u,\"moves\":%u,\"px\":%llu,\"flushes\":%u,\"peak_nodes\":%u,\"peak_kids\":%u,"
-           "\"end_nodes\":%u,\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u,"
+    printf("@@SWEEP {\"steps\":%u,\"moves\":%u,\"px\":%llu,\"flushes\":%u,\"records\":%u,"
+           "\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u,"
            "\"cache_fills\":%u,\"cache_blits\":%u,\"hash\":\"%016llx\"}\n",
            st.steps, st.moves, (unsigned long long) s_flushed_px, (unsigned) s_flushes,
-           st.peak_nodes ? st.peak_nodes : end_nodes, st.peak_kids, end_nodes,
+           st.records ? st.records : lumilang_tree_records_debug(),
            (unsigned) (m.total_size - m.free_size), (unsigned) m.max_used, (unsigned) m.total_size,
            (unsigned) (lumilang_cache_fills - fills), (unsigned) (lumilang_cache_blits - blits), (unsigned long long) st.fnv);
     fflush(stdout);
@@ -1184,15 +1117,6 @@ static void bench_setup(const render_opts_t *o)
     s_flushes = 0;
     if (o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
     lumilang_keys_debug_verify(o->keys);
-    for (int k = 0; k < o->n_xforms; k++) {
-        char stem[64], kind[16];
-        int ms = 0, pct = 100;
-        int got = sscanf(o->xforms[k], "%63[^=]=%15[^:]:%d:%d", stem, kind, &ms, &pct);
-        if (got < 3 || ms <= 0 || pct <= 0)
-            bench_die(2, "wants ID=KIND:MS[:SCALE%], got", o->xforms[k]);
-        if (xform_walk(lv_screen_active(), stem, xform_kind(kind), ms, pct) == 0)
-            bench_die(3, "nothing has an id starting", stem);
-    }
     if (o->sweep) bench_sweep(o);
     if (o->gesture) bench_gesture(o);
     if (lumilang_s3_settles || lumilang_s3_moving_fills)
@@ -1305,8 +1229,8 @@ static int open_screen(render_opts_t *o)
     return -1;
 }
 
-/* `--scroll ID=PX`, one node at a time - a document is scrolled to where
- * a test wants it before the second render below checks it stayed put. */
+/* `--scroll ID=PX`, one scroller at a time, held to its content: a document scrolled to where a test wants it before
+ * the second render below checks it stayed put. */
 static void do_scrolls(const render_opts_t *o)
 {
     for (int i = 0; i < o->n_scrolls; i++) {
@@ -1319,10 +1243,10 @@ static void do_scrolls(const render_opts_t *o)
         }
         snprintf(id, sizeof(id), "%.*s", (int) (eq - o->scrolls[i]), o->scrolls[i]);
         px = atoi(eq + 1);
-        lv_obj_t *node = find_by_id(lv_screen_active(), id);
-        if (!node) { fprintf(stderr, "no node with id %s\n", id); exit(3); }
-        if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), LV_ANIM_OFF);
-        else lv_obj_scroll_to_y(node, DEV(px), LV_ANIM_OFF);
+        /* @lv-obj-del RH1 do_scrolls.arm: lv_obj_get_scroll_dir lv_obj_scroll_to_x lv_obj_scroll_to_y -> lumilang_tree_scroll_debug */
+        void *scroller = lumilang_tree_scroller_debug(id, strlen(id));
+        if (!scroller) { fprintf(stderr, "no scroller with id %s\n", id); exit(3); }
+        lumilang_tree_scroll_debug(scroller, DEV(px), NULL);
     }
 }
 
@@ -1334,10 +1258,10 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
 {
     pump_clock_ms(esp_timer_get_time() / 1000
                   + (o->again2_ms >= 0 ? o->again2_ms : 0));
-    lumilang_report_t rep2 = { 0 };
-    esp_err_t err2 = render_file(doc_path, o->again2_state, &rep2);
-    if (err2 != ESP_OK) {
-        fprintf(stderr, "lumilang_load (again2): %s\n", esp_err_to_name(err2));
+    lumilang_report_t report = { 0 };
+    esp_err_t result = render_file(o->again2_doc ? o->again2_doc : doc_path, o->again2_state, &report);
+    if (result != ESP_OK) {
+        fprintf(stderr, "lumilang_load (again2): %s\n", esp_err_to_name(result));
         exit(3);
     }
     printf("@@AGAIN2 {\"ms\":%d}\n", o->again2_ms);
@@ -1358,7 +1282,7 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
  * repeated here. */
 static void do_again(const render_opts_t *o, int first_nodes)
 {
-    lv_obj_t *before = lv_screen_active();
+    int before = lumilang_builds_debug();
     /* `--again-doc` is a *different* document for the second render, and
      * it exists for one question: what is left on the glass when the
      * second one is refused. A refusal has to leave the first document
@@ -1376,16 +1300,15 @@ static void do_again(const render_opts_t *o, int first_nodes)
     if (err != ESP_OK) {
         fprintf(stderr, "lumilang_load (again): %s\n", esp_err_to_name(err));
         if (!o->again_doc) exit(3);
-        /* `rebuilt` is the screen object's identity and is no longer the
-         * answer to DEV-9's question: lumilang_load() deletes a screen it
-         * can put back before building the replacement, so a refusal now
-         * comes back on a *new* screen object that carries the *first*
-         * document. `restored` is that document being what the renderer
-         * reports on the glass; the tree dump that follows is the proof. */
+        /* `rebuilt` is not DEV-9's answer: lumilang_load() drops a screen it
+         * can put back before building the replacement, so a refusal
+         * builds the *first* document again. `restored` is that document
+         * being what the renderer reports on the glass; the tree dump
+         * that follows is the proof. */
         const lumilang_report_t *now = lumilang_last_report();
         printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\","
                "\"restored\":%s,\"nodes_now\":%d}\n",
-               lv_screen_active() == before ? "false" : "true",
+               lumilang_builds_debug() == before ? "false" : "true",
                esp_err_to_name(err),
                now && now->nodes == first_nodes ? "true" : "false",
                now ? now->nodes : -1);
@@ -1394,7 +1317,7 @@ static void do_again(const render_opts_t *o, int first_nodes)
         return;
     }
     printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
-           lv_screen_active() == before ? "false" : "true",
+           lumilang_builds_debug() == before ? "false" : "true",
            o->again_state || o->again_patch ? "true" : "false");
     mem_at("again");
     expr_compiles_at(o->expr_ref, "again");
@@ -1419,19 +1342,19 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     pump_clock_ms(s_tick_base_ms + o->tick_ms);
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
     /* Resumed on the board's loop, the last refresh is the picture: one more draw is no board frame. */
-    if (!(s_board_loop && s_resumed)) lv_refr_now(s_disp);
+    if (!(s_board_loop && s_resumed)) lumilang_refresh_now();
     mem_at("drawn");
     bench_report(o);
     if (o->flow_state_id) {
-        lv_obj_t *line = find_by_id(lv_screen_active(), o->flow_state_id);
+        /* @lv-obj-del FS1 draw_and_dump.arm: lv_obj_get_child_count lv_obj_get_child -> lumilang_line_debug_state */
         uint32_t phase_ms = 0, loop_ms = 0;
-        bool ok = line && lumilang_line_flow_state(line, &phase_ms, &loop_ms);
+        bool ok = lumilang_line_debug_state(o->flow_state_id, &phase_ms, &loop_ms);
         printf("@@FLOW {\"id\":\"%s\",\"ok\":%s,\"phase_ms\":%u,\"loop_ms\":%u}\n",
                o->flow_state_id, ok ? "true" : "false", phase_ms, loop_ms);
     }
 
     if (o->want_tree) {
-        lumilang_dump_tree(lv_screen_active());
+        lumilang_dump_tree();
         route_line();
     } else {
         lumilang_dump_panel();
@@ -1484,13 +1407,9 @@ static void engine_init(void)
     hp_render_hook = draw;
     plug_set_doc_ops(&plug_doc_luminode_ops);
     hp_patch_hook = draw_patch;
-    /* @req WEB-10 - one pointer indev for the process's life, same reasoning
-     * as s_engine_up: a real board has one touch controller, not one per
-     * boot, and re-creating it every geometry would lose whatever LVGL's own
-     * gesture/scroll state machine was mid-tracking. */
-    s_indev = lv_indev_create();
-    lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(s_indev, touch_read_cb);
+    /* @req WEB-10 - one pointer clock for the process's life, as s_engine_up:
+     * a real board has one touch controller, not one per boot. */
+    lumilang_pointer_start(touch_read);
 }
 
 /* Back to what a process holds before its first frame. LVGL schedules its
@@ -1502,13 +1421,7 @@ static void engine_init(void)
 static void engine_reset(void)
 {
     lv_anim_delete_all();
-    /* @req WEB-10 - unhooked before the display it reads through is freed,
-     * same reasoning as this function's own header comment about a running
-     * animation: an indev is a second thing LVGL calls back into on a timer,
-     * and lv_timer_handler() below runs before display_open() gives it a new
-     * display to point at. */
-    if (s_indev) lv_indev_set_display(s_indev, NULL);
-    display_close();
+    display_close();   /* @req WEB-10: touch_read() reads nothing until display_open() makes the next */
     host_clock_set_us(0);
     lv_timer_handler();
 }
@@ -1567,14 +1480,6 @@ static int64_t ph_ns(void)
     return (int64_t) t.tv_sec * 1000000000LL + t.tv_nsec;
 }
 
-static int ph_objs(lv_obj_t *o)
-{
-    int n = 1;
-    uint32_t k = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < k; i++) n += ph_objs(lv_obj_get_child(o, (int32_t) i));
-    return n;
-}
-
 static void ph_mem(const char *tag, int64_t ns)
 {
     lv_mem_monitor_t m;
@@ -1593,7 +1498,7 @@ static void ph_mem(const char *tag, int64_t ns)
 
 static __attribute__((noinline)) void ph_draw(void)
 {
-    lv_refr_now(s_disp);
+    lumilang_refresh_now();
 }
 
 /* A state as text, or with `patch` a board's patch message: read in pieces, merged into the state held and handed over
@@ -1678,13 +1583,13 @@ static __attribute__((noinline)) void ph_steady(int64_t *t, int n)
 /* --again-state / --again-patch: the patch timed, then its settle frames (and --again2-state within them). */
 static void ph_again(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
 {
-    lv_obj_t *was = lv_screen_active();
+    int was = lumilang_builds_debug();
     if (o->again_patch && !s_tree_state) s_tree_state = read_pieces(o->state ? o->state : "{}");   /* the state held */
     int64_t t0 = ph_ns();
     ph_patch(o->again_state, o->again_patch, rep);
     int64_t t1 = ph_ns();
     ph_mem("patch", t1 - t0);
-    printf(",\"patch_rebuilt\":%s", lv_screen_active() == was ? "false" : "true");
+    printf(",\"patch_rebuilt\":%s", lumilang_builds_debug() == was ? "false" : "true");
     uint64_t px = s_ph_px;
     int k = o->again2_state && o->again2_ms >= 0 ? LV_MIN(o->again2_ms / 33, 30) : 30;
     ph_settle(t, k);
@@ -1693,6 +1598,22 @@ static void ph_again(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
         ph_settle(t + k, 30 - k);
     }
     ph_frames_print("settle", t, 30, s_ph_px - px);
+}
+
+/* --then-state, each once the one before has settled: the patch timed, the heap after it, its settle frames. */
+static void ph_then(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
+{
+    for (int step = 0; step < o->then_count; step++) {
+        char tag[24];
+        snprintf(tag, sizeof tag, "then%d", step + 1);
+        int64_t t0 = ph_ns();
+        ph_patch(o->then_states[step], NULL, rep);
+        ph_mem(tag, ph_ns() - t0);
+        uint64_t px = s_ph_px;
+        ph_settle(t, 30);
+        snprintf(tag, sizeof tag, "then%d_settle", step + 1);
+        ph_frames_print(tag, t, 30, s_ph_px - px);
+    }
 }
 
 static int run_phases(const render_opts_t *o)
@@ -1724,7 +1645,8 @@ static int run_phases(const render_opts_t *o)
     t1 = ph_ns();
     ph_mem("draw", t1 - t0);
     inv_frame(0, 1);
-    printf(",\"nodes\":%d,\"objs\":%d,\"draw_px\":%llu", rep.nodes, ph_objs(lv_screen_active()),
+    /* @lv-obj-del RH3 ph_objs: lv_obj_get_child_count lv_obj_get_child -> lumilang_tree_records_debug */
+    printf(",\"nodes\":%d,\"records\":%u,\"draw_px\":%llu", rep.nodes, (unsigned) lumilang_tree_records_debug(),
            (unsigned long long) s_ph_px);
     uint64_t px0 = s_ph_px;
     ph_intro(t, 30);
@@ -1735,15 +1657,14 @@ static int run_phases(const render_opts_t *o)
         return rc;
     }
     if (o->again_state || o->again_patch) ph_again(o, t, &rep);
+    ph_then(o, t, &rep);
     uint64_t px = s_ph_px;
     uint32_t drawn = lumilang_shapes_drawn;
     ph_steady(t, n);
     ph_frames_print("steady", t, n, s_ph_px - px);
     /* the caches: since boot, and held now */
-    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"backdrop_fills\":%u,\"backdrop_blits\":%u,"
-           "\"backdrop_refused\":%u,\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn),
-           (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits, (unsigned) lumilang_backdrop_fills,
-           (unsigned) lumilang_backdrop_blits, (unsigned) lumilang_backdrop_refused, lumilang_cache_debug_bytes());
+    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn),
+           (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits, lumilang_cache_debug_bytes());
     lumilang_cache_policy_t policy;
     lumilang_scaled_stats_t scaled;
     lumilang_get_cache_policy(&policy);
@@ -1810,12 +1731,12 @@ static bool open_with_globals(render_opts_t *options, int *first_nodes)
 /* UI-89: globals set and applied after the frame, as a panel's host does, and what that cost. */
 static void again_globals(const char *json)
 {
-    lv_obj_t *was = lv_screen_active();
+    int was = lumilang_builds_debug();
     int took = lumilang_values_set_json(json);
     int how = took < 0 ? -1 : lumilang_values_apply();
     lv_timer_handler();   /* a rebuild it queued runs here, as on the panel's next pass */
     printf("@@GLOBALS {\"took\":%d,\"apply\":%d,\"rebuilt\":%s}\n", took, how,
-           lv_screen_active() == was ? "false" : "true");
+           lumilang_builds_debug() == was ? "false" : "true");
 }
 
 /* What the frame is drawn after: a second document, globals or theme, applied as a live panel would. */
@@ -1824,6 +1745,27 @@ static void after_first(render_opts_t *o, int first_nodes)
     if (o->again && o->doc_path) do_again(o, first_nodes);
     if (o->again_globals) again_globals(o->again_globals);
     if (o->again_theme) apply_theme(o->again_theme, "after");
+}
+
+#if LUMILANG_FRAMEBENCH
+/* The document opened and drawn once, then the module's warm and measured frames of the patch; the flush is the harness's own (the dump's conversion). */
+static int run_frame(render_opts_t *options)
+{
+    int first_nodes = 0;
+    if (!open_with_globals(options, &first_nodes)) return 2;
+    lumilang_refresh_now();
+    return framebench_run_host(s_frame_patch, s_frame_back, s_frame_repeat, s_frame_warm, s_frame_flush);
+}
+#endif
+
+/* The one-purpose runs a geometry may be asked for instead of its picture; -1 when it was asked for none. */
+static int run_alternate(render_opts_t *options)
+{
+    if (options->phases > 0 && options->doc_path) return run_phases(options);
+#if LUMILANG_FRAMEBENCH
+    if (s_frame_patch && options->doc_path) return run_frame(options);
+#endif
+    return -1;
 }
 
 static int render_geometry(render_opts_t *o, const char *tok, int *done)
@@ -1838,21 +1780,22 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     h *= s_density;
 #endif
     open_stage(o, w, h);
-    if (o->phases > 0 && o->doc_path) {
+    int alternate = run_alternate(o);
+    if (alternate >= 0) {
         *done = 1;
-        return run_phases(o);
+        return alternate;
     }
 
-    /* The screen object's identity is the honest answer, the same one
-     * do_again() reads: lumilang_load() replaces it to rebuild and leaves it
-     * alone to patch. A document whose bindings are structural rebuilds on
-     * every frame however little changed, and then nothing can ease. */
-    lv_obj_t *before = lv_screen_active();
+    /* LumiLang's build count, as do_again() reads it: lumilang_load() builds to
+     * rebuild and leaves it alone to patch. A document whose bindings are
+     * structural rebuilds on every frame however little changed, and then
+     * nothing can ease. */
+    int before = lumilang_builds_debug();
     if (o->theme) apply_theme(o->theme, "before");
     int first_nodes = 0;
     if (!open_with_globals(o, &first_nodes)) return 2;
     printf("@@FRAME {\"rebuilt\":%s}\n",
-           before && lv_screen_active() == before ? "false" : "true");
+           lumilang_builds_debug() == before ? "false" : "true");
     if (o->doc_path && o->bracket_ms >= 0 && o->again_state) {
         run_bracket(o);
         *done = 1;
@@ -1990,7 +1933,7 @@ int lumilang_frame(void)
 __attribute__((export_name("lumilang_tree")))
 int lumilang_tree(void)
 {
-    lumilang_dump_tree(lv_screen_active());
+    lumilang_dump_tree();
     fflush(stdout);
     return 0;
 }
@@ -2037,14 +1980,10 @@ int32_t *lumilang_fb_dirty(void)
 enum { CTX_MAX = 65536, POOL_STEP = 64 * 1024, POOL_LOW = 64 * 1024 };
 typedef struct {
     bool used;
-    lv_ll_t disp_ll, indev_ll, group_ll;
+    lv_ll_t disp_ll;
     lv_display_t *disp_default;
-    lv_group_t *group_default;
-    lv_indev_t *indev_active;
-    lv_obj_t *indev_obj_active;
     lv_timer_state_t timer_state;
     lv_anim_state_t anim_state;
-    void *theme_default;
 } g_ctx_t;
 static g_ctx_t *g_ctx;
 static int g_ctx_cur, g_ctx_cap;
@@ -2131,21 +2070,15 @@ int lumilang_ctx_select(int id)
     if (id == g_ctx_cur) return 0;
     lv_global_t *g = LV_GLOBAL_DEFAULT();
     g_ctx_t *o = &g_ctx[g_ctx_cur], *n = &g_ctx[id];
-    *o = (g_ctx_t) { true, g->disp_ll, g->indev_ll, g->group_ll, g->disp_default, g->group_default,
-                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state, g->theme_default };
+    *o = (g_ctx_t) { true, g->disp_ll, g->disp_default, g->timer_state, g->anim_state };
     g_ctx_cur = id;
     if (n->used) {
-        g->disp_ll = n->disp_ll; g->indev_ll = n->indev_ll; g->group_ll = n->group_ll;
-        g->disp_default = n->disp_default; g->group_default = n->group_default;
-        g->indev_active = n->indev_active; g->indev_obj_active = n->indev_obj_active;
-        g->timer_state = n->timer_state; g->anim_state = n->anim_state; g->theme_default = n->theme_default;
+        g->disp_ll = n->disp_ll; g->disp_default = n->disp_default;
+        g->timer_state = n->timer_state; g->anim_state = n->anim_state;
         return 0;
     }
     lv_ll_init(&g->disp_ll, sizeof(lv_display_t));
-    lv_ll_init(&g->indev_ll, sizeof(lv_indev_t));
-    lv_group_init();
-    g->disp_default = NULL; g->group_default = NULL; g->indev_active = NULL; g->indev_obj_active = NULL;
-    g->theme_default = NULL;
+    g->disp_default = NULL;
     memset(&g->timer_state, 0, sizeof(g->timer_state));
     memset(&g->anim_state, 0, sizeof(g->anim_state));
     lv_timer_core_init();

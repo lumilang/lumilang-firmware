@@ -22,13 +22,13 @@ add no paragraph past what the principle needs.
 compiles, links and boots. This is the same ladder read for what *kind* of
 correctness claim it can back — not restated, extended:
 
-- **Host unit tests** (`test_lumilang_algo.c`, `test_luminode.c`, …) prove a
+- **Host unit tests** (`test_luminode.c`, `test_lumilang_drag.c`, …) prove a
   decision against a known oracle or a deliberate fake: given this input,
   the code chose this output, for a stated reason. The claim is about logic,
-  and it is exactly as strong as the oracle it is checked against — `lvmock`
+  and it is exactly as strong as the oracle it is checked against — a fake
   is a legitimate oracle for *behaviour* (what gets decided) and an
-  illegitimate one for *cost* (what it costs), because it fakes away 93% of
-  a render. A host test using it proves the first kind of claim; using it
+  illegitimate one for *cost* (what it costs), because it fakes away most of
+  a render. A host test using one proves the first kind of claim; using it
   for the second produces a number with no denominator on the product.
 - **A real esp32/esp32s3 build** proves the code compiles and links against
   the pinned toolchain — a claim host tests cannot make (2026-09-03's four
@@ -46,7 +46,7 @@ correctness claim it can back — not restated, extended:
   both. It is only as strong as its weakest side: `test_wasm_conformance.py`
   is currently WAMR-for-x86-64 against itself, so it cannot see an esp-idf
   platform-layer build failure in either direction (#264).
-- **Mutation-proof testing** (`redcheck_lumilang_action.py`, below) proves that
+- **Mutation-proof testing** (`redcheck_records.py`, below) proves that
   an assertion would notice a wrong answer, which is a claim none of the
   above make on their own — a check can execute every line of the code it
   is "testing" and still be checking nothing about it.
@@ -76,9 +76,10 @@ are a budget check of the same acceptance kind — a bound was agreed
 (CAP-3's 40,960 B), and the ratchet's job is to say when a change moves past
 it, not to explain what about the change did it.
 
-What actually tests `lumilang.c`'s logic is `test_lumilang_algo.c`,
-`test_lumilang_dev3.c` and `test_lumilang_action.c`, against a known-behaviour
-oracle (`lvmock`, or luminode's cJSON walk). `lvglcmp` cannot replace them and
+What actually tests `lumilang.c`'s logic is `test_lumilang_dev3.c`,
+`test_lumilang_action.c` and the other records tests (`lumilang_records_rig.c`), against
+a known-behaviour oracle (the real host LVGL on the records build, or luminode's
+cJSON walk). `lvglcmp` cannot replace them and
 they cannot replace it: a document could pass every one of those and still
 regress the shipped pixels through a path none of them exercises, which is
 what `lvglcmp`'s existence is for.
@@ -104,10 +105,10 @@ only go down," recording which named assertions have been demonstrated able
 to fail, against which commit, refreshed by re-running the confirmation
 rather than by hand.
 
-`redcheck_lumilang_action.py` (#256) is the existing proof this is buildable,
-not a hypothetical. It mutates `lumilang_action.inc` and `lumilang_build.inc` at
-24 named deciding lines, re-runs `test_lumilang_action.py`, and records which
-of the suite's 59 checks go red — 38 do; the other 21 are fixture guards, a
+`panel/test/redcheck_records.py` is the existing proof this is buildable,
+not a hypothetical. For each claim of a host test on the records build it
+breaks the engine at the line that decides it, re-runs the test, and wants
+that claim's own check to fail; the `... renders` checks are fixture guards, a
 different kind of assertion. It distinguishes a mutation the checks caught
 (`RED`) from one they missed (`NOT RED`, a real finding) from one that
 simply failed to compile (`BROKEN MUTATION` — proof the compiler works, not
@@ -126,7 +127,7 @@ as a strategy document goes.
 Several PR reports the night these ten issues were filed claimed "0 leaks."
 Checked rather than assumed: valgrind in this tree runs exclusively as
 **callgrind**, for host-tier instruction-count profiling
-(`panel/test/lvglcmp/suite.py`, `panel/test/lumilangprof/quickrun.py`) — never
+(`panel/test/lvglcmp/suite.py`) — never
 as **memcheck**, which is what actually detects a leak or a use-after-free.
 A repository-wide search for `memcheck` or `--tool=memcheck` finds nothing.
 Those "0 leaks" claims were true statements about something valgrind was

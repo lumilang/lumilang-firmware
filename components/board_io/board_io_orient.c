@@ -24,6 +24,29 @@ board_io_flip_t board_io_flip_turned(board_io_flip_t flip, int degrees)
     return flip;
 }
 
+board_io_flip_t board_io_touch_flip(board_io_flip_t wiring, board_io_flip_t flipped, int mount, int degrees)
+{
+    board_io_flip_t own = {wiring.swap_xy != flipped.swap_xy, wiring.mirror_x != flipped.mirror_x,
+                           wiring.mirror_y != flipped.mirror_y};
+    return board_io_flip_turned(own, mount - degrees);
+}
+
+bool board_io_touch_across(bool touch_swap_axes, int mount)
+{
+    return touch_swap_axes != (mount % 180 != 0);
+}
+
+void board_io_touch_read(board_io_flip_t wiring, board_io_flip_t flipped, int mount, int degrees, int width, int height, int *x, int *y)
+{
+    bool across = board_io_touch_across(wiring.swap_xy != flipped.swap_xy, mount);
+    int x_max = across ? height : width, y_max = across ? width : height;
+    board_io_flip_t touch = board_io_touch_flip(wiring, flipped, mount, degrees);
+    int mirrored_x = touch.mirror_x ? (x_max - *x) & 0xffff : *x;   /* esp_lcd_touch's coordinates are 16 bits: past a maximum they wrap */
+    int mirrored_y = touch.mirror_y ? (y_max - *y) & 0xffff : *y;
+    *x = touch.swap_xy ? mirrored_y : mirrored_x;
+    *y = touch.swap_xy ? mirrored_x : mirrored_y;
+}
+
 board_io_area_t board_io_area_turned(board_io_area_t area, int degrees, int width, int height)
 {
     switch (quarter_turns(degrees)) {

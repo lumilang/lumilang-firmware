@@ -504,7 +504,8 @@
     }
   },
   "reentry": {
-    "esp_log": "every log call below esp_log is an argument or state check inside the console's own write path (UART, USB-Serial-JTAG, ring buffer, lock); ESP-IDF has no guard against it, so one firing would recurse without end - a hang, not a depth this bound could hold - and they check handles fixed for the life of the image"
+    "esp_log": "every log call below esp_log is an argument or state check inside the console's own write path (UART, USB-Serial-JTAG, ring buffer, lock); ESP-IDF has no guard against it, so one firing would recurse without end - a hang, not a depth this bound could hold - and they check handles fixed for the life of the image",
+    "lumilang.c:cache_draw": "a record's copy is drawn into its surface once at a time: tree_copy_shown refuses while s_surf_filling is set (surf_fill, lumilang_cache.inc), so tree_copy_show, cache_draw and tree_copy_draw are open once on a path, whatever the document's depth"
   },
   "via": {
     "snprintf": {
@@ -520,20 +521,10 @@
   },
   "context_why": "What a task's stack holds besides its calls, esp32s3, IDF 5.5, measured from the headers and the ELF: an interrupt or context-switch frame, XT_STK_FRMSZ = 316 (xtensa_context.h), saved on the task's own stack before the handler moves to the ISR stack; the coprocessor save area at the top of every task stack, XT_CP_SIZE = 192 (port.c uxInitialiseStackCPSA); the TLS block, .flash.tdata = 16; and the 32 bytes CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK guards at the bottom. 316 + 192 + 16 + 32 = 556, rounded to the 16-byte stack alignment. No task wrapper: CONFIG_FREERTOS_TASK_FUNCTION_WRAPPER is off, so a task's function is its first frame.",
   "levels": {
-    "lumilang.c:build": {
-      "depth": 14,
-      "bytes": 384,
-      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of build() on the LVGL task: a document nested deeper is refused (adopt_doc) and never built (build). 14 x 384 = 5376 B of the task's 12288; 14 is the deepest that left 25% free on QEMU esp32s3's worst measured shape with the app-switch chain (#1534), 16 left 24%. Main before this was 1392 B a level (build_node 800 and build_children_inner 464 inlined every apply_*() helper), which is what left 2248 B on glass. A level is build 224 B, 320 B through a repeat (build_repeat 96); every part of its frame is LEVEL_PART or noinline (lumilang_internal.h), so lumilang.c's size cannot move it: equal at --param inline-unit-growth 0 to 400 (#1780)."
-    },
-    "lv_obj_refr": {
-      "depth": 18,
-      "bytes": 416,
-      "why": "LVGL's refresh recurses lv_obj_refr -> lv_obj_redraw once per level of the widget tree: a document's LUMILANG_MAX_DEPTH levels plus the screen and a layer's hold, scrim and sheet. patches/lvgl/0002 takes the branches few widgets take out of that frame: a plain level is 176 B, and 416 B is a level that is both layered and a clip-corner container. It was 640 B for every level, which with the leaf's drawing is what an 8-deep art document (Lichtenstein) spent on glass."
-    },
     "lumilang.c:lumis_value": {
       "depth": 32,
       "bytes": 384,
-      "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 288 B (lumis_instance 128, at most XP_DEPTH 8 of them): 8 x 288 + 24 x 160 = 6144 B at most, before any widget is built; pinned as build's (#1780). It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
+      "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 288 B (lumis_instance 128, at most XP_DEPTH 8 of them): 8 x 288 + 24 x 160 = 6144 B at most, before any widget is built (#1780). It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
     },
     "lumilang.c:compile_pick": {
       "depth": 8,
@@ -549,6 +540,76 @@
       "depth": 16,
       "bytes": 48,
       "why": "frees what parse_value built, one level per nesting level, so the same CONFIG_CJSON_NESTING_LIMIT: 32 B a level."
+    },
+    "lumilang.c:tree_draw": {
+      "depth": 14,
+      "bytes": 320,
+      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, 208 B, a scaled look's adds tree_draw_layered's 112 B (320 B); every rect, label, ring and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level, and so does the cached copy's draw (tree_copy_show 224 B), which with cache_draw 144 B and tree_copy_draw 48 B is open once on a path, not once a level (`reentry` below). Inlined, a level was 384 B plain and 576 B through a copy (esp32s3 ship build, 2026-11-17). A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
+    },
+    "lumilang.c:tree_layout": {
+      "depth": 14,
+      "bytes": 320,
+      "why": "LUMILANG_MAX_DEPTH levels of the records' layout on the LVGL task, one per record level; a layer's scrim and sheet are laid out from the top, not nested."
+    },
+    "lumilang.c:tree_content": {
+      "depth": 14,
+      "bytes": 272,
+      "why": "LUMILANG_MAX_DEPTH levels of a record's content measure, tree_content 144 B -> tree_grid_rows 64 B -> tree_measure 64 B once a record level (esp32s3 ship build, 2026-11-17)."
+    },
+    "lumilang.c:tree_add_child": {
+      "depth": 14,
+      "bytes": 464,
+      "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child 128 B -> tree_add 64 B -> tree_children 96 B -> tree_add_rows 176 B once a document level (cost_walk refuses deeper at load); a repeat's children are one direct tree_add_child call inside the level its repeat counts (esp32s3 ship build, 2026-11-17)."
+    },
+    "lumilang.c:tree_walk": {
+      "depth": 14,
+      "bytes": 96,
+      "why": "LUMILANG_MAX_DEPTH levels of the walk before a build over the document's nodes, an instance read as its definition's root, one level as cost_walk counts it; a node's own keys are read off the recursion (tree_walk_own, a leaf)."
+    },
+    "lumilang.c:tree_shift": {
+      "depth": 14,
+      "bytes": 80,
+      "why": "a moved record's subtree, LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tree_ink": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "what a flipped record's subtree paints (tree_ink_repaint), LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tlook_opa_from": {
+      "depth": 14,
+      "bytes": 32,
+      "why": "a record's ancestors, at most LUMILANG_MAX_DEPTH."
+    },
+    "lumilang.c:tree_hugs": {
+      "depth": 14,
+      "bytes": 32,
+      "why": "a record's ancestors, at most LUMILANG_MAX_DEPTH."
+    },
+    "lumilang.c:tree_route_gap": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "the records from the root down to a routed line, at most LUMILANG_MAX_DEPTH."
+    },
+    "lumilang.c:tree_tint_below": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "a record's subtree, LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tree_flows_restart": {
+      "depth": 14,
+      "bytes": 32,
+      "why": "a record's subtree, LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tree_picks_fold": {
+      "depth": 9,
+      "bytes": 64,
+      "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns before it recurses."
+    },
+    "lumilang.c:tree_pick_looks": {
+      "depth": 9,
+      "bytes": 80,
+      "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns true before it recurses."
     }
   }
 }

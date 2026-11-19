@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_expand.c: UI-58's instances, LVGL faked.
+"""Build and run test_lumilang_expand.c: UI-58's instances on the records build.
 
     python3 panel/test/test_lumilang_expand.py            every check
     python3 panel/test/test_lumilang_expand.py --help     this text
@@ -56,4 +56,4 @@ def compare():
 
 
 if __name__ == "__main__":
-    raise SystemExit(fc.run_then("test_lumilang_expand", __doc__, compare))
+    raise SystemExit(fc.run_then("test_lumilang_expand", __doc__, compare, records=True))

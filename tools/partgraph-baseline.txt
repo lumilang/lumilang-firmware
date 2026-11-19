@@ -1,46 +1,26 @@
 # Upward calls of the renderer's parts (a lower layer calling a higher one, lumilang/engine/CLAUDE.md "Layers") and the
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
-forward: anim_exec_cb
 forward: bound_group
-forward: build
 forward: cost_node
 forward: cost_walk
 forward: expr_reads_in
-forward: focus_join
-forward: focus_prune
 forward: focus_return
 forward: focus_want
-forward: lumip_patch
-forward: fresh_gone_cb
 forward: lumis_counted
 forward: lumis_param
 forward: lumis_prefix
 forward: lumis_state
 forward: lumis_value
-forward: gate_flip
-forward: image_build
-forward: look_any
 forward: look_begin
 forward: look_carry_add
 forward: look_carry_drop
-forward: look_draw
 forward: look_forget
-forward: look_image_scale
-forward: look_layer_guard
-forward: look_restate
-forward: look_scale_of
 forward: look_stop
-forward: record_cond_refs
-forward: render_into
 forward: render_parsed
 forward: render_tree_doc
 forward: s3_build
-forward: s3_patch
-forward: scale_build # build_self() builds a scale as it builds a group (shapes_build): from lumilang_shapes.inc on, which writes its ticks and numbers
-forward: shapes_build
 forward: shapes_cache_stale
-forward: shapes_of
 forward: shapes_snap_forget
 forward: shapes_state
 forward: shapes_track

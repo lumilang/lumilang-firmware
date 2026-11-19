@@ -1,0 +1,45 @@
+# A document that lists a shared key (`shared`) draws, and a swipe that sets that key shows it and reports its verb.
+#
+# a change to a shared key carries its origin and a stamp:
+# @req PRO-7
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/document-shared.yml --out /tmp/document-shared
+
+scenario: document-shared
+title: A document's shared key is set by a swipe
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: shared
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: show
+    do: doc
+    doc: plugin/host/scenarios/document-shared.lumi.json
+    state: {page: 1}
+    expect:
+      text: {now: "1"}
+  - name: next
+    do: drag
+    x: 240
+    y: 120
+    dx: -160
+    expect:
+      text: {now: "2"}
+      dispatched: [page.next]

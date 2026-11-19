@@ -2,8 +2,10 @@
 
     python3 plugin/host/render/test_server_keys.py [RENDER]
 
-Two server patches after a build (the first records what each entry reads), each moving only `note`, under
---keys-verify: the labels on other keys are passed over, and a trend (a sample a patch), a list and a slider never are.
+Two server patches after a build (which records what each entry reads), each moving only `note`, under
+--keys-verify: each passes over the labels on other keys, and a trend (a sample a patch), a list and a slider never.
+A second document holds two image tints on keys of their own, one stated and one absent: both are passed over by each
+patch, and neither says it moved.
 """
 import json
 import re
@@ -24,30 +26,41 @@ DOC = {"lumilang": 1, "id": "sk", "root": {"type": "col", "width": "fill", "heig
     {"type": "col", "width": "fill", "height": "hug", "each": {"$": "rows", "limit": 3}, "children": [ROW]},
     {"type": "line", "width": "fill", "height": "fill", "poc-trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 BASE = {"v": 40, "rows": [{"area": "Hall"}, {"area": "Garden"}], **{f"t{label}": label for label in range(12)}}
-WANT = 6   # of the 12 labels, those whose key shares no bucket with `note`
+WANT = 28   # records whose key shares none of the 30 hashed buckets with `note` (14), passed over by both patches
+TINTS = {"lumilang": 1, "id": "st", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+    {"type": "label", "text": read("note")},
+    *({"type": "image", "src": "play", "alt": "Icon", "tint": read(key)} for key in ("hue", "unset"))]}}
+# @req UI-60 - what is patched, its document, its state, and the entries two patches pass over (each tint, twice).
+CASES = [("the labels", DOC, BASE, WANT), ("an image's tints", TINTS, {"hue": "accent"}, 4)]
+
+
+def patched(binary, scratch, document, base):
+    """@@PHASES of two server patches of `note` after a build, under --keys-verify."""
+    path = Path(scratch) / "sk.lumi.json"
+    path.write_text(json.dumps(document))
+    states = [json.dumps(dict(base, note=note)) for note in "abc"]
+    result = render_at(binary, path, 480, 320, ["--partial", "--keys-verify", "--phases", "2", "--state", states[0],
+                                                "--again-state", states[1], "--again2-state", states[2], "--again2-ms", "300"])
+    return json.loads(re.search(r"^@@PHASES (\{.*\})$", result.stdout, re.M).group(1))
 
 
 def main():
     binary = Path(sys.argv[1]) if len(sys.argv) > 1 else clock_faces_render_binary(ROOT, "480x320")
-    with tempfile.TemporaryDirectory() as scratch:
-        doc = Path(scratch) / "sk.lumi.json"
-        doc.write_text(json.dumps(DOC))
-        states = [json.dumps(dict(BASE, note=note)) for note in "abc"]
-        result = render_at(binary, doc, 480, 320, ["--partial", "--keys-verify", "--phases", "2", "--state", states[0],
-                                                   "--again-state", states[1], "--again2-state", states[2], "--again2-ms", "300"])
-    phases = json.loads(re.search(r"^@@PHASES (\{.*\})$", result.stdout, re.M).group(1))
-    keys = phases.get("keys") or {}
     fails = []
-    if phases.get("patch_rebuilt"):
-        fails.append("the patch rebuilt the screen")
-    if keys.get("missed", 1):
-        fails.append(f"{keys.get('missed')} passed-over entries or looks would have moved")
-    if keys.get("skipped", 0) < WANT:
-        fails.append(f"{keys.get('skipped')} passed over, want {WANT}: the labels on keys `note` does not share")
+    with tempfile.TemporaryDirectory() as scratch:
+        for what, document, base, want in CASES:
+            phases = patched(binary, scratch, document, base)
+            keys = phases.get("keys") or {}
+            if phases.get("patch_rebuilt"):
+                fails.append(f"{what}: the patch rebuilt the screen")
+            if keys.get("missed", 1):
+                fails.append(f"{what}: {keys.get('missed')} passed-over entries or looks would have moved")
+            if keys.get("skipped", 0) < want:
+                fails.append(f"{what}: {keys.get('skipped')} passed over, want {want}: those on keys `note` does not share")
+            if not fails:
+                print(f"ok   {what}, two server patches of `note`: {keys['skipped']} passed over, none would have moved")
     for fail in fails:
         print(f"FAIL {fail}")
-    if not fails:
-        print(f"ok   two server patches of `note`: {keys['skipped']} passed over, none would have moved")
     return 1 if fails else 0
 
 

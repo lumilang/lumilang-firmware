@@ -90,6 +90,8 @@ steps:
     expect:
       present: [set_wifi, set_nav, set_close]
       resident: [calc_readout, keq]
+      # Records live in the board's PSRAM, not the pool.
+      document_room: dlc35010r
 
   - name: close-sheet
     # Closed is deleted: nothing of the sheet outlives it.
@@ -149,3 +151,11 @@ steps:
     expect:
       present: [set_wifi, set_nav, set_close]
       resident: [status, search]
+      document_room: dlc35010r
+
+  - name: sheet-end
+    # The sheet's rows scroll in what the bar drawn over it leaves: Restart, the last, comes whole above it (UI-22).
+    do: scroll_to
+    target: set_restart
+    expect:
+      above_bar: [set_restart]

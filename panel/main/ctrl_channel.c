@@ -52,7 +52,6 @@
 #include "plug.h"
 #include "sim_control.h"
 #include "store_url.h"
-#include "ui_recycler.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -163,28 +162,22 @@ __attribute__((weak)) void sim_control_service(void)
  * here writes it since LAB-23 - a stroke is played by ctrl_stroke.c. */
 board_pointer_t g_board_pointer = { .x = 0, .y = 0, .pressed = false };
 
-/* How the channel gets its finger onto whatever input device the board made.
+/* How the channel gets its finger onto whatever pointer the board reads.
  *
- * The same wrapping panel_gesture.c does: keep the read callback that is
- * there and answer over the top of it. While a stroke is injected it owns the
- * pointer completely and the hardware is not looked at, so a controller stuck
- * on a press cannot swallow it; the callback underneath is still read, to
- * notice that stuck press. Not a second lv_indev: two pointer devices
+ * A LumiLang pointer filter, as panel_gesture.c's recogniser is: it sees the
+ * board's sample and answers over the top of it. While a stroke is injected it
+ * owns the pointer completely and the hardware is not looked at, so a
+ * controller stuck on a press cannot swallow it; the board's sample is still
+ * read, to notice that stuck press. Not a second pointer: two pointers
  * delivering the same press is two presses. @req LAB-23 */
-static lv_indev_read_cb_t s_inner;
 
 static portMUX_TYPE s_stroke_lock = portMUX_INITIALIZER_UNLOCKED;
 void stroke_lock(void)   { portENTER_CRITICAL(&s_stroke_lock); }
 void stroke_unlock(void) { portEXIT_CRITICAL(&s_stroke_lock); }
 
-static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void ctrl_read_cb(lumilang_sample_t *sample)
 {
-    if (s_inner) {
-        s_inner(indev, data);
-    } else {
-        data->state = LV_INDEV_STATE_RELEASED;
-    }
-    stroke_pt_t hw = { data->state == LV_INDEV_STATE_PRESSED, data->point.x, data->point.y };
+    stroke_pt_t hw = { sample->down, sample->x, sample->y };
     stroke_pt_t out;
     uint32_t now = lv_tick_get();
     unsigned secs;
@@ -194,16 +187,14 @@ static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
                  secs, hw.x, hw.y);
     }
     if (stroke_read(now, hw, &out)) {
-        data->point.x = out.x;
-        data->point.y = out.y;
-        data->state = out.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        data->continue_reading = false;
+        sample->x = out.x;
+        sample->y = out.y;
+        sample->down = out.pressed;
     }
 }
 
 static volatile bool s_tree_requested;
 static volatile bool s_next_app;
-static volatile bool s_recycler;
 
 /* Set by health_log_cb() (the esp_timer task), serviced by ctrl_service()
  * on the LVGL task - the same deferral SCROLL's own comment below states
@@ -248,20 +239,8 @@ static volatile int s_plug_op;
  * line is read on whatever task fed it and LVGL is not thread-safe from
  * there. @req UI-15 */
 static char s_scroll_id[64];
-static int32_t s_scroll_px;
+static int32_t s_scroll_px;   /* LUMILANG_INTO_VIEW: SCROLLTO */
 static volatile bool s_scroll_pending;
-
-/* SCROLLTO ID: the same mechanism aimed at a widget instead of at an offset -
- * scroll whatever contains it until it is on the glass, and say whether it
- * got there. SCROLL above asks "what does this container look like at 120 px",
- * which is a question about a viewport; this asks "put set_light where a
- * finger can reach it", which is what somebody driving a booted panel actually
- * wants, and the offset that answers it is a fact about how tall the document
- * is today. The host tier's scenario runner grew the same step for the same
- * reason (plugin/host/os/host_scenario.c, `scroll_to`), and both call LVGL's
- * own lv_obj_scroll_to_view_recursive() rather than either of them working out
- * a distance. @req LAB-1 @req UI-15 @req LAB-13 */
-static volatile bool s_scroll_to_view;
 
 /* Set while handling a "!"-prefixed command. */
 static bool s_quiet;
@@ -308,72 +287,27 @@ static void say(bool quiet, const char *fmt, ...)
 #define reply(...) say(s_quiet, __VA_ARGS__)
 #define deferred_reply(...) say(s_deferred_quiet, __VA_ARGS__)
 
-/* Depth-first search by the name build() gave the node - the same lookup
- * host_render.c's find_by_id() does, kept here rather than shared because
- * one is a handful of lines against lv_screen_active() and the other
- * against a caller-supplied root. */
-static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
-{
-    const char *name = lumilang_obj_id(o);
-    if (name && !strcmp(name, id)) return o;
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
-        if (hit) return hit;
-    }
-    return NULL;
-}
-
+/* SCROLL and SCROLLTO by the node's id: LumiLang works out the distance. @req LAB-1 @req LAB-13 */
 static void run_scroll(void)
 {
     s_scroll_pending = false;
-    /* The screen, then the top layer - the same order host_scenario.c's
-     * find_target() looks in and for the same reason: the settings sheet and
-     * the navigation bar live on the top layer (panel_gesture.h says why), and
-     * the sheet is the one scrolling view this panel has. An id on the screen
-     * resolves exactly as it did before. */
-    lv_obj_t *o = find_by_id(lv_screen_active(), s_scroll_id);
-    if (!o) {
-        o = find_by_id(lv_layer_top(), s_scroll_id);
-    }
-    if (!o) {
+    lv_area_t box, seen;
+    /* @lv-obj-del CC1 run_scroll.arm: lv_obj_get_child_count lv_obj_get_child lv_obj_scroll_to_y -> lumilang_node_reveal */
+    /* @lv-obj-del CC1 run_scroll.arm: lv_obj_scroll_to_view_recursive*2 lv_obj_update_layout lv_obj_get_coords lv_obj_area_is_visible*2 -> lumilang_node_reveal */
+    if (!lumilang_node_reveal(s_scroll_id, s_scroll_px, &box, &seen)) {
         printf("@@ERR no node with id %s\n", s_scroll_id);
-        fflush(stdout);
-        return;
-    }
-    if (!s_scroll_to_view) {
-        lv_obj_scroll_to_y(o, s_scroll_px, LV_ANIM_OFF);
-        fflush(stdout);
-        return;
-    }
-
-    /* SCROLLTO: move whatever contains it, then say whether it arrived.
-     * Reporting "visible" rather than assuming it is the whole value of the
-     * command - a scroll that reveals nothing looks identical to a scroll that
-     * worked, from the other end of a wire. The test is the point a TAP would
-     * press: the widget's centre, against the part of it lv_obj_area_is_visible()
-     * says survives every ancestor's clipping. */
-    lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
-    lv_obj_update_layout(o);
-
-    lv_area_t a;
-    lv_obj_get_coords(o, &a);
-    int32_t cx = (int32_t) ((a.x1 + a.x2) / 2);
-    int32_t cy = (int32_t) ((a.y1 + a.y2) / 2);
-    lv_area_t vis = a;
-    bool ok = lv_obj_area_is_visible(o, &vis);
-    ok = ok && cx >= vis.x1 && cx <= vis.x2 && cy >= vis.y1 && cy <= vis.y2;
-
-    printf("@@SCROLLTO {\"id\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-           "\"tap_x\":%d,\"tap_y\":%d,\"visible\":%s}\n",
-           s_scroll_id, (int) a.x1, (int) a.y1,
-           (int) (a.x2 - a.x1 + 1), (int) (a.y2 - a.y1 + 1),
-           (int) cx, (int) cy, ok ? "true" : "false");
-    if (!ok) {
-        printf("@@ERR %s cannot be brought into view: it is at y %d..%d and "
-               "the centre a tap would press (%d,%d) is not on the visible "
-               "part of it\n",
-               s_scroll_id, (int) a.y1, (int) a.y2, (int) cx, (int) cy);
+    } else if (s_scroll_px == LUMILANG_INTO_VIEW) {
+        /* A scroll that reveals nothing looks like one that worked: say whether the centre a TAP presses is on the glass. */
+        int32_t centre_x = (box.x1 + box.x2) / 2;
+        int32_t centre_y = (box.y1 + box.y2) / 2;
+        bool ok = centre_x >= seen.x1 && centre_x <= seen.x2 && centre_y >= seen.y1 && centre_y <= seen.y2;
+        printf("@@SCROLLTO {\"id\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"tap_x\":%d,\"tap_y\":%d,\"visible\":%s}\n",
+               s_scroll_id, (int) box.x1, (int) box.y1, (int) (box.x2 - box.x1 + 1), (int) (box.y2 - box.y1 + 1),
+               (int) centre_x, (int) centre_y, ok ? "true" : "false");
+        if (!ok) {
+            printf("@@ERR %s cannot be brought into view: it is at y %d..%d and the centre a tap would press (%d,%d) is "
+                   "not on the visible part of it\n", s_scroll_id, (int) box.y1, (int) box.y2, (int) centre_x, (int) centre_y);
+        }
     }
     fflush(stdout);
 }
@@ -616,7 +550,7 @@ static int s_madctl = -1;
 static bool deferred_work_pending(void)
 {
     return s_next_app || s_scroll_pending || s_tree_requested || s_plug_op ||
-           s_recycler || s_info_requested || s_health_requested ||
+           s_info_requested || s_health_requested ||
            s_mem_requested || s_wake_requested || s_orient_pending;
 }
 
@@ -665,6 +599,7 @@ void ctrl_service(void)
      * of this function, so on a board the one window onto what a remote
      * operator is doing never advanced. */
     net_console_service();
+    LUMILANG_FRAME_STAMP(LUMILANG_FRAME_SERVICE, 0, NULL);
 
     sim_control_service();
 
@@ -697,18 +632,17 @@ void ctrl_service(void)
         app_show_next();
     }
 
-    if (s_recycler) {
-        s_recycler = false;
-        ui_recycler_open();
-    }
-
     if (s_scroll_pending) {
         run_scroll();
     }
 
     if (s_tree_requested) {
         s_tree_requested = false;
-        lumilang_dump_tree(lv_screen_active());
+#if LUMILANG_TREE_DUMP
+        lumilang_dump_tree();
+#else
+        printf("@@ERR TREE: this image is built without the tree dump (PANEL_TREE_DUMP=1 builds one)\n");
+#endif
     }
 
     /* INFO/HEALTH/MEM/WAKE: armed by deferred_verb() below, answered here on the
@@ -878,7 +812,7 @@ static bool health_append(char *out, size_t size, size_t *at, const char *format
     return false;
 }
 
-/* @req DEV-46. NVS entries and the fullest namespaces, whole or not at all: last, so a short buffer loses only this. */
+/* @req DEV-46. NVS entries and the fullest namespaces, whole or not at all, ahead of the touch fields, which a short buffer loses first. */
 static void health_nvs(char *out, size_t size, size_t *at)
 {
     bool kept;
@@ -952,6 +886,19 @@ static void health_dsi(char *out, size_t size, size_t *at)
 #endif
 }
 
+/* @req HW-75 @req HW-191. The last raw touch point once one was sampled, and the corner a touch test waits on: what says which axis is wrong. */
+static void health_touch(char *out, size_t size, size_t *at)
+{
+    int x, y, strength;
+    const char *shown = panel_confirm_shown();
+    if (panel_touch_raw(&x, &y, &strength)) {
+        health_append(out, size, at, ",\"touch_raw\":[%d,%d]", x, y);
+    }
+    if (shown) {
+        health_append(out, size, at, ",\"touch_shown\":\"%s\"", shown);
+    }
+}
+
 static void health_append_presence(char *out, size_t size, size_t *at)
 {
     uint32_t boot_ms, recent_ms;
@@ -985,32 +932,9 @@ bool ctrl_health(char *out, size_t n)
         return false;
     }
 
-    /* The watermarks ride along, and are dropped rather than allowed to
-     * refuse the line. @req UI-21
-     *
-     * Every caller of this function owns its own buffer and each one sized it
-     * to the payload of the day - two here, and one in a plugin this tree
-     * composes but does not build in lockstep with the panel. A field added
-     * to the line above therefore turns "the buffer is a few bytes short"
-     * into "this board publishes nothing at all", on a retained topic, which
-     * leaves a late subscriber reading whatever was retained before the field
-     * existed. panel/CLAUDE.md names that as a trap and DEV-14 already paid
-     * it once, in three places at once.
-     *
-     * So the four are appended and not interpolated. A buffer that can hold
-     * everything DEV-12, DEV-13 and DEV-14 put on this line still gets a
-     * complete, valid line, exactly as long as it did before UI-21 - the
-     * object is closed where the core ended - and a buffer with 88 characters
-     * to spare gets the watermarks too. Nothing that published before stops
-     * publishing because of this change, which is the only property that
-     * makes adding a field to a retained topic safe.
-     *
-     * The `HEALTH` verb and the console line below both size their buffers to
-     * the full payload, so the path a person actually reads a redraw off
-     * always carries them; a subscriber that finds them absent is looking at
-     * a caller with a smaller buffer, not at a board that stopped measuring.
-     * snprintf truncates and terminates, so a failed append leaves a partial
-     * line behind - closing the object at `wrote` overwrites it. */
+    /* @req UI-21. Every field after the core is appended, not interpolated: a caller whose buffer is short drops the fields that do
+     * not fit and still publishes a whole line, which is what keeps a retained topic readable. A failed append leaves a partial
+     * field that closing the object at `at` overwrites. */
     panel_perf_t perf;
     panel_perf_read(&perf);
     size_t at = (size_t) wrote;
@@ -1057,6 +981,7 @@ bool ctrl_health(char *out, size_t n)
                   (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
     health_append_presence(out, n, &at);
     health_nvs(out, n, &at);
+    health_touch(out, n, &at);   /* only after a touch: the NVS figures stay ahead of it when the buffer is short */
 
     return snprintf(out + at, n - at, "}") == 1;
 }
@@ -1176,10 +1101,6 @@ bool ctrl_display(char *out, size_t n)
     if (!d) {
         return false;
     }
-    lv_indev_t *in = lv_indev_get_next(NULL);
-    while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
-        in = lv_indev_get_next(in);
-    }
     char classes[64];   /* lumilang_report_t's `classes` @req DEV-25 */
     if (!lumilang_display_classes(classes, sizeof(classes))) classes[0] = '\0';
     return (size_t) snprintf(out, n,
@@ -1188,7 +1109,7 @@ bool ctrl_display(char *out, size_t n)
                  (int) lv_display_get_horizontal_resolution(d),
                  (int) lv_display_get_vertical_resolution(d),
                  lumilang_screen().dpi, lumilang_screen().shape,
-                 in ? "true" : "false",
+                 lumilang_pointer_reads(0) ? "true" : "false",
                  panel_display_epd_palette() ?: color_name(lv_display_get_color_format(d)),   /* HW-46: a palette's ink set */
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
 }
@@ -1325,11 +1246,7 @@ bool ctrl_device(char *out, size_t n)
         d.h = (int) lv_display_get_vertical_resolution(disp);
         d.render = render_name(lv_display_get_color_format(disp));
     }
-    lv_indev_t *in = lv_indev_get_next(NULL);
-    while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
-        in = lv_indev_get_next(in);
-    }
-    d.touch = in != NULL;
+    d.touch = lumilang_pointer_reads(0);
     d.dpi = lumilang_screen().dpi;
     d.shape = lumilang_screen().shape;
     d.inset = lumilang_screen().safe_inset;
@@ -1452,16 +1369,8 @@ static void defer(void)
     s_deferred_quiet = s_quiet;
 }
 
-/* The verbs that take no argument and are answered on the UI task, as a table.
- *
- * A row rather than a branch, because handle_line() is the most-baselined
- * function in this file and every verb that arrives adds to it: three
- * `else if` arms became one, so RECYCLER cost the chain less than nothing.
- * Order is the chain's order and matters for the same reason it always did -
- * no word here may be a prefix of another, and none is.
- *
- * TREE replies nothing: its answer IS the dump, and an @@OK in front of it
- * would be a second thing for a reader to skip. @req LAB-13 */
+/* The verbs that take no argument and are answered on the UI task; no word may be a prefix of another. TREE replies
+ * nothing before its dump. @req LAB-13 */
 static const struct {
     const char   *word;
     size_t        n;
@@ -1471,13 +1380,6 @@ static const struct {
     /* Apps are opened and closed, so the harness needs a way to open the next
      * one and check that the screen changed hands completely. */
     { "NEXTAPP",  7, &s_next_app,       "@@OK NEXTAPP\n"  },
-    /* The swipe strip (UI-23), which nothing else in this image opens. A verb
-     * rather than a home screen, a gesture or a setting because `disp/admin`
-     * follows `main` and self-updates within the hour: a new screen that
-     * boots by default is a fleet-wide change the moment it merges, and this
-     * one is new. Ask for it and you get it; do nothing and the panel is
-     * exactly the panel it was. @req UI-23 */
-    { "RECYCLER", 8, &s_recycler,       "@@OK RECYCLER\n" },
     { "TREE",     4, &s_tree_requested, NULL              },
     /* INFO/HEALTH/MEM: each verb's answer IS the data, the same shape as
      * TREE, not a generic ack - the actual lv_* call happens in
@@ -2137,16 +2039,15 @@ static void handle_line(char *line)
     } else if (strncmp(line, "UP", 2) == 0) {
         inject(STROKE_UP, 0, 0, 0, 0, 0, 0);
     } else if (deferred_verb(line)) {
-        /* NEXTAPP, RECYCLER, TREE - answered and armed by the table above. */
+        /* NEXTAPP, TREE - answered and armed by the table above. */
     } else if (sscanf(line, "SCROLLTO %63s", s_scroll_id) == 1) {
         /* Before SCROLL, because the one is a prefix of the other. */
-        s_scroll_to_view = true;
+        s_scroll_px = LUMILANG_INTO_VIEW;
         reply("@@OK SCROLLTO %s\n", s_scroll_id);
         defer();
         s_scroll_pending = true;        /* armed last: see defer() */
     } else if (sscanf(line, "SCROLL %63s %d", s_scroll_id, &x) == 2) {
         s_scroll_px = x;
-        s_scroll_to_view = false;
         reply("@@OK SCROLL %s %d\n", s_scroll_id, x);
         defer();
         s_scroll_pending = true;        /* armed last: see defer() */
@@ -2265,10 +2166,8 @@ esp_err_t ctrl_init(void)
         return err;
     }
 
-    lv_indev_t *indev = lv_indev_get_next(NULL);
-    if (indev) {
-        s_inner = lv_indev_get_read_cb(indev);
-        lv_indev_set_read_cb(indev, ctrl_read_cb);
+    if (lumilang_pointer_reads(0)) {
+        lumilang_input_filter(ctrl_read_cb);
     } else {
         /* Said rather than assumed. Every other verb still works; TAP, SWIPE
          * and the stroke verbs have nowhere to put a finger, and a channel

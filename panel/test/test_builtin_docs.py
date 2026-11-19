@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""The panel's own screen documents (panel/main/screens) as screenpack packs them: each entry, and each plain text C
+reads (the navigation bar's), reads back as its file minified, every `sys.` verb a document emits is a string
+panel/main defines, and the board-settings check's document says what confirm_pattern.c measures for it, the
+navigation bar's height navbar.h's inset and the console's line count net_console.c's. No C literal in panel/main
+holds a document but the fallbacks below.
+
+    python3 panel/test/test_builtin_docs.py          run
+    python3 panel/test/test_builtin_docs.py --help   this text
+
+Exits non-zero naming each failure. @req FMT-31
+"""
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+# Shown when something failed, so they stay literals: inflating one would need the heap the failure may have taken.
+FALLBACKS = {"EMPTY_VIEW", "BARRED_VIEW", "NVS_DOWN_VIEW", "REFUSED_VIEW"}
+MAIN = ROOT / "panel" / "main"
+sys.path[:0] = [str(MAIN / "screens"), str(ROOT / "tools" / "lumilangpack")]
+import screenpack  # noqa: E402
+from lumibundle import read  # noqa: E402
+
+
+def emitted(value):
+    """Every literal `emit` and `submit` verb in a document."""
+    if isinstance(value, list):
+        for item in value:
+            yield from emitted(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key in ("emit", "submit") and isinstance(item, str):
+                yield item
+            yield from emitted(item)
+
+
+def macro(source, name):
+    found = re.search(rf'#define {name}\s+("[^"]*"|[\d.]+)', source)
+    return found.group(1).strip('"') if found else None
+
+
+def plain_texts():
+    """builtin_plain.inc's rows read back as C would: name -> text."""
+    rows = re.findall(r'^\{"(\w+)", (".*")\},$', screenpack.plain(), re.M)
+    return {name: ast.literal_eval("b" + literal) for name, literal in rows}
+
+
+def entry_failures(sources):
+    """Each entry and plain text against its file, and its verbs against panel/main's defines."""
+    defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
+    _, entries = read(screenpack.bundle())
+    plain = plain_texts()
+    found = [(entry.name, data, entry.codec == "deflate") for entry, data in entries]
+    found += [(name, text, True) for name, text in plain.items()]
+    files = {path.name.removesuffix(".lumi.json"): path for path in screenpack.documents()}
+    if sorted(name for name, _, _ in found) != sorted(files) or sorted(plain) != sorted(screenpack.PLAIN):
+        yield (f"the bundle holds {sorted(entry.name for entry, _ in entries)}, the plain texts {sorted(plain)}, "
+               f"the directory {sorted(files)}")
+    for name, data, packed in found:
+        doc = json.loads(screenpack.substituted(files[name].read_text(encoding="utf-8")))
+        if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or not packed:
+            yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified"
+        yield from (f"{name}: emits {verb}, which no #define in panel/main names"
+                    for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
+
+
+def confirm_failures(sources):
+    """The board-settings check's document against what confirm_pattern.c measures and screen_confirm.h counts."""
+    confirm = (MAIN / "screens" / "confirm.lumi.json").read_text(encoding="utf-8")
+    for name in ("TITLE_TEXT", "FOOTER_TEXT"):
+        if f'"{macro(sources["confirm_pattern.c"], name)}"' not in confirm:
+            yield f"confirm: the document does not draw confirm_pattern.c's {name}"
+    if f"of {macro(sources['screen_confirm.h'], 'CONFIRM_MISSES')})" not in confirm:
+        yield "confirm: the document's miss count is not screen_confirm.h's CONFIRM_MISSES"
+
+
+def node(value, key, wanted):
+    """The first node in a document whose `key` is `wanted`."""
+    if isinstance(value, list):
+        return next(filter(None, (node(item, key, wanted) for item in value)), None)
+    if isinstance(value, dict):
+        if value.get(key) == wanted:
+            return value
+        return next(filter(None, (node(item, key, wanted) for item in value.values())), None)
+    return None
+
+
+def layer_failures(sources):
+    """The layer documents against the sizes the C beside them counts on."""
+    navigation = json.loads((MAIN / "screens" / "sys_nav.lumi.json").read_text(encoding="utf-8"))
+    inset = float(macro(sources["navbar.h"], "NAVBAR_TARGET_MM")) + 2 * float(macro(sources["navbar.h"], "NAVBAR_PAD_MM"))
+    if (node(navigation, "id", "nav_bar") or {}).get("height") != f"{inset:g}mm":
+        yield f"sys_nav: the bar is not navbar.h's inset of {inset:g}mm"
+    console = json.loads((MAIN / "screens" / "sys_console.lumi.json").read_text(encoding="utf-8"))
+    if (node(console, "id", "sys_lines") or {}).get("max-lines") != int(macro(sources["net_console.c"], "LINES")):
+        yield "sys_console: the strip's max-lines is not net_console.c's LINES"
+
+
+def failures():
+    sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
+    yield from entry_failures(sources)
+    yield from confirm_failures(sources)
+    yield from layer_failures(sources)
+    for name, source in sources.items():
+        for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
+            if literal not in FALLBACKS:
+                yield f"{name}: {literal} is a document as a C literal; it belongs in panel/main/screens"
+
+
+def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__)
+        return 0
+    found = list(failures())
+    for line in found:
+        print(f"FAIL {line}")
+    print(f"test_builtin_docs: {len(screenpack.documents())} documents, {len(found)} failed")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -141,19 +141,15 @@ bool cap_control_device(char *out, size_t n);
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py), with `i2c`/`uart` where the board lends one
  * (HW-58); NULL: none known. @req DEV-18 */
 #if PANEL_PYTHON
-#define CAP_CONTROL_CAPS_MAX 356   /* and `python`, only in an image that carries it (PLG-102) */
+#define CAP_CONTROL_CAPS_MAX 404   /* and `python`, only in an image that carries it (PLG-102) */
 #else
-#define CAP_CONTROL_CAPS_MAX 346   /* @req HW-183 @req HW-186: setup_bsense, setup_chg; UI-134: fill_ramp, fill_pattern; UI-137: shadow; FMT-29: inline_values */
+#define CAP_CONTROL_CAPS_MAX 394   /* @req HW-183 @req HW-186: setup_bsense, setup_chg; HW-191: setup_tswap_xy, setup_tmirror_x, setup_tmirror_y; UI-134: fill_ramp, fill_pattern; UI-137: shadow; FMT-29: inline_values */
 #endif
 const char *cap_control_caps(void);
 
 /* The board's fingerprint record v2 (probe/FINGERPRINT.md §1), at most 1536 bytes, or NULL
  * until the panel collected it a few seconds after boot. @req HW-37 */
 const char *cap_control_fingerprint(void);
-
-/* Show the setup's screen proof, {"url","digits","colours"} (url absent without consent);
- * false when refused or there is no panel. Any task. @req HW-39 */
-bool cap_control_proof(const char *json);
 
 /* Put a line on the panel's console strip. The strip belongs to the core -
  * an app that could replace it could remove it, and NET-3 exists to stop

@@ -540,6 +540,54 @@ void arm_scroll(int px)
     lv_obj_update_layout(s_list);
 }
 
+/* The settings sheet reduced to what decides a frame's cost: full-screen, opaque, on lv_layer_top(), scrollable. LVGL draws
+ * the screen under it for every invalid area however opaque it is (v9.4.0 src/core/lv_refr.c). @req UI-22 */
+#define SHEET_ROWS   13         /* what the shipped settings document has */
+#define SHEET_ROW_H  40
+static lv_obj_t *s_sheet;
+
+void arm_set_sheet(bool on) { (void) on; }
+
+void arm_sheet_open(void)
+{
+    lv_obj_t *o = lv_obj_create(lv_layer_top());
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(o, lv_pct(100), lv_pct(100));
+    lv_obj_align(o, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_radius(o, 0, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o, lv_color_hex(0x11161c), LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 6, 0);
+    lv_obj_set_style_pad_row(o, 6, 0);
+    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(o, LV_DIR_VER);
+
+    for (int row_index = 0; row_index < SHEET_ROWS; row_index++) {
+        lv_obj_t *row = lv_obj_create(o);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(row, lv_pct(100), SHEET_ROW_H);
+        lv_obj_set_style_border_width(row, 0, 0);
+        lv_obj_set_style_radius(row, 4, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(row, lv_color_hex(0x1c2430), LV_PART_MAIN);
+    }
+    s_sheet = o;
+}
+
+/* The screen's children, not the screen: v9.4.0 dereferences NULL on a parentless remove_flag (fixed in v9.6.0,
+ * lvgl/lvgl#10104). */
+void arm_sheet_cover(void)
+{
+    lv_obj_t *screen = lv_screen_active();
+    uint32_t child_count = lv_obj_get_child_count(screen);
+    for (uint32_t child_index = 0; child_index < child_count; child_index++)
+        lv_obj_add_flag(lv_obj_get_child(screen, (int32_t) child_index), LV_OBJ_FLAG_HIDDEN);
+}
+
+void arm_sheet_scroll(int px) { lv_obj_scroll_by(s_sheet, 0, -px, LV_ANIM_OFF); }
+
 void arm_swap(cmp_screen_t to, int n)
 {
     /* A hand-written screen swap is what it always was: build the other
@@ -568,3 +616,5 @@ void arm_teardown(void)
 const char *arm_document(void) { return NULL; }
 
 int arm_nodes(void) { return s_nodes; }
+
+void arm_frame(void) { lv_refr_now(NULL); }

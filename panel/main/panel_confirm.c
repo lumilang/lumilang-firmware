@@ -1,5 +1,5 @@
 /* @req HW-73 @req HW-72 @req HW-75 @req HW-106
- * The glass's half of a board-settings trial: a full-screen pattern on the top layer with four corner targets (or a
+ * The glass's half of a board-settings trial: a full-screen pattern in lumilang's overlay with four corner targets (or a
  * key, or two digits; an unfitted resistive panel's four taps, HW-40), a countdown, and the verdict handed to
  * screen_confirm.c. Also the console's `screen` verb, the
  * page's way to read and acknowledge reports and set sharing. */
@@ -21,7 +21,10 @@
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "board_io_orient.h"
+#include "builtin_doc.h"
 #include "confirm_pattern.h"
+#include "display_options.h"
+#include "display_test.h"
 #include "panel_gesture.h"
 #include "screen_confirm.h"
 #include "store_url.h"
@@ -39,9 +42,9 @@ static volatile bool s_bench_keep;     /* `screen keep` on a lab image */
 static volatile bool s_skip;           /* `screen skip`: the person keeps it unverified */
 static confirm_counters_t s_counted;   /* the counts when the test began */
 static confirm_geometry_t s_geometry;
-static lv_obj_t *s_root;               /* the pattern, NULL when nothing is asked */
-static confirm_pattern_t s_pattern;
-static int s_shown_seconds;
+static bool s_asking;                  /* a trial runs: the pattern is up, or its document was refused (logged) */
+static confirm_view_t s_view;
+#define CONFIRM_STATE_BYTES 512        /* the picture's state: about 300 B of numbers and the longest ask, 66 B */
 static int64_t s_started_ms;
 
 static int64_t now_ms(void)
@@ -67,6 +70,54 @@ void panel_confirm_wake(void)
     s_wake = true;
 }
 
+/* @req HW-191 */
+const char *panel_confirm_shown(void)
+{
+    confirm_corner_t corner = s_asking ? confirm_ask_target(s_ask) : CONFIRM_CORNERS;
+    return corner < CONFIRM_CORNERS ? confirm_corner_name(corner) : NULL;
+}
+
+/* @req HW-191. A touch test of the configuration in force: either outcome leaves it as it is, but three misses may derive the touch setting. */
+static void test_ended(void)
+{
+}
+
+/* A touch, a stored configuration to ask about (loaded into `config`) and this test's own timer. */
+static bool testable(panel_config_t *config)
+{
+    bool pointer;
+    int keypads;
+    panel_input_devices(&pointer, &keypads);
+    return s_ask && pointer && config && panel_config_load(config) == ESP_OK;
+}
+
+bool panel_touch_test_available(void)
+{
+    panel_config_t *config = malloc(sizeof(*config));
+    bool available = testable(config);
+    free(config);
+    return available;
+}
+
+esp_err_t panel_touch_test(void)
+{
+    panel_config_t *config = malloc(sizeof(*config));
+    esp_err_t outcome = !config ? ESP_ERR_NO_MEM : !testable(config) ? ESP_ERR_NOT_SUPPORTED
+                      : s_asking || s_wake ? ESP_ERR_INVALID_STATE   /* a second wake would ask again the moment the first ends */
+                      : panel_settings_try(config, "touch", test_ended, test_ended);
+    free(config);
+    return outcome;
+}
+
+bool panel_touch_test_event(const char *verb)
+{
+    bool ours = verb && !strcmp(verb, TOUCH_TEST_VERB);
+    if (ours && panel_touch_test() != ESP_OK) {
+        ESP_LOGW(TAG, "touch test: refused");
+    }
+    return ours;
+}
+
 void panel_confirm_restart(void)
 {
     vTaskDelay(pdMS_TO_TICKS(200));   /* the verdict line reaches the console first */
@@ -77,27 +128,47 @@ void panel_confirm_restart(void)
 
 static confirm_input_t input_here(void)
 {
-    confirm_input_t input = CONFIRM_DIGITS;
-    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
-        lv_indev_type_t type = lv_indev_get_type(indev);
-        if (type == LV_INDEV_TYPE_POINTER) {
-            return CONFIRM_TOUCH;
-        }
-        if (type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER) {
-            input = CONFIRM_KEYS;
-        }
+    bool pointer;
+    int keypads;
+    panel_input_devices(&pointer, &keypads);
+    return pointer ? CONFIRM_TOUCH : keypads ? CONFIRM_KEYS : CONFIRM_DIGITS;
+}
+
+/* The picture's whole state as s_view and the ask say, loaded with its document or patched over it. */
+static lumilang_err_t put_state(bool load)
+{
+    document_text_t state = {.text = malloc(CONFIRM_STATE_BYTES), .size = CONFIRM_STATE_BYTES};
+    lumilang_report_t report;
+    lumilang_err_t result = LUMILANG_ERR_NO_MEM;
+    if (state.text) {
+        confirm_pattern_state(&state, &s_geometry, s_ask, &s_view, panel_display_is_epd());
     }
-    return input;
+    if (state.text && state.used < state.size) {   /* "confirm": the name a tree dump and a scenario tap use */
+        char *doc = load ? builtin_doc("confirm") : NULL;
+        result = !load ? lumilang_overlay_patch(state.text)
+                       : doc ? lumilang_overlay_load("confirm", doc, state.text, &report) : LUMILANG_ERR_NO_MEM;
+        free(doc);
+    }
+    free(state.text);
+    return result;
+}
+
+static void repaint(void)
+{
+    lumilang_err_t result = put_state(false);
+    if (result != LUMILANG_OK) {
+        ESP_LOGW(TAG, "the board-settings picture missed a change (%s)", lumilang_err_name(result));
+    }
 }
 
 static void show_seconds(void)
 {
     int left = confirm_seconds_left(s_ask, now_ms());
-    if (left == s_shown_seconds || (panel_display_is_epd() && s_shown_seconds >= 0)) {
+    if (left == s_view.seconds || (panel_display_is_epd() && s_view.seconds >= 0)) {
         return;   /* e-paper: one number, not a refresh a second */
     }
-    s_shown_seconds = left;
-    confirm_pattern_seconds(&s_pattern, s_ask, left, panel_display_is_epd());
+    s_view.seconds = left;
+    repaint();
 }
 
 /* The panel's running counts: frames flushed, touch samples answered, touch reads failed. */
@@ -123,14 +194,17 @@ static void fit_taps(void)
     fflush(stdout);
 }
 
-static void on_input(lv_event_t *event)
+/* Every pointer sample, as a filter that rewrites none: a press where it lands, then its lift. */
+static void on_sample(lumilang_sample_t *sample)
 {
-    lv_indev_t *indev = (lv_indev_t *) lv_event_get_target(event);
-    if (!s_root || !indev) {
+    static bool was_down;
+    bool edge = sample->down != was_down;
+    was_down = sample->down;
+    if (!s_asking || !edge) {
         return;
     }
-    if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && lv_event_get_code(event) == LV_EVENT_RELEASED) {
-        int raw_x, raw_y, strength;
+    int raw_x, raw_y, strength;
+    if (!sample->down) {
         if (s_ask->fitting && panel_touch_raw(&raw_x, &raw_y, &strength)) {
             confirm_ask_raw(s_ask, raw_x, raw_y, strength);   /* averaged over the whole press */
         }
@@ -138,45 +212,31 @@ static void on_input(lv_event_t *event)
         fit_taps();
         return;
     }
-    if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
-        lv_point_t point;
-        lv_indev_get_point(indev, &point);
-        int corner = confirm_ask_touch(s_ask, (int) point.x, (int) point.y, &s_geometry, now_ms());
-        int raw_x, raw_y, strength;
-        if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
-            confirm_ask_raw(s_ask, raw_x, raw_y, strength);
-        }
-        if (corner >= 0) {
-            confirm_pattern_paint(&s_pattern, s_ask);
-            lv_obj_set_hidden(s_pattern.miss, true);
-            printf("{\"t\":\"confirm\",\"state\":\"reached\",\"corner\":\"%s\",\"next\":\"%s\"}\n",
-                   confirm_corner_name((confirm_corner_t) corner), confirm_corner_name(confirm_ask_target(s_ask)));
-        } else if (s_ask->input == CONFIRM_TOUCH) {
-            lv_obj_set_pos(s_pattern.miss, point.x - 5, point.y - 5);
-            lv_obj_set_hidden(s_pattern.miss, false);
-            lumilang_text_format(s_pattern.hint, "Missed: touch the square shown (%d of %d).", s_ask->misses, CONFIRM_MISSES);
-            printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d}\n", s_ask->misses, CONFIRM_MISSES);
-        }
-        fflush(stdout);
-    } else if (lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED) {
-        confirm_ask_key(s_ask);
+    lv_point_t point = {sample->x, sample->y};
+    lv_display_rotate_point(lv_display_get_default(), &point);
+    confirm_corner_t aimed = confirm_ask_target(s_ask);   /* the third miss ends the test: nothing is shown after it */
+    int corner = confirm_ask_touch(s_ask, (int) point.x, (int) point.y, &s_geometry, now_ms());
+    if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
+        confirm_ask_raw(s_ask, raw_x, raw_y, strength);
     }
+    if (corner >= 0) {
+        s_view.missed = false;
+        repaint();
+        printf("{\"t\":\"confirm\",\"state\":\"reached\",\"corner\":\"%s\",\"next\":\"%s\"}\n",
+               confirm_corner_name((confirm_corner_t) corner), confirm_corner_name(confirm_ask_target(s_ask)));
+    } else if (s_ask->input == CONFIRM_TOUCH) {
+        s_view = (confirm_view_t) {.hint = CONFIRM_HINT_MISSED, .missed = true, .miss_x = (int) point.x,
+                                   .miss_y = (int) point.y, .seconds = s_view.seconds};
+        repaint();
+        printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d,\"shown\":\"%s\",\"raw\":[%d,%d],\"read\":[%d,%d]}\n",
+               s_ask->misses, CONFIRM_MISSES, confirm_corner_name(aimed), raw_x, raw_y, (int) point.x, (int) point.y);
+    }
+    fflush(stdout);
 }
 
-static void listen(bool on)
+bool panel_confirm_showing(void)
 {
-    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
-        lv_indev_type_t type = lv_indev_get_type(indev);
-        lv_event_code_t code = type == LV_INDEV_TYPE_KEYPAD ? LV_EVENT_KEY : LV_EVENT_PRESSED;
-        if (on) {
-            lv_indev_add_event_cb(indev, on_input, code, NULL);
-            if (type == LV_INDEV_TYPE_POINTER) {
-                lv_indev_add_event_cb(indev, on_input, LV_EVENT_RELEASED, NULL);
-            }
-        } else {
-            lv_indev_remove_event_cb_with_user_data(indev, on_input, NULL);
-        }
-    }
+    return s_asking;
 }
 
 static void begin(void)
@@ -202,19 +262,18 @@ static void begin(void)
         confirm_ask_fitting(s_ask);   /* @req HW-40 */
     }
     screen_confirm_asking(s_ask->input);
-    s_root = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(s_root);
-    lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_root, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
-    lv_obj_set_scrollable(s_root, false);
-    lv_obj_set_clickable(s_root, true);   /* nothing under it is pressed meanwhile */
-    lv_obj_set_user_data(s_root, (void *) "confirm");  /* the name a tree dump and a scenario tap use */
-    confirm_pattern_build(&s_pattern, s_root, &s_geometry, s_ask, panel_display_is_epd());
-    s_shown_seconds = -1;
-    show_seconds();
+    s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
+    display_test_stop();   /* the check takes the one overlay; neither screen comes back over it */
+    display_options_close();
+    s_asking = true;
+    lumilang_err_t shown = put_state(true);
+    if (shown != LUMILANG_OK) {
+        ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
+    }
     panel_gesture_enable(false);
-    listen(true);
+    if (!lumilang_input_filter(on_sample)) {
+        ESP_LOGE(TAG, "no room for the test's input filter: the glass is not heard");
+    }
     panel_display_full_next();
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
            "\"fitting\":%s,\"paper\":%s}\n", confirm_input_name(s_ask->input), seconds, s_geometry.target,
@@ -232,12 +291,11 @@ static void finish(void)
     s_ask->counters = (confirm_counters_t) {now.frames - s_counted.frames, now.touch_samples - s_counted.touch_samples,
                                             now.touch_errors - s_counted.touch_errors};
     s_ask->elapsed_ms = (int) (now_ms() - s_ask->started_ms);
-    listen(false);
     panel_gesture_enable(true);
-    lv_obj_delete(s_root);
-    s_root = NULL;
+    lumilang_overlay_close();
+    s_asking = false;
     panel_display_full_next();
-    lv_refr_now(NULL);
+    lumilang_refresh_now();
     screen_confirm_verdict(s_ask);   /* reverted: restarts */
     s_said = false;                   /* the new report goes out on the console */
 }
@@ -262,7 +320,7 @@ static void say_queue(void)
     flockfile(stdout);   /* the timer and the console may both list: one listing's lines must never interleave */
     int queued = screen_confirm_queued(say_report, NULL);
     printf("{\"t\":\"screen\",\"share\":%s,\"queued\":%d,\"asking\":%s}\n", screen_confirm_sharing() ? "true" : "false",
-           queued, s_root ? "true" : "false");
+           queued, s_asking ? "true" : "false");
     fflush(stdout);
     funlockfile(stdout);
     s_said = true;
@@ -321,7 +379,7 @@ static void take_digits(void)
     memcpy(typed, s_typed, sizeof(typed));
     s_typed[0] = '\0';
     portEXIT_CRITICAL(&s_lock);
-    if (typed[0] && s_root) {
+    if (typed[0] && s_asking) {
         bool right = confirm_ask_digits(s_ask, typed);
         printf("{\"t\":\"confirm\",\"state\":\"digits\",\"right\":%s,\"tries_left\":%d}\n", right ? "true" : "false",
                CONFIRM_DIGIT_TRIES - s_ask->wrong_digits);
@@ -336,11 +394,9 @@ static void to_digits(void)
         return;
     }
     confirm_ask_switch_digits(s_ask);
-    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        lv_obj_set_hidden(s_pattern.targets[corner], true);
-    }
-    lv_obj_set_hidden(s_pattern.miss, true);
-    lumilang_text_format(s_pattern.hint, "Type %s on the setup page.", s_ask->digits);
+    s_view.hint = CONFIRM_HINT_TYPE;
+    s_view.missed = false;
+    repaint();
     screen_confirm_asking(CONFIRM_DIGITS);
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"digits\",\"seconds\":%d}\n",
            confirm_seconds_left(s_ask, now_ms()));
@@ -350,24 +406,24 @@ static void to_digits(void)
 static void service(lv_timer_t *timer)
 {
     (void) timer;
-    if (s_wake && !s_root) {
+    if (s_wake && !s_asking) {
         s_wake = false;
         begin();
         return;
     }
-    if (s_root && s_bench_keep) {
+    if (s_asking && s_bench_keep) {
         confirm_ask_bench(s_ask);
     }
     s_bench_keep = false;
-    if (s_root && s_skip) {
+    if (s_asking && s_skip) {
         confirm_ask_skip(s_ask);
     }
     s_skip = false;
-    if (s_root && s_to_digits) {
+    if (s_asking && s_to_digits) {
         s_to_digits = false;
         to_digits();
     }
-    if (s_root) {
+    if (s_asking) {
         take_digits();
         confirm_ask_tick(s_ask, now_ms());
         if (s_ask->state != CONFIRM_ASKING) {
@@ -375,7 +431,6 @@ static void service(lv_timer_t *timer)
             return;
         }
         show_seconds();
-        lv_obj_move_foreground(s_root);   /* above a proof or a sheet that came up after it */
         return;
     }
     /* Queued reports, once a boot, for a page on the console: once the fingerprint is in, or after 20 s without one. */

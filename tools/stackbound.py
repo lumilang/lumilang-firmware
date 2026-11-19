@@ -21,7 +21,8 @@ and so is a frame GCC calls dynamic, and recursion through no function
 `recursion` declares with a depth (`reentry` is a depth of one). A task
 passes when chain + subtree + the interrupt context frame fits its stack with
 `margin` to spare. A `levels` entry is a recursion whose depth the code caps:
-what one level costs, by direct calls, must stay within its stated bytes. @req UI-90 @req DEV-21
+what one level costs, by direct calls, must stay within its stated bytes, a `reentry` function left out of it (it is
+open once on a path, not once a level). @req UI-90 @req DEV-21
 """
 import argparse
 import json
@@ -34,6 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "tools" / "stackbound.json"
+ENGINE = ROOT / "lumilang" / "engine"
 
 NODE = re.compile(r'node: \{ title: "([^"]+)" label: "([^"]*)"')
 EDGE = re.compile(r'edge: \{ sourcename: "([^"]+)" targetname: "([^"]+)"')
@@ -592,18 +594,28 @@ def check_levels(g, cfg, show):
     return bad
 
 
+def stale_levels(levels, engine=ENGINE):
+    """The `lumilang.c:fn` levels whose function no engine source defines: the graph has no frame for them and `check` raises."""
+    source = "\n".join(path.read_text() for path in sorted(engine.iterdir()) if path.suffix in (".c", ".h", ".inc"))
+    return [name for name in levels if name.startswith("lumilang.c:")
+            and not re.search(rf"^static\b[^\n(]*\b{re.escape(name.split(':')[1])}\(", source, re.M)]
+
+
 def level(g, fn):
     """(bytes, loop) of the costliest way fn calls itself again: its own frame
     and every frame on the way back, by direct calls only. Another loop on the
     way back is a FAIL: then a level has no single cost."""
+    if fn not in g.frames:
+        raise Unbounded(f"{g.short(fn)} has no frame in this build's graph: delete the level or name the function that took its place")
     back, todo = {fn}, [fn]
+    once = set(g.cfg.get("reentry", {}))   # open once on a path: a detour, not a part of what repeats per level
     callers = {}
     for f, cs in g.calls.items():
         for c in cs:
             callers.setdefault(c, set()).add(f)
     while todo:   # everything that reaches fn again
         for c in callers.get(todo.pop(), ()):
-            if c not in back:
+            if c not in back and (g.short(c) not in once or c == fn):
                 back.add(c)
                 todo.append(c)
     memo = {}
@@ -633,6 +645,23 @@ edge: { sourcename: "mid" targetname: "memcpy" label: "" }
 edge: { sourcename: "mid" targetname: "__indirect_call" label: "" }
 }
 """
+
+
+def selftest_stale(base):
+    """How many of the checks fail that a level whose function is gone is a named FAIL in `check` and is found at its source."""
+    def failed(ok, what):
+        print(f"  {'ok  ' if ok else 'FAIL'}  {what}")
+        return not ok
+    with tempfile.TemporaryDirectory() as build, tempfile.TemporaryDirectory() as engine:
+        (Path(build) / "a.c.ci").write_text(SELFTEST_CI)
+        (Path(engine) / "lumilang.c").write_text("static int kept(int x)\n{\n")
+        gone = {"lumilang.c:kept": {}, "lumilang.c:gone": {}, "cJSON_Delete": {}}
+        stale = stale_levels(json.loads(CONFIG.read_text()).get("levels", {}))
+        return (failed(check(build, None, None, {**base, "levels": {"gone": {"depth": 4, "bytes": 999}}}) == 1,
+                       "a level whose function the build graph lacks fails by name instead of raising")
+                + failed(stale_levels(gone, Path(engine)) == ["lumilang.c:gone"],
+                         "a lumilang.c level the engine no longer defines is named; one it defines and a third party's are not")
+                + failed(not stale, f"the lumilang.c levels of stackbound.json that the engine no longer defines: {stale}"))
 
 
 def selftest():
@@ -672,6 +701,11 @@ def selftest():
                                              "levels": {"mid": {"depth": 4, "bytes": budget}}})
                 bad += got != want
                 print(f"  {'ok  ' if got == want else 'FAIL'}  a level of 250 B against a budget of {budget}")
+            for budget, want in ((200, 0), (199, 1)):   # leaf re-enters once: not a part of mid's level, which is mid alone
+                got = check(d2, None, None, {**base, "reentry": {"mid": "declared", "leaf": "declared"},
+                                             "levels": {"mid": {"depth": 4, "bytes": budget}}})
+                bad += got != want
+                print(f"  {'ok  ' if got == want else 'FAIL'}  a level without its re-entered function, 200 B against a budget of {budget}")
             # task 100 + 3 x mid 200 + 2 x leaf 50 + cb 400 + context 10 = 1210
             deep = {**base, "recursion": {"mid": {"depth": 3, "why": "declared"}}}
             for stack, want, what in ((1620, 0, "a declared depth is counted: 1210 fits 1215"),
@@ -687,6 +721,7 @@ def selftest():
             got = check(d3, None, None, base)
             bad += got != 0
             print(f"  {'ok  ' if got == 0 else 'FAIL'}  a .ci no compile of this build wrote is not read")
+    bad += selftest_stale(base)
     print("stackbound selftest:", "FAIL" if bad else "ok")
     return 1 if bad else 0
 

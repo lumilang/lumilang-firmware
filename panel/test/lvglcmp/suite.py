@@ -76,6 +76,7 @@ DETERMINISM
   it has not been observed to here.
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -90,6 +91,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 SCENARIOS = HERE / "scenarios.json"
 BASELINE = HERE / "baseline.json"
+# The raw arm, measured once on the last tree whose LVGL linked its objects with their patches (#4145), and never run again:
+# its figures, and the frame buffers of the `gap` scenarios gzipped by digest.
+NATIVE = ROOT / "benchmarks" / "lvglcmp-native.json"
 
 # How much worse a figure may get before `check` fails, per metric.
 #
@@ -149,29 +153,44 @@ def refuse_the_mock(binary):
                  f"cascade, which are most of a render.")
 
 
+SCALE_SCREENS = ("scale41", "knurl121")   # the dials, written as `scale` nodes, which a panel is sent lowered (UI-31)
+
+
+def generated_document(scenario, binary, scratch):
+    """The document the lumilang arm generates for `scenario`, as the arm wrote it: the arm's `--dump-doc`, a build and nothing else."""
+    (Path(scratch) / "generated").mkdir(exist_ok=True)   # apart from the resolved copy, which libdoc writes under the same name
+    path = Path(scratch) / "generated" / f"{scenario['id']}.lumi.json"
+    done = subprocess.run([str(binary), "--screen", scenario["screen"], "--n", str(scenario.get("n", 1)), "--op", "build",
+                           "--dump-doc", str(path)], capture_output=True, text=True)
+    if done.returncode or not path.exists():
+        sys.exit(f"{binary} wrote no document for {scenario['id']}: exit {done.returncode}\n{done.stderr[-300:]}")
+    return path
+
+
 def argv_for(sc, binary, tmp, fb=None):
-    a = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
+    argv = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
          "--op", sc["op"]]
     if "scroll" in sc:
-        a += ["--scroll", str(sc["scroll"])]
+        argv += ["--scroll", str(sc["scroll"])]
     if "cycles" in sc:
-        a += ["--cycles", str(sc["cycles"])]
+        argv += ["--cycles", str(sc["cycles"])]
     if sc["op"] == "swap":
-        a += ["--swap-to", sc.get("swap_to", "grid"),
+        argv += ["--swap-to", sc.get("swap_to", "grid"),
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
-        a += ["--hoist"]
-    if "doc" in sc:
+        argv += ["--hoist"]
+    if "doc" in sc or sc["screen"] in SCALE_SCREENS:
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
-        a += ["--doc", str(libdoc.resolved_path(ROOT / sc["doc"], tmp))]
-        if "state" in sc:
-            p = Path(tmp) / (sc["id"] + ".state")
-            p.write_text(sc["state"])
-            a += ["--state-file", str(p)]
+        doc = ROOT / sc["doc"] if "doc" in sc else generated_document(sc, binary, tmp)
+        argv += ["--doc", str(libdoc.resolved_path(doc, tmp))]
+    if "doc" in sc and "state" in sc:
+        state_path = Path(tmp) / (sc["id"] + ".state")
+        state_path.write_text(sc["state"])
+        argv += ["--state-file", str(state_path)]
     if fb:
-        a += ["--fb", fb]
-    return a
+        argv += ["--fb", fb]
+    return argv
 
 
 # One name per measured region. The two `sheet` ops are the only ones whose
@@ -354,9 +373,38 @@ def record_identity(scenario, arms, measured, results):
 
 def record_pixels(scenario, results, scratch):
     """How many pixels a `gap` scenario's two arms differ in: they draw different screens, and by how much is a figure."""
-    if scenario.get("gap") and len(results["scenarios"][scenario["id"]]["arms"]) > 1:
+    arms = results["scenarios"][scenario["id"]]["arms"]
+    if scenario.get("gap") and len(arms) > 1:
+        native = NATIVE.with_name(NATIVE.stem) / f"{arms['raw'].get('fb')}.fb.gz"
+        Path(f"{scratch}/{scenario['id']}.raw.fb").write_bytes(gzip.decompress(native.read_bytes()))
         results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
             f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.raw.fb")
+
+
+def ladder(binary, plan):
+    """Per screen, the arm's rows at growing N up to the first that fails or is refused: the largest N up is its ceiling."""
+    rows = {}
+    for screen, counts in plan.items():
+        rows[screen] = []
+        for count in counts:
+            out, _, status = sh([str(binary), "--screen", screen, "--n", str(count), "--op", "build"])
+            pool, refused = at(out, "POOL"), bool(at(out, "REFUSED"))
+            rows[screen].append({"n": count, "rc": status, "refused": refused, "pool_max": max((row["max_used"] for row in pool), default=None)})
+            if status or refused:
+                break
+    return rows
+
+
+def ceiling(rows):
+    """The largest N an arm put up, per screen."""
+    return {screen: max((row["n"] for row in screen_rows if not row["rc"] and not row["refused"]), default=0)
+            for screen, screen_rows in rows.items()}
+
+
+def native_arm():
+    """NATIVE's record: the raw arm's row per scenario, and its sections."""
+    record = json.loads(NATIVE.read_text())
+    return record["scenarios"], record["sections"], f"; the raw arm from {NATIVE.relative_to(ROOT)} ({record['commit'][:12]}, not re-run)"
 
 
 def run(bindir, quick=False, no_ir=False):
@@ -367,32 +415,37 @@ def run(bindir, quick=False, no_ir=False):
         plan = plan[:4]
 
     need_valgrind_unless_no_ir(no_ir)
-    have = [a for a in ("lumilang", "raw", "fastpath")
+    have = [a for a in ("lumilang", "fastpath")
             if (bindir / f"cmp.{a}.os").exists()]
     for a in have:
         refuse_the_mock(bindir / f"cmp.{a}.os")
+    native, native_sections, native_note = native_arm()
 
     res = {
         "taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block "
-                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale and lv_line on, with patch 0015, for the raw scale screens",
-        "arms": have,
-        "sections": {a: sections(bindir, a) for a in have},
+                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale and lv_line on, with patch 0015, for the raw scale screens" + native_note,
+        "arms": have + ["raw"],
+        "sections": {**{a: sections(bindir, a) for a in have}, "raw": native_sections},
         "scenarios": {},
         "identity": [],
         "pending_diff": [],
         "pending_done": [],
     }
     for sc in plan:
-        arms = [a for a in sc["arms"] if a in have]
+        arms = [a for a in sc["arms"] if a in res["arms"]]
         if not arms:
             continue
-        row = {a: measure(sc, a, bindir, tmp, no_ir) for a in arms}
+        row = {a: native.get(sc["id"], {"error": "not in the native record"}) if a == "raw" else measure(sc, a, bindir, tmp, no_ir)
+               for a in arms}
         res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
         record_identity(sc, arms, row, res)
         record_pixels(sc, res, tmp)
         print(f"  {sc['id']}", file=sys.stderr)
     res["gaps"] = gap_rows(res, plan)
+    steps = {screen: counts for screen, counts in json.loads(SCENARIOS.read_text())["ladder"].items() if screen != "why"}
+    res["ladder"] = {"lumilang": ladder(bindir / "cmp.lumi.os", steps), "raw": json.loads(NATIVE.read_text())["ladder"]}
+    print(f"  ladder ceiling: lumilang {ceiling(res['ladder']['lumilang'])}, raw {ceiling(res['ladder']['raw'])}", file=sys.stderr)
     return res
 
 

@@ -222,9 +222,8 @@ esp_err_t board_display_init(lv_display_t **out_disp)
 
     lv_display_set_flush_cb(disp, flush_cb);
     /* @req UI-127. The bench's panel has no bus: the join prices a band and a pixel by the CPU alone. */
-    extern uint32_t lv_refr_join_slack_px;
-    lv_refr_join_slack_px = board_io_join_slack_px(&(board_io_flush_board_t) {.bus = BOARD_IO_FLUSH_VIRTUAL,
-                                                                              .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ});   /* any CPU: 1000 */
+    lumilang_set_join_slack(board_io_join_slack_px(&(board_io_flush_board_t) {.bus = BOARD_IO_FLUSH_VIRTUAL,
+                                                                          .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ}));   /* any CPU: 1000 */
     /* @req HW-70. The bench is an rgb panel: it turns on the CPU, in bands only (a direct framebuffer has no
      * flush to turn). Nothing is stored here: the bench has no board configuration. */
     pixel_fix_panel_t glass = {.bus = "rgb", .pixel_aspect = BOARD_PIXEL_ASPECT,
@@ -267,25 +266,16 @@ bool panel_touch_calibrate(const int *x, const int *y, const int *raw_x, const i
     return false;
 }
 
-static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+static void touch_read(void)
 {
-    (void) indev;
     s_touch_samples += g_board_pointer.pressed;
-    lumilang_touch_sample(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
-    data->point.x = g_board_pointer.x;
-    data->point.y = g_board_pointer.y;
-    data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED
-                                          : LV_INDEV_STATE_RELEASED;
+    lumilang_input(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
 }
 
-esp_err_t board_touch_init(lv_indev_t **out_indev)
+esp_err_t board_touch_init(void)
 {
-    lv_indev_t *indev = lv_indev_create();
-    ESP_RETURN_ON_FALSE(indev, ESP_ERR_NO_MEM, TAG, "lv_indev_create");
-    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(indev, touch_read_cb);
+    ESP_RETURN_ON_FALSE(lumilang_pointer_start(touch_read), ESP_ERR_NO_MEM, TAG, "pointer clock");
     ESP_LOGI(TAG, "virtual touch registered (driven by the sim control channel)");
-    *out_indev = indev;
     return ESP_OK;
 }
 

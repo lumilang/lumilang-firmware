@@ -4,7 +4,8 @@
     python3 panel/test/test_epd_frame.py [--frame-only] [--faces T,D] [--out DIR]
 
 1. Builds test_epd_frame.c against harness.py's host LVGL with panel/main/epd_frame.h
-   and runs it: the pack, the wire, what LVGL hands the pack, and the code screen of a board without touch.
+   and runs it: the pack, the wire, what LVGL hands the pack, and a text's and a run's letter and line space as LVGL
+   measures them (UI-7). The code screen of a board without touch is test_confirm_pattern.py's.
 2. Boots the shipped set as the NM-EPD-420 with a stored dark theme (HOST_EPD=1
    LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
    each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
@@ -14,11 +15,13 @@
 3. Edges (panel/test/epd_crisp.lumi.json): circles mirror-symmetric on both axes, strokes
    whole pixels and no thinner than 1, filled shapes one run a row, equal flex cells equal,
    stems unbroken, no isolated ink pixel. --out keeps the pictures.
-4. Renders the same examples as a tri-colour board (`--color epd-bwy`, `epd-bwr`): every pixel one of the three
+4. Presses three step keys 70 ms apart on the same board (scenarios/epd-key-burst.yml, HOST_EPD=1): no frame until
+   the burst's last key, then one; three keys a second apart draw one each (UI-101).
+5. Renders the same examples as a tri-colour board (`--color epd-bwy`, `epd-bwr`): every pixel one of the three
    inks as LVGL's RGB565 widens them, no dither, no blend; and lumilang's `light` token lands on the yellow ink.
-Exit 0 passed, 1 failed, 2 could not build.
+Exit 0 passed, 1 failed (a screen, or the e-paper scenario stopped before its end), 2 could not build.
 
-@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102 @req HW-106
+@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102 @req UI-101
 """
 import json
 import os
@@ -36,6 +39,7 @@ from render_test_util import png_rgb, read_rgb, render_binary  # noqa: E402
 
 W, H = 400, 300   # boards/nm-epd-420.yml
 SCENARIO = ROOT / "plugin" / "host" / "scenarios" / "epd-pure.yml"
+BURST = ROOT / "plugin" / "host" / "scenarios" / "epd-key-burst.yml"
 EXAMPLES = ("clock-face", "bar-progress", "energy-flow", "espresso")
 CRISP = ROOT / "panel" / "test" / "epd_crisp.lumi.json"
 FACES = ("D", "T")
@@ -44,13 +48,13 @@ STROKES = {"h1": 1, "h2": 2, "h3": 3, "ht": 1, "v1": 1, "v2": 2, "v3": 3}   # ht
 
 def frame_test():
     try:
-        lib = harness.build_lvgl(quiet=True)
+        lib = harness.build_lvgl(quiet=True, depth=harness.WITH_OBJECTS)
         exe = harness.BUILD / "test_epd_frame"
         flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{ROOT / 'components' / 'board_io' / 'include'}",
                   f"-I{harness.HOST / 'shim'}"]
-                 + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags() + harness.MONO_FLAGS)
-        sources = [ROOT / "panel" / "test" / "test_epd_frame.c", ROOT / "panel" / "main" / "confirm_pattern.c"]
-        sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with (HW-106)
+                 + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags(harness.WITH_OBJECTS) + harness.MONO_FLAGS)
+        sources = [ROOT / "panel" / "test" / "test_epd_frame.c"]
+        sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with
         objects, _ = harness.compile_all([(path, "epd_frame__" + path.stem) for path in sources], flags,
                                       harness.BUILD / "obj-epd-frame", "test_epd_frame")
         harness.link(objects, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])
@@ -103,6 +107,18 @@ def screens(out, faces):
             print(f"FAIL  {faces} {png.stem}: text cut at 400x300: {cut}")
             fails += 1
     return fails
+
+
+def key_burst(out):
+    """UI-101: a burst of keys draws no frame until its last key, then one; keys apart draw one each."""
+    r = subprocess.run([sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "os", "--scenario", str(BURST),
+                        "--out", str(out)], capture_output=True, text=True, env={**os.environ, "HOST_EPD": "1"})
+    if r.returncode:
+        print(r.stdout[-2000:] + r.stderr[-2000:])
+        print("FAIL  key burst: UI-101, the e-paper key burst's frames are not as epd-key-burst.yml expects")
+        return 1
+    print("ok    key burst: three keys 70 ms apart drew once, after the last")
+    return 0
 
 
 def cut_labels(widgets):
@@ -294,10 +310,10 @@ def main():
             (out / f).mkdir(exist_ok=True)
             got = screens(out / f / "os", f)
             if got is None:
-                print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
-                return 2
+                print(f"FAIL  test_epd_frame: UI-96, the e-paper scenario ({f}) did not run to its end; harness.py os's tail is above")
+                return 1
             fails += got + examples(out / f, f) + edges(out / f, f)
-        fails += colour_examples(out)
+        fails += colour_examples(out) + key_burst(out / "burst")
     print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white or not crisp")
     return 1 if fails else 0
 

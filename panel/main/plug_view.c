@@ -19,12 +19,6 @@
 #include "plug_view.h"
 #include "lumilang_theme.h"
 
-luminode_doc_t *plug_view_tree(uint64_t *fp, size_t *len)
-{
-    plug_doc_t *doc = plug_view_take();
-    return doc ? plug_doc_unwrap(doc, fp, len) : NULL;
-}
-
 /* A state as the render hook got it, as the renderer takes it. */
 static const char *state_in(const char *state_json)
 {
@@ -41,7 +35,8 @@ static esp_err_t view_in(const char *doc, const char *state_json, lumilang_repor
     if (doc != plug_view_doc) return lumilang_load(doc == plug_view_keep ? NULL : doc, state_json, rep);
     uint64_t fp = 0;
     size_t len = 0;
-    luminode_doc_t *tree = plug_view_tree(&fp, &len);
+    plug_doc_t *taken = plug_view_take();   /* NULL: none handed over */
+    luminode_doc_t *tree = taken ? plug_doc_unwrap(taken, &fp, &len) : NULL;   /* first: the call reads fp and len as arguments */
     return lumilang_load_parsed(tree, fp, len, state_json, rep);
 }
 

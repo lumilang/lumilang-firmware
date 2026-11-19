@@ -656,8 +656,7 @@ function makeFingerprint(env) {
       if (F.skipNext) { F.skipNext = false; env.send('screen skip'); }   // "Install anyway": the owner chose to keep it unchecked
       countdown();
     } else if (message.state === 'reached' && !confirm.reached.includes(message.corner)) confirm.reached.push(String(message.corner));
-    else if (message.state === 'missed') confirm.msg = t('confirm.missed', {n: Number(message.misses) || 1, of: Number(message.of) || 3});
-    else if (message.state === 'digits') confirm.msg = message.right ? null : t('confirm.wrong', {tries: Number(message.tries_left) || 0});
+    else if (['missed', 'digits', 'derived'].includes(message.state)) confirmNote(confirm, message, t);
     else if (message.state === 'kept' || message.state === 'reverted') { glassSaid(message); return; }
     renderConfirm();
   }
@@ -718,7 +717,7 @@ function makeFingerprint(env) {
     F.t.flash1 = now();
     F.outcome = compact({confirmed: confirmed(), success: verified() || null});
     const pr = proofOf(identifying() && F.raw ? await report('outcome') : null);
-    if (!pr && F.confirm && F.confirm.touched) { proofNotAsked(); return; }   // @req WEB-25 four corners touched already proved this screen
+    if (F.confirm && F.confirm.state === 'kept') { proofNotAsked(); return; }   // @req WEB-25 the glass kept it (corners, key or code): no proof
     F.digits = pr ? pr.digits : digits();
     F.proof = {url: pr ? pr.url : null};
     F.t.screen0 = now();
@@ -1165,6 +1164,12 @@ function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds, orient}) {
   }
   $('fpConfirmHead').innerHTML = confirmHeadHtml(confirm, seconds, tx);
 }
+// @req WEB-91. The line under the corners: a miss, wrong digits, and once the panel worked the touch setting out (`derived`) a sentence that stays to the verdict.
+function confirmNote(confirm, message, translate) {
+  if (message.state === 'derived') confirm.derived = true;
+  confirm.msg = message.state === 'missed' ? translate('confirm.missed', {n: Number(message.misses) || 1, of: Number(message.of) || 3})
+    : message.state === 'digits' && !message.right ? translate('confirm.wrong', {tries: Number(message.tries_left) || 0}) : null;
+}
 function confirmHeadHtml(confirm, seconds, tx) {
   const touch = confirm.input === 'touch', typed = typedInput(confirm);
   return '<strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + (seconds === null ? tx('confirm.patient') : tx('confirm.left', {seconds}));
@@ -1176,6 +1181,7 @@ function confirmCardHtml(confirm, tx, escapeHtml) {
     (typed ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
       '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
     (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + ' ' + tx('confirm.paper.check') + '</p>' : '') +
+    (confirm.derived ? '<p class="hint">' + tx('confirm.derived') + '</p>' : '') +
     (confirm.msg ? '<p class="hint">' + escapeHtml(confirm.msg) + '</p>' : '') +
     '<p>' + (touch ? '<button class="link" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button> ' : '') +   // @req WEB-82: two buttons at most, the rest are links
     '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button> ' +

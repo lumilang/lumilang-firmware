@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_scope.c: UI-58's component scopes, LVGL faked.
+"""Build and run test_lumilang_scope.c: UI-58's component scopes, on the records build.
 
     python3 panel/test/test_lumilang_scope.py          build and run everything
     python3 panel/test/test_lumilang_scope.py --help   this text
@@ -14,8 +14,9 @@ the scope the oracle writes the instance in, and each repeat's copies are
 numbered 0..total-1, and the written-out document's JSON depth is the one
 lumilangcheck's jsonDepth() counts. Every document in the tree has its widget
 depth counted by lumilang.c's cost_walk() as lumilangcheck's widgetDepth() does
-(DEV-21). Exits non-zero on any difference. Two counts in the source:
-the files that name a component scope, and the places that read a state name.
+(DEV-21). Exits non-zero on any difference. Three counts in the source, a
+line each: the files that name a component scope, the places that read a
+state name, and the one call that puts a scope's prefix on a name.
 
 @req UI-58 @req UI-79 @req UI-82 @req DEV-21
 """
@@ -69,15 +70,17 @@ def call_sites(pattern):
 
 
 def counts():
-    """UI-79 and UI-82: files naming a component scope, and readers of a state name."""
+    """UI-79 and UI-82, a line each: files naming a component scope, readers of a state name, the prefixed read."""
     files = [p.name for p in SOURCES if NAMES_SCOPE.search(p.read_text())]
     readers = call_sites(r"\blumis_state\(")
     prefixed = call_sites(r"\blumiv_get_name2\(")
-    ok = len(files) <= SCOPE_FILES and sum(readers.values()) <= STATE_READERS and prefixed == {"lumilang_scope.inc": 1}
-    detail = "" if ok else f" files {files} readers {readers}"
-    print(f"  {'ok  ' if ok else 'FAIL'}  {len(files)} file(s) name a component scope (at most {SCOPE_FILES}); "
-          f"{sum(readers.values())} lumis_state call(s) (at most {STATE_READERS}); prefixed reads {prefixed}{detail}")
-    return [] if ok else ["counts"]
+    held = [(len(files) <= SCOPE_FILES, f"{len(files)} file(s) name a component scope (at most {SCOPE_FILES})", files),
+            (sum(readers.values()) <= STATE_READERS, f"{sum(readers.values())} lumis_state call(s) (at most {STATE_READERS})",
+             readers),
+            (prefixed == {"lumilang_scope.inc": 1}, "a scope's prefix is put on a name by one call, in lumilang_scope.inc", prefixed)]
+    for ok, claim, found in held:
+        print(f"  {'ok  ' if ok else 'FAIL'}  {claim}{'' if ok else f': {found}'}")
+    return [claim for ok, claim, _ in held if not ok]
 
 
 def scopes(path):
@@ -141,4 +144,4 @@ if __name__ == "__main__":
     tmp = fc.tmpdir("scope-")
     docs = fc.resolved_docs(DOCS + [f for f in TREE if f not in DOCS], tmp)
     env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
-    raise SystemExit(fc.run_then("test_lumilang_scope", __doc__, lambda: compare(tmp, docs), env))
+    raise SystemExit(fc.run_then("test_lumilang_scope", __doc__, lambda: compare(tmp, docs), env, records=True))

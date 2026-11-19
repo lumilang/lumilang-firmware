@@ -12,14 +12,6 @@
    19,
    55
   ],
-  "lumilang/engine/lumilang_shapes.inc::shapes_bindings": [
-   16,
-   31
-  ],
-  "lumilang/engine/lumilang_shapes.inc::text_reads_tick": [
-   16,
-   14
-  ],
   "lumilang/engine/lumilang_value.inc::compile_binary": [
    16,
    27
@@ -51,14 +43,6 @@
   "lumilang/engine/lumilang_value_number.inc::number_of_digits": [
    26,
    34
-  ],
-  "lumilang/engine/lumilang_value_number.inc::number_text": [
-   29,
-   53
-  ],
-  "lumilang/engine/luminode.c::on_string": [
-   16,
-   24
   ],
   "lumilang/fuzz/lumilang_mutation.c::expression_text": [
    17,
@@ -94,7 +78,7 @@
   ],
   "panel/main/ctrl_channel.c::handle_line": [
    40,
-   133
+   132
   ],
   "panel/main/ctrl_channel.c::heaptrace_verb": [
    17,
@@ -114,15 +98,11 @@
   ],
   "panel/main/main.c::lvgl_task": [
    17,
-   126
+   123
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
    109
-  ],
-  "panel/main/panel_gesture.c::handle_show": [
-   16,
-   85
   ],
   "panel/main/panel_ota_mqtt.c::do_begin": [
    23,
@@ -131,10 +111,6 @@
   "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
    17,
    66
-  ],
-  "panel/main/ui_settings.c::build": [
-   21,
-   405
   ],
   "panel/test/test_dma_chunk.c::property": [
    20,
@@ -145,8 +121,8 @@
    21
   ],
   "panel/test/test_lumilang_value_corpus.c::corpus": [
-   27,
-   58
+   25,
+   55
   ],
   "panel/tools/espsim.py::cmd_bridge": [
    19,
@@ -203,10 +179,6 @@
   "plugin/host/os/host_scenario.c::main": [
    40,
    261
-  ],
-  "plugin/host/os/host_scenario.c::reveal": [
-   22,
-   72
   ],
   "plugin/host/real/real_cap_https.c::request_ok": [
    22,
@@ -426,7 +398,7 @@
   ],
   "tools/fpflow.js::makeFingerprint": [
    3,
-   676
+   675
   ],
   "tools/heaptrace.py::_report": [
    25,
@@ -541,6 +513,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 26910,
+ "measured": 28478,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

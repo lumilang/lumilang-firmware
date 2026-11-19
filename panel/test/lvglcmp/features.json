@@ -84,7 +84,6 @@
     "lumilang_document.inc",
     "lumilang_report.inc",
     "lumilang_claim.inc",
-    "lumilang_layer.inc",
     "lumilang_port_esp.c",
     "lumilang_fonts.c",
     "lumilang_theme.h",
@@ -187,12 +186,9 @@
    "lvgl": "lv_button, LV_STATE_PRESSED, events",
    "eq": "same",
    "parts": [
-    "lumilang_button.inc",
     "lumilang_press.inc",
-    "lumilang_hold.inc",
     "lumilang_hit.inc",
     "lumilang_hit_math.h",
-    "lumilang_zone.inc",
     "lumilang_zone_math.h"
    ]
   },
@@ -453,7 +449,6 @@
    "lvgl": "a 1-bit board's own fonts and LV_COLOR_FORMAT_I1; a colour board never ships them",
    "eq": "same",
    "parts": [
-    "lumilang_ink.inc",
     "mono_d_title_22.c",
     "mono_d_body_18.c",
     "mono_d_label_14.c",

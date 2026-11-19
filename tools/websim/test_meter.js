@@ -10,6 +10,7 @@
  * @req MEA-3
  */
 import { readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, resident } from "./wasi.js";
@@ -42,6 +43,14 @@ const check = (ok, msg) => {
     console.log(`${ok ? "ok  " : "FAIL"} ${msg}`);
 };
 
+/* A document with its `use` inlined as the product sends it (lumilang/libdoc.py), which a records-only module needs. */
+function resolved(path) {
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); import libdoc; sys.stdout.write(libdoc.resolved_text(sys.argv[2]))";
+    const done = spawnSync("python3", ["-c", code, join(ROOT, "lumilang"), path], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    if (done.status !== 0) throw new Error(`libdoc could not resolve ${path}: ${done.stderr}`);
+    return done.stdout;
+}
+
 /* A scenario's document, its state and the retarget, from its example. */
 function scenario(s) {
     const dir = join(ROOT, "lumilang", "examples", s.example);
@@ -49,7 +58,7 @@ function scenario(s) {
     const state = JSON.parse(read(`${s.example}.state.json`));
     let patch = typeof s.again === "string" ? JSON.parse(read(s.again)) : s.again;
     if (Array.isArray(patch)) patch = patch[0];
-    return { doc: read(`${s.example}.lumi.json`), state: JSON.stringify(state),
+    return { doc: resolved(join(dir, `${s.example}.lumi.json`)), state: JSON.stringify(state),
              again: JSON.stringify({ ...state, ...patch }) };
 }
 
@@ -87,6 +96,9 @@ async function frames(mod, s, n, dt, tree) {
     return seq;
 }
 
+/* A frame's work as the docs page counts it: the timers and LumiLang's frame, less the flush, which on a board is DMA. */
+const frameWork = (sc) => sc.lv_timer_handler + sc.lumilang_refresh_now - sc.flush_cb;
+
 /* The docs page's count per second (LumiLangScreen.jsx) over `ms` of resumed
  * frames `dt` apart, sunburst fed a new `levels` every 240 ms as its page is. */
 async function perSecond(dt, ms = 3000) {
@@ -94,7 +106,7 @@ async function perSecond(dt, ms = 3000) {
     const levels = JSON.parse(readFileSync(join(dir, "sunburst.sequence.json"), "utf8"));
     const meter = createMeter(modM);
     const inst = await resident(modM, { env, meter });
-    inst.files.set("doc.lumi.json", readFileSync(join(dir, "sunburst.lumi.json")));
+    inst.files.set("doc.lumi.json", enc.encode(resolved(join(dir, "sunburst.lumi.json"))));
     let work = 0, prev = null;
     for (let t = 0; t < ms; t += dt) {
         const state = JSON.stringify(levels[Math.floor(t / 240) % levels.length]);
@@ -103,7 +115,7 @@ async function perSecond(dt, ms = 3000) {
         if (t) a.push("--resume", "--same-doc");
         inst.files.set("cmd", enc.encode(a.join("\0")));
         const sc = meter.measure(() => inst.call()).meter.scopes;
-        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_patch : 0);
+        if (t) work += frameWork(sc) + (state !== prev ? sc.lumilang_patch : 0);
         prev = state;
     }
     return work * 1000 / (ms - dt);
@@ -124,15 +136,19 @@ async function checks() {
           "20 resumed frames: metered and plain modules draw identical pixels");
     check(JSON.stringify(m1.map((f) => f.m)) === JSON.stringify(m2.map((f) => f.m)),
           "20 resumed frames: per-frame, per-scope and per-widget counts identical across instances");
-    const last = m1[m1.length - 1];
-    const nodes = (last.stdout.match(/^@@W /gm) || []).length;
+    const [first, last] = [m1[0], m1[m1.length - 1]];
+    const nodes = (first.stdout.match(/^@@W /gm) || []).length;
     const drawn = last.m.widgets.reduce((n, w) => n + w.draw, 0);
-    const unmapped = last.m.widgets.filter((w) => !(w.node >= 0 && w.node < nodes));
-    // LVGL's bottom and sys layers are drawn but never dumped.
-    check(last.m.widgets.length > nodes / 2 && unmapped.length <= 2,
-          `drawn widgets map to the ${nodes} @@W lines (${unmapped.length} unmapped: LVGL's own layers)`);
-    check(drawn === last.m.scopes.lv_obj_redraw,
-          `widget draws sum to the lv_obj_redraw scope (${drawn.toLocaleString()})`);
+    // The first frame draws every widget; a resumed one only what it repaints. LVGL's bottom and sys layers are drawn but never dumped.
+    const unmapped = first.m.widgets.filter((w) => !(w.node >= 0 && w.node < nodes));
+    check(first.m.widgets.length > nodes / 2 && unmapped.length <= 2,
+          `the first frame's ${first.m.widgets.length} drawn widgets map to its ${nodes} @@W lines (${unmapped.length} unmapped: LVGL's own layers)`);
+    // A records-only module (tree_draw) draws its records outside lv_obj_redraw too, where it owns the refresh.
+    const records = createMeter(modM).names.includes("tree_draw");
+    check(drawn === last.m.drawn && (records || drawn === last.m.scopes.lv_obj_redraw),
+          `widget draws sum to the ${records ? "outermost lv_obj_redraw and tree_draw scopes" : "lv_obj_redraw scope"} (${drawn.toLocaleString()})`);
+    check(first.m.drawn > 0 && frameWork(first.m.scopes) >= first.m.drawn,
+          `the first frame's work holds its draws (${frameWork(first.m.scopes).toLocaleString()} >= ${first.m.drawn.toLocaleString()})`);
 
     // Each divides the 240 ms feed, so every frame rate sees the same readings at the same moments.
     const rates = [await perSecond(16), await perSecond(48), await perSecond(120)];

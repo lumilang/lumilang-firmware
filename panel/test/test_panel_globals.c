@@ -1,13 +1,15 @@
 /*
- * The globals' injector (UI-89, HA-40, UI-125) on a fake clock and a fake cell: it feeds only what the document on the
- * glass declares, runs no timer for a document with none, and a key nothing reads moves nothing.
- * @req UI-89 @req HA-40 @req UI-125
+ * The globals' injector (UI-89, HA-40, UI-125, UI-164) on a fake clock, a fake cell and fake system figures: it feeds
+ * only what the document on the glass declares, runs no timer for a document with none, and a key nothing reads moves
+ * nothing.
+ * @req UI-89 @req HA-40 @req UI-125 @req UI-164
  *
  *     python3 panel/test/test_panel_globals.py
  */
 #include <stdlib.h>
 
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
+#define PANEL_GLOBALS_FIGURES
 #include "panel_globals.c"   /* the injector itself, its port swapped for the fake clock below */
 
 bool panel_time_now(time_t *out) { (void) out; return false; }
@@ -22,10 +24,24 @@ static char got[256];
 
 static bool fake_now(int64_t *ms) { *ms = s_ms; return s_synced; }
 
+/* The board's system figures, as panel_globals.c reads them on a chip: what this board can read, each read counted. */
+static unsigned s_readable;
+static unsigned s_started;
+static int32_t s_figure[S_N];
+static int s_reads;
+static unsigned system_readable(void) { return s_readable; }
+static void system_start(unsigned want) { s_started = want; }
+static bool system_read(unsigned key, int32_t *value)
+{
+    s_reads++;
+    *value = s_figure[key];
+    return true;
+}
+
 /* `seconds` of wall clock in the UI loop's 100 ms steps, the injector serviced at each, as main.c does. */
 static void run_clock(int seconds)
 {
-    for (int i = 0; i < seconds * 10; i++) {
+    for (int step = 0; step < seconds * 10; step++) {
         s_ms += 100;
         s_fires += panel_globals_service();
     }
@@ -49,30 +65,26 @@ static void open_doc(const char *doc)
 {
     lumilang_report_t rep;
     world();
-    lvmock_defer_async(true);
     s_ms = 1759399200000LL + 500;   /* 2025-10-02 10:00:00.5 UTC */
     s_fires = 0;
     s_synced = true;
     s_paper = false;
+    s_reads = 0;
     panel_globals_battery(&(panel_battery_t) { .shown = PANEL_BATTERY_NONE });
     panel_globals_init(fake_now);
-    render(doc, NULL, &rep);
+    rig_load(doc, NULL, &rep);
 }
 
 static void an_hour_document_patches_once_an_hour(void)
 {
     open_doc(DECL("\"g.time.hour\":12", "g.time.hour"));
-    int before = patches();
-    render_t was = { .screen_before = lvmock_serial(lv_screen_active()) };
-    lvmock_trace_reset();
+    int before = patches(), builds = lumilang_builds_debug();
     run_clock(3600);
-    was.created = lvmock_created();
-    was.screen_after = lvmock_serial(lv_screen_active());
-    const char *hour = lv_label_get_text(by_id(lv_screen_active(), "l"));
+    const char *hour = rig_text("l");
     snprintf(got, sizeof got, "hour \"%s\", %d patches, %d timer callbacks, period %u ms", hour,
              patches() - before, s_fires, (unsigned) panel_globals_period());
     expect("binding only g.time.hour, an hour of seconds is one patch and a minute timer, no seconds",
-           patches() - before == 1 && s_fires <= 61 && panel_globals_period() > 1000 && !strcmp(hour, "11") && !rebuilt(&was));
+           patches() - before == 1 && s_fires <= 61 && panel_globals_period() > 1000 && !strcmp(hour, "11") && lumilang_builds_debug() == builds);
 }
 
 static void a_document_without_globals_runs_no_timer(void)
@@ -104,25 +116,92 @@ static void before_a_sync_only_valid_is_fed(void)
           "{\"type\": \"label\", \"id\": \"v\", \"text\": \"{g.time.valid}\"}]}}");
     s_synced = false;
     run_clock(120);
-    snprintf(got, sizeof got, "text \"%s\"", lvmock_all_text(lv_screen_active()));
-    expect("an unsynced clock shows the declared defaults and valid 0", strstr(lvmock_all_text(lv_screen_active()), "12") &&
-           strstr(lvmock_all_text(lv_screen_active()), "0"));
+    snprintf(got, sizeof got, "text \"%s\"", rig_all_text());
+    expect("an unsynced clock shows the declared defaults and valid 0", strstr(rig_all_text(), "12") && strstr(rig_all_text(), "0"));
+}
+
+/* `keys` joined with commas, as test_panel_globals.py hands globals.json's. */
+static const char *joined(const char *const *keys, int count, char *out, size_t size)
+{
+    out[0] = 0;
+    for (int at = 0; at < count; at++) snprintf(out + strlen(out), size - strlen(out), "%s%s", at ? "," : "", keys[at]);
+    return out;
 }
 
 static void the_table_is_the_contract(void)
 {
-    const char *want = getenv("GLOBALS_KEYS"), *battery = getenv("BATTERY_KEYS");   /* globals.json's, from test_panel_globals.py */
-    char have[160] = "", cells[100] = "";
-    for (int k = 0; k < K_N; k++) {
-        if (k) strcat(have, ",");
-        strcat(have, KEY[k]);
+    const char *want = getenv("GLOBALS_KEYS"), *battery = getenv("BATTERY_KEYS"), *system = getenv("SYSTEM_KEYS");
+    char have[160], cells[100], figures[100];
+    joined(KEY, K_N, have, sizeof have);
+    joined(BATTERY_KEY, B_N, cells, sizeof cells);
+    joined(SYSTEM_KEY, S_N, figures, sizeof figures);
+    snprintf(got, sizeof got, "firmware %.36s / %.36s / %.36s, contract %.36s / %.36s / %.36s", have, cells, figures, want ? want : "-",
+             battery ? battery : "-", system ? system : "-");
+    expect("the injector's keys are globals.json's time, battery and system keys",
+           want && !strcmp(want, have) && battery && !strcmp(battery, cells) && system && !strcmp(system, figures));
+}
+
+/* @req UI-164 ------------------------------------------------------------------------------------------------------ */
+
+static void a_document_without_system_keys_reads_no_figure(void)
+{
+    s_readable = (1u << S_N) - 1;
+    open_doc(DECL("\"g.time.minute\":0", "g.time.minute"));
+    run_clock(600);
+    int clock = s_reads;
+    open_doc("{\"lumilang\":1,\"id\":\"p\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}");
+    run_clock(600);
+    snprintf(got, sizeof got, "%d reads beside a minute clock, %d with no globals, sensor %s, period %u", clock, s_reads,
+             s_started ? "on" : "off", (unsigned) panel_globals_period());
+    expect("a document that declares no system key reads no system figure and starts no sensor",
+           clock == 0 && s_reads == 0 && !s_started && panel_globals_period() == 0);
+}
+
+static void system_keys_ride_the_clock_pass_once_a_second(void)
+{
+    s_readable = (1u << S_N) - 1;
+    open_doc("{\"lumilang\":1,\"id\":\"m\",\"globals\":{\"g.sys.heap\":0,\"g.sys.temp\":0,\"g.time.second\":0},"
+             "\"root\":{\"type\":\"col\",\"children\":[{\"type\": \"label\", \"id\": \"h\", \"text\": \"{g.sys.heap}\"},"
+             "{\"type\": \"label\", \"id\": \"t\", \"text\": \"{g.sys.temp}\"},{\"type\": \"label\", \"id\": \"s\", \"text\": \"{g.time.second}\"}]}}");
+    int before = patches();
+    for (int second = 0; second < 10; second++) {
+        s_figure[S_HEAP] = 100000 + second;
+        s_figure[S_TEMP] = 41;
+        run_clock(1);
     }
-    for (int at = 0; at < B_N; at++) {
-        if (at) strcat(cells, ",");
-        strcat(cells, BATTERY_KEY[at]);
-    }
-    snprintf(got, sizeof got, "firmware %.50s / %.50s, contract %.50s / %.50s", have, cells, want ? want : "-", battery ? battery : "-");
-    expect("the injector's keys are globals.json's time and battery keys", want && !strcmp(want, have) && battery && !strcmp(battery, cells));
+    int ticking = patches() - before;
+    char heap[16];
+    snprintf(heap, sizeof heap, "%s", rig_text("h"));
+    snprintf(got, sizeof got, "%d patches in 10 s, %d reads, heap \"%s\", temp \"%s\", sensor 0x%x, period %u", ticking, s_reads, heap,
+             rig_text("t"), s_started, (unsigned) panel_globals_period());
+    expect("declared system keys are fed once a second in the clock's patch pass, and only they are read",
+           ticking == 10 && s_reads <= 2 * 11 && !strcmp(heap, "100009") && !strcmp(rig_text("t"), "41")
+           && s_started == (1u << S_HEAP | 1u << S_TEMP) && panel_globals_period() == 1000);
+}
+
+static void an_unmoved_figure_makes_no_patch(void)
+{
+    s_readable = (1u << S_N) - 1;
+    open_doc(DECL("\"g.sys.heap_min\":0", "g.sys.heap_min"));
+    s_figure[S_HEAP_MIN] = 90000;
+    run_clock(1);
+    int before = patches();
+    run_clock(30);
+    snprintf(got, sizeof got, "%d patches in 30 s of an unmoved figure, %d reads", patches() - before, s_reads);
+    expect("a system figure that did not move makes no patch", patches() == before && s_reads >= 30);
+}
+
+static void a_figure_this_board_lacks_stays_cleared(void)
+{
+    s_readable = 1u << S_HEAP | 1u << S_HEAP_MIN | 1u << S_BLOCK;   /* no PSRAM, no sensor, no run-time count */
+    open_doc("{\"lumilang\":1,\"id\":\"c\",\"globals\":{\"g.sys.psram\":7,\"g.sys.temp\":8,\"g.sys.cpu\":9},"
+             "\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"{g.sys.psram} {g.sys.temp} {g.sys.cpu}\"}}");
+    s_figure[S_PSRAM] = s_figure[S_TEMP] = s_figure[S_CPU] = 55;
+    run_clock(10);
+    snprintf(got, sizeof got, "shows \"%s\", %d reads, sensor 0x%x, period %u", rig_text("l"), s_reads, s_started,
+             (unsigned) panel_globals_period());
+    expect("PSRAM, the chip's temperature and the load stay cleared where the board has none, and nothing ticks for them",
+           !strcmp(rig_text("l"), "7 8 9") && s_reads == 0 && !s_started && panel_globals_period() == 0);
 }
 
 /* @req UI-125 ------------------------------------------------------------------------------------------------------ */
@@ -138,7 +217,7 @@ static void take(uint8_t percent, uint8_t shown)
     panel_globals_battery(&reading);
 }
 
-static const char *level_text(void) { return lv_label_get_text(by_id(lv_screen_active(), "l")); }
+static const char *level_text(void) { return rig_text("l"); }
 
 /* An LCD stays awake: one reading a second; the level moves in steps of 5 and at most once a minute. */
 static void a_discharge_on_an_lcd_patches_a_step_at_a_time(void)
@@ -205,14 +284,14 @@ static void a_board_without_a_cell_feeds_present_zero_only(void)
              "{\"type\": \"label\", \"id\": \"s\", \"text\": \"{g.batt.state}\"},{\"type\": \"label\", \"id\": \"a\", \"text\": \"{g.batt.alert}\"},"
              "{\"type\": \"label\", \"id\": \"e\", \"text\": \"{g.batt.est}\"}]}}");
     panel_globals_battery(&(panel_battery_t) { .shown = PANEL_BATTERY_NONE });
-    lv_obj_t *screen = lv_screen_active();
-    snprintf(got, sizeof got, "present %s, level %s, state %s, alert %s, est %s; glass 0x%04x", lv_label_get_text(by_id(screen, "p")),
-             lv_label_get_text(by_id(screen, "l")), lv_label_get_text(by_id(screen, "s")), lv_label_get_text(by_id(screen, "a")),
-             lv_label_get_text(by_id(screen, "e")), (unsigned) panel_globals_battery_glass());
+    char shown[5][8];   /* rig_text() reuses one buffer: each copied before the next read */
+    const char *const IDS[5] = { "p", "l", "s", "a", "e" };
+    for (int label = 0; label < 5; label++) snprintf(shown[label], sizeof shown[label], "%s", rig_text(IDS[label]));
+    snprintf(got, sizeof got, "present %s, level %s, state %s, alert %s, est %s; glass 0x%04x", shown[0], shown[1], shown[2],
+             shown[3], shown[4], (unsigned) panel_globals_battery_glass());
     expect("a board that measures no cell feeds g.batt.present 0, and the other four show the document's defaults",
-           !strcmp(lv_label_get_text(by_id(screen, "p")), "0") && !strcmp(lv_label_get_text(by_id(screen, "l")), "77") &&
-           !strcmp(lv_label_get_text(by_id(screen, "s")), "3") && !strcmp(lv_label_get_text(by_id(screen, "a")), "2") &&
-           !strcmp(lv_label_get_text(by_id(screen, "e")), "2") && panel_globals_battery_glass() == PANEL_BATTERY_NONE);
+           !strcmp(shown[0], "0") && !strcmp(shown[1], "77") && !strcmp(shown[2], "3") && !strcmp(shown[3], "2") &&
+           !strcmp(shown[4], "2") && panel_globals_battery_glass() == PANEL_BATTERY_NONE);
 }
 
 /* The RTC record holds the glass's battery: a wake whose reading lands on the same step may skip its build, one whose
@@ -284,7 +363,7 @@ static void an_ignored_set_costs(void)
     open_doc(DECL("\"g.time.hour\":12", "g.time.hour"));
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
-    for (int i = 0; i < 1000000; i++) lumilang_value_set_number("g.time.minute", i & 1);
+    for (int set = 0; set < 1000000; set++) lumilang_value_set_number("g.time.minute", set & 1);
     clock_gettime(CLOCK_MONOTONIC, &b);
     double ns = ((b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec)) / 1e6;
     int r = lumilang_values_apply();
@@ -295,6 +374,8 @@ static void an_ignored_set_costs(void)
 
 RUN_ALL(an_hour_document_patches_once_an_hour, a_document_without_globals_runs_no_timer,
         seconds_tick_only_while_declared, before_a_sync_only_valid_is_fed, the_table_is_the_contract,
+        a_document_without_system_keys_reads_no_figure, system_keys_ride_the_clock_pass_once_a_second,
+        an_unmoved_figure_makes_no_patch, a_figure_this_board_lacks_stays_cleared,
         a_zone_is_a_posix_rule_or_refused, a_clock_stepped_back_still_feeds,
         a_discharge_on_an_lcd_patches_a_step_at_a_time, a_discharge_on_epaper_draws_a_step_at_a_time,
         a_document_without_battery_keys_moves_nothing, a_board_without_a_cell_feeds_present_zero_only,

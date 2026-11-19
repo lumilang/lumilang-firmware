@@ -21,17 +21,17 @@
  * Two things about it are the whole point and both are easy to get wrong.
  *
  * A tap is a coordinate, not a call. The step names a node; this resolves the
- * name to the widget LVGL laid out, takes its centre, and writes that point
- * into g_board_pointer - the same struct a CST816S writes on a real panel and
- * sim_control.c writes on the bench. LVGL hit-tests it, panel_gesture.c sees
- * it first (UI-3), the widget takes the press, lumilang.c turns the click into
- * the verb the document declared, and main.c's on_emit routes it. Nothing here
+ * name to its record's box, takes its centre, and writes that point into
+ * g_board_pointer - the same struct a CST816S writes on a real panel and
+ * sim_control.c writes on the bench. panel_gesture.c sees it first (UI-3),
+ * LumiLang hit-tests its records and turns the press into the verb the document
+ * declared, and main.c's on_emit routes it. Nothing here
  * calls a plugin's event(). A scenario that reached past the renderer would
  * prove that a plugin's switch statement works and nothing at all about the
  * screen, which is the part that breaks.
  *
  * One step is deliberately not a coordinate, and it is worth saying why here
- * rather than only where it is implemented. `scroll_to` names a widget and
+ * rather than only where it is implemented. `scroll_to` names a node and
  * puts it on the glass by moving its scrollable ancestors directly, because
  * getting a row onto the screen so that the next step can touch it is setup
  * and not the thing under test. Expressed as a stroke it would be a pixel
@@ -45,9 +45,9 @@
  * the same pixels on a loaded machine as on an idle one.
  *
  * What this file does *not* do is decide whether a run passed. It performs
- * steps and reports facts - what it tapped, what LVGL said was under the
- * finger, whether the runtime is at home, what the store is following, what
- * the OTA doubles counted - and scenario.py grades them against the
+ * steps and reports facts - what it tapped, what took the press, whether
+ * the runtime is at home, what the store is following, what the OTA doubles
+ * counted - and scenario.py grades them against the
  * expectations in the scenario. Keeping the judge out of the driver is what
  * lets a person add an expectation without recompiling anything.
  */
@@ -58,6 +58,7 @@
 #include <unistd.h>
 
 #include "lvgl.h"
+#include "lvgl_private.h"   /* the refresh timer's callback */
 
 #include "board.h"
 #include "cJSON.h"
@@ -78,6 +79,7 @@
 #include "lumilang_theme.h"
 #include "board_io_orient.h"
 #include "screen_confirm.h"
+#include "../../../panel/test/lvglcmp/cmp_heap.h"
 
 void app_main(void);
 
@@ -100,71 +102,37 @@ static void pump_ms(int32_t ms)
     host_task_pump();
 }
 
-/* ------------------------------------------------------- finding a target
- *
- * lumilang.c hangs the document's node id on the widget as its user data, which
- * is the same string lumilang_dump.c prints as `name` and therefore the same
- * string a scenario, a tree dump and a uicheck finding all call it by. One
- * name for one node, everywhere.
- */
-static lv_obj_t *by_id(lv_obj_t *o, const char *id)
+/* The step's last frame, unless the display's clock holds its frames (an e-paper key burst): the panel draws none. */
+static void step_frame(void)
 {
-    const char *name = lumilang_obj_id(o);
-    if (name && !strcmp(name, id)) {
-        return o;
-    }
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *hit = by_id(lv_obj_get_child(o, i), id);
-        if (hit) {
-            return hit;
-        }
-    }
-    return NULL;
+    lv_timer_t *refresh = lv_display_get_refr_timer(lv_display_get_default());
+    if (!refresh || refresh->timer_cb != lv_timer_pause) lumilang_refresh_now();
 }
 
-/* The screen first, then the top layer - because that is the order a person
- * meets them in and the reverse of the order a finger does. The navigation bar
- * and the settings sheet live on the top layer (panel_gesture.h explains why),
- * so `nav_back` is findable here exactly as `open_calculator` is, and a
- * scenario taps the bar the way it taps anything else. */
-static lv_obj_t *find_target(const char *id)
-{
-    lv_obj_t *o = by_id(lv_screen_active(), id);
-    return o ? o : by_id(lv_layer_top(), id);
-}
+/* ------------------------------------------------------- finding a target */
 
-/* What LVGL decided was under the finger.
- *
- * Read out of the widget rather than computed here: LV_STATE_PRESSED is set by
- * lv_indev's own hit test on the object it routed the press to. A second hit
- * test in this file would be a second answer to the question the scenario is
- * asking, and the interesting failures - a control covered by the system bar,
- * a target the gesture recogniser claimed first - are exactly the ones where
- * the two answers would differ and this one would be wrong.
- */
-static lv_obj_t *pressed_obj(lv_obj_t *o)
+/* A node by its document id, among the records (lumilang_tree_dump.inc): the name a scenario, a tree dump and uicheck use. */
+bool lumilang_tree_pressed_debug(char *id, size_t id_room, char *verb, size_t verb_room);
+bool lumilang_tree_scrolling_debug(char *id, size_t id_room);
+bool lumilang_tree_focused_debug(char *id, size_t id_room);
+bool lumilang_tree_reveal_debug(const char *id, size_t length, lv_area_t *box, lv_area_t *seen, char *scrolled, size_t scrolled_room);
+
+/* What took the press, its id and tap verb ("" none): the record holding it. */
+/* @lv-obj-del FU1 pressed_obj,pressed_names.arm: lv_obj_get_child_count lv_obj_get_child lv_obj_has_state -> lumilang_tree_pressed_debug */
+static void pressed_names(char *hit, size_t hit_room, char *verb, size_t verb_room)
 {
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = n; i > 0; i--) {
-        lv_obj_t *hit = pressed_obj(lv_obj_get_child(o, i - 1));
-        if (hit) {
-            return hit;
-        }
+    if (!lumilang_tree_pressed_debug(hit, hit_room, verb, verb_room)) {
+        snprintf(hit, hit_room, "%s", "");
+        snprintf(verb, verb_room, "%s", "");
     }
-    return lv_obj_has_state(o, LV_STATE_PRESSED) ? o : NULL;
 }
 
-/* One press, delivered the way a finger delivers one.
- *
- * The point is the centre of the widget the document named, written into
- * g_board_pointer - which is the struct panel_display.c's CST816S driver
- * writes on the hardware and board_qemu.c's sim_control writes on the bench.
- * From here down nothing in this file is involved: LVGL reads the pointer,
- * panel_gesture.c sees the sample before any widget does (UI-3), the widget
- * takes the press, lumilang.c turns the click into the document's verb, and
- * main.c routes it. Returns 0, or non-zero if the named node is not on screen.
- */
+/* The view a stroke scrolls, by name: a record scroller; untouched: none. */
+static void scrolling_name(char *scrolled, size_t scrolled_room)
+{
+    lumilang_tree_scrolling_debug(scrolled, scrolled_room);
+}
+
 /* @req HW-33 @req UI-100. The key of role `which` held `hold` ms, then `after` ms of frames; `hit` is the node focused after. */
 static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t after, char *hit, size_t hitn)
 {
@@ -187,55 +155,41 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
     pump_ms(hold);
     host_board_key(gpio, false);
     pump_ms(after);
-    lv_obj_t *f = NULL;
-    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
-        if (lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD && lv_indev_get_group(in)) {
-            f = lv_group_get_focused(lv_indev_get_group(in));
-        }
+    if (!lumilang_tree_focused_debug(hit, hitn)) {
+        snprintf(hit, hitn, "%s", "");
     }
-    const char *n = f ? lumilang_obj_id(f) : NULL;
-    snprintf(hit, hitn, "%s", n ? n : "");
     return 0;
 }
 
-/* A key of the on-screen keyboard, which draws its keys and has no widget each: its area by the name the tree
- * dump gives it, `sys_kb.q`. @req UI-106 */
+/* A key of the on-screen keyboard, which has no record each: its area by the name the tree dump gives it, `sys_kb.q`
+ * (NULL: the records' keyboard). @req UI-106 */
 static bool keyboard_key_area(const char *id, lv_area_t *area)
 {
-    lv_obj_t *sheet = find_target("sys_kb.sheet");
     char name[32];
-    for (int key = 0, keys = lumilang_keyboard_keys(sheet); key < keys; key++) {
-        if (lumilang_keyboard_key(sheet, key, area, name) && !strcmp(name, id)) {
+    for (int key = 0, keys = lumilang_keyboard_keys(NULL); key < keys; key++) {
+        if (lumilang_keyboard_key(NULL, key, area, name) && !strcmp(name, id)) {
             return true;
         }
     }
     return false;
 }
 
-/* A text its row or col draws itself, with no widget: its box by the name the tree dump gives it (#3183). */
-static bool text_run_area(const char *id, lv_area_t *area)
+/* The box a finger aims at for `id`: its record's or a keyboard key's. */
+/* @lv-obj-del A5a deliver_tap.arm,deliver_drag.arm: lv_obj_get_coords -> target_area */
+/* @lv-obj-del FU1 by_id,find_target,target_area.arm: lv_obj_get_child_count lv_obj_get_child lv_obj_get_coords -> lumilang_tree_find_debug */
+static bool target_area(const char *id, lv_area_t *area)
 {
-    size_t length = strlen(id);
-    return lumilang_text_run_find(lv_screen_active(), id, length, area) || lumilang_text_run_find(lv_layer_top(), id, length, area);
+    return lumilang_tree_find_debug(id, strlen(id), area) || keyboard_key_area(id, area);
 }
 
-/* The widget named `id`, else the parent of the text run so named, which reveal() brings into view for it. */
-static lv_obj_t *target_or_run_parent(const char *id)
-{
-    lv_obj_t *target = find_target(id);
-    lv_area_t box;
-    return target ? target : lumilang_text_run_find(lv_screen_active(), id, strlen(id), &box);
-}
-
+/* One press at the centre of `id`'s box, written into g_board_pointer as the CST816S driver and sim_control.c write it,
+ * so the panel's own input path takes it (panel_gesture.c first, UI-3). 0, or non-zero if the node is not on screen. */
 static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap,
                        char *hit, size_t hitn, char *verb, size_t verbn,
                        int32_t *out_x, int32_t *out_y)
 {
-    lv_obj_t *t = find_target(id);
     lv_area_t a;
-    if (t) {
-        lv_obj_get_coords(t, &a);
-    } else if (!keyboard_key_area(id, &a) && !text_run_area(id, &a)) {
+    if (!target_area(id, &a)) {
         return 1;
     }
     int32_t x = a.x1 + (a.x2 - a.x1) * across / 100;   /* a segmented field takes the segment under the finger */
@@ -248,20 +202,7 @@ static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap
      * bench holds a synthesised tap for 120 ms and why main.c caps the UI
      * loop's wait at 10 ms there. */
     pump_ms(s_tick_ms * 3);
-    lv_obj_t *p = pressed_obj(lv_screen_active());
-    if (!p) {
-        p = pressed_obj(lv_layer_top());
-    }
-    if (p) {
-        const char *n = lumilang_obj_id(p);
-        const char *tap = NULL, *change = NULL;
-        lumilang_node_verbs(p, &tap, &change);
-        snprintf(hit, hitn, "%s", n ? n : "");
-        snprintf(verb, verbn, "%s", tap ? tap : "");
-    } else {
-        snprintf(hit, hitn, "%s", "");
-        snprintf(verb, verbn, "%s", "");
-    }
+    pressed_names(hit, hitn, verb, verbn);
     if (hold > s_tick_ms * 3) {
         pump_ms(hold - s_tick_ms * 3);
     }
@@ -272,26 +213,9 @@ static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap
     return 0;
 }
 
-/* One stroke, delivered the way a finger delivers one.
- *
- * @req UI-5
- *
- * The same pointer a tap is written into, moved while it is down, because
- * that is the only difference between the two as far as this panel is
- * concerned - and every layer that can claim a stroke claims it on the
- * strength of that movement. panel_gesture.c sees the samples first and may
- * take the stroke away from LVGL entirely; LVGL may convert it into a scroll
- * and then send the widget no click; and if neither happens the press becomes
- * an ordinary tap on release. A test that called an event handler could not
- * tell any of those three apart, which is the whole reason a step is a
- * coordinate here.
- *
- * `scrolled` comes back as the name of the view LVGL moved, read from the
- * input device's own scroll object rather than measured from the tree. The
- * distinction matters: a list that happened to move a pixel and a stroke that
- * LVGL decided *is* a scroll are different facts, and only the second one
- * suppresses the click.
- */
+/* One stroke: the tap's pointer moved while it is down, so each layer that claims strokes (panel_gesture.c first, then
+ * LumiLang's scroll, else a tap on release) claims it as a finger's. `scrolled` names the view the engine moved: that
+ * scroll suppresses the click, a list moved by a pixel does not. @req UI-5 */
 static int deliver_drag(const char *id, int32_t sx, int32_t sy,
                         int32_t dx, int32_t dy, int32_t gap,
                         char *hit, size_t hitn, char *verb, size_t verbn,
@@ -299,11 +223,8 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
                         int32_t *out_x, int32_t *out_y)
 {
     if (id && id[0]) {
-        lv_obj_t *o = find_target(id);
         lv_area_t a;
-        if (o) {
-            lv_obj_get_coords(o, &a);
-        } else if (!text_run_area(id, &a)) {
+        if (!target_area(id, &a)) {
             return 1;
         }
         sx = (int32_t) ((a.x1 + a.x2) / 2);
@@ -314,18 +235,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
     g_board_pointer.y = sy;
     g_board_pointer.pressed = true;
     pump_ms(s_tick_ms * 3);
-
-    lv_obj_t *p = pressed_obj(lv_screen_active());
-    if (!p) {
-        p = pressed_obj(lv_layer_top());
-    }
-    if (p) {
-        const char *n = lumilang_obj_id(p);
-        const char *tap = NULL, *change = NULL;
-        lumilang_node_verbs(p, &tap, &change);
-        snprintf(hit, hitn, "%s", n ? n : "");
-        snprintf(verb, verbn, "%s", tap ? tap : "");
-    }
+    pressed_names(hit, hitn, verb, verbn);
 
     /* Ten samples, because a finger is not a teleport: a stroke delivered as
      * one jump would cross every threshold in one read and tell us nothing
@@ -335,12 +245,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
         g_board_pointer.y = sy + dy * i / 10;
         pump_ms(s_tick_ms * 2);
         if (!scrolled[0]) {
-            lv_indev_t *indev = lv_indev_get_next(NULL);
-            lv_obj_t *s = indev ? lv_indev_get_scroll_obj(indev) : NULL;
-            if (s) {
-                const char *n = lumilang_obj_id(s);
-                snprintf(scrolled, scrn, "%s", n ? n : "?");
-            }
+            scrolling_name(scrolled, scrn);
         }
     }
 
@@ -351,117 +256,28 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
     return 0;
 }
 
-/* One widget, put where a finger can reach it - and no arithmetic anywhere.
- *
- * @req LAB-1
- * @req LAB-6
- * @req LAB-13
- *
- * A step that wanted to touch something below the fold used to say how far to
- * drag, and that number was a fact about the document's current height rather
- * than about the step. stroke-precedence.yml's was retuned four times in one
- * day - 60, 78, 128, 188 - once per row the settings sheet grew, and each
- * retune cost a dump, a subtraction and a run. None of that is what the step
- * meant. It meant "put set_light on the glass", which is what this says.
- *
- * It is deliberately not a synthesised gesture. A helper that computed a drag
- * distance would have moved the arithmetic rather than removed it, and would
- * go on answering a question about the layout by way of the input stack.
- * lv_obj_scroll_to_view_recursive() is the renderer's own answer and moves
- * every scrollable ancestor exactly as far as it must - the same primitive
- * plugin/host/render/host_render.c reaches for behind `--scroll ID=PX` and
- * sim_control.c behind `SCROLL`, so this is a third caller of one mechanism
- * and not a third mechanism.
- *
- * Then it checks, because a scroll that reveals nothing is exactly the failure
- * being replaced. The test is that the point a tap would press - the widget's
- * centre, the same point deliver_tap() computes, not some other point - lands
- * inside the part of the widget LVGL says is visible once every ancestor has
- * clipped it. lv_obj_area_is_visible() is that answer and it is the
- * renderer's, for the reason pressed_obj() gives at length: a second opinion
- * computed in this file would disagree with the product precisely in the cases
- * worth catching.
- *
- * What it does not assert is that the widget can be *hit*, and that is not an
- * omission. Whether something covers it is what the next step's `hit:` says,
- * read out of LV_STATE_PRESSED after a real press - so a scenario that scrolls
- * to a row in order to tap it makes that claim one line later, by naming it.
- *
- * Returns 0; 1 if no widget carries that id; 2 if it cannot be brought into
- * view, filling `why` with the geometry - a row that genuinely does not fit is
- * a finding about the document, and silently scrolling to nothing is the thing
- * this exists to stop.
- */
-static int reveal(const char *id, int32_t gap,
-                  char *scrolled, size_t scrn, char *why, size_t whyn,
-                  int32_t *out_x, int32_t *out_y)
+/* `scroll_to`: the node put where a finger reaches it by the engine's own move (tree_into_view()), not by a stroke whose
+ * distance is retuned whenever the rows above it change; then its centre must lie in the part its ancestors leave
+ * visible (whether it can be hit is the next step's `hit:`). 0; 1 no record has that id; 2 out of view, the geometry
+ * in `why`. @req LAB-1 @req LAB-6 @req LAB-13 */
+/* @lv-obj-del FU1 reveal: lv_obj_get_parent*2 lv_obj_get_scroll_y*4 lv_obj_get_scroll_x*2 lv_obj_get_scroll_bottom*2 -> reveal_record */
+/* @lv-obj-del FU1 reveal: lv_obj_scroll_to_view_recursive*2 lv_obj_get_coords lv_obj_area_is_visible*2 -> reveal_record */
+static int reveal_record(const char *id, int32_t gap, char *scrolled, size_t scrolled_room, char *why, size_t why_room,
+                         int32_t *out_x, int32_t *out_y)
 {
-    lv_obj_t *target = target_or_run_parent(id);
-    if (!target) {
+    lv_area_t box, seen;
+    if (!lumilang_tree_reveal_debug(id, strlen(id), &box, &seen, scrolled, scrolled_room)) {
         return 1;
     }
-
-    /* Which view moved, remembered rather than deduced afterwards: the scroll
-     * is recursive and any ancestor may have been the one with room. Innermost
-     * first, so the name reported is the view a person would say scrolled. */
-    lv_obj_t *chain[16];
-    int32_t   was_y[16], was_x[16];
-    int       n = 0;
-    for (lv_obj_t *ancestor = lv_obj_get_parent(target); ancestor && n < 16;
-         ancestor = lv_obj_get_parent(ancestor)) {
-        chain[n] = ancestor;
-        was_y[n] = lv_obj_get_scroll_y(ancestor);
-        was_x[n] = lv_obj_get_scroll_x(ancestor);
-        n++;
-    }
-
-    lv_obj_scroll_to_view_recursive(target, LV_ANIM_OFF);
     pump_ms(gap);
-
-    for (int i = 0; i < n; i++) {
-        if (lv_obj_get_scroll_y(chain[i]) != was_y[i] ||
-            lv_obj_get_scroll_x(chain[i]) != was_x[i]) {
-            const char *nm = lumilang_obj_id(chain[i]);
-            snprintf(scrolled, scrn, "%s", nm ? nm : "?");
-            break;
-        }
-    }
-
-    lv_area_t a;
-    lv_obj_get_coords(target, &a);
-    int32_t cx = (int32_t) ((a.x1 + a.x2) / 2);
-    int32_t cy = (int32_t) ((a.y1 + a.y2) / 2);
-    *out_x = cx;
-    *out_y = cy;
-
-    lv_area_t vis = a;
-    bool any = lv_obj_area_is_visible(target, &vis);
-    if (any && cx >= vis.x1 && cx <= vis.x2 && cy >= vis.y1 && cy <= vis.y2) {
+    *out_x = (box.x1 + box.x2) / 2;
+    *out_y = (box.y1 + box.y2) / 2;
+    if (*out_x >= seen.x1 && *out_x <= seen.x2 && *out_y >= seen.y1 && *out_y <= seen.y2) {
         return 0;
     }
-
-    lv_obj_t *sc = n ? chain[0] : NULL;
-    const char *nm = sc ? lumilang_obj_id(sc) : NULL;
-    if (any) {
-        snprintf(why, whyn,
-                 "'%s' is at y %d..%d, and the centre a tap would press "
-                 "(%d,%d) is outside the %d..%d of it that is not clipped "
-                 "away. Its scroller %s is at scroll_y %d with %d px still "
-                 "below it.",
-                 id, (int) a.y1, (int) a.y2, (int) cx, (int) cy,
-                 (int) vis.y1, (int) vis.y2, nm ? nm : "(unnamed)",
-                 sc ? (int) lv_obj_get_scroll_y(sc) : 0,
-                 sc ? (int) lv_obj_get_scroll_bottom(sc) : 0);
-    } else {
-        snprintf(why, whyn,
-                 "'%s' is at y %d..%d and no part of it is on the glass after "
-                 "scrolling as far as its ancestors go - it is hidden, or "
-                 "behind something that clips it away entirely. Its scroller "
-                 "%s is at scroll_y %d with %d px still below it.",
-                 id, (int) a.y1, (int) a.y2, nm ? nm : "(unnamed)",
-                 sc ? (int) lv_obj_get_scroll_y(sc) : 0,
-                 sc ? (int) lv_obj_get_scroll_bottom(sc) : 0);
-    }
+    snprintf(why, why_room, "'%s' is at y %d..%d, and the centre a tap would press (%d,%d) is outside the %d..%d of it that "
+             "its ancestors leave (y2 < y1: none of it).", id, (int) box.y1, (int) box.y2, (int) *out_x, (int) *out_y,
+             (int) seen.y1, (int) seen.y2);
     return 2;
 }
 
@@ -537,6 +353,9 @@ static void step_record(int32_t index, const char *file, const char *name,
     int glass_turn, stored_turn;
     char setup_rotation[16];
     rotation_facts(&glass_turn, &stored_turn, setup_rotation, sizeof setup_rotation);
+    cmp_heap_t heap;   /* LumiLang's own blocks, as the RAM census counts them; the peak is this step's alone. @req CAP-6 */
+    cmp_heap_read_lumilang(&heap);
+    cmp_heap_mark();
 
     printf("@@STEP {\"i\":%d,\"file\":\"%s\",\"name\":\"%s\",\"do\":\"%s\","
            "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\","
@@ -545,7 +364,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"display\":\"%s\","
-           "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\","
+           "\"lv_used_pct\":%d,\"heap_live\":%zu,\"heap_peak\":%zu,\"heap_refused\":%u,\"flushes\":%u,\"bg\":\"#%06x\","
            "\"rotation\":%d,\"stored_rotation\":%d,\"setup_rot\":\"%s\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
            e_scrolled, (int) x, (int) y,
@@ -559,7 +378,7 @@ static void step_record(int32_t index, const char *file, const char *name,
             * doing: a reflective panel's "off" is the updates stopping and
             * its light never moves. @req UI-13 */
            wake_present_name(panel_present()),
-           (int) host_os_lv_used_pct(), (unsigned) perf.flushes,
+           (int) host_os_lv_used_pct(), heap.live, heap.peak, lumilang_mem_debug_refused(), (unsigned) perf.flushes,
            (unsigned) lumilang_theme_rgb("bg"), glass_turn, stored_turn, setup_rotation);
     fflush(stdout);
 }
@@ -736,20 +555,20 @@ static int step_scroll_to(int32_t index, const char *name, const char *target, i
                           char *scrolled, size_t n, int32_t *x, int32_t *y)
 {
     char why[512] = "";
-    int rv = reveal(target, after, scrolled, n, why, sizeof(why), x, y);
-    if (rv == 1) {
+    int outcome = reveal_record(target, after, scrolled, n, why, sizeof(why), x, y);
+    if (outcome == 1) {
         fprintf(stderr, "scenario: step %d (%s) scrolls to '%s', which is not in this tree at "
                         "all. The dump of the step before it says what is - and a row a "
                         "virtualised `each` has not realised is not in it either (UI-15).\n",
                 (int) index, name, target);
-    } else if (rv == 2) {
+    } else if (outcome == 2) {
         fprintf(stderr, "scenario: step %d (%s) cannot bring '%s' into view. %s\n",
                 (int) index, name, target, why);
     }
-    return rv ? 3 : 0;
+    return outcome ? 3 : 0;
 }
 
-/* `console`: a line on the serial door, as the flashing page types it (`proof ...`, HW-39). */
+/* `console`: a line on the serial door, as the flashing page types it (`screen ...`, HW-72). */
 static int step_console(int32_t index, const char *name, const char *line, int32_t after)
 {
     if (!panel_setup_feed(line)) {
@@ -985,11 +804,11 @@ int main(int argc, char **argv)
             break;
         }
 
-        lv_refr_now(NULL);
+        step_frame();
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
                     hit_name, verb_name, scrolled, x, y);
-        lumilang_dump_tree(lv_screen_active());
+        lumilang_dump_tree();
         rc = shoot(file);
         if (rc) {
             break;

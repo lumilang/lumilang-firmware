@@ -184,6 +184,13 @@ def check_grey_and_slots(tmp):
     if done.returncode or '"rebuilt":false' not in done.stdout or '"running":16' not in "".join(running):
         faults.append(f"sunburst: a new `levels` should patch and run 16 animations, one per "
                       f"eased slot: exit {done.returncode}, {running}")
+    with TemporaryDirectory() as tmp:   # the control: another document is a rebuild, so `rebuilt` false above can fail
+        other = Path(tmp) / "other.lumi.json"
+        other.write_text('{"lumilang": 1, "id": "other", "root": {"type": "col", "children": [{"type": "text", "text": "other"}]}}')
+        built = run([str(a) for a in [exe, "--no-tree", "--doc", SUNBURST, "--size", f"{W}x{H}", "--state", json.dumps(first),
+                                      "--again", "--again-doc", other]], capture_output=True, text=True)
+        if built.returncode or '"rebuilt":true' not in built.stdout:
+            faults.append(f"another document should answer rebuilt true: exit {built.returncode}, {built.stdout[-200:]}")
     return faults
 
 
@@ -210,14 +217,14 @@ def check_eased_name_in_h(tmp):
 def check_rebuild_stops_eases(directory):
     """A sweep running when the screen is built again is stopped with the slots the build frees: none runs after it."""
     renderer = clock_faces_render_binary(ROOT, f"{W}x{H}")
-    doc = Path(directory) / "hug.lumi.json"
+    doc, other = Path(directory) / "rebuilt.lumi.json", Path(directory) / "rebuilt-other.lumi.json"
     bar = bar_doc({"timing-function": "linear", "duration": MS})
-    bar["root"].pop("width"), bar["root"].pop("height")   # a column sized by its children: a flip of its label builds the screen again
-    bar["root"]["children"].append({"type": "label", "text": "x", "hidden": read("gone")})
+    bar["root"]["children"].append({"type": "label", "text": "x"})
     doc.write_text(json.dumps(bar))
-    states = [{"v": 0, "gone": 0}, {"v": 50, "gone": 0}, {"v": 50, "gone": 1}]
-    done = run([str(renderer), "--anim-count", "--no-tree", "--doc", str(doc), "--size", f"{W}x{H}", "--state", json.dumps(states[0]),
-                "--again-state", json.dumps(states[1]), "--again2-state", json.dumps(states[2]), "--again2-ms", "100"],
+    bar["root"]["children"][-1]["text"] = "y"   # another document builds the screen again; a state change only patches it
+    other.write_text(json.dumps(bar))
+    done = run([str(renderer), "--anim-count", "--no-tree", "--doc", str(doc), "--size", f"{W}x{H}", "--state", '{"v":0}',
+                "--again-state", '{"v":50}', "--again2-state", '{"v":50}', "--again2-doc", str(other), "--again2-ms", "100"],
                capture_output=True, text=True)
     running = re.findall(r'^@@ANIM \{"after":"(\w+)","running":(\d+)\}$', done.stdout, re.M)
     if done.returncode or running != [("again", "1"), ("again2", "0")]:

@@ -178,12 +178,11 @@ def ir_minus_flush(out, label):
     return int(total.group(1)) - int(flush.group(1).replace(",", ""))
 
 
-def ir(exe, doc, states, tick, again2, tmp, extra=()):
-    """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`,
-    `extra` appended to render's argv (rotbench.py's --xform)."""
-    out = Path(tmp) / "cg.out"
-    argv = render_argv(exe, doc, states[0], tick) + [
-        "--partial", "--board-loop", "--again-state", json.dumps(states[1]), *extra]
+def ir(render_binary, doc, states, tick, again2, scratch):
+    """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`."""
+    out = Path(scratch) / "cg.out"
+    argv = render_argv(render_binary, doc, states[0], tick) + [
+        "--partial", "--board-loop", "--again-state", json.dumps(states[1])]
     if again2 is not None:
         argv += ["--again2-state", json.dumps(states[2]), "--again2-ms", str(again2)]
     run = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",

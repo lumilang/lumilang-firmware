@@ -11,7 +11,7 @@ the harness, the tier-2 renders, the toolchain checks) carry no such line and ru
     python3 tools/ci_shard.py selftest
 
 The assignment is longest-weight-first onto the least_loaded shard, from tools/ci-shard-weights.json (seconds a step took in
-one measured run, for a `parallel:` member its CPU seconds over 3.3; a step it does not list weighs its declared `cost_s`, else 3), deterministic in the checkout, so every shard
+one measured run, for a `parallel:` member its CPU seconds over 3.3; a step it does not list weighs 3), deterministic in the checkout, so every shard
 computes the same table from the same commit. A step the table does not know runs (fails closed): a renamed or new step
 is run by every shard until the weights are refreshed, never by none. `selftest` and the register check (ci_changes.py check)
 fail when a step carrying the line is assigned to no shard.
@@ -35,10 +35,20 @@ MARK = "ci_shard.py"
 DEFAULT_WEIGHT = 3
 SITE_STEP = "The LumiLang documentation site"
 MAKE_LANE = ("Probe console steps", "Probe records against the golden records", "Detect my board end to end on the host probe")   # all make into probe/test/host/build
-PINNED = {"logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
+RECORDS_LANE = ("The records build the records drivers share is compiled once", "What an expression compiles to, with LVGL faked away",
+                "A state change, a repeat and a text field behave as written on the records build",
+                "The control channel scrolls a records document to an offset or a row",
+                "A bound slider or arc writes its key, and every reader follows in the frame",
+                "Every case of the value corpus reads as the corpus says", "A value string draws its text and its expressions on the records build",
+                "A component instance's scope is the one it is written out in", "A document reads the global state it declares, and nothing else moves it",
+                "A shapes group is one widget and repaints per child", "A snapping scroller moves one page per swipe",
+                "What a built widget carries on the records build")   # one lumilang_cc cache per job
+PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
+          "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
                     "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
-EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies", "Drag maths")}   # no line: Knob sweep runs Drag maths' binary
+EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies", "Drag maths",
+                        "Every red step of this part is named at its end")}   # no line: Knob sweep runs Drag maths' binary
 
 
 def sharded_steps(workflow, job):

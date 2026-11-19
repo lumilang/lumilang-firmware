@@ -1,36 +1,22 @@
 lvgl 9.6: the sw circle cache outlives a refresh; a radius no longer drawn is the one replaced
 
-lv_refr.c freed every cached quarter circle at the end of each refresh (lv_draw_sw_mask_cleanup()), so
-every frame recomputed each corner radius it drew (circ_calc_aa4()) at least once, and the next frame
-again. The cache is now kept, and each entry's life halves at the end of a refresh, so the radii a new
-document draws replace those an old one drew. Pixels are unchanged: an entry holds what circ_calc_aa4()
-computes for its radius. Between refreshes the pool keeps the entries' buffers (radius * 6 + 6 B each).
-Not reported upstream (display-fleet: LVGL caches study, 2026-10-07).
+The sw circle cache outlives a frame: lv_draw_sw_mask_age(), which the port calls at the end of its frame (LumiLang's
+refresh_frame_cb), halves each entry's life instead of freeing every cached quarter circle, so a frame no longer
+recomputes each corner radius it draws (circ_calc_aa4()) and the radii a new document draws replace those an old one
+drew. Pixels are unchanged: an entry holds what circ_calc_aa4() computes for its radius. Between frames the pool keeps
+the entries' buffers (radius * 6 + 6 B each). Not reported upstream (display-fleet: LVGL caches study, 2026-10-07).
 
---- a/src/core/lv_refr.c
-+++ b/src/core/lv_refr.c
-@@ -40,6 +40,9 @@
- static void lv_refr_join_area(void);
- static void refr_invalid_areas(void);
- static void refr_sync_areas(void);
-+#if LV_DRAW_SW_COMPLEX == 1
-+void lv_draw_sw_mask_age(void);   /*lv_draw_sw_mask.c; a patched header would lose its relative includes*/
-+#endif
- static void refr_area(const lv_area_t * area_p, int32_t y_offset);
- static void refr_configured_layer(lv_layer_t * layer);
- static void refr_obj_and_children(lv_layer_t * layer, lv_obj_t * top_obj);
-@@ -469,7 +472,7 @@
- refr_finish:
- 
- #if LV_DRAW_SW_COMPLEX == 1
--    lv_draw_sw_mask_cleanup();
-+    lv_draw_sw_mask_age();
- #endif
- 
-     lv_display_send_event(disp_refr, LV_EVENT_REFR_READY, NULL);
+A circle the pool cannot hold no longer halts the panel. circ_calc_aa4() and create_non_cached_mask_radius()
+asserted on each allocation (LV_ASSERT_MALLOC) ahead of the NULL path LVGL already has, so a short pool stopped the
+panel inside a draw (render.wasm, 16,384 B pool: watch_braid-guilloche-c3 halted at the circle points). The asserts
+go, and a radius mask whose circle was not computed gets a callback that covers nothing, set once at init (the
+per-line radius mask checks nothing more), so that draw is skipped and the frame goes on;
+callers that ignore lv_draw_sw_mask_radius_init()'s result (the image clip radius, LumiLang's line clip) never read a
+NULL circle. Pixels with room in the pool are unchanged.
+
 --- a/src/draw/sw/lv_draw_sw_mask.c
 +++ b/src/draw/sw/lv_draw_sw_mask.c
-@@ -124,6 +124,14 @@
+@@ -124,6 +124,14 @@ void lv_draw_sw_mask_cleanup(void)
      }
  }
  
@@ -45,7 +31,59 @@ Not reported upstream (display-fleet: LVGL caches study, 2026-10-07).
  void lv_draw_sw_mask_line_points_init(lv_draw_sw_mask_line_param_t * param, int32_t p1x, int32_t p1y,
                                        int32_t p2x,
                                        int32_t p2y, lv_draw_sw_mask_line_side_t side)
-@@ -1266,6 +1274,9 @@
+@@ -277,6 +285,19 @@ void lv_draw_sw_mask_angle_init(lv_draw_sw_mask_angle_param_t * param, int32_t v
+     lv_draw_sw_mask_line_angle_init(&param->end_line, vertex_x, vertex_y, end_angle, end_side);
+ }
+ 
++/*LumiLang: the callback of a radius mask whose circle the pool could not hold: it covers nothing, so that draw is
++ *skipped and the panel goes on; decided once at init, nothing is checked per line*/
++static lv_draw_sw_mask_res_t mask_covers_nothing(lv_opa_t * mask_buf, int32_t abs_x, int32_t abs_y, int32_t len,
++                                                 void * param)
++{
++    LV_UNUSED(mask_buf);
++    LV_UNUSED(abs_x);
++    LV_UNUSED(abs_y);
++    LV_UNUSED(len);
++    LV_UNUSED(param);
++    return LV_DRAW_SW_MASK_RES_TRANSP;
++}
++
+ lv_result_t lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t * param, const lv_area_t * rect, int32_t radius,
+                                         bool inv)
+ {
+@@ -305,6 +326,7 @@ lv_result_t lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t * param,
+ 
+     if(!circle) {
+         LV_LOG_WARN("Failed to allocate memory for circle mask");
++        param->dsc.cb = mask_covers_nothing;
+         return LV_RESULT_INVALID;
+     }
+ 
+@@ -1036,7 +1058,6 @@ static lv_result_t circ_calc_aa4(lv_draw_sw_mask_radius_circle_dsc_t * c, int32_
+     LV_ASSERT_MSG(radius > 0, "caller should handle radius == 0 fast path");
+ 
+     uint8_t * new_buf = lv_realloc(c->buf, radius * 6 + 6);
+-    LV_ASSERT_MALLOC(new_buf);
+     if(!new_buf) {
+         LV_LOG_WARN("Failed to allocate memory for circle mask (radius %" LV_PRId32 ")", radius);
+         return LV_RESULT_INVALID;
+@@ -1058,7 +1079,6 @@ static lv_result_t circ_calc_aa4(lv_draw_sw_mask_radius_circle_dsc_t * c, int32_
+ 
+     const size_t cir_xy_size = (radius + 1) * 2 * 2 * sizeof(int32_t);
+     int32_t * cir_x = lv_malloc_zeroed(cir_xy_size);
+-    LV_ASSERT_MALLOC(cir_x);
+     if(!cir_x) {
+         LV_LOG_WARN("Failed to allocate memory for circle points (radius %" LV_PRId32 ")", radius);
+         lv_free(c->buf);
+@@ -1211,7 +1231,6 @@ static inline lv_opa_t LV_ATTRIBUTE_FAST_MEM mask_mix(lv_opa_t mask_act, lv_opa_
+ static lv_draw_sw_mask_radius_circle_dsc_t * create_non_cached_mask_radius(int32_t radius)
+ {
+     lv_draw_sw_mask_radius_circle_dsc_t * circle = lv_malloc_zeroed(sizeof(*circle));
+-    LV_ASSERT_MALLOC(circle);
+     if(!circle) {
+         return NULL;
+     }
+@@ -1266,6 +1285,9 @@ static lv_draw_sw_mask_radius_circle_dsc_t * acquire_mask_radius_from_cache(int3
  
      lv_result_t res = circ_calc_aa4(entry, radius);
      if(res != LV_RESULT_OK) {

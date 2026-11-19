@@ -113,7 +113,7 @@ bool panel_display_dims(void)
     return s_backlight_dims;
 }
 
-/* @req HW-176. The black frame is rows of zero RGB565 pixels written through the bus; the first frame is a synchronous LVGL render. */
+/* @req HW-176. The black frame is rows of zero RGB565 pixels written through the bus; the first frame is a synchronous render. */
 static void dark_draw(void *context, bool black)
 {
     (void) context;
@@ -121,7 +121,7 @@ static void dark_draw(void *context, bool black)
         return;
     }
     if (!black) {
-        lv_refr_now(s_lv_disp);
+        lumilang_refresh_now();
         return;
     }
     int width = lv_display_get_horizontal_resolution(s_lv_disp), height = lv_display_get_vertical_resolution(s_lv_disp);
@@ -216,6 +216,7 @@ static int s_bounce_next;
 static void flush_back(lv_display_t *d)
 {
     panel_input_flush_stamp();
+    LUMILANG_FRAME_STAMP(LUMILANG_FRAME_FLUSH_DONE, lv_display_flush_is_last(d), NULL);
     lv_display_flush_ready(d);
 }
 
@@ -416,9 +417,8 @@ void panel_display_release(void)
 {
     panel_input_note_flush();
     s_epd_done_ms = esp_timer_get_time() / 1000;
-    if (s_lv_disp) {
-        lv_obj_invalidate(lv_display_get_screen_active(s_lv_disp));
-    }
+    /* @lv-obj-del GS3 panel_display_release.arm: lv_obj_invalidate -> lumilang_redraw */
+    lumilang_redraw();
 }
 
 /* @req PWR-2. The controller's own sleep; the rail stays as the board file's `hold:` left it. */
@@ -1041,8 +1041,8 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
     }
 }
 
-/* @req UI-127. LVGL (patch 0019) draws two dirty areas as one when the pixels their union adds cost less than the
- * band it saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
+/* @req UI-127. LumiLang's frame draws two dirty areas as one when the pixels their union adds cost less than the band it
+ * saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
 #define JOIN_CPU BOARD_IO_CPU_XTENSA
 #else
@@ -1050,7 +1050,6 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
 #endif
 static void start_area_join(const panel_config_t *config, int span)
 {
-    extern uint32_t lv_refr_join_slack_px;
     static const board_io_flush_bus_t buses[] = {
         [PANEL_BUS_SPI] = BOARD_IO_FLUSH_SPI, [PANEL_BUS_I80] = BOARD_IO_FLUSH_I80, [PANEL_BUS_RGB] = BOARD_IO_FLUSH_RGB,
         [PANEL_BUS_DSI] = BOARD_IO_FLUSH_DSI, [PANEL_BUS_QSPI] = BOARD_IO_FLUSH_QSPI,
@@ -1061,8 +1060,9 @@ static void start_area_join(const panel_config_t *config, int span)
         .data_lines = config->data_width, .cpu = JOIN_CPU, .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         .overlapped = s_flush_async && draw_buffer_count(config, span) == 2,
     };
-    lv_refr_join_slack_px = board_io_join_slack_px(&board);
-    ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) lv_refr_join_slack_px);
+    uint32_t slack = board_io_join_slack_px(&board);
+    lumilang_set_join_slack(slack);
+    ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) slack);
 }
 
 static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
@@ -1153,8 +1153,8 @@ static esp_err_t open_stmpe610(const panel_config_t *config)
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, &io), TAG,
                         "STMPE610 io");
     esp_lcd_touch_config_t touch = {
-        .x_max = config->swap_xy ? config->height : config->width,
-        .y_max = config->swap_xy ? config->width : config->height,
+        .x_max = panel_touch_swapped(config) ? config->height : config->width,
+        .y_max = panel_touch_swapped(config) ? config->width : config->height,
         .rst_gpio_num = -1,
         .int_gpio_num = -1,
         .flags = {.swap_xy = config->swap_xy, .mirror_x = config->mirror_x, .mirror_y = config->mirror_y},
@@ -1205,8 +1205,9 @@ static void open_touch(const panel_config_t *c)
         return;
     }
     /* The controller's frame, before the swap: upright at the mounting rotation (HW-70). esp_lcd_touch
-     * mirrors against these maxima, then swaps; panel_rotation_start() sets the flags. */
-    bool across = c->swap_xy != (c->rotation_mount % 180 != 0);
+     * mirrors against these maxima, then swaps; panel_rotation_start() sets the flags. The frame follows the swap
+     * in force, the touch-only keys' (HW-191) included. */
+    bool across = board_io_touch_across(panel_touch_swapped(c), c->rotation_mount);
     board_io_touch_t touch = {
         .x_max = across ? c->height : c->width,
         .y_max = across ? c->width  : c->height,
@@ -1374,6 +1375,7 @@ static void start_rotation(const panel_config_t *config, int span)
         .display = s_lv_disp, .width = config->width, .height = config->height,
         .bus = s_is_epd ? "epd" : bus_name(config->bus),
         .wiring = {config->swap_xy, config->mirror_x, config->mirror_y},
+        .touch_flipped = {config->touch_swap_axes, config->touch_mirror_x, config->touch_mirror_y},   /* @req HW-191 */
         .degrees = config->rotation, .mount = config->rotation_mount, .rotate_by = config->rotate_by,
         .flush_turns = !s_is_epd,
 #if SOC_MIPI_DSI_SUPPORTED
@@ -1566,7 +1568,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
 
     open_touch(c);
     if (s_touch) {
-        panel_input_start(s_lv_disp, s_touch, s_touch_bus, s_touch_resistive);
+        panel_input_start(s_touch, s_touch_bus, s_touch_resistive);
     }
 
     start_rotation(c, span);

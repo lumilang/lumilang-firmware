@@ -188,6 +188,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `open: ID` | the runtime last handed the screen to that app (`@@OPEN`, from plug.c) |
 | `at_home: BOOL` | `plug_at_home()` says so |
 | `present: [ID...]` | those nodes are in the tree and a person can see them |
+| `above_bar: [ID...]` | those nodes lie wholly above the navigation bar (the dump's `bar`; with none, the whole glass) |
 | `absent: [ID...]` | they are not, or nothing visible is left of them |
 | `resident: [ID...]` | those nodes are in the tree, whether or not a person can see them - the assertion that something hidden has not been *evicted* (CAP-1) |
 | `text: {ID: STRING}` | that node's text is exactly that |
@@ -202,6 +203,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
 | `light_level: N` | the level the backlight was last told to show, 1-100 (0 before any; UI-120) |
 | `flushes: N` | the panel flushed at most N frames during this step (`0` on a `wait`: nothing redrew) |
+| `flushes_at_least: N` | the panel flushed at least N frames during this step (a frame held back came) |
 | `theme: ID` | the panel's theme id (`@@PANEL`), e.g. `hearth-light-mono` |
 | `bg: "#RRGGBB"` | token `bg` is that colour |
 

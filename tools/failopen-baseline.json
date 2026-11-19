@@ -30,11 +30,6 @@
       "file": "panel/test/lvglcmp/build.py",
       "snippet": "out = subprocess.run([\"nm\", \"-C\", str(binary)], capture_output=True,"
     },
-    "panel/test/lvglcmp/run.py::py-run-status::19f8a58d9a": {
-      "detector": "py-run-status",
-      "file": "panel/test/lvglcmp/run.py",
-      "snippet": "out = subprocess.run([\"nm\", \"-C\", str(binary)], capture_output=True,"
-    },
     "panel/tools/espsim.py::py-run-status::2bf7b96fe5": {
       "detector": "py-run-status",
       "file": "panel/tools/espsim.py",

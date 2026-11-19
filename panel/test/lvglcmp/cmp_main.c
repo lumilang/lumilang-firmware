@@ -23,7 +23,7 @@
  * layout or rasterisation (about 93% of a real render), so a share taken
  * against it is fictional (cJSON lookups: 3.3% on real LVGL, 28.5% on the
  * mock). Real lvgl.h defines LVGL_VERSION_MAJOR, the mock's does not; build.py
- * and run.py carry the link-time and run-time halves of this refusal. */
+ * and suite.py carry the link-time and run-time halves of this refusal. */
 #if !defined(LVGL_VERSION_MAJOR)
 #error "lvglcmp is linked against something that is not real LVGL (no LVGL_VERSION_MAJOR). \
 A benchmark against panel/test/lvmock has a fictional denominator: it fakes away the \
@@ -169,20 +169,20 @@ __attribute__((noinline)) static void bench_swap(cmp_screen_t to, int n)
  * framebuffers is the premise). */
 __attribute__((noinline)) static void bench_draw(void)
 {
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 /* The first frame of a built screen, and a frame of it drawn again whole: the two ops (`draw`, `redraw`) that price what
  * LVGL's draw of a widget costs, one name each for the reason below. @req UI-124 */
 __attribute__((noinline, noipa)) static void bench_first_draw(void)
 {
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 __attribute__((noinline, noipa)) static void bench_redraw(void)
 {
     lv_obj_invalidate(lv_screen_active());
-    lv_refr_now(s_disp);
+    arm_frame();
 }
 
 /* bench_draw() under a second name, for the scenario whose measurement IS the
@@ -194,48 +194,7 @@ __attribute__((noinline, noipa)) static void bench_redraw(void)
  * longer exists and reports a region of zero, silently (seen 2026-09-06). */
 __attribute__((noinline, noipa)) static void bench_overlay_draw(void)
 {
-    lv_refr_now(s_disp);
-}
-
-/* ------------------------------------------------------ the sheet shape ---
- *
- * @req UI-22
- *
- * The settings sheet reduced to what decides a frame's cost: full-screen,
- * opaque, on **lv_layer_top()**, scrollable with more content than fits. It
- * lives here, not in an arm, because the question is LVGL's: the screen
- * underneath is drawn for every invalid area however opaque the overlay
- * (v9.4.0, `src/core/lv_refr.c`), so the two scenarios using it differ in one
- * flag and their instruction counts by that second render. */
-#define SHEET_ROWS   13         /* what the shipped settings document has */
-#define SHEET_ROW_H  40
-
-static lv_obj_t *sheet_build(void)
-{
-    lv_obj_t *o = lv_obj_create(lv_layer_top());
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(o, lv_pct(100), lv_pct(100));
-    lv_obj_align(o, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_border_width(o, 0, 0);
-    lv_obj_set_style_radius(o, 0, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(o, lv_color_hex(0x11161c), LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 6, 0);
-    lv_obj_set_style_pad_row(o, 6, 0);
-    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(o, LV_DIR_VER);
-
-    for (int i = 0; i < SHEET_ROWS; i++) {
-        lv_obj_t *row = lv_obj_create(o);
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_size(row, lv_pct(100), SHEET_ROW_H);
-        lv_obj_set_style_border_width(row, 0, 0);
-        lv_obj_set_style_radius(row, 4, 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x1c2430), LV_PART_MAIN);
-    }
-    return o;
+    arm_frame();
 }
 
 /* ------------------------------------------------- the region postcondition */
@@ -356,31 +315,20 @@ static void run_ladder(cmp_screen_t screen, int n)
     }
 }
 
-/* One frame of a scroll on a full-screen opaque overlay (sheet_build()), with
+/* One frame of a scroll on a full-screen opaque overlay (the arms' sheet), with
  * the caller's screen underneath drawn or hidden. @req UI-22
  *
  * Nothing settles between the scroll and bench_overlay_draw():
- * lv_timer_handler() would draw the frame outside the region.
- *
- * `cover` hides THE SCREEN'S CHILDREN, not the screen, as ui_settings.c does
- * (v9.4.0 dereferences NULL on a parentless remove_flag, fixed in v9.6.0,
- * lvgl/lvgl#10104); hiding the screen would measure a saving not adopted. */
+ * lv_timer_handler() would draw the frame outside the region. */
 static void run_sheet(int scroll_px, int cover)
 {
-    lv_obj_t *sheet = sheet_build();
+    arm_sheet_open();
     settle(2000);
     pool("sheet");
     heap("sheet");
     bench_draw();
-    if (cover) {
-        lv_obj_t *scr = lv_screen_active();
-        uint32_t kids = lv_obj_get_child_count(scr);
-        for (uint32_t i = 0; i < kids; i++) {
-            lv_obj_add_flag(lv_obj_get_child(scr, (int32_t) i),
-                            LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-    lv_obj_scroll_by(sheet, 0, -scroll_px, LV_ANIM_OFF);
+    if (cover) arm_sheet_cover();
+    arm_sheet_scroll(scroll_px);
     bench_overlay_draw();
     pool("scrolled");
     heap("scrolled");
@@ -609,6 +557,7 @@ int main(int argc, char **argv)
     heap("init");
 
     arm_set_hoist(options.hoist != 0);
+    arm_set_sheet(!strncmp(options.operation, "sheet", 5));
     apply_files(options.files);
     arm_prepare(screen, options.item_count);
     heap("prepared");

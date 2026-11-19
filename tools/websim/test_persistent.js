@@ -75,7 +75,7 @@ function call(inst, doc, tickMs, resume, state, same = resume) {
 
 const FRAMES = 300, STEP_MS = 33;  // ~10s of simulated time per example
 /* Ambient motion the opening screen does not show - a page unbuilt or off screen, or a zone the example does not open in (parking_*): it must not repaint. */
-const STILL_AT_OPEN = new Set(["pages", "pages_carousel", "pages_scroll", "pages_snap", "pages_overview", "pages_drill", "pages_sonos", "torture_home",
+const STILL_AT_OPEN = new Set(["pages", "pages_carousel", "pages_scroll", "pages_snap", "pages_overview", "pages_drill", "pages_sonos", "torture_home", "torture_home_full",
     "parking_apron", "parking_chart", "parking_diorama", "parking_gauge", "parking_hud", "parking_tennis"]);
 for (const ex of docs) {
     const inst = await resident(module_, { env, files: new Map() });

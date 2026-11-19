@@ -129,9 +129,13 @@ static void on_event(const lumilang_event_t *event)
     else on_emit(event->verb, event->from);
 }
 
+/* The panel's own parts over the app, bottom to top. @req UI-162 */
+static const char *const s_layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps" };
+
 /* What the renderer needs from the panel once the display is up. */
 static void lumilang_hooks(void)
 {
+    lumilang_layers_name(s_layer_names, sizeof s_layer_names / sizeof s_layer_names[0]);
     lumilang_on_event(on_event);
 #if PANEL_PYTHON
     lumilang_python_up();   /* @req PLG-102 */
@@ -197,8 +201,8 @@ static void on_emit(const char *verb, const char *from)
         /* The bar first, so a choice made on the transient bar retracts it
          * before it is acted on; then the display test's and the sheet's own
          * verbs; then the three navigation verbs, which go where the gestures go. */
-        if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || ui_settings_event(verb) ||
-            ui_lock_event(verb) || ui_clock_event(verb) ||
+        if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || panel_touch_test_event(verb) ||
+            ui_settings_event(verb) || ui_lock_event(verb) || ui_clock_event(verb) ||
             ui_wifi_event(verb) || panel_gesture_verb(verb)) {
             return;
         }
@@ -265,21 +269,15 @@ static const char *EMPTY_VIEW =
     "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"warn\"},"
     "\"why\":{\"font\":\"label\",\"color\":\"muted\"}}}";
 
-/* Whether render() last actually built a screen - lumilang.h's own contract
- * for app_main()'s DEV-9 check below: comparing lv_screen_active() to a
- * saved pointer is only valid across one lumilang_load() call, and this path
- * makes two (ui_wifi_show()/ui_lock_show(), then plug_home()); the second
- * screen can reuse the first's just-freed address, which v9.6.0's changed
- * struct sizes made this boot sequence start doing. Starts true so the
- * pointer check alone still governs the wifi/lock-only path, where one call
- * is all there is. */
+/* Whether render() last built the app's view: false only after a refusal, since at boot the view can still be on its way
+ * while no document is up. */
 static bool s_last_plug_render_ok = true;
 
 /* Out of lvgl_task() so the two-part DEV-9 condition costs this function's
  * own complexity budget rather than lvgl_task()'s already-high one. */
-static bool nothing_drawn_yet(lv_obj_t *before)
+static bool nothing_drawn_yet(void)
 {
-    return lv_screen_active() == before && !s_last_plug_render_ok;
+    return !lumilang_doc_id() && !s_last_plug_render_ok;
 }
 
 /* What a render or a patch made of the view, for plug_render_result(). */
@@ -556,8 +554,7 @@ static void lvgl_task(void *arg)
      * showing a lock screen no key can open would just be scenery. */
     /* The pointer is wrapped before anything is drawn on it, so there is no
      * window in which a screen is up and the escapes are not. @req UI-3 */
-    panel_gesture_start(lv_indev_get_next(NULL),
-                        lv_display_get_horizontal_resolution(NULL),
+    panel_gesture_start(lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
@@ -592,8 +589,7 @@ static void lvgl_task(void *arg)
      * worse than either position. Same order as the bench above, and for the
      * reason the bench gives - there is no window in which a screen is up and
      * the escapes are not. @req UI-3 */
-    panel_gesture_start(lv_indev_get_next(NULL),
-                        lv_display_get_horizontal_resolution(NULL),
+    panel_gesture_start(lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
@@ -602,7 +598,6 @@ static void lvgl_task(void *arg)
     /* Stored credentials or not, the panel opens on its own screen: the picker is for Settings and the lock screen's Wi-Fi key. @req PROV-1 */
     ESP_LOGI(TAG, "first screen: %s", boot_screen_choose(true, panel_wifi_have_creds()) == BOOT_CONNECT
                                           ? "own screen, connecting" : "own screen, offline");
-    lv_obj_t *before = lv_screen_active();
     ui_lock_show();
     panel_display_backlight(true);
     boot_open();
@@ -617,7 +612,7 @@ static void lvgl_task(void *arg)
      * guarantee, only the last thing worth trying: this view is two nodes and
      * a pool with room for fewer refuses it too, and then all a board can do
      * is say so in the log, which lumilang.c does. */
-    if (nothing_drawn_yet(before)) {
+    if (nothing_drawn_yet()) {
         render(NULL, NULL);
     }
 
@@ -775,9 +770,8 @@ void app_main(void)
     lv_tick_set_cb(lvgl_tick_cb);
 
     lv_display_t *disp = NULL;
-    lv_indev_t *indev = NULL;
     ESP_ERROR_CHECK(board_display_init(&disp));
-    ESP_ERROR_CHECK(board_touch_init(&indev));
+    ESP_ERROR_CHECK(board_touch_init());
 #else
     panel_config_t cfg;
     if (!panel_boot_board(&BOOT_STEPS, &cfg)) {
@@ -809,6 +803,7 @@ void app_main(void)
 #endif
 
     lumilang_hooks();
+    lumilang_redraw();   /* the first frame paints the ground: nothing else draws before the first document */
     plug_hooks();
 
     /* The control channel, on every backend, before the LVGL task exists.

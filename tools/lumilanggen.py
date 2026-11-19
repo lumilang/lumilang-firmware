@@ -13,7 +13,7 @@ which values and which node kind reads which key. This writes, into
                         property names and closed values alike, searched by
                         binary search over a span (no NUL)
     lumilang_value.c       the unit-suffix table and its fixed walker
-    lumilang_tables.h      which node kinds read a key (KNOWN_KINDS, kind_of())
+    lumilang_tables.h      which node kinds read a key (KNOWN_KINDS)
                         and a class's layout keys (CLASS_IDX1); lumilang.c only
 
 **Output is committed, not built.** A build that regenerated these would make
@@ -508,7 +508,7 @@ def node_kinds(definitions, table):
 
 
 def emit_tables(schema, table):
-    """KNOWN_KINDS, kind_of() and CLASS_IDX1, which lumilang.c alone includes."""
+    """KNOWN_KINDS and CLASS_IDX1, which lumilang.c alone includes."""
     defs = schema["$defs"]
     kinds = node_kinds(defs, table)
     nodes = {n for n, _, _ in kinds if n != "K_REPEAT"}
@@ -523,10 +523,7 @@ def emit_tables(schema, table):
         readers = [n for n, _, props in kinds if k in props]
         mask = "K_ANY" if nodes <= set(readers) else " | ".join(readers)
         L.append("    [%s] = %s," % (cid(k, "LUMIK_"), mask))
-    L += ["};", "", "static unsigned kind_of(int voc)", "{", "    switch (voc) {"]
-    for n, ts, _ in kinds:
-        L.append("    %s return %s;" % (" ".join("case %s:" % cid(t, "LUMIVV_") for t in ts), n))
-    L += ["    default: return 0;", "    }", "}", "",
+    L += ["};", "",
           "/* A class's layout keys, one-based: $defs/patch minus %s. */" % ", ".join(PATCH_ONLY),
           "static const unsigned char CLASS_IDX1[LUMIK__COUNT] = {"]
     layout = [k for k in defs["patch"]["properties"] if k not in PATCH_ONLY]
@@ -746,10 +743,7 @@ SCAN_HEX_SOURCE = """
  * count is the datum, taken from the schema's own regex.
  *
  * It runs only after the word lookup has MISSED, so it is not on the path
- * every "fill" and "14mm" walks. No document in this tree uses one - zero
- * across every *.lumi.json - and it stays accepted because FMT-2 says the
- * format is what a person can write, and narrowing the public schema is a
- * separate decision from how it is parsed. */
+ * every "fill" and "14mm" walks; the colours documents write come here. */
 static int scan_hex(const char *p, unsigned len)
 {
     unsigned i;

@@ -451,8 +451,9 @@ static void every_field_round_trips_and_defaults(void)
     }
     bool *flags[] = {&line.backlight_active_low, &line.swap_xy, &line.mirror_x, &line.mirror_y, &line.bgr, &line.swap_bytes,
                      &line.invert, &line.rgb.hsync_idle_low, &line.rgb.vsync_idle_low, &line.rgb.de_idle_high,
-                     &line.rgb.pclk_neg, &line.rgb.restart_vsync};
-    for (int flag = 0; flag < 12; flag++) {
+                     &line.rgb.pclk_neg, &line.rgb.restart_vsync, &line.touch_swap_axes, &line.touch_mirror_x,
+                     &line.touch_mirror_y};
+    for (size_t flag = 0; flag < sizeof(flags) / sizeof(*flags); flag++) {
         *flags[flag] = true;
     }
     line.bus = PANEL_BUS_QSPI;

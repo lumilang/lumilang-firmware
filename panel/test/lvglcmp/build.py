@@ -6,7 +6,8 @@
 Two binaries, never one:
 
     cmp.lumilang.<variant>   lumilang/engine/lumilang.c + luminode + the theme + a document
-    cmp.raw.<variant>     the same screens as lv_*() calls, and nothing else
+    cmp.stock.<variant>   the same screens as lv_*() calls, and nothing else, on stock LVGL objects: never
+                          the native figures, which suite.py reads from benchmarks/lvglcmp-native.json
 
 They are separate executables because half the question is what each arm
 costs in .bss, .data and .text, and a single binary carrying both arms cannot
@@ -108,16 +109,16 @@ FASTPATH = os.environ.get("LUMILANG_FASTPATH_DIR")
 # takes luminode only if that checkout has it.
 def _luminode(d):
     d = Path(d)
-    return [d / "luminode.c", d / "generated" / "lumilang_words.c",
+    return [d / "luminode.c", d / "luminode_merge.c", d / "generated" / "lumilang_words.c",
             d / "generated" / "lumilang_value.c", ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c"]
 
 
 ARMS = {
-    "lumilang": lambda cj: [HERE / "arm_lumilang.c", ENGINE / "lumilang.c",
+    "lumilang": lambda cj: [HERE / "arm_lumilang.c", ENGINE / "lumilang.c", ENGINE / "lumilang_dump.c",   # the records engine calls the dump
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
                         + _luminode(ENGINE) + LUMILANG_FONTS,
-    "raw":   lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,
+    "stock": lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,   # stock LVGL, unpatched objects
 }
 if FASTPATH:
     ARMS["fastpath"] = (lambda cj: [HERE / "arm_lumilang.c",
@@ -220,9 +221,8 @@ def ensure_cjson():
     component manager. So every agent who has pointed this suite at a new lab
     has hit the same wall and worked around it by hand - three of them so far,
     about twenty minutes each. The tarball is 2.3 MB and one second; composing
-    a plugin set to obtain the same file is 160 s and half a gigabyte, and is
-    the trap panel/test/lumilangprof/quickrun.py already exists to stop people
-    walking into. This is that function, for this suite.
+    a plugin set to obtain the same file is 160 s and half a gigabyte. This
+    function is the way round it.
 
     Order matters: a lab that HAS the firmware's own copy uses it, so what is
     compiled here is what the panel ships, and the fetch is the last resort

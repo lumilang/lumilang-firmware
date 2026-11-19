@@ -147,7 +147,7 @@ typedef struct {
  * distance and direction measured from it inherits that error.
  *
  * That is not a rounding error at the rates LVGL ships with. Measured on the
- * bench, LVGL drives `lv_indev_read` from a timer whose period is
+ * bench, the pointer is read every
  * LV_DEF_REFR_PERIOD, which defaults to 33 ms and which nothing in this
  * project overrode. A brisk edge swipe is about 200 mm/s, so the finger
  * covers 6.6 mm before the first sample - and GEST_STRIP_MM is 4. The press

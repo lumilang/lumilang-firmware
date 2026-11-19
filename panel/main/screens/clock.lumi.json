@@ -1,0 +1,124 @@
+{
+  "lumilang": 1,
+  "id": "clock",
+  "classes": {
+    "clock": {
+      "font": "title",
+      "color": "fg"
+    },
+    "sub": {
+      "font": "label",
+      "color": "muted"
+    },
+    "go": {
+      "background-color": "accent",
+      "border-radius": "1.5mm",
+      "color": "on-accent"
+    },
+    "alt": {
+      "background-color": "surface-1",
+      "border-radius": "1.5mm",
+      "color": "fg"
+    }
+  },
+  "root": {
+    "type": "col",
+    "width": "fill",
+    "height": "fill",
+    "padding": "1mm",
+    "justify": "center",
+    "align": "center",
+    "children": [
+      {
+        "type": "col",
+        "id": "clk_body",
+        "width": "fill",
+        "height": "fill",
+        "when": {
+          "round": {
+            "width": "70%",
+            "height": "70%"
+          }
+        },
+        "scroll": "y",
+        "gap": "1mm",
+        "align": "center",
+        "children": [
+          {
+            "type": "label",
+            "id": "clk_time",
+            "text": "{time}",
+            "class": "clock"
+          },
+          {
+            "type": "label",
+            "id": "clk_ver",
+            "text": "{ver}",
+            "class": "sub"
+          },
+          {
+            "type": "spacer"
+          },
+          {
+            "type": "label",
+            "id": "clk_msg",
+            "text": "{msg}",
+            "class": "sub",
+            "width": "fill",
+            "max-lines": 2,
+            "text-align": "center"
+          },
+          {
+            "type": "bar",
+            "id": "clk_bar",
+            "width": "fill",
+            "height": 8,
+            "hidden": "{shown == 0}",
+            "value": {
+              "$": "pct",
+              "min": 0,
+              "max": 100
+            }
+          },
+          {
+            "type": "spacer"
+          },
+          {
+            "type": "row",
+            "width": "fill",
+            "gap": "2mm",
+            "children": [
+              {
+                "type": "button",
+                "id": "clk_update",
+                "width": "fill",
+                "height": "7mm",
+                "class": "go",
+                "text": "\uf019  Update",
+                "disabled": "{busy == 1}",
+                "on": {
+                  "tap": {
+                    "emit": "sys.update"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "id": "clk_lock",
+                "width": "fill",
+                "height": "7mm",
+                "class": "alt",
+                "text": "\uf070  Lock",
+                "on": {
+                  "tap": {
+                    "emit": "sys.lock"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

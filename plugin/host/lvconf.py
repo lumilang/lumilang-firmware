@@ -41,6 +41,11 @@ SETS = ROOT / "panel" / "sets"
 
 LINE = re.compile(r"^(CONFIG_LV_[A-Za-z0-9_]+)=(.*)$")
 
+# The one option that is not a copy. A board's pool is the size its tier needs (panel/sdkconfig.defaults, tools/fleetboards.py,
+# tools/test_pool_floor.py cut a render_harness to it with --pool); the host builds tools that need room a board need not have:
+# lvglcmp's hand-written arm holds its widgets in the pool, and the browser previews any board's document. A ceiling, then.
+HOST_POOL_CEILING = "98304"
+
 
 def newest_sdkconfig():
     """The most recently built set's sdkconfig, or None.
@@ -72,7 +77,7 @@ def extract(sdkconfig: Path):
         elif val == "n":
             continue
         else:
-            out.append((name, val))
+            out.append((name, HOST_POOL_CEILING if name == "CONFIG_LV_MEM_SIZE" else val))
     return out
 
 

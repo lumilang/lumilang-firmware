@@ -201,6 +201,55 @@
 "font":"caption"
 }
 },
+"components":{
+"ticks":{
+"params":{
+"count":12,
+"from":0,
+"to":360,
+"inner":0,
+"outer":0,
+"class":[],
+"style":{}
+},
+"root":{
+"type":"shapes",
+"binding":{
+"st":"{floor((wrap(to - from, 360) || 360) / (wrap(to - from, 360) ? count - 1 : count))}"
+},
+"children":[
+{
+"type":"repeat",
+"count":{
+"param":"count"
+},
+"as":"k",
+"children":[
+{
+"type":"line",
+"class":{
+"param":"class"
+},
+"style":{
+"param":"style"
+},
+"points":[
+[
+"{(floor(w / 2) + floor(floor(min(w, h) / 2) * round(2 * inner) / 100) * cos(from + k * st) - floor(floor(min(w, h) / 2) * round(2 * inner) / 100) * cos(from + k * st) % 1) * 100 / w}",
+"{(floor(h / 2) + floor(floor(min(w, h) / 2) * round(2 * inner) / 100) * sin(from + k * st) - floor(floor(min(w, h) / 2) * round(2 * inner) / 100) * sin(from + k * st) % 1) * 100 / h}"
+],
+[
+"{(floor(w / 2) + floor(floor(min(w, h) / 2) * round(2 * outer) / 100) * cos(from + k * st) - floor(floor(min(w, h) / 2) * round(2 * outer) / 100) * cos(from + k * st) % 1) * 100 / w}",
+"{(floor(h / 2) + floor(floor(min(w, h) / 2) * round(2 * outer) / 100) * sin(from + k * st) - floor(floor(min(w, h) / 2) * round(2 * outer) / 100) * sin(from + k * st) % 1) * 100 / h}"
+]
+]
+}
+]
+}
+]
+}
+}
+},
 "root":{
 "type":"col",
 "width":"fill",
@@ -924,17 +973,15 @@
 "hidden":"{g.time.valid == 0}",
 "children":[
 {
-"type":"line",
+"type":"ticks",
 "id":"ticks",
 "width":"fill",
 "height":"fill",
-"ticks":{
 "count":12,
 "from":270,
 "to":270,
 "inner":40,
-"outer":48
-},
+"outer":48,
 "style":{
 "stroke-color":"outline",
 "stroke-width":2
