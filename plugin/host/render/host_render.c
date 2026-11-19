@@ -1749,21 +1749,21 @@ static void after_first(render_opts_t *o, int first_nodes)
 
 #if LUMILANG_FRAMEBENCH
 /* The document opened and drawn once, then the module's warm and measured frames of the patch; the flush is the harness's own (the dump's conversion). */
-static int run_frame(render_opts_t *o)
+static int run_frame(render_opts_t *options)
 {
     int first_nodes = 0;
-    if (!open_with_globals(o, &first_nodes)) return 2;
+    if (!open_with_globals(options, &first_nodes)) return 2;
     lumilang_refresh_now();
     return framebench_run_host(s_frame_patch, s_frame_back, s_frame_repeat, s_frame_warm, s_frame_flush);
 }
 #endif
 
 /* The one-purpose runs a geometry may be asked for instead of its picture; -1 when it was asked for none. */
-static int run_alternate(render_opts_t *o)
+static int run_alternate(render_opts_t *options)
 {
-    if (o->phases > 0 && o->doc_path) return run_phases(o);
+    if (options->phases > 0 && options->doc_path) return run_phases(options);
 #if LUMILANG_FRAMEBENCH
-    if (s_frame_patch && o->doc_path) return run_frame(o);
+    if (s_frame_patch && options->doc_path) return run_frame(options);
 #endif
     return -1;
 }
