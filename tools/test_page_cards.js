@@ -450,6 +450,33 @@ async function typingCheck(browser, redraw) {
   return [slow.value === '42' && slow.focused ? '' : 'typed slowly: ' + JSON.stringify(slow), fast.value === '73' && fast.focused ? '' : 'typed fast: ' + JSON.stringify(fast)].filter(Boolean);
 }
 
+// @req WEB-93 - text a person selects in a card and in the Details stays selected when the page draws the same content again, and in a real browser a rewrite of the same
+// content is what drops it. `rewrite` swaps the page's guarded write for a plain one.
+async function selectionCheck(browser, rewrite) {
+  let source = generatePage(undefined, 'index.html', null, {DF_SETUP_API: API}).replace('FP.init();', 'window.pageParts = {stepCard, drawDetails}; FP.init();');
+  if (rewrite) source = source.replace("put($('fpBox'), body, 'innerHTML');", "$('fpBox').innerHTML = body;").replace("put($('flashLog'), currentReport());", "$('flashLog').textContent = currentReport();");
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'page-selection-')), 'index.html');
+  fs.writeFileSync(file, source);
+  const page = await openPage(browser, file, 1280, 'dark', 'no-preference');
+  const problems = await page.evaluate(() => {
+    const found = [], held = () => getSelection().toString();
+    window.pageParts.stepCard('ask', '<p id="sample">Which shape does the screen have?</p>', {head: 'A question about your board', primary: '<button class="btn" id="x">Round</button>'});
+    getSelection().selectAllChildren(document.getElementById('sample'));
+    window.pageParts.stepCard('ask', '<p id="sample">Which shape does the screen have?</p>', {head: 'A question about your board', primary: '<button class="btn" id="x">Round</button>'});
+    if (!held()) found.push('a card drawn again with the same content lost the selection in its text');
+    window.pageParts.drawDetails();
+    const progress = document.getElementById('progress');   // the block the Details sit in shows while a run works
+    progress.hidden = false; delete progress.dataset.vh;
+    document.getElementById('flashDetails').open = true;
+    getSelection().selectAllChildren(document.getElementById('flashLog'));
+    window.pageParts.drawDetails();
+    if (!held()) found.push('the Details drawn again with the same content lost the selection');
+    return found;
+  });
+  await page.close();
+  return problems;
+}
+
 async function browserCheck(shots) {
   const puppeteer = createRequire(process.env.NODE_PATH + '/x')('puppeteer-core');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'page-cards-')), 'index.html');
@@ -482,6 +509,11 @@ async function browserCheck(shots) {
   for (const problem of typing) console.log('  FAIL  ' + problem);
   failures += typing.length;
   failures += reportMutant('a code field redrawn on every tick', await typingCheck(browser, true));
+  const selection = await selectionCheck(browser, false);
+  console.log('selection' + (selection.length ? '' : ' ok'));
+  for (const problem of selection) console.log('  FAIL  ' + problem);
+  failures += selection.length;
+  failures += reportMutant('a card and Details written again with the same content', await selectionCheck(browser, true));
   await browser.close();
   return failures;
 }
@@ -492,7 +524,7 @@ if (require.main === module) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log('usage: node tools/test_page_cards.js [--browser [--shot DIR]]\n  without --browser: the card scenarios on the page harness\n' +
       '  --browser: rows and slots keep their boxes across steps, and every run card (replayed from the harness) stays in the information budget and\n' +
-      '  shows nothing of the card before it, at 400 and 1280 px in both colour schemes; --shot writes a PNG per card; needs CHROME and NODE_PATH with puppeteer-core');
+      '  shows nothing of the card before it, at 400 and 1280 px in both colour schemes, and text selected in a card and the Details survives the same content drawn again; --shot writes a PNG per card; needs CHROME and NODE_PATH with puppeteer-core');
     process.exit(0);
   }
   const shots = process.argv.includes('--shot') ? process.argv[process.argv.indexOf('--shot') + 1] : null;

@@ -437,12 +437,52 @@ def check_backlight_pwm():
     check(stating == ["m5stack-tab5", "waveshare-esp32-s3-smart-86-box", "waveshare-p4-7b"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
 
 
+# @req HW-192
+def check_rotation_shown():
+    """A board file's shown rotation is a quarter turn that reaches the NVS image and the page's line as `rot` beside the
+    mounting's `rotm`; a board that states none stores `rot` as it stores `rotm`; the fleet lays a document out on the shown screen."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import fleetboards
+    import mksite
+    stating = []
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        text = path.read_text()
+        board = yaml.safe_load(text) or {}
+        panel = board.get("panel") or {}
+        if not panel.get("interface"):
+            continue
+        nvs = {key: value for key, _, value in boardnvs.rows(board)}
+        _, mount, shown = boardgen.rotation_of(panel)
+        line = " " + (mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or "") + " "
+        check(nvs["rotm"] == mount, f"boardnvs: {path.name} should store rotm {mount}, got {nvs['rotm']}")
+        if shown is None:
+            check(nvs["rot"] == mount and " rot=" not in line, f"{path.name} states no shown rotation and should store and send none: rot {nvs['rot']}")
+            continue
+        stating.append(board["id"])
+        check(nvs["rot"] == shown, f"boardnvs: {path.name} should store rot {shown}, got {nvs['rot']}")
+        check(f" rot={shown} " in line, f"mksite: {path.name}'s page line should carry rot={shown}")
+    check(stating == ["m5stack-tab5"], f"the boards that state a shown rotation changed to {stating}; each needs its own glass test first")
+    tab5 = yaml.safe_load((ROOT / "boards" / "m5stack-tab5.yml").read_text())
+    check(boardgen.rotation_of(tab5["panel"]) == ({}, 0, 90), f"the Tab5 is mounted unturned and shown landscape, got {boardgen.rotation_of(tab5['panel'])}")
+    upright = copy.deepcopy(tab5)
+    del upright["panel"]["rotation_shown"]
+    screens = [(profile["w"], profile["h"]) for profile in map(fleetboards.profile, (tab5, upright))]
+    check(screens == [(1280, 720), (720, 1280)], f"the fleet lays the Tab5 out landscape, and portrait without its shown rotation: {screens}")
+    for value in (45, "90", True, -90, 360):
+        try:
+            boardgen.rotation_of({"rotation_shown": value})
+            check(False, f"boardgen: rotation_shown {value!r} should be refused")
+        except SystemExit as refusal:
+            check("panel.rotation_shown" in str(refusal), f"boardgen: the refusal should name the key, got {refusal}")
+
+
 # @req HW-1. Misspelt keys planted into real board files, each at a real key's line: (file, the key, its typo, the line's
 # key the refusal says it is probably meant to be). The typos stay out of `.get()` here: this file's gets are a reader.
 PANEL_TYPOS = (("waveshare-esp32-s3-smart-86-box.yml", "panel.pins.backlight_active", "backlight_activ", "backlight_active"),
                ("dis08070h.yml", "panel.timing.pclk_hz", "pcllk_hz", "pclk_hz"),
                ("waveshare-esp32-s3-smart-86-box.yml", "panel.note", "xnote", "note"),
-               ("m5stack-tab5.yml", "panel.backlight_pwm_hz", "backlight_pwm_hzz", "backlight_pwm_hz"))
+               ("m5stack-tab5.yml", "panel.backlight_pwm_hz", "backlight_pwm_hzz", "backlight_pwm_hz"),
+               ("m5stack-tab5.yml", "panel.rotation_shown", "rotation_shwn", "rotation_shown"))
 
 
 def check_panel_keys():
@@ -524,6 +564,7 @@ def check_board_declarations():
     check_parts_text()
     check_battery_facts()
     check_backlight_pwm()
+    check_rotation_shown()
     check_panel_keys()
     check_touch_clock()
     check_holds_and_nvs()

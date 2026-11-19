@@ -288,7 +288,7 @@ function makeFingerprint(env) {
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], answered: {}, findingWaits: 0, cause: PHOTO_CAUSES[0]});
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], trace: [], given: [], answered: {}, findingWaits: 0, cause: PHOTO_CAUSES[0]});
     Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
     Listen.reset();
     F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
@@ -344,7 +344,7 @@ function makeFingerprint(env) {
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
   const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines});
-  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: [], cause: PHOTO_CAUSES[0]};
+  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', display_id: 'tid', xpt2046: 'xpt2046', touch: 'touch'};
@@ -424,9 +424,9 @@ function makeFingerprint(env) {
   const renderCandidate = reply => (Listen.wanted(reply, F.hello, loop) ? Listen.start(() => renderReply(reply)) : renderReply(reply));
   function renderReply(reply) {
     const candidate = (reply.candidates || [])[0], step = stepOf(reply), probeStep = isProbeStep(step), passed = probePassed(candidate, step);
-    loop.reply = reply;
+    loop.reply = reply; loop.trace = rankedTrace(loop.trace, reply, step.kind);
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
-    const answered = (key, value, label) => { if (key) loop.answered[key] = value; if (label) loop.said.push(label); };
+    const answered = (key, value, label, question) => { if (key) loop.answered[key] = value; if (label) loop.said.push(label); if (question) loop.given.push(question + ' = ' + value); };
     if (OWNER_CARDS[step.kind]) return void OWNER_CARDS[step.kind](step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate, draw: stepCard, cause: loop.cause, answered, probe: probeBeside(F, loop), measure: pair => runStep({kind: 'scan', commands: ['i2cscan ' + pair[0] + ' ' + pair[1]]})});
     const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
@@ -997,7 +997,19 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+}
+
+// @req WEB-93 - the rows the service ranked at each reply, newest last: an AI's reason is never copied (DEC-141), the shortlist's own is.
+function rankedTrace(trace, reply, stepKind) {
+  const rows = (reply.candidates || []).slice(0, 5).map((row, index) => ({n: index + 1, board: row.board, source: row.source || 'unknown', step: stepKind,
+    why: row.source === 'shortlist' ? String(row.why || '').slice(0, 200) : ''}));
+  return trace.concat(rows).slice(-200);
+}
+// @req WEB-93 - the run so far as text: what it asked and was answered, the rows it ranked, the board it named; the page adds its own facts.
+function runReport({env, choice, log, loop}, extra) {
+  const named = choice && {board: choice.board, how: choice.how, source: (loop.trace.filter(row => row.board === choice.board).pop() || {}).source};
+  return detailsReportText(Object.assign({page: env.page, panel: env.panelVersion, lines: log.lines(), ranked: loop.trace, answers: loop.given, named}, extra), extra.secrets);
 }
 
 // The one markup of the Wi-Fi card; Install mode hides Save, the Install button being its primary.
@@ -1703,7 +1715,7 @@ function renderTouchIssue(step, {$, environment, tx, call, session, lines, hold,
     if (over) return;
     over = true; lines.push({t: 'asked', id: 'ask.touch'});
     if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {touch: value}, asked: ['touch']}, session.key, true);
-    answered('touch', value, tx(value === 'yes' ? 'summary.touch' : 'summary.notouch'));
+    answered('touch', value, tx(value === 'yes' ? 'summary.touch' : 'summary.notouch'), 'touch');
     next();
   };
   if ($('fpIssueCorrect')) $('fpIssueCorrect').onclick = () => settle(flipped);
@@ -1724,7 +1736,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   const reply = async (question, value, label, key = null) => {
     sending();
     if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {[question]: value}, asked: [question]}, session.key, true);
-    answered(key, value, label);
+    answered(key, value, label, question);
     done();
   };
   if (known === 'ask.touch') askTouch();
