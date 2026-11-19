@@ -44,10 +44,6 @@
    26,
    34
   ],
-  "lumilang/engine/lumilang_value_number.inc::number_text": [
-   29,
-   51
-  ],
   "lumilang/fuzz/lumilang_mutation.c::expression_text": [
    17,
    64
@@ -102,15 +98,11 @@
   ],
   "panel/main/main.c::lvgl_task": [
    17,
-   126
+   123
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
    109
-  ],
-  "panel/main/panel_gesture.c::handle_show": [
-   16,
-   85
   ],
   "panel/main/panel_ota_mqtt.c::do_begin": [
    23,
@@ -406,7 +398,7 @@
   ],
   "tools/fpflow.js::makeFingerprint": [
    3,
-   676
+   675
   ],
   "tools/heaptrace.py::_report": [
    25,
@@ -521,6 +513,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 28022,
+ "measured": 28478,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
