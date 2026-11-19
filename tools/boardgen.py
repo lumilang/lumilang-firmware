@@ -256,13 +256,16 @@ def shape_of(v):
 
 
 def rotation_of(panel):
-    """@req HW-70. The wiring triple and the mounting degrees: `rotation: 180`, or the triple with `degrees:`."""
+    """@req HW-70. The wiring triple, the mounting degrees (`rotation: 180`, or the triple with `degrees:`) and the degrees
+    the picture is shown at (`rotation_shown`, None where unstated: shown as mounted)."""
     stated = panel.get("rotation") or {}
     plain = isinstance(stated, int) and not isinstance(stated, bool)
-    wiring, degrees = ({}, stated) if plain else (stated, stated.get("degrees", 0))
-    if degrees not in (0, 90, 180, 270) or isinstance(degrees, bool):
-        raise SystemExit(f"panel.rotation must be 0, 90, 180 or 270 degrees, got {degrees!r}")
-    return wiring, degrees
+    wiring, mount = ({}, stated) if plain else (stated, stated.get("degrees", 0))
+    shown = panel.get("rotation_shown")   # @req HW-192
+    for key, degrees in (("rotation", mount), ("rotation_shown", shown)):
+        if degrees is not None and (degrees not in (0, 90, 180, 270) or isinstance(degrees, bool)):
+            raise SystemExit(f"panel.{key} must be 0, 90, 180 or 270 degrees, got {degrees!r}")
+    return wiring, mount, shown
 
 
 def emit_pins(names, src):

@@ -167,6 +167,7 @@ function makeDom(clock) {
         this.children.push(el);
       }
     }
+    contains(node) { return node === this || this.children.includes(node); }
     append(...kids) { for (const child of kids) { child.parent = this; this.children.push(child); if (child.id) byId.set(child.id, child); } }
     replaceChildren(...kids) { this.children = []; this._html = ''; this.append(...kids); }
     remove() {}
@@ -217,6 +218,9 @@ function makeDocument(El, byId) {
     _dialog: null,
     title: 'LumiLang',
     createElement(tag) { return new El(tag, document); },
+    listeners: {},
+    addEventListener(event, listener) { (document.listeners[event] = document.listeners[event] || []).push(listener); },
+    fire(event) { for (const listener of document.listeners[event] || []) listener(); },
     getElementById(id) {
       if (!byId.has(id)) byId.set(id, Object.assign(new El('div', document), {id}));
       return byId.get(id);
@@ -357,7 +361,11 @@ function makeSerial(clock, sim, port, opts) {
 
   // A browser without Web Serial is not a browser with a broken one: the
   // property is simply absent, which is what Firefox and Safari look like.
-  const clipboard = {writeText: async text => { (opts.copied = opts.copied || []).push(text); }};
+  // `opts.clipboard`: 'refuse' rejects the write, 'none' has no clipboard (an insecure page).
+  const clipboard = opts.clipboard === 'none' ? undefined : {writeText: async text => {
+    if (opts.clipboard === 'refuse') throw new Error('NotAllowedError');
+    (opts.copied = opts.copied || []).push(text);
+  }};
   // `chooser.refuse`: the name of the error the port chooser throws (NotFoundError: dismissed or empty; SecurityError: blocked).
   const chooser = {refuse: null, calls: 0};
   const permissions = opts.permission ? {query: async () => ({state: opts.permission})} : undefined;
@@ -1033,7 +1041,10 @@ function loadPage(opts = {}) {
 
   const session = opts.session || new Map();   // one tab's sessionStorage, shared across a reload
   const idb = opts.idb === null ? undefined : fakeIndexedDB(opts.idbRows);
-  const win = {[key]: DATA, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(a, b, url) { win.url = url; }},
+  // The text selection: what a person has marked, as far as the page asks (`selectAllChildren` is what the page does on a refused copy).
+  const selection = {isCollapsed: true, anchorNode: null, selectAllChildren(node) { selection.isCollapsed = false; selection.anchorNode = node; }};
+  document.getSelection = () => selection;
+  const win = {[key]: DATA, getSelection: () => selection, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(a, b, url) { win.url = url; }},
                sessionStorage: {getItem: k => (session.has(k) ? session.get(k) : null),
                                 setItem: (k, v) => session.set(k, String(v)), removeItem: k => session.delete(k)}};
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',

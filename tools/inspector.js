@@ -128,13 +128,22 @@ function makeInspector(environment) {
     '<span class="dbgT">+' + entry.at + '</span><span class="dbgD">+' + entry.delta + '</span><span class="dbgS">' + entry.source + '</span>' +
     '<span class="dbgK">' + inspectorEscape(entry.kind) + '</span><span class="dbgX">' + inspectorEscape(entry.text.slice(0, 600)) + '</span></div>';
 
+  // @req WEB-93 - text selected in the dock is not redrawn away: the timeline waits until the selection ends, and rows that did not change are not written.
+  let late = false, drawn = '';
+  const holding = () => {
+    const selection = environment.doc.getSelection();
+    return !!dock && !!selection && !selection.isCollapsed && dock.contains(selection.anchorNode);
+  };
   function render() {
     renderTimer = null;
     renderedAt = environment.now();
     if (!dock) return;
+    if (holding()) { late = true; return; }
+    late = false;
     const shown = visible();
     part('dbgState').textContent = header();
-    part('dbgRows').innerHTML = shown.slice(-INSPECTOR_VIEW_ROWS).map(rowHtml).join('');
+    const rows = shown.slice(-INSPECTOR_VIEW_ROWS).map(rowHtml).join('');
+    if (rows !== drawn) { part('dbgRows').innerHTML = rows; drawn = rows; }
     part('dbgCount').textContent = shown.length + ' of ' + entries.length + (shown.length > INSPECTOR_VIEW_ROWS ? ', last ' + INSPECTOR_VIEW_ROWS + ' drawn' : '');
     if (!paused) part('dbgRows').scrollTop = part('dbgRows').scrollHeight;
   }
@@ -210,6 +219,7 @@ function makeInspector(environment) {
       environment.win.addEventListener('error', failure => event('error', 'exception', (failure.message || 'error') + (failure.filename ? ' at ' + failure.filename + ':' + failure.lineno : '')));
       environment.win.addEventListener('unhandledrejection', failure => event('error', 'rejection', String(failure.reason && (failure.reason.stack || failure.reason.message) || failure.reason)));
     }
+    environment.doc.addEventListener('selectionchange', () => { if (late && !holding()) render(); });
     setOpen(remembered());
     return dock;
   }

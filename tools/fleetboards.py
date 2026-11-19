@@ -5,11 +5,11 @@ size classes, and the manifest a document is checked against on it.
     python3 tools/fleetboards.py            one line per board
     python3 tools/fleetboards.py --json     the same as JSON
 
-The screen is the board's own (`panel.width` x `panel.height`, turned by `panel.rotation`), not TOUCH.md section 13's
-design geometries; the density is panel_dpi()'s (whole-millimetre glass, else the diagonal, else 150); the pool is
-CONFIG_LV_MEM_SIZE in the sdkconfig fragments the board's image class builds with (plugc's sdk_selection()), or
-INTERNAL_POOL_BYTES when the class is the PSRAM tier and the board has none (lv_pool_alloc.c, HW-32); the
-classes are SPEC's (round; compact under 42 mm on the short side; wide past 100 mm on the long side; portrait or
+The screen is the board's own (`panel.width` x `panel.height`, turned by `panel.rotation_shown`, else `panel.rotation`),
+not TOUCH.md section 13's design geometries; the density is panel_dpi()'s (whole-millimetre glass, else the diagonal,
+else 150); the pool is CONFIG_LV_MEM_SIZE in the sdkconfig fragments the board's image class builds with (plugc's
+sdk_selection()), or INTERNAL_POOL_BYTES when the class is the PSRAM tier and the board has none (lv_pool_alloc.c,
+HW-32); the classes are SPEC's (round; compact under 42 mm on the short side; wide past 100 mm on the long side; portrait or
 landscape), as lumilang-mcp's boardClasses() and the panel derive them. An e-paper board draws LVGL I1 and reads as `mono`.
 """
 import argparse
@@ -77,7 +77,8 @@ def classes_of(width, height, dpi, shape):
 
 def profile(board):
     panel = board["panel"]
-    _, degrees = boardgen.rotation_of(panel)
+    _, mount, shown = boardgen.rotation_of(panel)
+    degrees = mount if shown is None else shown
     width, height = (panel["height"], panel["width"]) if degrees in (90, 270) else (panel["width"], panel["height"])
     shape = panel.get("shape", "rect")
     dpi = dpi_of(panel)
