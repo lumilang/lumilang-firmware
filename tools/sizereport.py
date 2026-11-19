@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9
+"""sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52
 
     sizereport.py report --figures DIR [--main FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
                                                         what moved against main's figures; --comment writes the PR's one comment
     sizereport.py publish --figures DIR [--previous FILE] --sha SHA --out FILE
                                                         main: the figures every pull request compares with (artifact size-figures)
-    sizereport.py base-run --sha SHA [--exclude-run ID] this run's main base, and the main run whose figures it compares with
+    sizereport.py base-run --sha SHA [--exclude-run ID] this run's main base, and the main run whose figures it compares with (waits for a base main is still building)
     sizereport.py read PR [--format human|json]         the PR's report as the comment holds it, and whether it is current
     sizereport.py selftest
 
@@ -13,8 +13,8 @@ The comment starts `<!-- size-report head=<PR head> base=<main sha> -->`, then a
 {"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "changes", "problems"} and a short table. Only what
 moved is listed: a chip in `measured` with no entry in `changes` did not change; a chip CI did not measure is in
 `not_measured` with the reason. `base` is the main commit CI merged the head onto; `figures_at` the main commit whose
-published figures it was compared with (they differ while main's run for `base` is still building: rerun the `size
-report` job once it ends). The rule on totals only: a `lumilang` or `lvgl` flash raise over FLASH_GO_BYTES on any chip needs
+published figures it was compared with (a pull request waits up to WAIT_SECONDS for main's run of `base` to publish; they differ
+when it had not by then: rerun the `size report` job once it has). The rule on totals only: a `lumilang` or `lvgl` flash raise over FLASH_GO_BYTES on any chip needs
 the `flash-go` label and a `Cause:` line in the PR body. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed. The schema lives in tools/sizerecords.py.
 """
@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -34,13 +35,16 @@ MARKER = "<!-- size-report head={head} base={base} -->"
 MARKER_LINE = re.compile(r"^<!-- size-report head=([0-9a-f]{40}) base=(\S+) -->")
 JSON_BLOCK = re.compile(r"^```json\n(.*?)\n```$", re.M | re.S)
 ARTIFACT = "size-figures"
-FLASH_GO_BYTES = 256       # the owner's line, as prgate's FLASH_GO_BYTES
+FLASH_GO_BYTES = 256       # the owner's line; prgate's `measured flash` row reads it from here
 GATED = ("lumilang", "lvgl")
 GO_LABEL = "flash-go"
 COMMENT_LIMIT = 60000      # GitHub refuses a comment past 65536 characters
 SKIPPED = "CI-9: the diff reaches nothing this image reads, so its leg did not build it"
 NO_FIGURES = "its leg left no figures: the build or the measure failed, or the job was cancelled"
+NO_MAIN_FIGURE = "main has no published figures for this image"
+OLD_MAIN_FIGURE = "main's figure for this image is from {sha}: its leg left none at the published commit, so a change is not read against it"
 MAIN_EVENTS = ("push", "schedule", "workflow_dispatch")
+WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's run of its base to publish; main's run takes about 8 minutes
 
 
 def load_figures(directory):
@@ -73,14 +77,21 @@ def changes(records, base_records, chips):
     return sizerecords.order(moved)
 
 
+def main_figures(main, measured):
+    """(the measured chips main has a figure for at its published commit, {chip: why not}): an older figure is no reference."""
+    at = (main or {}).get("at", {})
+    unread = {chip: NO_MAIN_FIGURE if chip not in at else OLD_MAIN_FIGURE.format(sha=at[chip][:12])
+              for chip in measured if at.get(chip) != (main or {}).get("sha")}
+    return [chip for chip in measured if chip not in unread], unread
+
+
 def build_report(figures, main, head, base, expected=sizerecords.CHIPS):
     """The report: what moved, chip by chip, against main's published figures (None: none could be found)."""
     measured, skipped, records = figures
     not_measured = {chip: SKIPPED for chip in skipped}
     not_measured.update({chip: NO_FIGURES for chip in expected if chip not in measured and chip not in not_measured})
-    main_chips = set((main or {}).get("at", {}))
-    compared = [chip for chip in measured if chip in main_chips]
-    not_measured.update({chip: "main has no published figures for this image" for chip in measured if chip not in main_chips})
+    compared, unread = main_figures(main, measured)
+    not_measured.update(unread)
     return {"schema": SCHEMA, "head": head, "base": base, "figures_at": (main or {}).get("sha"),
             "measured": sorted(compared, key=_chip_order), "not_measured": dict(sorted(not_measured.items())),
             "changes": changes(records, (main or {}).get("records", []), set(compared)), "notes": [], "problems": []}
@@ -236,7 +247,7 @@ def command_publish(arguments):
     previous = json.loads(Path(arguments.previous).read_text()) if arguments.previous and Path(arguments.previous).is_file() else {}
     at = {chip: arguments.sha for chip in measured}
     for chip, sha in previous.get("at", {}).items():
-        if chip not in at:   # a leg this push did not build: nothing its image reads changed, so main's figure holds
+        if chip not in at:   # a leg this push left no figures for keeps its older figure at its older sha; reports do not read against it
             at[chip] = sha
             records += [row for row in previous.get("records", []) if row["chip"] == chip]
     figures = {"schema": SCHEMA, "sha": arguments.sha, "at": dict(sorted(at.items())), "records": sizerecords.order(records)}
@@ -258,12 +269,31 @@ def figures_runs(api, repository, sha=None):
     return found
 
 
+def building(api, repository, sha):
+    """True while main's `build` run of sha is queued or running: it will publish sha's figures when it ends."""
+    runs = (api(f"repos/{repository}/actions/runs?head_sha={sha}&branch=main&event=push&per_page=10") or {}).get("workflow_runs", [])
+    return any(run.get("name") == "build" and run.get("status") != "completed" for run in runs)
+
+
+def wait_for_base(api, repository, base, pause=time.sleep):
+    """Seconds waited for main's figures of `base`: only while its run is still building, and for at most WAIT_SECONDS."""
+    waited = 0
+    while waited < WAIT_SECONDS and not figures_runs(api, repository, base) and building(api, repository, base):
+        pause(WAIT_STEP)
+        waited += WAIT_STEP
+    return waited
+
+
 def command_base_run(arguments):
     """`base=` the main commit this run's tree sits on (a pull request's merge commit's first parent, ci_when.merged_onto),
-    and `run=`, `at=` the main run whose figures to compare with: the base's own, else the newest published."""
+    and `run=`, `at=` the main run whose figures to compare with: the base's own, else the newest published. A pull request
+    waits for the base's own while main is still building it: its first minutes after a merge would otherwise compare with
+    an older commit and charge the pull request what merged between."""
     import ci_when
     base = ci_when.merged_onto(arguments.sha)
     api, repository = rest_client()
+    if base != arguments.sha:
+        wait_for_base(api, repository, base)
     runs = [run for run in figures_runs(api, repository, base) + figures_runs(api, repository)
             if str(run[0]) != str(arguments.exclude_run)]
     print(f"base={base}")
@@ -351,6 +381,34 @@ def selftest_report():
                                                                                              HEAD, BASE), [], "") if "merge base" in line]),
         ("no main figures is a note, not a problem", base_notes(build_report(head, None, HEAD, BASE))[0].startswith("base unavailable")
          and not [line for line in gate(build_report(head, None, HEAD, BASE), [], "") if "base" in line]),
+        ("a chip whose main figure is from an older push is not compared, and says so", _older_chip(head, main)),
+    ]
+
+
+def _older_chip(head, main):
+    """esp32p4's main figure carried from an older push (its leg left none): the head is not read against it; esp32s3's is."""
+    report = build_report(head, {**main, "at": {"esp32s3": BASE, "esp32p4": OLDER}}, HEAD, BASE)
+    return (report["measured"] == ["esp32s3"] and report["not_measured"]["esp32p4"] == OLD_MAIN_FIGURE.format(sha=OLDER[:12])
+            and not any(row["chip"] == "esp32p4" for row in report["changes"]))
+
+
+def selftest_wait():
+    """wait_for_base: while main builds the base, until its figures appear, never longer than WAIT_SECONDS, never for a base no run builds."""
+    def waited(appears_after, running=True):
+        polls, pauses = [], []
+
+        def api(path):
+            if "actions/artifacts" in path:
+                polls.append(path)
+                found = len(polls) > appears_after
+                return {"artifacts": [{"expired": False, "workflow_run": {"id": 7, "head_branch": "main", "head_sha": BASE}}] if found else []}
+            return {"workflow_runs": [{"name": "build", "status": "in_progress" if running else "completed"}]}
+        return wait_for_base(api, "o/r", BASE, pause=pauses.append), pauses
+    return [
+        ("a base already published is not waited for", waited(0) == (0, [])),
+        ("a base main is still building is waited for until its figures appear", waited(2) == (2 * WAIT_STEP, [WAIT_STEP, WAIT_STEP])),
+        ("a base whose run has ended without figures is not waited for", waited(99, running=False) == (0, [])),
+        ("the wait ends at WAIT_SECONDS", waited(999)[0] == WAIT_SECONDS),
     ]
 
 
@@ -376,7 +434,7 @@ def selftest_comment(report):
 
 def selftest():
     report, cases = selftest_report()
-    cases += selftest_comment(report)
+    cases += selftest_comment(report) + selftest_wait()
     bad = [name for name, ok in cases if not ok]
     for name in bad:
         print(f"BAD {name}")

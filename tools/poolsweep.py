@@ -144,9 +144,19 @@ def record(arguments):
     return 0
 
 
+def verdict(recorded, measured):
+    """`ok`: as recorded. `low`: the draw is under its record, so the floor holds more than it needs. FAIL: over it, or not drawn.
+    Only a rise is a fault: this check runs on main alone (235 s, past a pull request's four minutes), so a saving that no pull
+    request could measure must not turn main red. @req CI-52
+    """
+    if measured is None or measured > recorded:
+        return "FAIL"
+    return "ok  " if measured == recorded else "low "
+
+
 def check(arguments):
-    """The recorded tightest rows of each screen, measured again: a figure that moved says the record is stale."""
-    recorded, tools, bad = json.loads(RECORD.read_text()), module(), 0
+    """The recorded tightest rows of each screen, measured again: a draw above its record says the floor is too low."""
+    recorded, tools, bad, low = json.loads(RECORD.read_text()), module(), 0, 0
     panels, scratch = screens(), Path(tempfile.mkdtemp(prefix="poolcheck-"))
     for name, entry in recorded["screens"].items():
         for peak, document, state in entry["tightest"][:arguments.rows]:
@@ -154,8 +164,12 @@ def check(arguments):
             sent = libdoc.resolved_path(path, scratch)
             row = measure(tools, sent, panels[name], (path.parent / state) if state else None, scratch)
             have = row["peak"] if row else None
-            bad += have != peak
-            print(f"{'ok  ' if have == peak else 'FAIL'} {name:9} {document.rsplit('/', 1)[-1]:34} recorded {peak:6} measured {have}")
+            found = verdict(peak, have)
+            bad += found == "FAIL"
+            low += found == "low "
+            print(f"{found} {name:9} {document.rsplit('/', 1)[-1]:34} recorded {peak:6} measured {have}")
+    if low:
+        print(f"{low} row(s) draw under their record: the floor is higher than it needs, which is safe; `run`, then `record`, lowers it")
     return int(bad > 0)
 
 

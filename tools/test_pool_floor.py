@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "lumilang"))
 import fleetboards  # noqa: E402
+import poolsweep  # noqa: E402
 
 RECORD = ROOT / "benchmarks" / "pool-floor.json"
 RENDERERS = [ROOT / "lumilang" / "render_harness" / "build" / name for name in ("render_harness", "render_harness-san")]
@@ -132,9 +133,21 @@ def mutate_tier(record, tier, boards):
     return bad
 
 
+def mutate_verdict():
+    """poolsweep's check against its record: a draw above it, or none, fails; at it or under it does not. Returns the failures."""
+    wanted = {"a draw one byte above its record": ((1000, 1001), "FAIL"), "a document that no longer draws": ((1000, None), "FAIL"),
+              "a draw as recorded": ((1000, 1000), "ok  "), "a draw 41,184 B under its record (espresso, the bar ramp's saving)": ((49540, 8356), "low ")}
+    bad = 0
+    for what, (figures, want) in wanted.items():
+        got = poolsweep.verdict(*figures)
+        bad += got != want
+        print(f"{'ok  ' if got == want else 'FAIL'} mutant poolsweep check: {what} is {got.strip()}, wanted {want.strip()}")
+    return bad
+
+
 def mutants(record):
     """Each tier cut one granule under its floor fails naming a board of it; at its floor it passes. Returns the failures."""
-    bad = sum(mutate_tier(record, tier, boards) for tier, boards in tiers().items())
+    bad = mutate_verdict() + sum(mutate_tier(record, tier, boards) for tier, boards in tiers().items())
     if any(path.exists() for path in RENDERERS):   # the live draw can see an exhausted pool: the Tab5 at 24 KiB
         wrong, count = live(record, pools={"m5stack-tab5": 24576}, boards_wanted={"m5stack-tab5"}, quiet=True)
         bad += not (count and wrong == count)
