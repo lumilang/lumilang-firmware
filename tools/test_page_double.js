@@ -136,13 +136,13 @@ module.exports = async function doubleScenarios({check, scenario}) {
     check(!expected.connect.test(mutated.banner), 'without the timer the page stays stuck: ' + mutated.banner);
   });
 
-  await scenario('the flash stage keeps a collapsed Details log with times, port ids, steps and chip, and no board address or secret; Copy log copies exactly it', async function details() {
+  await scenario('the flash stage keeps a collapsed Details report with times, port ids, steps and chip in its log, and no board address or secret; Copy details copies exactly it', async function details() {
     const run = await logOf();
     check(run.hiddenBefore && !run.hiddenAfter && !run.open && run.head === 'Details', 'collapsed, shown once the stage starts: ' + JSON.stringify([run.hiddenBefore, run.hiddenAfter, run.open, run.head]));
-    check(/^\d\d:\d\d:\d\d\.\d{3} step connect · port 1a86:7523 · 115200 baud/m.test(run.log) && /step flash · chip ESP32-S3/.test(run.log) && /Chip is ESP32-S3/.test(run.log), 'times, port ids, steps and loader lines: ' + run.log);
+    check(/^ +\d\d:\d\d:\d\d\.\d{3} \[rom\] step connect · port 1a86:7523 · 115200 baud/m.test(run.log) && /step flash · chip ESP32-S3/.test(run.log) && /Chip is ESP32-S3/.test(run.log), 'times, port ids, steps and loader lines: ' + run.log);
     check(/MAC: redacted/.test(run.log) && !/7c:df:a1/.test(run.log) && !/hunter2/.test(run.log), 'no address and no secret: ' + run.log);
-    check(run.copied.length === 1 && run.copied[0] === run.log, 'Copy log copies the log: ' + JSON.stringify(run.copied));
-    const mutated = await logOf([['text = String(line).replace(MAC_TEXT, \'redacted\')', 'text = String(line)']]);
+    check(run.copied.length === 1 && run.copied[0] === run.log, 'Copy details copies the report: ' + JSON.stringify(run.copied));
+    const mutated = await logOf([['String(text).replace(MAC_ADDRESS_PATTERN, \'redacted\')', 'String(text)']]);
     check(/7c:df:a1/.test(mutated.log), 'without the redaction the address is found in the log');
   });
 };

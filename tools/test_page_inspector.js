@@ -47,6 +47,28 @@ async function timelineScenario({check}) {
   check(page.$('dbgDetail').textContent.includes('"t": "hello"') && page.$('dbgDetail').textContent.includes('bytes (first 256'), 'a click shows the pretty JSON and the bytes');
 }
 
+// @req WEB-93 - text selected in the timeline stays where it is while rows arrive, and the rows are drawn once the selection ends.
+async function selectionScenario({check}) {
+  const run = async mutate => {
+    const page = await loadSettled({probe: {mode: 'boot-report'}, env: DEBUG, mutate});
+    page.$('dbgToggle').click();
+    await page.attach();
+    await page.clock.advance(300);
+    const before = page.$('dbgRows').innerHTML;
+    page.win.getSelection().selectAllChildren(page.$('dbgRows'));
+    page.sim.say({t: 'stage', name: 'silicon', doing: 'a later row'});
+    await page.clock.advance(300);
+    const held = page.$('dbgRows').innerHTML === before;
+    page.win.getSelection().isCollapsed = true;
+    page.win.getSelection().anchorNode = null;
+    page.document.fire('selectionchange');
+    return {held, drawn: page.$('dbgRows').innerHTML.includes('a later row')};
+  };
+  const kept = await run();
+  check(kept.held && kept.drawn, 'a selection held in the timeline keeps its rows, and the new ones are drawn when it ends: ' + JSON.stringify(kept));
+  check(!(await run([['    if (holding()) { late = true; return; }\n', '']])).held, 'mutation: a timeline redrawn over a selection is caught');
+}
+
 async function secretsScenario({check}) {
   const page = await loadSettled({probe: {mode: 'boot-report'}, env: DEBUG});
   page.$('dbgToggle').click();
@@ -138,6 +160,7 @@ async function publishedScenario({check}) {
 
 module.exports = async function inspectorScenarios({check, scenario}) {
   await scenario('the timeline lists serial lines, sent lines, states and service calls in order with their times (WEB-56)', () => timelineScenario({check}));
+  await scenario('text selected in the timeline is not redrawn away (WEB-93)', () => selectionScenario({check}));
   await scenario('a password, token, Authorization value, MAC and IP never show in the dock, a copy or a download (WEB-56)', () => secretsScenario({check}));
   await scenario('the log and jsonl downloads keep the order and the debug log format (WEB-56)', () => downloadsScenario({check}));
   await scenario('filters by source, level and text, and the open state survives a reload (WEB-56)', () => filtersScenario({check}));

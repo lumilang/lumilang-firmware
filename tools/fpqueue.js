@@ -52,26 +52,28 @@ function makeFpQueue(env) {
 
 // What the probe-level body carries: the console log (without a line the board echoes of what the page sent, or one shaped like
 // a credential) and the typed events. `now` is the clock; nothing here is sent by itself.
-const FP_LOG_MAX = 1000000, FP_DROPPED_VERBS = ['setup', 'wifi', 'mqtt'];
-const FP_SECRET = new RegExp('(ssid|pass|password|passwd|psk|token|secret|bearer|authorization|api[_-]?key)\\s*[=:]|eyJ[\\w-]{8,}\\.[\\w-]{8,}\\.', 'i');
+const FP_LOG_MAX = 1000000, FP_DROPPED_VERBS = ['setup', 'wifi', 'mqtt', 'keep', 'ident'];   // namecheck: ok existing names; this line only adds verbs
+// A key may close its quote before the colon: a JSON record names its secrets that way (WEB-93).
+const FP_SECRET = new RegExp('(ssid|pass|password|passwd|psk|token|secret|bearer|authorization|api[_-]?key)["\']?\\s*[=:]|eyJ[\\w-]{8,}\\.[\\w-]{8,}\\.', 'i');   // namecheck: ok an existing name; this line only closes a quote
+// A console line may leave the page unless it is a credential verb's or shaped like a credential (WEB-93: also what the report copies).
+function consoleLineMayLeave(line) {
+  const bare = line.trim().replace(new RegExp('^> *'), '');
+  let t = null;
+  if (bare.startsWith('{')) { try { t = JSON.parse(bare).t; } catch (e) { t = null; } }
+  return !(FP_DROPPED_VERBS.includes(t) || FP_DROPPED_VERBS.includes(bare.split(' ')[0]) || FP_SECRET.test(line));
+}
 
 function makeFpLog(now, tap) {   // namecheck: ok an existing name; this line only adds the tap
   const L = {t0: null, lines: [], bytes: 0, dropped: 0, ev: []};
-  function keep(line) {
-    const bare = line.trim().replace(new RegExp('^> *'), '');
-    let t = null;
-    if (bare.startsWith('{')) { try { t = JSON.parse(bare).t; } catch (e) { t = null; } }
-    return !(FP_DROPPED_VERBS.includes(t) || FP_DROPPED_VERBS.includes(bare.split(' ')[0]) || FP_SECRET.test(line));
-  }
   function line(raw) {
     if (L.t0 === null) L.t0 = now();
     const text = '+' + (now() - L.t0) + ' ' + raw;
-    if (!keep(raw) || L.bytes + text.length > FP_LOG_MAX) { L.dropped++; return; }
+    if (!consoleLineMayLeave(raw) || L.bytes + text.length > FP_LOG_MAX) { L.dropped++; return; }
     L.lines.push(text);
     L.bytes += text.length + 1;
   }
   const seq = () => L.ev.filter(x => x.t === 'ask' || x.t === 'ans').length;
-  return {line, seq, event: record => { L.ev.push(record); if (tap) tap(record.t, record); }, asked: question => L.ev.some(x => x.t === 'ask' && x.q === question),
+  return {line, lines: () => L.lines, seq, event: record => { L.ev.push(record); if (tap) tap(record.t, record); }, asked: question => L.ev.some(x => x.t === 'ask' && x.q === question),
           text: () => L.lines.join('\n'), events: () => L.ev.slice(), dropped: () => L.dropped};
 }
 
@@ -79,4 +81,32 @@ function makeFpLog(now, tap) {   // namecheck: ok an existing name; this line on
 function fpCanonical(v) {
   if (Array.isArray(v)) return v.map(fpCanonical);
   return v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, fpCanonical(v[k])])) : v;
+}
+
+// @req WEB-93
+// The text a person hands to whoever repairs the setting: what the page and the board said, with no address, login or typed secret.
+const MAC_ADDRESS_PATTERN = new RegExp('\\b[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\\1){4}[0-9a-f]{2}\\b', 'gi');
+const SECRET_KEY_PATTERN = new RegExp('("(?:ssid|pass\\w*|psk|token|secret|claim|uri\\d?|serial\\w*|sn|uid|eui\\w*|mac)"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"|[^,}\\s]+)', 'gi');
+const SERIAL_NUMBER_PATTERN = new RegExp('\\b(serial(?: number)?|s/n)\\s*[:=#]\\s*\\S+', 'gi');
+const maskedText = (text, secrets) => (secrets || []).filter(Boolean).reduce((masked, secret) => masked.split(secret).join('redacted'),
+  String(text).replace(MAC_ADDRESS_PATTERN, 'redacted').replace(SECRET_KEY_PATTERN, '$1"redacted"').replace(SERIAL_NUMBER_PATTERN, '$1 redacted'));
+const macAddressEnd = mac => { const bytes = String(mac || '').match(new RegExp('[0-9a-f]{2}', 'gi')) || []; return bytes.length >= 6 ? bytes.slice(-3).join(':') : ''; };
+const REPORT_LOG_LINES = 50;
+// `facts` is plain data: `lines` are the board's console lines as the log kept them, `log` the page's own, already filtered by consoleLineMayLeave. Nothing here reads the page.
+function detailsReportText(facts, secrets) {
+  const records = facts.lines.map(line => { try { return JSON.parse(line.replace(new RegExp('^\\+\\d+ '), '')); } catch (notJson) { return null; } }).filter(record => record && consoleLineMayLeave(JSON.stringify(record)));
+  const rows = (title, list) => [title].concat(list.length ? list.map(row => '  ' + row) : ['  none']);
+  const seen = scan => Object.entries(scan.confirmed || {}).map(([address, name]) => address + (name ? ' (' + name + ')' : '')).concat((scan.acked_only || []).map(address => address + ' (no answer to a read)')).join(', ') || 'nothing';
+  const text = [].concat(
+    ['LumiLang flashing page: details report', 'page ' + (facts.page || 'local') + ', panel ' + (facts.panel || 'none') + ', channel ' + facts.channel,
+      'manifests: ' + (facts.manifests.join(', ') || 'none'), 'chip ' + (facts.chip || 'unknown') + ', mac ending ' + (macAddressEnd(facts.mac) || 'unknown')],
+    rows('i2c scans:', records.filter(record => record.t === 'i2cscan').map(scan => 'sda ' + scan.sda + ' scl ' + scan.scl + ': ' + scan.outcome + ', seen ' + seen(scan))),
+    rows('ranked candidates:', facts.ranked.map(row => row.n + '. ' + row.board + ' (' + row.source + ', after ' + row.step + ')' + (row.why ? ': ' + row.why : ''))),
+    ['named: ' + (facts.named ? facts.named.board + ', ' + facts.named.how + (facts.named.source ? ', source ' + facts.named.source : '') : 'none')],
+    rows('asked and answered:', facts.answers
+      .concat(records.filter(record => record.t === 'ask').map(record => 'asked ' + record.id + ': ' + record.q))),
+    rows('touch and screen:', records.filter(record => ['touch', 'test', 'screen', 'confirm'].includes(record.t))
+      .map(record => record.t + ' ' + [record.outcome, record.state, record.cause, record.method].filter(Boolean).join(' '))),
+    ['log, the last ' + REPORT_LOG_LINES + ' lines:'], facts.log.slice(-REPORT_LOG_LINES).map(line => '  ' + line));
+  return maskedText(text.join('\n'), secrets);
 }
