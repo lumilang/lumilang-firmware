@@ -177,6 +177,7 @@ static tab5_replay_t replay_test(const panel_config_t *config, int test)
                                        .dpi = TAB5_DPI, .rotation = press->shown};
         touch_mapped(config, press->shown, &x, &y);
         ask.order[ask.step] = press->corner;
+        ask.aim = ask.step;   /* a miss moves the aim on; the press was made at the corner shown when it was recorded */
         bool hit = confirm_ask_touch(&ask, x, y, &geometry, 0) >= 0;
         replay.landed += hit;
         replay.differed += hit != press->landed;
