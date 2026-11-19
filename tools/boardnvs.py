@@ -111,7 +111,7 @@ def panel_fields(board, bus):
     """The panel's identity, wiring, orientation and window."""
     panel = board.get("panel") or {}
     pins = panel.get("pins") or {}
-    wiring, mount = boardgen.rotation_of(panel)
+    wiring, mount, shown = boardgen.rotation_of(panel)
     data, data_width = boardgen.data_bus(pins)
     signals = pins_of(boardgen.BUS_PINS[bus], pins)
     while len(signals) > board_setup.SETUP_FIELDS["sig"]["min"][LINE_BUS[bus]] and signals[-1] < 0:
@@ -124,7 +124,7 @@ def panel_fields(board, bus):
             "swap_xy": flag(wiring.get("swap_xy")),
             "mirror_x": flag(wiring.get("mirror_x")), "mirror_y": flag(wiring.get("mirror_y")),
             "bgr": flag(panel.get("rgb_order") == "bgr"), "invert": flag(panel.get("invert")),
-            "rotm": mount or None, "rotby": panel.get("rotate_by") or None,   # @req HW-70: rot is rotm when not stated
+            "rotm": mount or None, "rot": shown, "rotby": panel.get("rotate_by") or None,   # rot is rotm when not stated: @req HW-70 @req HW-192
             "shape": boardgen.shape_of(panel.get("shape")) or None,
             "gap": [int(offset[0]), int(offset[1])] if isinstance(offset, list) and len(offset) == 2 else None}   # @req HW-74
 

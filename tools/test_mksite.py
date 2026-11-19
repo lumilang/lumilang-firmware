@@ -815,6 +815,17 @@ def test_a_turned_board_line_carries_its_mounting():
     check("an upright board's line says nothing of it", "rotm" not in upright, upright)
 
 
+# @req HW-192
+def test_an_unturned_glass_shown_turned_sends_its_shown_rotation():
+    """HW-192: the Tab5's glass is mounted unturned and its picture shown landscape, so its line says rot=90 and no rotm, which
+    would tell the panel that touch already reports the turned frame."""
+    line = mksite.board_setup(mksite.read_board(ROOT / "boards" / "m5stack-tab5.yml"), unverified_ok=True)
+    check("the Tab5's line says rot=90", " rot=90 " in line + " ", line)
+    check("and no rotm", "rotm" not in line, line)
+    check("a shown rotation of 0 is stated, not dropped", mksite.rotation_setup({"rotation": 180, "rotation_shown": 0}) == ["rotm=180", "rot=0"])
+    check("a board that states neither sends neither", mksite.rotation_setup({"interface": "spi"}) == [])
+
+
 def test_an_epaper_line_carries_busy():
     """WEB-24/HW-23: an SPI e-paper's line is the one the door's test stores, BUSY eighth; an SPI LCD keeps seven."""
     b = mksite.read_board(ROOT / "boards" / "trmnl-og-75.yml")
@@ -1404,6 +1415,7 @@ def main():
     os.environ.pop(mksite.SIGNING_KEY_VARIABLE, None)   # a lab's own key would sign every fixture; the tests that sign bring a throwaway one
     for test in (test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
+               test_an_unturned_glass_shown_turned_sends_its_shown_rotation,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
                test_the_esp32p4_has_its_own_table, test_the_esp32p4_first_flash_follows_its_own_table,
                test_a_patched_header_keeps_its_digest,
