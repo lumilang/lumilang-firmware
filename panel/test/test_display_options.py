@@ -5,7 +5,8 @@
 
 1. Builds test_display_options.c (screen_confirm.c included, every store and NVS write watched) with display_options.c and runs it:
    the controls by bus, each change through panel_settings_propose() on trial exactly as the generated FIELDS table classes it,
-   dtest/resume after kept, reverted, FREE-only and interrupted trials, the pixel clock's picks, the hand-over with the test.
+   dtest/resume after kept, reverted, FREE-only and interrupted trials, the pixel clock's picks, the board's id in its spellings, the walk
+   down to 8 MHz and back up to the board's own, a raise given no verdict, the hand-over with the test.
 2. Renders the document of an spi, an rgb and a dsi board with harness.py's tier-2 renderer (real LVGL and lumilang) at 320x240:
    drawn, nothing refused. --no-render skips it where no host LVGL is built.
 3. --mutants plants each slip of MUTANTS into a copy of display_options.c, a planted direct write among them; each must go red.
@@ -42,7 +43,25 @@ MUTANTS = (
     ("invert on an rgb bus", '"Invert colours", CONTROL_FLAG, CONTROLLER_BUSES,', '"Invert colours", CONTROL_FLAG, COLOUR_BUSES,'),
     ("polarity without a backlight pin", "return config->sig[panel_backlight_slot(config->bus)] >= 0;", "return true;"),
     ("the clock below 8 MHz", "#define CLOCK_FLOOR_HZ 8000000", "#define CLOCK_FLOOR_HZ 6000000"),
-    ("the clock above the stored one", "int frequency = screen->stored.rgb.pclk_hz;", "int frequency = screen->stored.rgb.pclk_hz + CLOCK_STEP_HZ;"),
+    ("the ceiling is the stored clock, as it shipped", "top = board_clock_of(screen->stored.id, stored),", "top = board_clock_of(screen->stored.id, stored) * 0 + stored,"),
+    ("a board with no clock of its own is given a ceiling", "board_clock_of(screen->stored.id, stored)", "board_clock_of(screen->stored.id, stored + CLOCK_STEP_HZ)"),
+    ("a stored clock above the board's lifts the ceiling", "top = board_clock_of(screen->stored.id, stored),",
+     "top = stored > board_clock_of(screen->stored.id, stored) ? stored : board_clock_of(screen->stored.id, stored),"),
+    ("the limit takes the lower of the board's and the stored clock", "limit = top > stored ? top : stored;", "limit = top < stored ? top : stored;"),
+    ("the board's own clock is not a rung", "rung = rung >= top ? limit : top - rung > CLOCK_STEP_HZ ? rung + CLOCK_STEP_HZ : top;",
+     "rung = rung >= top ? limit : rung + CLOCK_STEP_HZ;"),
+    ("a stored clock off the ladder is not among the picks", "pick = stored > pick && stored < rung ? stored : rung;", "pick = rung;"),
+    ("the picks reach only below the stored clock", "choices[CHOICES_MOST - 2] > stored", "choices[CHOICES_MOST - 1] >= stored"),
+    ("the window starts at the stored clock", "choices[CHOICES_MOST - 2] > stored", "choices[0] >= stored"),
+    ("the window never moves off the floor", "|| (count == CHOICES_MOST && choices[CHOICES_MOST - 2] > stored)", "|| count == CHOICES_MOST"),
+    ("a step of 1 MHz", "#define CLOCK_STEP_HZ 2000000", "#define CLOCK_STEP_HZ 1000000"),
+    ("five picks", "#define CHOICES_MOST 4 ", "#define CHOICES_MOST 5 "),
+    ("a control with one pick is shown", "choices_of(screen, control, choices) > 1", "choices_of(screen, control, choices) > 0"),
+    ("the picks follow the staged clock, not the stored one", "int stored = screen->stored.rgb.pclk_hz,", "int stored = screen->staged.rgb.pclk_hz,"),
+    ("a board's clock is read from any board's row", "        if (board_io_id_equal(row->board, id)) {", "        if (board_io_id_equal(row->board, id) || 1) {"),
+    ("no board's clock is found", "        if (board_io_id_equal(row->board, id)) {", "        if (board_io_id_equal(row->board, id) && 0) {"),
+    ("an id that begins like a board's finds its clock", "board_io_id_equal(row->board, id)", "!strncmp(row->board, id, 8)"),
+    ("only the exact spelling of an id finds its clock", "board_io_id_equal(row->board, id)", "!strcmp(row->board, id)"),
     ("a pick not offered is taken", "        if (!strcmp(text, pick)) {", "        if (1) {"),
     ("Apply says nothing of the trial", 'asks ? "Apply, restart and confirm" : "Apply and restart"', '"Apply and restart"'),
     ("a field the screen did not change is proposed", "        if (control_changed(s_screen, control)) {", "        if (1) {"),

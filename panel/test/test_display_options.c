@@ -467,27 +467,162 @@ static void check_only_offered_fields(void)
            "Apply moves only the picks, onto what is stored now; no offset below 0");
 }
 
-static void check_clock(void)
+/* The clock control's picks in megahertz, lowest first ("10 12 14 16"); "" where the screen shows none. */
+static const char *picks(void)
+{
+    static char text[96];
+    const char *at = strstr(s_loaded, "\"id\":\"display_pclk\"");
+    const char *end = at ? strchr(at, ']') : NULL;
+    size_t used = 0;
+    text[0] = 0;
+    while (at && (at = strstr(at, "\"value\":\"")) && at < end) {
+        at += strlen("\"value\":\"");
+        used += (size_t) snprintf(text + used, sizeof(text) - used, "%s%g", used ? " " : "", atoi(at) / 1e6);
+    }
+    return text;
+}
+
+/* The pick the control shows selected, in hertz; 0 with no control. */
+static int selected_clock(void)
+{
+    const char *at = strstr(s_loaded, "\"id\":\"display_pclk\"");
+    at = at ? strchr(at, ']') : NULL;
+    at = at ? strstr(at, "\"value\":\"") : NULL;
+    return at ? atoi(at + strlen("\"value\":\"")) : 0;
+}
+
+/* The screen as a fresh boot opens it, over what is stored now. */
+static bool clock_shows(const char *want, int selected)
+{
+    display_options_close();
+    open_screen();
+    bool right = !strcmp(picks(), want) && selected_clock() == selected;
+    if (!right) {
+        printf("  picks \"%s\" selected %d, wanted \"%s\" selected %d\n", picks(), selected_clock(), want, selected);
+    }
+    return right;
+}
+
+/* Picks `frequency` on the open screen: staged only if the screen offered it. */
+static void pick_clock(int frequency)
+{
+    char text[16];
+    snprintf(text, sizeof(text), "%d", frequency);
+    display_options_text(DISPLAY_OPTIONS_VERB ".choice.pclk", text);
+}
+
+/* One Apply of the clock as the glass sees it: picked on the screen, proposed through the one call and on trial, restarted, kept. */
+static bool kept_clock(int frequency)
+{
+    int restarts = s_restarts, proposals = s_proposals;
+    display_options_close();
+    open_screen();
+    pick_clock(frequency);
+    verb(DISPLAY_OPTIONS_VERB ".apply");
+    bool asked = s_proposals == proposals + 1 && s_direct_writes == 0 && trial_pending() && s_restarts == restarts + 1;
+    boot();
+    verdict(CONFIRM_KEPT);
+    return asked && s_current.rgb.pclk_hz == frequency && !trial_pending();
+}
+
+/* Whether the clock `frequency`, picked on a screen over `config`, is staged: Apply is offered. */
+static bool clock_staged(panel_config_t config, int frequency)
+{
+    fresh(config);
+    open_screen();
+    pick_clock(frequency);
+    return strstr(s_loaded, "display_apply") != NULL;
+}
+
+/* An rgb board stored with `frequency`: `id` decides the clock its board file gives, 0 for an id no file has. */
+static panel_config_t clocked(const char *id, int frequency)
 {
     panel_config_t config = board(PANEL_BUS_RGB, false);
+    snprintf(config.id, sizeof(config.id), "%s", id);
+    config.rgb.pclk_hz = frequency;
+    return config;
+}
+
+#define SMART_86 "waveshare-esp32-s3-smart-86-box"   /* its board file's clock is 16 MHz, the 4848S040C's 12.5 */
+#define BOARD_4848 "esp32-4848s040c"
+#define NO_CLOCK "bench-3"
+
+static void check_clock(void)
+{
+    panel_config_t config = clocked(SMART_86, 16000000);
     fresh(config);
-    open_screen();
-    expect(strstr(s_loaded, "{\"value\":\"16000000\",\"label\":\"16 MHz\"},{\"value\":\"14000000\",\"label\":\"14 MHz\"},"
-                            "{\"value\":\"12000000\",\"label\":\"12 MHz\"},{\"value\":\"10000000\",\"label\":\"10 MHz\"}]") != NULL,
-           "16 MHz stored: picks 16, 14, 12, 10 MHz");
-    display_options_text(DISPLAY_OPTIONS_VERB ".choice.pclk", "18000000");
-    display_options_text(DISPLAY_OPTIONS_VERB ".choice.pclk", "6000000");
+    expect(clock_shows("10 12 14 16", 16000000), "16 MHz stored on a 16 MHz board: picks 10 12 14 16, 16 selected");
     display_options_text(DISPLAY_OPTIONS_VERB ".choice.bb", "6");
-    expect(strstr(s_loaded, "display_apply") == NULL, "a clock above the stored one, below the floor, or bounce lines not offered: refused");
-    config.rgb.pclk_hz = 12500000;
+    expect(strstr(s_loaded, "display_apply") == NULL && !clock_staged(config, 18000000) && !clock_staged(config, 6000000),
+           "a clock above the board's, below the floor, or bounce lines not offered: refused");
+    fresh(config);
+    expect(kept_clock(10000000) && kept_clock(8000000), "16 down to 10 and to 8 MHz: each one Apply, on trial, kept");
+    expect(clock_shows("8 10 12 14", 8000000), "stuck at 8 MHz: the control is still there, 8 10 12 14, 8 selected");
+    expect(kept_clock(14000000) && kept_clock(16000000), "8 up to 14 and to 16 MHz: each one Apply, on trial, kept");
+    expect(clock_shows("10 12 14 16", 16000000), "back at the board's own 16 MHz");
+    config = clocked(BOARD_4848, 10000000);
+    fresh(config);
+    expect(clock_shows("8 10 12 12.5", 10000000) && clock_staged(config, 12500000),
+           "a 12.5 MHz board lowered to 10: its own clock is the last pick and can be chosen");
+    config = clocked(SMART_86, 16000000);
     fresh(config);
     open_screen();
-    expect(strstr(s_loaded, "\"label\":\"12.5 MHz\"},{\"value\":\"10500000\",\"label\":\"10.5 MHz\"},{\"value\":\"8500000\"") != NULL &&
-           strstr(s_loaded, "6500000") == NULL, "12.5 MHz stored: picks to a tenth, none under 8 MHz");
-    config.rgb.pclk_hz = 9000000;
+    pick_clock(10000000);
+    expect(!strcmp(picks(), "10 12 14 16") && selected_clock() == 10000000, "a pick is staged and selected; the picks stay where the stored 16 MHz put them");
+    config = clocked(SMART_86, 11000000);
     fresh(config);
+    expect(clock_shows("10 11 12 14", 11000000), "11 MHz stored, off the ladder: among the picks and selected");
+    config = clocked(SMART_86, 20000000);
+    fresh(config);
+    expect(clock_shows("12 14 16 20", 20000000) && !clock_staged(config, 18000000), "20 MHz stored above the 16 MHz board: the only pick above it");
+    config = clocked(SMART_86, 6000000);
+    fresh(config);
+    expect(clock_shows("6 8 10 12", 6000000) && !clock_staged(config, 4000000), "6 MHz stored below the floor: shown, and the way up");
+    config = clocked(NO_CLOCK, 16000000);
+    fresh(config);
+    expect(clock_shows("10 12 14 16", 16000000) && !clock_staged(config, 18000000), "a board with no clock of its file: the stored one is the top");
+    config = clocked(NO_CLOCK, 8000000);
+    fresh(config);
+    expect(clock_shows("", 0) && !shown("pclk"), "no clock of its own and stored at 8 MHz: no clock control");
+}
+
+/* An id as other spellings of it reach the store (HW-158): the board's clock is found, so a panel stuck at 8 MHz can still climb. */
+static void check_clock_ids(void)
+{
+    static const char *const SPELLINGS[] = {"Waveshare_ESP32_S3_Smart_86_Box", "waveshare_esp32_s3_smart_86_box", "WAVESHARE-ESP32-S3-SMART-86-BOX"};
+    static const char *const OTHER_BOARDS[] = {"dis08070h-2", "waveshare-p4-7b", "dis0807"};   /* a longer id, one that starts alike, a shorter one */
+    int found = 0, refused = 0;
+    for (size_t spelling = 0; spelling < sizeof(SPELLINGS) / sizeof(SPELLINGS[0]); spelling++) {
+        fresh(clocked(SPELLINGS[spelling], 8000000));
+        found += clock_shows("8 10 12 14", 8000000);
+    }
+    expect(found == 3, "the 86 box's id in other letter case or with _ for -: its clock is found");
+    for (size_t other = 0; other < sizeof(OTHER_BOARDS) / sizeof(OTHER_BOARDS[0]); other++) {
+        fresh(clocked(OTHER_BOARDS[other], 8000000));
+        refused += clock_shows("", 0);
+    }
+    expect(refused == 3, "an id that only begins like a board's, or is longer or shorter: another board, no clock of its own");
+}
+
+/* A raise on trial that gets no verdict, or a reverted one: the last confirmed clock, and the row still offers the way up. */
+static void check_clock_unconfirmed(void)
+{
+    panel_config_t kept = clocked(SMART_86, 8000000);
+    fresh(kept);
     open_screen();
-    expect(!shown("pclk"), "9 MHz stored: no step fits above the floor, no clock control");
+    pick_clock(14000000);
+    verb(DISPLAY_OPTIONS_VERB ".apply");
+    boot();
+    confirm_boot_t step = boot();
+    expect(step == CONFIRM_BOOT_REVERT && s_current.rgb.pclk_hz == 8000000 && clock_shows("8 10 12 14", 8000000),
+           "8 raised to 14 and restarted with no verdict: back at the confirmed 8 MHz, the row still shown");
+    fresh(kept);
+    open_screen();
+    pick_clock(14000000);
+    verb(DISPLAY_OPTIONS_VERB ".apply");
+    boot();
+    verdict(CONFIRM_REVERTED);
+    expect(s_current.rgb.pclk_hz == 8000000 && clock_shows("8 10 12 14", 8000000), "8 raised to 14 and reverted by the glass: back at 8 MHz, the row still shown");
 }
 
 static void check_hand_over(void)
@@ -534,6 +669,8 @@ int main(int argc, char **argv)
     check_trial_paths();
     check_only_offered_fields();
     check_clock();
+    check_clock_ids();
+    check_clock_unconfirmed();
     check_hand_over();
     printf("test_display_options: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;

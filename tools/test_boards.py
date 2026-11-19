@@ -863,6 +863,37 @@ def check_keys_line():
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("m5stack-tab5.yml", "m5dial.yml")])
     check('{"m5stack-tab5", "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"},' in header and '{"m5dial", "' not in header,
           f"board_keys.h: the Tab5 carries its part= text for a configuration stored without one, a board with no part none: {header}")
+    check_clock_rows()
+
+
+def stated_clock(doc):
+    """What an rgb board file says its pixel clock is, as text; "" for another bus or none stated."""
+    panel = doc.get("panel") or {}
+    return str((panel.get("timing") or {}).get("pclk_hz") or "") if panel.get("interface") == "rgb" else ""
+
+
+def clock_table_faults(header, want):
+    """What is wrong with BOARD_CLOCKS in `header` against `want` (id: hertz): its rows, and the `{0, 0}` end display_options.c's lookup stops at."""
+    table = header.split("BOARD_CLOCKS[]")[1]
+    rows = dict(re.findall(r'\{"([^"]+)", (\d+)\},', table))
+    faults = [] if rows == want else [f"rows {rows}, not {want}"]
+    return faults + ([] if re.search(r"\{0, 0\},\s*\};", table) else ["no {0, 0} end, so the lookup reads past the table"])
+
+
+def check_clock_rows():
+    """@req UI-119: board_keys.h carries each rgb board file's `timing.pclk_hz` by id, no other board's, and the `{0, 0}` end the lookup stops at."""
+    docs = [yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))]
+    docs = [doc for doc in docs if doc and doc.get("id")]
+    want = {doc["id"]: stated_clock(doc) for doc in docs if stated_clock(doc)}
+    header = boardgen.keys_header(docs)
+    check(not clock_table_faults(header, want) and bool(want), f"board_keys.h: the rgb boards' own clocks {want}: {clock_table_faults(header, want)}")
+    check(clock_table_faults("".join(header.rsplit("    {0, 0},\n", 1)), want), "board_keys.h: the check can fail, a table cut short of its {0, 0} end is named")
+    clock = next(iter(want.values()))
+    check(clock_table_faults(header.replace(f'", {clock}}}', f'", {int(clock) + 1}}}', 1), want), "board_keys.h: the check can fail, a wrong clock is named")
+    odd = [{"id": "bench-no-clock", "panel": {"interface": "rgb"}}, {"id": "bench-text-clock", "panel": {"interface": "rgb", "timing": {"pclk_hz": "16M"}}},
+           {"id": "bench-spi-clock", "panel": {"interface": "spi", "timing": {"pclk_hz": 16000000}}}, {"id": "bench-no-panel"}]
+    check(not clock_table_faults(boardgen.keys_header(docs + odd), want),
+          "board_keys.h: an rgb file with no clock or a text one, another bus with one, and a file with no panel get no row")
 
 
 # @req HW-31 @req HW-89. An ST7701 scans nothing without its init, so its board file has to name the bus: GPIOs, or

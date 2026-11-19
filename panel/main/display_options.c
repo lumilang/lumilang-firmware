@@ -7,7 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board_io_id.h"
 #include "board_io_orient.h"
+#include "board_keys.h"
 #include "display_test.h"
 #include "esp_log.h"
 #include "lumilang.h"
@@ -19,8 +21,7 @@
 #define SOURCE "display"              /* the trial's source: a change after the first setup (HW-144) */
 #define CLOCK_STEP_HZ 2000000
 #define CLOCK_FLOOR_HZ 8000000        /* inferred, not from a datasheet (UI-119's note) */
-#define CLOCK_STEPS 3
-#define CHOICES_MOST (CLOCK_STEPS + 1)
+#define CHOICES_MOST 4                /* one row of a segmented control on the narrowest rgb glass, 4 inches */
 #define BUS(bus) (1u << (bus))
 #define CONTROLLER_BUSES (BUS(PANEL_BUS_SPI) | BUS(PANEL_BUS_I80) | BUS(PANEL_BUS_QSPI))
 #define COLOUR_BUSES (CONTROLLER_BUSES | BUS(PANEL_BUS_RGB) | BUS(PANEL_BUS_DSI))
@@ -77,14 +78,38 @@ static int *number_of(panel_config_t *config, const control_t *control)
     return (int *) ((char *) config + control->offset);
 }
 
-/* The pixel clock's picks: the stored value and steps of 2 MHz below it, none under the floor. */
+/* A stored id may spell the board's id another way (HW-158): the shared comparison finds its row. */
+static int board_clock_of(const char *id, int fallback)
+{
+    for (const board_clock_t *row = BOARD_CLOCKS; row->board; row++) {
+        if (board_io_id_equal(row->board, id)) {
+            return row->pclk_hz;
+        }
+    }
+    return fallback;
+}
+
+/* The picks come from the stored clock, not the staged one, or a tap would move the window from under the finger. */
 static int clock_choices(const screen_t *screen, int choices[CHOICES_MOST])
 {
-    int count = 0;
-    for (int frequency = screen->stored.rgb.pclk_hz; count < CHOICES_MOST && frequency >= CLOCK_FLOOR_HZ; frequency -= CLOCK_STEP_HZ) {
-        choices[count++] = frequency;
+    int stored = screen->stored.rgb.pclk_hz, top = board_clock_of(screen->stored.id, stored), limit = top > stored ? top : stored;
+    int rung = CLOCK_FLOOR_HZ < limit ? CLOCK_FLOOR_HZ : limit, pick = 0, count = 0;   /* rung: the next step, then the board's clock, then a stored clock above it */
+    for (;;) {
+        pick = stored > pick && stored < rung ? stored : rung;
+        if (count == CHOICES_MOST) {
+            for (int slot = 1; slot < CHOICES_MOST; slot++) {
+                choices[slot - 1] = choices[slot];
+            }
+            count--;
+        }
+        choices[count++] = pick;
+        if (pick >= limit || (count == CHOICES_MOST && choices[CHOICES_MOST - 2] > stored)) {
+            return count;
+        }
+        if (pick >= rung) {
+            rung = rung >= top ? limit : top - rung > CLOCK_STEP_HZ ? rung + CLOCK_STEP_HZ : top;
+        }
     }
-    return count;
 }
 
 static int choices_of(const screen_t *screen, const control_t *control, int choices[CHOICES_MOST])
@@ -96,7 +121,7 @@ static int choices_of(const screen_t *screen, const control_t *control, int choi
     return clock_choices(screen, choices);
 }
 
-/* On this board's bus, with what the field acts on: a backlight pin for its polarity, a step below for the clock. */
+/* On this board's bus, with what the field acts on: a backlight pin for its polarity, a second pick for the clock. */
 static bool control_present(const screen_t *screen, const control_t *control)
 {
     const panel_config_t *config = &screen->stored;
@@ -158,14 +183,19 @@ static void put(page_t *page, const char *format, ...)
     page->used += wrote > 0 ? (size_t) wrote : 0;
 }
 
+static void go_button(page_t *page, const char *name, const char *width, const char *text)
+{
+    put(page, ",{\"type\":\"button\",\"id\":\"display_%s\",\"width\":\"%s\",\"height\":\"7mm\",\"class\":\"go\",\"text\":\"%s\","
+        "\"on\":{\"tap\":{\"emit\":\"" DISPLAY_OPTIONS_VERB ".%s\"}}}", name, width, text, name);
+}
+
 static void header(page_t *page)
 {
     put(page, "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"justify\":\"space-between\",\"children\":["
-        "{\"type\":\"label\",\"id\":\"display_title\",\"text\":\"Display\",\"class\":\"h\"},"
-        "{\"type\":\"button\",\"id\":\"display_test\",\"width\":\"14mm\",\"height\":\"7mm\",\"class\":\"go\",\"text\":\"Test\","
-        "\"on\":{\"tap\":{\"emit\":\"" DISPLAY_OPTIONS_VERB ".test\"}}},"
-        "{\"type\":\"button\",\"id\":\"display_close\",\"width\":\"14mm\",\"height\":\"7mm\",\"class\":\"go\",\"text\":\"Close\","
-        "\"on\":{\"tap\":{\"emit\":\"" DISPLAY_OPTIONS_VERB ".close\"}}}]}");
+        "{\"type\":\"label\",\"id\":\"display_title\",\"text\":\"Display\",\"class\":\"h\"}");
+    go_button(page, "test", "14mm", "Test");
+    go_button(page, "close", "14mm", "Close");
+    put(page, "]}");
 }
 
 /* UI-115's field and verb, so a turn goes through ui_settings.c's panel_orient_apply() and the glass's confirmation. */
@@ -251,8 +281,7 @@ static void apply_button(page_t *page, screen_t *screen)
     if (changes(screen, &asks) == 0) {
         return;
     }
-    put(page, ",{\"type\":\"button\",\"id\":\"display_apply\",\"width\":\"fill\",\"height\":\"7mm\",\"class\":\"go\",\"text\":\"%s\","
-        "\"on\":{\"tap\":{\"emit\":\"" DISPLAY_OPTIONS_VERB ".apply\"}}}", asks ? "Apply, restart and confirm" : "Apply and restart");
+    go_button(page, "apply", "fill", asks ? "Apply, restart and confirm" : "Apply and restart");
 }
 
 static void controls(page_t *page, screen_t *screen)
