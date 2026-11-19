@@ -111,7 +111,7 @@ static void the_target_asked_for_shows_alone(void)
              rig_pixel(far + 1, far + 1), rig_pixel(480 - geometry.target / 2, 480 - geometry.target / 2), rig_pixel(1, 1));
     expect("the bottom-right target alone shows, its dot in its middle", shown && rig_pixel(far + 1, far + 1) == INK &&
            rig_pixel(480 - geometry.target / 2, 480 - geometry.target / 2) == INK && rig_pixel(1, 1) == PAPER);
-    ask.step = 1;
+    ask.step = ask.aim = 1;
     patch(&geometry, &ask, &view);
     snprintf(got, sizeof got, "top-left border %04x, bottom-right border %04x", rig_pixel(1, 1), rig_pixel(far + 1, far + 1));
     expect("the next target replaces it once one is reached", rig_pixel(1, 1) == INK && rig_pixel(far + 1, far + 1) == PAPER);
