@@ -314,10 +314,16 @@ static void pixel_meter(lv_obj_t *screen)
 }
 #endif
 
-/* Whether this build's LUMILANG_LV_NO_ flags cut the task kind (patch 0021). */
+/* A fill task that carries a gradient: no task kind of its own (patch 0031). */
+enum { GUARD_GRADIENT = 1000 };
+
+/* Whether this build's LUMILANG_LV_NO_ flags cut the task kind (patch 0021, 0031). */
 static bool guard_cuts(lv_draw_task_type_t kind)
 {
-    switch (kind) {
+    switch ((int) kind) {
+#if defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT
+    case GUARD_GRADIENT:
+#endif
 #if defined(LUMILANG_LV_NO_SHADOW) && LUMILANG_LV_NO_SHADOW
     case LV_DRAW_TASK_TYPE_BOX_SHADOW:
 #endif
@@ -366,6 +372,9 @@ static void guarded_draw(lv_event_t *event)
         triangle.p[2] = (lv_point_precise_t) { 140, 120 };
         triangle.color = lv_color_black();
         lv_draw_triangle(layer, &triangle);
+    } else if ((int) guarded_kind == GUARD_GRADIENT) {
+        rect.bg_grad.dir = LV_GRAD_DIR_HOR;
+        lv_draw_rect(layer, &rect, &box);
     } else {
         lv_draw_line_dsc_t line;
         lv_draw_line_dsc_init(&line);
@@ -401,6 +410,7 @@ static void guarded_kinds(void)
         { LV_DRAW_TASK_TYPE_BLUR, "a blur" },
         { LV_DRAW_TASK_TYPE_TRIANGLE, "a triangle" },
         { LV_DRAW_TASK_TYPE_LINE, "a line" },
+        { (lv_draw_task_type_t) GUARD_GRADIENT, "a gradient" },
     };
     for (size_t index = 0; index < sizeof kinds / sizeof kinds[0]; index++) {
         fflush(stdout);
@@ -412,7 +422,7 @@ static void guarded_kinds(void)
         bool drew = ended && WIFEXITED(status) && WEXITSTATUS(status) == 0;
         bool cut = guard_cuts(kinds[index].kind);
         char what[96];
-        snprintf(what, sizeof what, "%s %s (0021)", kinds[index].name,
+        snprintf(what, sizeof what, "%s %s (0021, 0031)", kinds[index].name,
                  cut ? "asserts under the trap with its flag set" : "draws with its flag unset");
         expect(cut ? trapped : drew, what);
     }

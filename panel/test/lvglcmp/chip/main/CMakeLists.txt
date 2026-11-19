@@ -52,8 +52,11 @@ set(lvhook "${root}/panel/main/lvhook")
 target_compile_definitions(${lvgl_lib} PUBLIC LV_ASSERT_USE_CUSTOM_INCLUDE=1 "LV_ASSERT_CUSTOM_INCLUDE=\"lv_assert_hook.h\"")
 target_include_directories(${lvgl_lib} PUBLIC "${lvhook}")
 # The guards of panel/main/CMakeLists.txt (the LUMILANG_LV_NO_ patches): LVGL code the product never reaches. A raw app of tier 2
-# draws LVGL's own box shadow and triangles, so it keeps those two. Every raw app draws lines, so none sets LINE.
-set(guards SHADOW BLUR TRIANGLE TILED_IMAGE FS CACHE_STORE)
+# draws LVGL's own box shadow and triangles, so it keeps those two. Every raw app draws lines and LVGL's gradients, so none sets LINE or GRADIENT.
+set(guards SHADOW BLUR TRIANGLE TILED_IMAGE FS CACHE_STORE GRADIENT)
+if(arm STREQUAL "raw")
+    list(REMOVE_ITEM guards GRADIENT)
+endif()
 if(arm STREQUAL "raw" AND tier GREATER 1)
     list(REMOVE_ITEM guards SHADOW TRIANGLE)
 endif()
