@@ -1480,22 +1480,78 @@ static void merged_is(const char *base, const char *over, bool keep_nulls, const
     luminode_free(m);
 }
 
-static bool refused_merge(const char *base, const char *over)
+static bool merge_refused_as(const char *base, const char *over, luminode_err_t want)
 {
     luminode_doc_t *b = doc_of(base), *o = doc_of(over);
     luminode_err_t err = LUMINODE_OK;
     luminode_doc_t *m = luminode_merge(b, o, false, &err);
-    bool refused = !m && err == LUMINODE_E_SYNTAX;
+    bool refused = !m && err == want;
     luminode_free(b);
     luminode_free(o);
     luminode_free(m);
     return refused;
 }
 
+static bool refused_merge(const char *base, const char *over)
+{
+    return merge_refused_as(base, over, LUMINODE_E_SYNTAX);
+}
+
 static bool refuse_sink(void *ctx, const char *p, size_t n)
 {
     (void) p;
     return (*(size_t *) ctx += n) < 8;
+}
+
+/* What a merge writes is a document the parser takes: no two members of one object share a decoded name. */
+static void merge_parses_back(const char *base, const char *over)
+{
+    luminode_doc_t *base_doc = doc_of(base), *over_doc = doc_of(over);
+    luminode_err_t refusal = LUMINODE_OK, again = LUMINODE_OK;
+    luminode_doc_t *merged = luminode_merge(base_doc, over_doc, false, &refusal), *back = NULL;
+    grow_t written = { 0 };
+    if (merged && luminode_write(merged, grow_sink, &written)) back = luminode_parse(written.p, written.n, &again);
+    start("an escaped name in a merge");
+    ok(back != NULL, "%s over %s is written as %s, which the parser refuses: %s", over, base,
+       written.p ? written.p : "(nothing)", merged ? luminode_strerror(again) : luminode_strerror(refusal));
+    free(written.p);
+    luminode_free(back);
+    luminode_free(base_doc);
+    luminode_free(over_doc);
+    luminode_free(merged);
+}
+
+/* `{"aaa...":2}` with a name that decodes to `decoded` bytes, its first byte written as an escape when `escaped`. */
+static void long_name_object(char *text, size_t room, unsigned decoded, bool escaped)
+{
+    int used = snprintf(text, room, "{\"%s", escaped ? "\\u0061" : "a");
+    memset(text + used, 'a', decoded - 1u);
+    snprintf(text + used + decoded - 1u, room - (size_t) used - decoded + 1u, "\":2}");
+}
+
+/* A member name with an escape in it is matched on raw bytes; a merge matches it on what it decodes to, so a patch's
+ * `"ty\u0070e"` replaces the base's `"type"` and is not a second one. @req SEC-7 @req CAP-6 */
+static void escaped_names_merge(void)
+{
+    merged_is("{\"n\":1,\"type\":\"a\"}", "{\"ty\\u0070e\":\"b\"}", false, "{\"n\":1,\"ty\\u0070e\":\"b\"}");
+    merged_is("{\"n\":1}", "{\"\\u006e\":2}", false, "{\"\\u006e\":2}");
+    merged_is("{\"\\u006e\":1}", "{\"n\":2}", false, "{\"n\":2}");
+    merged_is("{\"\\u006e\":1}", "{\"\\u006E\":2}", false, "{\"\\u006E\":2}");
+    merged_is("{\"n\":1,\"k\":2}", "{\"\\u006e\":null}", false, "{\"k\":2}");
+    merged_is("{\"k1\":1,\"k2\":2}",
+              "{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8,\"\\u006b1\":9}", false,
+              "{\"\\u006b1\":9,\"k2\":2,\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8}");
+    merge_parses_back("{\"type\":\"a\"}", "{\"ty\\u0070e\":\"b\"}");
+    merge_parses_back("{\"caf\\u00e9\":1}", "{\"caf\xc3\xa9\":2}");
+    /* a name is compared decoded in 63 bytes and a NUL: 63 still match, 64 are refused on either side, never matched on the spelling */
+    char plain[96], escaped[96];
+    long_name_object(plain, sizeof plain, 63, false);
+    long_name_object(escaped, sizeof escaped, 63, true);
+    merged_is(plain, escaped, false, escaped);
+    long_name_object(escaped, sizeof escaped, 64, true);
+    start("an escaped name of 64 bytes in a merge");
+    ok(merge_refused_as("{\"n\":1}", escaped, LUMINODE_E_TOO_BIG), "in the patch it is refused, not merged by its spelling");
+    ok(merge_refused_as(escaped, "{\"n\":1}", LUMINODE_E_TOO_BIG), "in the base it is refused as well");
 }
 
 /* A state and a patch are merged as trees, never as text. @req CAP-6 */
@@ -1508,6 +1564,9 @@ static void merging(void)
     merged_is(NULL, "{\"k\":\"v,}\",\"n\":null}", false, "{\"k\":\"v,}\"}");
     merged_is("{\"k\":[1,2]}", NULL, false, "{\"k\":[1,2]}");
     merged_is(NULL, NULL, false, "{}");
+    merged_is("{}", "{}", false, "{}");   /* an object with no member reads as empty to the name check */
+    merged_is("{}", "{\"a\":1}", false, "{\"a\":1}");
+    merged_is("{\"a\":1}", "{}", false, "{\"a\":1}");
     merged_is("{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#ABCDEF\"}", "{\"x\":1.5e3}", false,
               "{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#abcdef\",\"x\":1.5e3}");
     /* past 8 members the patch is named in a heap table: base order kept, a null removes, the rest in patch order */
@@ -1515,6 +1574,7 @@ static void merging(void)
               "{\"k9\":9,\"k3\":null,\"id\":\"b\",\"k8\":8,\"k7\":7,\"k6\":6,\"k5\":5,\"k4\":4,\"width\":10,\"k1\":0}",
               false, "{\"k1\":0,\"id\":\"b\",\"k2\":2,\"k9\":9,\"k8\":8,\"k7\":7,\"k6\":6,\"k5\":5,\"k4\":4,"
                      "\"width\":10}");
+    escaped_names_merge();
     start("merging what is not an object");
     ok(refused_merge("[1]", NULL), "a base that is not an object is refused");
     ok(refused_merge("{}", "[1]"), "a patch that is not an object is refused");
@@ -2103,7 +2163,7 @@ static void old_value_forms(void)
         luminode_err_t error = LUMINODE_OK;
         luminode_doc_t *document = luminode_parse_document_at(root_member, sizeof root_member - 1, &error, &(luminode_pos_t) { 0, 0, 0 });
         ok(document != NULL, "parsed: %s", luminode_strerror(error));
-        uint16_t script = document ? luminode_find_name(document, luminode_root(document), NULL, 0, "script", 6) : 0;
+        uint16_t script = document ? luminode_find_name(document, luminode_root(document), "", 0, "script", 6) : 0;
         uint16_t text = document ? luminode_get(document, luminode_get(document, luminode_root(document), LUMIK_ROOT), LUMIK_TEXT) : 0;
         ok(document && script && luminode_type(document, script) == LUMIN_STRING, "the script, a root member, stays text");
         ok(document && text && luminode_type(document, text) == LUMIN_PROGRAM && !strcmp(luminode_program(document, text), "{t}"),

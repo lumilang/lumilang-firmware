@@ -18,36 +18,9 @@
 #include "fakes.h"
 #include "hostplug.h"
 
-#define TOPIC(leaf) "disp/" FAKE_IDENT_ID "/dn/lumilang/" leaf
+#include "test_lumilang_remote_common.h"
 #define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"{n}\"}}"
 #define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
-
-/* UI passes and the worker's turns: what the UI task handed mqtt-link is enqueued (PLG-93). */
-static void handed_off(void)
-{
-    for (int round = 0; round < 2; round++) {
-        hp_tick();
-        hp_settle(100);
-    }
-}
-
-static void pass(void)
-{
-    hp_advance_ms(1000);
-    handed_off();
-}
-
-static const char *last(void)
-{
-    handed_off();
-    return fake_mqtt_last_publish_payload();
-}
-
-static const char *last_topic(void)
-{
-    handed_off();
-    return fake_mqtt_last_publish_topic();
-}
 
 static int published(void)
 {

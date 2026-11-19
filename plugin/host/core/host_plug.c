@@ -133,16 +133,6 @@ static plug_doc_t *text_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 
 static void text_free(plug_doc_t *d) { free(d->text); free(d); }
 
-static bool text_name(const plug_doc_t *d, char *buf, size_t n)
-{
-    const char *k = strstr(d->text, "\"id\":\"");
-    const char *e = k ? strchr(k + 6, '"') : NULL;
-    if (!e || (size_t) (e - k - 6) >= n) return false;
-    memcpy(buf, k + 6, (size_t) (e - k - 6));
-    buf[e - k - 6] = '\0';
-    return true;
-}
-
 static size_t text_bytes(const plug_doc_t *d) { return d->len; }
 
 static bool text_json(const plug_doc_t *d, plug_sink_fn sink, void *ctx)
@@ -156,6 +146,15 @@ static plug_doc_t *core_of(const plug_doc_t *d)
     plug_doc_reader_t *r = d ? plug_doc_luminode_ops.begin(false) : NULL;
     if (r) plug_doc_luminode_ops.feed(r, d->text, d->len);
     return r ? plug_doc_luminode_ops.end(r, &(plug_doc_err_t) { 0 }) : NULL;
+}
+
+/* The id the device reads: the core's decode of the root's "id" member, escapes and the buffer's end included. */
+static bool text_name(const plug_doc_t *doc, char *buffer, size_t room)
+{
+    plug_doc_t *core = core_of(doc);
+    bool named = core && plug_doc_luminode_ops.name(core, buffer, room);
+    if (core) plug_doc_luminode_ops.free_doc(core);
+    return named;
 }
 
 static bool text_sink(void *ctx, const char *p, size_t n) { return text_feed(ctx, p, n); }

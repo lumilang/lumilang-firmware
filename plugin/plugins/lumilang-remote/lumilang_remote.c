@@ -220,7 +220,20 @@ static uint32_t head_revision(const char *p, size_t n)
 /* What this wake drew, for the core to keep: both hashes and the counter. Only after the frame is built. @req PWR-2 */
 static void note_revision(void)
 {
-    if (s_hash_seen && s_state_seen) cap_control_rev_note(s_rev_counter, s_hash_seen, s_state_seen);
+    cap_control_critical_enter();   /* a hash is two loads on a 32-bit core, stored by the MQTT task under this lock */
+    uint64_t document = s_hash_seen, state = s_state_seen;
+    s_note_due = false;
+    cap_control_critical_exit();
+    if (document && state) cap_control_rev_note(s_rev_counter, document, state);
+}
+
+/* The id into `text`, JSON-safe; false when it does not fit, and `text` is then a cut prefix, never a name. No id is "" and fits. */
+static bool doc_id(const plug_doc_t *doc, char *text, size_t room)
+{
+    text[0] = '\0';
+    if (!plug_doc_name(doc, text, room) && text[0]) return false;
+    cap_control_json_safe(text, room, text);
+    return true;
 }
 
 /* A document, or NULL for a cleared retain: the placeholder. One that differs
@@ -229,20 +242,24 @@ static void note_revision(void)
  * again never does. @req PLG-94 */
 static void took_doc(plug_doc_t *doc, size_t total)
 {
-    (void) total;
-    bool fresh = doc && s_hash_run != s_hash_seen && (!cap_mqtt_retained() || !s_hash_seen);
     char name[sizeof s_box_name] = "";
-    if (fresh) plug_doc_name(doc, name, sizeof name);
-    s_hash_seen = doc ? s_hash_run : 0;
+    if (doc && !doc_id(doc, name, sizeof name)) {   /* never named by a cut of its id */
+        plug_doc_free(doc);
+        refuse("doc", "id_too_long", total);
+        return;
+    }
+    bool fresh = doc && s_hash_run != s_hash_seen && (!cap_mqtt_retained() || !s_hash_seen);
+    if (!fresh) name[0] = '\0';
     cap_control_critical_enter();
     plug_doc_t *old = s_box_doc;
+    s_hash_seen = doc ? s_hash_run : 0;
     s_box_doc = doc;
     s_box_clear = doc == NULL;
     s_box_front = fresh;
     memcpy(s_box_name, name, sizeof name);
     s_box_fresh = true;
-    cap_control_critical_exit();
     s_note_due = s_note_due || doc != NULL;
+    cap_control_critical_exit();
     plug_doc_free(old);
 }
 
@@ -296,9 +313,13 @@ static void took_theme(plug_doc_t *doc, size_t total)
 static void took_state(plug_doc_t *doc, size_t total)
 {
     bool had = doc != NULL;
-    if (had) s_state_seen = s_state_run;
     took_state_or_patch(doc, false, total);
-    s_note_due = s_note_due || had;
+    if (had) {
+        cap_control_critical_enter();
+        s_state_seen = s_state_run;
+        s_note_due = true;
+        cap_control_critical_exit();
+    }
 }
 static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, true, total); }
 
@@ -356,8 +377,10 @@ static void skip_state(const char *piece, size_t n, size_t off, size_t total)
     }
     if (off + n != total) return;
     s_skipping = false;
+    cap_control_critical_enter();
     s_state_seen = s_sleeper ? s_state_run : 0;   /* a mains panel keeps no record: nothing to hash for */
     s_note_due = true;
+    cap_control_critical_exit();
 }
 
 /* A state or a patch starts: a live state that repeats the chain is skipped; anything else breaks the chain until it is
@@ -598,8 +621,7 @@ static const char *view(void)
     }
     if (!s_doc) return s_demo ? demo_view : wait_view;
     /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
-    s_next_id[0] = '\0';
-    plug_doc_name(s_doc, s_next_id, sizeof(s_next_id));
+    (void) doc_id(s_doc, s_next_id, sizeof(s_next_id));   /* took_doc refused one that does not fit */
     s_next_bytes = plug_doc_bytes(s_doc);
     /* A swipe-strip pane asks too; only the glass's render has a result. */
     s_unreported = plug_active() && plug_active()->api == &lumilang_remote_api;
@@ -924,7 +946,6 @@ static void note_when_drawn(void)
 {
     const plug_entry_t *active = plug_active();
     if (!s_note_due || !s_server || s_unreported || !active || active->api != &lumilang_remote_api) return;
-    s_note_due = false;
     note_revision();
 }
 
@@ -955,13 +976,23 @@ static void tick(void)
     cam_tick();
 }
 
+#define EMIT_HEAD "{\"doc\":\"%s\",\"v\":\"%s\""
+#define EMIT_VALUE ",\"from\":\"%s\",\"value\":%s"
+#define EMIT_STAMP ",\"o\":\"%c\",\"n\":%u"
+#define EMIT_DROPPED ",\"dropped\":%u"
+#define EMIT_VERB_ROOM 64   /* bytes of a verb and of a field kept, with their NUL */
+#define EMIT_FROM_ROOM 40
+/* Every piece at its longest: id, verb and field fill their buffers, stamp and drop count take ten digits; short of it `used` wraps past the buffer. */
+#define EMIT_ROOM (sizeof EMIT_HEAD + sizeof EMIT_VALUE + sizeof EMIT_STAMP + sizeof EMIT_DROPPED + 2 * 10 + \
+                   (sizeof s_id - 1) + (EMIT_VERB_ROOM - 1) + (EMIT_FROM_ROOM - 1) + sizeof "}")
+
 /* `value` is JSON already: a number, or a field's text quoted and escaped. A report the heap has no room for is
  * dropped and counted, never cut. */
 static void emit(const char *verb, const char *from, const char *value)
 {
     if (!s_server) return;   /* the setup screen and the demo never publish @req PLG-106 */
-    char verb_safe[64], from_safe[40];
-    size_t cap = 192 + (value ? strlen(value) : 0);
+    char verb_safe[EMIT_VERB_ROOM], from_safe[EMIT_FROM_ROOM];
+    size_t cap = EMIT_ROOM + (value ? strlen(value) : 0);
     char *json = malloc(cap);
     if (!json) {
         s_dropped++;
@@ -969,15 +1000,15 @@ static void emit(const char *verb, const char *from, const char *value)
     }
     cap_control_json_safe(verb_safe, sizeof(verb_safe), verb);
     cap_control_json_safe(from_safe, sizeof(from_safe), from ? from : "");
-    int n = snprintf(json, cap, "{\"doc\":\"%s\",\"v\":\"%s\"", s_id, verb_safe);
-    if (value) n += snprintf(json + n, cap - n, ",\"from\":\"%s\",\"value\":%s", from_safe, value);
+    int used = snprintf(json, cap, EMIT_HEAD, s_id, verb_safe);
+    if (value) used += snprintf(json + used, cap - used, EMIT_VALUE, from_safe, value);
     char origin = 0;
     unsigned stamp = from ? plug_stamp_emit(from, &origin) : 0;   /* PRO-7: only a shared key's report */
-    if (stamp) n += snprintf(json + n, cap - n, ",\"o\":\"%c\",\"n\":%u", origin, stamp);
+    if (stamp) used += snprintf(json + used, cap - used, EMIT_STAMP, origin, stamp);
     if (s_dropped) {
-        n += snprintf(json + n, cap - n, ",\"dropped\":%u", s_dropped);
+        used += snprintf(json + used, cap - used, EMIT_DROPPED, s_dropped);
     }
-    snprintf(json + n, cap - n, "}");
+    snprintf(json + used, cap - used, "}");
     if (cap_mqtt_publish("lumilang/emit", json, strlen(json), 0, false)) {
         s_dropped = 0;
     } else {
