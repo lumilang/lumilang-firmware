@@ -725,6 +725,15 @@ typedef struct {
     const char *inval_script;   /* --inval-script: host_inval.inc */
 } render_opts_t;
 
+#if LUMILANG_FRAMEBENCH
+/* --frame PATCH [--back PATCH] [--repeat N] [--warm W] [--no-flush]: the chip's FRAME verb on this harness (display-fleet-private's
+ * framebench module), the same JSON line. Only a build made with the switch has it. @req MEA-10 */
+static const char *s_frame_patch, *s_frame_back;
+static int s_frame_repeat = 1, s_frame_warm = 3;
+static bool s_frame_flush = true;
+int framebench_run_host(const char *patch, const char *back, int repeat, int warm, bool flush);
+#endif
+
 static void opts_defaults(render_opts_t *o)
 {
     memset(o, 0, sizeof *o);
@@ -781,6 +790,19 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
+#if LUMILANG_FRAMEBENCH
+static int parse_frame_argument(int argc, char **argv, int *index)
+{
+    const char *option = argv[*index];
+    if (!strcmp(option, "--frame") && *index + 1 < argc)  { s_frame_patch = argv[++*index]; return 1; }
+    if (!strcmp(option, "--back") && *index + 1 < argc)   { s_frame_back = argv[++*index]; return 1; }   /* the patch that puts the screen back: each patch frame is followed by it */
+    if (!strcmp(option, "--repeat") && *index + 1 < argc) { s_frame_repeat = atoi(argv[++*index]); return 1; }
+    if (!strcmp(option, "--warm") && *index + 1 < argc)   { s_frame_warm = atoi(argv[++*index]); return 1; }
+    if (!strcmp(option, "--no-flush"))                { s_frame_flush = false; return 1; }
+    return 0;
+}
+#endif
+
 static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
@@ -792,7 +814,11 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--resume"))                 { o->resume = 1; return 1; }
     if (!strcmp(a, "--phases") && *i + 1 < argc) { o->phases = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--phases-hash")) { s_ph_hash = 1; return 1; }
+#if LUMILANG_FRAMEBENCH
+    return parse_frame_argument(argc, argv, i);
+#else
     return 0;
+#endif
 }
 
 static int parse_theme_arg(int argc, char **argv, int *i, render_opts_t *o)
@@ -1721,6 +1747,27 @@ static void after_first(render_opts_t *o, int first_nodes)
     if (o->again_theme) apply_theme(o->again_theme, "after");
 }
 
+#if LUMILANG_FRAMEBENCH
+/* The document opened and drawn once, then the module's warm and measured frames of the patch; the flush is the harness's own (the dump's conversion). */
+static int run_frame(render_opts_t *o)
+{
+    int first_nodes = 0;
+    if (!open_with_globals(o, &first_nodes)) return 2;
+    lumilang_refresh_now();
+    return framebench_run_host(s_frame_patch, s_frame_back, s_frame_repeat, s_frame_warm, s_frame_flush);
+}
+#endif
+
+/* The one-purpose runs a geometry may be asked for instead of its picture; -1 when it was asked for none. */
+static int run_alternate(render_opts_t *o)
+{
+    if (o->phases > 0 && o->doc_path) return run_phases(o);
+#if LUMILANG_FRAMEBENCH
+    if (s_frame_patch && o->doc_path) return run_frame(o);
+#endif
+    return -1;
+}
+
 static int render_geometry(render_opts_t *o, const char *tok, int *done)
 {
     int w = 0, h = 0;
@@ -1733,9 +1780,10 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     h *= s_density;
 #endif
     open_stage(o, w, h);
-    if (o->phases > 0 && o->doc_path) {
+    int alternate = run_alternate(o);
+    if (alternate >= 0) {
         *done = 1;
-        return run_phases(o);
+        return alternate;
     }
 
     /* LumiLang's build count, as do_again() reads it: lumilang_load() builds to
