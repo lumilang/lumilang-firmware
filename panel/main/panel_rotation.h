@@ -17,6 +17,7 @@ typedef struct {
     int width, height;                  /* the panel's, unturned */
     const char *bus;                    /* board_io_rotation_path()'s */
     board_io_flip_t wiring;
+    board_io_flip_t touch_flipped;      /* @req HW-191: the touch-only keys, turned over in the touch's wiring alone */
     int degrees, mount;                 /* stored and mounted; invalid ones read as the mount, then 0 */
     const char *rotate_by;
     int squeeze_columns;                /* @req HW-95: the lines LVGL draws along the glass's columns when the PPA squeezes them; 0: none */

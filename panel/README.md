@@ -32,7 +32,9 @@ configuration back over the console:
 
 `panel_setup.c` parses that, writes it whole, and restarts into it. `rot=`/`rotm=` (0, 90, 180, 270: shown,
 mounted), `rotby=` (auto, controller, cpu, ppa) and `madctl=` (-1, or a byte written to 0x36 at boot) are the
-rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). `pwr=G:L,...`
+rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). `tswap_xy=`, `tmirror_x=` and
+`tmirror_y=` (0 or 1, HW-191) turn over `swap_xy`, `mirror_x` and `mirror_y` for the touch alone, at every rotation, and ask for the
+corner taps: a touch that reads rotated, mirrored or transposed against its picture is set right over the console with no touch. `pwr=G:L,...`
 (1 to 4 GPIO:level pairs, HW-83) names power enables the panel drives and holds from display start, before display
 and touch; any other form, or a pin the line gives another role, is refused, and a stored one that does not parse
 drives nothing and is reported as `pwr_refused` in the boot's `{"t":"panel"}` line. A line that carries

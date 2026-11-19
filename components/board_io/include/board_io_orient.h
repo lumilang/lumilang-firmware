@@ -27,6 +27,14 @@ bool board_io_rotation_valid(int degrees);
 /* `flip`, then the result turned `degrees` clockwise (any multiple of 90, negative too). */
 board_io_flip_t board_io_flip_turned(board_io_flip_t flip, int degrees);
 
+/* @req HW-191. The triple of a touch that reads upright at `mount`, while the picture is shown at `degrees`: the picture's
+ * `wiring` with the bits of `flipped` (the touch-only keys) turned over, then turned by mount - degrees. */
+board_io_flip_t board_io_touch_flip(board_io_flip_t wiring, board_io_flip_t flipped, int mount, int degrees);
+
+/* @req HW-191. True where the controller's x axis runs along the panel's height: its triple swaps, or the mount is a quarter
+ * turn, but not both. These are the maxima's frame, before the swap. */
+bool board_io_touch_across(bool touch_swap_axes, int mount);
+
 /* Where `area` of the picture shown at `degrees` lands on the width x height panel. */
 board_io_area_t board_io_area_turned(board_io_area_t area, int degrees, int width, int height);
 

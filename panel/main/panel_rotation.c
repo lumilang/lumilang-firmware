@@ -133,7 +133,7 @@ static esp_err_t turn(int degrees, const char *choice)
     if (result != ESP_OK) {
         return result;
     }
-    board_io_flip_t touch = board_io_flip_turned(s_port.wiring, s_now.mount - degrees);
+    board_io_flip_t touch = board_io_touch_flip(s_port.wiring, s_port.touch_flipped, s_now.mount, degrees);   /* @req HW-191 */
     if (s_port.touch_turn && s_port.touch_turn(touch) != ESP_OK) {
         ESP_LOGW(TAG, "touch did not take its turn: taps may land elsewhere");
     }
@@ -167,7 +167,7 @@ void panel_rotation_start(const panel_rotation_port_t *port)
     if (turn(degrees, choice) != ESP_OK && turn(0, choice) != ESP_OK) {
         s_now.path = "none";
         path_for(choice, &s_now.reason);
-        s_now.touch = port->wiring;
+        s_now.touch = board_io_touch_flip(port->wiring, port->touch_flipped, 0, 0);
     }
     s_started = true;
     log_line();

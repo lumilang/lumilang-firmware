@@ -1,4 +1,4 @@
-/* @req HW-70 @req HW-93. Area, pixel order and touch for every rotation; the path choice and the log line; the PPA blocks.
+/* @req HW-70 @req HW-93 @req HW-191. Area, pixel order and touch for every rotation, the touch-only keys; the path choice and the log line; the PPA blocks.
  * cc -Wall -Wextra -Werror -o test_board_io_orient test_board_io_orient.c ../board_io_orient.c -I../include */
 #include "board_io_orient.h"
 
@@ -144,6 +144,155 @@ static void a_tap_lands_on_what_is_drawn(void)
     }
     board_io_flip_t mounted = board_io_flip_turned(plain, 180 - 180);
     CHECK(!mounted.swap_xy && !mounted.mirror_x && !mounted.mirror_y, "the P4 7B at its mount: touch unmirrored");
+}
+
+/* A glass pixel's picture pixel at `mount`: board_io_area_turned()'s inverse. */
+static board_io_area_t under_glass(int x, int y, int mount, int width, int height)
+{
+    switch (mount) {
+    case 90:
+        return point(y, width - 1 - x);
+    case 180:
+        return point(width - 1 - x, height - 1 - y);
+    case 270:
+        return point(height - 1 - y, x);
+    default:
+        return point(x, y);
+    }
+}
+
+static void under_glass_inverts_the_turn(void)
+{
+    for (int index = 0; index < 4; index++) {
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                board_io_area_t under = under_glass(x, y, DEGREES[index], WIDTH, HEIGHT);
+                board_io_area_t back = board_io_area_turned(under, DEGREES[index], WIDTH, HEIGHT);
+                CHECK(back.x1 == x && back.y1 == y, "%d: glass (%d,%d) is under (%d,%d), which lands (%d,%d)", DEGREES[index], x, y,
+                      under.x1, under.y1, back.x1, back.y1);
+            }
+        }
+    }
+}
+
+/* @req HW-191. The touch-only keys. RULE_AS_BUILT is the panel's; the others are wrong on purpose, so the oracle is seen to fail. */
+typedef enum { RULE_AS_BUILT, RULE_KEYS_AFTER_THE_TURN, RULE_FRAME_FROM_THE_PICTURE } touch_rule_t;
+typedef struct {
+    int width, height;
+} glass_t;
+
+static unsigned flip_bits(board_io_flip_t flip)
+{
+    return (flip.swap_xy ? 4u : 0) | (flip.mirror_x ? 2u : 0) | (flip.mirror_y ? 1u : 0);
+}
+
+static board_io_flip_t flip_of(unsigned bits)
+{
+    return (board_io_flip_t) {(bits & 4) != 0, (bits & 2) != 0, (bits & 1) != 0};
+}
+
+/* Whether every sampled tap of the picture shown at `shown` reads as the pixel under the finger, for a controller whose own
+ * frame is the picture at `mount` put through `frame` (esp_lcd_touch's order), `wiring` and the keys `flipped`. */
+static bool taps_land(glass_t glass, bool all_pixels, int mount, int shown, board_io_flip_t wiring, board_io_flip_t frame,
+                      board_io_flip_t flipped, touch_rule_t rule)
+{
+    int mount_width = mount % 180 ? glass.height : glass.width, mount_height = mount % 180 ? glass.width : glass.height;
+    int shown_width = shown % 180 ? glass.height : glass.width, shown_height = shown % 180 ? glass.width : glass.height;
+    board_io_flip_t touch = board_io_touch_flip(wiring, flipped, mount, shown);
+    if (rule == RULE_KEYS_AFTER_THE_TURN) {
+        board_io_flip_t turned = board_io_flip_turned(wiring, mount - shown);
+        touch = flip_of(flip_bits(turned) ^ flip_bits(flipped));
+    }
+    bool across = board_io_touch_across(rule == RULE_FRAME_FROM_THE_PICTURE ? wiring.swap_xy : wiring.swap_xy != flipped.swap_xy, mount);
+    int maximum_x = across ? glass.height : glass.width, maximum_y = across ? glass.width : glass.height;
+    const int corners[][2] = {{0, 0}, {shown_width - 1, 0}, {shown_width - 1, shown_height - 1}, {0, shown_height - 1},
+                              {shown_width / 3, shown_height * 2 / 3}};
+    int samples = all_pixels ? shown_width * shown_height : 5;
+    for (int sample = 0; sample < samples; sample++) {
+        int x = all_pixels ? sample % shown_width : corners[sample][0], y = all_pixels ? sample / shown_width : corners[sample][1];
+        board_io_area_t on_glass = board_io_area_turned(point(x, y), shown, glass.width, glass.height);
+        board_io_area_t under = under_glass(on_glass.x1, on_glass.y1, mount, glass.width, glass.height);
+        int raw_x = under.x1, raw_y = under.y1;
+        touch_applied(frame, mount_width, mount_height, &raw_x, &raw_y);
+        touch_applied(touch, maximum_x, maximum_y, &raw_x, &raw_y);
+        if (raw_x != x || raw_y != y) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The settings of the three keys, one bit each (flip_bits order), that land every tap. */
+static unsigned settings_that_land(glass_t glass, bool all_pixels, int mount, int shown, board_io_flip_t wiring,
+                                   board_io_flip_t frame, touch_rule_t rule)
+{
+    unsigned landing = 0;
+    for (unsigned keys = 0; keys < 8; keys++) {
+        landing |= taps_land(glass, all_pixels, mount, shown, wiring, frame, flip_of(keys), rule) ? 1u << keys : 0;
+    }
+    return landing;
+}
+
+/* How often, over every mounting, picture wiring and controller frame, the settings that land are not exactly one, or are not
+ * the same one at the four shown rotations. */
+static int touch_key_faults(glass_t glass, bool all_pixels, touch_rule_t rule)
+{
+    int faults = 0;
+    for (int mount_index = 0; mount_index < 4; mount_index++) {
+        for (unsigned wiring_bits = 0; wiring_bits < 8; wiring_bits++) {
+            for (unsigned frame_bits = 0; frame_bits < 8; frame_bits++) {
+                unsigned first = 0;
+                for (int shown_index = 0; shown_index < 4; shown_index++) {
+                    unsigned landing = settings_that_land(glass, all_pixels, DEGREES[mount_index], DEGREES[shown_index],
+                                                          flip_of(wiring_bits), flip_of(frame_bits), rule);
+                    bool one = landing && !(landing & (landing - 1));
+                    faults += !one || (shown_index && landing != first);
+                    first = shown_index ? first : landing;
+                }
+            }
+        }
+    }
+    return faults;
+}
+
+/* With no key set the touch is read as before the keys, whatever the wiring, mounting and rotation. */
+static void no_key_leaves_the_touch_as_it_was(void)
+{
+    for (unsigned wiring_bits = 0; wiring_bits < 8; wiring_bits++) {
+        for (int mount_index = 0; mount_index < 4; mount_index++) {
+            for (int shown_index = 0; shown_index < 4; shown_index++) {
+                board_io_flip_t now = board_io_touch_flip(flip_of(wiring_bits), flip_of(0), DEGREES[mount_index], DEGREES[shown_index]);
+                board_io_flip_t before = board_io_flip_turned(flip_of(wiring_bits), DEGREES[mount_index] - DEGREES[shown_index]);
+                CHECK(flip_bits(now) == flip_bits(before), "wiring %u mounted %d shown %d: the touch moved with no key set", wiring_bits,
+                      DEGREES[mount_index], DEGREES[shown_index]);
+            }
+        }
+    }
+}
+
+/* @req HW-191. A controller that reports the glass's own 720x1280 frame under a landscape mount (the second Tab5's suspected
+ * fault) needs swap and mirror x, derived by hand, at every shown rotation; the axis maxima follow the swap. */
+static void a_native_frame_controller_needs_swap_and_mirror_x(void)
+{
+    const glass_t tab5 = {720, 1280};
+    const board_io_flip_t plain = {false, false, false}, native_frame = {true, false, true};
+    for (int shown_index = 0; shown_index < 4; shown_index++) {
+        unsigned landing = settings_that_land(tab5, false, 90, DEGREES[shown_index], plain, native_frame, RULE_AS_BUILT);
+        CHECK(landing == 1u << flip_bits((board_io_flip_t) {true, true, false}), "shown %d: settings %#x, not swap and mirror x",
+              DEGREES[shown_index], landing);
+    }
+    CHECK(!board_io_touch_across(true, 90) && board_io_touch_across(false, 90) && board_io_touch_across(true, 0) &&
+              !board_io_touch_across(false, 0) && board_io_touch_across(false, 270) && !board_io_touch_across(true, 270),
+          "the maxima's frame: a swap and a quarter turn cancel");
+}
+
+static void touch_keys_find_every_frame(void)
+{
+    const glass_t small = {WIDTH, HEIGHT}, tab5 = {720, 1280};
+    CHECK(touch_key_faults(small, true, RULE_AS_BUILT) == 0, "a small glass: some frame has no, or no steady, setting");
+    CHECK(touch_key_faults(tab5, false, RULE_AS_BUILT) == 0, "a 720x1280 glass: some frame has no, or no steady, setting");
+    CHECK(touch_key_faults(small, true, RULE_KEYS_AFTER_THE_TURN) > 0, "the keys turned over after the turn must fail the oracle");
+    CHECK(touch_key_faults(small, true, RULE_FRAME_FROM_THE_PICTURE) > 0, "maxima from the picture's swap alone must fail the oracle");
 }
 
 /* Four quarter turns return any triple, and each is a rotation (an even number of reflections), never a mirror. */
@@ -409,6 +558,10 @@ int main(void)
     areas_cover_the_panel_once();
     pixels_follow_their_area();
     a_tap_lands_on_what_is_drawn();
+    under_glass_inverts_the_turn();
+    no_key_leaves_the_touch_as_it_was();
+    a_native_frame_controller_needs_swap_and_mirror_x();
+    touch_keys_find_every_frame();
     quarter_turns_stay_rotations();
     paths_and_the_line();
     modes_are_the_paths_a_backend_takes_as_themselves();
