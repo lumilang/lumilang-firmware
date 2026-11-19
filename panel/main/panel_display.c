@@ -216,6 +216,7 @@ static int s_bounce_next;
 static void flush_back(lv_display_t *d)
 {
     panel_input_flush_stamp();
+    LUMILANG_FRAME_STAMP(LUMILANG_FRAME_FLUSH_DONE, lv_display_flush_is_last(d), NULL);
     lv_display_flush_ready(d);
 }
 

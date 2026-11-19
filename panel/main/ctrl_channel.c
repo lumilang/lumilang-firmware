@@ -599,6 +599,7 @@ void ctrl_service(void)
      * of this function, so on a board the one window onto what a remote
      * operator is doing never advanced. */
     net_console_service();
+    LUMILANG_FRAME_STAMP(LUMILANG_FRAME_SERVICE, 0, NULL);
 
     sim_control_service();
 
