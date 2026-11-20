@@ -36,6 +36,7 @@ SHARED = ("gperf, so the generated word table is actually checked", "cppcheck an
           "The tier-2 renders and OS images the parallel steps share are built")
 # The wasm module, assembled into the browser simulator, and the steps that load it.
 CHAIN = ("The renderer, built and rendered where a pointer is four bytes", "What a document costs the renderer, held to its baseline",
+         "The renderer's RAM stays under its frozen ceiling", "The renderer's instructions stay under their frozen ceiling",
          "What each document pattern costs, against its baseline (the scheduled run)",
          "The browser simulator is assembled from the built module", "The same renderer, through the browser's WASI host",
          "One instance, held against the cold boot", "The 2x renderer, twice the layout and none of a panel's figures",

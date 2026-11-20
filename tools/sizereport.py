@@ -614,8 +614,8 @@ def selftest_main_cap():
         ("exceptions add to their chip's cap", excepted == ({"esp32s3": 100}, {"esp32s3": 112})),
         ("the data file reads, and every exception names a chip it caps", held and set(held_exceptions) == set(held)
          and all(isinstance(cap, int) and cap > 0 for cap in held.values())),
-        ("the file's cap of each chip is the LumiLang code plus the LVGL code it records, and the data beside them is no part of it",
-         all(row["lumilang_code"] + row["lvgl_code"] == row["cap"] and row["data"] > 0 for row in json.loads(CAP_FILE.read_text())["chips"].values())),
+        ("the file's cap of each chip is its LumiLang code plus its LVGL code plus 0.5 % room (floor), and the data beside them is no part of it",
+         all((row["lumilang_code"] + row["lvgl_code"]) * 1005 // 1000 == row["cap"] and row["data"] > 0 for row in json.loads(CAP_FILE.read_text())["chips"].values())),
     ]
 
 
