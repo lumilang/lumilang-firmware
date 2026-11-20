@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """tools/ci_apt.sh and the logic job's ruff repair run against fakes, and a mutant of each part goes red. @req CI-51"""
-import concurrent.futures
 import re
 import subprocess
 import sys
@@ -9,6 +8,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import ci_workflow  # noqa: E402
+
 HELPER = ROOT / "tools/ci_apt.sh"
 RUFF_STEP = "Python, as far as a reader can check it"
 BOUND = "0.1"   # the helper's bound in the hanging cases, seconds
@@ -160,8 +162,6 @@ def hang_cases(helper):
 
 def installing_steps():
     """[(file, step name, step)] for every workflow step of the repository that runs tools/ci_apt.sh."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import ci_workflow
     found = []
     for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
         document = ci_workflow.parse(workflow.read_text())
@@ -180,8 +180,6 @@ def installs_outside_the_helper():
 
 def ruff_cases():
     """The logic job's ruff step, taken from build.yml and run against a ruff that does not run until pip reinstalls it."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import ci_workflow
     step = next(step for step in ci_workflow.steps(ci_workflow.load(ROOT)["jobs"]["logic"]) if step.get("name") == RUFF_STEP)
     cases = []
     for name, environment, expected_status, expect_pip in (
@@ -231,8 +229,7 @@ def main():
     results.append(("a step of build.yml installs through tools/ci_apt.sh", any(file == "build.yml" for file, _, _ in steps)))
     results += ruff_cases()
     text = HELPER.read_text()
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        results += list(pool.map(lambda mutant: mutant_is_caught(mutant, text), MUTANTS))
+    results += [mutant_is_caught(mutant, text) for mutant in MUTANTS]   # never in threads: a fork holds a script another just wrote, and its exec fails with ETXTBSY
     for name, passed in results:
         print(("ok   " if passed else "FAIL ") + name)
     return 0 if all(passed for _, passed in results) else 1
