@@ -282,7 +282,7 @@ CONFIG_LV_USE_TILEVIEW=n
 CONFIG_LV_USE_WIN=n
 # @req UI-33 The FPS chart counts refreshes itself (fps_overlay.c): no subject is bound. LV_USE_SYSMON stays at its default, off.
 CONFIG_LV_USE_OBSERVER=n
-# Colour formats no layer, image or display here uses (kept: ARGB8888 for layers and antialiased turns, RGB565_SWAPPED for swap_bytes, A8 for turned icons, L8 for e-paper; RGB888 for the horizontal gradient's colour map; ARGB8888_PREMULTIPLIED, though no pixel needs it: without it scaled pictures drew up to 3 % slower on the host). harness.py ref_lv_config turns XRGB8888 back on for its 32-bit frames.
+# Colour formats no layer, image or display here uses (kept: ARGB8888 for layers and antialiased turns, RGB565_SWAPPED for swap_bytes, A8 for turned icons, L8 for e-paper; ARGB8888_PREMULTIPLIED, though no pixel needs it: without it scaled pictures drew up to 3 % slower on the host). RGB888 follows the depth (panel/main/Kconfig.projbuild); harness.py ref_lv_config turns it and XRGB8888 back on for its 24-bit and 32-bit frames.
 # I1: e-paper draws L8 and packs it to 1 bit (epd_frame.h) and I1/I2/I4 pictures decode to ARGB8888; harness.py keeps I1 for the host's --color i1 preview.
 CONFIG_LV_DRAW_SW_SUPPORT_AL88=n
 CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=n

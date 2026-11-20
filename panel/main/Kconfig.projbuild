@@ -1,0 +1,4 @@
+# @req CAP-8
+# The first default wins and a project's Kconfig is read before LVGL's: below 24 bits RGB888 stays out, from 24 bits LVGL's own default y applies.
+config LV_DRAW_SW_SUPPORT_RGB888 # ignore: multiple-definition
+	default n if LV_COLOR_DEPTH < 24
