@@ -63,7 +63,7 @@ applied. Not repeated per row below; assume it unless stated otherwise.
 | `tools/imagebudget.py check` | a shipped image (esp32s3, esp32p4, each 4 MB class) whose flash code, read-only data, static DRAM or IRAM moves past `benchmarks/image-budget.json` by more than its noise (none, read-only data 1 KiB): up without the change recorded (a new reason, a register id or `unknown`, its change, main commit and date; past 256 B code, 1 KiB read-only data or 32 B RAM also a `Budget:` line in the PR body), down without the saving recorded; a baselined figure no longer measured; an image within 64 KiB of its slot | ratchet (`record --why`, one line the check prints) | `panel app` - *Flash, internal RAM and LVGL held to their baselines* (0.5 s an image, the job's own link maps) | CAP-7 |
 | `tools/lvglcensus.py check` | a shipped image whose LVGL flash, per module or in total, moves past `benchmarks/lvgl-usage.json` by any byte: up without the change recorded (as the image budget's; past 256 B also a `Budget:` line in the PR body), down without the saving recorded; LVGL code no caller outside LVGL reaches (the default theme's type checks pull it in) that `dead` does not list with a reason | ratchet (`record --why`, one line the check prints) | `panel app` - *Flash, internal RAM and LVGL held to their baselines* (SECONDS s an image, the job's own link maps and objects) | CAP-8 |
 | `tools/lumilangcensus.py check` | a shipped image whose LumiLang flash (the engine alone), per part (a source file) or in total, grows past `benchmarks/lumilang-usage.json` by any byte without the change recorded (as the image budget's; past 256 B also a `Budget:` line in the PR body; a saving only warns, and the scheduled run on main lowers it); debug code (the tree dump) linked in an image that `debug` does not list with a reason | ratchet (`record --why`, one line the check prints) | `panel app` - *Flash, internal RAM and LVGL held to their baselines* (2 s an image, the job's own link maps and objects) | CAP-9 |
-| `tools/sizereport.py report` | a pull request's size report comment: one, edited in place, for its head; per chip only what moved against main's published figures (`size-figures`, from main's runs); a LumiLang or LVGL flash raise over 256 B on a chip without the `flash-go` label and a `Cause:` body line, a chip with no figures, figures not at the merge base | report (not required yet: prgate's `size report` row WARNs) | `size report` | CAP-9 |
+| `tools/sizereport.py report` | a pull request's size report comment: one, edited in place, for its head; per chip only what moved against main's published figures (`size-figures`, from main's runs); the LumiLang plus LVGL code sum per chip against its cap (`benchmarks/flash-cap.json`; data is left out and shown): a raise of it without the `flash-go` label and a `Cause:` body line, or past the cap on any chip, a chip with no figures or no cap, figures not at the merge base; on main, `publish` fails a chip whose sum is over its cap plus the recorded exceptions | report on a pull request (prgate's `measured flash` row fails it), hard check on main | `size report` | CAP-9, CI-53 |
 | `tools/firmwarecensus.py check` | a shipped image whose firmware and plugin flash (the lumilang-remote plugin, plug_view.c, plug_doc.c), per part or in total, grows past `benchmarks/firmware-usage.json` by any byte without the change recorded; the same rule as `lumilangcensus.py check`, and CAP-9 says which part is on which side | ratchet (`record --why`, one line the check prints) | `panel app` - *Flash, internal RAM and LVGL held to their baselines* (0.7 s an image, the same link map) | CAP-9 |
 
 **The size baselines are advisory (since 2026-11-09).** The byte-baseline findings of the rows `imagebudget.py`,
@@ -72,12 +72,16 @@ baseline, one with no baseline, a raise without its record or `Budget:` line) ar
 before but pass: `tools/sizeadvisory.py` runs each check and fails the step only on its other rules (a debug part, a
 module listed dead or refused, an image within 64 KiB of its slot, differing framebuffers, a broken tool), so a red
 baseline neither fails its job nor stops or reddens another. Nothing needs recording. The flash gate meanwhile is
-`tools/prgate.py`'s `measured flash` row (code plus rodata over about 256 B on any chip needs the `flash-go` label), read
-from the pull request's size report, main at its base to its head, and never from a baseline file or a job log: a report that
-is missing, for another head or compared with another commit than the base is NO VERDICT, not a guess (CI-52).
+`tools/prgate.py`'s `measured flash` row, read from the pull request's size report, main at its base to its head, and never from
+a baseline file or a job log. LumiLang plus LVGL code (the executable sections, a sum per chip, so an LVGL saving pays for LumiLang growth) may not rise on
+any chip without the `flash-go` label and a `Cause:` line, nor past the cap frozen in `benchmarks/flash-cap.json` on any chip
+(the owner's ceiling of 2026-11-20, CI-53: the label does not lift it; `critical-fix` with a `Critical:` line passes over it, listed for
+the owner; main's run fails when its sum exceeds the cap plus the exceptions a person recorded); the firmware's own flash (flash
+less both) over about 256 B needs `flash-go`. A report that is missing, for another head, compared with another commit than the base,
+without a cap table, or empty for a change that reaches an image is NO VERDICT: read CI's size table by hand (CI-52, CI-53).
 What replaces the baselines: one size report comment per pull request, generated by CI for its head, listing only what
-moved against main's published figures, where a LumiLang or LVGL flash raise over about 256 B on a chip needs `flash-go`
-and a `Cause:` line in the body; the baseline files and their `record`/`lower` commands then go. @req CAP-9
+moved against main's published figures and the LumiLang plus LVGL code sums against the cap, read by the same rules; the baseline
+files and their `record`/`lower` commands then go. @req CAP-9 @req CI-53
 
 ## Built, not yet a gate
 

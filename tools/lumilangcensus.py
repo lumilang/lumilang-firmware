@@ -41,7 +41,7 @@ import sizerecords  # noqa: E402
 from imagebudget import Refused, budget_commands, run_command, selftest_result  # noqa: E402
 from imagebudget import check_why, publish, raises_unnamed, record_assignments, record_cases  # noqa: E402
 # the shared check and lowering apply lvglcensus's NOISE and per-PR line, so this census takes the same ones
-from lvglcensus import (NOISE, check_built, gone_modules, line_of, lower_figures, map_sections, measure_built,  # noqa: E402
+from lvglcensus import (NOISE, check_built, gone_modules, is_code, line_of, lower_figures, map_sections, measure_built,  # noqa: E402
                         object_files, tool_of)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -91,14 +91,14 @@ def symbol_name(section):
     return (strings.group(1) or "") if strings else SECTION_PREFIX.sub("", section)
 
 
-def place(files, sources, by_symbol=False):
+def place(files, sources, by_symbol=False, code_only=False):
     """{part: flash bytes} of files {map name: {section: (bytes, flash)}} given sources {map name: {symbol: file}};
     by_symbol gives {part: {symbol: bytes}}. Initialised data is stored in flash; bss and other RAM-only sections are
-    not LumiLang flash."""
+    not LumiLang flash. code_only keeps the executable input sections (lvglcensus.is_code) and drops all data."""
     parts = collections.defaultdict(collections.Counter)
     for where, sections in files.items():
         for section, (size, flash) in sections.items():
-            if flash or section.startswith((".data", ".sdata")):
+            if (flash or section.startswith((".data", ".sdata"))) and (is_code(section) or not code_only):
                 symbol = symbol_name(section)
                 found = sources.get(where, {})
                 part = found.get(symbol) or found.get(CLONE_SUFFIX.sub("", symbol)) or unit_of(where)
@@ -120,8 +120,8 @@ def symbol_sources(build_directory, nm, object_path):
     return found
 
 
-def measure(build_directory, census=LUMILANG):
-    """{part: flash bytes} of one linked image, the parts that census holds."""
+def measure(build_directory, census=LUMILANG, split=False):
+    """{part: flash bytes} of one linked image, the parts that census holds; split gives that and {part: code bytes} (CI-53 caps the code)."""
     build_directory = Path(build_directory).resolve()
     map_file = build_directory / "panel.map"
     if not map_file.is_file():
@@ -134,7 +134,8 @@ def measure(build_directory, census=LUMILANG):
     nm = tool_of(build_directory, "CMAKE_NM")
     sources = {where: symbol_sources(build_directory, nm, path)
                for path, where in object_files(build_directory, files).items() if where}
-    return census.holds(place(files, sources), linked)
+    parts = census.holds(place(files, sources), linked)
+    return (parts, census.holds(place(files, sources, code_only=True), linked)) if split else parts
 
 
 def figures_of(target, parts):
@@ -242,17 +243,21 @@ REMOTE, PROBE, DOCUMENT = ("esp-idf/lumilang_remote/liblumilang_remote.a(lumilan
                            "esp-idf/lumilang_remote/liblumilang_remote.a(demo.lumi.json.S.obj)")
 GLUE, MERGE = "esp-idf/main/libmain.a(plug_doc.c.obj)", "esp-idf/lumilang/liblumilang.a(luminode_merge.c.obj)"
 # what each census (firmware: True) must hold of it, and the part a raise and a debug listing are tried on
-HELD = {False: {"lumilang_build.inc": 0x440, "lumilang.c": 0x200 + 0x4 + 0x10, "hearth_body_17.c": 0x800, "lumilang_dump.c": 0x300, "luminode.h": 0x30},
+HELD = {False: {"lumilang_build.inc": 0x460, "lumilang.c": 0x200 + 0x4 + 0x10, "hearth_body_17.c": 0x800, "lumilang_dump.c": 0x300, "luminode.h": 0x30},
         True: {"lumilang_remote.c": 0x320, "remote_debug.c": 0x80, "plug_doc.c": 0x100, "luminode_merge.c": 0x200, "demo.lumi.json.S": 0x400}}
+# ...and the code of it alone: the text and literal pools of each part, no string, constant, initialised data or embedded document
+HELD_CODE = {False: {"lumilang_build.inc": 0x420, "lumilang.c": 0x200 + 0x10, "lumilang_dump.c": 0x300, "luminode.h": 0x30},
+             True: {"lumilang_remote.c": 0x300, "remote_debug.c": 0x80, "plug_doc.c": 0x100, "luminode_merge.c": 0x200}}
 TRIED = {False: ("lumilang_build.inc", "lumilang_dump.c"), True: ("lumilang_remote.c", "remote_debug.c")}
 
 
-def made_up_image(census, extra_bytes=0):
+def made_up_image(census, extra_bytes=0, code_only=False):
     """The parts that census holds of a tiny image placed from a made-up map: two parts of one engine object, a merged
     string section the map shows as 0x0, a symbol with no line, bss, a font and the dump; the plugin, glue, merge (in
     the engine's archive, with a header's code inlined), embedded document and debug probe of the firmware.
     extra_bytes grow the part it tries a raise on."""
     entries = [(".flash.text", ".text.build_self", 0x400 + (0 if census.firmware else extra_bytes), ENGINE),
+               (".flash.text", ".literal.build_self", 0x20, ENGINE),
                (".flash.text", ".text.render_tree", 0x200, ENGINE), (".flash.text", ".text.no_line", 0x10, ENGINE),
                (".dram0.bss", ".bss.state", 0x80, ENGINE), (".dram0.data", ".data.counter", 0x4, ENGINE),
                (".flash.rodata", ".rodata.hearth_body_17_glyph_bitmap", 0x800, FONT), (".flash.text", ".text.dump_node", 0x300, DUMP),
@@ -271,7 +276,7 @@ def made_up_image(census, extra_bytes=0):
                FONT: {"hearth_body_17_glyph_bitmap": "hearth_body_17.c"}, DUMP: {"dump_node": "lumilang_dump.c"},
                REMOTE: {"fetch_image": "lumilang_remote.c"}, PROBE: {"probe_hook": "remote_debug.c"}, GLUE: {"doc_feed": "plug_doc.c"},
                MERGE: {"merge_tree": "luminode_merge.c", "tree_count": "luminode.h"}}
-    return census.holds(place({where: sections for where, sections in files.items() if census.reads(where)}, sources), files)
+    return census.holds(place({where: sections for where, sections in files.items() if census.reads(where)}, sources, code_only=code_only), files)
 
 
 def classification_cases(census):
@@ -285,6 +290,8 @@ def classification_cases(census):
         ("the two censuses hold no part in common and together every flash byte once, a firmware object in the engine's "
          "archive and a header's code inside it included",
          set(parts) & set(other) or sum(parts.values()) + sum(other.values()) != sum(sum(held.values()) for held in HELD.values()), False),
+        ("the code of a part is its executable sections alone: a string, a constant table, initialised data and an embedded document are flash, not code",
+         made_up_image(census, code_only=True) != HELD_CODE[census.firmware], False),
     ]
 
 

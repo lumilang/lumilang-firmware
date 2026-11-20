@@ -5,7 +5,8 @@
     python3 tools/sizefigures.py selftest
 
 imagebudget's figures and the three censuses (LumiLang, firmware, LVGL), totals and parts, as records (tools/sizerecords.py),
-with `other`: flash less the three. The `size report` job (tools/sizereport.py) compares them with main's. Apart from
+with `other`: flash less the three, and `lumilang_code` and `lvgl_code`: the executable part of the LumiLang and LVGL totals, the
+figures CI-53 caps (the rest of each total is data). The `size report` job (tools/sizereport.py) compares them with main's. Apart from
 sizereport.py so the panel job reaches no GitHub code.
 """
 import argparse
@@ -27,10 +28,15 @@ def measure_image(target):
     import lvglcensus
     build = imagebudget.SETS / target / "ship" / "build"
     image = imagebudget.measure(build)
-    lumilang = lumilangcensus.measure(build, lumilangcensus.LUMILANG)
-    firmware = lumilangcensus.measure(build, lumilangcensus.FIRMWARE)
-    lvgl = {name: row["flash"] for name, row in lvglcensus.measure(build).items()}
-    return image_records(target, image, lumilang, firmware, lvgl)
+    lumilang, lumilang_code = lumilangcensus.measure(build, lumilangcensus.LUMILANG, split=True)
+    return measured_records(target, image, (lumilang, lumilang_code), lumilangcensus.measure(build, lumilangcensus.FIRMWARE), lvglcensus.measure(build))
+
+
+def measured_records(target, image, lumilang, firmware, modules):
+    """The records of one image from the censuses' output: LumiLang's ({part: flash}, {part: code}), the firmware's {part: flash}, LVGL's modules."""
+    lvgl = {name: row["flash"] for name, row in modules.items()}
+    code = {"lumilang_code": sum(lumilang[1].values()), "lvgl_code": sum(row["code"] for row in modules.values())}
+    return image_records(target, image, lumilang[0], firmware, lvgl, code)
 
 
 def command_collect(arguments):
@@ -44,22 +50,34 @@ def command_collect(arguments):
     return 0
 
 
-def image_records(target, image, lumilang, firmware, lvgl):
-    """The records of one image from imagebudget's figures and the three censuses' {part: bytes}."""
+def image_records(target, image, lumilang, firmware, lvgl, code):
+    """The records of one image from imagebudget's figures, the three censuses' {part: bytes} and the code totals {metric: bytes}."""
     records = sizerecords.image_records(target, image)
     for metric, parts in (("lumilang", lumilang), ("firmware", firmware), ("lvgl", lvgl)):
         records += sizerecords.part_records(target, metric, parts)
     flash = records[0]["head"]
+    records += [sizerecords.record(target, metric, size) for metric, size in code.items()]
     return records + [sizerecords.record(target, "other", flash - sum(map(sum, (lumilang.values(), firmware.values(), lvgl.values()))))]
+
+
+def _code_split(image):
+    """measured_records() on made-up census output: (LumiLang, its code, LVGL, its code) totals."""
+    rows = measured_records("esp32s3", image, ({"lumilang.c": 300, "lumilang_words.c": 80}, {"lumilang.c": 250}), {"plug_doc.c": 100},
+                            {"widget-label": {"flash": 200, "code": 150}, "font-engine": {"flash": 90, "code": 40}})
+    found = {row["metric"]: row["head"] for row in rows if "part" not in row}
+    return (found["lumilang"], found["lumilang_code"], found["lvgl"], found["lvgl_code"]) == (380, 250, 290, 190)
 
 
 def selftest():
     image = {"flash_code": 1000, "flash_rodata": 500, "dram_static": 40, "iram_code": 30, "image_bytes": 2000}
-    rows = image_records("esp32s3", image, {"lumilang.c": 300}, {"plug_doc.c": 100}, {"widget-label": 200})
+    rows = image_records("esp32s3", image, {"lumilang.c": 300}, {"plug_doc.c": 100}, {"widget-label": 200}, {"lumilang_code": 250, "lvgl_code": 150})
     totals = {row["metric"]: row["head"] for row in rows if "part" not in row}
     cases = [("flash is code plus read-only data", totals["flash"] == 1500),
+             ("the code totals are the code parts' sums, not the flash totals: LumiLang 250 of 380, LVGL 190 of 290", _code_split(image)),
              ("other is flash less LumiLang, firmware and LVGL", totals["other"] == 1500 - 600),
-             ("each census has its total and its parts", totals["lumilang"] == 300 and any(row.get("part") == "lumilang.c" for row in rows))]
+             ("each census has its total and its parts", totals["lumilang"] == 300 and any(row.get("part") == "lumilang.c" for row in rows)),
+             ("the code of LumiLang and of LVGL is a total of its own, no part", totals["lumilang_code"] == 250 and totals["lvgl_code"] == 150
+              and not any("part" in row for row in rows if row["metric"].endswith("_code") and row["metric"] != "flash_code"))]
     bad = [name for name, ok in cases if not ok]
     for name in bad:
         print(f"BAD {name}")

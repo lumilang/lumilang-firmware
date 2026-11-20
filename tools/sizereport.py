@@ -1,28 +1,35 @@
 #!/usr/bin/env python3
-"""sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52
+"""sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52 @req CI-53
 
-    sizereport.py report --figures DIR [--main FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
+    sizereport.py report --figures DIR [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
                                                         what moved against main's figures; --comment writes the PR's one comment
-    sizereport.py publish --figures DIR [--previous FILE] --sha SHA --out FILE
-                                                        main: the figures every pull request compares with (artifact size-figures)
+    sizereport.py publish --figures DIR [--previous FILE] [--cap FILE] --sha SHA --out FILE
+                                                        main: the figures every pull request compares with (artifact size-figures); exit 1
+                                                        when a chip measured in this push is over its cap plus its recorded exceptions
     sizereport.py base-run --sha SHA [--exclude-run ID] this run's main base, and the main run whose figures it compares with (waits for a base main is still building)
     sizereport.py read PR [--format human|json]         the PR's report as the comment holds it, and whether it is current
     sizereport.py selftest
 
 The comment starts `<!-- size-report head=<PR head> base=<main sha> -->`, then a fenced JSON block
-{"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "changes", "problems"} and a short table. Only what
+{"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "cap", "changes", "problems"} and a short table. Only what
 moved is listed: a chip in `measured` with no entry in `changes` did not change; a chip CI did not measure is in
 `not_measured` with the reason. `base` is the main commit CI merged the head onto; `figures_at` the main commit whose
 published figures it was compared with (a pull request waits up to WAIT_SECONDS for main's run of `base` to publish; they differ
-when it had not by then: rerun the `size report` job once it has). The rule on totals only: a `lumilang` or `lvgl` flash raise over FLASH_GO_BYTES on any chip needs
-the `flash-go` label and a `Cause:` line in the PR body. Per-part entries never fail. Until the per-file baselines go
-(QUALITY-GATES.md), a broken rule is reported, not failed. The schema lives in tools/sizerecords.py.
+when it had not by then: rerun the `size report` job once it has). `cap` lists per measured chip main's `lumilang_code` plus `lvgl_code` total (the
+executable sections of LumiLang and of LVGL: all data is left out, and shown on a line of its own so its growth stays visible), the head's and the
+cap of benchmarks/flash-cap.json (CI-53); its `exceptions` are {"pr", "chips", "bytes", "reason"}, `bytes` the allowance on each chip listed, added by a
+person after a critical fix. The rule on those sums: a raise on any chip needs the `flash-go` label, a `Cause:` line in the PR body and room under the
+cap on every chip; `critical-fix` with a `Critical:` line replaces all three. Per-part entries never fail. Until the per-file baselines go
+(QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -35,13 +42,19 @@ MARKER = "<!-- size-report head={head} base={base} -->"
 MARKER_LINE = re.compile(r"^<!-- size-report head=([0-9a-f]{40}) base=(\S+) -->")
 JSON_BLOCK = re.compile(r"^```json\n(.*?)\n```$", re.M | re.S)
 ARTIFACT = "size-figures"
-FLASH_GO_BYTES = 256       # the owner's line; prgate's `measured flash` row reads it from here
-GATED = ("lumilang", "lvgl")
+FLASH_GO_BYTES = 256       # the owner's line for firmware flash (flash less LumiLang and LVGL); prgate's `measured flash` row reads it from here
+GATED = ("lumilang_code", "lvgl_code")   # what the cap holds: the executable sections of LumiLang and of LVGL (tools/lvglcensus.py is_code)
+DATA = ("lumilang", "lvgl")   # their flash totals: less the code, the data the cap leaves out
 GO_LABEL = "flash-go"
+CRITICAL_LABEL = "critical-fix"   # the coordinator's label: allowed over the cap, each one listed for the owner
+CAP_PATH = "benchmarks/flash-cap.json"
+CAP_FILE = ROOT / CAP_PATH
 COMMENT_LIMIT = 60000      # GitHub refuses a comment past 65536 characters
 SKIPPED = "CI-9: the diff reaches nothing this image reads, so its leg did not build it"
 NO_FIGURES = "its leg left no figures: the build or the measure failed, or the job was cancelled"
 NO_MAIN_FIGURE = "main has no published figures for this image"
+NO_MAIN_CODE = "main's published figures for this image carry no code totals yet: main publishes them from its first run after the code ceiling lands, then rerun the `size report` job"
+NO_CAP = f"{CAP_PATH} holds no cap for this image"
 OLD_MAIN_FIGURE = "main's figure for this image is from {sha}: its leg left none at the published commit, so a change is not read against it"
 MAIN_EVENTS = ("push", "schedule", "workflow_dispatch")
 WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's run of its base to publish; main's run takes about 8 minutes
@@ -56,6 +69,37 @@ def load_figures(directory):
         skipped += data.get("skipped", "").split()
         records += data.get("records", [])
     return measured, [chip for chip in skipped if chip not in measured], records
+
+
+def read_cap(path=CAP_FILE):
+    """({chip: cap}, {chip: cap plus the bytes of the exceptions recorded for it}): what a pull request and main are held to."""
+    data = json.loads(Path(path).read_text())
+    caps = {chip: row["cap"] for chip, row in data["chips"].items()}
+    allowed = dict(caps)
+    for exception in data["exceptions"]:
+        for chip in exception["chips"]:
+            allowed[chip] += exception["bytes"]
+    return caps, allowed
+
+
+def totals_of(records, metrics):
+    """{chip: {metric: total}} of the totals among the records of those metrics."""
+    totals = {}
+    for row in records:
+        if row["metric"] in metrics and "part" not in row:
+            totals.setdefault(row["chip"], {})[row["metric"]] = row["head"]
+    return totals
+
+
+def chip_sums(records):
+    """{chip: its lumilang_code total plus its lvgl_code total} of the records that hold both: the code the cap holds."""
+    return {chip: sum(found.values()) for chip, found in totals_of(records, GATED).items() if set(found) == set(GATED)}
+
+
+def data_figures(records):
+    """{chip: (LumiLang data, LVGL data)}: each census's flash total less its code, which the cap does not hold."""
+    return {chip: (found["lumilang"] - found["lumilang_code"], found["lvgl"] - found["lvgl_code"])
+            for chip, found in totals_of(records, DATA + GATED).items() if len(found) == len(DATA + GATED)}
 
 
 # --- comparing -----------------------------------------------------------------------------------------------------
@@ -85,37 +129,99 @@ def main_figures(main, measured):
     return [chip for chip in measured if chip not in unread], unread
 
 
-def build_report(figures, main, head, base, expected=sizerecords.CHIPS):
-    """The report: what moved, chip by chip, against main's published figures (None: none could be found)."""
+def cap_figures(chips, records, main_records, caps):
+    """([{chip, main, head, cap, data_main, lumilang_data, lvgl_data} of each chip with all three figures: the data is the flash the cap leaves out, main's
+    and the head's LumiLang and LVGL parts of it], {chip: why} of the others)."""
+    heads, mains = chip_sums(records), chip_sums(main_records)
+    data, data_main = data_figures(records), data_figures(main_records)
+    predates = totals_of(main_records, DATA)
+    found, missing = [], {}
+    for chip in chips:
+        why = NO_CAP if chip not in caps else (NO_MAIN_CODE if chip in predates else NO_MAIN_FIGURE) if chip not in mains else NO_FIGURES if chip not in heads else None
+        if why:
+            missing[chip] = why
+        else:
+            found.append({"chip": chip, "main": mains[chip], "head": heads[chip], "cap": caps[chip], "data_main": sum(data_main.get(chip, (0, 0))),
+                          "lumilang_data": data.get(chip, (0, 0))[0], "lvgl_data": data.get(chip, (0, 0))[1]})
+    return found, missing
+
+
+def build_report(figures, main, head, base, expected=sizerecords.CHIPS, caps=None):
+    """The report: what moved, chip by chip, against main's published figures (None: none could be found), and each chip's sums against its cap."""
     measured, skipped, records = figures
+    main_records = (main or {}).get("records", [])
     not_measured = {chip: SKIPPED for chip in skipped}
     not_measured.update({chip: NO_FIGURES for chip in expected if chip not in measured and chip not in not_measured})
     compared, unread = main_figures(main, measured)
+    cap, unjudged = cap_figures(sorted(compared, key=_chip_order), records, main_records, read_cap()[0] if caps is None else caps)
     not_measured.update(unread)
+    not_measured.update(unjudged)
+    judged = [row["chip"] for row in cap]
     return {"schema": SCHEMA, "head": head, "base": base, "figures_at": (main or {}).get("sha"),
-            "measured": sorted(compared, key=_chip_order), "not_measured": dict(sorted(not_measured.items())),
-            "changes": changes(records, (main or {}).get("records", []), set(compared)), "notes": [], "problems": []}
+            "measured": judged, "not_measured": dict(sorted(not_measured.items())), "cap": cap,
+            "changes": changes(records, main_records, set(judged)), "notes": [], "problems": []}
 
 
 def _chip_order(chip):
     return (sizerecords.CHIPS.index(chip) if chip in sizerecords.CHIPS else len(sizerecords.CHIPS), chip)
 
 
-def cause_lines(body):
-    return [line.strip() for line in (body or "").splitlines() if line.strip().lower().startswith("cause:")]
+def body_lines(body, label):
+    """The lines of a PR body that start `label:`, in any case."""
+    return [line.strip() for line in (body or "").splitlines() if line.strip().lower().startswith(label + ":")]
+
+
+def cap_rows(report):
+    """Per chip the report judged: main's LumiLang plus LVGL code, the change, the sum after, the cap and the room before and after, and the
+    data the cap leaves out (main's, the head's LumiLang part and LVGL part)."""
+    return [{"chip": row["chip"], "main": row["main"], "change": row["head"] - row["main"], "after": row["head"], "cap": row["cap"],
+             "room_before": row["cap"] - row["main"], "room_after": row["cap"] - row["head"], "data_main": row.get("data_main", 0),
+             "lumilang_data": row.get("lumilang_data", 0), "lvgl_data": row.get("lvgl_data", 0)} for row in report.get("cap", [])]
+
+
+def cap_check(rows, labels, body):
+    """The ceiling over cap_rows: (problems, loud). No raise on any chip needs nothing, whatever the room. A raise needs the owner's
+    go, a `Cause:` line and room under the cap on every chip; `critical-fix` with a `Critical:` line stands in for all three, said loudly."""
+    raised = [row["chip"] for row in rows if row["change"] > 0]
+    over = [row for row in rows if row["room_after"] < 0]
+    names = {label.lower() for label in labels}
+    if not raised:
+        return [], []
+    if CRITICAL_LABEL in names:
+        why = body_lines(body, "critical")
+        by = ", ".join(f"{-row['room_after']:,} B on {row['chip']}" for row in over) or "0 B"
+        return ([], [f"{CRITICAL_LABEL}: allowed over the cap by {by}, reason from the body line {why[0]}"]) if why else (
+            [f"the `{CRITICAL_LABEL}` label needs a `Critical: <why>` line in the body"], [])
+    missing = [what for what, ok in ((f"the `{GO_LABEL}` label", GO_LABEL in names),
+                                     ("a `Cause:` line in the body that says what space is freed", body_lines(body, "cause"))) if not ok]
+    problems = [f"LumiLang + LVGL code is raised on {', '.join(raised)}: it needs " + " and ".join(missing)] if missing else []
+    return problems + [f"{row['chip']}: {row['after']:,} B after the change (main {row['main']:,} B, {row['change']:+,} B) is {-row['room_after']:,} B "
+                       f"over the cap of {row['cap']:,} B: free the space first, `{GO_LABEL}` does not lift the cap" for row in over], []
+
+
+def data_lines(rows):
+    """A line per chip for the data the cap leaves out, so what it grows by stays visible though nothing holds it."""
+    return [f"{row['chip']}: data, not capped: {sizerecords.bytes_text(row['lumilang_data'] + row['lvgl_data'])} (LumiLang {sizerecords.bytes_text(row['lumilang_data'])} + LVGL "
+            f"{sizerecords.bytes_text(row['lvgl_data'])}; main {sizerecords.bytes_text(row['data_main'])}, "
+            f"{sizerecords.bytes_text(row['lumilang_data'] + row['lvgl_data'] - row['data_main'], True)})" for row in rows if row["lumilang_data"] + row["lvgl_data"] or row["data_main"]]
+
+
+def cap_text(rows):
+    """The rows as a markdown table, in bytes, and under it the data the cap leaves out: what the comment and prgate's row both print."""
+    heads = ("chip", "main", "change", "after", "cap", "room before", "room after")
+    lines = ["| " + " | ".join(heads) + " |", "|---|" + "---:|" * (len(heads) - 1)]
+    for row in rows:
+        cells = [sizerecords.bytes_text(row["main"]), sizerecords.bytes_text(row["change"], row["change"] != 0), sizerecords.bytes_text(row["after"]),
+                 sizerecords.bytes_text(row["cap"])] + [sizerecords.bytes_text(row[key], row[key] < 0) for key in ("room_before", "room_after")]
+        lines.append(f"| {row['chip']} | " + " | ".join(cells) + " |")
+    return "\n".join(lines + [""] * bool(data_lines(rows)) + [f"- {line}" for line in data_lines(rows)])
 
 
 def gate(report, labels, body):
-    """The totals rule: a lumilang or lvgl raise over FLASH_GO_BYTES on a chip needs the go label and a `Cause:` line."""
-    problems = []
-    raised = [row for row in report["changes"] if row["metric"] in GATED and "part" not in row and row["delta"] > FLASH_GO_BYTES]
-    for row in raised:
-        missing = [what for what, ok in ((f"the `{GO_LABEL}` label", GO_LABEL in labels), ("a `Cause:` line in the body", cause_lines(body)))
-                   if not ok]
-        if missing:
-            problems.append(f"{row['chip']} {row['metric']} {row['delta']:+} B is over {FLASH_GO_BYTES} B and needs " + " and ".join(missing))
-    problems += [f"{chip}: {why}" for chip, why in report["not_measured"].items() if why == NO_FIGURES]
-    return problems
+    """(problems, loud): the ceiling rule on the totals, and a chip whose figures or cap are missing."""
+    problems, loud = cap_check(cap_rows(report), labels, body)
+    problems += [f"{chip}: {why}" for chip, why in report["not_measured"].items() if why in (NO_FIGURES, NO_CAP)]
+    return problems, loud
 
 
 def base_notes(report):
@@ -164,6 +270,8 @@ def _body(report, cut):
         lines.append(sizerecords.render(report["changes"]))
     else:
         lines.append("Nothing moved on any measured image.")
+    if report.get("cap"):
+        lines += ["", f"**LumiLang + LVGL code against the cap** (`{CAP_PATH}`; main at its base, this head):", "", cap_text(cap_rows(report))]
     lines += [""] + [f"- {chip} not measured: {why}" for chip, why in report["not_measured"].items()]
     lines += [f"- {note}" for note in report.get("notes", [])]
     lines += [f"- **{problem}**" for problem in report["problems"]]
@@ -222,14 +330,15 @@ def rest_client():
 
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
-    report = build_report(load_figures(arguments.figures), main, arguments.head, arguments.base)
+    report = build_report(load_figures(arguments.figures), main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0])
     api = repository = None
     labels, body = [], ""
     if arguments.pr:
         api, repository = rest_client()
         pull = api(f"repos/{repository}/pulls/{arguments.pr}")
         labels, body = [label["name"] for label in pull.get("labels", [])], pull.get("body") or ""
-    report["problems"], report["notes"] = gate(report, labels, body), base_notes(report)
+    report["problems"], loud = gate(report, labels, body)
+    report["notes"] = base_notes(report) + loud
     text = comment_body(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -255,7 +364,28 @@ def command_publish(arguments):
     Path(arguments.out).write_text(json.dumps(figures, indent=0))
     print(f"published the figures of {len(at)} image(s) at {arguments.sha[:12]}: "
           + ", ".join(f"{chip} at {sha[:8]}" for chip, sha in figures["at"].items()))
-    return 0
+    lines, problems = main_cap(measured, chip_sums(records), {chip: sum(found) for chip, found in data_figures(records).items()}, *read_cap(arguments.cap))
+    print("\n".join(lines))
+    for problem in problems:
+        print(f"::error::size cap: {problem}")
+    return 1 if problems else 0
+
+
+def main_cap(measured, sums, data, caps, allowed):
+    """(a line per chip, the problems): the chips measured in a push of main, each LumiLang plus LVGL code sum against its cap plus its exceptions;
+    `data` is each chip's flash the cap leaves out, printed beside it."""
+    lines, problems = [], []
+    for chip in sorted(measured, key=_chip_order):
+        if chip not in sums or chip not in caps:
+            problems.append(f"{chip}: {NO_FIGURES if chip not in sums else NO_CAP}")
+            continue
+        room, exceptions = allowed[chip] - sums[chip], allowed[chip] - caps[chip]
+        lines.append(f"{chip}: LumiLang + LVGL code {sums[chip]:,} B, cap {caps[chip]:,} B + exceptions {exceptions:,} B, room {room:,} B"
+                     f"; data, not capped: {data.get(chip, 0):,} B")
+        if room < 0:
+            problems.append(f"{chip}: LumiLang + LVGL code {sums[chip]:,} B is {-room:,} B over its cap of {caps[chip]:,} B plus {exceptions:,} B of recorded "
+                            f"exceptions: free the space, or a person records the exception in {CAP_PATH}")
+    return lines, problems
 
 
 def figures_runs(api, repository, sha=None):
@@ -318,6 +448,7 @@ def command_read(arguments):
     else:
         print(f"#{arguments.pr}: size report for {report['head'][:8]} ({'current' if state['current'] else 'STALE: the head is ' + state['pr_head'][:8]})")
         print(sizerecords.render(report["changes"]) if report["changes"] else "nothing moved")
+        print(cap_text(cap_rows(report)) if report.get("cap") else "no cap table: this report predates the ceiling (CI-53); rerun the `size report` job")
         for problem in report["problems"]:
             print(f"- {problem}")
     return 0 if state["current"] else 1
@@ -328,9 +459,11 @@ def command_read(arguments):
 HEAD, BASE, OLDER = "a" * 40, "b" * 40, "c" * 40
 
 
-def _figures(chip, lumilang_engine=22899, lvgl_label=4000, extra=None):
-    rows = sizerecords.part_records(chip, "lumilang", {"lumilang.c": lumilang_engine, "lumilang_words.c": 8560, **(extra or {})})
-    rows += sizerecords.part_records(chip, "lvgl", {"widget-label": lvgl_label})
+def _figures(chip, lumilang_engine=22899, lvgl_label=4000, extra=None, lumilang_data=0, lvgl_data=0):
+    """The records of a made-up image: LumiLang's parts and LVGL's, the code of each total (the total less `lumilang_data` and `lvgl_data`), and flash."""
+    lumilang = {"lumilang.c": lumilang_engine, "lumilang_words.c": 8560, **(extra or {})}
+    rows = sizerecords.part_records(chip, "lumilang", lumilang) + sizerecords.part_records(chip, "lvgl", {"widget-label": lvgl_label})
+    rows += [sizerecords.record(chip, "lumilang_code", sum(lumilang.values()) - lumilang_data), sizerecords.record(chip, "lvgl_code", lvgl_label - lvgl_data)]
     return rows + [sizerecords.record(chip, "flash", 2_000_000 + lumilang_engine + lvgl_label)]
 
 
@@ -352,44 +485,171 @@ class FakeApi:
 
 
 SELF_MAIN = {"sha": BASE, "at": {"esp32s3": BASE, "esp32p4": BASE}, "records": _figures("esp32s3") + _figures("esp32p4")}
+SELF_CAPS = {"esp32s3": 35500, "esp32p4": 35500}   # main's LumiLang code 31,459 B plus LVGL code 4,000 B is 35,459 B: 41 B of room
+
+
+def _self_head():
+    """The made-up head: esp32s3 with LumiLang's engine part +400 B and a new part +40 B, esp32p4 unmoved, esp32c3-4mb skipped."""
+    return (["esp32s3", "esp32p4"], ["esp32c3-4mb"], _figures("esp32s3", lumilang_engine=23300, extra={"lumilang_new.inc": 40}) + _figures("esp32p4"))
 
 
 def selftest_report():
-    """(the made-up report, the comparison and gate cases)."""
-    main = SELF_MAIN
-    head = (["esp32s3", "esp32p4"], ["esp32c3-4mb"], _figures("esp32s3", lumilang_engine=23300, extra={"lumilang_new.inc": 40}) + _figures("esp32p4"))
-    report = build_report(head, main, HEAD, BASE, expected=["esp32s3", "esp32p4", "esp32c3-4mb", "esp32-4mb"])
+    """(the made-up report, the comparison cases)."""
+    report = build_report(_self_head(), SELF_MAIN, HEAD, BASE, ["esp32s3", "esp32p4", "esp32c3-4mb", "esp32-4mb"], SELF_CAPS)
     moved = {(row["chip"], row["metric"], row.get("part")): row for row in report["changes"]}
-    over = gate(report, [], "")
-    allowed = gate(report, [GO_LABEL], "body\nCause: CAP-9: a new part\n")
-    return {**report, "problems": over}, [
-        ("only what moved is listed", set(moved) == {("esp32s3", "lumilang", None), ("esp32s3", "lumilang", "lumilang.c"),
+    unmoved = build_report((["esp32s3"], [], _figures("esp32s3", lumilang_engine=23199, extra={"lumilang_words.c": 8260})), SELF_MAIN, HEAD, BASE, ["esp32s3"], SELF_CAPS)
+    return {**report, "problems": gate(report, [], "")[0]}, [
+        ("only what moved is listed", set(moved) == {("esp32s3", "lumilang", None), ("esp32s3", "lumilang", "lumilang.c"), ("esp32s3", "lumilang_code", None),
                                                      ("esp32s3", "lumilang", "lumilang_new.inc"), ("esp32s3", "flash", None)}),
         ("a new part's base is 0", moved[("esp32s3", "lumilang", "lumilang_new.inc")]["base"] == 0),
         ("a chip that did not move is measured, not listed", "esp32p4" in report["measured"]
          and not any(row["chip"] == "esp32p4" for row in report["changes"])),
         ("a skipped leg says why", report["not_measured"]["esp32c3-4mb"] == SKIPPED),
         ("a leg with no figures says so", report["not_measured"]["esp32-4mb"] == NO_FIGURES),
-        ("a lumilang raise over 256 B needs the label and a Cause: line", any("esp32s3 lumilang +441 B" in line and GO_LABEL in line
-                                                                            and "Cause:" in line for line in over)),
-        ("with both it passes", not any("lumilang" in line for line in allowed)),
-        ("a raise of 256 B passes", not gate(build_report((["esp32s3"], [], _figures("esp32s3", lumilang_engine=23155)), main, HEAD, BASE, ["esp32s3"]), [], "")),
-        ("a part delta never fails", not gate(build_report((["esp32s3"], [], _figures("esp32s3", lumilang_engine=23199,
-                                                                                   extra={"lumilang_words.c": 8260})), main, HEAD, BASE, ["esp32s3"]), [], "")),
-        ("an inexact base is said, not failed", any("not the merge base" in line for line in base_notes(build_report(
-            head, {**main, "sha": OLDER}, HEAD, BASE))) and not [line for line in gate(build_report(head, {**main, "sha": OLDER},
-                                                                                             HEAD, BASE), [], "") if "merge base" in line]),
-        ("no main figures is a note, not a problem", base_notes(build_report(head, None, HEAD, BASE))[0].startswith("base unavailable")
-         and not [line for line in gate(build_report(head, None, HEAD, BASE), [], "") if "base" in line]),
-        ("a chip whose main figure is from an older push is not compared, and says so", _older_chip(head, main)),
+        ("a part delta never fails", not gate(unmoved, [], "")[0]),
+    ] + selftest_report_cap(report) + selftest_base()
+
+
+def selftest_report_cap(report):
+    """The made-up report's cap table: LumiLang +441 B takes esp32s3 400 B over its cap, and the gate says so."""
+    over = gate(report, [], "")[0]
+    allowed = gate(report, [GO_LABEL], "body\nCause: CAP-9: a new part\n")[0]
+    rows = {row["chip"]: row for row in cap_rows(report)}
+    return [
+        ("per chip: main's sum, the change, the sum after, the cap and the room before and after, in bytes",
+         rows["esp32s3"] == {"chip": "esp32s3", "main": 35459, "change": 441, "after": 35900, "cap": 35500, "room_before": 41, "room_after": -400,
+                             "data_main": 0, "lumilang_data": 0, "lvgl_data": 0}
+         and rows["esp32p4"]["change"] == 0 and rows["esp32p4"]["room_after"] == 41),
+        ("a LumiLang raise needs the label and a Cause: line", any("esp32s3" in line and GO_LABEL in line and "Cause:" in line for line in over)),
+        ("with both it still fails over the cap, and says the label does not lift it",
+         any("400 B over the cap of 35,500 B" in line and "does not lift" in line for line in allowed) and not any("it needs" in line for line in allowed)),
+        ("the comment shows the table", "| esp32s3 | 35,459 B | +441 B | 35,900 B | 35,500 B | 41 B | -400 B |" in comment_body(report)),
+    ]
+
+
+def selftest_base():
+    """The comparison base: an inexact one is said, none is a note, a chip's older figure is not compared."""
+    head, older = _self_head(), build_report(_self_head(), {**SELF_MAIN, "sha": OLDER}, HEAD, BASE, caps=SELF_CAPS)
+    none = build_report(head, None, HEAD, BASE, caps=SELF_CAPS)
+    return [
+        ("an inexact base is said, not failed", any("not the merge base" in line for line in base_notes(older))
+         and not [line for line in gate(older, [], "")[0] if "merge base" in line]),
+        ("no main figures is a note, not a problem", base_notes(none)[0].startswith("base unavailable")
+         and not [line for line in gate(none, [], "")[0] if "base" in line]),
+        ("a chip whose main figure is from an older push is not compared, and says so", _older_chip(head, SELF_MAIN)),
     ]
 
 
 def _older_chip(head, main):
     """esp32p4's main figure carried from an older push (its leg left none): the head is not read against it; esp32s3's is."""
-    report = build_report(head, {**main, "at": {"esp32s3": BASE, "esp32p4": OLDER}}, HEAD, BASE)
+    report = build_report(head, {**main, "at": {"esp32s3": BASE, "esp32p4": OLDER}}, HEAD, BASE, caps=SELF_CAPS)
     return (report["measured"] == ["esp32s3"] and report["not_measured"]["esp32p4"] == OLD_MAIN_FIGURE.format(sha=OLDER[:12])
             and not any(row["chip"] == "esp32p4" for row in report["changes"]))
+
+
+def _gated(moves, caps, labels=(), body="", chips=None):
+    """gate()'s (problems, loud) for chips whose LumiLang engine part and LVGL label part moved by `moves` {chip: (lumilang, lvgl)} against `caps`."""
+    chips = chips or list(caps)
+    records = [row for chip in chips for row in _figures(chip, 22899 + moves.get(chip, (0, 0))[0], 4000 + moves.get(chip, (0, 0))[1])]
+    main = {**SELF_MAIN, "at": dict.fromkeys(chips, BASE), "records": [row for chip in chips for row in _figures(chip)]}
+    report = build_report((chips, [], records), main, HEAD, BASE, chips, caps)
+    return gate(report, labels, body), report
+
+
+def _problems(moves, caps, labels=(), body=""):
+    return _gated(moves, caps, labels, body)[0][0]
+
+
+def selftest_cap():
+    """The ceiling's rules for a pull request, one by one (CI-53); `tools/prgate.py selftest` holds the row that reads them."""
+    cause, one, room = "x\nCause: CI-53: the room the cleanup freed\n", {"esp32s3": (1, 0)}, {"esp32s3": 35500}   # 41 B of room
+    over_cap = _problems({"esp32s3": (50, 0)}, room, [GO_LABEL], cause)
+    both = _problems(one, {"esp32s3": 35500, "esp32p4": 35400}, [GO_LABEL], cause)   # p4's main sum is 59 B over its cap
+    return [
+        ("no raise passes with no label and no line, even on a chip main has left over its cap",
+         _problems({"esp32s3": (-100, 0)}, {"esp32s3": 100}) == [] and _problems({}, SELF_CAPS) == []),
+        ("an LVGL saving pays for LumiLang growth: +300 and -400 is -100", _problems({"esp32s3": (300, -400)}, room) == []),
+        ("a raise of one byte, in room, needs the label and a Cause: line", len(_problems(one, room)) == 1
+         and GO_LABEL in _problems(one, room)[0] and "Cause:" in _problems(one, room)[0]),
+        ("...the label alone is not enough", "Cause:" in _problems(one, room, [GO_LABEL])[0] and GO_LABEL not in _problems(one, room, [GO_LABEL])[0]),
+        ("...with both, in room, it passes", _problems(one, room, [GO_LABEL], cause) == []),
+        ("a raise past the cap fails with the label and the line, by the bytes it is over", len(over_cap) == 1
+         and "9 B over the cap of 35,500 B" in over_cap[0]),
+        ("the cap holds on every chip: a raise on one fails while another sits over its cap", any("esp32p4" in line and "59 B over" in line for line in both)),
+    ]
+
+
+def selftest_critical():
+    """A critical fix passes over the cap only with its line, loudly; a chip with no cap is not judged (CI-53)."""
+    room, raised = {"esp32s3": 35500}, {"esp32s3": (50, 0)}
+    loud = _gated(raised, room, [CRITICAL_LABEL], "x\nCritical: a boot loop on every board\n")[0]
+    no_cap = _gated({}, {}, chips=["esp32s3"])
+    return [
+        ("critical-fix without a Critical: line is refused", "Critical:" in _problems(raised, room, [CRITICAL_LABEL])[0]),
+        ("critical-fix with the line passes over the cap, loudly: the bytes, the chip and the reason", loud[0] == []
+         and loud[1] == ["critical-fix: allowed over the cap by 9 B on esp32s3, reason from the body line Critical: a boot loop on every board"]),
+        ("critical-fix that raises nothing says nothing", _gated({}, room, [CRITICAL_LABEL])[0] == ([], [])),
+        ("a chip with no cap is not judged and is a problem", no_cap[1]["measured"] == [] and no_cap[1]["not_measured"]["esp32s3"] == NO_CAP
+         and any(NO_CAP in line for line in no_cap[0][0])),
+    ]
+
+
+def selftest_main_cap():
+    """Main's check: each chip measured in a push against its cap plus its recorded exceptions, and the data file that holds them (CI-53)."""
+    room = {"esp32s3": 35500}
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "cap.json").write_text(json.dumps({"chips": {"esp32s3": {"cap": 100}}, "exceptions": [
+            {"pr": 1, "chips": ["esp32s3"], "bytes": 5, "reason": "a boot loop"}, {"pr": 2, "chips": ["esp32s3"], "bytes": 7, "reason": "a crash"}]}))
+        excepted = read_cap(Path(directory, "cap.json"))
+    held, held_exceptions = read_cap()
+    over = main_cap(["esp32s3"], {"esp32s3": 35600}, {}, room, room)[1]
+    return [
+        ("main in room passes, with its room and its uncapped data printed", main_cap(["esp32s3"], {"esp32s3": 35459}, {"esp32s3": 9060}, room, room) == (
+            ["esp32s3: LumiLang + LVGL code 35,459 B, cap 35,500 B + exceptions 0 B, room 41 B; data, not capped: 9,060 B"], [])),
+        ("main over its cap fails, naming the bytes", len(over) == 1 and "100 B over" in over[0]),
+        ("main over its cap by what its exceptions record passes", main_cap(["esp32s3"], {"esp32s3": 35600}, {}, room, {"esp32s3": 35700})[1] == []),
+        ("a chip not measured in the push is not judged", main_cap([], {"esp32p4": 99999}, {}, room, room) == ([], [])),
+        ("a measured chip with no sum, or no cap, is a problem", main_cap(["esp32s3"], {}, {}, room, room)[1] == [f"esp32s3: {NO_FIGURES}"]
+         and main_cap(["esp32s3"], {"esp32s3": 1}, {}, {}, {})[1] == [f"esp32s3: {NO_CAP}"]),
+        ("exceptions add to their chip's cap", excepted == ({"esp32s3": 100}, {"esp32s3": 112})),
+        ("the data file reads, and every exception names a chip it caps", held and set(held_exceptions) == set(held)
+         and all(isinstance(cap, int) and cap > 0 for cap in held.values())),
+        ("the file's cap of each chip is the LumiLang code plus the LVGL code it records, and the data beside them is no part of it",
+         all(row["lumilang_code"] + row["lvgl_code"] == row["cap"] and row["data"] > 0 for row in json.loads(CAP_FILE.read_text())["chips"].values())),
+    ]
+
+
+def _data_report(head, labels=(), body="", old_main=False):
+    """(the report, its gate's problems) of esp32s3 whose head is `_figures(**head)`, against a main whose LumiLang has 8,560 B and LVGL 500 B of data: main's
+    code is 26,399 B against a cap of 26,400 B (1 B of room). old_main leaves the code totals out of main's figures, as before they were published."""
+    records = _figures("esp32s3", lumilang_data=8560, lvgl_data=500)
+    main = {**SELF_MAIN, "at": {"esp32s3": BASE}, "records": [row for row in records if not (old_main and row["metric"].endswith("_code") and row["metric"] != "flash_code")]}
+    report = build_report((["esp32s3"], [], _figures("esp32s3", **head)), main, HEAD, BASE, ["esp32s3"], {"esp32s3": 26400})
+    return report, gate(report, labels, body)[0]
+
+
+def selftest_data():
+    """The cap holds the executable sections alone: all data is left out of it and shown beside it, never capped (CI-53)."""
+    grown = _data_report({"extra": {"lumilang_words.c": 8860}, "lumilang_data": 8860, "lvgl_data": 500})
+    shrunk = _data_report({"lumilang_engine": 22899, "lvgl_label": 3900, "lumilang_data": 8560, "lvgl_data": 400})
+    mixed = _data_report({"lumilang_engine": 22939, "extra": {"lumilang_words.c": 8860}, "lumilang_data": 8860, "lvgl_data": 500})
+    rows, line = cap_rows(grown[0])[0], data_lines(cap_rows(grown[0]))
+    return [
+        ("a change that grows data by 300 B and no code raises nothing: the change is 0, the room 1 B, no problem",
+         rows["change"] == 0 and rows["room_after"] == 1 and grown[1] == []),
+        ("...the data is shown beside the table, LumiLang's and LVGL's, with main's and the growth, and the comment says it",
+         line == ["esp32s3: data, not capped: 9,360 B (LumiLang 8,860 B + LVGL 500 B; main 9,060 B, +300 B)"] and line[0] in comment_body(grown[0])),
+        ("code that grows beside it is charged alone: +40 B of code, +340 B of flash", cap_rows(mixed[0])[0]["change"] == 40),
+        ("a saving in LVGL that moves flash but not code raises nothing: 100 B less of LVGL, all of it data, changes no code",
+         cap_rows(shrunk[0])[0]["change"] == 0 and cap_rows(shrunk[0])[0]["lvgl_data"] == 400 and cap_rows(shrunk[0])[0]["data_main"] == 9060),
+        ("main's figures from before the code totals were published are no reference: the chip is not judged, and says why",
+         _data_report({}, old_main=True)[0]["not_measured"] == {"esp32s3": NO_MAIN_CODE}),
+        ("a head without the code totals is not judged either, and the gate names it",
+         build_report((["esp32s3"], [], [row for row in _figures("esp32s3") if row["metric"] != "lvgl_code"]), SELF_MAIN, HEAD, BASE,
+                      ["esp32s3"], SELF_CAPS)["not_measured"] == {"esp32s3": NO_FIGURES}),
+        ("a data figure needs all four totals of its chip", data_figures([row for row in _figures("esp32s3") if row["metric"] != "lumilang"]) == {}
+         and data_figures(_figures("esp32s3", lumilang_data=100, lvgl_data=7)) == {"esp32s3": (100, 7)}),
+    ]
 
 
 def selftest_wait():
@@ -432,9 +692,32 @@ def selftest_comment(report):
     ]
 
 
+def selftest_publish():
+    """`publish` writes main's figures first and then fails a chip over its cap plus its exceptions: exit 1 with the figures, 0 inside."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "figures").mkdir()
+        caps = {"exceptions": [], "chips": {"esp32s3": {"cap": 35500}}}
+
+        def publish(lumilang_engine, exceptions=()):
+            (root / "cap.json").write_text(json.dumps({**caps, "exceptions": list(exceptions)}))
+            (root / "figures" / "sizes-s3.json").write_text(json.dumps({"measured": ["esp32s3"], "records": _figures("esp32s3", lumilang_engine)}))
+            arguments = argparse.Namespace(figures=str(root / "figures"), previous=None, sha=HEAD, out=str(root / "out.json"), cap=str(root / "cap.json"))
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                code = command_publish(arguments)
+            return code, printed.getvalue(), (root / "out.json").is_file()
+        inside, over, excepted = publish(22899), publish(22949), publish(22949, [{"pr": 1, "chips": ["esp32s3"], "bytes": 9, "reason": "a boot loop"}])
+    return [
+        ("main inside its cap publishes and passes, printing the room", inside[0] == 0 and inside[2] and "room 41 B" in inside[1]),
+        ("main over its cap fails the run with the figures, after the figures are written", over[0] == 1 and over[2]
+         and "::error::size cap: esp32s3: LumiLang + LVGL code 35,509 B is 9 B over its cap of 35,500 B" in over[1]),
+        ("...and passes again once a person records the exception", excepted[0] == 0 and "exceptions 9 B" in excepted[1]),
+    ]
+
+
 def selftest():
     report, cases = selftest_report()
-    cases += selftest_comment(report) + selftest_wait()
+    cases += selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
     bad = [name for name, ok in cases if not ok]
     for name in bad:
         print(f"BAD {name}")
@@ -458,6 +741,7 @@ def main(argv=None):
     report = commands.add_parser("report")
     report.add_argument("--figures", required=True)
     report.add_argument("--main")
+    report.add_argument("--cap", default=str(CAP_FILE))
     report.add_argument("--head", required=True)
     report.add_argument("--base", required=True)
     report.add_argument("--pr", type=int)
@@ -466,6 +750,7 @@ def main(argv=None):
     publish = commands.add_parser("publish")
     publish.add_argument("--figures", required=True)
     publish.add_argument("--previous")
+    publish.add_argument("--cap", default=str(CAP_FILE))
     publish.add_argument("--sha", required=True)
     publish.add_argument("--out", required=True)
     base_run = commands.add_parser("base-run")

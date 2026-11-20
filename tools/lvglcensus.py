@@ -362,7 +362,7 @@ def reach(nodes, edges, roots, followed):
 
 
 def census(linked, tables, sources):
-    """Per module: flash, used and dead bytes, the switch, and for a dead module the LVGL sections that pull it in."""
+    """Per module: flash, the code part of it (executable input sections: the rest is data), used and dead bytes, the switch, and for a dead module the LVGL sections that pull it in."""
     nodes, edges, roots = section_graph(linked, tables)
     module = {node: module_of(sources.get(member_name(node[0]), member_name(node[0]))) for node in nodes}
     classes = class_sections(tables)
@@ -371,13 +371,14 @@ def census(linked, tables, sources):
         return not (target in classes and is_code(source[1]) and module[source][0] != module[target][0])
 
     used = reach(nodes, edges, set(roots), followed)
-    modules = collections.defaultdict(lambda: {"flash": 0, "used": 0, "callers": set(), "pulled_by": set()})
+    modules = collections.defaultdict(lambda: {"flash": 0, "code": 0, "used": 0, "callers": set(), "pulled_by": set()})
     for node, (size, flash) in nodes.items():
         row = modules[module[node][0]]
         row["switch"] = module[node][1]
         if not flash:
             continue
         row["flash"] += size
+        row["code"] += size if is_code(node[1]) else 0
         row["used"] += size if node in used else 0
         row["callers"] |= roots.get(node, set())
     for source, targets in edges.items():
@@ -389,7 +390,7 @@ def census(linked, tables, sources):
         if not row["flash"]:
             continue
         dead = row["flash"] - row["used"]
-        result[name] = {"flash": row["flash"], "dead": dead, "switch": row["switch"],
+        result[name] = {"flash": row["flash"], "code": row["code"], "dead": dead, "switch": row["switch"],
                         "callers": sorted(row["callers"]), "pulled_by": sorted(row["pulled_by"]) if dead else []}
     return result
 
@@ -665,6 +666,8 @@ def command_selftest(_arguments):
     cases = [
         ("the theme's type check alone leaves textarea dead", textarea.get("dead") != textarea.get("flash"), False),
         ("every byte falls in one module", sum(row["flash"] for row in modules.values()) != 0x200 + 0x24 + 0x100 + 0x1000 + 0x24, False),
+        ("a module's code is its executable sections alone: its class table is flash, not code",
+         label["flash"] != 0x200 + 0x24 or label["code"] != 0x200, False),
         ("unchanged passes", compare(target, modules, baseline, listed)[0], False),
         ("a saving does not fail", compare(target, saved, baseline, listed)[0], False),
         ("a saving warns", not compare(target, saved, baseline, listed)[1], False),
