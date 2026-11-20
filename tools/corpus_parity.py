@@ -39,7 +39,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lumilang"))
@@ -103,6 +102,7 @@ def render(root, harness, name, size, shape, stem):
 
 def pixels(base_picture, head_picture):
     """(differing pixels, their box) of two pictures; -1 when their sizes differ."""
+    from PIL import Image, ImageChops   # here, so `documents()` alone needs no Pillow
     base, head = Image.open(base_picture).convert("RGB"), Image.open(head_picture).convert("RGB")
     if base.size != head.size:
         return -1, None

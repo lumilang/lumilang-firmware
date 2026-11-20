@@ -2,12 +2,14 @@
 """sizefigures - a panel leg's figures for the size report: every record of each image it built. @req CAP-9
 
     python3 tools/sizefigures.py collect --built FILE --out FILE
+    python3 tools/sizefigures.py full-colour --target CHIP --name SET --depth 24|32 --out FILE
     python3 tools/sizefigures.py selftest
 
 imagebudget's figures and the three censuses (LumiLang, firmware, LVGL), totals and parts, as records (tools/sizerecords.py),
 with `other`: flash less the three, and `lumilang_code` and `lvgl_code`: the executable part of the LumiLang and LVGL totals, the
 figures CI-53 caps (the rest of each total is data). The `size report` job (tools/sizereport.py) compares them with main's. Apart from
-sizereport.py so the panel job reaches no GitHub code.
+sizereport.py so the panel job reaches no GitHub code. `full-colour` measures an image linked at 24 or 32 bits (CAP-11): no
+shipped image is one, so it is a level the report shows and no gate charges, never a record of `measured` chips.
 """
 import argparse
 import concurrent.futures
@@ -47,6 +49,20 @@ def command_collect(arguments):
     Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
     Path(arguments.out).write_text(json.dumps({"schema": SCHEMA, "measured": targets, "records": records}, indent=0))
     print(sizerecords.render([row for row in records if "part" not in row]))
+    return 0
+
+
+def command_full_colour(arguments):
+    """One 24-bit or 32-bit image's flash, image and LVGL bytes, outside the records every gate reads. @req CAP-11"""
+    import imagebudget
+    import lvglcensus
+    build = imagebudget.SETS / arguments.target / arguments.name / "build"
+    image = imagebudget.measure(build)
+    entry = {"chip": arguments.target, "depth": arguments.depth, "flash": image["flash_code"] + image["flash_rodata"],
+             "image_bytes": image["image_bytes"], "lvgl": sum(row["flash"] for row in lvglcensus.measure(build).values())}
+    Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(arguments.out).write_text(json.dumps({"schema": SCHEMA, "measured": [], "full_colour": [entry]}))
+    print(json.dumps(entry))
     return 0
 
 
@@ -91,9 +107,16 @@ def main(argv=None):
     collect = commands.add_parser("collect")
     collect.add_argument("--built", required=True)
     collect.add_argument("--out", required=True)
+    full = commands.add_parser("full-colour")
+    full.add_argument("--target", required=True)
+    full.add_argument("--name", required=True)
+    full.add_argument("--depth", type=int, choices=(24, 32), required=True)
+    full.add_argument("--out", required=True)
     commands.add_parser("selftest")
     arguments = parser.parse_args(argv)
-    return selftest() if arguments.command == "selftest" else command_collect(arguments)
+    if arguments.command == "selftest":
+        return selftest()
+    return command_full_colour(arguments) if arguments.command == "full-colour" else command_collect(arguments)
 
 
 if __name__ == "__main__":

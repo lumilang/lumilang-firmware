@@ -10,7 +10,7 @@
 
 /* "rgb565" (or NULL): every LCD board. "i1": LVGL's own luminance threshold, no
  * dithering. "l8": LVGL's 8-bit grey; "epd" is the e-paper board's L8 frame
- * (epd_frame.h). A 32-bit picture is the separate `--depth 32` debug build. */
+ * (epd_frame.h). A 24-bit or 32-bit picture is the separate `--depth` debug build. */
 static inline int fb_format_from(const char *s, lv_color_format_t *out)
 {
     if (!s || !strcmp(s, "rgb565")) *out = LV_COLOR_FORMAT_NATIVE;
@@ -40,9 +40,10 @@ static inline void fb_row(lv_color_format_t cf, const uint8_t *src, int n, uint8
             if (bpp == 4) o[3] = 0xff;
         }
         return;
+    case LV_COLOR_FORMAT_RGB888:     /* lv_color_t: B,G,R, no fourth byte */
     case LV_COLOR_FORMAT_XRGB8888:
     case LV_COLOR_FORMAT_ARGB8888:   /* lv_color32_t: B,G,R,A */
-        for (int x = 0; x < n; x++, o += bpp, src += 4) {
+        for (int x = 0; x < n; x++, o += bpp, src += cf == LV_COLOR_FORMAT_RGB888 ? 3 : 4) {
             o[0] = src[2];
             o[1] = src[1];
             o[2] = src[0];

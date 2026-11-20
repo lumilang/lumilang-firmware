@@ -104,6 +104,18 @@ def data_figures(records):
 
 # --- comparing -----------------------------------------------------------------------------------------------------
 
+def load_full_colour(directory):
+    """The 24-bit and 32-bit images every leg measured (tools/sizefigures.py full-colour): levels, in no record a gate reads. @req CAP-11"""
+    return [entry for path in sorted(Path(directory).glob("*.json")) if directory and Path(directory).is_dir()
+            for entry in json.loads(path.read_text()).get("full_colour", [])]
+
+
+def full_colour_notes(entries):
+    """One line per full-colour image: its flash and LVGL bytes. Not set against the shipped image: that one carries other apps."""
+    return [f"{entry['chip']} linked at {entry['depth']} bits (launcher, lumilang-remote, mqtt-link only): flash {entry['flash']:,} B, "
+            f"LVGL {entry['lvgl']:,} B; a level, charged to no flash gate, and not comparable with the shipped image's apps" for entry in entries]
+
+
 def key_of(row):
     return row["chip"], row["metric"], row.get("part")
 
@@ -330,7 +342,8 @@ def rest_client():
 
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
-    report = build_report(load_figures(arguments.figures), main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0])
+    figures = load_figures(arguments.figures)
+    report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0])
     api = repository = None
     labels, body = [], ""
     if arguments.pr:
@@ -338,7 +351,8 @@ def command_report(arguments):
         pull = api(f"repos/{repository}/pulls/{arguments.pr}")
         labels, body = [label["name"] for label in pull.get("labels", [])], pull.get("body") or ""
     report["problems"], loud = gate(report, labels, body)
-    report["notes"] = base_notes(report) + loud
+    report["full_colour"] = load_full_colour(arguments.figures)
+    report["notes"] = base_notes(report) + loud + full_colour_notes(report["full_colour"])
     text = comment_body(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -507,6 +521,7 @@ def selftest_report():
         ("a skipped leg says why", report["not_measured"]["esp32c3-4mb"] == SKIPPED),
         ("a leg with no figures says so", report["not_measured"]["esp32-4mb"] == NO_FIGURES),
         ("a part delta never fails", not gate(unmoved, [], "")[0]),
+        ("a 24-bit image 20,000 B above the 16-bit one is a note: no change row, no problem", _full_colour_is_a_level(_self_head(), SELF_MAIN)),
     ] + selftest_report_cap(report) + selftest_base()
 
 
@@ -538,6 +553,22 @@ def selftest_base():
          and not [line for line in gate(none, [], "")[0] if "base" in line]),
         ("a chip whose main figure is from an older push is not compared, and says so", _older_chip(head, SELF_MAIN)),
     ]
+
+
+def _full_colour_is_a_level(head, main):
+    """A full-colour leg file reaches the notes alone: `measured`, `changes` and the gate read the same as without it. @req CAP-11"""
+    import tempfile
+    sixteen = next(row["head"] for row in head[2] if row["chip"] == "esp32s3" and row["metric"] == "flash" and "part" not in row)
+    entry = {"chip": "esp32s3", "depth": 24, "flash": sixteen + 20_000, "image_bytes": 2_100_000, "lvgl": 130_000}
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "sizes-a.json").write_text(json.dumps({"schema": 1, "measured": head[0], "records": head[2]}))
+        Path(directory, "sizes-b.json").write_text(json.dumps({"schema": 1, "measured": [], "full_colour": [entry]}))
+        with_entry = build_report(load_figures(directory), main, HEAD, BASE, caps=SELF_CAPS)
+        notes = full_colour_notes(load_full_colour(directory))
+    alone = build_report((head[0], [], head[2]), main, HEAD, BASE, caps=SELF_CAPS)
+    return (len(notes) == 1 and "flash 2" in notes[0] and "not comparable" in notes[0]
+            and with_entry["measured"] == alone["measured"] and with_entry["changes"] == alone["changes"]
+            and gate(with_entry, [], "") == gate(alone, [], ""))
 
 
 def _older_chip(head, main):

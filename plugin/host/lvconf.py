@@ -20,6 +20,9 @@ build then goes down the same #if branches in the same lv_conf_internal.h.
     lvconf.py generate [sdkconfig] [-o header]
     lvconf.py check    [sdkconfig]
 
+A sdkconfig of another colour depth (24 or 32 bits, CAP-11) is checked against harness.py's ref_lv_config
+for that depth, which the full-colour host builds use, instead of the committed header.
+
 `check` is the part that matters over time. The header is committed, because
 a composed set's sdkconfig is not - panel/sets/ is 5 GB of build trees and is
 gitignored - so the harness has to work in a checkout that has never built
@@ -141,6 +144,14 @@ def cmd_generate(a):
     return 0
 
 
+def depth_pairs(depth):
+    """The options harness.py's ref_lv_config(depth) gives a 24-bit or 32-bit host build. @req CAP-11"""
+    import harness   # imports this module, so only now
+    defines = (line[len("#define "):].split(" ", 1) for line in harness.ref_lv_config(depth).read_text().splitlines()
+               if line.startswith("#define "))
+    return [(name, value) for name, value in defines]
+
+
 def cmd_check(a):
     have = committed_pairs()
     if have is None:
@@ -156,6 +167,9 @@ def cmd_check(a):
               f"(no built set here to compare against)")
         return 0
     want = extract(src)
+    depth = int(dict(want).get("CONFIG_LV_COLOR_DEPTH", "16"))
+    if depth != 16:   # ref_lv_config adds the options it turns on after the others
+        want, have = sorted(want), sorted(depth_pairs(depth))
     if want == have:
         print(f"lv config: {len(have)} options, digest {digest(have)}, "
               f"matches {src.relative_to(ROOT)}")

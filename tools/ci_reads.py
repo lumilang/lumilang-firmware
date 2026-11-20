@@ -53,6 +53,9 @@ DECLARED = {
     "panel/test/lvglcmp/suite.py": (),
     # idfcheck scans it for the pin as text; no gated job runs it, so its template paths are no job's reads.
     "k8s/esp32-lab/bin/portable-lab.py": (),
+    # build.yml names it and ci_when reads build.yml as text, so every gated job would reach its band and probe documents; only the os-e2e step runs it (its ci_when paths).
+    "lumilang/test_full_colour.py": (),
+    "lumilang/full_colour_golden.json": (),
     # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
     "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
     "tools/localgate_scope.py": (),

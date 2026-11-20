@@ -1,0 +1,4 @@
+# @req CAP-11
+# LVGL at 32 bits (XRGB8888), for the image CI links so that code stays buildable; PANEL_COLOR_DEPTH=32 (plugin/plugc.py) appends it. No shipped image reads it.
+CONFIG_LV_COLOR_DEPTH_32=y
+CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=y
