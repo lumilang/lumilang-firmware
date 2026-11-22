@@ -1,4 +1,9 @@
-# @req CAP-8
+# @req CAP-8 @req UI-171
 # The first default wins and a project's Kconfig is read before LVGL's: below 24 bits RGB888 stays out, from 24 bits LVGL's own default y applies.
 config LV_DRAW_SW_SUPPORT_RGB888 # ignore: multiple-definition
 	default n if LV_COLOR_DEPTH < 24
+
+# Off in every shipped image. The smallest working build sets it (PANEL_LVGL_SMALL=1 in plugc, sdkconfig.small).
+config PANEL_LVGL_SMALL_IMAGE
+	bool "Drop the LVGL blend modes, premultiplied and A8 destinations and recolour"
+	default n
