@@ -10,6 +10,7 @@ BDF bitmaps at their native sizes, copied bit for bit and never scaled:
   numbers  Spleen's digits, for numbers and clocks.
 Sources come from panel/main/deps/{terminus,spleen}.json through
 tools/fetchdep.py; each table's banner carries its font's copyright and licence.
+The pictures are then pooled by tools/fontshare.py, as `fontshare.py --check` expects.
 --report prints, per face, the codepoints its range asks for that it lacks, the
 German letters and quotes it lacks, and the stem width of l and H.
 @req UI-96
@@ -24,6 +25,7 @@ THEME = ROOT / "lumilang" / "engine" / "theme"
 DEPS = ROOT / "panel" / "main" / "deps"
 sys.path.insert(0, str(ROOT / "tools"))
 import fetchdep  # noqa: E402
+import fontshare  # noqa: E402
 
 TEXT = "0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201D,0x2022,0x2026,0x20AC"
 TEXT_DE = TEXT + ",0x201E,0x1E9E"
@@ -224,7 +226,7 @@ def make(name, src, ranges, notice):
     want = sorted(codepoints(ranges))
     have = [(cp, (table[cp][0],) + crop(*table[cp][1:])) for cp in want if cp in table]
     opts = f"tools/monofonts.py {pin}:{file} -r {ranges} --format lvgl (bdf, 1 bpp, unscaled)"
-    (THEME / f"{name}.c").write_text(emit(name, opts, NOTICE[notice], ascent + descent, descent, have))
+    (THEME / f"{name}.c").write_text(fontshare.pool(emit(name, opts, NOTICE[notice], ascent + descent, descent, have)))
     return want
 
 

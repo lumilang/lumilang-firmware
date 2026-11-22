@@ -11,7 +11,7 @@ its 1x width - which is also why kerning is left out here.
 --ttf holds what the Opts lines name, and it must be the source the 1x faces
 were made from - a newer Young Serif draws other digits (test_parity.py found
 it). Before writing a 2x face this regenerates the 1x one and refuses unless
-bitmap and metrics match the committed file byte for byte. The sources that do:
+its glyph pictures and metrics match the committed file (whose pictures sit in a pool, tools/fontshare.py). The sources that do:
   static/Figtree-{400,500,600}.ttf  google/fonts ofl/figtree/Figtree[wght].ttf,
                                     instanced at wght 400/500/600 (fontTools)
   static/YoungSerif-400.ttf         google/fonts ofl/youngserif, Version 3.003
@@ -25,15 +25,17 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[3] / "tools"))
+import fontshare  # noqa: E402
+
 THEME = HERE.parents[3] / "lumilang" / "engine" / "theme"
 FACES = ("hearth_body_17", "hearth_caption_12", "hearth_label_14", "hearth_title_22",
          "hearth_numeral_44", "hearth_display_62", "icons_regular_24", "icons_fill_24")
 
 
 def glyphs(text):
-    """The bitmap bytes and the per-glyph metrics, whatever the arrays are named."""
-    body = text.split("glyph_bitmap[] = {", 1)[1].split("};", 1)[0]
-    return re.findall(r"0x[0-9a-fA-F]+", body), re.sub(r"\.bitmap_index = \d+, ", "", "".join(
+    """Each glyph's picture and the per-glyph metrics, whatever the arrays are named and wherever the pictures sit."""
+    return fontshare.pictures(text), re.sub(r"\.bitmap_index = \d+, ", "", "".join(
         re.findall(r"\{\.bitmap_index.*?\}", text)))
 
 
