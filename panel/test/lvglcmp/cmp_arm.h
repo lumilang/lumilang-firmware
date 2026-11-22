@@ -20,7 +20,28 @@
 
 /* SCREEN_SCALE41 and SCREEN_KNURL121: `n` dials, see scale_screens.h. The lumilang arm's are `scale` nodes (lowered, suite.py), the raw arm's
  * lv_scale: the one pair of arms that do not draw one framebuffer (UI-124). */
-typedef enum { SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST, SCREEN_SCALE41, SCREEN_KNURL121 } cmp_screen_t;
+typedef enum {
+    SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST, SCREEN_SCALE41, SCREEN_KNURL121,
+    /* The widget screens (widget_screens.h, @req CAP-3): arcs, bars, a slider, buttons and a mixed page, which arm_*.c hand to
+     * widgets_lumilang.c or widgets_native.c; SCREEN_PAGE scrolls, and SCREEN_PAGE_SNAP rests on a row. */
+    SCREEN_ARC, SCREEN_BAR, SCREEN_SLIDER, SCREEN_BUTTONS, SCREEN_PAGE, SCREEN_PAGE_SNAP, SCREEN_MIXED
+} cmp_screen_t;   // namecheck: ok the harness's own type, named for lvglcmp
+
+/* The widget screens, the second half of each arm, linked where LVGLCMP_WIDGETS is 1 (the host build; the chip images
+ * flashcompare measures leave it 0 and stay what they were). ARM_WIDGETS(screen, { ... }) runs the block for one. */
+#if LVGLCMP_WIDGETS
+#define ARM_WIDGETS(screen, block) if ((screen) >= SCREEN_ARC) block
+#else
+#define ARM_WIDGETS(screen, block)
+#endif
+void widgets_prepare(cmp_screen_t screen, int count);
+void widgets_build(void);
+void widgets_update(int step);
+void widgets_teardown(void);
+const char *widgets_document(void);
+int widgets_nodes(void);
+/* Puts a pointer on the display, through this arm's input path: LVGL's indev, and for the lumilang arm lumilang_input() on each read. */
+void arm_touch_open(void);
 
 /* Which arm this binary is, for the dump header. */
 const char *arm_name(void);

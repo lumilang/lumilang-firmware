@@ -1132,6 +1132,434 @@
       ],
       "why": "ten build/teardown cycles of the 50-row list: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
       "expect_identical": false
+    },
+    {
+      "id": "arc-gauge-build",
+      "screen": "arc",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of one arc gauge, 260 px across, 20 px wide, 270 degrees swept"
+    },
+    {
+      "id": "arc-gauge-draw",
+      "screen": "arc",
+      "n": 1,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of one arc gauge, 260 px across, 20 px wide, 270 degrees swept"
+    },
+    {
+      "id": "arc-gauge-change",
+      "screen": "arc",
+      "n": 1,
+      "op": "change",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "one value change of every arc and the frame it causes: one arc gauge, 260 px across, 20 px wide, 270 degrees swept"
+    },
+    {
+      "id": "arc-gauge-sweep",
+      "screen": "arc",
+      "n": 1,
+      "op": "sweep",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "30 value changes, a frame each: one arc gauge, 260 px across, 20 px wide, 270 degrees swept",
+      "iters": 30
+    },
+    {
+      "id": "arc-ring-build",
+      "screen": "arc",
+      "n": 6,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of a ring of six concentric arcs, 300 px down to 100 px across"
+    },
+    {
+      "id": "arc-ring-draw",
+      "screen": "arc",
+      "n": 6,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of a ring of six concentric arcs, 300 px down to 100 px across"
+    },
+    {
+      "id": "arc-ring-change",
+      "screen": "arc",
+      "n": 6,
+      "op": "change",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "one value change of every arc and the frame it causes: a ring of six concentric arcs, 300 px down to 100 px across"
+    },
+    {
+      "id": "arc-ring-sweep",
+      "screen": "arc",
+      "n": 6,
+      "op": "sweep",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "30 value changes, a frame each: a ring of six concentric arcs, 300 px down to 100 px across",
+      "iters": 30
+    },
+    {
+      "id": "bar-one-build",
+      "screen": "bar",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of one bar, 400 by 20 px"
+    },
+    {
+      "id": "bar-one-draw",
+      "screen": "bar",
+      "n": 1,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of one bar, 400 by 20 px"
+    },
+    {
+      "id": "bar-one-change",
+      "screen": "bar",
+      "n": 1,
+      "op": "change",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "one value change of every bar and the frame it causes: one bar, 400 by 20 px"
+    },
+    {
+      "id": "bar-one-sweep",
+      "screen": "bar",
+      "n": 1,
+      "op": "sweep",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "30 value changes, a frame each: one bar, 400 by 20 px",
+      "iters": 30
+    },
+    {
+      "id": "bar-stack-build",
+      "screen": "bar",
+      "n": 8,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of a stack of eight bars, 400 by 20 px each, 34 px apart"
+    },
+    {
+      "id": "bar-stack-draw",
+      "screen": "bar",
+      "n": 8,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of a stack of eight bars, 400 by 20 px each, 34 px apart"
+    },
+    {
+      "id": "bar-stack-change",
+      "screen": "bar",
+      "n": 8,
+      "op": "change",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "one value change of every bar and the frame it causes: a stack of eight bars, 400 by 20 px each, 34 px apart"
+    },
+    {
+      "id": "bar-stack-sweep",
+      "screen": "bar",
+      "n": 8,
+      "op": "sweep",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "30 value changes, a frame each: a stack of eight bars, 400 by 20 px each, 34 px apart",
+      "iters": 30
+    },
+    {
+      "id": "slider-build",
+      "screen": "slider",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of a 400 by 20 px slider with the number it sets above it"
+    },
+    {
+      "id": "slider-draw",
+      "screen": "slider",
+      "n": 1,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of the slider"
+    },
+    {
+      "id": "slider-drag",
+      "screen": "slider",
+      "n": 1,
+      "op": "touch",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "a finger presses the knob and drags it along the track in 12 frames: LVGL's pointer indev on the stock arm, lumilang_input on the lumilang arm, with every redraw the move causes",
+      "touch": "down 200 181;move 380 181 12;up"
+    },
+    {
+      "id": "buttons-build",
+      "screen": "buttons",
+      "n": 12,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of twelve 96 by 56 px buttons with labels, in a wrapping row"
+    },
+    {
+      "id": "buttons-draw",
+      "screen": "buttons",
+      "n": 12,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of the twelve buttons"
+    },
+    {
+      "id": "buttons-press",
+      "screen": "buttons",
+      "n": 12,
+      "op": "touch",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "a finger goes down on the first button and is held two frames: the pressed look on",
+      "touch": "down 56 36;hold 2"
+    },
+    {
+      "id": "buttons-release",
+      "screen": "buttons",
+      "n": 12,
+      "op": "touch",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "the finger lifts from a held button: the pressed look off",
+      "touch_before": "down 56 36;hold 2",
+      "touch": "up"
+    },
+    {
+      "id": "buttons-tap",
+      "screen": "buttons",
+      "n": 12,
+      "op": "touch",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "press, hold two frames and release: one whole tap",
+      "touch": "down 56 36;hold 2;up"
+    },
+    {
+      "id": "buttons-redraw",
+      "screen": "buttons",
+      "n": 12,
+      "op": "redraw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "a full-screen invalidate and its frame, twelve buttons"
+    },
+    {
+      "id": "page-build",
+      "screen": "page",
+      "n": 12,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of a page of twelve rows of mixed widgets, 960 px tall, in a 320 px viewport"
+    },
+    {
+      "id": "page-draw",
+      "screen": "page",
+      "n": 12,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of the page"
+    },
+    {
+      "id": "page-drag",
+      "screen": "page",
+      "n": 12,
+      "op": "touch",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "a finger drags the page up 160 px in 20 frames and rests six frames before the lift, so no throw is owed: the redraws of 20 scroll steps",
+      "touch": "down 4 300;move 4 140 20;hold 6;up"
+    },
+    {
+      "id": "page-flick",
+      "screen": "page-snap",
+      "n": 12,
+      "op": "touch",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "a quick 50 px flick in three frames over a page that rests on a row: LVGL throws and snaps, LumiLang sweeps to the row (it has no momentum), each until nothing moves",
+      "touch": "down 4 300;move 4 250 3;up",
+      "eased": true
+    },
+    {
+      "id": "mixed-build",
+      "screen": "mixed",
+      "n": 4,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first build of a screen of four mixed rows (bar, slider, arc, four keys) that fills the display"
+    },
+    {
+      "id": "mixed-draw",
+      "screen": "mixed",
+      "n": 4,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "first draw of the mixed screen"
+    },
+    {
+      "id": "mixed-redraw",
+      "screen": "mixed",
+      "n": 4,
+      "op": "redraw",
+      "arms": [
+        "lumilang",
+        "stock"
+      ],
+      "expect_identical": false,
+      "pixels": true,
+      "why": "a full-screen invalidate and its frame, the mixed screen"
     }
   ],
   "ladder": {

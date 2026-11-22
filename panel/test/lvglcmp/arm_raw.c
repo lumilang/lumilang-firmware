@@ -77,16 +77,16 @@ void arm_init(void)
 
 /* lumilang.c's style_ground(): what a screen looks like before anything is on
  * it. A hand-written panel writes this once too. */
-static void ground(lv_obj_t *o)
+void ground(lv_obj_t *object)
 {
-    lv_obj_set_style_bg_color(o, C(TOK_BG), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(o, C(TOK_FG), LV_PART_MAIN);
-    lv_obj_set_style_text_font(o, &hearth_body_17, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(object, C(TOK_BG), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(object, C(TOK_FG), LV_PART_MAIN);
+    lv_obj_set_style_text_font(object, &hearth_body_17, LV_PART_MAIN);
+    lv_obj_set_style_border_width(object, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(object, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(object, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(object, LV_OBJ_FLAG_SCROLLABLE);
 }
 
 /* A layout container: LVGL's stock lv_obj is a scrollable card, which is
@@ -437,6 +437,7 @@ void arm_prepare(cmp_screen_t screen, int n)
 {
     s_screen = screen;
     s_n = n;
+    ARM_WIDGETS(screen, widgets_prepare(screen, n));
 }
 
 /* A no-op, and that is the finding rather than an omission: hoisting is a
@@ -461,6 +462,7 @@ void arm_set_scroll_id(const char *id) { arm_set_files(id, NULL); }
 
 void arm_build(void)
 {
+    ARM_WIDGETS(s_screen, { widgets_build(); return; });
     lv_obj_t *old = lv_screen_active();
     lv_obj_t *scr = lv_obj_create(NULL);
     ground(scr);
@@ -483,6 +485,7 @@ void arm_build(void)
         for (int index = 0; index < s_n; index++) build_dial(scr, s_screen == SCREEN_KNURL121, s_n, index);
 #endif
         break;
+    default: break;
     }
     lv_screen_load(scr);
     if (old && old != scr) lv_obj_delete(old);
@@ -504,6 +507,7 @@ void arm_build(void)
  * told, nothing is rebuilt and nothing is allocated. */
 void arm_update(int step)
 {
+    ARM_WIDGETS(s_screen, { widgets_update(step); return; });
     switch (s_screen) {
     case SCREEN_VALUE:
         snprintf(s_time_txt, sizeof(s_time_txt), "%02d:%02d:%02d",
@@ -527,6 +531,7 @@ void arm_update(int step)
     case SCREEN_SCALE41:
     case SCREEN_KNURL121:
         break;   /* a dial has no state */
+    default: break;
     }
 }
 
@@ -601,6 +606,7 @@ void arm_swap(cmp_screen_t to, int n)
 
 void arm_teardown(void)
 {
+    ARM_WIDGETS(s_screen, { widgets_teardown(); return; });
     lv_obj_t *old = lv_screen_active();
     lv_obj_t *blank = lv_obj_create(NULL);
     lv_screen_load(blank);
@@ -615,6 +621,10 @@ void arm_teardown(void)
 /* None, and that is the comparison: this screen is code. */
 const char *arm_document(void) { return NULL; }
 
-int arm_nodes(void) { return s_nodes; }
+int arm_nodes(void)
+{
+    ARM_WIDGETS(s_screen, return widgets_nodes());
+    return s_nodes;
+}
 
 void arm_frame(void) { lv_refr_now(NULL); }

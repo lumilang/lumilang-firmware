@@ -33,6 +33,7 @@ panel/managed_components/lvgl__lvgl or $LVGL_DIR."
 
 #include "cmp_arm.h"
 #include "cmp_heap.h"
+#include "touch_pointer.h"
 #include "esp_timer.h"
 #include "png_write.h"
 #include "fb_format.h"
@@ -46,11 +47,13 @@ static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
 static int s_w, s_h;
 static lv_display_t *s_disp;
 static void *s_buf;
+static int s_flushes;                  /* what the display flushed: a frame that flushes nothing has nothing left to draw */
 
 /* host_render.c's conversion (fb_format.h): this harness's frame and the tier-2 renderer's are the same picture. */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     fb_flush(LV_COLOR_FORMAT_NATIVE, area, px, s_rgb, s_w, 3);
+    s_flushes++;
     lv_display_flush_ready(disp);
 }
 
@@ -197,6 +200,111 @@ __attribute__((noinline, noipa)) static void bench_overlay_draw(void)
     arm_frame();
 }
 
+/* ------------------------------------------------------------- touch --- */
+
+/* A gesture as one pointer sample a frame. The grammar, steps split by ';': `down X Y`, `move X Y N` (N frames on a line from
+ * where the finger is), `hold N`, `up`, `wait N` (N frames with the finger up). Parsed before any region, so the region is
+ * the input path and the frames it causes and nothing else. */
+enum { TOUCH_FRAMES_MAX = 128, TOUCH_SETTLE_MAX = 90 };
+#define TRANSITION_SKIP_US 1000000   /* past any transition a document or LVGL runs */
+#define FRAME_US 33000   /* LV_DEF_REFR_PERIOD: the panel refreshes, and the pointer is read, every 33 ms */
+
+typedef struct { int32_t x, y; bool down; } touch_frame_t;
+typedef struct { touch_frame_t frames[TOUCH_FRAMES_MAX]; int count; } touch_script_t;
+
+static touch_script_t s_touch, s_touch_before;
+static int s_touch_tail, s_touch_flushes;
+
+static bool touch_add(touch_script_t *script, int32_t x, int32_t y, bool down)
+{
+    if (script->count == TOUCH_FRAMES_MAX) return false;
+    script->frames[script->count++] = (touch_frame_t) { x, y, down };
+    return true;
+}
+
+static bool touch_step(touch_script_t *script, const char *step)
+{
+    int x, y, count;
+    touch_frame_t at = script->count ? script->frames[script->count - 1] : (touch_frame_t) { 0, 0, false };
+    if (sscanf(step, " down %d %d", &x, &y) == 2) return touch_add(script, x, y, true);
+    if (sscanf(step, " move %d %d %d", &x, &y, &count) == 3 && count > 0) {
+        for (int frame = 1; frame <= count; frame++)
+            if (!touch_add(script, at.x + (x - at.x) * frame / count, at.y + (y - at.y) * frame / count, true)) return false;
+        return true;
+    }
+    if (sscanf(step, " hold %d", &count) == 1 || sscanf(step, " wait %d", &count) == 1) {
+        bool held = strstr(step, "hold") != NULL;
+        for (int frame = 0; frame < count; frame++)
+            if (!touch_add(script, at.x, at.y, held)) return false;
+        return true;
+    }
+    return strstr(step, "up") && touch_add(script, at.x, at.y, false);
+}
+
+/* False for a gesture that is none, or longer than TOUCH_FRAMES_MAX frames. */
+static bool touch_parse(const char *gesture, touch_script_t *script)
+{
+    char steps[512];
+    snprintf(steps, sizeof steps, "%s", gesture ? gesture : "");
+    for (char *step = strtok(steps, ";"); step; step = strtok(NULL, ";"))
+        if (!touch_step(script, step)) return false;
+    return true;
+}
+
+static void frame_step(void)
+{
+    host_clock_advance_us(FRAME_US);
+    lv_timer_handler();
+}
+
+static void touch_play(const touch_script_t *script)
+{
+    for (int frame = 0; frame < script->count; frame++) {
+        touch_pointer_set(script->frames[frame].x, script->frames[frame].y, script->frames[frame].down);
+        frame_step();
+    }
+}
+
+/* Frames after the gesture or the change, each a jump of the clock past any transition (a pressed look easing back, a value
+ * easing) so the final picture draws at once and the transition itself is skipped, until one frame flushes nothing and no
+ * animation runs. */
+static int s_eased;   /* --eased: settle on 33 ms frames, a throw or a sweep to a row being motion, not a transition */
+
+static int touch_settle(void)
+{
+    int frames = 0, flushes;
+    do {
+        flushes = s_flushes;
+        if (s_eased) host_clock_advance_us(FRAME_US);
+        else host_clock_advance_us(TRANSITION_SKIP_US);
+        lv_timer_handler();
+        frames++;
+    } while ((s_flushes != flushes || lv_anim_count_running()) && frames < TOUCH_SETTLE_MAX);
+    return frames;
+}
+
+/* A value change and the frame it causes, with its transition skipped (touch_settle()), and a run of them: the redraw a changing
+ * arc or bar costs. @req CAP-3 */
+__attribute__((noinline, noipa)) static void bench_change(int step)
+{
+    arm_update(step);
+    arm_frame();
+    touch_settle();
+}
+
+__attribute__((noinline, noipa)) static void bench_sweep(int frames)
+{
+    for (int step = 1; step <= frames; step++) bench_change(step);
+}
+
+__attribute__((noinline, noipa)) static void bench_touch(void)
+{
+    int flushes = s_flushes;
+    touch_play(&s_touch);
+    s_touch_tail = touch_settle();
+    s_touch_flushes = s_flushes - flushes;
+}
+
 /* ------------------------------------------------- the region postcondition */
 
 /* Did the region just measured leave a layout pass owing?
@@ -243,9 +351,10 @@ static void settle(int64_t to_ms)
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: cmp --screen value|grid|list|scale41|knurl121 [--n N] [--size WxH]\n"
-        "           [--op build|draw|redraw|update|scroll|idle|swap|cycle|ladder|sheet|\n"
+        "usage: cmp --screen value|grid|list|scale41|knurl121|arc|bar|slider|buttons|page|page-snap|mixed [--n N] [--size WxH]\n"
+        "           [--op build|draw|redraw|update|change|sweep|touch|scroll|idle|swap|cycle|ladder|sheet|\n"
         "                 sheet-covered] [--iters K]\n"
+        "           [--touch GESTURE] [--touch-before GESTURE] [--eased]   (down X Y; move X Y N; hold N; up; wait N)\n"
         "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
         "           [--swap-to value|grid|list] [--swap-n N]\n"
         "           [--doc FILE] [--state-file FILE] [--state2-file FILE]\n"
@@ -260,6 +369,13 @@ static cmp_screen_t screen_of(const char *s)
     if (!strcmp(s, "list"))  return SCREEN_LIST;
     if (!strcmp(s, "scale41"))   return SCREEN_SCALE41;
     if (!strcmp(s, "knurl121"))  return SCREEN_KNURL121;
+    if (!strcmp(s, "arc"))       return SCREEN_ARC;
+    if (!strcmp(s, "bar"))       return SCREEN_BAR;
+    if (!strcmp(s, "slider"))    return SCREEN_SLIDER;
+    if (!strcmp(s, "buttons"))   return SCREEN_BUTTONS;
+    if (!strcmp(s, "page"))      return SCREEN_PAGE;
+    if (!strcmp(s, "page-snap")) return SCREEN_PAGE_SNAP;
+    if (!strcmp(s, "mixed"))     return SCREEN_MIXED;
     fprintf(stderr, "no screen '%s'\n", s);
     exit(2);
 }
@@ -358,6 +474,30 @@ static void run_redraw(int frames)
     heap("redrawn");
 }
 
+static void run_change(void)
+{
+    bench_change(1);
+    pool("changed");
+    heap("changed");
+}
+
+static void run_sweep(int frames)
+{
+    bench_sweep(frames);
+    pool("swept");
+    heap("swept");
+}
+
+/* A gesture through the pointer: the lead-in outside the region (a finger already down), then the measured one. */
+static void run_touch(void)
+{
+    touch_play(&s_touch_before);
+    bench_touch();
+    printf("@@TOUCH {\"frames\":%d,\"settle_frames\":%d,\"flushes\":%d}\n", s_touch.count, s_touch_tail, s_touch_flushes);
+    pool("touched");
+    heap("touched");
+}
+
 static void run_swap(const char *target, int count)
 {
     /* The peak is reset immediately before, so what comes back is the
@@ -388,10 +528,10 @@ enum option_kind { OPTION_TEXT, OPTION_NUMBER, OPTION_FLAG, OPTION_SIZE };
 
 struct options {
     const char *screen_name, *framebuffer_path, *png_path, *operation;
-    const char *swap_screen, *dump_path;
+    const char *swap_screen, *dump_path, *touch_spec, *touch_before_spec;
     const char *files[4];       /* --doc, --state-file, --state2-file, --scroll-id */
     int item_count, width, height, iterations, cycles, scroll_pixels;
-    int swap_count, tree, hoist;
+    int swap_count, tree, hoist, eased;
 };
 
 struct option_rule {
@@ -419,7 +559,10 @@ static const struct option_rule OPTION_RULES[] = {
     { "--scroll-id",     OPTION_TEXT, offsetof(struct options, files) + 3 * sizeof(char *) },
     { "--size",       OPTION_SIZE,   0 },
     { "--hoist",      OPTION_FLAG,   offsetof(struct options, hoist) },
+    { "--eased",      OPTION_FLAG,   offsetof(struct options, eased) },
     { "--dump-doc",   OPTION_TEXT,   offsetof(struct options, dump_path) },
+    { "--touch",      OPTION_TEXT,   offsetof(struct options, touch_spec) },
+    { "--touch-before", OPTION_TEXT, offsetof(struct options, touch_before_spec) },
 };
 
 static const struct option_rule *find_option(const char *name)
@@ -481,6 +624,9 @@ static void run_follow_up(const struct options *options)
     if (!strcmp(operation, "update")) run_update(options->iterations);
     else if (!strcmp(operation, "redraw")) run_redraw(options->iterations);
     else if (!strcmp(operation, "idle")) run_idle(options->iterations);
+    else if (!strcmp(operation, "change")) run_change();
+    else if (!strcmp(operation, "sweep")) run_sweep(options->iterations);
+    else if (!strcmp(operation, "touch")) run_touch();
     else if (!strcmp(operation, "swap")) run_swap(options->swap_screen, options->swap_count);
     else if (!strcmp(operation, "scroll")) run_scroll(options->iterations, options->scroll_pixels);
     else if (!strncmp(operation, "sheet", 5)) run_sheet(options->scroll_pixels, !strcmp(operation, "sheet-covered"));
@@ -539,6 +685,11 @@ int main(int argc, char **argv)
     };
     if (!parse_options(argc, argv, &options)) { usage(); return 2; }
     cmp_screen_t screen = screen_of(options.screen_name);
+    s_eased = options.eased;
+    if (!touch_parse(options.touch_spec, &s_touch) || !touch_parse(options.touch_before_spec, &s_touch_before)) {
+        fprintf(stderr, "lvglcmp: a --touch gesture that is none, or longer than %d frames\n", TOUCH_FRAMES_MAX);
+        return 2;
+    }
 
     heap("pre_lv");
     lv_init();
@@ -553,6 +704,7 @@ int main(int argc, char **argv)
      * before any screen exists and neither is a per-screen cost, so they are
      * measured here rather than inside the first build. */
     arm_init();
+    if (!strcmp(options.operation, "touch")) arm_touch_open();
     pool("init");
     heap("init");
 

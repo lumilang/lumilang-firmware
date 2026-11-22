@@ -48,6 +48,21 @@ WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
   bss, data   the arm's own static internal DRAM, from `size -A` over its
               objects. Per arm, not per scenario.
 
+THE WIDGET SCENARIOS (CAP-3)
+
+  A scenario with `"arms": ["lumilang", "stock"]` and `pixels` draws one screen of arcs, bars, a slider, buttons or a mixed
+  page twice: the lumilang arm as a document, the stock arm in C with LVGL's own lv_arc, lv_bar, lv_slider, lv_button and
+  lv_label (the panel's LVGL links no widget class; the host's reference LVGL, plugin/host/harness.py SCALE_REFERENCE, does).
+  The stock arm runs live here, unlike `raw`, which is read from NATIVE. Their ops: build, draw, redraw (a full invalidate),
+  change (one value change and its frame), sweep (`iters` of them) and touch (`touch`, optionally after `touch_before`: a
+  gesture of one pointer sample a 33 ms frame, then clock jumps past any transition until one frame flushes nothing; cmp_main.c has
+  the grammar). Transitions are skipped, as the comparison prices a change from its arrival to its final picture: the lumilang
+  arm's arcs opt out of the value ease (`motion` none), its pressed look snaps (`duration` 0), and the settle frames jump the clock
+  (`eased` keeps 33 ms frames, for the flick, whose throw is motion and not a transition). Touch
+  reaches the stock arm through an LVGL pointer indev and the lumilang arm through lumilang_input() in the same indev's read, as
+  panel_input.c does. The arms draw different pixels: `diff_px` counts them, pictures.py draws them side by side.
+  `check` prints each scenario's lumilang/stock figures, the ratio and every figure where lumilang is the larger.
+
 THE SCALE GAPS (UI-124)
 
   A scenario with a `gap` block (scale41-*, knurl121-*) runs the lumilang arm's `scale` node against the raw arm's lv_scale,
@@ -174,11 +189,16 @@ def argv_for(sc, binary, tmp, fb=None):
         argv += ["--scroll", str(sc["scroll"])]
     if "cycles" in sc:
         argv += ["--cycles", str(sc["cycles"])]
+    for option in ("iters", "touch", "touch_before"):
+        if option in sc:
+            argv += ["--" + option.replace("_", "-"), str(sc[option])]
     if sc["op"] == "swap":
         argv += ["--swap-to", sc.get("swap_to", "grid"),
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
         argv += ["--hoist"]
+    if sc.get("eased"):
+        argv += ["--eased"]
     if "doc" in sc or sc["screen"] in SCALE_SCREENS:
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
@@ -197,7 +217,7 @@ def argv_for(sc, binary, tmp, fb=None):
 # region is the DRAW rather than the arm's own work, so they toggle on a
 # wrapper of their own - see cmp_main.c for why it may not share bench_draw().
 TOGGLE = {"build": "bench_build", "update": "bench_update", "draw": "bench_first_draw", "redraw": "bench_redraw",
-          "scroll": "bench_scroll", "swap": "bench_swap",
+          "scroll": "bench_scroll", "swap": "bench_swap", "change": "bench_change", "sweep": "bench_sweep", "touch": "bench_touch",
           "cycle": "bench_build", "idle": "bench_idle", "sheet": "bench_overlay_draw",
           "sheet-covered": "bench_overlay_draw"}
 CG = re.compile(r"^\s*([\d,]+)\s")
@@ -306,7 +326,8 @@ def sections(bindir, arm):
     """
     objdir = bindir / f"obj.{arm}.os"
     own = {"bss": 0, "data": 0, "text": 0}
-    shared = {"cmp_main", "cmp_stub", "cmp_tree", "cmp_heap", "png_write"}
+    # The widget screens' arm code is fixture, not renderer: its document text and statics grow with the scenario set (CAP-3).
+    shared = {"cmp_main", "cmp_stub", "cmp_tree", "cmp_heap", "touch_pointer", "png_write", "widgets_lumilang", "widgets_native"}
     for o in sorted(objdir.glob("*.o")):
         if o.stem in shared or o.stem.startswith("hearth_") \
                 or o.stem.startswith("icons_"):
@@ -374,7 +395,10 @@ def record_identity(scenario, arms, measured, results):
 def record_pixels(scenario, results, scratch):
     """How many pixels a `gap` scenario's two arms differ in: they draw different screens, and by how much is a figure."""
     arms = results["scenarios"][scenario["id"]]["arms"]
-    if scenario.get("gap") and len(arms) > 1:
+    if scenario.get("pixels") and {"lumilang", "stock"} <= set(arms):
+        results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
+            f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.stock.fb")
+    elif scenario.get("gap") and len(arms) > 1:
         native = NATIVE.with_name(NATIVE.stem) / f"{arms['raw'].get('fb')}.fb.gz"
         Path(f"{scratch}/{scenario['id']}.raw.fb").write_bytes(gzip.decompress(native.read_bytes()))
         results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
@@ -415,18 +439,18 @@ def run(bindir, quick=False, no_ir=False):
         plan = plan[:4]
 
     need_valgrind_unless_no_ir(no_ir)
-    have = [a for a in ("lumilang", "fastpath")
-            if (bindir / f"cmp.{a}.os").exists()]
-    for a in have:
-        refuse_the_mock(bindir / f"cmp.{a}.os")
+    have = [arm for arm in ("lumilang", "fastpath", "stock")
+            if (bindir / f"cmp.{arm}.os").exists()]
+    for arm in have:
+        refuse_the_mock(bindir / f"cmp.{arm}.os")
     native, native_sections, native_note = native_arm()
 
     res = {
         "taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block "
-                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale and lv_line on, with patch 0015, for the raw scale screens" + native_note,
+                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale, lv_line and the widget classes on, with patch 0015, for the raw scale screens and the stock arm" + native_note,
         "arms": have + ["raw"],
-        "sections": {**{a: sections(bindir, a) for a in have}, "raw": native_sections},
+        "sections": {**{arm: sections(bindir, arm) for arm in have}, "raw": native_sections},
         "scenarios": {},
         "identity": [],
         "pending_diff": [],
@@ -531,6 +555,29 @@ def gap_lines(gaps):
         frames = f", {row['delta'] / FRAME_INSTRUCTIONS:+.2f} frame" if key.rsplit("/", 1)[-1] in INSTRUCTION_FIGURES else ""
         number = reasons.index(f"{row['pr']}: {row['reason']}") + 1
         lines.append(f"{key}: lumilang {row['lumilang']:,} against lv_scale {row['native']:,}: {row['delta']:+,} ({ratio}{frames}) [{number}]")
+    return lines
+
+
+WIDGET_FIGURES = ("ir", "ram_live", "ram_peak", "pool_used", "pool_max")
+
+
+def widget_lines(results):
+    """One line a widget scenario (arms lumilang and stock, drawn by hand in C with LVGL's widgets): each figure lumilang then stock,
+    the ratio, and where the lumilang arm is the larger, its excess and the share of the stock arm's figure. @req CAP-3"""
+    lines = []
+    for scenario_id, scenario in results["scenarios"].items():
+        if not {"lumilang", "stock"} <= set(scenario["arms"]):
+            continue
+        lumilang, stock = scenario["arms"]["lumilang"], scenario["arms"]["stock"]
+        cells = []
+        for figure in WIDGET_FIGURES:
+            ours, theirs = lumilang.get(figure), stock.get(figure)
+            if not (isinstance(ours, int) and isinstance(theirs, int)):
+                continue
+            ratio = f"x{ours / theirs:.2f}" if theirs else "n/a"
+            larger = f" LARGER {ours - theirs:+,} ({100 * (ours - theirs) / theirs:+.1f}% of stock)" if ours > theirs and theirs else ""
+            cells.append(f"{figure} {ours:,}/{theirs:,} {ratio}{larger}")
+        lines.append(f"{scenario_id}: " + "; ".join(cells) + f"; diff_px {scenario.get('diff_px')}")
     return lines
 
 
@@ -758,6 +805,8 @@ def _check_against_baseline(arguments, results):
     gap_regressed, gap_gone = check_gaps(results["gaps"], base.get("gaps", {}), arguments.no_ir)
     regressed, gone = regressed + gap_regressed, gone + gap_gone
     _print_check_report(results, regressed, improved, gone, new)
+    print("\nWidget scenarios, lumilang/stock per figure (host x86-64; the arms draw different pixels):")
+    print("\n".join(f"  {line}" for line in widget_lines(results)))
     print("\nKnown gaps against lv_scale, measured this run (host x86-64):")
     print("\n".join(f"  {line}" for line in gap_lines(results["gaps"])))
     print("\nKnown gaps against lv_scale, recorded (QEMU -icount, not re-measured here):")
@@ -967,6 +1016,11 @@ def gap_markdown(results):
             "`diff_px` says how many.", ""] + [f"- {line}" for line in gap_lines(results["gaps"])] + [""]
 
 
+def _markdown_widgets(results):
+    lines = widget_lines(results)
+    return ["## Widget scenarios, lumilang against stock LVGL", ""] + [f"- {line}" for line in lines] + [""] if lines else []
+
+
 def markdown(results, note=None):
     """The whole run as one committable table.
 
@@ -977,7 +1031,7 @@ def markdown(results, note=None):
     """
     parts = [_markdown_header(results, note), _markdown_static(results)]
     parts += [_markdown_table(results, *metric) for metric in MARKDOWN_METRICS]
-    parts += [_markdown_identity(results), gap_markdown(results), _markdown_scenarios(results)]
+    parts += [_markdown_identity(results), gap_markdown(results), _markdown_widgets(results), _markdown_scenarios(results)]
     return "\n".join(line for part in parts for line in part)
 
 
@@ -1044,12 +1098,12 @@ where:
   toolchain: cc (Ubuntu 13.3.0), LVGL 9.6.0 from panel/managed_components
   tree: see artifacts; the suite records its own commit in the results JSON
   config: plugin/host/lv_target_config.h - the target's own CONFIG_LV_* block,
-    96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os; with lv_scale and lv_line on and
-    LVGL patch 0015 over them (harness.SCALE_REFERENCE), which the firmware no
+    96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os; with lv_scale, lv_line, lv_flex and the
+    arc, bar, slider, button and label classes on, and LVGL patch 0015 over them (harness.SCALE_REFERENCE), which the firmware no
     longer links, so the raw arm can draw the scale it drew until UI-124
   asserted: the LVGL configuration is read out of the generated header the
     firmware's sdkconfig produced, not from flags, and differs from it by those
-    two options alone; the binary is checked for lvmock symbols before any
+    options alone; the binary is checked for lvmock symbols before any
     figure is taken
 
 how: |

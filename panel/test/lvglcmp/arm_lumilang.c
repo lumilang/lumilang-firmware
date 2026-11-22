@@ -333,6 +333,7 @@ static void prepare_file(void)
 
 void arm_prepare(cmp_screen_t screen, int n)
 {
+    ARM_WIDGETS(screen, { s_screen = screen; widgets_prepare(screen, n); return; });
     if (s_file_doc) {
         s_screen = screen;
         s_n = n;
@@ -365,6 +366,7 @@ void arm_prepare(cmp_screen_t screen, int n)
         doc_scale(s_doc, DOC_MAX, screen == SCREEN_KNURL121, n);
         snprintf(s_state, sizeof s_state, "{}");
         break;
+    default: break;
     }
     printf("@@DOC {\"bytes\":%zu}\n",
            strlen(screen == SCREEN_LIST ? s_items : s_state) + strlen(s_doc));
@@ -378,6 +380,7 @@ static const char *state_now(void)
 
 void arm_build(void)
 {
+    ARM_WIDGETS(s_screen, { widgets_build(); return; });
     esp_err_t err = lumilang_load(s_doc, state_now(), &s_rep);
     if (err != ESP_OK) {
         printf("@@REFUSED {\"where\":\"build\",\"err\":%d}\n", (int) err);
@@ -387,6 +390,7 @@ void arm_build(void)
 
 void arm_update(int step)
 {
+    ARM_WIDGETS(s_screen, { widgets_update(step); return; });
     if (s_file_doc && s_file_state2) {
         /* A board's state-only update: no document text, the retained tree patched or rebuilt. */
         s_file_now = step % 2 ? s_file_state2 : s_file_state;
@@ -400,6 +404,7 @@ void arm_update(int step)
     case SCREEN_LIST:  state_list(s_n, step); break;
     case SCREEN_SCALE41:
     case SCREEN_KNURL121: break;   /* a dial has no state: these screens are priced by build, draw and redraw */
+    default: break;
     }
     esp_err_t err = lumilang_load(s_doc, state_now(), &s_rep);
     if (err != ESP_OK) {
@@ -464,12 +469,21 @@ void arm_swap(cmp_screen_t to, int n)
 
 void arm_teardown(void)
 {
+    ARM_WIDGETS(s_screen, { widgets_teardown(); return; });
     /* @lv-obj-del SW1 arm_teardown.arm: lv_obj_create lv_obj_delete -> lumilang_unload */
     lumilang_unload();   /* the document is LumiLang's tree, not LVGL's screen: deleting that closes nothing */
 }
 
-const char *arm_document(void) { return s_doc; }
+const char *arm_document(void)
+{
+    ARM_WIDGETS(s_screen, return widgets_document());
+    return s_doc;
+}
 
-int arm_nodes(void) { return s_rep.nodes; }
+int arm_nodes(void)
+{
+    ARM_WIDGETS(s_screen, return widgets_nodes());
+    return s_rep.nodes;
+}
 
 void arm_frame(void) { lumilang_refresh_now(); }
