@@ -716,6 +716,7 @@ typedef struct {
     int gesture_drag;
     const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS], several joined by ';' */
     const char *sweep;     /* --sweep ID=FROM:TO:STEP */
+    const char *audit;     /* --carry-audit LEG|LEG...: ID=FROM:TO:STEP walks and state=JSON patches */
 #endif
     int touch_have, touch_x, touch_y, touch_down;
     int dpi, ticks, want_tree;
@@ -951,6 +952,15 @@ static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     flush_cb(disp, area, px);
 }
 
+/* The bench flags that take the next argument as their text: --sweep and --carry-audit. */
+static int bench_text_option(int argc, char **argv, int *at, render_opts_t *options)
+{
+    const char **into = !strcmp(argv[*at], "--sweep") ? &options->sweep : !strcmp(argv[*at], "--carry-audit") ? &options->audit : NULL;
+    if (!into || *at + 1 >= argc) return 0;
+    *into = argv[++*at];
+    return 1;
+}
+
 static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (strcmp(argv[*i], "--redraw") == 0) return o->redraw = 1;
@@ -961,7 +971,7 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
         (*i)++;
         return 1;
     }
-    if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
+    if (bench_text_option(argc, argv, i, o)) return 1;
     if (strcmp(argv[*i], "--psram-free") == 0 && *i + 1 < argc) { lumilang_cache_psram = strtoull(argv[++*i], NULL, 10); return 1; }
     if (strcmp(argv[*i], "--scene-moving") == 0 && *i + 1 < argc) { lumilang_s3_moving = atoi(argv[++*i]); return 1; }
     return 0;
@@ -1060,14 +1070,19 @@ static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
     return moved;
 }
 
+/* One position on from `*px` toward `to`, STEP px at most; false once it stands there. */
+static bool sweep_advance(int *px, int to, int step)
+{
+    if (*px == to) return false;
+    *px = LV_ABS(to - *px) <= step ? to : *px + (to > *px ? step : -step);
+    return true;
+}
+
 /* STEP px a frame from FROM to TO, the records and the virtual window sampled after each. */
 static void sweep_walk(void *scroller, const lumilang_virt_t *window, int from, int to, int step, sweep_stat_t *stats)
 {
     int last_first = window ? window->real_first : 0, last_n = window ? window->real_n : 0;
-    int dir = to >= from ? 1 : -1, px = from;
-    while ((to - px) * dir > 0) {
-        px += dir * step;
-        if ((to - px) * dir < 0) px = to;
+    for (int px = from; sweep_advance(&px, to, step);) {
         sweep_step(scroller, px, &window);
         stats->steps++;
         /* @lv-obj-del RH1 sweep_walk.arm,tree_nodes: lv_obj_get_child_count*2 lv_obj_get_child -> lumilang_tree_records_debug */
@@ -1111,6 +1126,129 @@ static void bench_sweep(const render_opts_t *o)
     fflush(stdout);
 }
 
+typedef struct { uint32_t steps, off_steps, off_boxes, patches, patch_off, moved, glides, drags; } audit_stat_t;
+
+/* One checked position of a scroller: its boxes against a full layout of the same state, and whether its offset moved since `*last`. */
+static void audit_one(void *scroller, int32_t *last, audit_stat_t *stats)
+{
+    int32_t off = lumilang_tree_carry_audit_debug(), at;
+    lumilang_tree_sweep_debug(scroller, INT32_MIN, &at);
+    stats->steps++;
+    stats->off_steps += off != 0;
+    stats->off_boxes += off > 0 ? (uint32_t) off : 0;
+    stats->moved += at != *last;
+    *last = at;
+}
+
+static void *audit_scroller(const char *id, size_t length)
+{
+    char name[64];
+    snprintf(name, sizeof name, "%.*s", (int) length, id);
+    void *scroller = lumilang_tree_scroller_debug(name, strlen(name));
+    if (!scroller) bench_die(3, "--carry-audit: no scroller with id", name);
+    return scroller;
+}
+
+/* `ID=FROM:TO:STEP` walks a scroller by hand; each step's boxes checked against a full layout of the same state. */
+static void audit_walk(const char *part, audit_stat_t *stats)
+{
+    int from = 0, to = 0, step = 0;
+    const char *equals = strchr(part, '=');
+    if (!equals || sscanf(equals + 1, "%d:%d:%d", &from, &to, &step) < 3 || step <= 0)
+        bench_die(2, "--carry-audit wants ID=FROM:TO:STEP, glide=ID:TO, ticks=ID:N, drag=ID:X0,Y0,X1,Y1,FRAMES,SETTLE, state=JSON or scale=F, got", part);
+    void *scroller = audit_scroller(part, (size_t) (equals - part));
+    const lumilang_virt_t *window;
+    int32_t last = 0;
+    sweep_step(scroller, from, &window);
+    lumilang_tree_sweep_debug(scroller, INT32_MIN, &last);
+    for (int px = from; sweep_advance(&px, to, step);) {
+        sweep_step(scroller, px, &window);
+        audit_one(scroller, &last, stats);
+    }
+}
+
+/* The timer's ticks of `ms` ms, 16 ms each, each one checked: the sweeps LVGL's animation timer runs on its own. */
+static void audit_ticks(void *scroller, int ms, audit_stat_t *stats)
+{
+    int32_t last;
+    lumilang_tree_sweep_debug(scroller, INT32_MIN, &last);
+    for (int done = 0; done < ms; done += 16) {
+        pump_clock_ms(esp_timer_get_time() / 1000 + 16);
+        audit_one(scroller, &last, stats);
+    }
+}
+
+/* `glide=ID:TO` starts the sweep a lift or a focus starts (document px); `ticks=ID:MS` lets the timer run it. */
+static void audit_glide(const char *part, audit_stat_t *stats)
+{
+    char id[64];
+    int to = 0, ms = 0;
+    const char *equals = strchr(part, '='), *colon = equals ? strchr(equals, ':') : NULL;
+    bool start = !strncmp(part, "glide=", 6);
+    if (!colon || (size_t) (colon - equals - 1) >= sizeof id || sscanf(colon + 1, "%d", start ? &to : &ms) < 1)
+        bench_die(2, "--carry-audit: glide=ID:TO or ticks=ID:MS, got", part);
+    snprintf(id, sizeof id, "%.*s", (int) (colon - equals - 1), equals + 1);
+    void *scroller = audit_scroller(id, strlen(id));
+    if (!start) { audit_ticks(scroller, ms, stats); return; }
+    lumilang_tree_sweep_debug(scroller, DEV(to), NULL);
+    stats->glides++;
+}
+
+/* `drag=ID:X0,Y0,X1,Y1,FRAMES,SETTLE_MS`: a finger down, moved FRAMES frames, lifted, the lift's sweep (snap, overshoot) run for
+ * SETTLE_MS; every frame and tick checked. */
+static void audit_drag(const char *part, audit_stat_t *stats)
+{
+    int x0, y0, x1, y1, frames, settle;
+    const char *colon = strchr(part, ':');
+    if (!colon || sscanf(colon + 1, "%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle) < 6 || frames <= 0)
+        bench_die(2, "--carry-audit: drag=ID:X0,Y0,X1,Y1,FRAMES,SETTLE_MS, got", part);
+    void *scroller = audit_scroller(part + 5, (size_t) (colon - part - 5));
+    int32_t last;
+    lumilang_tree_sweep_debug(scroller, INT32_MIN, &last);
+    int64_t clock_ms = esp_timer_get_time() / 1000;
+    s_touch_x = DEV(x0); s_touch_y = DEV(y0); s_touch_down = 1;
+    pump_clock_ms(clock_ms += 2 * FRAME_MS_BENCH);
+    for (int frame = 1; frame <= frames; frame++) {
+        drag_frame(x0 + (x1 - x0) * frame / frames, y0 + (y1 - y0) * frame / frames, clock_ms += FRAME_MS_BENCH);
+        audit_one(scroller, &last, stats);
+    }
+    s_touch_down = 0;
+    audit_ticks(scroller, settle, stats);
+    stats->drags++;
+}
+
+/* --carry-audit LEG|LEG: each part checks the boxes against a full layout (the carry's premise): ID=FROM:TO:STEP a walk, glide=ID:TO and
+ * ticks=ID:MS a timer's sweep, drag=ID:... a finger and its lift, state=JSON a patch, scale=F a rebuild. */
+static void __attribute__((noinline)) bench_audit(const render_opts_t *options)
+{
+    if (!options->audit) return;
+    char script[2048];
+    snprintf(script, sizeof script, "%s", options->audit);
+    audit_stat_t stats = { 0 };
+    char *save = NULL;
+    const char *state = options->again_state ? options->again_state : options->state;
+    for (char *part = strtok_r(script, "|", &save); part; part = strtok_r(NULL, "|", &save)) {
+        bool patch = !strncmp(part, "state=", 6), scale = !strncmp(part, "scale=", 6);
+        if (!patch && !scale) {
+            if (!strncmp(part, "glide=", 6) || !strncmp(part, "ticks=", 6)) audit_glide(part, &stats);
+            else if (!strncmp(part, "drag=", 5)) audit_drag(part, &stats);
+            else audit_walk(part, &stats);
+            continue;
+        }
+        if (patch) state = part + 6;
+        else lumilang_set_scale(strtof(part + 6, NULL));   /* a scale takes the full rebuild, the scroll kept */
+        lumilang_report_t report = { 0 };
+        if (render_file(options->doc_path, state, &report) != ESP_OK) bench_die(3, "--carry-audit: the document was refused for", part);
+        pump_clock_ms(esp_timer_get_time() / 1000 + 2 * FRAME_MS_BENCH);
+        int32_t off = lumilang_tree_carry_audit_debug();
+        stats.patches++;
+        stats.patch_off += off != 0;
+    }
+    printf("@@CARRY {\"steps\":%u,\"off_steps\":%u,\"off_boxes\":%u,\"patches\":%u,\"patch_off\":%u,\"moved\":%u,\"glides\":%u,\"drags\":%u}\n",
+           stats.steps, stats.off_steps, stats.off_boxes, stats.patches, stats.patch_off, stats.moved, stats.glides, stats.drags);
+    fflush(stdout);
+}
+
 static void bench_setup(const render_opts_t *o)
 {
     s_flushed_px = 0;
@@ -1136,6 +1274,7 @@ static void bench_report(const render_opts_t *o)
 #else
 #define bench_arg(argc, argv, i, o) 0
 #define bench_setup(o)  ((void) (o))
+#define bench_audit(o)  ((void) (o))
 #define bench_report(o) ((void) (o))
 #endif
 
@@ -1580,6 +1719,39 @@ static __attribute__((noinline)) void ph_steady(int64_t *t, int n)
     for (int i = 0; i < n; i++) t[i] = ph_frame();
 }
 
+/* The whole glass marked dirty and drawn again: what a draw costs once nothing is new to it. */
+static __attribute__((noinline)) void ph_redraw(void)
+{
+    lv_area_t glass = { 0, 0, lv_display_get_horizontal_resolution(s_disp) - 1, lv_display_get_vertical_resolution(s_disp) - 1 };
+    lv_result_t lv_inv_area(lv_display_t *display, const lv_area_t *area);   /* lv_refr_private.h, included further down */
+    lv_inv_area(s_disp, &glass);
+    lumilang_refresh_now();
+}
+
+/* The first scroller put `to` px along and the frame after it, twice: there and one step on. False with no scroller that moves. */
+static __attribute__((noinline)) bool ph_scroll(void *scroller)
+{
+    int32_t end = lumilang_tree_scroll_debug(scroller, 0, NULL);
+    if (end <= 0) return false;
+    for (int step = 1; step <= 2; step++) {
+        lumilang_tree_scroll_debug(scroller, LV_MIN(end, 12 * step), NULL);
+        ph_frame();
+    }
+    return true;
+}
+
+/* The two phases after the steady frames: the full redraw, then the scroll, each with the pixels it flushed. */
+static void ph_again_whole(void)
+{
+    uint64_t px = s_ph_px;
+    ph_redraw();
+    printf(",\"redraw_px\":%llu", (unsigned long long) (s_ph_px - px));
+    px = s_ph_px;
+    void *scroller = lumilang_tree_first_scroller_debug();
+    bool scrolled = scroller && ph_scroll(scroller);
+    printf(",\"scrolled\":%s,\"scroll_px\":%llu", scrolled ? "true" : "false", (unsigned long long) (s_ph_px - px));
+}
+
 /* --again-state / --again-patch: the patch timed, then its settle frames (and --again2-state within them). */
 static void ph_again(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
 {
@@ -1674,6 +1846,7 @@ static int run_phases(const render_opts_t *o)
            policy.enabled ? "true" : "false", (unsigned) policy.budget_bytes, (unsigned) scaled.bytes, (unsigned) scaled.hits,
            (unsigned) scaled.misses, (unsigned) scaled.dropped, (unsigned) scaled.refused, (unsigned) scaled.unsteady,
            (unsigned) scaled.oversized);   /* @req UI-94 */
+    ph_again_whole();   /* after the counts above: a full redraw and a scroll would add to the shapes and fills the steady frames are judged by */
     ph_mem("end", 0);
     inv_stale();
     uint32_t skipped, missed;
@@ -1816,6 +1989,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
         touch_set(DEV(o->touch_x), DEV(o->touch_y), o->touch_down);   /* --touch is in document px */
 
     after_first(o, first_nodes);
+    bench_audit(o);
     draw_and_dump(o, w, h);
     return 0;
 }
