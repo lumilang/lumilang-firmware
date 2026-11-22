@@ -1,6 +1,6 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: circle cache outlives a frame; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
- * 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0030: a scaled, unturned A8 picture draws row by row. */
+ * 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0030: a scaled, unturned A8 picture draws row by row. 0031 (UI-171): each guard's flag cuts what it names. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -314,32 +314,46 @@ static void pixel_meter(lv_obj_t *screen)
 }
 #endif
 
-/* A fill task that carries a gradient: no task kind of its own (patch 0031). */
-enum { GUARD_GRADIENT = 1000 };
+/* What no task kind of its own names (patch 0031): a gradient, a blend mode, a blend into a premultiplied or an A8 layer, a picture recoloured. */
+enum { GUARD_GRADIENT = 1000, GUARD_BLEND_MODE, GUARD_PREMUL_LAYER, GUARD_A8_LAYER, GUARD_RECOLOR };
 
-/* Whether this build's LUMILANG_LV_NO_ flags cut the task kind (patch 0021, 0031). */
-static bool guard_cuts(lv_draw_task_type_t kind)
-{
-    switch ((int) kind) {
+/* The task kinds this build's LUMILANG_LV_NO_ flags cut (patch 0031). */
+static const int guards_cut[] = {
 #if defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT
-    case GUARD_GRADIENT:
+    GUARD_GRADIENT,
+#endif
+#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
+    GUARD_BLEND_MODE,
+#endif
+#if defined(LUMILANG_LV_NO_PREMUL_DEST) && LUMILANG_LV_NO_PREMUL_DEST
+    GUARD_PREMUL_LAYER,
+#endif
+#if defined(LUMILANG_LV_NO_A8_DEST) && LUMILANG_LV_NO_A8_DEST
+    GUARD_A8_LAYER,
+#endif
+#if defined(LUMILANG_LV_NO_RECOLOR) && LUMILANG_LV_NO_RECOLOR
+    GUARD_RECOLOR,
 #endif
 #if defined(LUMILANG_LV_NO_SHADOW) && LUMILANG_LV_NO_SHADOW
-    case LV_DRAW_TASK_TYPE_BOX_SHADOW:
+    LV_DRAW_TASK_TYPE_BOX_SHADOW,
 #endif
 #if defined(LUMILANG_LV_NO_BLUR) && LUMILANG_LV_NO_BLUR
-    case LV_DRAW_TASK_TYPE_BLUR:
+    LV_DRAW_TASK_TYPE_BLUR,
 #endif
 #if defined(LUMILANG_LV_NO_TRIANGLE) && LUMILANG_LV_NO_TRIANGLE
-    case LV_DRAW_TASK_TYPE_TRIANGLE:
+    LV_DRAW_TASK_TYPE_TRIANGLE,
 #endif
 #if defined(LUMILANG_LV_NO_LINE) && LUMILANG_LV_NO_LINE
-    case LV_DRAW_TASK_TYPE_LINE:
+    LV_DRAW_TASK_TYPE_LINE,
 #endif
-        return true;
-    default:
-        return false;
-    }
+    -1
+};
+
+static bool guard_cuts(lv_draw_task_type_t kind)
+{
+    for (const int *cut = guards_cut; *cut >= 0; cut++)
+        if (*cut == (int) kind) return true;
+    return false;
 }
 
 static lv_draw_task_type_t guarded_kind;
@@ -375,6 +389,27 @@ static void guarded_draw(lv_event_t *event)
     } else if ((int) guarded_kind == GUARD_GRADIENT) {
         rect.bg_grad.dir = LV_GRAD_DIR_HOR;
         lv_draw_rect(layer, &rect, &box);
+    } else if ((int) guarded_kind == GUARD_RECOLOR) {
+        static uint16_t black[8 * 8];
+        static lv_image_dsc_t picture = { .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = 8, .h = 8, .stride = 16 },
+                                          .data_size = sizeof black, .data = (const uint8_t *) black };
+        lv_draw_image_dsc_t image;
+        lv_draw_image_dsc_init(&image);
+        image.src = &picture;
+        image.recolor = lv_color_make(255, 0, 0);
+        image.recolor_opa = LV_OPA_COVER;
+        lv_draw_image(layer, &image, &box);
+    } else if ((int) guarded_kind >= GUARD_BLEND_MODE) {   /* a layer of the kind's format, a rect in it, then the layer onto the screen */
+        lv_color_format_t format = (int) guarded_kind == GUARD_PREMUL_LAYER ? LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED
+                                 : (int) guarded_kind == GUARD_A8_LAYER ? LV_COLOR_FORMAT_A8 : LV_COLOR_FORMAT_ARGB8888;
+        lv_layer_t *own = lv_draw_layer_create(layer, format, &box);
+        lv_draw_rect(own, &rect, &box);
+        lv_draw_image_dsc_t blit;
+        lv_draw_image_dsc_init(&blit);
+        blit.src = own;
+        blit.recolor = lv_color_black();   /* an A8 layer is a mask: this is its colour */
+        if ((int) guarded_kind == GUARD_BLEND_MODE) blit.blend_mode = LV_BLEND_MODE_MULTIPLY;
+        lv_draw_layer(layer, &blit, &box);
     } else {
         lv_draw_line_dsc_t line;
         lv_draw_line_dsc_init(&line);
@@ -402,7 +437,7 @@ static void guarded_child(lv_draw_task_type_t kind)
     _exit(memcmp(without, fb, sizeof fb) ? 0 : 3);
 }
 
-/* 0021: each task kind the panel's guards cut, drawn once with its flag as this build has it. */
+/* 0031: each task kind, blend mode and layer format the panel's guards cut, drawn once with its flag as this build has it. */
 static void guarded_kinds(void)
 {
     static const struct { lv_draw_task_type_t kind; const char *name; } kinds[] = {
@@ -411,6 +446,10 @@ static void guarded_kinds(void)
         { LV_DRAW_TASK_TYPE_TRIANGLE, "a triangle" },
         { LV_DRAW_TASK_TYPE_LINE, "a line" },
         { (lv_draw_task_type_t) GUARD_GRADIENT, "a gradient" },
+        { (lv_draw_task_type_t) GUARD_BLEND_MODE, "a blend mode" },
+        { (lv_draw_task_type_t) GUARD_PREMUL_LAYER, "a premultiplied layer" },
+        { (lv_draw_task_type_t) GUARD_A8_LAYER, "an A8 layer" },
+        { (lv_draw_task_type_t) GUARD_RECOLOR, "a recoloured picture" },
     };
     for (size_t index = 0; index < sizeof kinds / sizeof kinds[0]; index++) {
         fflush(stdout);
@@ -422,7 +461,7 @@ static void guarded_kinds(void)
         bool drew = ended && WIFEXITED(status) && WEXITSTATUS(status) == 0;
         bool cut = guard_cuts(kinds[index].kind);
         char what[96];
-        snprintf(what, sizeof what, "%s %s (0021, 0031)", kinds[index].name,
+        snprintf(what, sizeof what, "%s %s (0031)", kinds[index].name,
                  cut ? "asserts under the trap with its flag set" : "draws with its flag unset");
         expect(cut ? trapped : drew, what);
     }

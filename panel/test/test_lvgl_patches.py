@@ -6,7 +6,7 @@
 Builds test_lvgl_patches.c against harness.py's host LVGL (the patched build
 every host tier takes) and runs it. Exit 0 passed, 1 failed, 2 could not build.
 
-@req CAP-1 @req REG-7 @req MEA-8
+@req CAP-1 @req REG-7 @req MEA-8 @req UI-171
 """
 import subprocess
 import sys
