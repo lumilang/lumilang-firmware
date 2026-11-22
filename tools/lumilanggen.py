@@ -253,10 +253,18 @@ def word_int(words):
 
 
 def vocab_room(vocabs):
-    """lumilang_word_voc has one bit per vocabulary, 1..63; past that a word would resolve as free text."""
+    """lumilang_voc_masks has one bit per vocabulary, 1..63; past that a word would resolve as free text."""
     if len(vocabs) > 63:
         sys.exit("lumilanggen: %d vocabularies do not fit the 63-bit vocabulary mask. Reuse an "
                  "existing enum, or widen the mask." % len(vocabs))
+
+
+def mask_room(masks):
+    """lumilang_word_voc is one byte a word, an index into the distinct masks; past 256 an index would wrap.
+    A refusal, not an assert, so `python3 -O` cannot strip it."""
+    if len(masks) > 256:
+        sys.exit("lumilanggen: %d distinct vocabulary masks - the one-byte mask index holds 256. "
+                 "Widen it before the table grows." % len(masks))
 
 
 def _resolve_reference(definitions, node, depth=0):
@@ -554,7 +562,7 @@ static int word_of(const char *s, unsigned len)
     if (len == 0 || len > LONGEST_WORD) return -1;
     int lo = lumilang_word_by_len[len], hi = lumilang_word_by_len[len + 1] - 1;
     while (lo <= hi) {
-        int mid = (lo + hi) / 2;
+        int mid = (lo + hi) >> 1;   /* never negative, so a shift halves it */
         const char *w = lumilang_word_pool + lumilang_word_off[mid];
         /* The first byte settles most probes without a call. */
         int cmp = (unsigned char) s[0] - (unsigned char) w[0];
@@ -596,7 +604,7 @@ int lumilang_value_id(int key, const char *p, unsigned len)
     if (key <= LUMIK_UNKNOWN || key >= LUMIK__COUNT || !len) return LUMIVV_FREE;
     unsigned voc = lumilang_voc_of_key[key];
     int w = voc ? word_of(p, len) : -1;
-    if (w < 0 || !(lumilang_word_voc[w] & (1ull << voc))) return LUMIVV_FREE;
+    if (w < 0 || !(lumilang_voc_masks[lumilang_word_voc[w]] & (1ull << voc))) return LUMIVV_FREE;
     return lumilang_word_val[w];
 }
 """
@@ -623,6 +631,20 @@ def key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of):
     return L
 
 
+def vocabulary_tables(words, word_masks):
+    """The distinct sets of vocabularies a word belongs to, and each word's set as a one-byte index."""
+    masks = sorted({word_masks.get(word, 0) for word in words})
+    mask_room(masks)
+    index_of = {mask: index for index, mask in enumerate(masks)}
+    lines = ["/* The distinct sets of vocabularies that admit a word as a value, one bit each. */",
+             "static const uint64_t lumilang_voc_masks[%d] = {" % len(masks)]
+    lines += ["    0x%016xull," % mask for mask in masks]
+    lines += ["};", "", "/* Each word's set: an index into lumilang_voc_masks. */",
+              "static const uint8_t lumilang_word_voc[N_WORDS] = {"]
+    lines += ["    %2d,   /* %s */" % (index_of[word_masks.get(word, 0)], word) for word in words]
+    return lines + ["};", ""]
+
+
 def emit_words(keys, vals, keyvoc, keycls, wordvoc):
     """Every word the schema names, sorted by length then bytes, found by a
     binary search among the words of the span's own length.
@@ -643,32 +665,30 @@ def emit_words(keys, vals, keyvoc, keycls, wordvoc):
     key_of = {w: cid(w, "LUMIK_") for w in keys}
     val_of = {w: cid(w, "LUMIVV_") for w in vals}
 
-    L = [BANNER, "#include <stdint.h>", "#include <string.h>",
-         '#include "lumilang_ids.h"', "",
-         "/* Every word, NUL-separated: a name is a C string into it. */",
-         "static const char lumilang_word_pool[] ="] + c_pool_lines(words)
+    lines = [BANNER, "#include <stdint.h>", "#include <string.h>",
+             '#include "lumilang_ids.h"', "",
+             "/* Every word, NUL-separated: a name is a C string into it. */",
+             "static const char lumilang_word_pool[] ="] + c_pool_lines(words)
     starts = [next((n for n, w in enumerate(words) if len(w.encode()) >= k), len(words))
               for k in range(longest + 2)]
-    L += ["", "#define N_WORDS %d" % len(words), "#define LONGEST_WORD %d" % longest, "",
-          "/* Words are sorted by length, then bytes: those of length k are",
-          " * [by_len[k], by_len[k + 1]). */",
-          "static const %s lumilang_word_by_len[LONGEST_WORD + 2] = {" % word_int(words),
-          "    " + ", ".join(str(x) for x in starts) + ",", "};", "",
-          "/* Word n spans lumilang_word_pool[off[n]] .. off[n + 1] - 1, its NUL excluded. */",
-          "static const uint16_t lumilang_word_off[N_WORDS + 1] = {"]
-    L += ["    " + ", ".join(str(o) for o in off[i:i + 12]) + "," for i in range(0, len(off), 12)]
-    L += ["    %d," % len(pool), "};", "",
-          "/* A word as a key (LUMIK_UNKNOWN when it is not one) and as a value (LUMIVV_FREE). */",
-          "static const uint8_t lumilang_word_key[N_WORDS] = {"]
-    L += ["    %s," % key_of.get(w, "LUMIK_UNKNOWN") for w in words]
-    L += ["};", "", "static const uint8_t lumilang_word_val[N_WORDS] = {"]
-    L += ["    %s," % val_of.get(w, "LUMIVV_FREE") for w in words]
-    L += ["};", "", "/* The vocabularies that admit each word as a value, one bit each. */",
-          "static const uint64_t lumilang_word_voc[N_WORDS] = {"]
-    L += ["    0x%016xull,   /* %s */" % (wordvoc.get(w, 0), w) for w in words]
-    L += ["};", ""] + key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of)
-    L.append(WORDS_LOOKUP_C)
-    return "\n".join(L)
+    lines += ["", "#define N_WORDS %d" % len(words), "#define LONGEST_WORD %d" % longest, "",
+              "/* Words are sorted by length, then bytes: those of length k are",
+              " * [by_len[k], by_len[k + 1]). */",
+              "static const %s lumilang_word_by_len[LONGEST_WORD + 2] = {" % word_int(words),
+              "    " + ", ".join(str(x) for x in starts) + ",", "};", "",
+              "/* Word n spans lumilang_word_pool[off[n]] .. off[n + 1] - 1, its NUL excluded. */",
+              "static const uint16_t lumilang_word_off[N_WORDS + 1] = {"]
+    lines += ["    " + ", ".join(str(offset) for offset in off[first:first + 12]) + "," for first in range(0, len(off), 12)]
+    lines += ["    %d," % len(pool), "};", "",
+              "/* A word as a key (LUMIK_UNKNOWN when it is not one) and as a value (LUMIVV_FREE). */",
+              "static const uint8_t lumilang_word_key[N_WORDS] = {"]
+    lines += ["    %s," % key_of.get(word, "LUMIK_UNKNOWN") for word in words]
+    lines += ["};", "", "static const uint8_t lumilang_word_val[N_WORDS] = {"]
+    lines += ["    %s," % val_of.get(word, "LUMIVV_FREE") for word in words]
+    lines += ["};", ""] + vocabulary_tables(words, wordvoc)
+    lines += key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of)
+    lines.append(WORDS_LOOKUP_C)
+    return "\n".join(lines)
 
 VALUE_HEAD_LINES = (
     '#include <string.h>', '#include "lumilang_ids.h"', "",
@@ -881,6 +901,17 @@ def selftest_word_room(want):
     want(word_int(["w"] * 255) == "uint8_t" and word_int(["w"] * 256) == "uint16_t", "a 256th word widens by_len")
 
 
+def selftest_mask_room(want):
+    """256 distinct masks fit the one-byte index; 257 are refused by a clean exit."""
+    for count in (256, 257):
+        try:
+            mask_room(range(count))
+            refused = False
+        except SystemExit:
+            refused = True
+        want(refused == (count > 256), "%d distinct masks %s" % (count, "are refused, cleanly" if count > 256 else "fit"))
+
+
 def selftest():
     """Prove --check, by breaking things and watching it fail.
 
@@ -915,6 +946,7 @@ def selftest():
         names = sorted(p.name for p in d.glob("*"))
         want(len(names) == 4, "a generated tree has %d files" % len(names))
         selftest_word_room(want)
+        selftest_mask_room(want)
 
         before = digest(d)
         rc, out = check(d)
