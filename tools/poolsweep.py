@@ -155,19 +155,31 @@ def verdict(recorded, measured):
 
 
 def check(arguments):
-    """The recorded tightest rows of each screen, measured again: a draw above its record says the floor is too low."""
+    """The recorded tightest rows of each screen, measured again: a draw above its record says the floor is too low.
+    The rows are independent, so they are measured --jobs at a time (one after another they took the whole 10-minute
+    step on a busy runner); the monochrome screens, whose rows are the slow ones (440 s and 211 s of the 780 s the nine rows take one at a time in a tinylab,
+    against 0 to 45 s for the colour rows), start first, and they are printed in the recorded order.
+    """
     recorded, tools, bad, low = json.loads(RECORD.read_text()), module(), 0, 0
     panels, scratch = screens(), Path(tempfile.mkdtemp(prefix="poolcheck-"))
-    for name, entry in recorded["screens"].items():
-        for peak, document, state in entry["tightest"][:arguments.rows]:
-            path = ROOT / document
-            sent = libdoc.resolved_path(path, scratch)
-            row = measure(tools, sent, panels[name], (path.parent / state) if state else None, scratch)
-            have = row["peak"] if row else None
-            found = verdict(peak, have)
-            bad += found == "FAIL"
-            low += found == "low "
-            print(f"{found} {name:9} {document.rsplit('/', 1)[-1]:34} recorded {peak:6} measured {have}")
+    rows = [(name, peak, document, state) for name, entry in recorded["screens"].items() for peak, document, state in entry["tightest"][:arguments.rows]]
+
+    def again(index):
+        name, _, document, state = rows[index]
+        path, folder = ROOT / document, scratch / str(index)
+        folder.mkdir()
+        return measure(tools, libdoc.resolved_path(path, folder), panels[name], (path.parent / state) if state else None, scratch)
+
+    first = sorted(range(len(rows)), key=lambda index: (not rows[index][0].endswith("m"), -rows[index][1]))   # a mono screen's name ends in m
+    with concurrent.futures.ThreadPoolExecutor(arguments.jobs) as pool:
+        done = dict(zip(first, pool.map(again, first)))
+    for index, (name, peak, document, _state) in enumerate(rows):
+        row = done[index]
+        have = row["peak"] if row else None
+        found = verdict(peak, have)
+        bad += found == "FAIL"
+        low += found == "low "
+        print(f"{found} {name:9} {document.rsplit('/', 1)[-1]:34} recorded {peak:6} measured {have}")
     if low:
         print(f"{low} row(s) draw under their record: the floor is higher than it needs, which is safe; `run`, then `record`, lowers it")
     return int(bad > 0)
@@ -186,6 +198,7 @@ def main():
     two.add_argument("--head", default="")
     three = sub.add_parser("check")
     three.add_argument("--rows", type=int, default=1)
+    three.add_argument("--jobs", type=int, default=4)
     arguments = parser.parse_args()
     return dict(run=run, record=record, check=check)[arguments.command](arguments)
 
