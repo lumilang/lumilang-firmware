@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""benchset's arithmetic: the callgrind parts a `--dump-before=ph_*` run leaves, the greedy cover, a replayed change and the report lines.
+@req MEA-13
+"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import benchset  # noqa: E402
+
+PART = """version: 1
+desc: Trigger: --dump-before={trigger}
+positions: line
+events: Ir
+fl=(1) a.c
+fn=(1) {fn}
+10 {own}
+cfn=(2) {callee}
+calls=1 20
+10 {inner}
+fn=(2)
+20 {inner}
+"""
+
+
+def write_part(path, trigger, function, own, callee, inner):
+    path.write_text(PART.format(trigger=trigger, fn=function, own=own, callee=callee, inner=inner))
+
+
+class Parts(unittest.TestCase):
+    def test_a_call_line_is_inclusive_and_not_self_cost(self):
+        with tempfile.TemporaryDirectory() as directory:
+            part = Path(directory) / "p"
+            write_part(part, "ph_draw*", "main", 100, "ph_build", 40)
+            own, called = benchset.read_costs(part)
+            self.assertEqual(own["main"], 100)
+            self.assertEqual(own["ph_build"], 40)
+            self.assertEqual(called["ph_build"], 40)
+
+    def test_a_part_belongs_to_the_phase_the_dump_before_it_entered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "cg.out"
+            write_part(Path(directory) / "cg.out.1", "ph_build*", "boot", 1, "x", 1)
+            write_part(Path(directory) / "cg.out.2", "ph_draw*", "build_work", 70, "ph_build", 70)
+            write_part(out, "x", "draw_work", 5, "ph_draw", 9)
+            totals, functions = benchset.phase_costs(out)
+            self.assertEqual(totals["build"], 70)
+            self.assertIn("build_work", functions["build"])
+            self.assertNotIn("boot", functions.get("build", {}))
+
+
+def row(**phases):
+    return dict(status="ok", **phases)
+
+
+class Cover(unittest.TestCase):
+    def profile(self):
+        return {"EMPTY": row(build=10, draw=10, functions={"build": {"a": 5}, "draw": {"fill": 8}}),
+                "big": row(build=100_000, draw=1_000_000, functions={"build": {"a": 20_000}, "draw": {"fill": 400_000, "arc": 300_000}}),
+                "small": row(build=50_000, draw=100_000, functions={"build": {"a": 10_000}, "draw": {"arc": 60_000}})}
+
+    def test_the_cover_takes_a_document_for_each_function_no_other_covers(self):
+        rows = self.profile()
+        features = {name: [] for name in rows}
+        picked, _, uncovered = benchset.greedy(rows, features, {"share": 0.1, "copies": 1, "heaviest": 0, "features": 1, "dominant": 0.0})
+        self.assertIn("big", picked)
+        self.assertEqual(uncovered, [])
+
+    def test_forced_documents_are_the_empty_one_and_the_heaviest_per_phase(self):
+        names = [name for name, _ in benchset.forced_documents(self.profile(), {"heaviest": 1})]
+        self.assertEqual(names[0], "EMPTY")
+        self.assertIn("big", names)
+
+
+class Replay(unittest.TestCase):
+    def test_a_slower_row_needs_more_than_the_noise_floor(self):
+        self.assertFalse(benchset.slower(1_000_000, 1_000_400))
+        self.assertTrue(benchset.slower(1_000_000, 1_002_000))
+
+    def test_a_member_predicts_the_documents_most_like_it(self):
+        profile = {"a": row(draw=100_000, functions={"draw": {"f": 100_000}}), "b": row(draw=200_000, functions={"draw": {"f": 200_000}}),
+                   "c": row(draw=50_000, functions={"draw": {"g": 50_000}})}
+        base = {name: {"draw": value["draw"]} for name, value in profile.items()}
+        head = {"a": {"draw": 110_000}, "b": {"draw": 220_000}, "c": {"draw": 50_000}}
+        result = benchset.replay(profile, ["a", "c"], base, head)["draw"]
+        self.assertEqual(result["actual"], 30_000)
+        self.assertEqual(result["predicted"], 30_000)   # b is predicted by a: +10 %
+        self.assertEqual((result["slower"], result["caught"]), (2, 2))
+
+    def test_a_slower_row_no_member_shows_is_missed(self):
+        profile = {"a": row(draw=100_000, functions={"draw": {"f": 100_000}}), "b": row(draw=200_000, functions={"draw": {"g": 200_000}})}
+        base = {"a": {"draw": 100_000}, "b": {"draw": 200_000}}
+        head = {"a": {"draw": 100_000}, "b": {"draw": 260_000}}
+        result = benchset.replay(profile, ["a", "b"], base, head)["draw"]
+        self.assertEqual(result["caught"], 1)
+        result = benchset.replay(profile, ["a"], base, head)["draw"]
+        self.assertEqual(result["missed"], ["b"])
+
+
+class Paths(unittest.TestCase):
+    def test_a_function_changed_in_a_member_moves_every_document_running_it(self):
+        profile = {"a": row(draw=100_000, functions={"draw": {"f": 80_000, "g": 20_000}}),
+                   "b": row(draw=100_000, functions={"draw": {"f": 20_000, "g": 80_000}}),
+                   "c": row(draw=100_000, functions={"draw": {"h": 100_000}})}
+        base = {"a": {"draw": 100_000, "functions": {"draw": {"f": 80_000, "g": 20_000}}},
+                "b": {"draw": 100_000}, "c": {"draw": 100_000}}
+        head = {"a": {"draw": 108_000, "functions": {"draw": {"f": 88_000, "g": 20_000}}},
+                "b": {"draw": 102_000}, "c": {"draw": 100_000}}
+        result = benchset.replay_functions(profile, ["a"], base, head)["draw"]
+        self.assertEqual(result["actual"], 10_000)
+        self.assertEqual(result["predicted"], 10_000)   # a's own 8,000 and b's 20,000 in f at +10 %
+        self.assertEqual((result["slower"], result["caught"]), (2, 2))
+
+    def test_a_path_no_member_runs_is_not_seen(self):
+        profile = {"a": row(draw=100_000, functions={"draw": {"f": 100_000}}), "c": row(draw=100_000, functions={"draw": {"h": 100_000}})}
+        base = {"a": {"draw": 100_000, "functions": {"draw": {"f": 100_000}}}, "c": {"draw": 100_000}}
+        head = {"a": {"draw": 100_000, "functions": {"draw": {"f": 100_000}}}, "c": {"draw": 130_000}}
+        result = benchset.replay_functions(profile, ["a"], base, head)["draw"]
+        self.assertEqual((result["slower"], result["caught"], result["predicted"]), (1, 0, 0))
+
+
+class Report(unittest.TestCase):
+    def test_every_slower_row_is_listed_with_its_share_and_frames(self):
+        base = {"d": {"build": 1_000_000, "draw": 2_500_000}}
+        head = {"d": {"status": "ok", "build": 1_000_000, "draw": 2_600_000}}
+        lines = "\n".join(benchset.bench_lines(base, head))
+        self.assertIn("d draw: 2,500,000 -> 2,600,000 Ir (+100,000, +4.000 % of the row)", lines)
+        self.assertIn("1.00 -> 1.04 proto frames", lines)
+        self.assertNotIn("d build:", lines)
+
+    def test_an_idle_frame_that_drew_without_an_animation_is_named(self):
+        head = {"d": {"status": "ok", "steady": 5, "report": {"steady": {"drew": 1, "px": 20}, "intro": {"drew": 0}}}}
+        self.assertIn("IDLE FRAME DREW d", "\n".join(benchset.bench_lines({"d": {"steady": 5}}, head)))
+
+
+class Features(unittest.TestCase):
+    def test_a_radial_gradient_and_a_shadow_are_found(self):
+        tokens = benchset.document_tokens(json.dumps({"root": {"type": "box", "style": {"gradient-shape": "radial", "shadow-blur": 4}}}))
+        found = benchset.features_of(tokens)
+        self.assertIn("gradient-radial", found)
+        self.assertIn("shadow", found)
+        self.assertNotIn("gradient-conic", found)
+
+
+if __name__ == "__main__":
+    unittest.main()

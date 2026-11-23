@@ -131,6 +131,16 @@ def carries_path(binary, tree):
     return any(f"{path}/".encode() in binary.read_bytes() for path in (tree, tree.resolve()))
 
 
+def native_for_compiler(tree, environment):
+    """(the native renderer, the file naming the compiler map it was built by, that map's text); a build by another map goes."""
+    native = tree / "tools/wasmsim/build/native/render"
+    compiler = Path(environment["HOSTCC"]).read_text()
+    built_by = native.parent / "lvbase-cc"
+    if not built_by.is_file() or built_by.read_text() != compiler:
+        shutil.rmtree(native.parent, ignore_errors=True)
+    return native, built_by, compiler
+
+
 def build_host(tree):
     """The tree's render harness, native host_render and render.wasm with its runner, each by the tree's own build."""
     install_packages(tree)
@@ -138,11 +148,7 @@ def build_host(tree):
     built = run([sys.executable, "lumilang/render_harness/build.py"], tree, environment=environment)
     if built.returncode:
         raise Refused(f"render harness build failed: {built.stdout[-300:]}{built.stderr[-300:]}")
-    native = tree / "tools/wasmsim/build/native/render"
-    compiler = Path(environment["HOSTCC"]).read_text()
-    built_by = native.parent / "lvbase-cc"
-    if not built_by.is_file() or built_by.read_text() != compiler:
-        shutil.rmtree(native.parent, ignore_errors=True)
+    native, built_by, compiler = native_for_compiler(tree, environment)
     script = ("import sys; sys.path.insert(0, 'tools/wasmsim'); import wasmsim, metercal; "
               "wasmsim.build_runner(); wasmsim.build_module(); metercal.build_native()")
     built = run([sys.executable, "-c", script], tree, environment=environment)

@@ -341,3 +341,58 @@ gesture. That is not a defect for a better checker to fix later; the fields are
 prose because the failures they answer are judgements. The checker's job is to
 make the omission of a judgement impossible to do by accident, and it does not
 pretend to more.
+
+## The benchmark set: what a CPU proof of a LumiLang change runs
+
+`tools/lvbase.py`'s band (the empty document, every sixth corpus document and three controls: 96 documents) is a systematic
+sample of the corpus and measures a static frame. `tools/benchset.py` holds a chosen set instead, in two tiers, in the files
+`benchmarks/bench-set/quick.txt` (23 documents) and `benchmarks/bench-set/benchmark.txt` (43; it contains the quick tier), one
+document path a line, `EMPTY` the empty document. The band and the gate are not changed by it; which one a proof uses is
+decided apart from this tool, and a tool that sums over "the benchmark set" reads these two files.
+
+```
+python3 tools/benchset.py bench --tier quick --out base.json    # at the base tree
+python3 tools/benchset.py bench --tier quick --base base.json   # at the head: every slower row, in Ir and in its share of the row
+```
+
+`--tree DIR` measures another checkout (build it first: `bench --build`), `--no-motion`, `--no-wasm` and `--no-variants`
+leave out the tier-2 build's drag and scroll steps, the wasm32 heap and the run-mode rows.
+
+**What a row is.** Callgrind Ir [host, 480x480, lumen-dark, the band's own native render, measured environment and path map] of
+the render harness' `--phases` stages: `build`, `draw` (the first full refresh), `intro` (the 30 frames after it, 33 ms apart),
+`patch` (one scalar state key changed: the band's pick, or for a document with no state file a key it reads, set to 1 or 40,
+whichever draws pixels), `settle` (the 30 frames after the patch) and `steady` (one idle frame; it draws no pixel unless the
+document animates, and the report names an idle frame that drew). On the documents that move, the tier-2 host renderer
+adds `drag_step` (one finger move of a 12-frame drag along the node's axis, `--drag-xy`) and `sweep_step` (one 24 px step of a
+scroller's whole range, `--sweep`, the frame that shows the start taken off), and the phases run itself gives `anim_step` (an
+`intro` frame that drew) and `ease_step` (a `settle` frame that drew). An Ir count divided by 2,500,000 is a proto frame. Each
+document's wasm32 LumiLang heap plus LVGL pool after the build, after the first draw and at the peak through the patch and its
+settle frames is measured too, and a run mode (density 2, the e-paper face) of the documents that run the most Ir in code the
+plain run does not is a row `document@density2` or `document@epaper`. The tier-2 build's two figures are not the native
+render's: the steps are compared with themselves, never with a phase.
+
+**How the set is chosen** (`profile`, `select`, `variants`; the data is not in the tree). `profile` runs every corpus
+document at main under callgrind with `--dump-before=ph_*`, so each phase's self Ir per function is kept. `select` is a greedy
+weighted set cover. The elements: every (phase, function) holding at least 2 % (quick) or 0.5 % (benchmark) of the corpus' Ir
+in that phase, wanted in more documents the larger its share (up to 2 and 4); and every feature of the format the table
+`FEATURES` names (gradients by shape, fill patterns, grain, glow, shadow, arcs, images, faces, the 3D scene, shapes groups, line,
+polygon, polyline and path, repeat, components, scale, masks and clips, see-through layers, rotate, scroll, drag, ease, state
+looks, cache, borders, layout, bindings, flow routes) and the motion the render showed (a drag or a sweep that draws, an ease,
+an animation). A document touches a function when it spends at least 0.5 % of a phase's Ir (and 2,000 Ir) in it. It starts
+with the documents that are always in: `EMPTY`, the panel's shipped screens (`panel/main/screens`, `lumilang/home.lumi.json`) and
+the heaviest document of each phase (two in the benchmark tier); each step takes the document with the most uncovered weight, a
+cheaper document winning a tie; a function no document spends a share of its phase in goes to the document that holds the most
+of it. Generated fuzz seeds are never chosen. The benchmark tier contains the quick tier and three documents (`--also`) that
+the replays below asked for twice. `selection.json` holds the reason each document is in, the features and the share of the
+corpus' Ir each tier touches; `spec.json` the patches, the gestures and the run modes. To choose again after a change that
+moves what the corpus runs: `profile` at the new main, `select`, `variants`.
+
+**What it can and cannot see** (`replay`, `validate`). `replay` measures the corpus at each commit of a list in one worktree;
+`validate` takes base and head pairs of such files (or lvbase band files) and, for each change, compares the corpus' summed Ir change per phase
+with what a tier predicts and counts which slower corpus rows the tier shows. Two predictions are made: `nearest` (every
+document takes the relative change of the tier document most like it in that phase's function profile) and `paths` (each
+function's relative change over the tier documents that run it is applied to every document's own Ir in that function, Ir
+gained in functions with no ratio counted as replacing Ir lost in functions that fell). A corpus row is slower when it rose by
+more than 0.05 % of itself and 500 Ir. The figures of the 25 replayed changes are in the pull request that added the tool. A
+change that moves a path no tier document runs is not seen: a tier is a chosen sample and says so, and a change that makes some
+documents faster and others slower through one function is the hardest for it.
