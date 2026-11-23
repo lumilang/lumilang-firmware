@@ -52,6 +52,8 @@ void panel_confirm_start(void);
 void panel_confirm_command(char *args);
 /* panel_confirm.c: a check is on the glass; it holds lumilang's one overlay until its verdict, so nothing else opens one. */
 bool panel_confirm_showing(void);
+/* panel_keys.c: a board key press that reached its role; it answers a check that takes a key (confirm_ask_key). */
+void panel_confirm_key(void);
 /* @req HW-191. The corner a touch test waits on now, or NULL. */
 const char *panel_confirm_shown(void);
 /* @req HW-191. Four touches asked of the configuration in force, as the Settings row asks; three misses may derive

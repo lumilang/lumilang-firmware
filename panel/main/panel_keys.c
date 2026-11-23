@@ -1,7 +1,8 @@
-/* @req HW-33 @req UI-100 @req UI-116
+/* @req HW-33 @req UI-100 @req UI-116 @req HW-144
  *
  * The port's keypad: a board's keys, sampled on every read of LumiLang's key clock. Which scheme they make and what a
- * short or a hold of each means is keyscheme.c's; what a sample is, gesture.c's (gkey_feed); focus, lumilang's.
+ * short or a hold of each means is keyscheme.c's; what a sample is, gesture.c's (gkey_feed); focus, lumilang's. A press that
+ * reaches its role also answers a board-settings check that takes a key (panel_confirm_key).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,6 +21,7 @@
 #include "panel.h"
 #include "panel_gesture.h"
 #include "power_sleep.h"
+#include "screen_confirm.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
 #include "driver/gpio.h"
@@ -58,6 +60,7 @@ static void act(int k, gkey_event_t e)
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);
     if (e == GKEY_LONG && key_hold_chording(&s_k.hold, k)) r = KR_NONE;   /* a chord is not two holds */
     if (r == KR_NONE || s_k.eaten[k]) return;
+    panel_confirm_key();   /* @req HW-144 */
     if (display_test_key(r, has_back())) return;   /* @req UI-118 */
     if (r == KR_BACK && lumilang_focus_back()) return;
     if (r == KR_BACK || r == KR_HOME) {

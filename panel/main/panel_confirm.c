@@ -239,6 +239,13 @@ bool panel_confirm_showing(void)
     return s_asking;
 }
 
+void panel_confirm_key(void)
+{
+    if (s_asking) {
+        confirm_ask_key(s_ask);
+    }
+}
+
 static void begin(void)
 {
     lv_display_t *display = lv_display_get_default();
