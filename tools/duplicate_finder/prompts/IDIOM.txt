@@ -1,0 +1,56 @@
+TASK: list recurring code idioms inside C function bodies, with their exact line numbers.
+
+You get a batch id (for example I03). Look up its line in
+{run}/prompts/idiom_batches.txt (fields: id, size, file names).
+Each file lives in {run}/scan/ (LumiLang batches start with I, LVGL batches with L).
+Each file's first line is '# <source path>'; every other line is 'LINE|code' where LINE is the line number in the
+original source (comments are already removed). Read each file ONCE, completely (use offset/limit for big files, but
+do not re-read). Do not run scripts, do not grep; just read and write.
+
+For every occurrence of one of these idioms, write one row:
+
+KIND           what it is (examples)
+round_div      integer division that rounds: (a + b/2) / b, (x * N + 50) / 100, (v + 128) >> 8, lround, +0.5f then cast
+opa_scale      opacity/alpha scaling: x * 255 / 100, (a * b) >> 8, (a * b + 127) / 255, a*b/255, LV_OPA_MIX2/3, opa * opa
+percent_scale  scale by a percent or permille that is not an opacity: v * pct / 100, v * 1000 / x
+clamp          clamping to a range: x < lo ? lo : x > hi ? hi : x, LV_CLAMP, MIN(MAX()), if (x > max) x = max; (both sides or one)
+fixed_point    fixed-point arithmetic: << 8 / >> 8 / << 16 / >> 16 / Q-format multiply (a * b) >> 16, int to fixed, fixed to int
+wide_multiply  64-bit or two-word products, (int64_t)a * b, mulh, multiply-high
+abs_sign       absolute value or sign by hand: x < 0 ? -x : x, (x > 0) - (x < 0)
+swap           swapping two variables by hand (tmp = a; a = b; b = tmp)
+lerp           linear interpolation or mapping: a + (b - a) * t / range, lv_map style
+area_intersect intersecting two rectangles by hand: max of x1s, min of x2s, empty test
+area_join      union / bounding box of two rectangles by hand: min of x1s, max of x2s
+area_test      by-hand rectangle tests: point in rect, rect inside rect, overlap, width/height = x2 - x1 + 1
+parent_climb   loop walking up a parent link: while (n->parent ...) n = parent, for (p = x; p; p = p->parent)
+child_loop     loop over children or siblings: first child then next sibling, for i over child count, index chains
+tree_walk      pre-order or post-order walk by hand (next node in tree order, depth stack)
+name_lookup    finding an entry by name or key: strcmp/memcmp loop over a table, hash then probe, binary search by name
+hash_mix       hashing bytes or names by hand: h = h * 31 + c, FNV, djb2, xor-shift mixing
+color_pack     colour channel packing/unpacking: (r >> 3) << 11, 565/888 conversions, & 0xF8, premultiply
+color_mix      mixing two colours by a factor per channel
+angle_wrap     angle wrap or normalise: % 360, while (a < 0) a += 360, turn arithmetic
+sqrt_loop      square root by hand (bit-by-bit, Newton steps)
+align_up       rounding up to a multiple: (x + a - 1) & ~(a - 1), (x + 3) / 4 * 4
+utf8_decode    decoding UTF-8 by hand
+number_format  integer or decimal to text by hand (digit loops, % 10)
+number_parse   text to number by hand (digit accumulate * 10)
+bit_count      counting or finding bits by hand (popcount, clz loops)
+min_max        min or max of several values by hand (not a clamp)
+mem_loop       byte or word copy/fill loop by hand instead of memcpy/memset
+other          any other expression or block of 2+ lines you see written 3 or more times in this batch (say what in NOTE)
+
+ROW FORMAT (tab separated, one row per occurrence, no header):
+KIND<TAB>FILE:LINE<TAB>FUNCTION<TAB>SHAPE<TAB>NOTE
+- FILE is the source path from the file's first line; LINE is the LINE number shown, of the first line of the idiom.
+- FUNCTION is the name of the function the line sits in (the nearest function header above), or '-' if at file scope / macro.
+- SHAPE is the expression normalised: variable names replaced by a, b, c ..., constants kept exactly
+  (example: '(a * 255 + 50) / 100', 'a < b ? b : a > c ? c : a', 'for (a = b->first; a; a = a->next)'). At most 80 chars.
+- NOTE: at most 8 words, or '-'.
+Report every occurrence, even if the same function has several. Do not report a call to a helper (e.g. LV_CLAMP(...) or
+lv_area_intersect(...)) as by-hand unless it is a macro expansion you can see; DO report macro definitions themselves
+(FUNCTION = the macro name, NOTE 'macro').
+
+Write all rows to {run}/out/idiom_<BATCH>.tsv (create it with the Write tool;
+if your rows are many, write the file in one go at the end). Then reply with only: the batch id, the number of rows, and
+the number of files read. Do not explain.

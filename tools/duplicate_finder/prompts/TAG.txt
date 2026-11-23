@@ -1,0 +1,20 @@
+TASK: tag every C function in one batch with jobs from a fixed vocabulary.
+
+Your batch number NN is given to you. Read {run}/prompts/tagNN.txt
+completely, ONCE (it may need two or three Read calls with offset/limit; never re-read a part). Each block starts
+'=== ID NAME (FILE:LINE)' and holds the function's code without comments ('... (N more lines)' marks a cut).
+Do not run scripts, do not grep, do not open other files.
+
+For every block write one row, tab separated, no header:
+ID<TAB>TAG1<TAB>TAG2<TAB>INPUTS<TAB>OUTPUTS<TAB>JOB
+- TAG1: the tag below that best names the function's main job. TAG2: a second tag if it clearly does a second job, else '-'.
+  Use ONLY tags from the list below, spelled exactly (the left column; there are no other tags). 'other' only when nothing fits (then say what in JOB).
+- INPUTS, OUTPUTS: at most 6 words each, generic types/roles (e.g. 'node, key id', 'bool shown', 'pixel span, colour, opa').
+- JOB: one sentence, at most 14 words, what it does in generic terms.
+Every ID in the file gets exactly one row; do not skip tiny functions (accessor_trivial fits one-line getters).
+
+Write all rows to {run}/out/tagNN.tsv with the Write tool, in one go at
+the end. Reply with only the batch number and the number of rows.
+
+TAGS (TAG: meaning):
+{tags}

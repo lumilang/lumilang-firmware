@@ -1,0 +1,16 @@
+TASK: describe what each C function does, in free words, for building a job vocabulary.
+
+Read {run}/prompts/vocab<K>.txt (K is given to you) completely, once
+(use offset/limit if it is long; do not re-read). Each block starts '=== ID NAME (FILE:LINE)' followed by the function's
+code (comments removed). Do not run scripts or grep.
+
+For every block write one row (tab separated, no header):
+ID<TAB>JOB<TAB>DOMAIN
+- JOB: 4 to 10 words naming the job in generic terms a second implementation elsewhere would share, verb first
+  (examples: 'parse a decimal number from text', 'walk up parents until a flag is set', 'blend a colour span with opacity',
+  'look up a keyword in a sorted name table', 'free a linked list of nodes'). Not the function name, not the file.
+- DOMAIN: one word for the area (parse, value, scope, tree, layout, look, paint, draw, text, font, input, focus, drag,
+  scroll, action, anim, timer, memory, display, cache, string, math, color, area, list, event, other).
+
+Write all rows to {run}/out/vocab<K>.tsv with the Write tool, in one go.
+Reply with only the number of rows.

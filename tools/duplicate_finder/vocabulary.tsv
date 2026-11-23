@@ -1,0 +1,133 @@
+# The duplicate finder's frozen job vocabulary, v2 (display-fleet#4463; run of 2026-11-23 on 2193099d9c).
+# TAG<TAB>FAMILY<TAB>meaning. A changed tag set invalidates every carried tag: re-tag the whole table.
+fill_polygon	fill	fill a polygon or convex shape into pixels, row by row
+fill_outline	fill	fill a stroked outline, line, path or glyph outline into pixels or coverage
+fill_arc_ring	fill	fill an arc, ring, disc or wedge into pixels or coverage
+fill_rect_round	fill	fill or border a rectangle with rounded corners
+coverage_row	coverage	compute one row or run of anti-aliased coverage values
+coverage_merge	coverage	combine, cut, trim or level-search coverage runs
+edge_setup	coverage	set up or step a polygon or line edge (slopes, accumulators)
+curve_flatten	curve	flatten a bezier or arc curve into segments
+line_segment_draw	curve	draw a straight or stroked line segment
+span_emit	blend	emit a pixel run or span to the target (flush pending run)
+color_mix	color	mix two colors by a factor or alpha (565, 888, 32-bit)
+color_convert	color	convert or pack colors between formats, premultiply, luminance, HSV
+color_shade	color	lighten, darken or tint a color
+opacity_round	scale	round or scale an opacity or alpha value to 8 bits
+fraction_scale	scale	scale a magnitude by a fraction or percent with rounding
+mask_apply	coverage	apply a mask (radius, line, angle, fade, rect) to coverage
+mask_init	coverage	set up a mask descriptor
+image_draw	image	draw, transform or sample an image or bitmap
+bitmap_convert	image	reorder or convert bitmap bits (1-bit, swap, tile, rotate)
+text_draw	text	draw a glyph, letter, label or text run
+shadow_draw	paint_effect	draw a drop shadow, glow or box shadow
+border_draw	paint_effect	draw a border or focus ring or outline band
+fill_solid	fill	fill an area with one colour
+draw_task_queue	draw_pipeline	create, queue, dispatch or finish a draw task or draw unit
+draw_desc_init	draw_pipeline	initialise a draw descriptor to defaults
+draw_desc_get	draw_pipeline	read a draw task's type, descriptor or area
+draw_buffer_alloc	draw_buffer	create, free, copy, duplicate or reshape a draw buffer
+draw_buffer_geometry	draw_buffer	stride, alignment, size or position of a draw buffer
+layer_manage	draw_buffer	create, size, position or free a drawing layer
+blend_dispatch	blend	choose a blend routine by format or flags
+area_set	area	build or modify a rectangle (set, move, grow, join)
+area_test	area	test a rectangle against another (inside, outside, equal, intersect)
+area_clip	area	intersect, subtract or clip rectangles to a bound
+point_op	area	set, swap, transform or compare points
+bounds_compute	area	compute the bounding box of a shape, arc, line or record
+reach_compute	area	compute how far a paint (shadow, knob, stroke, glow) reaches past its box
+sqrt	math	integer or fixed square root
+trig	math	sine, cosine, atan, angle, turn arithmetic
+angle_normalise	math	wrap, normalise or convert an angle or turn
+divide_round	scale	integer division with floor, truncate or rounding rule
+multiply_scale	scale	multiply then divide integers (wide product, scaling)
+clamp_snap	scale	clamp, snap or fold a value to a range or step
+interpolate	math	linear or bezier interpolation, mapping, easing
+random_number	math	pseudo-random numbers
+hash_name	hash	hash or compare a name or key
+decimal_parse	number_text	parse or measure a decimal number or number string
+fixed_float_convert	number_text	convert between fixed point and float
+walk_tree_pre	tree_walk	visit tree nodes pre-order or by index range, children, siblings
+walk_next_shown	tree_walk	find the next or first shown or drawn node
+climb_parents	tree_walk	walk up the parent chain to find an ancestor or accumulate along it
+find_node	lookup	find a node or record by id, key, name or position
+node_add	tree_build	append or build a node, record, child, row or block
+node_free	tree_build	drop, free or reset nodes, trees or blocks
+tree_enter_leave	tree_build	enter or leave a tree, scope or repeat instance
+tree_list	tree_build	global list of trees, layers, modals, scrims
+size_resolve	layout	resolve a size spec to pixels (percent, content, min, max, mm)
+size_bound	layout	read a bound or bound-expression size
+margin_pad_sum	layout	sum margins, padding, borders or insets along an axis
+track_split	layout	split room into tracks or cells (flex, grid, equal tracks, gaps)
+align_place	layout	place a child by alignment, flow, cell or anchor
+measure_content	layout	measure content, text extent or intrinsic size of a node
+relayout	layout	run or schedule a layout pass, mark dirty for layout
+text_measure	text	measure or wrap text lines
+fit_scale	layout	compute fit, scale, rotate or turn for a picture or knob
+look_state	look	resolve, make, share or switch look (style) entries and state bits
+look_fade	look	animate or fade a look, swap, opacity layer
+paint_resolve	paint	resolve which paint, colour, fill or border a node uses
+paint_test	paint	test whether a node paints a box, fill or is opaque
+paint_node	paint	draw a node, fill, border, scrollbar, text or kind
+dirty_invalidate	refresh	mark, merge, flush or invalidate dirty areas
+refresh_frame	refresh	frame timing, refresh bands, frame callbacks and timers
+scroll_op	input	scroll position, room, snap, sweep, bars, into view
+focus_op	input	focus walk, ring, take, repaint
+hit_test	input	hit test, pick, press box, grab area, candidate
+drag_op	input	drag gesture, value follows finger, drag maths
+action_fire	action	fire an action, send event, report a value or field
+key_binding	binding	read, track or sync bound keys and trace keys
+patch_apply	binding	patch a record or tree in place from a changed document
+virtual_list	tree_build	virtualised list window, items, park, view
+debug_dump	generic	debug or report output
+shape_load	shapes	load, place, size or read a shape
+shape_text	shapes	read, paint or measure a shape's text run
+shape_cache	shapes	keep, hold, snapshot or release cached shape pixels and runs
+run_table	repeat	run tables, instances, slots, hidden bits, turn tables
+bit_flag_op	generic	set, test or clear bits and flags
+list_grow	container	append to or search a growable or sorted list
+memory_misc	memory	allocate, free, zero or copy generic memory
+accessor_trivial	generic	trivial getter, type check or one-line wrapper
+init_deinit	generic	module init, deinit, register or unregister
+other	generic	none of the above (say what in the description)
+key_read	binding	read one stated key or property of a node, with a fallback or default
+value_test	binding	test a property of a value, expression or key (is it a route, does it tick, is it conditional)
+expr_eval	expression	evaluate an expression, program or reserved name to a number
+expr_compile	expression	compile a value or expression text into a program or trace
+expr_reads	expression	compute which names, state keys or ticks a value or expression reads
+binding_read	binding	read a bound value from state into a node and report whether it changed
+binding_write	binding	write a value back to its bound state key, report or fire change
+repeat_count	repeat	count instances, parts or shapes of a repeat
+repeat_instance	repeat	open, place or evaluate one repeat instance
+repeat_build	repeat	build children or rows from list items or a repeat template
+repeat_classify	repeat	classify a repeat value as constant, per index or per total
+span_blend_color	blend	blend one colour into a run of pixels with opacity or coverage
+span_blend_image	blend	blend an image or source buffer into a run of pixels
+span_blend_mask	blend	blend through a per-pixel mask or coverage buffer (glyphs, shadows)
+json_parse	parse	tokenise or parse a JSON stream into nodes; start, end or name a node
+node_read	parse	read a typed value (int, float, text, key) out of a parsed node
+string_compare	text_string	compare two strings or keys by length and bytes
+string_search	text_string	find a word, character or substring in text or a list
+string_format	text_string	format numbers, quoted strings or joined names into a text buffer
+text_decode	text_string	decode UTF-8, surrogates, base64 or escapes
+string_copy	text_string	copy, duplicate, measure or concatenate strings
+scope_frame	expression	push, pop, keep or look up a scope frame, table or prefix
+state_document	binding	build, rebuild or merge the global state document and its slots
+motion_curve	anim	evaluate an easing or animation curve at a time fraction
+anim_drive	anim	start, step, settle, pause or stop an animation or its tracks
+timer_op	anim	create, pause, resume, delete or run a timer or its callback
+event_dispatch	event	register, send or deliver an event or event callback
+memory_pool	memory	allocator internals: split, merge, trim, find or account heap blocks
+align_round	memory	round an address or size up or down to an alignment
+cache_entry	cache	look up, add, compare, evict or free a cache entry
+display_config	display	display resolution, density, shape, inset, rotation or size classes
+keyboard_op	input	on-screen keyboard layout, pages, keys and their rectangles
+pointer_input	input	read or deliver pointer, touch or gesture input
+font_glyph	text	find a glyph, its descriptor, bitmap, advance or kerning
+image_decode	image	open, decode, inflate or read the header of an image or bundle
+file_io	memory	open, read, seek or close a file through a driver
+list_link	container	insert, remove, find or walk a linked list
+error_report	generic	map, log or report an error or refusal
+project_3d	scene3d	3D projection, faces, hulls, depth sort or turn of a scene
+theme_palette	look	theme palette, colour tokens or theme switching
+budget_check	memory	check a document or pool against a memory or size budget
