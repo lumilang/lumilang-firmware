@@ -69,6 +69,8 @@
   "A plugin's logic, on this machine (tier 1)": 13,
   "A pool too full for a transform fails that draw, not the panel": 2,
   "A procedural fill is the same in every band": 184,
+  "The pixel meter counts what a draw rasterises": 60,
+  "A patch, a finger's path and a key walk draw and report what they should": 30,
   "A render is in its board's colour format": 3,
   "A replaced, refused or cleared document returns its memory": 1,
   "A scale draws the same in every band": 30,
