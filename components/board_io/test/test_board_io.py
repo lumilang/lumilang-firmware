@@ -367,6 +367,34 @@ def check_frame_gate(directory):
         check(ran is not None and ran.returncode != 0, f"frame gate mutant not caught: {what}")
 
 
+RECOVERY_TEST = COMPONENT / "test" / "test_board_io_ppa_recovery.c"
+
+
+def ppa_recovery_run(directory, name, source):
+    """test_board_io_ppa_recovery.c built with `source` as the policy; its exit code and output, or None where it does not build."""
+    program = Path(directory) / name
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+                            str(RECOVERY_TEST), str(source)], capture_output=True, text=True)
+    return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
+
+
+def check_ppa_recovery(directory):
+    """HW-93: the PPA's retry waits double to a ceiling, a job that ends clears them, five failures in ten minutes latch; each rule's
+    mutant fails the scripted failures."""
+    run = ppa_recovery_run(directory, "ppa_recovery", COMPONENT / "board_io_ppa_recovery.c")
+    check(run is not None and run.returncode == 0, f"test_board_io_ppa_recovery: {run.stdout.strip() if run else 'does not build'}")
+    for what, old, new in (("the wait does not double", "recovery->backoff_ms * 2;", "recovery->backoff_ms;"),
+                           ("the wait has no ceiling", "doubled > BOARD_IO_PPA_BACKOFF_CEILING_MS ?", "0 ?"),
+                           ("the window is ignored", "now_us - oldest_us <= BOARD_IO_PPA_FAILURE_WINDOW_US", "1"),
+                           ("the first failure latches", "if (oldest_us && now_us", "if (now_us"),
+                           ("a job's end keeps the wait", "recovery->backoff_ms = 0;", ""),
+                           ("every end is a recovery", "recovery->on_trial = false;", ""),
+                           ("a latched PPA is retried", "return recovery->dead || (", "return ("),
+                           ("the wait is not kept", "now_us < recovery->retry_us", "now_us < 0")):
+        ran = ppa_recovery_run(directory, "mutant_ppa_recovery", mutated(directory, "board_io_ppa_recovery.c", old, new))
+        check(ran is not None and ran.returncode != 0, f"ppa recovery mutant not caught: {what}")
+
+
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
@@ -774,6 +802,7 @@ def main():
         check_tab5_holds(directory)
         check_charge_parser(directory)
         check_frame_gate(directory)
+        check_ppa_recovery(directory)
         check_new_board_files()
         check_new_board_refusals()
         check_tab5_revisions(program)

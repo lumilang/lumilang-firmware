@@ -211,17 +211,18 @@ typedef void (*board_io_dsi_copied_t)(void *context);
 int board_io_dsi_parts_left(void);
 
 /* @req HW-93. PPA job times since the last read (then cleared): count, slowest and 99th percentile (a power-of-two bound) in
- * microseconds; timeouts and areas the guard sent to the CPU since boot. */
+ * microseconds; timeouts, areas the guard sent to the CPU, PPA recoveries and the back-off now (0: none) in ms since boot. */
 typedef struct {
-    uint32_t jobs, max_us, p99_us, timeouts, guarded;
+    uint32_t jobs, max_us, p99_us, timeouts, guarded, recoveries, backoff_ms;
 } board_io_ppa_stats_t;
 void board_io_dsi_ppa_stats(board_io_ppa_stats_t *out);
 
 /* @req HW-93. WORKAROUND(esp-idf#19096): dev-only PPA switches -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662.
- * `words` is empty (read) or guard=0|1 timeout=0|1 pace=0|1, stored for the next boot; `out` is JSON. False: refused. */
+ * `words` is empty (read) or guard=0|1 timeout=0|1 pace=0|1, stored for the next boot, and lose=N, for this boot: the next N jobs lose
+ * their end event. `out` is JSON. False: refused. */
 bool board_io_dsi_ppa_options(const char *words, char *out, size_t size);
 
-/* @req HW-93. True once a PPA job outlived its timeout: the CPU copies every flush until the next boot. */
+/* @req HW-93. True once the PPA hung too often (or could not be reset): the CPU copies every flush until the next boot. */
 bool board_io_dsi_ppa_dead(void);
 
 /* @req HW-93. Frames the scan-out finished since the last read, those later than 30 ms after the one before, and the longest gap.

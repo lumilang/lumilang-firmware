@@ -3,7 +3,7 @@
 # board_io_line.c is host-only for now; an image takes it by adding its field table (setupfields.py line-fields) to tools/firmware_headers.py.
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_revision_i2c.c" "board_io_bus.c" "board_io_panel.c"
-         "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_touch.c" "board_io_chsc6x.c"
+         "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_ppa_recovery.c" "board_io_touch.c" "board_io_chsc6x.c"
          "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c"
          "board_io_screen.c" "board_io_flush_cost.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c" "board_io_letter.c"
     INCLUDE_DIRS "include"
@@ -17,6 +17,9 @@ idf_component_register(
 # source fails the configure, as a silent no-op would build an image without the fix. A tree that cannot be written warns:
 # board_io_ppa_may_lose_end() still keeps the jobs the fix is for off the PPA.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION AND IDF_TARGET STREQUAL "esp32p4")
+    # ppa_reset() in board_io_dsi.c ends a hung job in the driver's own structures, which only its private header declares.
+    target_include_directories(${COMPONENT_LIB} PRIVATE "$ENV{IDF_PATH}/components/esp_driver_ppa/src")
+    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_dma idf::esp_hal_dma idf::esp_hal_ppa)
     set(patch_file "${CMAKE_CURRENT_LIST_DIR}/patches/0001-esp-idf-ppa-srm-quarter-turn-fifo-workaround.patch")
     execute_process(COMMAND git apply --check -p1 "${patch_file}" WORKING_DIRECTORY "$ENV{IDF_PATH}"
                     RESULT_VARIABLE needs_apply OUTPUT_QUIET ERROR_QUIET)
