@@ -43,8 +43,11 @@ typedef struct {
     uint8_t stop_bits;   /* 1 or 2 */
 } cap_uart_format_t;
 
-/* The grant plugc compiled into this image for `plugin_id`; NULL when its manifest declares none. */
+/* The first grant plugc compiled into this image for `plugin_id`; NULL when its manifest declares none. */
 const cap_uart_grant_t *cap_uart_grant_for(const char *plugin_id);
+
+/* `plugin_id`'s grant on exposed port `port`; NULL when its manifest grants it none there. */
+const cap_uart_grant_t *cap_uart_grant_for_port(const char *plugin_id, uint8_t port);
 
 /* A handle (> 0) on the grant's port with a ring of the grant's rx_ring bytes, or an error. */
 int32_t cap_uart_open(const cap_uart_grant_t *grant, const cap_uart_format_t *format);

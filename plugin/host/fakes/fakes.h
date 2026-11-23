@@ -538,11 +538,14 @@ int fake_neighbours_lock_depth(void);                                  /* 0 betw
 /* ------------------------------------------ uart (the real capability, with a
  * mock port behind it) @req PLG-105                                          */
 
-/* Port 0 is exposed and loops its TX back into its RX ring; the FIFO takes at most `fifo_room` bytes a write. */
+/* Ports 0..port_count-1 are exposed, each looping its TX back into its own RX ring; the FIFO takes at most `fifo_room`
+ * bytes a write. */
 void fake_uart_expose(uint8_t port_count, size_t fifo_room, bool loopback);
-/* Bytes from the peer, into the ring; past the ring they are dropped and counted, as a FIFO overflow. */
-void fake_uart_inject(const uint8_t *bytes, size_t length);
-bool fake_uart_open(void);                    /* the port's driver is installed */
-uint32_t fake_uart_baud(void);
+/* Bytes from the peer, into a port's ring; past the ring they are dropped and counted, as a FIFO overflow. */
+void fake_uart_inject_port(uint8_t port, const uint8_t *bytes, size_t length);
+void fake_uart_inject(const uint8_t *bytes, size_t length);   /* port 0 */
+bool fake_uart_open_port(uint8_t port);       /* the port's driver is installed */
+bool fake_uart_open(void);                    /* port 0's */
+uint32_t fake_uart_baud(void);                /* port 0's */
 uint32_t fake_uart_last_timeout(void);
 int fake_uart_lock_depth(void);

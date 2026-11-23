@@ -25,10 +25,12 @@ static const board_port_t *row(char kind, uint8_t index)
 void panel_ports_start(const char *board)
 {
     snprintf(s_board, sizeof s_board, "%s", board ? board : "");
-    for (uint8_t index = 0; index < 2; index++) {
+    for (uint8_t index = 0; index < 4; index++) {   /* two I2C buses, up to four UARTs (HW-58) */
         const board_port_t *i2c = row('i', index), *uart = row('u', index);
         if (i2c) ESP_LOGI(TAG, "plugin I2C bus %u: sda %d scl %d", index, i2c->sda_or_tx, i2c->scl_or_rx);
-        if (uart) ESP_LOGI(TAG, "plugin UART %u: tx %d rx %d on UART_NUM_1", index, uart->sda_or_tx, uart->scl_or_rx);
+        if (uart) {
+            ESP_LOGI(TAG, "plugin UART %u: tx %d rx %d on UART_NUM_%u", index, uart->sda_or_tx, uart->scl_or_rx, index + 1u);
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 #pragma once
-/* Where the port is. The device's is UART_NUM_1 on the board's exposed pins (uart_backend_esp.c); a host test
- * supplies a mock. @req PLG-105 */
+/* Where the ports are. The device's port n is UART_NUM_1 + n on the board's exposed pins (uart_backend_esp.c); a host
+ * test supplies a mock. @req PLG-105 */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

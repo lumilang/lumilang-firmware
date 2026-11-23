@@ -19,15 +19,26 @@ static uint32_t uart_received_length;
 
 static inline void cap_uart_wasm_release(void *handle) { cap_uart_close((int32_t) (intptr_t) handle); }
 
-/* "baud data_bits parity stop_bits", parity 0 none, 1 even, 2 odd: a handle on the plugin's granted port. */
+/* "baud data_bits parity stop_bits [port]" as numbers in range, parity 0 none, 1 even, 2 odd; the port is -1 when absent. */
+static inline bool cap_uart_wasm_fields(const char *arguments, int32_t field[5])
+{
+    if (!cap_wasm_numbers(arguments, field, 5)) {
+        field[4] = -1;   /* four numbers: no port named */
+        if (!cap_wasm_numbers(arguments, field, 4)) return false;
+    }
+    return field[0] >= 0 && field[1] >= 0 && field[1] <= 8 && field[2] >= 0 && field[2] <= 2 && field[3] >= 0 &&
+           field[3] <= 2 && field[4] >= -1 && field[4] <= 255;
+}
+
+/* A handle on the plugin's grant on the given port, or its first grant without one. */
 static inline int32_t cap_uart_wasm_open(const char *arguments)
 {
-    int32_t field[4];
-    if (!cap_wasm_numbers(arguments, field, 4) || field[0] < 0 || field[1] < 0 || field[1] > 8 || field[2] < 0 ||
-        field[2] > 2 || field[3] < 0 || field[3] > 2)
-        return CAP_UART_ERR_ARGUMENT;
+    int32_t field[5];
+    if (!cap_uart_wasm_fields(arguments, field)) return CAP_UART_ERR_ARGUMENT;
     const cap_uart_format_t format = {(uint32_t) field[0], (uint8_t) field[1], "NEO"[field[2]], (uint8_t) field[3]};
-    int32_t handle = cap_uart_open(cap_uart_grant_for(CAP_GRANT_ID), &format);
+    const cap_uart_grant_t *grant =
+        field[4] < 0 ? cap_uart_grant_for(CAP_GRANT_ID) : cap_uart_grant_for_port(CAP_GRANT_ID, (uint8_t) field[4]);
+    int32_t handle = cap_uart_open(grant, &format);
     if (handle > 0 && cap_wasm_track(cap_wasm_current_app(), (void *) (intptr_t) handle, cap_uart_wasm_release) != ESP_OK) {
         cap_uart_close(handle);
         return CAP_UART_ERR_FULL;

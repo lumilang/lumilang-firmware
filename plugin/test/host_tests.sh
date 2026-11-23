@@ -135,7 +135,7 @@ $CC -o "$OUT/test_cap_i2c" test_cap_i2c.c ../caps/cap_i2c/cap_i2c.c ../host/fake
     -I../caps/cap_i2c/include -I../host/fakes -I../host/shim
 run test_cap_i2c
 $CC -o "$OUT/test_cap_uart" test_cap_uart.c ../caps/cap_uart/cap_uart.c ../host/fakes/fake_cap_uart.c \
-    -I../caps/cap_uart/include -I../host/fakes -I../host/shim
+    -I../caps/cap_uart/include -I../caps/cap_wasm/include -I../host/fakes -I../host/shim
 run test_cap_uart
 
 # The ble capability's scan, table, cursor and advertisement parser over a mock radio. @req PLG-109

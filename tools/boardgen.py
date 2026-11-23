@@ -512,6 +512,8 @@ def env_header(docs):
 # The console UART0's TX/RX and the USB-Serial-JTAG D-/D+ per chip (ESP-IDF soc/<chip>/include/soc/*_pins.h). @req HW-58
 CONSOLE_PINS = {"ESP32": {1, 3}, "ESP32-S2": {43, 44}, "ESP32-S3": {43, 44, 19, 20}, "ESP32-C3": {21, 20, 18, 19},
                 "ESP32-C6": {16, 17, 12, 13}, "ESP32-P4": {37, 38, 24, 25}}
+# The UARTs a chip has besides UART0, the console: plugin port n is UART_NUM_1 + n (SOC_UART_HP_NUM - 1). @req HW-58
+PLUGIN_UARTS = {"ESP32": 2, "ESP32-S2": 1, "ESP32-S3": 2, "ESP32-C3": 1, "ESP32-C6": 1, "ESP32-P4": 4}
 PORT_RESERVED_MAX = 8   # board_port_t.reserved
 
 
@@ -540,7 +542,7 @@ def uart_port(board, name, entry):
 
 def plugin_ports(board):
     """HW-58: (kind, index, pin a, pin b, reserved addrs) per `buses:` entry with `plugins: true`; I2C is (sda, scl),
-    UART (tx, rx), one UART at most."""
+    UART (tx, rx), at most as many UARTs as the chip has besides UART0."""
     i2c, parts, out = check_i2c(board), i2c_parts(board), []
     for name, entry in (board.get("buses") or {}).items():
         if not isinstance(entry, dict) or not entry.get("plugins"):
@@ -549,9 +551,11 @@ def plugin_ports(board):
         if name in i2c:
             out.append(("i2c", index, *i2c[name], i2c_port(board, name, entry, i2c[name], parts)))
         elif isinstance(entry.get("tx"), int) and isinstance(entry.get("rx"), int):
-            if index:
-                raise SystemExit(f"{board['id']}: UART {name!r} is a second plugin UART; plugins get one. Fix: drop one")
-            out.append(("uart", 0, *uart_port(board, name, entry), []))
+            chip = (board.get("mcu") or {}).get("chip")
+            if index >= PLUGIN_UARTS.get(chip, 1):
+                raise SystemExit(f"{board['id']}: UART {name!r} is plugin UART {index + 1}; {chip} has "
+                                 f"{PLUGIN_UARTS.get(chip, 1)} besides the console. Fix: drop one")
+            out.append(("uart", index, *uart_port(board, name, entry), []))
         else:
             raise SystemExit(f"{board['id']}: bus {name!r} says `plugins: true` and is neither I2C nor UART. "
                              f"Fix: give it sda and scl, or tx and rx")

@@ -16,17 +16,24 @@ static struct {
 } s_ports[CAP_UART_HANDLES_MAX];
 static uint8_t s_generation;
 
-/* plugc's table for the set (plugin_set.c); a set with no grant links these. */
-__attribute__((weak)) const cap_uart_grant_t uart_grants[1];
+/* plugc's table for the set (plugin_set.c), of unstated length: a one-row stand-in would make a second row read past
+ * it. A set with no grant leaves the table unresolved and links the count's 0. */
+extern const cap_uart_grant_t uart_grants[] __attribute__((weak));
 __attribute__((weak)) const size_t uart_grant_count;
 
-const cap_uart_grant_t *cap_uart_grant_for(const char *plugin_id)
+/* `plugin_id`'s grant on `port`, or its first when `port` is negative. */
+static const cap_uart_grant_t *grant_of(const char *plugin_id, int port)
 {
     for (size_t index = 0; plugin_id && index < uart_grant_count; index++) {
-        if (!strcmp(uart_grants[index].owner, plugin_id)) return &uart_grants[index];
+        if (!strcmp(uart_grants[index].owner, plugin_id) && (port < 0 || uart_grants[index].port == port))
+            return &uart_grants[index];
     }
     return NULL;
 }
+
+const cap_uart_grant_t *cap_uart_grant_for(const char *plugin_id) { return grant_of(plugin_id, -1); }
+
+const cap_uart_grant_t *cap_uart_grant_for_port(const char *plugin_id, uint8_t port) { return grant_of(plugin_id, port); }
 
 static void with_table(bool enter)
 {

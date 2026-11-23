@@ -723,7 +723,12 @@ def check_plugin_ports(boards):
     allowed = copy.deepcopy(boards["esp32-2424s012"])
     allowed["buses"]["uart"].update(plugins=True, console="allow")
     check(boardgen.plugin_ports(allowed) == [("uart", 0, 21, 20, [])], "esp32-2424s012: `console: allow` exposes it")
-    ports_refused("dis03024h", lambda board: board["buses"].update(uart2={"tx": 25, "rx": 32, "plugins": True}), "second")
+    two = copy.deepcopy(boards["dis03024h"])
+    two["buses"].update(uart2={"tx": 25, "rx": 32, "plugins": True})
+    check(boardgen.plugin_ports(two)[-2:] == [("uart", 0, 17, 16, []), ("uart", 1, 25, 32, [])],
+          "dis03024h: a second UART is plugin port 1, as an ESP32 has two besides the console")
+    ports_refused("dis03024h", lambda board: board["buses"].update(uart2={"tx": 25, "rx": 32, "plugins": True},
+                                                                   uart3={"tx": 26, "rx": 33, "plugins": True}), "has 2")
     ports_refused("dis03024h", lambda board: board["buses"]["sd"].update(plugins=True), "neither")
     header = boardgen.ports_header([boards["m5dial"]])
     check('{"m5dial", \'i\', 0, 13, 15, 0, {0}},' in header, f"m5dial: board_ports.h row changed: {header}")

@@ -376,6 +376,20 @@ def test_a_hardware_grant_is_compiled_and_shown():
           lines)
     words = mkstore.hardware_text({"ble": ble})
     check("and the store names the device and its services", words == "BLE device ATC_*, services 181a, 180f", words)
+    two = [{"port": 0, "baud_max": 256000, "rx_ring": 1024}, {"port": 1, "baud_max": 115200, "rx_ring": 512}]
+    lines = "\n".join(plugc.hardware_grants([dict(plugs[0], hardware={"uart": two})], resolved["components"]))
+    check("a list grants each of its ports (PLG-105)",
+          '{"sensor-echo-wasm", 0, 256000, 1024},' in lines and '{"sensor-echo-wasm", 1, 115200, 512},' in lines
+          and "uart_grant_count = 2" in lines, lines)
+    words = mkstore.hardware_text({"uart": two})
+    check("and the store names both", words == "UART 0 up to 256000 baud, a 1024-byte receive ring; "
+                                              "UART 1 up to 115200 baud, a 512-byte receive ring", words)
+    why = None
+    try:
+        plugc.hardware_grants([dict(plugs[0], hardware={"uart": [two[0], dict(two[1], port=0)]})], resolved["components"])
+    except plugc.Refused as refusal:
+        why = str(refusal)
+    check("a port granted twice is refused", why is not None and "twice" in why, why or "returned")
 
 
 def _write(path, obj):
