@@ -1008,6 +1008,33 @@ static void two_layers_showing_one_picture_fetch_it_each(void)
     else passed();
 }
 
+#define DOC_HIDDEN_PICTURE \
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[" \
+    "{\"type\":\"image\",\"id\":\"first\",\"src\":\"https://example.invalid/a.png\",\"width\":40,\"height\":40}," \
+    "{\"type\":\"box\",\"id\":\"away\",\"hidden\":\"{away == 1}\",\"children\":[" \
+    "{\"type\":\"image\",\"id\":\"pic\",\"src\":\"https://example.invalid/b.png\",\"width\":40,\"height\":40}]}," \
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":\"after\"}]}}"
+
+/* @req PLG-95 */
+static void a_hidden_parts_link_picture_takes_no_slot_until_it_shows(void)
+{
+    lumilang_report_t report;
+    esp_err_t status;
+    world();
+    rig_load(DOC_HIDDEN_PICTURE, "{\"away\":1}", &report);
+    rig_run(rig_now() + 5);
+    int hidden = pictures_wanted();
+    bool text_kept = !strcmp(rig_text("txt"), "after");
+    patch_state("{\"away\":0}", &report, &status);
+    rig_run(rig_now() + 5);
+    int showing = pictures_wanted();
+    start("a link picture in a hidden part has no slot that names the record after it, and the part showing takes one");
+    if (hidden != 1 || !text_kept || showing != 2)
+        broke("%d slot(s) asked for with the picture hidden (want the first picture's 1), the label after it %s, %d with it shown (want 2).",
+              hidden, text_kept ? "kept" : "lost", showing);
+    else passed();
+}
+
 #define DOC_SHAPES(id) "{\"lumilang\":1,\"root\":{\"type\":\"shapes\",\"id\":\"" id "\",\"width\":40,\"height\":20,\"children\":[{\"type\":\"box\",\"width\":4,\"height\":4}]}}"
 #define DOC_COVER(opacity) "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"id\":\"cover\",\"width\":\"fill\",\"height\":\"fill\",\"style\":{\"background-color\":\"#204060\",\"background-opacity\":" opacity "}}}"
 
@@ -1220,6 +1247,7 @@ int main(void)
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
+    a_hidden_parts_link_picture_takes_no_slot_until_it_shows();
     a_layer_that_covers_the_glass_hides_what_lies_beneath();
     a_layer_stays_up_when_the_screen_is_swapped();
     a_streamed_document_is_the_same_document();
