@@ -1,0 +1,5 @@
+# Profile size-floor (PANEL_LVGL_PROFILE=size-floor): the smallest working LVGL; a document that needs a dropped capability is refused (UI-180).
+CONFIG_PANEL_LVGL_BLEND_MODES=n
+CONFIG_PANEL_LVGL_PREMULTIPLIED=n
+CONFIG_PANEL_LVGL_A8_TARGET=n
+CONFIG_PANEL_LVGL_RECOLOUR=n

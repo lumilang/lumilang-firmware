@@ -3,7 +3,19 @@
 config LV_DRAW_SW_SUPPORT_RGB888 # ignore: multiple-definition
 	default n if LV_COLOR_DEPTH < 24
 
-# Off in every shipped image. The smallest working build sets it (PANEL_LVGL_SMALL=1 in plugc, sdkconfig.small).
-config PANEL_LVGL_SMALL_IMAGE
-	bool "Drop the LVGL blend modes, premultiplied and A8 destinations and recolour"
-	default n
+# One flag per LVGL capability a build may drop, named by what it keeps and on in every shipped image; panel/BUILD-FLAGS.md documents each (UI-180).
+config PANEL_LVGL_BLEND_MODES
+	bool "Keep LVGL's additive, subtractive, multiply and difference blend modes"
+	default y
+
+config PANEL_LVGL_PREMULTIPLIED
+	bool "Keep LVGL's blend into a premultiplied ARGB8888 layer"
+	default y
+
+config PANEL_LVGL_A8_TARGET
+	bool "Keep LVGL's blend into an A8 layer"
+	default y
+
+config PANEL_LVGL_RECOLOUR
+	bool "Keep LVGL's picture recolour and colour key"
+	default y

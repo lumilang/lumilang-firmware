@@ -7,9 +7,10 @@ Builds test_lvgl_patches.c and test_lvgl_paths.c (UI-176: the blend and recolour
 against harness.py's host LVGL (the patched build every host tier takes) and runs both. Exit 0 passed, 1 failed, 2 could not build.
 
     python3 panel/test/test_lvgl_patches.py --print     # only test_lvgl_paths: write its goldens table to stdout
-    LUMILANG_LV_SMALL=1 python3 panel/test/test_lvgl_patches.py   # the small image's LVGL: every path of test_lvgl_paths fails
+    PANEL_LVGL_PROFILE=size-floor python3 panel/test/test_lvgl_patches.py   # LVGL as the size-floor profile builds it: every path of test_lvgl_paths fails
+    python3 panel/test/test_lvgl_patches.py --paths     # only test_lvgl_paths (test_lvgl_flags.py)
 
-@req CAP-1 @req REG-7 @req MEA-8 @req UI-171 @req UI-176
+@req CAP-1 @req REG-7 @req MEA-8 @req UI-171 @req UI-176 @req UI-180
 """
 import subprocess
 import sys
@@ -21,19 +22,21 @@ import harness  # noqa: E402
 
 
 def build(library, name):
-    program = harness.BUILD / name
+    stem = name + "".join(f"_off-{flag.lower()}" for flag in harness.LV_FLAGS_OFF)   # variants of test_lvgl_flags.py build side by side
+    program = harness.BUILD / stem
     objects, _ = harness.compile_all([(HERE / f"{name}.c", name)], [harness.OPT, "-std=gnu17", "-g", f"-I{HERE}"] + harness.lv_flags(harness.WITH_OBJECTS),
-                                     harness.BUILD / f"obj-{name}", name)
+                                     harness.BUILD / f"obj-{stem}", name)
     harness.link(objects, program, extra=[str(library), f"-Wl,-rpath,{library.parent}"])
     return program
 
 
 def main():
     printing = "--print" in sys.argv[1:]
+    paths_only = printing or "--paths" in sys.argv[1:]
     try:
         library = harness.build_lvgl(quiet=True, depth=harness.WITH_OBJECTS)
         programs = [(build(library, name), arguments) for name, arguments in (("test_lvgl_patches", []), ("test_lvgl_paths", sys.argv[1:]))
-                    if not printing or name == "test_lvgl_paths"]
+                    if not paths_only or name == "test_lvgl_paths"]
     except harness.Refused as refused:
         print(f"test_lvgl_patches: could not build: {refused}", file=sys.stderr)
         return 2

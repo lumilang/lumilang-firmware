@@ -1,7 +1,7 @@
 /* UI-176: the LVGL blend and recolour paths the small image may drop, drawn against goldens. A LumiLang document asks for none of them
  * (no blend mode, no A8 or premultiplied layer, no recolour or colour key), so the draw layer is driven directly.
  * Each case runs in a child (a build that cut its path asserts, which kills the process) and reports a hash of the frame it drew.
- * test_lvgl_patches.py runs it; with --print it writes the goldens table (test_lvgl_paths_goldens.h). */
+ * test_lvgl_patches.py runs it, test_lvgl_flags.py reads each line's [flag]; with --print it writes the goldens table (test_lvgl_paths_goldens.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -236,6 +236,15 @@ static void case_name(const test_case_t *test, char *name, size_t size)
         snprintf(name, size, "%s %s of a %s onto %s", MODE_NAME[test->mode], test->look == TURNED ? "turned" : "plain", SOURCE_NAME[test->source], DESTINATION_NAME[test->destination]);
 }
 
+/* The PANEL_LVGL_<FLAG> (panel/BUILD-FLAGS.md) whose off build cuts this case; "always" for a case no flag cuts. */
+static const char *flag_of(const test_case_t *test)
+{
+    if (test->destination == TO_PREMULTIPLIED_LAYER) return "PREMULTIPLIED";
+    if (test->destination == TO_A8_LAYER) return "A8_TARGET";
+    if (test->look >= RECOLOURED) return test->source == FROM_A8 ? "always" : "RECOLOUR";   /* an A8 picture in a colour is no recolour path */
+    return test->mode == LV_BLEND_MODE_NORMAL ? "always" : "BLEND_MODES";
+}
+
 static const struct { const char *name; uint32_t hash; } GOLDEN[] = {
 #include "test_lvgl_paths_goldens.h"
 };
@@ -273,7 +282,7 @@ int main(int argc, char **argv)
             continue;
         }
         const char *verdict = verdict_of(&cases[index], name, outcome, hashes);
-        printf("%s  %s%s%s\n", verdict ? "FAIL" : "ok  ", name, verdict ? ": " : "", verdict ? verdict : "");
+        printf("%s  [%s] %s%s%s\n", verdict ? "FAIL" : "ok  ", flag_of(&cases[index]), name, verdict ? ": " : "", verdict ? verdict : "");
         failures += verdict != NULL;
     }
     if (!print) printf("%zu paths drawn, %d failed\n", count, failures);

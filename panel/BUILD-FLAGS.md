@@ -1,0 +1,83 @@
+# LVGL build flags
+
+One flag per piece of LVGL a build may drop. A flag is named by what it keeps and is on in every shipped image; a profile is a
+list of flags turned off (`panel/sdkconfig.lvgl-<name>`). `PANEL_LVGL_PROFILE=<name>` selects one in `plugin/plugc.py` and in the
+host harness, and on the host `PANEL_LVGL_<FLAG>=0` turns one flag off. `tools/lvgl_flags_check.py check` fails on a flag without an
+entry here and an entry without a flag; a `planned` entry is a name reserved for a pending change and is no flag yet (UI-180).
+
+Costs are LVGL flash [chip link, lab, set launcher + lumilang-remote + mqtt-link]: `tools/lvglcensus.py measure`'s total (code and read-only
+data of LVGL's input sections in `panel.map`) of an image built with the flag alone off, against the default image of the same commit
+(0b4b8a65 plus this change; a base-commit default image has the identical per-module census). A level of the default image's LVGL
+is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the four flags are nearly additive: the four add up to within 4 B of the profile's on both chips.
+
+## Profile default
+
+- **Turns off:** nothing; every flag on, as every shipped image is built.
+- **Selected by:** `PANEL_LVGL_PROFILE` unset or `default`.
+
+## Profile size-floor
+
+- **Turns off:** every flag below that lists it.
+- **Costs:** LVGL flash [chip link, lab] against the default image: esp32c3-4mb 98,297 → 85,538 B (−12,759 B, −12.98 % of the default image's LVGL), esp32s3-4mb 133,824 → 110,767 B (−23,057 B, −17.23 %); the per-module census equals the one of the small image built from the base commit (`PANEL_LVGL_SMALL=1`) on both chips.
+- **Selected by:** `PANEL_LVGL_PROFILE=size-floor`; the smallest working LVGL, to show how small LumiLang plus LVGL can be. No shipped image is one, and a document that needs a dropped capability is refused there.
+
+## PANEL_LVGL_BLEND_MODES
+
+- **Keeps:** the additive, subtractive, multiply and difference blend modes of pictures and shapes (the normal mode is always kept).
+- **Default:** on.
+- **Off in:** size-floor.
+- **Needed by:** no board and no LumiLang document today; a later document feature that blends, or a runtime picture asking for a mode.
+- **Costs:** LVGL flash with this flag alone off, [chip link, lab] against the default image: esp32c3-4mb −5,022 B (−5.11 % of the default image's LVGL), esp32s3-4mb −9,999 B (−7.47 %); esp32-4mb and esp32p4 not measured.
+- **Held by:** `panel/test/test_lvgl_paths.c` (the cases labelled BLEND_MODES, run by `panel/test/test_lvgl_patches.py`), and `panel/test/test_lvgl_flags.py` fails unless the build with this flag off cuts exactly those.
+- **Requirement:** UI-171, UI-176, UI-180.
+
+## PANEL_LVGL_PREMULTIPLIED
+
+- **Keeps:** blending into a premultiplied ARGB8888 layer.
+- **Default:** on.
+- **Off in:** size-floor.
+- **Needed by:** no board and no LumiLang document today; a later layer that LVGL composes in premultiplied form.
+- **Costs:** LVGL flash with this flag alone off, [chip link, lab] against the default image: esp32c3-4mb −3,454 B (−3.51 % of the default image's LVGL), esp32s3-4mb −8,332 B (−6.23 %); esp32-4mb and esp32p4 not measured.
+- **Held by:** `panel/test/test_lvgl_paths.c` (the cases labelled PREMULTIPLIED) and `panel/test/test_lvgl_flags.py`.
+- **Requirement:** UI-171, UI-176, UI-180.
+
+## PANEL_LVGL_A8_TARGET
+
+- **Keeps:** blending into an A8 layer (a one-byte mask).
+- **Default:** on.
+- **Off in:** size-floor.
+- **Needed by:** no board and no LumiLang document today; a later mask layer.
+- **Costs:** LVGL flash with this flag alone off, [chip link, lab] against the default image: esp32c3-4mb −1,088 B (−1.11 % of the default image's LVGL), esp32s3-4mb −1,420 B (−1.06 %); esp32-4mb and esp32p4 not measured.
+- **Held by:** `panel/test/test_lvgl_paths.c` (the cases labelled A8_TARGET) and `panel/test/test_lvgl_flags.py`.
+- **Requirement:** UI-171, UI-176, UI-180.
+
+## PANEL_LVGL_RECOLOUR
+
+- **Keeps:** a picture's recolour (a tint over the whole picture) and colour key; an A8 mask drawn in a colour is not this flag.
+- **Default:** on.
+- **Off in:** size-floor.
+- **Needed by:** no board and no LumiLang document today (LumiLang's image `tint` colours an A8 mask only); a later picture feature.
+- **Costs:** LVGL flash with this flag alone off, [chip link, lab] against the default image: esp32c3-4mb −3,193 B (−3.25 % of the default image's LVGL), esp32s3-4mb −3,310 B (−2.47 %); esp32-4mb and esp32p4 not measured.
+- **Held by:** `panel/test/test_lvgl_paths.c` (the cases labelled RECOLOUR) and `panel/test/test_lvgl_flags.py`.
+- **Requirement:** UI-171, UI-176, UI-180.
+
+## PANEL_LVGL_SWAP_RGB565
+
+- **Keeps:** the byte-swapped RGB565 draw code, for panels whose bus takes the high byte first.
+- **Status:** planned, not yet a switch; the change that makes it one is the byte-swapped draw code rework (display-fleet#4400).
+- **Needed by:** boards that set `swap_bytes`.
+- **Requirement:** UI-180.
+
+## PANEL_LVGL_IMAGE_CACHE
+
+- **Keeps:** LVGL's image and image-header caches.
+- **Status:** planned, not yet a switch; the change that makes it one is display-fleet#4417 (the caches that store nothing).
+- **Needed by:** a build that decodes pictures from a file or a compressed source at draw time.
+- **Requirement:** UI-180.
+
+## PANEL_LVGL_L8_TARGET
+
+- **Keeps:** blending into an L8 (one-byte grey) target.
+- **Status:** planned, not yet a switch; refused for default builds in display-fleet#4414 and checked in every shipped image by display-fleet#4421.
+- **Needed by:** one-colour and e-paper panels.
+- **Requirement:** UI-180.

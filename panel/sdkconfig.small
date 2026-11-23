@@ -1,2 +1,0 @@
-# The small image (PANEL_LVGL_SMALL=1): LVGL without the blend modes, premultiplied and A8 destinations and recolour (UI-171).
-CONFIG_PANEL_LVGL_SMALL_IMAGE=y
