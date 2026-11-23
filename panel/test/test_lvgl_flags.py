@@ -41,8 +41,8 @@ def main():
     for flag, outcomes in zip(harness.LV_CAPABILITIES, results):
         if outcomes is None:
             return 2
-        wrong = [f"{label}: {sorted(seen)}" for label, seen in outcomes.items() if seen != ({"FAIL"} if label == flag else {"ok"})]
-        if flag not in outcomes and flag not in NO_CASES:
+        wrong = [f"{label}: {sorted(seen)}" for label, seen in outcomes.items() if seen != ({"FAIL"} if flag in label.split("+") else {"ok"})]
+        if not any(flag in label.split("+") for label in outcomes) and flag not in NO_CASES:
             wrong.append("no case carries this flag")
         print(f"{'FAIL' if wrong else 'ok  '}  PANEL_LVGL_{flag} off: its cases fail, the others draw" + "".join(f"\n      {line}" for line in wrong))
         status |= bool(wrong)

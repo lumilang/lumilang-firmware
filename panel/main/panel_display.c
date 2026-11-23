@@ -1138,8 +1138,8 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
         }
     }
     if (!s_is_epd) {
-        lv_display_set_color_format(s_lv_disp, c->swap_bytes ? LV_COLOR_FORMAT_RGB565_SWAPPED
-                                                             : LV_COLOR_FORMAT_RGB565);
+        ESP_RETURN_ON_FALSE(PANEL_SWAP_RGB565 || !c->swap_bytes, ESP_ERR_NOT_SUPPORTED, TAG, "swap_bytes needs PANEL_LVGL_SWAP_RGB565");   /* @req HW-193 */
+        lv_display_set_color_format(s_lv_disp, c->swap_bytes ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565);
     }
     return ESP_OK;
 }

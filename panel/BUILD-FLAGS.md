@@ -8,7 +8,7 @@ entry here and an entry without a flag; a `planned` entry is a name reserved for
 Costs are LVGL flash [chip link, lab, set launcher + lumilang-remote + mqtt-link]: `tools/lvglcensus.py measure`'s total (code and read-only
 data of LVGL's input sections in `panel.map`) of an image built with the flag alone off, against the default image of the same commit
 (0b4b8a65 plus this change; a base-commit default image has the identical per-module census). A level of the default image's LVGL
-is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the four flags are nearly additive: the four add up to within 4 B of the profile's on both chips.
+is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the flags are not additive: the byte-swapped draw code holds copies of the blend-mode and recolour arms, so the swap flag and those two overlap.
 
 ## Profile default
 
@@ -18,7 +18,7 @@ is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the four flags
 ## Profile size-floor
 
 - **Turns off:** every flag below that lists it.
-- **Costs:** LVGL flash [chip link, lab] against the default image: esp32c3-4mb 98,297 → 85,538 B (−12,759 B, −12.98 % of the default image's LVGL), esp32s3-4mb 133,824 → 110,767 B (−23,057 B, −17.23 %); the per-module census equals the one of the small image built from the base commit (`PANEL_LVGL_SMALL=1`) on both chips; these figures predate `PANEL_LVGL_IMAGE_CACHE` joining the profile and are not remeasured with it.
+- **Costs:** LVGL flash [chip link, lab] against the default image: esp32c3-4mb 98,297 → 85,538 B (−12,759 B, −12.98 % of the default image's LVGL), esp32s3-4mb 133,824 → 110,767 B (−23,057 B, −17.23 %); the per-module census equals the one of the small image built from the base commit (`PANEL_LVGL_SMALL=1`) on both chips; these figures predate `PANEL_LVGL_IMAGE_CACHE` joining the profile and `PANEL_LVGL_SWAP_RGB565` (alone off: esp32c3-4mb −9,310 B, esp32s3-4mb −16,469 B, [chip link, lab, base d5c46b21]) and are not remeasured with them.
 - **Selected by:** `PANEL_LVGL_PROFILE=size-floor`; the smallest working LVGL, to show how small LumiLang plus LVGL can be. No shipped image is one, and a document that needs a dropped capability is refused there.
 
 ## PANEL_LVGL_BLEND_MODES
@@ -63,10 +63,13 @@ is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the four flags
 
 ## PANEL_LVGL_SWAP_RGB565
 
-- **Keeps:** the byte-swapped RGB565 draw code, for panels whose bus takes the high byte first.
-- **Status:** planned, not yet a switch; the change that makes it one is the byte-swapped draw code rework (display-fleet#4400).
-- **Needed by:** boards that set `swap_bytes`.
-- **Requirement:** UI-180.
+- **Keeps:** the byte-swapped RGB565 draw code (LVGL's `RGB565_SWAPPED` blenders and transform rows), for panels whose bus takes the high byte first.
+- **Default:** on.
+- **Off in:** size-floor.
+- **Needed by:** boards that set `swap_bytes` (none today); a build with the flag off refuses such a board at start, with a log line.
+- **Costs:** LVGL flash with this flag alone off, [chip link, lab] against the default image: esp32c3-4mb −9,310 B (−9.47 % of the default image's LVGL), esp32s3-4mb −16,469 B (−12.31 %); esp32-4mb and esp32p4 not measured.
+- **Held by:** `panel/test/test_lvgl_paths.c` (the cases onto the byte-swapped display, labelled SWAP_RGB565; a blend-mode or recolour case onto it carries two labels and fails when either flag is off) and `panel/test/test_lvgl_flags.py`.
+- **Requirement:** HW-193, UI-180.
 
 ## PANEL_LVGL_IMAGE_CACHE
 

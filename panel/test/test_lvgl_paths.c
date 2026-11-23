@@ -1,7 +1,7 @@
 /* UI-176: the LVGL blend and recolour paths the small image may drop, drawn against goldens. A LumiLang document asks for none of them
  * (no blend mode, no A8 or premultiplied layer, no recolour or colour key), so the draw layer is driven directly.
  * Each case runs in a child (a build that cut its path asserts, which kills the process) and reports a hash of the frame it drew.
- * test_lvgl_patches.py runs it, test_lvgl_flags.py reads each line's [flag]; with --print it writes the goldens table (test_lvgl_paths_goldens.h). */
+ * test_lvgl_patches.py runs it, test_lvgl_flags.py reads each line's [flag], or [flag+flag] where either cuts it; with --print it writes the goldens table (test_lvgl_paths_goldens.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -241,8 +241,10 @@ static const char *flag_of(const test_case_t *test)
 {
     if (test->destination == TO_PREMULTIPLIED_LAYER) return "PREMULTIPLIED";
     if (test->destination == TO_A8_LAYER) return "A8_TARGET";
-    if (test->look >= RECOLOURED) return test->source == FROM_A8 ? "always" : "RECOLOUR";   /* an A8 picture in a colour is no recolour path */
-    return test->mode == LV_BLEND_MODE_NORMAL ? "always" : "BLEND_MODES";
+    const bool swapped = test->destination == TO_SWAPPED;
+    if (test->look >= RECOLOURED) return test->source == FROM_A8 ? (swapped ? "SWAP_RGB565" : "always") : swapped ? "RECOLOUR+SWAP_RGB565" : "RECOLOUR";   /* an A8 picture in a colour is no recolour path */
+    if (test->mode == LV_BLEND_MODE_NORMAL) return swapped ? "SWAP_RGB565" : "always";
+    return swapped ? "BLEND_MODES+SWAP_RGB565" : "BLEND_MODES";   /* two flags cut it: it fails when either is off */
 }
 
 static const struct { const char *name; uint32_t hash; } GOLDEN[] = {
