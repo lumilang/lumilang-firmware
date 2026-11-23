@@ -1,0 +1,3 @@
+# Appended to an esp32s3 image built for QEMU (PANEL_SIM=1 or PANEL_PSRAM=quad), never to a board's.
+# ESP-IDF v6.1.1's USB-Serial-JTAG monitor starts the BBPLL at boot, which QEMU never reports calibrated: the boot spins in rtc_clk_bbpll_configure.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

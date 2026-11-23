@@ -1,5 +1,5 @@
 /* @req HW-93. WORKAROUND(esp-idf#19096): when the PPA may run again after a lost job end; IDF-free, so plain cc tests it
- * (test/test_board_io_ppa_recovery.c) -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+ * (test/test_board_io_ppa_recovery.c) -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 #pragma once
 
 #include <stdbool.h>

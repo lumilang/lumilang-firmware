@@ -838,7 +838,7 @@ static void health_nvs(char *out, size_t size, size_t *at)
     }
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): the P4's PPA job times of this interval, the areas the guard sent to the CPU, timeouts, recoveries, the back-off, ppa_dead and the IDF version -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): the P4's PPA job times of this interval, the areas the guard sent to the CPU, timeouts, recoveries, the back-off, ppa_dead and the IDF version -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void health_ppa(char *out, size_t size, size_t *at)
 {
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -1949,7 +1949,7 @@ static void hold_verb(const char *arguments)
 }
 
 #if CONFIG_IDF_TARGET_ESP32P4
-/* @req HW-93. WORKAROUND(esp-idf#19096): PPADEV [guard=0|1] [timeout=0|1] [pace=0|1] [lose=N]: dev switches of the PPA copy for the next boot (lose: this boot), approved boards only -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): PPADEV [guard=0|1] [timeout=0|1] [pace=0|1] [lose=N]: dev switches of the PPA copy for the next boot (lose: this boot), approved boards only -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void ppadev_verb(const char *arguments)
 {
     char out[256];

@@ -12,7 +12,7 @@
 #include "board_io_ppa_recovery.h"
 #include "board_io_sync.h"
 #include "driver/ppa.h"
-#include "ppa_priv.h"   /* WORKAROUND(esp-idf#19096): ppa_reset() reaches the stuck job; see CMakeLists.txt */
+#include "ppa_priv.h"   /* WORKAROUND(esp-idf#19096): ppa_reset() reaches the stuck job and the engine's busy flag; see CMakeLists.txt */
 #include "esp_cache.h"
 #include "esp_check.h"
 #include "esp_lcd_ek79007.h"
@@ -321,7 +321,7 @@ static bool IRAM_ATTR copy_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_
     return false;
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): dev-only switches of the PPA copy in NVS namespace ppa_dev, read at boot, so one image is bisected without reflashing -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): dev-only switches of the PPA copy in NVS namespace ppa_dev, read at boot, so one image is bisected without reflashing -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 typedef struct {
     bool guard, timeout, pace;
 } ppa_options_t;
@@ -378,7 +378,7 @@ static ppa_options_t options_stored(void)
     return stored;
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): what the boot before did with the PPA, kept in RTC memory because a hang leaves no log -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): what the boot before did with the PPA, kept in RTC memory because a hang leaves no log -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 typedef struct {
     uint32_t magic, stage, submitted, ended;
     int32_t box[4];
@@ -425,7 +425,7 @@ bool board_io_dsi_ppa_options(const char *words, char *out, size_t size)
     return ok;
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): the watched PPA job's timeout; its end (ISR) and the timeout (esp_timer task) claim s_job, the loser does nothing -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): the watched PPA job's timeout; its end (ISR) and the timeout (esp_timer task) claim s_job, the loser does nothing -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 enum { JOB_IDLE, JOB_RUNNING, JOB_TIMED_OUT };
 #define JOB_TIMEOUT_US 400000
 #define JOB_SECOND_LOOK_US 100000
@@ -437,7 +437,7 @@ static esp_lcd_panel_handle_t s_job_panel;
 static int s_job_degrees;
 static int64_t s_job_deadline_us;
 static bool s_job_second_look;
-/* @req HW-93. WORKAROUND(esp-idf#19096): the PPA's retry state -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): the PPA's retry state -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static board_io_ppa_recovery_t s_recovery;   /* written by the LVGL task, and by the PPA's ISR on a job's end */
 static volatile bool s_reset_due;            /* a job timed out: the next copy resets the PPA path first */
 static uint32_t s_recoveries_said;
@@ -489,7 +489,7 @@ static bool turn_done(ppa_client_handle_t client, ppa_event_data_t *event, void 
     return part_ended(panel);
 }
 
-/* WORKAROUND(esp-idf#19096): a P4 job turned 90/270 can lose its 2D-DMA end event, which IDF v6.1 tests on unturned sizes (fixed upstream in 469aa16c3); the patch, the blocks, the job timeout and ppa_dead below guard it -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* WORKAROUND(esp-idf#19096): a P4 job turned 90/270 can lose its 2D-DMA end event (IDF's test is fixed since v6.1.1, one equal-FIFO job was still lost); the blocks, the job timeout and ppa_dead below guard it -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 
 /* The landed area's pixels from LVGL's buffer, glass row by glass row; only the lines written go back to PSRAM. @req HW-93 */
 static void copy_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
@@ -513,7 +513,40 @@ static void copy_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees
     }
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): the PPA did not end an area in time: the CPU copies it, and the next copy resets the PPA path -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. The first timeout says, as numbers: the engine's busy flag and queue depth, and each 2D-DMA channel's state, reset-available bit,
+ * peripheral select and conf0. An idle channel with a queued job is a lost end, an idle engine with one a stranded queue, reset-available 0 an
+ * AXI request that never answered (esp-idf#19108). */
+static void channels_say(void)
+{
+    static bool said;
+    if (said || !s_turner) {
+        return;
+    }
+    said = true;
+    ppa_engine_t *engine = s_turner->engine;
+    int queued = 0;
+    ppa_trans_t *job;
+    portENTER_CRITICAL(&engine->spinlock);
+    bool busy = engine->busy;
+    STAILQ_FOREACH(job, &engine->trans_stailq, entry) {
+        queued++;
+    }
+    portEXIT_CRITICAL(&engine->spinlock);
+    ESP_LOGE(TAG, "2D-DMA at the first timeout: engine busy %d queued %d", busy, queued);
+    dma2d_dev_t *dev = DMA2D_LL_GET_HW(0);
+    for (int channel = 0; channel < DMA2D_LL_GET(RX_CHANS_PER_INST); channel++) {
+        ESP_LOGE(TAG, "2D-DMA rx%d state %d reset_avail %d peri_sel %d conf0 0x%08x", channel, dev->in_channel[channel].in_state.in_state_chn,
+                 dev->in_channel[channel].in_state.in_reset_avail_chn, dev->in_channel[channel].in_peri_sel.in_peri_sel_chn,
+                 (unsigned) dev->in_channel[channel].in_conf0.val);
+    }
+    for (int channel = 0; channel < DMA2D_LL_GET(TX_CHANS_PER_INST); channel++) {
+        ESP_LOGE(TAG, "2D-DMA tx%d state %d reset_avail %d peri_sel %d conf0 0x%08x", channel, dev->out_channel[channel].out_state.out_state_chn,
+                 dev->out_channel[channel].out_state.out_reset_avail_chn, dev->out_channel[channel].out_peri_sel.out_peri_sel_chn,
+                 (unsigned) dev->out_channel[channel].out_conf0.val);
+    }
+}
+
+/* @req HW-93. WORKAROUND(esp-idf#19096): the PPA did not end an area in time: the CPU copies it, and the next copy resets the PPA path -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void job_timeout(void *unused)
 {
     (void) unused;
@@ -532,6 +565,7 @@ static void job_timeout(void *unused)
     }
     s_reset_due = true;
     s_crumb.stage = STAGE_TIMED_OUT;
+    channels_say();
     s_ppa_timeouts++;
     int width = s_job_hook.dst_x_end - s_job_hook.dst_x_start, height = s_job_hook.dst_y_end - s_job_hook.dst_y_start;
     ESP_LOGE(TAG, "ppa job timed out after %d ms, box %d,%d-%d,%d, ppa_may_lose_end %d, latency max %u us: the CPU copies it and the PPA path is reset before the next area",
@@ -595,6 +629,9 @@ static bool ppa_reset(void)
         if (job == hung || (job && freed)) {
             STAILQ_REMOVE_HEAD(&engine->trans_stailq, entry);
         } else {
+            if (freed) {
+                engine->busy = false;   /* the queue is empty and nothing runs: the next submit starts at once */
+            }
             job = NULL;   /* gone, or the end's ISR moved on to a job that runs */
         }
         portEXIT_CRITICAL(&engine->spinlock);
@@ -611,7 +648,6 @@ static bool ppa_reset(void)
 #if CONFIG_PM_ENABLE
         esp_pm_lock_release(engine->pm_lock);
 #endif
-        xSemaphoreGive(engine->sem);
     }
     return true;
 }
@@ -750,7 +786,7 @@ static ppa_srm_oper_config_t strip_run(esp_lcd_panel_handle_t panel, const esp_l
     };
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): strip runs get no job timeout, so a guarded quarter turn stays off the PPA -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): strip runs get no job timeout, so a guarded quarter turn stays off the PPA -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static bool strips_take_ppa(int degrees)
 {
     bool usable = s_turner && !s_strips_refused && !ppa_paused(), guarded = s_options.guard && degrees % 180;
@@ -857,7 +893,7 @@ static ppa_srm_oper_config_t block_job(esp_lcd_panel_handle_t panel, const esp_l
     };
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): a quarter turn is cut into blocks that end, 0 where no plan covers it -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): a quarter turn is cut into blocks that end, 0 where no plan covers it -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static int area_blocks(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees, board_io_block_t *blocks)
 {
     int landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
@@ -946,7 +982,7 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
     if (registered != ESP_OK) {
         return driver_copies("copy callback", registered);
     }
-    /* @req HW-93. WORKAROUND(esp-idf#19096): a boot after one that never ended a PPA job runs the defaults, so a switch that hangs the boot cannot loop it -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+    /* @req HW-93. WORKAROUND(esp-idf#19096): a boot after one that never ended a PPA job runs the defaults, so a switch that hangs the boot cannot loop it -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
     s_options = crumb_start() ? DEFAULT_OPTIONS : options_stored();
     /* IDF frees a transaction before its done callback, so a flush started from the last block's finds all four */
     ppa_client_config_t client = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = BOARD_IO_PPA_BLOCKS_MAX};

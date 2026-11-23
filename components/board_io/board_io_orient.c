@@ -173,7 +173,7 @@ void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *
     }
 }
 
-/* WORKAROUND(esp-idf#19096): IDF's fixed test (469aa16c3) and the equal case one lost job had, and the blocks that avoid both -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* WORKAROUND(esp-idf#19096): IDF's test since v6.1.1 (strictly under the FIFO) and the equal case one lost job had, and the blocks that avoid both -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 enum { UNIT_PIXELS = 64, UNIT_ROWS = 16, FIFO_PIXELS = 12 * 128 / 16 };
 
 static int unit_left(int length, int unit)

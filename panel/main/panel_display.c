@@ -838,7 +838,7 @@ static board_io_screen_config_t screen_config(const panel_config_t *config, int 
     };
 }
 
-/* @req HW-93. Diagnostic, no behaviour: a flush LVGL waits on after 3 s is the spin in wait_for_flushing(); say where it stands. WORKAROUND(esp-idf#19096): the ppa_* fields -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. Diagnostic, no behaviour: a flush LVGL waits on after 3 s is the spin in wait_for_flushing(); say where it stands. WORKAROUND(esp-idf#19096): the ppa_* fields -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void flush_watch(void *unused)
 {
     (void) unused;

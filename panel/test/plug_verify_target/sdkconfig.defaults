@@ -1,3 +1,5 @@
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ESP_TASK_WDT_EN=n
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# ESP-IDF v6.1.1's USB-Serial-JTAG monitor spins in rtc_clk_bbpll_configure under QEMU, which never reports the BBPLL calibrated.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

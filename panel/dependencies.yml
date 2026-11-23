@@ -209,7 +209,6 @@ idf:
     license: Apache-2.0
     source: https://github.com/espressif/esp-idf
     why: the SDK every image is built on; its COPYRIGHT.rst lists each bundled part
-    patches: [components/board_io/patches/*.patch]
   freertos:
     license: MIT
     source: https://github.com/espressif/esp-idf/tree/master/components/freertos
@@ -256,7 +255,7 @@ idf:
     note: Apache-2.0, shipped as binaries only (no source to read or patch); net80211 inside is FreeBSD's (BSD)
   libgcc:
     license: GPL-3.0-or-later WITH GCC-exception-3.1
-    version: esp-15.2.0_20251204 (GCC 15.2.0, ESP-IDF v6.1's)
+    version: esp-15.2.0_20251204 (GCC 15.2.0, ESP-IDF v6.1.1's)
     source: https://github.com/espressif/gcc
     why: the compiler's runtime (soft-float, 64-bit division) every image links
     note: the GCC Runtime Library Exception permits shipping it in a proprietary image; no source obligation

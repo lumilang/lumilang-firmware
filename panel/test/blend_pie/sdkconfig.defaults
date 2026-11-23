@@ -5,3 +5,5 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_BUILD_EXAMPLES=n
 CONFIG_LV_BUILD_DEMOS=n
+# ESP-IDF v6.1.1's USB-Serial-JTAG monitor spins in rtc_clk_bbpll_configure under QEMU, which never reports the BBPLL calibrated.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

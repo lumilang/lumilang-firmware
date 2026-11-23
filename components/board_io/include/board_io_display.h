@@ -217,7 +217,7 @@ typedef struct {
 } board_io_ppa_stats_t;
 void board_io_dsi_ppa_stats(board_io_ppa_stats_t *out);
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): dev-only PPA switches -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662.
+/* @req HW-93. WORKAROUND(esp-idf#19096): dev-only PPA switches -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662.
  * `words` is empty (read) or guard=0|1 timeout=0|1 pace=0|1, stored for the next boot, and lose=N, for this boot: the next N jobs lose
  * their end event. `out` is JSON. False: refused. */
 bool board_io_dsi_ppa_options(const char *words, char *out, size_t size);

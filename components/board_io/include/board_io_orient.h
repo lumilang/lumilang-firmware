@@ -65,7 +65,7 @@ const char *board_io_rotation_why(const char *bus, const char *choice, const cha
 /* The choices that route to themselves, comma-joined with "auto" first, into `out`; empty where nothing turns. */
 void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *out, size_t size);
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): true where a quarter-turned RGB565 PPA job landing width x height is cut into 2D-DMA units (64 pixels by 16 rows) and the last holds no more than the FIFO, 1536 bits, so its end event can be lost -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): true where a quarter-turned RGB565 PPA job landing width x height is cut into 2D-DMA units (64 pixels by 16 rows) and the last holds no more than the FIFO, 1536 bits, so its end event can be lost -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 bool board_io_ppa_may_lose_end(int landed_width, int landed_height);
 
 /* @req HW-93. A part of a landed area, in the area's own pixels. */
@@ -75,7 +75,7 @@ typedef struct {
 
 enum { BOARD_IO_PPA_BLOCKS_MAX = 4 };
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): the landed area as at most BOARD_IO_PPA_BLOCKS_MAX blocks none of which may lose its end, into `blocks`; their count, 1 where the area is safe whole, 0 where no plan covers it -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): the landed area as at most BOARD_IO_PPA_BLOCKS_MAX blocks none of which may lose its end, into `blocks`; their count, 1 where the area is safe whole, 0 where no plan covers it -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 int board_io_ppa_blocks(int landed_width, int landed_height, board_io_block_t *blocks);
 
 /* @req HW-93. Where the source pixels of the landed block sit, for an area landing width x height turned clockwise by `degrees`. */
