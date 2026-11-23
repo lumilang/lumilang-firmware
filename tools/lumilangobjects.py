@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""lumilangobjects - the LumiLang code each chip compiles, held to a baseline that only rises with a named reason. @req CI-23
+"""lumilangobjects - the LumiLang code each chip compiles, held to a baseline that only rises with a named reason. @req CI-23 @req CI-53
 
 A pull request that changes only lumilang/ builds no firmware image (tools/ci_changes.py, `build_lumilang_objects`). Its flash
 census is this one: `plugc.py` with PLUGC_LUMILANG_OBJECTS=1 configures a set and compiles the `lumilang` component's own objects
 with that chip's compiler and flags, and their section sizes are measured here. The exact census
-(lumilangcensus.py, after the linker has dropped what no image calls) runs on the push after the merge.
+(lumilangcensus.py, after the linker has dropped what no image calls) runs on the push after the merge. The size report
+(tools/sizereport.py) also reads these figures: main's come from each image's own build tree (tools/sizefigures.py), and a
+pull request that built no image is judged on its objects against them, as the LumiLang plus LVGL flash change (CI-53).
 
-    lumilangobjects.py measure BUILD_DIR [--chip NAME]  {object: {flash, ram}} of the LumiLang objects, as JSON on stdout
+    lumilangobjects.py measure BUILD_DIR [--chip NAME]  {object: {flash, code, ram}} of the LumiLang objects, as JSON on stdout
     lumilangobjects.py check MEASURED.json... [--pull N | --body FILE]
                                                       hold the figures to benchmarks/lumilang-objects.json
     lumilangobjects.py record --why "ID: reason" MEASURED.json...    write the figures into the baseline (a raise needs the reason)
     lumilangobjects.py selftest
 
-Flash is every allocated section but .bss and .noinit (code, literals, read-only data, the initialised copy of .data); RAM is
+Flash is every allocated section but .bss and .noinit (code, literals, read-only data, the initialised copy of .data); code is
+the executable ones (.text*, .literal*, .iram*: lvglcensus.is_code), the figure the size report judges a pull request on (CI-53); RAM is
 .data, .bss and .noinit. A figure past its baseline by more than 256 B fails unless the pull request body has a `Budget:`
 line naming a register id requirements.yml holds, as imagebudget's does; one under it only warns. A chip with no baseline yet
 is reported and fails nothing (record it).
@@ -22,9 +25,11 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lvglcensus import is_code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "benchmarks" / "lumilang-objects.json"
@@ -46,13 +51,13 @@ def size_tool(build_directory):
 
 
 def parse_sizes(text):
-    """{object: {flash, ram}} of `size -A *.obj`: a header line `path/object.obj  :` then `section size addr` lines."""
+    """{object: {flash, code, ram}} of `size -A *.obj`: a header line `path/object.obj  :` then `section size addr` lines."""
     out, member = {}, None
     for line in text.splitlines():
         header = re.match(r"^(\S+\.(?:o|obj))\s*:\s*$", line)
         if header:
             member = header.group(1).rsplit("/", 1)[-1]
-            out[member] = {"flash": 0, "ram": 0}
+            out[member] = {"flash": 0, "code": 0, "ram": 0}
             continue
         fields = line.split()
         if member is None or len(fields) != 3 or not fields[1].isdigit():
@@ -62,6 +67,7 @@ def parse_sizes(text):
             continue
         if not UNINITIALISED.match(name):
             out[member]["flash"] += size
+            out[member]["code"] += size if is_code(name) else 0
         if RAM_SECTION.match(name):
             out[member]["ram"] += size
     return out
@@ -83,7 +89,7 @@ def figures(measured_files):
     for path in measured_files:
         for chip, members in json.loads(Path(path).read_text()).items():
             for member, kinds in members.items():
-                out.update({f"{chip}/{member}/{kind}": value for kind, value in kinds.items()})
+                out.update({f"{chip}/{member}/{kind}": value for kind, value in kinds.items() if kind != "code"})
     return out
 
 
@@ -193,6 +199,12 @@ def selftest():
     check("flash is code, literals, rodata and the initialised data; debug is not counted", got["lumilang.c.obj"]["flash"] == 40000 + 1000 + 2000 + 100)
     check(".bss is RAM and not flash; .data is both", got["lumilang.c.obj"]["ram"] == 400 and got["luminode.c.obj"]["ram"] == 0)
     check("a string section is read-only data", got["luminode.c.obj"]["flash"] == 550)
+    check("code is the executable sections: text and literal pools, not read-only data, initialised data or strings",
+          got["lumilang.c.obj"]["code"] == 41000 and got["luminode.c.obj"]["code"] == 500)
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "m.json").write_text(json.dumps({"c": {"a.obj": {"flash": 5, "code": 3, "ram": 1}}}))
+        check("the baseline holds flash and RAM only: the code is the size report's figure, never a baseline row",
+              set(figures([Path(directory, "m.json")])) == {"c/a.obj/flash", "c/a.obj/ram"})
     base = {"c/total/flash": [1000, "CAP-9: x"], "c/total/ram": [100, "CAP-9: x"]}
     check("a rise past the tolerance fails", compare({"c/total/flash": 1000 + TOLERANCE + 1, "c/total/ram": 100}, base)[0] == ["c/total/flash"])
     check("a rise inside the tolerance passes", not compare({"c/total/flash": 1000 + TOLERANCE, "c/total/ram": 100}, base)[0])

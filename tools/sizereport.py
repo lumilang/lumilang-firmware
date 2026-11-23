@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52 @req CI-53
 
-    sizereport.py report --figures DIR [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
+    sizereport.py report --figures DIR [--objects DIR] [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
                                                         what moved against main's figures; --comment writes the PR's one comment
     sizereport.py publish --figures DIR [--previous FILE] [--cap FILE] --sha SHA --out FILE
                                                         main: the figures every pull request compares with (artifact size-figures); exit 1
@@ -19,7 +19,9 @@ when it had not by then: rerun the `size report` job once it has). `cap` lists p
 executable sections of LumiLang and of LVGL: all data is left out, and shown on a line of its own so its growth stays visible), the head's and the
 cap of benchmarks/flash-cap.json (CI-53); its `exceptions` are {"pr", "chips", "bytes", "reason"}, `bytes` the allowance on each chip listed, added by a
 person after a critical fix. The rule on those sums: a raise on any chip needs the `flash-go` label, a `Cause:` line in the PR body and room under the
-cap on every chip; `critical-fix` with a `Critical:` line replaces all three. Per-part entries never fail. Until the per-file baselines go
+cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A chip no image was built for (a pull request that changes only
+lumilang/, CI-23) is judged on the code of its LumiLang objects, under --objects: main's sum plus the objects' change against main's published ones, LVGL's change
+taken as 0, and the `cap` row says so in `basis`. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
 """
 import argparse
@@ -55,6 +57,10 @@ NO_FIGURES = "its leg left no figures: the build or the measure failed, or the j
 NO_MAIN_FIGURE = "main has no published figures for this image"
 NO_MAIN_CODE = "main's published figures for this image carry no code totals yet: main publishes them from its first run after the code ceiling lands, then rerun the `size report` job"
 NO_CAP = f"{CAP_PATH} holds no cap for this image"
+NO_MAIN_OBJECTS = "main has published no LumiLang objects for this image yet"
+OBJECTS = "lumilang_objects_code"   # sizerecords' metric of the code of the `lumilang` component's objects compiled alone (tools/lumilangobjects.py)
+LINKED = "linked image"
+PROXY = "LumiLang objects, not the linked image"   # a chip no image was built for: the change is the objects' alone, LVGL's taken as 0
 OLD_MAIN_FIGURE = "main's figure for this image is from {sha}: its leg left none at the published commit, so a change is not read against it"
 MAIN_EVENTS = ("push", "schedule", "workflow_dispatch")
 WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's run of its base to publish; main's run takes about 8 minutes
@@ -69,6 +75,15 @@ def load_figures(directory):
         skipped += data.get("skipped", "").split()
         records += data.get("records", [])
     return measured, [chip for chip in skipped if chip not in measured], records
+
+
+def load_objects(directory):
+    """The records of the LumiLang objects CI compiled for a pull request that built no image: every chip of the JSON files under directory."""
+    records = []
+    for path in sorted(Path(directory).rglob("*.json")) if directory and Path(directory).is_dir() else []:
+        for chip, members in json.loads(path.read_text()).items():
+            records += sizerecords.part_records(chip, OBJECTS, {name: row["code"] for name, row in members.items() if name != "total"})
+    return records
 
 
 def read_cap(path=CAP_FILE):
@@ -100,6 +115,11 @@ def data_figures(records):
     """{chip: (LumiLang data, LVGL data)}: each census's flash total less its code, which the cap does not hold."""
     return {chip: (found["lumilang"] - found["lumilang_code"], found["lvgl"] - found["lvgl_code"])
             for chip, found in totals_of(records, DATA + GATED).items() if len(found) == len(DATA + GATED)}
+
+
+def object_totals(records):
+    """{chip: the code of its LumiLang objects} of the records that are totals of that metric."""
+    return {row["chip"]: row["head"] for row in records if row["metric"] == OBJECTS and "part" not in row}
 
 
 # --- comparing -----------------------------------------------------------------------------------------------------
@@ -141,37 +161,54 @@ def main_figures(main, measured):
     return [chip for chip in measured if chip not in unread], unread
 
 
-def cap_figures(chips, records, main_records, caps):
-    """([{chip, main, head, cap, data_main, lumilang_data, lvgl_data} of each chip with all three figures: the data is the flash the cap leaves out, main's
-    and the head's LumiLang and LVGL parts of it], {chip: why} of the others)."""
+def cap_figures(chips, records, main_records, caps, objects=()):
+    """([{chip, main, head, cap, ...} of each chip with all the figures: the data is the flash the cap leaves out, main's and the head's LumiLang and LVGL
+    parts of it; `basis` when the chip is judged on its LumiLang objects], {chip: why} of the others). A chip with no linked head figure but LumiLang objects is
+    judged on those: main's code sum plus the objects' change, so LVGL's change counts as 0, and no data is shown for it."""
     heads, mains = chip_sums(records), chip_sums(main_records)
+    built, before = object_totals(objects), object_totals(main_records)
     data, data_main = data_figures(records), data_figures(main_records)
     predates = totals_of(main_records, DATA)
     found, missing = [], {}
     for chip in chips:
-        why = NO_CAP if chip not in caps else (NO_MAIN_CODE if chip in predates else NO_MAIN_FIGURE) if chip not in mains else NO_FIGURES if chip not in heads else None
-        if why:
-            missing[chip] = why
+        proxy = chip not in heads and chip in built
+        if chip not in caps:
+            missing[chip] = NO_CAP
+        elif chip not in mains:
+            missing[chip] = NO_MAIN_CODE if chip in predates else NO_MAIN_FIGURE
+        elif proxy and chip not in before:
+            missing[chip] = NO_MAIN_OBJECTS
+        elif chip not in heads and not proxy:
+            missing[chip] = NO_FIGURES
+        elif proxy:
+            found.append({"chip": chip, "main": mains[chip], "head": mains[chip] + built[chip] - before[chip], "cap": caps[chip], "basis": PROXY})
         else:
             found.append({"chip": chip, "main": mains[chip], "head": heads[chip], "cap": caps[chip], "data_main": sum(data_main.get(chip, (0, 0))),
                           "lumilang_data": data.get(chip, (0, 0))[0], "lvgl_data": data.get(chip, (0, 0))[1]})
     return found, missing
 
 
-def build_report(figures, main, head, base, expected=sizerecords.CHIPS, caps=None):
+def proxy_views(records, objects, main_records, by_objects):
+    """(the head's records, main's records) to compare: the LumiLang objects only for a chip no image was built for, never beside a linked chip's."""
+    head = [row for row in records if row["metric"] != OBJECTS] + [row for row in objects if row["chip"] in by_objects]
+    main = [row for row in main_records if (row["metric"] == OBJECTS) == (row["chip"] in by_objects)]
+    return head, main
+
+
+def build_report(figures, main, head, base, expected=sizerecords.CHIPS, caps=None, objects=()):
     """The report: what moved, chip by chip, against main's published figures (None: none could be found), and each chip's sums against its cap."""
     measured, skipped, records = figures
     main_records = (main or {}).get("records", [])
-    not_measured = {chip: SKIPPED for chip in skipped}
-    not_measured.update({chip: NO_FIGURES for chip in expected if chip not in measured and chip not in not_measured})
-    compared, unread = main_figures(main, measured)
-    cap, unjudged = cap_figures(sorted(compared, key=_chip_order), records, main_records, read_cap()[0] if caps is None else caps)
-    not_measured.update(unread)
-    not_measured.update(unjudged)
+    by_objects = sorted(set(object_totals(objects)) - set(measured))
+    compared, unread = main_figures(main, measured + by_objects)
+    cap, unjudged = cap_figures(sorted(compared, key=_chip_order), records, main_records, read_cap()[0] if caps is None else caps, objects)
     judged = [row["chip"] for row in cap]
+    not_measured = {**dict.fromkeys(skipped, SKIPPED), **{chip: NO_FIGURES for chip in expected if chip not in measured and chip not in skipped},
+                    **unread, **unjudged}
+    head_view, main_view = proxy_views(records, objects, main_records, by_objects)
     return {"schema": SCHEMA, "head": head, "base": base, "figures_at": (main or {}).get("sha"),
-            "measured": judged, "not_measured": dict(sorted(not_measured.items())), "cap": cap,
-            "changes": changes(records, main_records, set(judged)), "notes": [], "problems": []}
+            "measured": judged, "not_measured": {chip: why for chip, why in sorted(not_measured.items()) if chip not in judged}, "cap": cap,
+            "changes": changes(head_view, main_view, set(judged)), "notes": [], "problems": []}
 
 
 def _chip_order(chip):
@@ -188,7 +225,8 @@ def cap_rows(report):
     data the cap leaves out (main's, the head's LumiLang part and LVGL part)."""
     return [{"chip": row["chip"], "main": row["main"], "change": row["head"] - row["main"], "after": row["head"], "cap": row["cap"],
              "room_before": row["cap"] - row["main"], "room_after": row["cap"] - row["head"], "data_main": row.get("data_main", 0),
-             "lumilang_data": row.get("lumilang_data", 0), "lvgl_data": row.get("lvgl_data", 0)} for row in report.get("cap", [])]
+             "lumilang_data": row.get("lumilang_data", 0), "lvgl_data": row.get("lvgl_data", 0), **({"basis": row["basis"]} if "basis" in row else {})}
+            for row in report.get("cap", [])]
 
 
 def cap_check(rows, labels, body):
@@ -219,13 +257,14 @@ def data_lines(rows):
 
 
 def cap_text(rows):
-    """The rows as a markdown table, in bytes, and under it the data the cap leaves out: what the comment and prgate's row both print."""
-    heads = ("chip", "main", "change", "after", "cap", "room before", "room after")
-    lines = ["| " + " | ".join(heads) + " |", "|---|" + "---:|" * (len(heads) - 1)]
+    """The rows as a markdown table, in bytes, and under it the data the cap leaves out: what the comment and prgate's row both print. A `basis` column appears when a chip is not the linked image."""
+    proxy = any("basis" in row for row in rows)
+    heads = ("chip", "main", "change", "after", "cap", "room before", "room after") + (("basis",) if proxy else ())
+    lines = ["| " + " | ".join(heads) + " |", "|---|" + "---:|" * 6 + "---|" * proxy]
     for row in rows:
         cells = [sizerecords.bytes_text(row["main"]), sizerecords.bytes_text(row["change"], row["change"] != 0), sizerecords.bytes_text(row["after"]),
                  sizerecords.bytes_text(row["cap"])] + [sizerecords.bytes_text(row[key], row[key] < 0) for key in ("room_before", "room_after")]
-        lines.append(f"| {row['chip']} | " + " | ".join(cells) + " |")
+        lines.append(f"| {row['chip']} | " + " | ".join(cells + [row.get("basis", LINKED)] * proxy) + " |")
     return "\n".join(lines + [""] * bool(data_lines(rows)) + [f"- {line}" for line in data_lines(rows)])
 
 
@@ -244,6 +283,13 @@ def base_notes(report):
         return [f"compared with main at {report['figures_at'][:12]}, not the merge base {report['base'][:12]}: main's run for it "
                 "had not published yet; rerun the `size report` job once it has"]
     return []
+
+
+def proxy_notes(report):
+    """What a figure judged on the LumiLang objects is not, said in the comment so that it never reads as the linked image."""
+    chips = [row["chip"] for row in report.get("cap", []) if "basis" in row]
+    return [f"{', '.join(chips)}: no image was built (CI-23), so the change is that of the code of the LumiLang objects compiled alone with the chip's flags: "
+            "not the linked image, and LVGL's change is taken as 0"] if chips else []
 
 
 # --- the comment ---------------------------------------------------------------------------------------------------
@@ -343,7 +389,8 @@ def rest_client():
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
     figures = load_figures(arguments.figures)
-    report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0])
+    report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0],
+                          objects=load_objects(arguments.objects))
     api = repository = None
     labels, body = [], ""
     if arguments.pr:
@@ -352,7 +399,7 @@ def command_report(arguments):
         labels, body = [label["name"] for label in pull.get("labels", [])], pull.get("body") or ""
     report["problems"], loud = gate(report, labels, body)
     report["full_colour"] = load_full_colour(arguments.figures)
-    report["notes"] = base_notes(report) + loud + full_colour_notes(report["full_colour"])
+    report["notes"] = base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
     text = comment_body(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -481,6 +528,11 @@ def _figures(chip, lumilang_engine=22899, lvgl_label=4000, extra=None, lumilang_
     return rows + [sizerecords.record(chip, "flash", 2_000_000 + lumilang_engine + lvgl_label)]
 
 
+def _objects(chip, code):
+    """The LumiLang objects' records of a chip: `code` B in all, 17,000 B of it in luminode.c.obj."""
+    return sizerecords.part_records(chip, OBJECTS, {"lumilang.c.obj": code - 17000, "luminode.c.obj": 17000})
+
+
 class FakeApi:
     def __init__(self, comments=()):
         self.comments, self.writes = [dict(comment) for comment in comments], []
@@ -498,7 +550,8 @@ class FakeApi:
         return None
 
 
-SELF_MAIN = {"sha": BASE, "at": {"esp32s3": BASE, "esp32p4": BASE}, "records": _figures("esp32s3") + _figures("esp32p4")}
+SELF_MAIN = {"sha": BASE, "at": {"esp32s3": BASE, "esp32p4": BASE},
+             "records": _figures("esp32s3") + _figures("esp32p4") + _objects("esp32s3", 30000) + _objects("esp32p4", 30000)}
 SELF_CAPS = {"esp32s3": 35500, "esp32p4": 35500}   # main's LumiLang code 31,459 B plus LVGL code 4,000 B is 35,459 B: 41 B of room
 
 
@@ -683,6 +736,56 @@ def selftest_data():
     ]
 
 
+def _lumilang_only(moves, caps, labels=(), body="", chips=None, main_objects=True):
+    """gate() and the report of a pull request that built no image: LumiLang objects compiled for `chips`, each `moves[chip]` B off main's."""
+    chips = chips or list(caps)
+    objects = [row for chip in chips for row in _objects(chip, 30000 + moves.get(chip, 0))]
+    records = [row for chip in chips for row in _figures(chip) + (_objects(chip, 30000) if main_objects else [])]
+    report = build_report(([], chips, []), {**SELF_MAIN, "at": dict.fromkeys(chips, BASE), "records": records}, HEAD, BASE, chips, caps, objects)
+    return gate(report, labels, body), report
+
+
+def selftest_proxy():
+    """A chip no image was built for is judged on its LumiLang objects: main's sum plus their change, LVGL's taken as 0, said in the report (CI-53)."""
+    report = _lumilang_only({"esp32s3": 10}, {"esp32s3": 35500})[1]
+    image_figures = _figures("esp32s3") + _objects("esp32s3", 30100)   # a leg that built the image holds its objects too
+    both = build_report((["esp32s3"], [], image_figures), SELF_MAIN, HEAD, BASE, ["esp32s3"], SELF_CAPS, _objects("esp32s3", 30100))
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "lumilang-objects-esp32s3").mkdir()
+        Path(directory, "lumilang-objects-esp32s3", "lumilang-objects.json").write_text(json.dumps({"esp32s3": {"a.obj": {"flash": 9, "code": 7, "ram": 1}, "total": {"flash": 9, "code": 7, "ram": 1}}}))
+        loaded = object_totals(load_objects(directory))
+    return [
+        ("the figure is main's sum plus the objects' change, and says it is the proxy",
+         report["cap"] == [{"chip": "esp32s3", "main": 35459, "head": 35469, "cap": 35500, "basis": PROXY}]
+         and report["measured"] == ["esp32s3"] and "esp32s3" not in report["not_measured"]),
+        ("a linked figure wins over the objects of the same chip, and no object row is listed", "basis" not in both["cap"][0]
+         and not any(row["metric"] == OBJECTS for row in both["changes"])),
+        ("what moved is the objects alone: no linked figure of main reads as gone",
+         {row["metric"] for row in report["changes"]} == {OBJECTS} and report["changes"][0]["delta"] == 10),
+        ("the comment names the figure as the LumiLang objects, in a column and in a note",
+         "| esp32s3 | 35,459 B | +10 B | 35,469 B | 35,500 B | 41 B | 31 B | LumiLang objects, not the linked image |" in comment_body(report)
+         and proxy_notes(report) and not proxy_notes(both)),
+        ("the objects of a chip are read from the job's file, a total without the file's own total row", loaded == {"esp32s3": 7}),
+    ]
+
+
+def selftest_proxy_gate():
+    """The ceiling over the LumiLang objects' figure: the rules of a linked raise, and no figure where main has no objects (CI-53)."""
+    room, cause = {"esp32s3": 35500}, "x\nCause: CI-53: the room the cleanup freed\n"
+    problems = _lumilang_only({"esp32s3": 10}, room)[0][0]
+    lacking = _lumilang_only({"esp32s3": 10}, room, main_objects=False)
+    return [
+        ("a raise by the objects needs the label and a Cause: line, and room, as a linked raise does",
+         len(problems) == 1 and GO_LABEL in problems[0] and "Cause:" in problems[0]
+         and _lumilang_only({"esp32s3": 10}, room, [GO_LABEL], cause)[0][0] == []
+         and any("9 B over the cap" in line for line in _lumilang_only({"esp32s3": 50}, room, [GO_LABEL], cause)[0][0])),
+        ("a fall or no change in the objects passes with no label",
+         _lumilang_only({"esp32s3": -300}, room)[0][0] == [] and _lumilang_only({}, room)[0][0] == []),
+        ("main with no LumiLang objects for the chip is no figure, said so, and no problem", lacking[1]["measured"] == []
+         and lacking[1]["not_measured"]["esp32s3"] == NO_MAIN_OBJECTS and lacking[0][0] == []),
+    ]
+
+
 def selftest_wait():
     """wait_for_base: while main builds the base, until its figures appear, never longer than WAIT_SECONDS, never for a base no run builds."""
     def waited(appears_after, running=True):
@@ -748,7 +851,8 @@ def selftest_publish():
 
 def selftest():
     report, cases = selftest_report()
-    cases += selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
+    cases += (selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
+              + selftest_proxy() + selftest_proxy_gate())
     bad = [name for name, ok in cases if not ok]
     for name in bad:
         print(f"BAD {name}")
@@ -771,6 +875,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report")
     report.add_argument("--figures", required=True)
+    report.add_argument("--objects", help="the directory the LumiLang objects jobs' artifacts were downloaded to: a pull request that built no image is judged on them")
     report.add_argument("--main")
     report.add_argument("--cap", default=str(CAP_FILE))
     report.add_argument("--head", required=True)

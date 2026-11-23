@@ -7,7 +7,8 @@
 A record is {"chip", "metric", "part"?, "base"?, "head", "delta"?, "object_bytes"?}: keys in that order, every size an
 integer number of bytes, no units or separators in the JSON. No `part` is a total. Metrics, in this order: flash (code
 plus read-only data), flash_code, flash_rodata, lumilang (the engine, liblumilang: tools/lumilangcensus.py) and lumilang_code (its
-executable sections alone, a total: the rest of lumilang is data), firmware (the lumilang-remote plugin and main's plug glue:
+executable sections alone, a total: the rest of lumilang is data), lumilang_objects_code (the code of the `lumilang` component's
+objects compiled alone, a part is an object: tools/lumilangobjects.py), firmware (the lumilang-remote plugin and main's plug glue:
 tools/firmwarecensus.py), lvgl (tools/lvglcensus.py) and lvgl_code (the same), other (flash less the three), iram_code,
 dram_static, image_bytes (tools/imagebudget.py); lvgl_unreached is the LVGL flash no caller outside LVGL reaches
 (lvglcensus measure only). LumiLang, firmware and LVGL records with a `part` are a
@@ -21,8 +22,8 @@ import sys
 from pathlib import Path
 
 KEYS = ("chip", "metric", "part", "base", "head", "delta", "object_bytes")
-METRICS = ("flash", "flash_code", "flash_rodata", "lumilang", "lumilang_code", "firmware", "lvgl", "lvgl_code", "lvgl_unreached", "other",
-           "iram_code", "dram_static", "image_bytes")
+METRICS = ("flash", "flash_code", "flash_rodata", "lumilang", "lumilang_code", "lumilang_objects_code", "firmware", "lvgl", "lvgl_code", "lvgl_unreached",
+           "other", "iram_code", "dram_static", "image_bytes")
 CHIPS = ("esp32s3", "esp32p4", "esp32c3-4mb", "esp32s3-4mb", "esp32s3-4mb-quad", "esp32-4mb")
 SIZES = ("base", "head", "delta", "object_bytes")
 HEADINGS = {"base": "base", "head": "head", "delta": "delta", "object_bytes": "object"}
