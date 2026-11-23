@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { GLASS_WIDTH = 480, GLASS_HEIGHT = 320 };   /* world()'s glass (lumilang_records_rig.h) */
+enum { GLASS_WIDTH = 480, GLASS_HEIGHT = 320, REFRESH_MS = 33 };   /* world()'s glass (lumilang_records_rig.h) */
 
 #include "lumilang_records_rig.h"
 
@@ -18,11 +18,21 @@ static lumilang_err_t counted_layer_load(const char *name, const char *doc_json,
     return lumilang_layer_load(name, doc_json, state_json, report);
 }
 
+static char s_patched[64];
+
+static lumilang_err_t kept_layer_patch(const char *name, const char *state_json)
+{
+    if (!strcmp(name, "sys_fps")) snprintf(s_patched, sizeof s_patched, "%s", state_json);
+    return lumilang_layer_patch(name, state_json);
+}
+
 #define lumilang_layer_load counted_layer_load
+#define lumilang_layer_patch kept_layer_patch
 #define TAG builtin_doc_tag   /* each panel file names its own TAG */
 #include "../main/builtin_doc.c"
 #undef TAG
 #include "../main/fps_overlay.c"
+#undef lumilang_layer_patch
 #include "../main/net_console.c"
 #include "lumibundle.c"
 #include "lumibundle_host.c"
@@ -128,6 +138,69 @@ static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
     else passed();
 }
 
+/* The last reading of the next `samples` samples, with `each` run at the start of each. */
+static const char *reading_after(int samples, void (*each)(void))
+{
+    for (int sample = 0; sample < samples; sample++) {
+        if (each) each();
+        rig_run(rig_now() + FPS_SAMPLE_MS);
+    }
+    return s_patched;
+}
+
+/* A change in a layer's text: a document's own redraw, as an animation asks. */
+static void touch_the_screen(void)
+{
+    static int beat;
+    char state[24];
+    snprintf(state, sizeof state, "{\"n\":%d}", ++beat);
+    lumilang_layer_patch("sys_overlay", state);
+}
+
+static void the_fps_graph_says_whether_frames_were_late(void)
+{
+    lumilang_report_t report;
+    rig_load("{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"app\",\"width\":\"fill\",\"height\":\"fill\"}}", NULL, &report);
+    lumilang_layer_load("sys_overlay", "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"beat\",\"text\":\"{n}\"}}", "{\"n\":0}", &report);
+    fps_overlay_set_enabled(true);
+    rig_run(rig_now() + 4 * FPS_SAMPLE_MS);
+    start("a settled screen reads the full rate and idle, drawn muted");
+    if (strcmp(reading_after(3, NULL), "{\"fps\":30,\"idle\":1}")) broke("it reads %s.", s_patched);
+    else passed();
+
+    /* an animation at the refresh period: a change each 33 ms */
+    char said[64];
+    for (uint32_t at = rig_now(); rig_now() < at + FPS_SAMPLE_MS - 5;) {
+        touch_the_screen();
+        rig_run(rig_now() + REFRESH_MS);
+    }
+    rig_run(rig_now() + 10);
+    snprintf(said, sizeof said, "%s", s_patched);
+    start("an animation drawing every refresh period reads the full rate, not idle");
+    if (strcmp(said, "{\"fps\":30,\"idle\":0}")) broke("it reads %s.", said);
+    else passed();
+
+    rig_slow_draws(90);
+    for (uint32_t at = rig_now(); rig_now() < at + 2 * FPS_SAMPLE_MS;) {
+        touch_the_screen();
+        rig_run(rig_now() + REFRESH_MS);
+    }
+    snprintf(said, sizeof said, "%s", s_patched);
+    start("frames that take 90 ms to draw read their real 10 to 15 FPS, not idle");
+    unsigned fps = 0;
+    if (sscanf(said, "{\"fps\":%u", &fps) != 1 || fps > 15 || fps < 5 || !strstr(said, "\"idle\":0")) broke("it reads %s.", said);
+    else passed();
+    rig_slow_draws(0);
+
+    rig_run(rig_now() + 4 * FPS_SAMPLE_MS);
+    start("once the screen settles again it reads full and idle");
+    if (strcmp(reading_after(3, NULL), "{\"fps\":30,\"idle\":1}")) broke("it reads %s.", s_patched);
+    else passed();
+    fps_overlay_set_enabled(false);
+    lumilang_layer_close("sys_overlay");
+    rig_run(rig_now() + 5);
+}
+
 static void a_layer_closed_and_loaded_again_draws_only_its_new_document(void)
 {
     static const char FIRST[] = "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"first\",\"text\":\"first\"}}";
@@ -189,11 +262,13 @@ static void the_navigation_bar_loads_without_the_bundle(void)
 int main(void)
 {
     printf("NET-3, UI-33 and FMT-31: the console strip, the FPS graph and the navigation bar in their layers\n\n");
+    rig_direct(true);   /* the panel draws marked areas, not whole frames: the fps meter listens for those */
     world();
     lumilang_layers_name(LAYER_NAMES, sizeof LAYER_NAMES / sizeof LAYER_NAMES[0]);
     the_console_shows_the_last_four_lines_along_the_bottom();
     the_console_survives_a_screen_swap();
     the_fps_graph_is_a_trend_in_the_top_right_corner();
+    the_fps_graph_says_whether_frames_were_late();
     a_layer_closed_and_loaded_again_draws_only_its_new_document();
     every_named_layer_holds_a_document_at_once();
     the_navigation_bar_loads_without_the_bundle();

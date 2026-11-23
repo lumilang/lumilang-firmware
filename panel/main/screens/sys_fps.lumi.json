@@ -13,6 +13,10 @@
     "trace": {
       "stroke-color": "fg",
       "stroke-width": 2
+    },
+    "quiet": {
+      "stroke-color": "muted",
+      "stroke-width": 2
     }
   },
   "root": {
@@ -31,7 +35,7 @@
           {
             "type": "line",
             "id": "sys_trend",
-            "class": "trace",
+            "class": "{idle ? 'quiet' : 'trace'}",
             "width": "fill",
             "height": "fill",
             "poc-trend": {

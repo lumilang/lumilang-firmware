@@ -25,6 +25,8 @@ int rig_inv_areas(void);
 bool rig_inv_area(int index, int32_t corners[4]);
 /* The clock at `ms` (never back), LVGL's timers run up to it in 5 ms steps, then a frame drawn. */
 void rig_run(uint32_t ms);
+/* From now on each frame takes `ms` more to draw on the test clock (0: no longer). */
+void rig_slow_draws(uint32_t ms);
 /* The clock's present tick. */
 uint32_t rig_now(void);
 /* The shown record the document calls `id` as its dump row, the screen's then the top layer's; false: none shown. */

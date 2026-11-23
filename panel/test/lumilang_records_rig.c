@@ -23,6 +23,8 @@ static unsigned s_asked_from;   /* LumiLang's wakes counted when s_asked was las
 unsigned lumilang_frames_asked_debug(void);
 static lv_area_t s_marks[RIG_INV_KEPT];
 
+static uint32_t s_slow;
+
 static uint32_t clock_read(void) { return s_now; }
 
 static void redraw_asked(lv_event_t *event)
@@ -36,6 +38,14 @@ static void area_marked(lv_event_t *event)
     if (s_marked < RIG_INV_KEPT) s_marks[s_marked] = *(const lv_area_t *) lv_event_get_param(event);
     s_marked++;
 }
+
+static void slow_draw(lv_event_t *event)
+{
+    (void) event;
+    s_now += s_slow;
+}
+
+void rig_slow_draws(uint32_t ms) { s_slow = ms; }
 
 void rig_direct(bool on) { s_direct = on; }
 
@@ -74,6 +84,7 @@ void rig_boot(int32_t width, int32_t height)
     lv_display_set_flush_cb(s_display, flush);
     lv_display_set_buffers(s_display, s_pixels, NULL, bytes, s_direct ? LV_DISPLAY_RENDER_MODE_DIRECT : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_display);
+    lv_display_add_event_cb(s_display, slow_draw, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(s_display, redraw_asked, LV_EVENT_REFR_REQUEST, NULL);
     lv_display_add_event_cb(s_display, area_marked, LV_EVENT_INVALIDATE_AREA, NULL);
     lumilang_icons_set(&icons_compiled);
