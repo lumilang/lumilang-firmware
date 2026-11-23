@@ -13,6 +13,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+NO_CASES = {"IMAGE_CACHE"}   # cuts no drawn pixel, so no case fails with it off
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "plugin" / "host"))
 import harness  # noqa: E402
@@ -41,7 +42,7 @@ def main():
         if outcomes is None:
             return 2
         wrong = [f"{label}: {sorted(seen)}" for label, seen in outcomes.items() if seen != ({"FAIL"} if label == flag else {"ok"})]
-        if flag not in outcomes:
+        if flag not in outcomes and flag not in NO_CASES:
             wrong.append("no case carries this flag")
         print(f"{'FAIL' if wrong else 'ok  '}  PANEL_LVGL_{flag} off: its cases fail, the others draw" + "".join(f"\n      {line}" for line in wrong))
         status |= bool(wrong)

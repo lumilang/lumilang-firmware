@@ -9,6 +9,7 @@ FS: lv_fs_* answer NOT_IMP (no lv_fs_drv_t is registered). CACHE_STORE: the LRU 
 BLEND_MODES: the RGB565, RGB565 swapped and ARGB8888 blenders keep only LV_BLEND_MODE_NORMAL.
 RECOLOR: a picture draw sets no recolor_opa and no colour key, so the recolour and colour-key arms of lv_draw_sw_img.c are not compiled.
 PREMUL_DEST, A8_DEST: a blend into an ARGB8888 premultiplied or an A8 layer is empty (premultiplied and A8 sources stay).
+IMAGE_CACHE: the image and header caches (size 0, storing nothing) keep only lv_image_cache_drop's draw-unit event; LumiLang's cache is the one that stores.
 Not reported upstream (display-fleet: LVGL flash).
 
 --- a/src/draw/sw/lv_draw_sw.c
@@ -758,3 +759,91 @@ Not reported upstream (display-fleet: LVGL flash).
          if(mask_buf == NULL && opa >= LV_OPA_MAX) {
              if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_ARGB8888(dsc)) {
                  for(y = 0; y < h; y++) {
+--- a/src/misc/cache/instance/lv_image_cache.c
++++ b/src/misc/cache/instance/lv_image_cache.c
+@@ -53,6 +53,12 @@
+  *   GLOBAL FUNCTIONS
+  **********************/
+ 
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++void lv_image_cache_drop(const void * src)
++{
++    lv_draw_unit_send_event(NULL, LV_EVENT_INVALIDATE_AREA, (void *)src);
++}
++#else
+ lv_result_t lv_image_cache_init(uint32_t size)
+ {
+     if(img_cache_p != NULL) {
+@@ -193,3 +199,4 @@
+             break;
+     }
+ }
++#endif
+--- a/src/misc/cache/instance/lv_image_header_cache.c
++++ b/src/misc/cache/instance/lv_image_header_cache.c
+@@ -51,6 +51,7 @@
+  *   GLOBAL FUNCTIONS
+  **********************/
+ 
++#if !(defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE)
+ lv_result_t lv_image_header_cache_init(uint32_t count)
+ {
+     if(img_header_cache_p != NULL) {
+@@ -178,3 +179,4 @@
+             break;
+     }
+ }
++#endif
+--- a/src/image/lv_image_decoder.c
++++ b/src/image/lv_image_decoder.c
+@@ -21,6 +21,16 @@
+ #define img_cache_p (LV_GLOBAL_DEFAULT()->img_cache)
+ #define img_header_cache_p (LV_GLOBAL_DEFAULT()->img_header_cache)
+ #define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)
++/*LumiLang: the image caches are size 0 and store nothing; LUMILANG_LV_NO_IMAGE_CACHE makes the cache calls here constants, so nothing references the cache code (LumiLang's own cache, lumilang_cache.inc, is the one that stores).*/
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++#if LV_CACHE_DEF_SIZE > 0 || LV_IMAGE_HEADER_CACHE_DEF_CNT > 0
++#error "LUMILANG_LV_NO_IMAGE_CACHE: an image cache is configured on, and this flag stores nothing"
++#endif
++#define lv_image_cache_is_enabled() (false)
++#define lv_image_header_cache_is_enabled() (false)
++#define lv_image_cache_init(size) ((void)(size))
++#define lv_image_header_cache_init(count) ((void)(count))
++#endif
+ 
+ #if LV_USE_OS != LV_OS_NONE
+     #define img_decoder_info_lock_p &(LV_GLOBAL_DEFAULT()->img_decoder_info_lock)
+@@ -82,8 +92,10 @@
+  */
+ void lv_image_decoder_deinit(void)
+ {
++#if !(defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE)
+     lv_cache_destroy(img_cache_p, NULL);
+     lv_cache_destroy(img_header_cache_p, NULL);
++#endif
+ 
+     lv_mutex_delete(img_decoder_info_lock_p);
+     lv_mutex_delete(img_decoder_open_lock_p);
+@@ -299,6 +311,10 @@
+                                                  lv_image_cache_data_t * search_key,
+                                                  const lv_draw_buf_t * decoded, void * user_data)
+ {
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++    LV_UNUSED(decoder); LV_UNUSED(search_key); LV_UNUSED(decoded); LV_UNUSED(user_data);
++    return NULL;
++#endif
+     LV_PROFILER_DECODER_BEGIN;
+     lv_cache_entry_t * cache_entry = lv_cache_add(img_cache_p, search_key, NULL);
+     if(cache_entry == NULL) {
+--- a/src/image/lv_bin_decoder.c
++++ b/src/image/lv_bin_decoder.c
+@@ -26,6 +26,9 @@
+ #define DECODER_NAME    "BIN"
+ 
+ #define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++#define lv_image_cache_is_enabled() (false)
++#endif
+ 
+ /**********************
+  *      TYPEDEFS

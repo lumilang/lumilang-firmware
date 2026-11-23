@@ -18,7 +18,7 @@ is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the four flags
 ## Profile size-floor
 
 - **Turns off:** every flag below that lists it.
-- **Costs:** LVGL flash [chip link, lab] against the default image: esp32c3-4mb 98,297 → 85,538 B (−12,759 B, −12.98 % of the default image's LVGL), esp32s3-4mb 133,824 → 110,767 B (−23,057 B, −17.23 %); the per-module census equals the one of the small image built from the base commit (`PANEL_LVGL_SMALL=1`) on both chips.
+- **Costs:** LVGL flash [chip link, lab] against the default image: esp32c3-4mb 98,297 → 85,538 B (−12,759 B, −12.98 % of the default image's LVGL), esp32s3-4mb 133,824 → 110,767 B (−23,057 B, −17.23 %); the per-module census equals the one of the small image built from the base commit (`PANEL_LVGL_SMALL=1`) on both chips; these figures predate `PANEL_LVGL_IMAGE_CACHE` joining the profile and are not remeasured with it.
 - **Selected by:** `PANEL_LVGL_PROFILE=size-floor`; the smallest working LVGL, to show how small LumiLang plus LVGL can be. No shipped image is one, and a document that needs a dropped capability is refused there.
 
 ## PANEL_LVGL_BLEND_MODES
@@ -70,10 +70,13 @@ is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the four flags
 
 ## PANEL_LVGL_IMAGE_CACHE
 
-- **Keeps:** LVGL's image and image-header caches.
-- **Status:** planned, not yet a switch; the change that makes it one is display-fleet#4417 (the caches that store nothing).
-- **Needed by:** a build that decodes pictures from a file or a compressed source at draw time.
-- **Requirement:** UI-180.
+- **Keeps:** LVGL's image and image-header caches (created with size 0 today, so they store nothing; LumiLang's own cache holds pictures).
+- **Default:** on.
+- **Off in:** size-floor.
+- **Needed by:** a build that decodes pictures from a file or a compressed source at draw time, or that sets a cache size above 0 (that build fails to compile with the flag off); palette pictures (I1, I2, I4), which LVGL expands on every draw, until LumiLang caches them too.
+- **Costs:** LumiLang plus LVGL code with this flag off, [chip link, CI size report, main 67ff6c29 to 6389312b, measured on the earlier form that cut it in every image, not remeasured for this flag]: esp32c3-4mb -2,232 B, esp32s3-4mb -1,823 B, esp32-4mb -1,741 B, esp32p4 -2,268 B.
+- **Held by:** `lumilang/test_image.py` (119 renders, with the flag off too, so every format and a fetched picture draw the same pixels); no `test_lvgl_paths` case carries it, because nothing it cuts changes a drawn pixel, and `panel/test/test_lvgl_flags.py` checks that every case still draws with it off.
+- **Requirement:** UI-174, UI-180.
 
 ## PANEL_LVGL_L8_TARGET
 

@@ -19,3 +19,7 @@ config PANEL_LVGL_A8_TARGET
 config PANEL_LVGL_RECOLOUR
 	bool "Keep LVGL's picture recolour and colour key"
 	default y
+
+config PANEL_LVGL_IMAGE_CACHE
+	bool "Keep LVGL's image and image-header caches"
+	default y
