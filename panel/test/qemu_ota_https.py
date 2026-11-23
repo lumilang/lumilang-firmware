@@ -158,15 +158,16 @@ def images(work):
     return out
 
 
-def flash_image(work, first, build_directory=BUILD):
-    """16 MB: the build's bootloader, table and blank otadata, `first` in ota_0, NVS with credentials and ota/url."""
+def flash_image(work, first, build_directory=BUILD, ota_rows=None):
+    """16 MB: the build's bootloader, table and blank otadata, `first` in ota_0, NVS with credentials and the `ota` rows (ota/url when None)."""
     flash = work / f"flash-{build_directory.parent.name}.bin"
     made = sh(f"cd {build_directory} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 16MB -o {flash} @flash_args",
               capture_output=True, text=True)
     if made.returncode:
         sys.exit(f"qemu_ota_https: merge failed\n{made.stdout[-2000:]}{made.stderr[-2000:]}")
     rows = ["key,type,encoding,value", "wifi,namespace,,", "ssid,data,string,bench-net",
-            "pass,data,string,not-a-password", "ota,namespace,,", f"url,data,string,{ORIGIN}firmware.json"]
+            "pass,data,string,not-a-password", "ota,namespace,,",
+            *(ota_rows or [f"url,data,string,{ORIGIN}firmware.json"])]
     (work / "nvs.csv").write_text("\n".join(rows) + "\n")
     generator = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py"
     subprocess.run([sys.executable, str(generator), "generate", str(work / "nvs.csv"), str(work / "nvs.bin"),
@@ -309,6 +310,14 @@ def refused(work, keys):
         (work / "console-signed.log").write_text("\n".join(board.log) + "\n")
 
 
+def serve(work, handler):
+    """The directory `work`, made when missing, served on PORT through `handler`; the running server."""
+    work.mkdir(parents=True, exist_ok=True)
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), lambda *arguments: handler(*arguments, directory=str(work)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def probation(work, fresh):
     if fresh:
         build(work)
@@ -332,9 +341,7 @@ def main():
     parser.add_argument("--only", choices=("probation", "refusals"), help="run one half")
     args = parser.parse_args()
     work = Path(args.work)
-    work.mkdir(parents=True, exist_ok=True)
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), lambda *arguments: Origin(*arguments, directory=str(work)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = serve(work, Origin)
     try:
         if args.only != "refusals":
             probation(work, not args.no_build)

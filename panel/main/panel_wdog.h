@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 /* @req DEV-27 @req DEV-41 - the display loop must keep passing (DEV-27); an agent that took control must keep controlling (DEV-41). */
@@ -11,6 +12,11 @@ void panel_wdog_tick(void);
 
 /* From the control channel, for every line it takes, on any task: a control verb takes or keeps an agent's control. */
 void panel_agent_control_note(const char *line);
+
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18 - true while an agent holds control of the panel (DEV-41); the switch to Development is refused then. */
+bool panel_agent_control_taken(void);
+#endif
 
 /* The longest gap between two passes of the display loop: since boot, and over the last full minute and this one. */
 void display_pass_longest_ms(uint32_t *since_boot, uint32_t *recent);

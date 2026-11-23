@@ -141,6 +141,13 @@ void panel_agent_control_note(const char *line)
     control_lapse_see(&s_control, line, now_ms());
 }
 
+#if PANEL_UPDATE_CHANNEL
+bool panel_agent_control_taken(void)
+{
+    return atomic_load_explicit(&s_control.taken, memory_order_acquire);
+}
+#endif
+
 const char *panel_wdog_cause(void)
 {
     if (!s_started || now_ms() - s_pass_ms < UI_STALL_MS / 2) {
@@ -154,6 +161,9 @@ const char *panel_wdog_cause(void)
 void panel_wdog_start(void) {}
 void panel_wdog_tick(void) {}
 void panel_agent_control_note(const char *line) { (void) line; }
+#if PANEL_UPDATE_CHANNEL
+bool panel_agent_control_taken(void) { return false; }
+#endif
 void display_pass_longest_ms(uint32_t *since_boot, uint32_t *recent) { *since_boot = *recent = 0; }
 const char *panel_wdog_cause(void) { return 0; }
 

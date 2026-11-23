@@ -4,6 +4,7 @@
  * @req DEV-12
  * @req DEV-18
  * @req DEV-28
+ * @req OTA-18
  *
  * mqtt-link's connect/retry/publish logic on the host, against the
  * `mqtt_client.h` double (`fake_esp_mqtt.c`):
@@ -16,6 +17,7 @@
  * build's default) so init() reaches wait_for_link();
  * `test_mqtt_link_giveup.c` is the retries running out.
  */
+/* host-def: -DPANEL_UPDATE_CHANNEL=1 */
 #include <stdio.h>
 #include <string.h>
 
@@ -40,6 +42,15 @@ static bool says(char *out, size_t n, const char *what)
     return (size_t) snprintf(out, n, "%s", what) < n;
 }
 
+/* The channel the panel follows rides on its health line and its announce (OTA-18). */
+#if PANEL_UPDATE_CHANNEL
+#define CHANNEL_HEALTH ",\"ch\":\"stable\""
+#define CHANNEL_ANNOUNCE ",\"ch\":\"stable\""
+#else
+#define CHANNEL_HEALTH ""
+#define CHANNEL_ANNOUNCE ""
+#endif
+
 /* The panel's own health, glass and board, which only
  * panel/main/ctrl_channel.c answers for real; cap_control.c's weak ones say
  * nothing, so these stand in and the announce carries every field here
@@ -49,7 +60,7 @@ bool ctrl_health(char *out, size_t n)
 {
     /* The real line passes 340 characters on a C3; a buffer that cannot hold
      * it loses the appended tail, `fg` last. @req DEV-18 */
-    static const char head[] = "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\",\"up_ms\":1";
+    static const char head[] = "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\",\"up_ms\":1" CHANNEL_HEALTH;
     static const char tail[] = ",\"pad\":\"0123456789012345678901234567890123456789012345678901234567890123456789"
                                "0123456789012345678901234567890123456789012345678901234567890123456789"
                                "0123456789012345678901234567890123456789012345678901234567890123456789"
@@ -177,8 +188,8 @@ static void presence_published(void)
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
               "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
               "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"},"
-              "\"caps\":[\"image\",\"theme\"]}",
-              "the announce: id, chip, board, version, glass, caps, no lumilang-remote in this set");
+              "\"caps\":[\"image\",\"theme\"]" CHANNEL_ANNOUNCE "}",
+              "the announce: id, chip, board, version, glass, caps, the channel, no lumilang-remote in this set");
     hp_check(qos == 1 && retain, "retained at QoS 1 (was qos %d retain %d)", qos, retain);
     hp_eq_str(or_none(fake_mqtt_published(DEVC, &qos, &retain)), "{\"v\":1,\"display\":{\"w\":480,\"h\":320}}",
               "up/device: what the panel is made of (DEV-28)");

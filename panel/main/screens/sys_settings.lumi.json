@@ -108,6 +108,69 @@
             ]
           },
           {
+            "type": "label",
+            "id": "set_channeln",
+            "hidden": "{!has(note)}",
+            "text": "{note}",
+            "class": "k",
+            "max-lines": 2
+          },
+          {
+            "type": "col",
+            "id": "set_channel_ask",
+            "hidden": "{!has(ask)}",
+            "class": "info",
+            "gap": "1mm",
+            "children": [
+              {
+                "type": "label",
+                "id": "set_channelc",
+                "width": "fill",
+                "max-lines": 2,
+                "class": "v",
+                "text": "Development firmware is unreviewed and can restart this panel."
+              },
+              {
+                "type": "label",
+                "id": "set_channelb",
+                "width": "fill",
+                "max-lines": 3,
+                "class": "v",
+                "text": "The developer's broker can update it and reads its log, which names your Wi-Fi network."
+              },
+              {
+                "type": "label",
+                "id": "set_channeld",
+                "width": "fill",
+                "max-lines": 4,
+                "class": "v",
+                "text": "A failed start returns the previous firmware. Going back keeps it until a release is newer; an older one needs USB."
+              },
+              {
+                "type": "button",
+                "id": "set_channel_go",
+                "class": "warn",
+                "text": "Switch to Development",
+                "on": {
+                  "tap": {
+                    "emit": "sys.channel_dev"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "id": "set_channel_no",
+                "class": "row",
+                "text": "Cancel",
+                "on": {
+                  "tap": {
+                    "emit": "sys.channel_cancel"
+                  }
+                }
+              }
+            ]
+          },
+          {
             "type": "button",
             "id": "set_home",
             "class": "row",
@@ -476,6 +539,39 @@
                     "type": "label",
                     "id": "set_otav",
                     "text": "{update}",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_channel",
+            "hidden": "{!has(channel)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.channel"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Firmware channel",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_channelv",
+                    "text": "{channel}",
                     "class": "k"
                   }
                 ]

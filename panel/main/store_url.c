@@ -4,6 +4,7 @@
  * @req OTA-5
  * @req OTA-2
  * @req OTA-13
+ * @req OTA-18
  *
  * The three decisions behind following a store channel, with nothing else in
  * them. See store_url.h for why they are separated out.
@@ -14,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* Present, short enough to store, https when `origin` is, and no "..". */
 static bool url_basics(const char *url, const char *origin, char *why, size_t whyn)
@@ -81,6 +83,55 @@ bool store_fw_url_ok(const char *url, char *why, size_t whyn)
     }
     return true;
 }
+
+#if PANEL_UPDATE_CHANNEL
+static const char *const CHANNEL_NAME[STORE_CHANNEL_COUNT] = { "stable", "dev" };
+
+const char *store_channel_name(store_channel_t channel)
+{
+    return CHANNEL_NAME[channel];
+}
+
+bool store_channel_parse(const char *name, store_channel_t *channel)
+{
+    for (int index = 0; name && index < STORE_CHANNEL_COUNT; index++) {
+        if (!strcmp(name, CHANNEL_NAME[index])) {
+            *channel = (store_channel_t) index;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool store_channel_remote_word(const char *word)
+{
+    return word && !strcasecmp(word, CHANNEL_NAME[STORE_CHANNEL_STABLE]);
+}
+
+bool store_channel_url(store_channel_t channel, const char *set_id, char *out, size_t out_size)
+{
+    char why[8];
+    int wrote;
+    if (channel == STORE_CHANNEL_DEV) {
+        wrote = snprintf(out, out_size, "%s", PANEL_DEV_MANIFEST);
+    } else if (set_id && *set_id && !set_id[strspn(set_id, "0123456789abcdefghijklmnopqrstuvwxyz-_")]) {
+        wrote = snprintf(out, out_size, "%ssets/%s/stable/firmware.json", PANEL_STORE_ORIGIN, set_id);
+    } else {
+        return false;
+    }
+    /* The pin again, on what was built: a channel names a manifest of the two origins and no other. */
+    return wrote > 0 && (size_t) wrote < out_size && store_fw_url_ok(out, why, sizeof(why));
+}
+
+bool store_channel_manifest(char *out, size_t out_size, const char *channel_name, const char *set_id)
+{
+    store_channel_t channel;
+    if (out[0]) {
+        return true;
+    }
+    return store_channel_parse(channel_name, &channel) && store_channel_url(channel, set_id, out, out_size);
+}
+#endif
 
 bool store_url_set_id(const char *version, char *out, size_t n)
 {

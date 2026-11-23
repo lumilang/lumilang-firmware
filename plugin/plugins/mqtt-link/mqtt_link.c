@@ -179,8 +179,13 @@ static char s_env[MQTT_LINK_NS_MAX + 12];
 /* One line at a time, on the UI task: static, not stack. 704: the health line is ~480 on its own, DEV-21's fault
  * adds up to ~150 and mqtt_drop 24 (@req DEV-21 @req DEV-27). */
 static char s_line[704];
+#if PANEL_UPDATE_CHANNEL
+#define MQTT_LINK_CHANNEL_MAX 14   /* ,"ch":"pinned" @req OTA-18 */
+#else
+#define MQTT_LINK_CHANNEL_MAX 0
+#endif
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
-static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1];
+static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1 + MQTT_LINK_CHANNEL_MAX];
 /* up/device: the object as last published, then a scratch the UI task builds
  * the next one in; one allocation, PSRAM where there is some (asm_alloc).
  * The published half is written on the UI task and copied out on the MQTT
@@ -1332,12 +1337,31 @@ static void health_str(const char *health, const char *key, char *out, size_t n)
     }
 }
 
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18. The channel the panel's health line names, as the announce's last field; a field that does not fit blanks the announce. */
+static void announce_channel(const char *health)
+{
+    char channel[8] = "";
+    health_str(health, "\"ch\":\"", channel, sizeof(channel));
+    size_t length = strlen(s_announce);   /* 0 when the announce was blanked: nothing to add to */
+    if (!channel[0] || !length) {
+        return;
+    }
+    size_t room = sizeof(s_announce) - length + 1;
+    int wrote = snprintf(s_announce + length - 1, room, ",\"ch\":\"%s\"}", channel);
+    if (wrote < 0 || (size_t) wrote >= room) {
+        s_announce[0] = '\0';
+    }
+}
+#endif
+
 /* UI task only (both read LVGL); `remote` means composed in, not running. @req DEV-18 */
 static void snapshot_announce(void)
 {
     /* display: 120 at four-digit sizes, the longest shape a board states and its classes (DEV-25). */
     char health[320], fw[32] = "", model[12] = "", board[32], display[121];
-    if (cap_control_health(health, sizeof(health))) {
+    bool health_ok = cap_control_health(health, sizeof(health));
+    if (health_ok) {
         health_str(health, "\"version\":\"", fw, sizeof(fw));
         health_str(health, "\"target\":\"", model, sizeof(model));
     }
@@ -1363,6 +1387,9 @@ static void snapshot_announce(void)
     if (n < 0 || (size_t) n >= sizeof(s_announce)) {
         s_announce[0] = '\0';
     }
+#if PANEL_UPDATE_CHANNEL
+    announce_channel(health_ok ? health : "");
+#endif
 }
 
 /* The panel's certificate and key, lent by cap_ident while a client lives. @req SEC-10 */

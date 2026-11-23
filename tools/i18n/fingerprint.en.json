@@ -168,7 +168,7 @@
   "advanced.channel": "Channel",
   "advanced.channel.production": "Production",
   "advanced.channel.dev": "Dev",
-  "advanced.channel.note": "Dev boards accept lab and dev builds; switching channel later needs USB.",
+  "advanced.channel.note": "Dev boards accept lab and dev builds; switching the signing key later needs USB; the update channel is a Settings choice.",
   "card.channel.none": "This board has no dev image, so it gets the production one.",
   "card.unverified.text": "Its settings come from {source} and have not been seen on a screen yet; the screen check after the install tells.",
   "card.source.link": "the sources at {host}",

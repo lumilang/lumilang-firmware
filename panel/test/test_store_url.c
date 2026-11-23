@@ -4,6 +4,7 @@
  * @req OTA-2
  * @req OTA-13
  * @req OTA-1
+ * @req OTA-18
  *
  * What a panel will and will not follow.
  *
@@ -11,7 +12,7 @@
  * url is the whole of the new surface. These are the awkward cases, asked of
  * the real code with cc, in a millisecond, with no board:
  *
- *     cc -Wall -Wextra -Werror -o test_store_url test_store_url.c \
+ *     cc -Wall -Wextra -Werror -DPANEL_UPDATE_CHANNEL=1 -o test_store_url test_store_url.c \
  *        ../main/store_url.c -I../main
  */
 #include <stdio.h>
@@ -249,6 +250,71 @@ static void fw_urls(void)
     ok(!store_fw_url_ok("", why, sizeof(why)), "fw: empty refused");
 }
 
+#if PANEL_UPDATE_CHANNEL
+/* The channel a Settings choice stores, and the manifest it names. @req OTA-18 */
+static void channel_words(void)
+{
+    store_channel_t channel = STORE_CHANNEL_DEV;
+
+    ok(store_channel_parse("stable", &channel) && channel == STORE_CHANNEL_STABLE, "channel: stable parses");
+    ok(store_channel_parse("dev", &channel) && channel == STORE_CHANNEL_DEV, "channel: dev parses");
+    ok(!store_channel_parse("Dev", &channel) && !store_channel_parse("beta", &channel) && !store_channel_parse("", &channel)
+           && !store_channel_parse("dev ", &channel) && !store_channel_parse(NULL, &channel),
+       "channel: only the two names, spelled as stored");
+    ok(!strcmp(store_channel_name(STORE_CHANNEL_STABLE), "stable") && !strcmp(store_channel_name(STORE_CHANNEL_DEV), "dev"),
+       "channel: the names the NVS holds");
+
+    ok(store_channel_remote_word("stable") && store_channel_remote_word("STABLE") && store_channel_remote_word("Stable"),
+       "remote: FOLLOW takes stable in any case");
+    ok(!store_channel_remote_word("dev") && !store_channel_remote_word("DEV") && !store_channel_remote_word("")
+           && !store_channel_remote_word("stable x") && !store_channel_remote_word(NULL),
+       "remote: FOLLOW never takes dev, nor anything else");
+}
+
+static void channel_urls(void)
+{
+    char out[256], why[256];
+
+    ok(store_channel_url(STORE_CHANNEL_DEV, NULL, out, sizeof(out)) && !strcmp(out, PANEL_DEV_MANIFEST),
+       "url: dev is the one fixed manifest, with no set needed");
+    ok(store_channel_url(STORE_CHANNEL_STABLE, "1cb10bdc", out, sizeof(out))
+           && !strcmp(out, PANEL_STORE_ORIGIN "sets/1cb10bdc/stable/firmware.json") && store_url_ok(out, why, sizeof(why)),
+       "url: stable is the store's manifest for the running set, and passes the store's pin");
+#ifndef PANEL_STORE_ORIGIN_OVERRIDE
+    ok(!strcmp(PANEL_DEV_MANIFEST, "https://OWNER.github.io/lumilang/cvsfl/firmware/firmware.json")
+           && !allowed(PANEL_DEV_MANIFEST),
+       "url: dev is Pages' manifest, and the store's pin still refuses a pinned address there");
+#endif
+    ok(!store_channel_url(STORE_CHANNEL_STABLE, NULL, out, sizeof(out)) && !store_channel_url(STORE_CHANNEL_STABLE, "", out, sizeof(out)),
+       "url: stable with no set names nothing");
+    ok(!store_channel_url(STORE_CHANNEL_STABLE, "a/../b", out, sizeof(out)) && !store_channel_url(STORE_CHANNEL_STABLE, "ab..", out, sizeof(out))
+           && !store_channel_url(STORE_CHANNEL_STABLE, "Ab", out, sizeof(out)) && !store_channel_url(STORE_CHANNEL_STABLE, "a b", out, sizeof(out))
+           && !store_channel_url(STORE_CHANNEL_STABLE, "a?x=1", out, sizeof(out)),
+       "url: a set id that is not letters, digits, - and _ cannot steer the address");
+    ok(!store_channel_url(STORE_CHANNEL_DEV, NULL, out, 20) && !store_channel_url(STORE_CHANNEL_STABLE, "1cb10bdc", out, 20),
+       "url: one that does not fit is refused, never cut");
+}
+
+static void channel_order(void)
+{
+    char out[256];
+
+    /* The order the panel reads them in: the pin, else the stored channel, else the caller's default. */
+    snprintf(out, sizeof(out), "%s", PANEL_STORE_ORIGIN "sets/pinned/firmware.json");
+    ok(store_channel_manifest(out, sizeof(out), "dev", "1cb10bdc") && !strcmp(out, PANEL_STORE_ORIGIN "sets/pinned/firmware.json"),
+       "order: a pinned ota/url wins over the stored channel");
+    out[0] = '\0';
+    ok(store_channel_manifest(out, sizeof(out), "dev", "1cb10bdc") && !strcmp(out, PANEL_DEV_MANIFEST), "order: no pin, channel dev");
+    out[0] = '\0';
+    ok(store_channel_manifest(out, sizeof(out), "stable", "1cb10bdc") && strstr(out, "/stable/"), "order: no pin, channel stable");
+    out[0] = '\0';
+    ok(!store_channel_manifest(out, sizeof(out), "", "1cb10bdc") && !out[0], "order: no pin and no channel is the default, out left empty");
+    ok(!store_channel_manifest(out, sizeof(out), "beta", "1cb10bdc") && !store_channel_manifest(out, sizeof(out), "https://x/", "1cb10bdc")
+           && !out[0], "order: a stored word that is no channel, an address among them, is the default");
+    ok(!store_channel_manifest(out, sizeof(out), "stable", NULL) && !out[0], "order: stable with no set is the default, not a broken address");
+}
+#endif
+
 int main(void)
 {
     fw_urls();
@@ -261,6 +327,11 @@ int main(void)
     build_numbers();
     versions();
     keys();
+#if PANEL_UPDATE_CHANNEL
+    channel_words();
+    channel_urls();
+    channel_order();
+#endif
     printf("panel store urls: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

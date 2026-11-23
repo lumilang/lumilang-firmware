@@ -6,6 +6,7 @@
 # @req PLG-79
 # @req PLG-108
 # @req OTA-2
+# @req OTA-18
 """
 What the store publishes about an image, checked against the image.
 
@@ -50,6 +51,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "plugin"))
 import plugc  # noqa: E402
 import mkstore  # noqa: E402
+import mksite  # noqa: E402
 from test_mksite import app_image  # noqa: E402
 
 failures = []
@@ -392,6 +394,19 @@ def test_a_hardware_grant_is_compiled_and_shown():
     check("a port granted twice is refused", why is not None and "twice" in why, why or "returned")
 
 
+def test_the_development_channel_is_the_default_manifest():
+    """OTA-18: the one fixed development manifest the channel option adds is the address panel_ota.c already follows by
+    default, which sits under the firmware site mksite publishes; three copies of one address, compared."""
+    header = (ROOT / "panel" / "main" / "store_url.h").read_text()
+    site = (header.split("#else", 2)[2].split("PANEL_FW_ORIGIN", 1)[1].split('"')[1]
+            if "PANEL_FW_ORIGIN" in header else "")
+    default = (ROOT / "panel" / "main" / "panel_ota.c").read_text().split("#define DEFAULT_MANIFEST", 1)[1]
+    default = "".join(part.split('"')[1] for part in default.split("\n")[:2] if '"' in part)
+    check("the development manifest is the firmware site's firmware.json", '#define PANEL_DEV_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"' in header)
+    check("under the slug mksite publishes it at", site.endswith(f"/{mksite.SLUG}/"), site)
+    check("and panel_ota.c's default is that address", default == site + "firmware/firmware.json", default)
+
+
 def _write(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj))
@@ -623,7 +638,8 @@ def main():
                test_a_psram_set_names_the_image_its_target_builds,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_module_bytes,
-               test_a_native_row_is_signed_and_verify_checks_it):
+               test_a_native_row_is_signed_and_verify_checks_it,
+               test_the_development_channel_is_the_default_manifest):
         print(f"{fn.__name__}:")
         fn()
     print()

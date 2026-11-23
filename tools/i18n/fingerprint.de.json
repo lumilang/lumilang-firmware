@@ -168,7 +168,7 @@
   "advanced.channel": "Kanal",
   "advanced.channel.production": "Produktiv",
   "advanced.channel.dev": "Entwicklung",
-  "advanced.channel.note": "Entwicklungs-Boards nehmen Labor- und Entwicklungs-Builds an; ein späterer Kanalwechsel braucht USB.",
+  "advanced.channel.note": "Entwicklungs-Boards nehmen Labor- und Entwicklungs-Builds an; ein späterer Wechsel des Signaturschlüssels braucht USB; der Update-Kanal ist eine Einstellung am Gerät.",
   "card.channel.none": "Für dieses Board gibt es kein Entwicklungs-Image; es bekommt das Produktiv-Image.",
   "card.unverified.text": "Die Einstellungen stammen aus {source} und wurden noch nicht auf einem Bildschirm gesehen; die Bildschirmprüfung nach der Installation zeigt es.",
   "card.source.link": "den Quellen bei {host}",

@@ -1,0 +1,61 @@
+# A hand-built image holds against the update channel, and the Firmware channel row says so and only explains.
+# @req OTA-18
+# @req OTA-5
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-channel-held.yml --out /tmp/settings-channel-held
+#
+# The toggle is never wired to the hold: a tap on the row says why and stores nothing, no manifest is asked for, and
+# `FOLLOW RELEASE` stays the console's way to lift it.
+
+scenario: settings-channel-held
+title: A hand build shows its channel row as held and a tap on it changes nothing
+
+panel:
+  size: 480x320
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: true
+
+images:
+  - name: bench
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    build: dev
+    boots: true
+
+steps:
+  - name: open-the-sheet
+    do: drag
+    x: 240
+    y: 2
+    dy: 200
+    expect:
+      open: launcher
+      resident: [set_channel]
+
+  - name: the-row-says-held
+    do: scroll_to
+    target: set_channel
+    expect:
+      present: [set_channel]
+      text: {set_channelv: hand build - held}
+
+  - name: a-tap-only-explains
+    do: tap
+    target: set_channel
+    serves: {stable: same}
+    after_ms: 3000
+    expect:
+      dispatched: [sys.channel]
+      absent: [set_channelc]
+      text: {set_channeln: hand build - held}
+      channel: ""
+      ota: {fetches: 0, installs: 0, restarts: 0}

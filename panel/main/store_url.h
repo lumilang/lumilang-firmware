@@ -5,6 +5,7 @@
 /* @req OTA-3 */
 /* @req OTA-5 */
 /* @req OTA-2 */
+/* @req OTA-18 */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -51,6 +52,31 @@ bool store_url_ok(const char *url, char *why, size_t whyn);
 /* May a chain loader fetch an image from `url`? store_url_ok()'s rules, under
  * the store's origin or the firmware site's. @req OTA-13 */
 bool store_fw_url_ok(const char *url, char *why, size_t whyn);
+
+#if PANEL_UPDATE_CHANNEL
+/* The update channels a Settings choice picks between, stored by name only (NVS ota/ch, never an address). @req OTA-18 */
+typedef enum { STORE_CHANNEL_STABLE, STORE_CHANNEL_DEV, STORE_CHANNEL_COUNT } store_channel_t;
+
+/* The one fixed development manifest, the firmware site's; panel_ota.c's DEFAULT_MANIFEST is the same address. */
+#define PANEL_DEV_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"
+
+const char *store_channel_name(store_channel_t channel);
+
+/* The channel `name` spells exactly ("stable", "dev"); false for anything else. */
+bool store_channel_parse(const char *name, store_channel_t *channel);
+
+/* May a word that arrived over a control transport pick this channel? STABLE, in any case, and nothing else:
+ * Development is confirmed only on the panel's own settings sheet. */
+bool store_channel_remote_word(const char *word);
+
+/* The manifest compiled in for `channel`: dev is PANEL_DEV_MANIFEST, stable the store's manifest for `set_id` (the
+ * set of the running version, lower-case letters, digits, '-' and '_'). False when it has no set or does not fit. */
+bool store_channel_url(store_channel_t channel, const char *set_id, char *out, size_t out_size);
+
+/* Which manifest to follow, in the order the panel reads them: `out` arrives holding the pinned ota/url ("" when none)
+ * and a pin stays; else the stored channel's manifest replaces it. False leaves `out` empty: the caller's default. */
+bool store_channel_manifest(char *out, size_t out_size, const char *channel_name, const char *set_id);
+#endif
 
 /* The set identifier out of an app version string.
  *

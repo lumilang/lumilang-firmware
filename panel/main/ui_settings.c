@@ -3,6 +3,7 @@
  *
  * @req UI-3
  * @req DEV-9
+ * @req OTA-18
  *
  * Panel-owned, not a plugin, so every image has it. LumiLang keeps the layer over every screen and draws nothing beneath it
  * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches the key it
@@ -64,6 +65,9 @@ static bool s_handed_off;
 #define VERB_FPS        "sys.fps"
 #define VERB_SLEEP      "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
 #define VERB_INTERVAL   "sys.checkin"
+#define VERB_CHANNEL        "sys.channel"          /* @req OTA-18 */
+#define VERB_CHANNEL_GO     "sys.channel_dev"
+#define VERB_CHANNEL_CANCEL "sys.channel_cancel"
 
 /* screens/sys_settings.lumi.json: every row is 7 mm, the floor, or a 320x240 sheet has Restart below the glass (TOUCH.md
  * rule 15); Restart sits at the far end from the rows people touch (rule 8); `on-accent` and `fg` on `surface-1`, `danger`
@@ -211,6 +215,42 @@ static void put_image(state_writer_t *writer)
     if (link) put_text(writer, "control", link);
 }
 
+#if PANEL_UPDATE_CHANNEL
+static bool s_channel_asking;       /* the Development confirm is showing */
+static const char *s_channel_say = "";   /* why the last switch did not happen, a literal; cleared when the sheet closes */
+
+/* @req OTA-18. Firmware channel row, the last switch's note and the Development confirm, whose words are what the owner agrees to. */
+static void put_channel(state_writer_t *writer)
+{
+    const char *channel = panel_ota_channel();
+    put_text(writer, "channel", panel_ota_held() ? "hand build - held" : panel_ota_in_progress() ? "checking..."
+             : !strcmp(channel, "stable") ? "Production" : !strcmp(channel, "dev") ? "Development" : channel);
+    const char *say = s_channel_say[0] ? s_channel_say : panel_ota_rolled_back()[0] ? "last try failed" : "";
+    if (say[0]) put_text(writer, "note", say);
+    if (s_channel_asking) put_number(writer, "ask", 1);
+}
+
+/* @req OTA-18. A tap on the row, the confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is said at the top. */
+static bool channel_event(const char *verb)
+{
+    s_channel_say = "";
+    if (!strcmp(verb, VERB_CHANNEL)) {
+        if (!strcmp(panel_ota_channel(), "stable")) s_channel_asking = true;
+        else s_channel_say = panel_ota_channel_ask("stable");
+    } else if (!strcmp(verb, VERB_CHANNEL_GO)) {
+        s_channel_asking = false;
+        s_channel_say = panel_ota_channel_ask("dev");
+    } else if (!strcmp(verb, VERB_CHANNEL_CANCEL)) {
+        s_channel_asking = false;
+    } else {
+        return false;
+    }
+    if (!s_channel_say) s_channel_say = "";
+    ui_settings_show();
+    return true;
+}
+#endif
+
 /* The rows a board has and their values: an absent key hides its row. */
 static void put_rows(state_writer_t *writer)
 {
@@ -231,6 +271,9 @@ static void put_rows(state_writer_t *writer)
     else put_number(writer, "switch", 1);
 #endif
     put_text(writer, "light", light_text());
+#if PANEL_UPDATE_CHANNEL
+    put_channel(writer);
+#endif
 }
 
 /* Every value the sheet shows, as one state; NULL with no memory for it. */
@@ -278,6 +321,10 @@ void ui_settings_took_back(void)
 
 void ui_settings_hide(void)
 {
+#if PANEL_UPDATE_CHANNEL
+    s_channel_asking = false;
+    s_channel_say = "";
+#endif
     /* @lv-obj-del SH1 uncover_app,drop_sheet: lv_obj_remove_flag lv_obj_remove_event_cb lv_obj_add_flag lv_obj_delete_async -> lumilang_layer_close */
     lumilang_layer_close(LAYER);
     s_up = false;
@@ -437,6 +484,9 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         patch_text("fps", on ? "on" : "off");
         return true;
     }
+#if PANEL_UPDATE_CHANNEL
+    if (channel_event(verb)) return true;
+#endif
     if (!strcmp(verb, VERB_RESTART)) {
         ESP_LOGW(TAG, "restarting from the settings sheet");
         panel_restart_planned();
@@ -453,4 +503,18 @@ bool ui_settings_event(const char *verb)
         plug_refresh(NULL);
     }
     return handled;
+}
+
+/* @req OTA-18. A switch ends on the OTA task; the open sheet is rebuilt with how it ended, once per switch. */
+void ui_settings_service(void)
+{
+#if PANEL_UPDATE_CHANNEL
+    static uint32_t seen;
+    bool ended = seen != panel_ota_channel_serial();
+    seen = panel_ota_channel_serial();
+    if (ended && ui_settings_visible()) {
+        s_channel_say = panel_ota_channel_note();
+        ui_settings_show();
+    }
+#endif
 }

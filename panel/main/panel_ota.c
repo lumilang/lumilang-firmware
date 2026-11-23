@@ -8,6 +8,7 @@
  * @req OTA-4
  * @req OTA-17
  * @req PWR-5
+ * @req OTA-18
  *
  * Pulling firmware from a static page: firmware.json names a version and a
  * url resolved against the manifest's own location, so the panel downloads
@@ -42,6 +43,7 @@
 #include "ota_screen.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
+#include "panel_wdog.h"
 #include "power_sleep.h"
 #include "screen_confirm.h"   /* panel_nvs_text_get/set */
 #include "store_url.h"
@@ -150,6 +152,13 @@ void panel_ota_hold(bool hold)
 static volatile uint32_t s_progress;
 
 uint32_t panel_ota_progress_count(void) { return s_progress; }
+
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18. A switch is asked on any task and made on the OTA task, which has the stack for TLS. */
+static volatile int s_channel_ask = -1;      /* the store_channel_t asked for, -1 when none */
+static const char *s_channel_note = "";      /* what the last switch came to; always a literal */
+static volatile uint32_t s_channel_serial;   /* moves when the note or the channel does, so an open sheet redraws */
+#endif
 
 static void report(int pct, const char *state)
 {
@@ -399,6 +408,14 @@ static void rolled_back_note(void)
     if (!strcmp(described.version, panel_ota_running_version())) return;
     strlcpy(s_rolled_back, described.version, sizeof s_rolled_back);
     ESP_LOGW(TAG, "%s was rolled back; it is tried again until it has failed %d tries", s_rolled_back, OTA_TRIES_MAX);
+#if PANEL_UPDATE_CHANNEL
+    char name[8] = "";   /* @req OTA-18: a switch to dev whose image rolled back leaves the panel on stable */
+    if (panel_nvs_text_get(OTA_SPACE, "ch", name, sizeof name) && !strcmp(name, store_channel_name(STORE_CHANNEL_DEV))) {
+        panel_nvs_text_set(OTA_SPACE, "ch", store_channel_name(STORE_CHANNEL_STABLE));
+        s_forget_etag = true;
+        ESP_LOGW(TAG, "back on the stable channel");
+    }
+#endif
 }
 
 void panel_ota_manifest_url(char *out, size_t n)
@@ -412,9 +429,34 @@ void panel_ota_manifest_url(char *out, size_t n)
  * One namespace for one subsystem's persistent state, so there is one place
  * to look and one to erase. That file owns it; this one only says it is
  * there. PROD-BLOCKER, @req DEV-14 */
+#if PANEL_SIM || PANEL_UPDATE_CHANNEL
+/* True when NVS ota/<key> holds a string. */
+static bool nvs_named(const char *key)
+{
+    nvs_handle_t handle;
+    size_t length = 0;
+    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return false;
+    bool named = nvs_get_str(handle, key, NULL, &length) == ESP_OK && length > 1;
+    nvs_close(handle);
+    return named;
+}
+#endif
+
 static void manifest_url(char *out, size_t n)
 {
-    if (!panel_nvs_text_get(OTA_SPACE, "url", out, n) || !out[0]) {
+    bool pinned = panel_nvs_text_get(OTA_SPACE, "url", out, n) && out[0];
+#if PANEL_UPDATE_CHANNEL
+    char name[8] = "", set[32] = "";   /* @req OTA-18: ota/url, else the manifest of ota/ch, else the default */
+    panel_nvs_text_get(OTA_SPACE, "ch", name, sizeof name);
+    store_url_set_id(panel_ota_running_version(), set, sizeof set);
+    if (!pinned) {
+        out[0] = '\0';
+    }
+    if (store_channel_manifest(out, n, name, set)) {
+        return;
+    }
+#endif
+    if (!pinned) {
         strlcpy(out, DEFAULT_MANIFEST, n);
     }
 }
@@ -422,13 +464,29 @@ static void manifest_url(char *out, size_t n)
 #if PANEL_SIM
 bool panel_ota_follows_named(void)
 {
-    nvs_handle_t handle;
-    size_t length = 0;
-    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return false;
-    bool named = nvs_get_str(handle, "url", NULL, &length) == ESP_OK && length > 1;
-    nvs_close(handle);
-    return named;
+#if PANEL_UPDATE_CHANNEL
+    return nvs_named("url") || nvs_named("ch");
+#else
+    return nvs_named("url");
+#endif
 }
+#endif
+
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18. What is followed, "pinned" when a console `follow <url>` wins over the channel. Nothing stored is the
+ * dev manifest, the one compiled in as the default. */
+const char *panel_ota_channel(void)
+{
+    char name[8] = "";
+    store_channel_t channel = STORE_CHANNEL_DEV;
+    panel_nvs_text_get(OTA_SPACE, "ch", name, sizeof name);
+    store_channel_parse(name, &channel);
+    return nvs_named("url") ? "pinned" : store_channel_name(channel);
+}
+
+const char *panel_ota_channel_note(void) { return s_channel_note; }
+
+uint32_t panel_ota_channel_serial(void) { return s_channel_serial; }
 #endif
 
 /* Resolves a possibly relative `url` against the manifest it came from. */
@@ -763,12 +821,54 @@ static __attribute__((noinline)) manifest_t fetch_followed(const char *condition
     return got;
 }
 
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18. The asked channel's manifest, fetched without following it: the channel is stored (and a push approval
+ * left over from a bench erased when it is dev) only when the manifest names an image for this panel's own key and
+ * chip. The verdict and image are the next check's, so a switch that finds one installs it without a second request. */
+static __attribute__((noinline)) manifest_t channel_switch(char *version, size_t version_size, char *bin, size_t bin_size)
+{
+    store_channel_t channel = (store_channel_t) s_channel_ask;
+    char url[256], set[32] = "";
+    bool answered = s_origin_answered;   /* an origin this panel does not follow yet proves nothing to probation */
+    manifest_t got = MANIFEST_FAILED;
+    s_channel_ask = -1;
+    report(0, "checking");
+    store_url_set_id(panel_ota_running_version(), set, sizeof set);
+    if (store_channel_url(channel, set, url, sizeof(url))) {
+        got = fetch_manifest(url, NULL, NULL, version, version_size, bin, bin_size);
+    }
+    if (got == MANIFEST_FOUND) {
+        panel_nvs_text_set(OTA_SPACE, "ch", store_channel_name(channel));
+        if (channel == STORE_CHANNEL_DEV) {
+            panel_nvs_erase(OTA_SPACE, "push_ok");
+        }
+        s_forget_etag = true;
+        s_channel_note = "";
+        ESP_LOGW(TAG, "now following the %s channel", store_channel_name(channel));
+    } else {
+        s_origin_answered = answered;
+        s_channel_note = got == MANIFEST_NOTHING ? "nothing published for this panel" : "could not reach the update page";
+        ESP_LOGW(TAG, "not switching to the %s channel: %s", store_channel_name(channel), s_channel_note);
+    }
+    s_channel_serial++;
+    return got;
+}
+#endif
+
 /* A person's check, whose claim panel_ota_start() took: unconditional, said on the glass at each step. */
 static __attribute__((noinline)) void manual_check(void)
 {
     char version[48] = "", bin[320];
-    report(0, "checking");
-    manifest_t got = fetch_followed(NULL, NULL, version, sizeof(version), bin, sizeof(bin));
+    manifest_t got;
+#if PANEL_UPDATE_CHANNEL
+    if (s_channel_ask >= 0) {
+        got = channel_switch(version, sizeof(version), bin, sizeof(bin));
+    } else
+#endif
+    {
+        report(0, "checking");
+        got = fetch_followed(NULL, NULL, version, sizeof(version), bin, sizeof(bin));
+    }
     if (got != MANIFEST_FOUND) {
         report(0, got == MANIFEST_NOTHING ? "nothing published for this panel" : "could not reach the update page");
     } else if (!strcmp(version, panel_ota_running_version())) {
@@ -904,20 +1004,9 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
                     : "");
 }
 
-void panel_ota_start(panel_ota_cb_t progress)
+/* A check for the claim this caller holds: the watch task runs it, or a task of its own when there is no watch. */
+static void start_claimed(panel_ota_cb_t progress)
 {
-    /* Same order as the watch: the network check first, because failing it
-     * costs nothing, then the claim, which has to be given back on every path
-     * that does not reach a check. */
-    if (!panel_wifi_is_connected()) {
-        if (progress) {
-            progress(0, "no network yet");
-        }
-        return;
-    }
-    if (!panel_ota_claim()) {
-        return;
-    }
     s_cb = progress;
     if (s_watch) {
         s_person_check = true;
@@ -933,3 +1022,43 @@ void panel_ota_start(panel_ota_cb_t progress)
         report(0, "could not start the update");
     }
 }
+
+void panel_ota_start(panel_ota_cb_t progress)
+{
+    /* Same order as the watch: the network check first, because failing it
+     * costs nothing, then the claim, which has to be given back on every path
+     * that does not reach a check. */
+    if (!panel_wifi_is_connected()) {
+        if (progress) {
+            progress(0, "no network yet");
+        }
+        return;
+    }
+    if (!panel_ota_claim()) {
+        return;
+    }
+#if PANEL_UPDATE_CHANNEL
+    s_channel_ask = -1;   /* @req OTA-18: a plain check never runs a switch whose task could not start */
+#endif
+    start_claimed(progress);
+}
+
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18. NULL once a switch to `name` is under way, else why it was refused here and now. A switch to dev is
+ * refused while an agent controls the panel (DEV-41): a touch it sent cannot be told from the owner's. It never lifts
+ * a hold. */
+const char *panel_ota_channel_ask(const char *name)
+{
+    store_channel_t channel;
+    if (!store_channel_parse(name, &channel)) return "no such channel";
+    if (nvs_named("url")) return "pinned address";
+    if (held()) return "hand build - held";
+    if (channel == STORE_CHANNEL_DEV && panel_agent_control_taken()) return "an agent controls this panel";
+    if (!panel_wifi_is_connected()) return "no network yet";
+    if (!panel_ota_claim()) return "an update is running";
+    s_channel_note = "";
+    s_channel_ask = channel;
+    start_claimed(NULL);
+    return NULL;
+}
+#endif

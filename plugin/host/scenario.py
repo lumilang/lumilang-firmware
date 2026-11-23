@@ -247,9 +247,9 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes", "flushes_at_least",
                 "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level",
-                "document_room", "above_bar"}
+                "document_room", "above_bar", "channel"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
-              "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
+              "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state", "serves"}
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
 # boards/README.md's role sets (tools/test_boards.py holds the two equal), in the order the keys are declared. @req HW-42
 KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
@@ -259,6 +259,7 @@ KEY_ROLES = {r for s in KEY_ROLE_SETS for r in s}
 
 
 def _check_action(st, n, path):
+    _check_serves(st, n, path)
     if st.get("do") not in ("tap", "drag", "scroll_to", "key", "wait", "shot", "console", "doc"):
         raise Refused(f"{path}: step {n} ({st.get('name')}) does `{st.get('do')}`; a step taps, "
                       f"drags, scrolls to a widget, presses a key, types a console line, shows a document, waits or shoots")
@@ -271,6 +272,14 @@ def _check_action(st, n, path):
         raise Refused(f"{path}: step {n} ({st.get('name')}) presses "
                       f"`{st.get('target')}`; a key step's target is a role of "
                       f"the board's `keys` ({', '.join(sorted(KEY_ROLES))}; HW-42)")
+
+
+def _check_serves(step, index, path):
+    """A step's `serves: {stable|dev: same|other-app}` is one channel and what its manifest names (OTA-18)."""
+    serves = step.get("serves")
+    if serves is not None and (not isinstance(serves, dict) or len(serves) != 1 or list(serves)[0] not in ("stable", "dev")
+                               or list(serves.values())[0] not in ("same", "other-app")):
+        raise Refused(f"{path}: step {index} ({step.get('name')}) `serves:` is {{stable|dev: same|other-app}}, one channel")
 
 
 def _check_keys(scn, path):
@@ -466,6 +475,24 @@ def _grade_scrolled(step, want):
             f"actually move"]
 
 
+def _unmet(what, got, expected):
+    return f"{what}: expected {expected!r}, got {got!r}"
+
+
+def _grade_followed(step, want):
+    """The sentences for what the panel follows (`follows`, the stored `channel`) and what its OTA doubles did (`ota`)."""
+    bad = []
+    if "follows" in want and not step["follow"].endswith(want["follows"]):
+        bad.append(_unmet("the channel this panel follows", step["follow"], want["follows"]))
+    if "channel" in want and step.get("channel") != want["channel"]:   # @req OTA-18
+        bad.append(_unmet("the update channel stored", step.get("channel"), want["channel"]))
+    for key, value in (want.get("ota") or {}).items():
+        got = OTA_STATES.get(step["ota_state"], "valid") if key == "state" else step.get(f"ota_{key}", step.get(key))
+        if got != value:
+            bad.append(_unmet("the slot state" if key == "state" else f"the OTA doubles' {key}", got, value))
+    return bad
+
+
 def turned(step, want):
     """@req UI-115: the turn the glass is in, the turn storage holds, and what the setup line made from storage says."""
     got = {"rotation": step.get("rotation"), "stored_rotation": step.get("stored_rotation"),
@@ -616,16 +643,7 @@ def grade(step, want, ctx):
         bad.append(f"the screen holds {len(on_screen)} widget(s), fewer than "
                    f"the {want['min_nodes']} this step says it must - which is "
                    f"what a blank panel looks like from here (DEV-9)")
-    if "follows" in want and not step["follow"].endswith(want["follows"]):
-        say("the channel this panel follows", step["follow"], want["follows"])
-    for key, value in (want.get("ota") or {}).items():
-        if key == "state":
-            got = OTA_STATES.get(step["ota_state"], "valid")
-            if got != value:
-                say("the slot state", got, value)
-        elif step.get(f"ota_{key}", step.get(key)) != value:
-            say(f"the OTA doubles' {key}", step.get(f"ota_{key}", step.get(key)),
-                value)
+    bad += _grade_followed(step, want)
     # uicheck runs and prints on every step; `uicheck:` is a ceiling, not a boolean: every
     # screen has an error today, and a ceiling fails a regression but lets an improvement through.
     allow = want.get("uicheck")
@@ -767,7 +785,7 @@ def run(harness, path, out_directory, build_only=False):
                        "x": s.get("x", -1), "y": s.get("y", -1),
                        "dx": s.get("dx", 0), "across": s.get("across", 50),
                        "dy": s.get("dy", 0),
-                       "after_ms": s.get("after_ms", 500),
+                       "after_ms": s.get("after_ms", 500), "serves": s.get("serves", {}),
                        "hold_ms": s.get("hold_ms", 120), **_doc_fields(s)}
                       for n, s in enumerate(todo)],
         }

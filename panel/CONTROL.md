@@ -27,7 +27,7 @@ owns it, not its wire format.
 | `PLUGSTART <id>`/`PLUGSTOP <id>` | start or stop one plugin without reflashing (`PLG-37`) |
 | `PLUGRM <id>` | remove a plugin PluginFS holds (`PLG-12`) |
 | `DEBUG <level>` | set the log level (`none`/`info`/`debug`/`verbose`) |
-| `FOLLOW [HOLD\|RELEASE]` | report or change whether this image holds itself off the OTA manifest (`OTA-5`) |
+| `FOLLOW [HOLD\|RELEASE\|STABLE]` | report or change whether this image holds itself off the OTA manifest (`OTA-5`), or switch the update channel to Production once its manifest names an image for this panel; never to dev, which only Settings confirms (`OTA-18`). Answers `@@FOLLOW {version, held, dev, ch}` |
 | `CHAIN [order]` | on a 4 MB chain-load table: store `src=url url=https://... [size= sha256= version=]` (or, PANEL_MQTT_OTA builds on an approved board only, `src=topic size= sha256= chunk=`) and restart into the loader, which fetches the image (`OTA-11`, `OTA-13`); bare `CHAIN` reports the layout and what the loader slot holds; refused while that is not the loader. The loader answers the same verb on `dn/ctrl` |
 | `LOADER order` | on a chain-load table: write the loader from `src=url url= size= sha256= version= board=` into the loader slot, replacing the probe; never the running slot, never on probation, otadata untouched; `@@LOADER {"installing":V}`, then `chain: loader install:` lines (`OTA-15`) |
 | `EPDVARIANT [proven\|tricolour]` | read or set the e-paper driver variant the next boot runs: the `epd` key `setup epd=` writes, same checks; refused on a board that declares no `epdopt` (`HW-46`, tri-colour unconfirmed on glass). Undo with `EPDVARIANT proven` then `RESTART` |

@@ -43,7 +43,7 @@ async function problemsOfNextRun(mutate) {
 
 module.exports = async function channelScenarios({check, scenario}) {
   await scenario('the safety card offers Production and Dev behind its Details only when a dev build is published, Production first, and says what Dev costs, in both languages (WEB-94)', async function offered() {
-    for (const [language, words] of [['en-US', /Dev boards accept lab and dev builds; switching channel later needs USB/], ['de', /Entwicklungs-Boards nehmen Labor- und Entwicklungs-Builds an/]]) {
+    for (const [language, words] of [['en-US', /Dev boards accept lab and dev builds; switching the signing key later needs USB/], ['de', /Entwicklungs-Boards nehmen Labor- und Entwicklungs-Builds an/]]) {
       const page = await detectPage({probe: {mode: 'boot-report'}, builds: WITH_DEV, lang: language});
       await openDetect(page);
       check(page.$('detectChannel').hidden === false && page.$('detectProd').checked === true && page.$('detectDev').checked === false, language + ': Production is the default');

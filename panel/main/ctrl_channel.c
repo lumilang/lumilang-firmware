@@ -941,6 +941,9 @@ bool ctrl_health(char *out, size_t n)
     size_t at = (size_t) wrote;
     /* @req HA-40 - 1 once the clock is synced: what a document's g.time.valid reads. */
     health_append(out, n, &at, ",\"time\":%d", panel_time_state() == PANEL_TIME_SYNCED);
+#if PANEL_UPDATE_CHANNEL
+    health_append(out, n, &at, ",\"ch\":\"%s\"", panel_ota_channel());   /* @req OTA-18: early, so the announce's short copy holds it */
+#endif
     if (panel_ota_rolled_back()[0]) {   /* @req OTA-4: the version the bootloader left behind */
         health_append(out, n, &at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
     }
@@ -1850,15 +1853,33 @@ static void follow_verb(const char *arg)
         panel_ota_hold(true);
     } else if (!strcasecmp(arg, "RELEASE")) {
         panel_ota_hold(false);
+#if PANEL_UPDATE_CHANNEL
+    } else if (store_channel_remote_word(arg)) {   /* @req OTA-18: never dev, which only the settings sheet confirms */
+        const char *why = panel_ota_channel_ask(store_channel_name(STORE_CHANNEL_STABLE));
+        answer = !why;
+        if (why) {
+            reply("@@ERR FOLLOW %s\n", why);
+        }
+#endif
     } else if (*arg) {
         answer = false;
+#if PANEL_UPDATE_CHANNEL
+        reply("@@ERR FOLLOW takes HOLD, RELEASE, STABLE or nothing: %s\n", arg);
+#else
         reply("@@ERR FOLLOW takes HOLD, RELEASE or nothing: %s\n", arg);
+#endif
     }
     if (answer) {
         const char *v = panel_ota_running_version();
+#if PANEL_UPDATE_CHANNEL
+        reply("@@FOLLOW {\"version\":\"%s\",\"held\":%s,\"dev\":%s,\"ch\":\"%s\"}\n",
+              v, panel_ota_held() ? "true" : "false",
+              store_url_dev_build(v) ? "true" : "false", panel_ota_channel());
+#else
         reply("@@FOLLOW {\"version\":\"%s\",\"held\":%s,\"dev\":%s}\n",
               v, panel_ota_held() ? "true" : "false",
               store_url_dev_build(v) ? "true" : "false");
+#endif
     }
 }
 

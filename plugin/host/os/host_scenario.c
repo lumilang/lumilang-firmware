@@ -79,6 +79,7 @@
 #include "lumilang_theme.h"
 #include "board_io_orient.h"
 #include "screen_confirm.h"
+#include "store_url.h"
 #include "../../../panel/test/lvglcmp/cmp_heap.h"
 
 void app_main(void);
@@ -329,6 +330,28 @@ static void rotation_facts(int *glass, int *stored, char *word, size_t size)
     }
 }
 
+/* A step's `serves: {<channel>: same | other-app}`: the one manifest the fake update page answers from now on - that
+ * channel's, naming this very image (a switch finds it and installs nothing) or another application's (a switch finds
+ * nothing for this panel). The address is the panel's own table, never one written here. @req OTA-18 */
+static void serve_channel(const cJSON *serves)
+{
+#if PANEL_UPDATE_CHANNEL
+    const cJSON *entry = serves ? serves->child : NULL;
+    store_channel_t channel;
+    char url[384], body[160];
+    if (!entry || !store_channel_parse(entry->string, &channel)
+        || !store_channel_url(channel, g_plug_set_id, url, sizeof(url))) {
+        return;
+    }
+    snprintf(body, sizeof(body), "{\"version\":\"%s\",\"url\":\"panel-ota-esp32s3.bin\",\"app\":\"%s\"}",
+             panel_ota_running_version(), !strcmp(entry->valuestring, "same") ? "panel" : "other");
+    fake_ota_manifest(url, body);
+    printf("@@SERVES {\"url\":\"%s\"}\n", url);
+#else
+    (void) serves;
+#endif
+}
+
 /* One line per step, in the same @@-prefixed protocol every other producer in
  * this tree uses, and for the reason main.c gives about @@READY: a log level is
  * a knob an operator turns, and a marker that disappears when they turn it
@@ -339,6 +362,7 @@ static void step_record(int32_t index, const char *file, const char *name,
                         int32_t x, int32_t y)
 {
     const char *follow = fake_nvs_get_str("ota", "url");
+    const char *channel = fake_nvs_get_str("ota", "ch");   /* @req OTA-18 */
     panel_perf_t perf;   /* how often it redrew, and on what paper: @req UI-97 */
     panel_perf_read(&perf);
     char e_name[96], e_file[128], e_target[96], e_hit[96], e_verb[96], e_follow[384];
@@ -361,7 +385,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\","
            "\"scrolled\":\"%s\",\"x\":%d,\"y\":%d,"
            "\"at_home\":%s,\"set\":\"%s\",\"apps\":%d,\"ms\":%lld,"
-           "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
+           "\"follow\":\"%s\",\"channel\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"display\":\"%s\","
            "\"lv_used_pct\":%d,\"heap_live\":%zu,\"heap_peak\":%zu,\"heap_refused\":%u,\"flushes\":%u,\"bg\":\"#%06x\","
@@ -369,7 +393,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
            e_scrolled, (int) x, (int) y,
            plug_at_home() ? "true" : "false", g_plug_set_id, (int) g_plug_count,
-           (long long) (esp_timer_get_time() / 1000), e_follow,
+           (long long) (esp_timer_get_time() / 1000), e_follow, channel ? channel : "",
            fake_restart_count(), fake_ota_install_count(), fake_ota_abort_count(),
            fake_ota_state(), fake_ota_confirmed() ? "true" : "false",
            fake_ota_fetch_count(), fake_https_call_count(),
@@ -724,12 +748,12 @@ int main(int argc, char **argv)
         int32_t after = num(st, "after_ms", 500);
         int32_t hold = num(st, "hold_ms", 120);
         int32_t index = num(st, "i", s_step_now);
-        char hit_name[96] = "", verb_name[96] = "", target_seen[96] = "";
-        char scrolled[96] = "";
+        char hit_name[96] = "", verb_name[96] = "", target_seen[96] = "", scrolled[96] = "";
         int32_t x = -1, y = -1;
 
         s_step_now = index;
         snprintf(s_step_name, sizeof(s_step_name), "%s", name);
+        serve_channel(cJSON_GetObjectItem(st, "serves"));
 
         cJSON *taps = cJSON_GetObjectItem(st, "taps");
         int32_t n_taps = cJSON_GetArraySize(taps);

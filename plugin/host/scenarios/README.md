@@ -80,6 +80,8 @@ steps:
     doc: keys-lab.lumi.json  # `doc` only: this file on the screen, shown with `state: {key: value}`
     after_ms: 500             # frames run after the step, before the picture
     hold_ms: 120              # how long the finger is down
+    serves: {stable: same}    # the one manifest the fake update page answers from this step on: a channel (stable | dev)
+                              #   and what it names, this image (`same`) or another application (`other-app`); OTA-18
     expect: {...}
 ```
 
@@ -199,6 +201,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `dispatched: [VERB...]` | the panel dispatched exactly those verbs during this step, in order — and `[]` is the assertion that it dispatched none |
 | `display: active \| dim \| off` | what the panel is doing: the display timeout's own state (UI-13), which is not the same question as what its backlight is doing |
 | `follows: SUFFIX` | the channel in NVS ends with it |
+| `channel: NAME` | the update channel stored in NVS `ota/ch` (`stable`, `dev`, `""` when none; OTA-18) |
 | `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that; `state` is `valid`, `pending_verify` or `invalid` (rolled back) |
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
 | `light_level: N` | the level the backlight was last told to show, 1-100 (0 before any; UI-120) |

@@ -665,6 +665,7 @@ static void pan_service(void)
 
 void panel_gesture_service(void)
 {
+    ui_settings_service();   /* @req OTA-18 */
     panel_backlight_service();   /* @req UI-120 */
 
     if (!s_started) {
