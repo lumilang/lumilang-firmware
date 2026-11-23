@@ -119,7 +119,184 @@ def elf_line(fn, lit, line):
         del lit[m.group(1)]   # the register was written by something else
 
 
-def load_elf(elf, objdump):
+INSTRUCTION = re.compile(r"^\s*([0-9a-f]+):\s+(\S+)")
+LOCAL_TARGET = re.compile(r"\s([0-9a-f]+) <([^>+]+)\+0x[0-9a-f]+>\s*$")
+CALL_OPERAND = re.compile(r"(call(?:4|8|12))\s+0x([0-9a-f]+)")
+LITERAL_OPERAND = re.compile(r"l32r\s+(a\d+),\s+0x([0-9a-f]+)")
+SECTION_ROW = re.compile(r"^\s*\d+\s+\S+\s+([0-9a-f]+)\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+2\*\*")
+FUNCTION_HEAD = re.compile(r"^([0-9a-f]+) <([^>]+)>:$")
+JUMPS = ("j", "jx", "ret", "ret.n", "retw", "retw.n")
+RESYNC_WINDOW = 0x40   # bytes decoded again from a branch target that lies inside an instruction
+SLOT = 0x100   # bytes of the blob read_windows() gives each window
+NO_OPERATION_SHORT, NO_OPERATION_LONG = bytes.fromhex("3df0"), bytes.fromhex("f02000")   # `nop.n` and `nop`: a run of the first brings a sweep back in step
+
+
+def instruction_rows(block):
+    """[(address, mnemonic, line)] of a function's disassembly lines."""
+    found = ((INSTRUCTION.match(line), line) for line in block)
+    return [(int(hit.group(1), 16), hit.group(2), line) for hit, line in found if hit]
+
+
+def branch_targets(rows, name):
+    """The addresses inside function `name` that its branches name (a call goes elsewhere)."""
+    found = ((LOCAL_TARGET.search(line), mnemonic) for _, mnemonic, line in rows)
+    return {int(hit.group(1), 16) for hit, mnemonic in found if hit and hit.group(2) == name and not mnemonic.startswith("call")}
+
+
+def inside_target(targets, at, following):
+    """The first branch target that lies strictly inside the instruction at `at` (which ends where `following` begins)."""
+    return min((candidate for candidate in targets if following and at < candidate < following), default=None)
+
+
+def meeting(fresh, starts, following):
+    """Where the lines read again first fall on a boundary of the first sweep, at or past `following`: an index, or None."""
+    return next((index for index, (at, _, _) in enumerate(fresh) if at in starts and at >= following), None)
+
+
+def resynced(block, name, decode):
+    """One function's disassembly lines with the stretches objdump decoded out of step set right.
+
+    objdump sweeps a function linearly. A padding byte after a `j` leaves the sweep one byte off, and it reads the real
+    instructions that follow as others until it happens to meet a boundary again: `movi a9, 101; movi.n a14, 0` became
+    `addx4 a9, a2, a0; call8 <a function of libstdc++>` in picolibc's __d_vfprintf, an edge that moved with the image's layout and
+    that no stack could follow. A branch into the middle of a decoded instruction shows where the sweep is off:
+    `decode(start)` reads the bytes again from that target, and the lines read again replace the ones up to the first
+    boundary both sweeps share. Only the instruction straight after a jump or a return is read again, where a pad byte puts the
+    sweep off: a branch decoded out of step is no evidence of the next one, and real code is never replaced. When the two sweeps
+    share no boundary within RESYNC_WINDOW both are kept: an edge too many, never one too few."""
+    rows = instruction_rows(block)
+    starts, targets = {at for at, _, _ in rows}, branch_targets(rows, name)
+    out, position, after_jump = [], 0, False
+    while position < len(rows):
+        at, mnemonic, line = rows[position]
+        following = rows[position + 1][0] if position + 1 < len(rows) else None
+        target = inside_target(targets, at, following) if after_jump else None
+        after_jump = mnemonic in JUMPS
+        fresh = decode(target) if target is not None else []
+        meet = meeting(fresh, starts, following)
+        if meet is None:   # nothing to put right, or no boundary in common: this line stays, and what was read again with it
+            out.append(line)
+            out.extend(again for _, _, again in fresh)
+            position += 1
+            continue
+        out.extend(again for _, _, again in fresh[:meet])
+        while position < len(rows) and rows[position][0] < fresh[meet][0]:
+            position += 1
+    return out
+
+
+def signed(word):
+    """A 32-bit address objdump prints, as the distance below zero it is when it reaches back past the blob's start."""
+    return word - (1 << 32) if word >= 1 << 31 else word
+
+
+def elf_sections(elf, listing_command):
+    """[(address, size, offset in the file)] of the image's sections."""
+    text = subprocess.run([listing_command, "-h", str(elf)], capture_output=True, text=True, check=True).stdout
+    found = (SECTION_ROW.match(line) for line in text.splitlines())
+    return [(int(hit.group(2), 16), int(hit.group(1), 16), int(hit.group(3), 16)) for hit in found if hit]
+
+
+def window_blob(image, sections, starts):
+    """(bytes, [(offset, start)]): each window in a slot after a run of nops that puts a sweep in step, at an offset that
+    agrees with its address modulo 4, which is all a call's or an l32r's target depends on besides its distance."""
+    blob, slots = bytearray(), []
+    for index, start in enumerate(starts):
+        where = next((off + start - virtual_address for virtual_address, size, off in sections if virtual_address <= start < virtual_address + size), None)
+        shift = start & 3
+        lead = NO_OPERATION_SHORT * (8 + (shift in (1, 2))) + (NO_OPERATION_LONG if shift & 1 else b"")   # an odd offset needs a 3-byte nop
+        body = image[where:where + RESYNC_WINDOW] if where is not None else b""
+        slots.append((index * SLOT + len(lead), start))
+        blob.extend(lead + body + bytes(SLOT - len(lead) - len(body)))
+    return bytes(blob), slots
+
+
+def window_line(rest, at, counter, names, word):
+    """One line of the blob's disassembly as a sweep of the image would print it: a call and an l32r with their symbols."""
+    call, load = CALL_OPERAND.match(rest), LITERAL_OPERAND.match(rest)
+    if call:
+        target = signed(int(call.group(2), 16)) - at + counter
+        rest = f"{call.group(1)}\t{target:x}" + (f" <{names[target]}>" if target in names else "")
+    elif load:   # the literal it reads, and the symbol that literal names
+        literal = signed(int(load.group(2), 16)) - at + counter
+        value = word(literal)
+        rest = f"l32r\t{load.group(1)}, {literal:x}" + (f" ({value:x} <{names[value]}>)" if value in names else "")
+    return (counter, rest.split()[0], f"  {counter:x}:\t{rest}")
+
+
+def read_windows(elf, listing_command, starts, names):
+    """{start: [(address, mnemonic, line)]}: RESYNC_WINDOW bytes of the image from each start, decoded from there, as
+    objdump prints a linear sweep (a call and an l32r with the symbol they name, taken from `names`). One objdump run reads
+    them all."""
+    if not starts:
+        return {}
+    sections, image = elf_sections(elf, listing_command), Path(elf).read_bytes()
+
+    def word(address):
+        return next((int.from_bytes(image[off + address - virtual_address:off + address - virtual_address + 4], "little")
+                     for virtual_address, size, off in sections if virtual_address <= address < virtual_address + size), None)
+
+    blob, slots = window_blob(image, sections, starts)
+    with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "windows.bin").write_bytes(blob)
+        text = subprocess.run([listing_command, "-D", "-b", "binary", "-m", "xtensa", "--no-show-raw-insn", str(Path(scratch) / "windows.bin")],
+                              capture_output=True, text=True, check=True).stdout
+    out = {start: [] for start in starts}
+    for line in text.splitlines():
+        hit = re.match(r"^\s*([0-9a-f]+):\s+(\S.*)$", line)
+        base, start = slots[int(hit.group(1), 16) // SLOT] if hit else (0, 0)
+        if hit and base <= int(hit.group(1), 16) < base + RESYNC_WINDOW:
+            at = int(hit.group(1), 16)
+            out[start].append(window_line(hit.group(2), at, start + at - base, names, word))
+    return out
+
+
+def function_blocks(text, size):
+    """({name: [frame, callees, has a callx, name]}, [(name, its disassembly lines)]) of an objdump -d listing."""
+    functions, blocks, current, end = {}, [], None, None
+    for line in text.splitlines():
+        head = FUNCTION_HEAD.match(line)
+        a = re.match(r"^\s*([0-9a-f]+):", line)
+        if head:
+            at = int(head.group(1), 16)
+            current, end = head.group(2), (at + size[(at, head.group(2))] if size.get((at, head.group(2))) else None)
+            functions[current] = [None, set(), False, current]
+            blocks.append((current, []))
+        elif a and end is not None and int(a.group(1), 16) >= end:
+            current = None   # past the symbol's size: a blob's unnamed function, not this one's body
+        if current is not None and not head:
+            blocks[-1][1].append(line)
+    return functions, blocks
+
+
+def symbol_labels(elf, listing_command, text):
+    """{address: name}: the symbols of the image, the label objdump gives a function's first address over the others."""
+    labels = {}
+    for line in subprocess.run([listing_command.replace("objdump", "nm"), str(elf)], capture_output=True, text=True, check=True).stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[1] in "TtWwAa":
+            labels.setdefault(int(parts[0], 16), parts[2])
+    labels.update({int(hit.group(1), 16): hit.group(2) for hit in map(FUNCTION_HEAD.match, text.splitlines()) if hit})
+    return labels
+
+
+def windows_read_again(blocks, elf, listing_command, labels):
+    """{start: lines}: every stretch some function's sweep needs read again; one reading can show another to read."""
+    again = {}
+    while True:
+        wanted = set()
+
+        def recall(start, wanted=wanted):
+            return again[start] if start in again else (wanted.add(start) or [])
+
+        for name, lines in blocks:
+            resynced(lines, name, recall)
+        if not wanted:
+            return again
+        again.update(read_windows(elf, listing_command, sorted(wanted), labels))
+
+
+def load_elf(elf, listing_command):
     """{name: (entry bytes, set(direct callees), has an unresolved callx)} from the disassembly.
 
     A `callx` through a register last loaded by `l32r` from a literal that names
@@ -127,24 +304,15 @@ def load_elf(elf, objdump):
     any other `callx` is indirect and stackbound.json must say where it goes."""
     if not elf:
         return {}
-    out = subprocess.run([objdump, "-d", "--no-show-raw-insn", str(elf)],
+    out = subprocess.run([listing_command, "-d", "--no-show-raw-insn", str(elf)],
                          capture_output=True, text=True, check=True).stdout
-    size = symbol_sizes(elf, objdump.replace("objdump", "nm"))
-    fns, cur, lit, end = {}, None, {}, None
-    for line in out.splitlines():
-        m = re.match(r"^([0-9a-f]+) <([^>]+)>:$", line)
-        if m:
-            cur, lit = m.group(2), {}
-            at = int(m.group(1), 16)
-            end = at + size[(at, cur)] if size.get((at, cur)) else None
-            fns[cur] = [None, set(), False, cur]
-            continue
-        a = re.match(r"^\s*([0-9a-f]+):", line)
-        if a and end is not None and int(a.group(1), 16) >= end:
-            cur = None   # past the symbol's size: a blob's unnamed function, not this one's body
-        if cur is not None:
-            elf_line(fns[cur], lit, line)
-    return {k: (v[0], v[1], v[2]) for k, v in fns.items() if v[0] is not None}
+    functions, blocks = function_blocks(out, symbol_sizes(elf, listing_command.replace("objdump", "nm")))
+    again = windows_read_again(blocks, elf, listing_command, symbol_labels(elf, listing_command, out))
+    for name, lines in blocks:
+        lit = {}
+        for line in resynced(lines, name, again.__getitem__):
+            elf_line(functions[name], lit, line)
+    return {name: (record[0], record[1], record[2]) for name, record in functions.items() if record[0] is not None}
 
 
 class Graph:
@@ -664,6 +832,27 @@ def selftest_stale(base):
                 + failed(not stale, f"the lumilang.c levels of stackbound.json that the engine no longer defines: {stale}"))
 
 
+def selftest_resync():
+    """A sweep off by a pad byte after a jump reads a call that is not there; a branch into the middle of an instruction
+    shows it, and only straight after a jump or a return."""
+    block = ["  f0:\tbeqz\ta2, 104 <f+0x14>", "  100:\tj\t110 <f+0x20>", "  103:\taddx4\ta9, a2, a0",
+             "  106:\tcall8\t500 <phantom>", "  109:\tmovi.n\ta15, 0", "  10b:\tmovi.n\ta15, 1", "  110:\tret.n"]
+    again = {0x104: [(0x104, "movi", "  104:\tmovi\ta9, 101"), (0x107, "movi.n", "  107:\tmovi.n\ta14, 0"),
+                     (0x109, "movi.n", "  109:\tmovi.n\ta15, 0")]}
+    bad = 0
+    for what, lines, want in (
+            ("a call decoded out of step after a jump is not read", block, False),
+            ("the same call with no branch into the instruction is read", block[1:], True),
+            ("and with the jump gone, so is a call read from bytes the branch does not enter", [block[0], *block[2:]], True)):
+        entry = [None, set(), False, "f"]
+        for line in resynced(lines, "f", lambda start: again.get(start, [])):
+            elf_line(entry, {}, line)
+        got = "phantom" in entry[1]
+        bad += got != want
+        print(f"  {'ok  ' if got == want else 'FAIL'}  {what}")
+    return bad
+
+
 def selftest():
     base = {"context_bytes": 10, "margin": 0.25,
             "tasks": {"t": {"stack": 1000, "root": "a.c:task"}},
@@ -722,6 +911,7 @@ def selftest():
             bad += got != 0
             print(f"  {'ok  ' if got == 0 else 'FAIL'}  a .ci no compile of this build wrote is not read")
     bad += selftest_stale(base)
+    bad += selftest_resync()
     print("stackbound selftest:", "FAIL" if bad else "ok")
     return 1 if bad else 0
 

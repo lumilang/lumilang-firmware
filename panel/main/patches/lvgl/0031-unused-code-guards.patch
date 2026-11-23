@@ -3,7 +3,7 @@ lvgl 9.6: code LumiLang never reaches leaves the build with its LUMILANG_LV_NO_ 
 Each flag set to 1 removes one piece LVGL links for every build whether used or not; unset, nothing differs, and a host
 build with LUMILANG_LV_GUARD_TRAP asserts if a cut piece is reached. LumiLang draws its own shadows, polygons, lines and gradients,
 sets no blur, no tiled image and no blend mode, and creates layers only as ARGB8888 or the display format.
-SHADOW, BLUR, TRIANGLE, LINE: those draw task cases of execute_drawing() are empty, so the drawers are unreferenced.
+SHADOW, BLUR, TRIANGLE, LINE, ARC: those draw task cases of execute_drawing() are empty, so the drawers are unreferenced.
 GRADIENT: lv_draw_sw_fill() draws a plain fill. TILED_IMAGE: lv_draw_image_tiled_helper() returns at once.
 FS: lv_fs_* answer NOT_IMP (no lv_fs_drv_t is registered). CACHE_STORE: the LRU rb-tree cache class stores nothing (sizes are 0).
 BLEND_MODES: the RGB565, RGB565 swapped and ARGB8888 blenders keep only LV_BLEND_MODE_NORMAL.
@@ -39,8 +39,13 @@ Not reported upstream (display-fleet: LVGL flash).
              break;
          case LV_DRAW_TASK_TYPE_LETTER:
              lv_draw_sw_letter(t, t->draw_dsc, &t->area);
-@@ -436,13 +446,25 @@
+@@ -435,14 +445,30 @@
+         case LV_DRAW_TASK_TYPE_ARC:
++#if defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
++            LUMILANG_LV_GUARDED(ARC);
++#else
              lv_draw_sw_arc(t, t->draw_dsc, &t->area);
++#endif
              break;
          case LV_DRAW_TASK_TYPE_LINE:
 +#if defined(LUMILANG_LV_NO_LINE) && LUMILANG_LV_NO_LINE

@@ -346,6 +346,9 @@ static const int guards_cut[] = {
 #if defined(LUMILANG_LV_NO_LINE) && LUMILANG_LV_NO_LINE
     LV_DRAW_TASK_TYPE_LINE,
 #endif
+#if defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
+    LV_DRAW_TASK_TYPE_ARC,
+#endif
     -1
 };
 
@@ -386,6 +389,16 @@ static void guarded_draw(lv_event_t *event)
         triangle.p[2] = (lv_point_precise_t) { 140, 120 };
         triangle.color = lv_color_black();
         lv_draw_triangle(layer, &triangle);
+    } else if (guarded_kind == LV_DRAW_TASK_TYPE_ARC) {
+        lv_draw_arc_dsc_t arc;
+        lv_draw_arc_dsc_init(&arc);
+        arc.center = (lv_point_t) { 100, 80 };
+        arc.radius = 40;
+        arc.width = 8;
+        arc.start_angle = 0;
+        arc.end_angle = 270;
+        arc.color = lv_color_black();
+        lv_draw_arc(layer, &arc);
     } else if ((int) guarded_kind == GUARD_GRADIENT) {
         rect.bg_grad.dir = LV_GRAD_DIR_HOR;
         lv_draw_rect(layer, &rect, &box);
@@ -445,6 +458,7 @@ static void guarded_kinds(void)
         { LV_DRAW_TASK_TYPE_BLUR, "a blur" },
         { LV_DRAW_TASK_TYPE_TRIANGLE, "a triangle" },
         { LV_DRAW_TASK_TYPE_LINE, "a line" },
+        { LV_DRAW_TASK_TYPE_ARC, "an arc" },
         { (lv_draw_task_type_t) GUARD_GRADIENT, "a gradient" },
         { (lv_draw_task_type_t) GUARD_BLEND_MODE, "a blend mode" },
         { (lv_draw_task_type_t) GUARD_PREMUL_LAYER, "a premultiplied layer" },
