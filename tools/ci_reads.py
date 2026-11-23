@@ -91,7 +91,7 @@ ONLY_READ_BY = {
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
 BARE_NOT_READS = ("plugin/host/shim/", "probe/test/host/idf/", "android/broker_ca.pem")
 
-# A step that runs only after the job failed (the red comment, AGT-1) cannot change its verdict: not a read.
+# A step that runs only after the job failed cannot change its verdict: not a read.
 AFTER_FAILURE = ("failure()", "${{ failure() }}")
 
 # Paths a data file names by provenance, never opens.

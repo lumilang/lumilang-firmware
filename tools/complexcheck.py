@@ -231,15 +231,11 @@ def cmd_check(_a):
             print("%s:" % label)
             for r in rows:
                 print("  %s" % r)
-    if better:
-        print("improved (%d) - run `record` to bank them:" % len(better))
-        for r in better[:10]:
-            print("  %s" % r)
-
     if not (worse or entered or gone):
         print("ok - %d functions measured, %d baselined, none worse, none new "
-              "over CCN %d / %d lines"
-              % (len(now), len(base), GATE_CCN, GATE_LEN))
+              "over CCN %d / %d lines%s"
+              % (len(now), len(base), GATE_CCN, GATE_LEN,
+                 ", %d improved (`record` banks them)" % len(better) if better else ""))
         return 0
     print()
     for line in explain(worse, entered, gone):

@@ -12,6 +12,7 @@ refused, an image over its slot, framebuffers that differ, a tool that broke (an
 advisory finding explains. The owner's flash rule (code plus rodata over about 256 B on a chip needs `flash-go`) is
 prgate's `measured flash` row and is untouched.
 """
+import io
 import os
 import re
 import subprocess
@@ -23,6 +24,8 @@ ADVISORY = re.compile(r" grew [+-]\d+ B to \d+ and its baseline holds \d+| \d+ h
                       r"| raised [+-]\d+ B(:| past its \d+ B line)| is in the baseline and no longer measured"
                       r"|^FAIL \d+ LumiLang object figure|^::error::lvglcmp (regressed|no longer measured):")
 ERROR = "::error::"
+SAVING = re.compile(r" shrank [+-]?\d+ B to \d+: record the saving")
+HINT = re.compile(r"record what moved\b|\s+python3 tools/\S+\.py (record|update)\b")   # the fix a check prints for its findings
 
 
 def rewrite(line):
@@ -41,15 +44,39 @@ def verdict(code, advisory, hard):
     return 0
 
 
+def shown_lines(lines, code, hard):
+    """The indexes of the lines the step prints: all after a broken or unexplained exit, else the breaches and their fix."""
+    if code and not hard:
+        return list(range(len(lines)))
+    breach = [at for at, line in enumerate(lines) if line.startswith(("::warning::", "::error::")) and not SAVING.search(line)]
+    return breach + [at for at, line in enumerate(lines) if breach and HINT.match(line)]
+
+
+def report(name, lines, code, hard, out):
+    """What the step prints: the breaches and the fix they name, else one line. The rest (tables, savings, lists) sits in
+    one collapsed group of the same log, where tools/record_from_ci.py still reads it."""
+    shown = shown_lines(lines, code, hard)
+    saved = sum(1 for line in lines if SAVING.search(line))
+    if not shown:
+        print(f"{name}: within its baseline" + (f", {saved} figure(s) shrank (the scheduled run on main records them)"
+                                                 if saved else ""), file=out)
+    print(*(lines[at] for at in sorted(shown)), sep="\n", end="\n" if shown else "", file=out)
+    rest = [line.removeprefix("::warning::") for at, line in enumerate(lines) if at not in shown]
+    if rest:
+        print(f"::group::{name}: the full report ({len(rest)} lines)", *rest, "::endgroup::", sep="\n", file=out)
+
+
 def run(command, out=sys.stdout):
     advisory = hard = 0
+    lines = []
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as child:
         for line in child.stdout:
             shown, is_advisory, is_hard = rewrite(line.rstrip("\n"))
             advisory += is_advisory
             hard += is_hard
-            print(shown, file=out, flush=True)
+            lines.append(shown)
     code = verdict(child.returncode, advisory, hard)
+    report(os.path.basename(command[1]).removesuffix(".py") if len(command) > 1 else command[0], lines, code, hard, out)
     if advisory:
         note = (f"{advisory} size baseline finding(s) from `{' '.join(command[:2])}`: advisory until the size report replaces "
                 "the per-file baselines (CAP-9); nothing to record")
@@ -75,6 +102,26 @@ def selftest():
         ("an unexplained exit 1 fails", verdict(1, 0, 0), 1),
         ("a broken tool fails", verdict(2, 3, 0), 2),
         ("a clean run passes", verdict(0, 0, 0), 0),
+    ]
+    table = ["| image | figure |", "|---|---|", "| a | b |"]
+    saving = ["::warning::a/x shrank -5 B to 10: record the saving so it stays saved", "record what moved:",
+              '  python3 tools/t.py record --why "w" a/x=10']
+    growth = "::warning::a/y grew +9 B to 20 and its baseline holds 11: record it"
+
+    def printed(lines, code, hard=0):
+        sink = io.StringIO()
+        report("t", lines, code, hard, sink)
+        return sink.getvalue().splitlines()
+
+    green = printed(table + saving, 0)
+    grown = printed(table + [growth] + saving, 0)
+    cases += [
+        ("a green step with savings prints one line and a group", (green[0].startswith("t: within its baseline, 1 figure(s) shrank"),
+                                                                    green[1].startswith("::group::"), len(green)), (True, True, 9)),
+        ("a saving raises no annotation", [line for line in green if line.startswith("::warning::")], []),
+        ("a growth prints itself and the fix, the table stays in the group", (grown[:3], "| a | b |" in grown[3:]),
+         ([growth, "record what moved:", '  python3 tools/t.py record --why "w" a/x=10'], True)),
+        ("an unexplained exit prints every line", printed(table, 1), table),
     ]
     bad = [name for name, got, want in cases if got != want]
     for name in bad:

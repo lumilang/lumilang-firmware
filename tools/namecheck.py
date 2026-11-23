@@ -37,7 +37,6 @@ cannot run is a failure, not a pass. @req CI-30
 import argparse
 import ast
 import collections
-import json
 import os
 import re
 import subprocess
@@ -76,8 +75,6 @@ PREFIXES = ("un", "re", "non", "pre", "over", "under", "sub", "out")
 WORD_LIMITS = {"local": 3, "member": 4, "callable": 6}
 # A test is named as a sentence in this tree (p99 of 10 words), so test files get their own limit.
 TEST_CALLABLE_LIMIT = 12
-# Inline PR comments per run; the rest is one pointer line plus the step summary.
-MAX_DIAGNOSTICS = 50
 # One switch: False prints findings and exits 0 (advisory); True fails the build on a finding.
 ENFORCING = False
 # A chip or protocol part number, one chunk: letters and 3+ digits (xpt2046, sha256, dis03024h);
@@ -533,30 +530,6 @@ def diagnostics(violations, file_problems):
     return sorted(found, key=lambda item: item[:3])
 
 
-def rdjson(found, limit):
-    """reviewdog Diagnostic Format; severity WARNING while advisory, ERROR when ENFORCING."""
-    severity = "ERROR" if ENFORCING else "WARNING"
-    shown = [{"message": message, "severity": severity, "code": {"value": "namecheck"},
-              "location": {"path": path, "range": {"start": {"line": line, "column": column}}}}
-             for path, line, column, message in found[:limit]]
-    if len(found) > limit:
-        path, line, column, _ = found[limit]
-        shown.append({"message": f"{len(found) - limit} more namecheck findings: see the job's step summary",
-                      "severity": severity, "code": {"value": "namecheck"},
-                      "location": {"path": path, "range": {"start": {"line": line, "column": column}}}})
-    return json.dumps({"source": {"name": "namecheck"}, "severity": severity, "diagnostics": shown}, indent=1)
-
-
-def write_step_summary(summary, found, limit):
-    target = os.environ.get("GITHUB_STEP_SUMMARY")
-    if not target:
-        return
-    with open(target, "a") as handle:
-        handle.write(f"{summary}\n")
-        for path, line, column, message in found[limit:limit + 200]:
-            handle.write(f"- `{path}:{line}:{column}` {message}\n")
-
-
 def collect_findings(word_list, lines):
     """(violations, exceptions, files, line_count) over the added lines of every in-scope file."""
     violations, used_exceptions, files, line_count = [], [], 0, 0
@@ -579,22 +552,22 @@ def command_check(arguments):
     violations, used_exceptions, files, line_count = collect_findings(word_list, added_lines(base))
     file_problems = new_file_problems(word_list, base)
     found = diagnostics(violations, file_problems)
-    summary = f"namecheck: {len(found)} finding(s), {len(used_exceptions)} exception(s)"
-    summary += "" if ENFORCING else " - advisory: exit 0 (flip ENFORCING in tools/namecheck.py to fail)"
-    report = [f"namecheck: {files} files, {line_count} added lines, base {base[:9]}"]
-    report += [f"{path}:{line}:{column}: {message}" for path, line, column, message in found]
-    report += [f"namecheck: {len(used_exceptions)} exception(s) used"]
-    report += [f"  {path}:{number}: `{name}` -- {reason}" for path, number, name, reason in used_exceptions]
-    report += [summary]
+    scanned = f"{files} files, {line_count} added lines, base {base[:9]}"
+    used = f"{len(used_exceptions)} exception(s) used"
     if found:
-        report += ["An accepted acronym goes in tools/name-vocabulary.txt with a reason, in this PR; "
-                   "a name an external API dictates takes `# namecheck: ok <reason>`."]
-    if arguments.format == "rdjson":
-        print(rdjson(found, arguments.max_diagnostics))
-        print("\n".join(report), file=sys.stderr)
+        print("\n".join(f"{path}:{line}:{column}: {message}" for path, line, column, message in found))
+        print(f"namecheck: {len(found)} finding(s) in {scanned}; {used}"
+              + ("" if ENFORCING else " - advisory: exit 0 (flip ENFORCING in tools/namecheck.py to fail)"))
+        print("An accepted acronym goes in tools/name-vocabulary.txt with a reason, in this PR; "
+              "a name an external API dictates takes `# namecheck: ok <reason>`.")
     else:
-        print("\n".join(report))
-    write_step_summary(summary, found, arguments.max_diagnostics)
+        print(f"namecheck: no finding in {scanned}; {used}")
+    if used_exceptions:   # every use is printed, in a collapsed group of the CI log
+        grouped = os.environ.get("GITHUB_ACTIONS") == "true"
+        print(f"::group::namecheck: {used}" if grouped else f"namecheck: {used}")
+        print("\n".join(f"  {path}:{number}: `{name}` -- {reason}" for path, number, name, reason in used_exceptions))
+        if grouped:
+            print("::endgroup::")
     return 1 if found and ENFORCING else 0
 
 
@@ -828,22 +801,6 @@ def selftest_diff(expect):
         expect("end to end: new violation named", "bfp_core.c:1:5: `bfp_new`" in run.stdout, True)
         expect("end to end: new file name", "bfp_core.c:1:1: new file name" in run.stdout, True)
 
-        def rdjson_run(mode, *extra):
-            result = run_loader(loader, scratch, mode, "--format", "rdjson", *extra)
-            expect(f"rdjson {mode} run could run", result.returncode in (0, 1), True)
-            return result, json.loads(result.stdout)
-
-        result, document = rdjson_run("advisory")
-        first = next(item for item in document["diagnostics"] if "`bfp_new`" in item["message"])
-        expect("rdjson advisory: severity, exit, text on stderr",
-               (document["severity"], result.returncode, "bfp_core.c:1:5" in result.stderr), ("WARNING", 0, True))
-        expect("rdjson: two diagnostics, the first located", (len(document["diagnostics"]), first["location"]),
-               (2, {"path": "bfp_core.c", "range": {"start": {"line": 1, "column": 5}}}))
-        expect("rdjson: message names the part", "`bfp`" in first["message"], True)
-        expect("rdjson enforcing: ERROR", {item["severity"] for item in rdjson_run("enforce")[1]["diagnostics"]}, {"ERROR"})
-        capped = rdjson_run("advisory", "--max-diagnostics", "1")[1]["diagnostics"]
-        expect("rdjson cap: one finding and one pointer", (len(capped), "1 more" in capped[-1]["message"]), (2, True))
-
 
 def command_selftest(_):
     word_list = WordList()
@@ -870,10 +827,6 @@ def main(argv=None):
     subcommands = parser.add_subparsers(dest="command", required=True)
     check = subcommands.add_parser("check", help="names declared on lines this diff adds")
     check.add_argument("--base", help="compare against REF (default: merge base with origin/main)")
-    check.add_argument("--format", choices=("text", "rdjson"), default="text",
-                       help="rdjson: reviewdog Diagnostic Format on stdout, the text report on stderr")
-    check.add_argument("--max-diagnostics", type=int, default=MAX_DIAGNOSTICS,
-                       help="rdjson only: findings beyond this become one pointer to the step summary")
     report = subcommands.add_parser("report", help="count unknown parts over the whole tree; never fails")
     report.add_argument("--top", type=int, default=30)
     explain = subcommands.add_parser("explain", help="split NAME and show which parts are unknown")

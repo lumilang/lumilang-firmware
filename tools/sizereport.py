@@ -11,7 +11,7 @@
     sizereport.py selftest
 
 The comment starts `<!-- size-report head=<PR head> base=<main sha> -->`, then a fenced JSON block
-{"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "cap", "changes", "problems"} and a short table. Only what
+{"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "cap", "changes", "problems"}, all inside one collapsed <details> after a short visible table of what moved. Only what
 moved is listed: a chip in `measured` with no entry in `changes` did not change; a chip CI did not measure is in
 `not_measured` with the reason. `base` is the main commit CI merged the head onto; `figures_at` the main commit whose
 published figures it was compared with (a pull request waits up to WAIT_SECONDS for main's run of `base` to publish; they differ
@@ -316,26 +316,34 @@ def compact(data):
     return "{\n" + ",\n".join(f" {json.dumps(key)}: {value(item)}" for key, item in data.items()) + "\n}"
 
 
+def moved_table(report):
+    """The short table a reader sees: per chip whose LumiLang + LVGL code or image flash moved, the code before -> after and the image's change."""
+    flash = {row["chip"]: row["head"] - row["base"] for row in report["changes"] if row["metric"] == "flash" and "part" not in row}
+    shown = [row for row in cap_rows(report) if row["change"] or flash.get(row["chip"])]
+    if not shown:
+        return ["Nothing moved on any measured image."]
+    lines = ["| chip | LumiLang + LVGL code | whole image |", "|---|---:|---:|"]
+    return lines + [f"| {row['chip']} | {row['main']:,} -> {row['after']:,} B ({row['change']:+,} B) | "
+                    + (sizerecords.bytes_text(flash[row['chip']], True) if row['chip'] in flash else "not built") + " |" for row in shown]
+
+
 def _body(report, cut):
     data = {**report, **({"parts_cut": cut} if cut else {})}
     totals = sum("part" not in row for row in report["changes"])
     lines = [MARKER.format(head=report["head"], base=report["base"] or "none"),
-             f"**size report** for `{report['head'][:8]}` against main `{(report['figures_at'] or 'none')[:8]}`: "
-             f"{totals} total(s) and {len(report['changes']) - totals} part(s) moved on {len(report['measured'])} measured image(s) "
-             f"(edited in place on every push; `python3 tools/sizereport.py read <pr>`)", "",
-             "```json", compact(data), "```", ""]
-    if report["changes"]:
-        lines.append(sizerecords.render(report["changes"]))
-    else:
-        lines.append("Nothing moved on any measured image.")
+             f"**size report** for `{report['head'][:8]}` against main `{(report['figures_at'] or 'none')[:8]}`", ""] + moved_table(report)
+    lines += [""] + [f"- **{problem}**" for problem in report["problems"]]
+    lines += ["", f"<details><summary>full report: {totals} total(s) and {len(report['changes']) - totals} part(s) moved on "
+              f"{len(report['measured'])} measured image(s)</summary>", "",
+              "Edited in place on every push; `python3 tools/sizereport.py read <pr>`.", "", "```json", compact(data), "```", ""]
+    lines.append(sizerecords.render(report["changes"]) if report["changes"] else "Nothing moved on any measured image.")
     if report.get("cap"):
         lines += ["", f"**LumiLang + LVGL code against the cap** (`{CAP_PATH}`; main at its base, this head):", "", cap_text(cap_rows(report))]
     lines += [""] + [f"- {chip} not measured: {why}" for chip, why in report["not_measured"].items()]
     lines += [f"- {note}" for note in report.get("notes", [])]
-    lines += [f"- **{problem}**" for problem in report["problems"]]
     if cut:
         lines.append(f"- {cut} part entries with the smallest deltas were cut to fit a comment; the job summary has them all")
-    return "\n".join(lines)
+    return "\n".join(lines + ["", "</details>"])
 
 
 def parse_comment(body):
@@ -823,7 +831,15 @@ def selftest_comment(report):
                                                                           ("PATCH", "repos/o/r/issues/comments/9")]),
         ("a long comment cuts the smallest parts and says so", _cuts(report)),
         ("not a size report is None", parse_comment("<!-- ciwatch head=x -->") is None),
+        ("the visible part is the short table, the full tables sit in a collapsed block", _collapsed(body)),
     ]
+
+
+def _collapsed(body):
+    """Outside <details> only the marker, the one-line head and the moved table: no JSON, no per-part table."""
+    visible = body.split("<details>")[0]
+    return ("| chip | LumiLang + LVGL code | whole image |" in visible and "| esp32s3 | 35,459 -> 35,900 B (+441 B) |" in visible
+            and "```" not in visible and "| part |" not in visible and body.rstrip().endswith("</details>") and len(visible) < 700)
 
 
 def selftest_publish():

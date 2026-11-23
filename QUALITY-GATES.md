@@ -70,7 +70,7 @@ applied. Not repeated per row below; assume it unless stated otherwise.
 **The size baselines are advisory (since 2026-11-09).** The byte-baseline findings of the rows `imagebudget.py`,
 `lvglcensus.py`, `lumilangcensus.py`, `firmwarecensus.py`, `lumilangobjects.py` and `lvglcmp/suite.py check` (a figure past its
 baseline, one with no baseline, a raise without its record or `Budget:` line) are printed, annotated and summarised as
-before but pass: `tools/sizeadvisory.py` runs each check and fails the step only on its other rules (a debug part, a
+before but pass (a step within its baselines prints one line, its tables and savings sit in one collapsed log group): `tools/sizeadvisory.py` runs each check and fails the step only on its other rules (a debug part, a
 module listed dead or refused, an image within 64 KiB of its slot, differing framebuffers, a broken tool), so a red
 baseline neither fails its job nor stops or reddens another. Nothing needs recording. The flash gate meanwhile is
 `tools/prgate.py`'s `measured flash` row, read from the pull request's size report, main at its base to its head, and never from
@@ -144,20 +144,13 @@ be padding and a 2-word name can be too thin; only a reviewer sees which.
 summary, exit 0. The owner flips it to True to fail the job; the self-test
 proves both modes. A check that cannot run still exits 2.
 
-**Inline comments.** `namecheck.py check --format rdjson` prints reviewdog's
-diagnostic format (WARNING while advisory, ERROR when `ENFORCING`; the text
-report goes to stderr), and the `logic` job posts it through
-`.github/actions/checked-post` (the copycheck mechanism, CI-10): `github-pr-review`,
-`-filter-mode=added`, `-fail-level=none`, `continue-on-error`. reviewdog v0.21.0
-(MIT) is installed by `reviewdog/action-setup` pinned to commit d8a7baab (v1.5.0;
-the `v1` tag moves), whose installer checks the tarball against the release's
-`checksums.txt`. Tokens: the job's `pull-requests: write` over a read-only
-default, the Actions `github.token`; the repo's PAT cannot read annotations
-(403), so nothing here uses the Checks API. Findings beyond 50 become one
-pointer comment and a list in the step summary; a fork PR or a missing token
-fails only the post step, and the summary still shows the count. Untested at
-scale: comment dedupe across pushes, GitHub's rate limits on a large review,
-and the cap's pointer comment; watch them on the first real PRs.
+**Findings comment.** `namecheck.py check` prints `path:line:column: message` lines and the `logic` job
+posts them through `.github/actions/checked-post` (the copycheck mechanism, CI-10) into the pull request's one
+findings comment (`tools/findingscomment.py`): created on the first finding, edited in place on every push, deleted
+when none is left, one visible line per check and the list in an HTML comment. `prgate.py` reads the list back and
+blocks while it holds any, as the inline threads it replaces did. Tokens: the job's `pull-requests: write` over a
+read-only default, the Actions `github.token`; a fork PR or a missing token fails only the post step, and the log
+still has the findings.
 
 **How good the check is.** Disjoint sets of merged pull requests, a flag
 counted wrong when every unknown part is a real English word, a standard

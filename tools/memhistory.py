@@ -800,15 +800,16 @@ def cmd_check(a):
     for series, st in sorted(bad.items()):
         print(f"  {series}: {st}, not ok")
     for k, was, is_, kind in problems:
-        pct = f" ({(is_ - was) / was * 100:+.1f}%)" if was and is_ is not None else ""
-        print(f"{'::warning::' if kind == 'improved' else ''}  {k}: {kind}, baseline {was} now {is_}{pct}")
+        if kind != "improved":
+            pct = f" ({(is_ - was) / was * 100:+.1f}%)" if was and is_ is not None else ""
+            print(f"  {k}: {kind}, baseline {was} now {is_}{pct}")
     if blocking(problems, bad):
         print("The renderer's cost moved from benchmarks/memory-baseline.json. A regression is a bug to fix; "
               "an intended change is recorded so the next one is held to it:\n  " + FIX)
         return 1
-    if problems:
-        print("a saving only warns; leave it out of this change: the scheduled run on main records it (`memhistory.py lower`)")
-    print(f"memhistory check: {len(now)} figures within tolerance of the baseline (recorded in full at {base['measured_at']})")
+    saved = sum(kind == "improved" for _, _, _, kind in problems)
+    print(f"memhistory check: {len(now)} figures within tolerance of the baseline (recorded in full at {base['measured_at']})"
+          + (f"; {saved} improved, left for the scheduled run on main to record (`memhistory.py lower`)" if saved else ""))
     return 0
 
 

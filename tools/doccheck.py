@@ -355,14 +355,10 @@ def cmd_check(_a):
             print("%s:" % label)
             for r in rows:
                 print("  %s" % r)
-    if better:
-        print("shrank (%d) - run `record` to bank it:" % len(better))
-        for r in better[:10]:
-            print("  %s" % r)
-
     if not any(rows for _, rows in sections):
         print("ok - %d files measured, %d baselined, none worse, no broken "
-              "index/links" % (len(now), len(base)))
+              "index/links%s" % (len(now), len(base),
+                                 ", %d shrank (`record` banks them)" % len(better) if better else ""))
         return 0
     print()
     for line in explain(worse, entered, gone, idx_faults, link_faults):

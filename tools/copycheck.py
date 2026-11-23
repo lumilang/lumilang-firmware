@@ -20,7 +20,7 @@ the ratchet. What this file adds: which files in THIS repository are in
 scope, thresholds tuned against CI-10.md's two real cases rather than
 jscpd's own defaults (which find neither), diffing a fresh scan against
 the baseline into this family's check/record/selftest shape, and printing
-findings in reviewdog's `-efm='%f:%l:%c: %m'`.
+findings as `path:line:1: message` (the PR's findings comment, tools/findingscomment.py).
 
 THRESHOLDS: -l 5 -k 50 (minimum 5 lines, minimum 50 tokens), jscpd's own
 defaults. A sample of 60 detections at the old -l 2 -k 8 found 0 in 12
@@ -275,9 +275,8 @@ def _record_at(root, files, baseline_path):
 def _new_occurrence_lines(root, files, new_pairs):
     """[(relpath, line, message), ...] for every occurrence of a new
     duplicate pair - both directions, so whichever file a PR actually
-    touched gets a reviewdog comment under `-filter-mode=added`. Formatted
-    by the caller as `path:line:1: message`, reviewdog's own
-    `-efm='%f:%l:%c: %m'`. A standalone function so `selftest` can prove
+    touched is listed in the findings comment. Formatted
+    by the caller as `path:line:1: message`. A standalone function so `selftest` can prove
     this parses correctly without depending on the real tree's ROOT/
     BASELINE - the same reason researchcheck.py's test suite tests its
     -efm line shape directly rather than only through a live `check`."""
@@ -303,18 +302,12 @@ def cmd_check(_a):
     for path, line, msg in _new_occurrence_lines(ROOT, files, new_pairs):
         print("%s:%d:1: %s" % (path, line, msg))
 
-    if new_pairs:
-        print("NEW (%d duplicate pair(s), none previously baselined):" % len(new_pairs))
-        for d in new_pairs:
-            print("  %s (%d lines, %d tokens)" % (_pair(ROOT, files, d), d["lines"], d["tokens"]))
-    if gone:
-        print("%d baselined fingerprint(s) no longer found (stale, harmless; "
-              "`record` drops them)" % len(gone))
-
+    stale = " (%d baselined fingerprint(s) no longer found: stale, harmless, `record` drops them)" % len(gone) if gone else ""
     if not new_pairs:
-        print("ok - %d duplicate pair(s) measured, %d fingerprint(s) baselined, none new"
-              % (len(report["duplicates"]), len(old_fp)))
+        print("ok - %d duplicate pair(s) measured, %d fingerprint(s) baselined, none new%s"
+              % (len(report["duplicates"]), len(old_fp), stale))
         return 0
+    print("NEW: %d duplicate pair(s), none previously baselined" % len(new_pairs))
     print()
     print("A new exact-duplicate block was found (jscpd, >=%d tokens, >=%d lines). "
           "Give the copies a shared home instead of a second paste, or say in "
@@ -447,12 +440,10 @@ def _selftest_catches_new_duplicate():
 
 
 def _selftest_efm_lines_parse_and_resolve():
-    """The reviewdog line shape `cmd_check` prints - `path:line:1: message`,
-    `-efm='%f:%l:%c: %m'` - built and checked directly against a scratch
-    tree, the way researchcheck.py's own test suite proves its -efm shape
-    without depending on the real tree's ROOT/BASELINE: a jscpd JSON field
+    """The finding line shape `cmd_check` prints - `path:line:1: message` - built and checked directly against a scratch
+    tree, without depending on the real tree's ROOT/BASELINE: a jscpd JSON field
     renamed out from under `_new_occurrence_lines` should fail here, not
-    only surface as a malformed line reviewdog silently drops in CI. The pair
+    only surface as a malformed line the findings comment silently drops in CI. The pair
     shares a basename in two subdirectories, and jscpd names a file relative
     to its first input's directory, or by bare basename (#686)."""
     efm_re = re.compile(r"^(\S+):(\d+):(\d+): .+$")
@@ -567,7 +558,7 @@ def cmd_selftest(_a):
         ("the control tree checks clean immediately after `record`",
          _selftest_clean_after_record),
         ("a brand new duplicate pair", _selftest_catches_new_duplicate),
-        ("the reviewdog -efm line parses and resolves to a real path:line",
+        ("the finding line parses and resolves to a real path:line",
          _selftest_efm_lines_parse_and_resolve),
         ("a baselined duplicate reduced to one copy", _selftest_catches_gone),
         ("the text baseline is sorted and reproducible; a stale superset "

@@ -43,7 +43,6 @@ import reqtrace  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "registersize-baseline.json"
 BUDGET = {"need": 150, "accepts": 60, "note": 150, "total": 800, "lines": 16}
-WARNINGS_PRINTED = 12   # figure-carrying lines `check` prints; `top --figures` prints all
 
 UNIT = r"(?:ms|µs|us|s|KB|kB|MB|B|bytes|instructions|Ir|%|x|×)"
 FIGURE = re.compile(rf"\b\d[\d,.]*\s?{UNIT}\b.*\b(?:before|was|measured|on main|from)\b"
@@ -182,12 +181,8 @@ def run_check(_args):
     for failure in failures:
         print("FAIL", failure)
     if figures:
-        print(f"warn: {len(figures)} accepts line(s) read as measured before/after figures "
-              "(evidence belongs in the benchmark, test or PR; the limit stays):")
-        for entry_id, count, text in figures[:WARNINGS_PRINTED]:
-            print(f"  {entry_id} ({count} words) {text[:90]}")
-        if len(figures) > WARNINGS_PRINTED:
-            print(f"  ... {len(figures) - WARNINGS_PRINTED} more: `python3 tools/registersize.py top --figures`")
+        print(f"warn: {len(figures)} accepts line(s) read as measured before/after figures (evidence belongs in the "
+              "benchmark, test or PR; the limit stays): `python3 tools/registersize.py top --figures`")
     print(f"registersize: {live - len(over)} of {live} live entries within budget, "
           f"{len(over)} over ({len(baseline['entries'])} baselined); "
           f"budget need {BUDGET['need']} / accepts line {BUDGET['accepts']} / note {BUDGET['note']} words, "
