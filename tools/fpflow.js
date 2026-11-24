@@ -144,7 +144,7 @@ function makeFingerprint(env) {
   function onHello(msg) {
     if (msg && msg.fwk === 'probe') Listen.resume();
     if (!msg || (msg.fwk !== 'probe' && msg.fwk !== 'panel') || (F.hello && (F.hello.build || !msg.build))) return;
-    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null, hashed: PROBE_HASH.test(String(msg.build)), letter: msg.letter === true};
+    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null, hashed: PROBE_HASH.test(String(msg.build)), letter: msg.letter === true, draws: Array.isArray(msg.draws) ? msg.draws.filter(bus => typeof bus === 'string') : null};
     env.clearTimeout(F.gateTimer);
     if (F.gateDone) F.gateDone(F.hello);
   }
@@ -872,6 +872,7 @@ function makeFingerprint(env) {
     const hello = await F.gate;
     if (!trial.job) return;
     if (!hello || hello.fwk !== 'probe') { testFailed('test.nohello'); return; }
+    if (hello.draws && !hello.draws.includes(lineFields(job.line).bus)) { testCannot('driver'); return; }   // @req HW-153 the probe's own report of the buses it draws on
     testConsent();
   }
 
@@ -1367,7 +1368,7 @@ function colourOutcome(drawn) {
   return {kinds: colours.kinds, line: {t: 'colour', answers: fills.map(line => line.answer), rgb565: fills.map(line => line.rgb565), swap_applied: fills.map(line => line.swap_applied), score: colours.score, outcome: colours.kinds ? 'placed' : 'failed'}};
 }
 const MAP_KEYS = ['ctrl', 'bus', 'w', 'h', 'dw', 'sig', 'data', 'ispi', 'rgb', 'invert', 'bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'pwr', 'bgr', 'swap_bytes', 'gap', 'exp', 'expa', 'expbus', 'expio', 'explow', 'expup', 'exhold', 'dsi', 'borrow'];   // borrow: HW-164, set only by the page for a card that has shown the borrowed callout
-const MAP_BUSES = ['spi', 'i80', 'rgb'], REPAIR_FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y', 'swap_bytes'];
+const MAP_BUSES = ['spi', 'i80', 'rgb', 'dsi', 'qspi'], REPAIR_FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y', 'swap_bytes'];
 const SPACES = new RegExp('\\s+'), MAP_ID = new RegExp('^[A-Za-z0-9_.-]{1,39}$'), EPAPER = new RegExp('^(SSD168|UC81)');
 const lineFields = line => Object.fromEntries(String(line || '').split(SPACES).filter(word => word.includes('=') && !word.startsWith('mac=')).map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
 // The console lines that stage a setup line on the probe (`lamp map`, 95 bytes at most each), `lamp map clear` first; null when a word does not fit.
@@ -1383,12 +1384,12 @@ function mapLines(line) {
   }
   return lines.concat(current);
 }
-// What the probe can test of a chosen board, or why not: {lines} or {why}. The probe drives spi, i80 and rgb displays through `lamp map`; a DSI or QSPI
-// panel, an e-paper (one picture, no touch), no setup line, or no probe build for the chip is checked on the panel after install.
+// What the probe can test of a chosen board, or why not: {lines} or {why}. `lamp map` takes every bus word the probe knows; which of them it draws is
+// the probe's hello `draws`, read in testBoard once it is flashed. An e-paper (one picture, no touch), no setup line, or no probe build for the chip is checked on the panel after install.
 function testPlan(chip, line, probeChips) {
   const fields = lineFields(line);
   if (!line) return {why: 'line'};
-  if (chip === 'ESP32-P4' || !(probeChips || []).includes(chip)) return {why: 'chip'};
+  if (!(probeChips || []).includes(chip)) return {why: 'chip'};
   if (!MAP_BUSES.includes(fields.bus)) return {why: 'bus'};
   if (EPAPER.test(fields.ctrl || '')) return {why: 'epaper'};
   const lines = mapLines(line);
