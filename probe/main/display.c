@@ -1414,6 +1414,8 @@ static void scratch_from_map(const lamp_map_t *map)
     s_scratch.bus = (probe_bus_t) map->bus;
     s_scratch.width = map->width ? map->width : 240;
     s_scratch.height = map->height ? map->height : 240;
+    s_scratch.width_mm = map->width_millimetres;
+    s_scratch.diagonal_mm = map->diagonal_millimetres;
     for (int index = 0; index < 8; index++) { s_scratch.sig[index] = map->signals[index]; }
     for (int index = 0; index < 16; index++) { s_scratch.data[index] = map->data[index]; }
     s_scratch.data_width = map->data_width;

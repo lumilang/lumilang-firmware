@@ -633,6 +633,7 @@
   "touch.map": "Die vier Ecken des Bildschirms, {done} von 4 erreicht",
   "touch.resistive": "Resistiver Bildschirm: fest drücken, am besten mit Fingernagel oder Stift.",
   "touch.stalled": "Noch kein Tipp: drück fest und tippe auf das Board, nicht auf diese Seite.",
+  "touch.miss": "Daneben – tippe genau auf das Quadrat.",
   "touch.failed.head": "Touch wurde nicht bestätigt",
   "touch.failed.some": "Nicht jedes Quadrat wurde an seiner Stelle berührt ({hit} von {total}).",
   "touch.failed.silent": "Der Touch-Controller hat an den probierten Pins nicht geantwortet.",

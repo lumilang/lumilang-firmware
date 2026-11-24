@@ -629,6 +629,9 @@ esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *tra
     bool fixed = getenv("SIM_XPT_FIXED") != NULL;
     int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
     int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
+    if (getenv("SIM_XPT_SLIP") && x == 24 && y == 24) {   /* HW-107: the finger on the top-left square lands this many px to the right */
+        x += atoi(getenv("SIM_XPT_SLIP"));
+    }
     int value = command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
               : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
     (void) device;
@@ -1494,6 +1497,24 @@ static void glass_point(bool pressed, int *x, int *y)
     *y = g_lcd.mirror_y ? glass_height - down : down;
 }
 
+/* @req HW-107. SIM_TOUCH_TAPS=t;t;..., each `m` (on the mark) or `X,Y`, one per tap in order and `m` after the last; SIM_TOUCH_OFFSET=DX,DY moves every finger by that much. */
+static void finger_point(int tap, int *x, int *y)
+{
+    const char *script = getenv("SIM_TOUCH_TAPS");
+    int offset_x = 0, offset_y = 0;
+    for (int skipped = 0; script && skipped < tap; skipped++) {
+        script = strchr(script, ';');
+        script = script ? script + 1 : NULL;
+    }
+    if (script && *script != 'm') {
+        sscanf(script, "%d,%d", x, y);
+    }
+    if (getenv("SIM_TOUCH_OFFSET") && sscanf(getenv("SIM_TOUCH_OFFSET"), "%d,%d", &offset_x, &offset_y) == 2) {
+        *x += offset_x;
+        *y += offset_y;
+    }
+}
+
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
 {
     int x, y;
@@ -1502,6 +1523,7 @@ esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
         x = s_mark_x;
         y = s_mark_y;
         t->pressed = (++reads / 3) % 2 == 1;
+        finger_point(reads / 6, &x, &y);
     } else {
         t->pressed = world_tap(&x, &y);
     }

@@ -32,21 +32,24 @@ typedef struct {
     int chip_id, identified;
 } part_evidence_t;
 
+static int s_reach_pixels;   /* read while the staged map is up; the report is made after it is down */
+
 static const char *const MARK_IDS[MARK_COUNT] = {"top-left", "top-right", "bottom-left", "bottom-right"};
 
 static void report(const char *bus, bool absent, const char *cause, const probe_hit_t hits[MARK_COUNT], int chip_select,
                    const part_evidence_t *part)
 {
-    char list[MARK_COUNT * 112] = "";
+    char list[MARK_COUNT * 144] = "";
     int hit_count = 0;
     for (int mark = 0; mark < MARK_COUNT; mark++) {
         if (!hits[mark].tapped) {
             continue;
         }
         size_t used = strlen(list);
-        snprintf(list + used, sizeof list - used, "%s{\"id\":\"%s\",\"hit\":%s,\"x\":%d,\"y\":%d,\"raw_x\":%d,\"raw_y\":%d}",
+        snprintf(list + used, sizeof list - used,
+                 "%s{\"id\":\"%s\",\"hit\":%s,\"x\":%d,\"y\":%d,\"dx\":%d,\"dy\":%d,\"misses\":%d,\"raw_x\":%d,\"raw_y\":%d}",
                  used ? "," : "", MARK_IDS[mark], hits[mark].hit ? "true" : "false", hits[mark].x, hits[mark].y,
-                 hits[mark].raw_x, hits[mark].raw_y);
+                 hits[mark].dx, hits[mark].dy, hits[mark].misses, hits[mark].raw_x, hits[mark].raw_y);
         hit_count += hits[mark].hit;
     }
     const char *outcome = absent ? "absent" : cause ? "untestable" : hit_count == MARK_COUNT ? "passed" : "failed";
@@ -55,7 +58,8 @@ static void report(const char *bus, bool absent, const char *cause, const probe_
         snprintf(cause_json, sizeof cause_json, "\"%s\"", cause);
     }
     probe_emitf("{\"t\":\"touch\",\"bus\":\"%s\",\"outcome\":\"%s\",\"cause\":%s,\"cs\":%d,\"hits\":[%s],"
-                "\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s}", bus, outcome, cause_json, chip_select, list,
+                "\"reach\":%d,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s}", bus, outcome, cause_json, chip_select, list,
+                s_reach_pixels,
                 part->controller, part->chip_id, part->identified < 0 ? "null" : part->identified ? "true" : "false");
 }
 
@@ -96,21 +100,44 @@ static probe_touch_open_t open_part(const touch_job_t *job, const probe_touch_pa
     return opened;
 }
 
-/* Each mark in turn, judged by its quadrant, on the part just opened; the part and the screen are closed on the way out. */
+int probe_touch_reach_pixels(void)
+{
+    const probe_board_t *board = probe_panel_board();
+    return board ? touch_reach(board->width, board->height, board->width_mm, board->diagonal_mm) : TOUCH_SQUARE_HALF;
+}
+
+/* One tap against its mark; a miss leaves the square drawn, and the tap is told to the page as it lands. */
+static bool judge_tap(int mark, int x, int y, int misses, probe_hit_t *hit)
+{
+    int width = probe_panel_width(), height = probe_panel_height(), centre_x, centre_y;
+    touch_mark_centre(mark, width, height, &centre_x, &centre_y);
+    int offset_x = x - centre_x, offset_y = y - centre_y;
+    bool within = touch_within(offset_x, offset_y, probe_touch_reach_pixels());
+    *hit = (probe_hit_t) {.tapped = true, .hit = within, .x = x, .y = y, .dx = offset_x, .dy = offset_y, .raw_x = -1, .raw_y = -1,
+                          .misses = misses};
+    probe_emitf("{\"t\":\"tap\",\"id\":\"%s\",\"hit\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"dx\":%d,\"dy\":%d}",
+                MARK_IDS[mark], within ? "true" : "false", x, y, width, height, offset_x, offset_y);
+    return within;
+}
+
+/* Each mark in turn, until a tap lands within its reach or MARK_WAIT_MS run out, on the part just opened; the part and the screen are closed on the way out. */
 static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
 {
-    int width = probe_panel_width(), height = probe_panel_height();
     for (int mark = 0; mark < MARK_COUNT; mark++) {
         probe_fill(0x0000);
         probe_mark_corner(mark, 0x07E0);
         probe_emitf("{\"t\":\"note\",\"msg\":\"touch the GREEN square (%s) until it goes\"}", MARK_IDS[mark]);
-        int x = -1, y = -1;
-        if (!probe_touch_wait(&x, &y, MARK_WAIT_MS)) {
-            break;
+        TickType_t started = xTaskGetTickCount();
+        bool landed = false, silent = false;
+        for (int misses = 0; !landed && !silent; misses++) {
+            int left = MARK_WAIT_MS - (int) ((xTaskGetTickCount() - started) * portTICK_PERIOD_MS);
+            int x = -1, y = -1;
+            silent = left <= 0 || !probe_touch_wait(&x, &y, left);
+            landed = !silent && judge_tap(mark, x, y, misses, &hits[mark]);
         }
-        bool right = x >= width / 2, down = y >= height / 2;
-        hits[mark] = (probe_hit_t) {.tapped = true, .hit = right == (mark & 1) && down == ((mark >> 1) & 1), .x = x, .y = y,
-                                    .raw_x = -1, .raw_y = -1};
+        if (silent && !hits[mark].tapped) {
+            break;   /* nobody is tapping: the rest would only wait */
+        }
     }
     probe_fill(0x0000);
     probe_touch_close();
@@ -196,6 +223,7 @@ void probe_touch_command(char *words)
         return;
     }
     probe_hit_t hits[MARK_COUNT] = {{0}};
+    s_reach_pixels = 0;
     int chip_select = -1;
     bool fitted = false;
     bool absent = false;
@@ -211,6 +239,7 @@ void probe_touch_command(char *words)
         } else {
             cause = i2c_marks(&job, hits, &absent, &part);
         }
+        s_reach_pixels = probe_touch_reach_pixels();
         probe_staged_down();
     }
     for (int mark = 0; spi && !stmpe610 && !cause && !fitted && mark < MARK_COUNT; mark++) {

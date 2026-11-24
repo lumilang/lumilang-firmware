@@ -633,6 +633,7 @@
   "touch.map": "The four corners of the screen, {done} of 4 reached",
   "touch.resistive": "Resistive screen: press firmly with a fingernail or stylus.",
   "touch.stalled": "No tap yet: press firmly, and tap the board, not this page.",
+  "touch.miss": "Missed – tap right on the square.",
   "touch.failed.head": "Touch was not confirmed",
   "touch.failed.some": "Not every square was touched in its place ({hit} of {total}).",
   "touch.failed.silent": "The touch controller did not answer on the pins tried.",

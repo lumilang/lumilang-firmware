@@ -25,7 +25,6 @@
 #define TAP_QUIET 10
 #define TAP_TIMEOUT_MS 60000
 #define MARK_TIMEOUT_MS 20000   /* a mark the owner does not touch ends the test, as its page's Skip would */
-#define CORNER_INSET 24         /* the centre of probe_mark_corner()'s 48 px square */
 
 enum { PHASE_IDLE, PHASE_HELD, PHASE_RELEASED };
 
@@ -291,8 +290,7 @@ static int collect_taps(const job_t *job, int slot, const xpt2046_frame_t *frame
 {
     static const char *const CORNERS[] = {"top-left", "top-right", "bottom-left", "bottom-right"};
     for (int corner = 0; corner < 4; corner++) {
-        taps[corner].target_x = corner & 1 ? frame->width - CORNER_INSET : CORNER_INSET;
-        taps[corner].target_y = corner & 2 ? frame->height - CORNER_INSET : CORNER_INSET;
+        touch_mark_centre(corner, frame->width, frame->height, &taps[corner].target_x, &taps[corner].target_y);
         probe_fill(0x0000);
         probe_mark_corner(corner, 0x07E0);
         probe_emitf("{\"t\":\"note\",\"msg\":\"press the GREEN square (%s) firmly until it goes, then let go - "
@@ -474,14 +472,16 @@ static int answering_slot(const job_t *job, const tallies_t *tallies, int *answe
     return found;
 }
 
-/* Each tap as the controller's counts and, once four taps made a fit, the frame's coordinates and whether they lie in the mark's quadrant. */
+/* Each tap as the controller's counts and, once four taps made a fit, the frame's coordinates and whether they lie within the mark's reach. */
 static void taps_to_hits(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int made, bool fitted, const xpt_cal_t *fit, probe_hit_t hits[4])
 {
     for (int mark = 0; mark < made; mark++) {
         hits[mark] = (probe_hit_t) {.tapped = true, .hit = true, .x = -1, .y = -1, .raw_x = taps[mark].raw_x, .raw_y = taps[mark].raw_y};
         if (fitted) {
             xpt2046_apply(frame, fit, taps[mark].raw_x, taps[mark].raw_y, &hits[mark].x, &hits[mark].y);
-            hits[mark].hit = (hits[mark].x >= frame->width / 2) == (mark & 1) && (hits[mark].y >= frame->height / 2) == ((mark >> 1) & 1);
+            hits[mark].dx = hits[mark].x - taps[mark].target_x;
+            hits[mark].dy = hits[mark].y - taps[mark].target_y;
+            hits[mark].hit = touch_within(hits[mark].dx, hits[mark].dy, probe_touch_reach_pixels());
         }
     }
 }

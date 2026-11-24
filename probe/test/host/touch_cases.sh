@@ -35,7 +35,7 @@ run 'GT911@0x14,0x5d' '"outcome":"passed"|touch_i2c=GT911@0x5d reset=-1;' ctrl=G
 run 'GT911@0x77' '"outcome":"absent","cause":"no_ack"|touch_i2c=GT911@0x5d reset=-1;GT911@0x14 reset=-1;' ctrl=GT911
 # no known I2C reader: a name nobody knows, and the SPI families the I2C path never opens
 for name in GSL3680 XPT2046 STMPE610; do
-    run FT5x06 "\"outcome\":\"untestable\",\"cause\":\"no_driver\",\"cs\":-1,\"hits\":[],\"ctrl\":\"$name\"|hal_drives=" "ctrl=$name"
+    run FT5x06 "\"outcome\":\"untestable\",\"cause\":\"no_driver\",\"cs\":-1,\"hits\":[],\"reach\":59,\"ctrl\":\"$name\"|hal_drives=" "ctrl=$name"
 done
 # no name at all is the FT5x06, the commonest
 run FT5x06 '"outcome":"passed"'
@@ -53,15 +53,51 @@ spi SIM_TOUCH_PART=STMPE610@21 '"bus":"spi","outcome":"untestable","cause":"no_a
 spi SIM_TOUCH_PART=XPT2046@21 '"outcome":"untestable","cause":"no_answer","cs":21' cs=21 ctrl=STMPE610
 spi_refused SIM_TOUCH_PART=XPT2046@21 '"outcome":"passed"' cs=21 ctrl=STMPE610
 spi SIM_TOUCH_PART=GT911 '"outcome":"untestable","cause":"no_answer"' cs=21 ctrl=STMPE610
-spi SIM_XPT_CS=21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296' cs=21
+spi SIM_XPT_CS=21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"dx":-1,"dy":0,"misses":0,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296,"dx":-1,"dy":0' cs=21
 spi 'SIM_XPT_CS=21 SIM_XPT_FIXED=1' '"bus":"spi","outcome":"failed","cause":null,"cs":21' cs=21
+# @req HW-107: after the fit a tap is judged by its distance from the mark; the fit absorbs a share of a slip (50 px passes), the rest is the tap's residual (100 px leaves 67 against 59)
+spi 'SIM_XPT_CS=21 SIM_XPT_SLIP=50' '"bus":"spi","outcome":"passed"|"id":"top-left","hit":true,"x":52,"y":24,"dx":28' cs=21
+spi 'SIM_XPT_CS=21 SIM_XPT_SLIP=100' '"bus":"spi","outcome":"failed"|"id":"top-left","hit":false,"x":91,"y":24,"dx":67|"id":"top-right","hit":true' cs=21
 spi SIM_NOTHING=1 '"bus":"spi","outcome":"untestable","cause":"no_answer","cs":-1,"hits":[]' cs=21
 # @req HW-194
 # Where the controller takes the flags the picture took (an SPI panel): a finger on each mark at its place on the glass, read in the glass's own frame, lands in the mark's quadrant.
 # The eight swap and mirror triples are the four turns (0, 90, 180, 270 degrees) and the single flags; SIM_TOUCH_GLASS is the map's w,h. A frame this thin puts a wrong maximum in a wrong quadrant.
 THIN="lamp map id=lcd ctrl=ST7789 bus=spi w=100 h=400"
-SPI_HITS='"outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24,"raw_x":-1,"raw_y":-1},{"id":"top-right","hit":true,"x":76,"y":24,"raw_x":-1,"raw_y":-1},{"id":"bottom-left","hit":true,"x":24,"y":376,"raw_x":-1,"raw_y":-1},{"id":"bottom-right","hit":true,"x":76,"y":376,"raw_x":-1,"raw_y":-1}]'
+SPI_HITS='"outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24,"dx":0,"dy":0,"misses":0,"raw_x":-1,"raw_y":-1},{"id":"top-right","hit":true,"x":76,"y":24,"dx":0,"dy":0,"misses":0,"raw_x":-1,"raw_y":-1},{"id":"bottom-left","hit":true,"x":24,"y":376,"dx":0,"dy":0,"misses":0,"raw_x":-1,"raw_y":-1},{"id":"bottom-right","hit":true,"x":76,"y":376,"dx":0,"dy":0,"misses":0,"raw_x":-1,"raw_y":-1}]'
 for flags in 'swap_xy=0' 'swap_xy=1 mirror_y=1' 'mirror_x=1 mirror_y=1' 'swap_xy=1 mirror_x=1' 'swap_xy=1' 'mirror_x=1' 'mirror_y=1' 'swap_xy=1 mirror_x=1 mirror_y=1'; do
     SIM_TOUCH_PART=FT5x06 SIM_TOUCH_MARK=1 SIM_TOUCH_GLASS=100,400 $B console $T "$SPI_HITS" "rail hold 15" "$THIN" "$SIG" "lamp map $flags" 'touch i2c sda=18 scl=17' >/dev/null \
         || { echo "touch: a tap in the glass's own frame misses its mark under $flags"; exit 1; }
 done
+# @req HW-107
+# The reach: a tap within the square's half (24 px) and 6 mm of its centre is a hit, anywhere else a miss that leaves the square for another try; only the 20 s end a mark.
+SIZED="lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 dmm=48"   # 400 px diagonal over 48 mm: 8.3 px/mm, reach 74 px
+reach() {   # ENV-ASSIGNMENTS MAP NEEDLES TOUCH-WORDS: the transcript must hold every needle
+    assign=$1; map=$2; needles=$3; shift 3
+    env SIM_TOUCH_PART=${PART:-FT5x06} $assign SIM_TOUCH_MARK=1 $B console $T "$needles" "rail hold $RAIL" "$map" "$SIG" "touch i2c sda=$SDA scl=$SCL $*" >/dev/null || { echo "touch reach: $assign lacks $needles"; exit 1; }
+}
+reach_refused() {   # ENV-ASSIGNMENTS MAP NEEDLE TOUCH-WORDS: the transcript must not hold the needle
+    assign=$1; map=$2; needle=$3; shift 3
+    if env SIM_TOUCH_PART=${PART:-FT5x06} $assign SIM_TOUCH_MARK=1 $B console $T "$needle" "rail hold $RAIL" "$map" "$SIG" "touch i2c sda=$SDA scl=$SCL $*" >/dev/null; then echo "touch reach: $assign holds $needle"; exit 1; fi
+}
+CENTRE_THEN_MARK='SIM_TOUCH_TAPS=120,160;m;120,160;m;120,160;m;120,160;m'
+for family in GT911 GT1151 CST328 AXS15231B CHSC6x ST7123 TT21100 FT5x06; do   # a finger at the centre misses each corner mark, then the mark is hit
+    PART=$family reach "$CENTRE_THEN_MARK" "$SIZED" '"id":"top-left","hit":false,"x":120,"y":160|"id":"top-right","hit":false,"x":120,"y":160|"id":"bottom-left","hit":false,"x":120,"y":160|"id":"bottom-right","hit":false,"x":120,"y":160|"outcome":"passed"|"reach":74' "ctrl=$family"
+done
+reach "$CENTRE_THEN_MARK" "$SIZED" '"id":"top-left","hit":true,"x":24,"y":24,"dx":0,"dy":0,"misses":1|"id":"bottom-right","hit":true,"x":216,"y":296,"dx":0,"dy":0,"misses":1'
+# a finger that stays at the centre never hits: each mark runs out its time, the test is failed, and no mark is hit
+CENTRE_ALWAYS="SIM_TOUCH_TAPS=$(yes 120,160 | head -1100 | tr '\n' ';')"
+reach "$CENTRE_ALWAYS" "$SIZED" '"outcome":"failed"|"id":"top-left","hit":false,"x":120,"y":160,"dx":96,"dy":136|"id":"bottom-right","hit":false,"x":120,"y":160,"dx":-96,"dy":-136,"misses":'
+reach_refused "$CENTRE_ALWAYS" "$SIZED" '"hit":true,"x"'
+# the edge of the reach: 74 px hits, 75 misses
+reach 'SIM_TOUCH_OFFSET=74,0' "$SIZED" '"outcome":"passed"|"dx":74,"dy":0,"misses":0'
+reach 'SIM_TOUCH_OFFSET=75,0' "$SIZED" '"outcome":"failed"|"hit":false,"x":99,"y":24,"dx":75'
+reach 'SIM_TOUCH_OFFSET=45,45' "$SIZED" '"outcome":"passed"'   # 63.6 px along the diagonal
+reach 'SIM_TOUCH_OFFSET=-55,-55' "$SIZED" '"outcome":"failed"'  # 77.8 px
+# one offset every tap shares, past the reach, fails all four marks and reports where each landed
+reach 'SIM_TOUCH_OFFSET=100,0' "$SIZED" '"outcome":"failed"|"id":"top-left","hit":false,"x":124,"y":24,"dx":100,"dy":0|"id":"top-right","hit":false,"x":316,"y":24|"id":"bottom-left","hit":false,"x":124,"y":296|"id":"bottom-right","hit":false,"x":316,"y":296,"dx":100'
+reach_refused 'SIM_TOUCH_OFFSET=100,0' "$SIZED" '"hit":true,"x"'
+# the pixels a millimetre takes: the width, else the diagonal, else 150 dpi
+reach 'SIM_TOUCH_OFFSET=72,0' "lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 wmm=30 dmm=48" '"outcome":"passed"|"reach":72'
+reach 'SIM_TOUCH_OFFSET=73,0' "lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 wmm=30 dmm=48" '"outcome":"failed"'
+reach 'SIM_TOUCH_OFFSET=59,0' "$MAP" '"outcome":"passed"|"reach":59'
+reach 'SIM_TOUCH_OFFSET=60,0' "$MAP" '"outcome":"failed"'

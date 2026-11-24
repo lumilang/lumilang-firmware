@@ -751,6 +751,8 @@ static const struct {
     {"id", LAMP_NAME, offsetof(lamp_map_t, id), sizeof ((lamp_map_t *) 0)->id, 0, 0},
     {"w", LAMP_NUMBER, offsetof(lamp_map_t, width), 1, 1, 2048},
     {"h", LAMP_NUMBER, offsetof(lamp_map_t, height), 1, 1, 2048},
+    {"wmm", LAMP_NUMBER, offsetof(lamp_map_t, width_millimetres), 1, 0, 2000},
+    {"dmm", LAMP_NUMBER, offsetof(lamp_map_t, diagonal_millimetres), 1, 0, 3000},
     {"dw", LAMP_NUMBER, offsetof(lamp_map_t, data_width), 1, 0, 16},
     {"sig", LAMP_PINS, offsetof(lamp_map_t, signals), 8, -1, 48},
     {"data", LAMP_PINS, offsetof(lamp_map_t, data), 16, -1, 48},
@@ -987,5 +989,38 @@ void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x
     int across = frame->mirror_x ? size[0] - native_x : native_x, down = frame->mirror_y ? size[1] - native_y : native_y;
     *x = frame->swap_xy ? down : across;
     *y = frame->swap_xy ? across : down;
+}
+/* @req end */
+
+/* @req HW-107 begin */
+void touch_mark_centre(int corner, int width, int height, int *x, int *y)
+{
+    *x = corner & 1 ? width - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
+    *y = corner & 2 ? height - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
+}
+
+static int whole_square_root(long value)
+{
+    int root = 0;
+    while ((long) (root + 1) * (root + 1) <= value) {
+        root++;
+    }
+    return root;
+}
+
+int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres)
+{
+    long tenths_per_millimetre = 59;   /* 150 dpi */
+    if (width_millimetres > 0) {
+        tenths_per_millimetre = 10L * width / width_millimetres;
+    } else if (diagonal_millimetres > 0) {
+        tenths_per_millimetre = 10L * whole_square_root((long) width * width + (long) height * height) / diagonal_millimetres;
+    }
+    return TOUCH_SQUARE_HALF + (int) ((TOUCH_TOLERANCE_MILLIMETRES * tenths_per_millimetre + 5) / 10);
+}
+
+bool touch_within(int dx, int dy, int reach)
+{
+    return (long) dx * dx + (long) dy * dy <= (long) reach * reach;
 }
 /* @req end */

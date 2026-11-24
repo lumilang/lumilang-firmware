@@ -1,0 +1,4 @@
+# name	sed edit on probe/main/xpt2046.c
+a tap after the fit is a hit wherever it lands	s#hits\[mark\].hit = touch_within(#hits[mark].hit = 1 || touch_within(#
+the tap's distance is not reported	s#hits\[mark\].dx = hits\[mark\].x - taps\[mark\].target_x;#hits[mark].dx = 0;#
+the mark's centre is not the fit's target	s#touch_mark_centre(corner, frame->width, frame->height, \&taps\[corner\].target_x, \&taps\[corner\].target_y);#touch_mark_centre(corner, frame->width, frame->height, \&taps[corner].target_y, \&taps[corner].target_y);#

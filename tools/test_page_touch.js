@@ -212,18 +212,19 @@ async function touchScenarios({check, scenario}) {
   });
 }
 
+const note = id => ({t: 'note', msg: 'touch the GREEN square (' + id + ') until it goes'});
+const SPI = 'touch spi cs=33', GT911 = 'touch i2c sda=38 scl=39 ctrl=GT911';
+const touching = async (command, language, mutate = []) => {
+  const page = await touchPage([touchStep({commands: ['lamp map clear', MAP, command]})], () => null, {page: {lang: language, mutate}});
+  await page.clock.advance(100);
+  return page;
+};
+const states = page => [...page.step().matchAll(new RegExp('<i data-state="(\\w+)"', 'g'))].map(found => found[1]).join();
+const said = async (page, ids) => { for (const id of ids) { page.sim.say(note(id)); await page.clock.advance(50); } };
+
+
 // @req WEB-100 - the touch card leads with the instruction, shows the squares as the probe draws them, and gives only the hints that apply.
 async function directionScenarios({check, scenario}) {
-  const note = id => ({t: 'note', msg: 'touch the GREEN square (' + id + ') until it goes'});
-  const SPI = 'touch spi cs=33', GT911 = 'touch i2c sda=38 scl=39 ctrl=GT911';
-  const touching = async (command, language, mutate = []) => {
-    const page = await touchPage([touchStep({commands: ['lamp map clear', MAP, command]})], () => null, {page: {lang: language, mutate}});
-    await page.clock.advance(100);
-    return page;
-  };
-  const states = page => [...page.step().matchAll(new RegExp('<i data-state="(\\w+)"', 'g'))].map(found => found[1]).join();
-  const said = async (page, ids) => { for (const id of ids) { page.sim.say(note(id)); await page.clock.advance(50); } };
-
   await scenario('the touch card\'s heading is the instruction, short, and the body is the first block of the card, ahead of the progress, time and Details (WEB-100)', async function leads() {
     for (const [language, , head] of LANGUAGES) {
       const page = await touching(SPI, language);
@@ -284,4 +285,39 @@ async function directionScenarios({check, scenario}) {
   });
 }
 
-module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); await directionScenarios(tools); };
+// @req HW-107
+async function missScenarios({check, scenario}) {
+  await scenario('a tap off the square is said and drawn where it landed, the count stays, the next square clears it (HW-107)', async function misses() {
+    const tap = (id, hit, x, y) => ({t: 'tap', id, hit, x, y, w: 240, h: 320, dx: 0, dy: 0});
+    const missed = (page, shown, text) => inBox(page, 'fpTouchMiss') === shown && (!shown || (plain(page).join(' ').includes(text) && page.$('fpTouchDot') && page.step().includes('left:50%;top:50%')));
+    for (const [language, text, count] of [['en-US', 'Missed – tap right on the square.', '0 of 4 done'], ['de-DE', 'Daneben – tippe genau auf das Quadrat.', '0 von 4 geschafft']]) {
+      const page = await touching(GT911, language);
+      await said(page, ['top-left']);
+      check(missed(page, false) && !page.step().includes('fpTouchDot'), language + ': no message before a tap');
+      page.sim.say(tap('top-left', false, 120, 160));
+      await page.clock.advance(50);
+      check(missed(page, true, text) && states(page) === 'now,todo,todo,todo' && plain(page).join(' ').includes(count), language + ': a miss is said, drawn at the middle, and counts for nothing: ' + states(page) + ' ' + plain(page).join(' | '));
+      page.sim.say(tap('top-left', true, 24, 24));
+      await page.clock.advance(50);
+      check(!inBox(page, 'fpTouchMiss') && !page.step().includes('fpTouchDot'), language + ': a hit takes the message away');
+      page.sim.say(tap('top-left', false, 99999, -50));
+      await page.clock.advance(50);
+      check(page.step().includes('left:100%;top:0%'), language + ': a tap outside the screen is drawn on its edge');
+      await said(page, ['top-right']);
+      check(!inBox(page, 'fpTouchMiss') && states(page) === 'done,now,todo,todo', language + ': the next square clears the miss and the first counts: ' + states(page));
+    }
+    const silent = await touching(GT911, 'en-US', [["step.miss = line.hit === false ? {x: tapPercent(line.x, line.w), y: tapPercent(line.y, line.h)} : null;", 'step.miss = null;']]);
+    await said(silent, ['top-left']);
+    silent.sim.say(tap('top-left', false, 120, 160));
+    await silent.clock.advance(50);
+    check(!inBox(silent, 'fpTouchMiss'), 'mutation: a page that ignores the tap line says nothing, so the miss check can fail');
+    const stuck = await touching(GT911, 'en-US', [['step.miss = null;', '']]);
+    await said(stuck, ['top-left']);
+    stuck.sim.say(tap('top-left', false, 120, 160));
+    await said(stuck, ['top-right']);
+    check(inBox(stuck, 'fpTouchMiss'), 'mutation: a miss left standing on the next square, so the clearing check can fail');
+  });
+
+}
+
+module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); await directionScenarios(tools); await missScenarios(tools); };

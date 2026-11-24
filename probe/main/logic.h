@@ -321,6 +321,7 @@ typedef struct {
     bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, bgr, swap_bytes, rgb_set;
     bool borrow;   /* @req HW-164. borrow=1: a fallthrough controller may be sent the ILI9341 init, said in the driver line */
     int gap[2];   /* the controller window's x, y offset */
+    int width_millimetres, diagonal_millimetres;   /* @req HW-107. wmm, dmm: the glass's size, 0 unstated */
     /* @req HW-152. exp, expa, expbus, expio, explow, expup, exhold as the setup line writes them; explow -1: unstated. */
     char expander[16], expander_holds[40];
     int expander_address, expander_bus[2], expander_pins[7], expander_low, expander_pull_up;
@@ -391,4 +392,18 @@ typedef struct {
 bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt_cal_t *out);
 /* Raw counts through a fit (NVS tcx0 tcx1 tcy0 tcy1 tcsw) to the frame the glass is drawn in: xpt_apply, then esp_lcd_touch's mirror and swap undone. */
 void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x, int raw_y, int *x, int *y);
+/* @req end */
+
+/* ---- the touch test's reach (HW-107) -------------------------------------- */
+/* @req HW-107 begin */
+#define TOUCH_SQUARE_HALF 24     /* probe_mark_corner()'s 48 px square, centre to edge */
+#define TOUCH_TOLERANCE_MILLIMETRES 6     /* a finger lands this far past the square's edge and still counts */
+
+/* The centre of corner mark `corner` (0 TL, 1 TR, 2 BL, 3 BR) in a width x height frame. */
+void touch_mark_centre(int corner, int width, int height, int *x, int *y);
+/* Pixels from a mark's centre within which a tap is a hit: the square's half plus the tolerance, the millimetres turned to
+ * pixels by the width, else the diagonal, else 150 dpi. */
+int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres);
+/* Whether a tap at (dx, dy) from the centre is within `reach` pixels. */
+bool touch_within(int dx, int dy, int reach);
 /* @req end */

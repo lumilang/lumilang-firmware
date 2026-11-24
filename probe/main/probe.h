@@ -426,12 +426,15 @@ typedef struct {
 void probe_xpt2046_note_touch(uint64_t moved);   /* the operator said there is touch; these pins moved */
 void probe_xpt2046_command(char *words);
 
-/* @req HW-107. One mark of the touch test: tapped, and whether the tap lies in the mark's quadrant; x, y in the frame the
- * probe draws in (-1: unknown), raw_x, raw_y the controller's own counts (-1: none). */
+/* @req HW-107. One mark of the touch test: tapped, and whether the tap lies within touch_reach() of the mark's centre; x, y in
+ * the frame the probe draws in (-1: unknown), dx, dy the tap less the centre (0 with x -1), raw_x, raw_y the controller's own
+ * counts (-1: none), misses the taps off the square before it. */
 typedef struct {
     bool tapped, hit;
-    int x, y, raw_x, raw_y;
+    int x, y, dx, dy, raw_x, raw_y, misses;
 } probe_hit_t;
+/* The reach in pixels of the staged panel's marks (touch_reach with the map's size). */
+int probe_touch_reach_pixels(void);
 /* The four corner marks tapped on the display's SPI bus through the XPT2046 that answers at rest: NULL when it ran, else the
  * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fitted`: the four taps made a fit. */
 const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted);

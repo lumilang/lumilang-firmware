@@ -464,7 +464,7 @@ function makeFingerprint(env) {
   function runStep(step) {
     if (step.kind === 'touch' && !step.after) step = Object.assign({}, step, {after: seen => touchRead(step, seen)});
     running(true);
-    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, seen: [], marks: [], stalled: false};
+    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, seen: [], marks: [], miss: null, stalled: false};
     sendNext();
   }
   const COMMAND_WAIT_MS = 30000, PROBE_BAR_FROM = 10, PROBE_BAR_TO = 90;   // @req WEB-81
@@ -1965,6 +1965,7 @@ function notFoundHtml(form, tx) {
 // @req WEB-100 - the touch card's body: the four squares as a small screen, how many are done and where the green one is, then only the hints that apply.
 const TOUCH_MARKS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'], TOUCH_STALL_MS = 10000;
 // The probe notes each square as it draws it, so the one before was reached; no new square for TOUCH_STALL_MS adds the hint to press firmly and tap the board.
+const tapPercent = (at, span) => (Number.isFinite(at) && Number.isFinite(span) && span > 0 ? Math.round(Math.min(Math.max(at / span, 0), 1) * 100) : 50);
 function makeTouchWatch(env, current, redraw) {
   let timer = null;
   const arm = step => {
@@ -1974,9 +1975,17 @@ function makeTouchWatch(env, current, redraw) {
   };
   return {clear: () => env.clearTimeout(timer), arm: (step, command) => { if (command.startsWith('touch ')) arm(step); },
     note: (step, line) => {
-      const mark = step.kind === 'touch' && line.t === 'note' && TOUCH_MARKS.find(id => String(line.msg).includes('(' + id + ')'));
+      if (step.kind !== 'touch') return;
+      if (line.t === 'tap') {   // @req HW-107: a tap off the square is drawn where it landed; the count moves only when the probe draws the next square
+        step.miss = line.hit === false ? {x: tapPercent(line.x, line.w), y: tapPercent(line.y, line.h)} : null;
+        arm(step);
+        if (current() === step) redraw();
+        return;
+      }
+      const mark = line.t === 'note' && TOUCH_MARKS.find(id => String(line.msg).includes('(' + id + ')'));
       if (!mark) return;
       if (!step.marks.includes(mark)) step.marks.push(mark);
+      step.miss = null;
       arm(step);
       if (current() === step) redraw();
     }};
@@ -1986,8 +1995,10 @@ function touchCardHtml(step, tx) {
   const done = Math.max(0, step.marks.length - 1), now = step.marks[step.marks.length - 1];
   const squares = TOUCH_MARKS.map((id, index) => '<i data-state="' + (index < done ? 'done' : id === now ? 'now' : 'todo') + '">' + (index < done ? '\u2713' : '') + '</i>').join('');
   const resistive = step.commands.some(command => command.startsWith('touch ') && RESISTIVE_TOUCH.test(command));
-  return '<div id="fpLoop"><div class="fptouch"><span class="fpmap" id="fpTouchMap" role="img" aria-label="' + tx('touch.map', {done}) + '">' + squares + '</span>' +
+  const dot = step.miss ? '<b class="fpdot" id="fpTouchDot" style="left:' + step.miss.x + '%;top:' + step.miss.y + '%"></b>' : '';
+  return '<div id="fpLoop"><div class="fptouch"><span class="fpmap" id="fpTouchMap" role="img" aria-label="' + tx('touch.map', {done}) + '">' + squares + dot + '</span>' +
     '<p class="fptouchcount" id="fpTouchCount" aria-live="polite"><strong>' + tx('touch.count', {done}) + '</strong><span>' + (now ? tx('touch.at', {corner: tx('corner.' + now)}) : tx('touch.coming')) + '</span></p></div>' +
+    (step.miss ? '<p class="fptouchmiss" id="fpTouchMiss" role="alert">' + tx('touch.miss') + '</p>' : '') +
     (resistive ? '<p class="hint" id="fpTouchResistive">' + tx('touch.resistive') + '</p>' : '') +
     (step.stalled ? '<p class="hint" id="fpTouchStalled">' + tx('touch.stalled') + '</p>' : '') + '</div>';
 }
