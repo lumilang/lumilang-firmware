@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""linecheck — every console line type the page or the fleet API reads has a firmware that prints it.
+"""linecheck — every console line type the page or the fleet API reads has a firmware that prints it, and every source the panel reports is one the API stores.
 
 A reader without an emitter waits for a line no board sends: `touch_bus` was read at four API sites for days and never
 printed. This lists every type read as `.t === "x"` (and its Python and SQL forms) in the page (tools/fpflow.js), the
 board-fingerprint package (lumilang-tools), the tid tally (tools/tidtally.py) and lumilang-fleet-api's boards and setups, and every `"t":"x"` a firmware source
 prints (probe/, panel/main/, components/) or the page makes itself (`{t: 'sent'}` in tools/fpflow.js).
 
-    linecheck.py check      fail on a type read and printed by nothing
+    linecheck.py check      fail on a type read and printed by nothing, or a panel source the API refuses (SRV-86)
     linecheck.py list       every read type, its first reader and its emitter
     linecheck.py selftest   fixtures: proves `check` fails on a reader without an emitter
 
 A type only removed firmware printed has no reader. A check that finds no readers or no emitters has not run, and
-fails.  @req WEB-34 @req HW-34
+fails.  @req WEB-34 @req HW-34 @req SRV-86
 """
 import re
 import sys
@@ -55,11 +55,42 @@ def emitters(root):
     return found
 
 
+SOURCE_CALL = re.compile(r"\b(?:panel_settings_propose|panel_settings_try|panel_orient_confirm|trial_start)\(")
+SOURCE_DEFINE = re.compile(r'^#define SOURCE\s+"(\w+)"', re.M)
+API_SOURCES = re.compile(r"const Source = z\.enum\(\[([^\]]*)\]\)")
+
+
+def panel_sources(root):
+    """The source names the panel passes to a settings trial, which its confirmation report carries as `source`."""
+    found = {}
+    for path in sorted((root / "panel" / "main").glob("*.c")):
+        text = path.read_text(errors="replace")
+        for match in SOURCE_CALL.finditer(text):
+            depth, end = 1, match.end()
+            while depth and end < len(text):
+                depth += {"(": 1, ")": -1}.get(text[end], 0)
+                end += 1
+            for name in re.findall(r'"(\w+)"', text[match.end():end]):
+                found.setdefault(name, path.name)
+        for name in SOURCE_DEFINE.findall(text):
+            found.setdefault(name, path.name)
+    return found
+
+
+def api_sources(root):
+    text = (root / "lumilang-fleet-api" / "src" / "setups" / "screens.ts").read_text()
+    return set(re.findall(r'"(\w+)"', API_SOURCES.search(text)[1])) if API_SOURCES.search(text) else set()
+
+
 def problems(root):
     read, printed = readers(root), emitters(root)
     if len(read) < 5 or len(printed) < 10:
         return [f"found {len(read)} read types and {len(printed)} printed ones: the scan did not run"]
-    return [f"{name} is read at {where} and printed by nothing" for name, where in sorted(read.items()) if name not in printed]
+    sent, stored = panel_sources(root), api_sources(root)
+    if len(sent) < 5 or len(stored) < 5:
+        return [f"found {len(sent)} panel sources and {len(stored)} the API stores: the scan did not run"]
+    return [f"{name} is read at {where} and printed by nothing" for name, where in sorted(read.items()) if name not in printed] + \
+           [f"source {name} (panel/main/{where}) is sent in a screen report and the API refuses it" for name, where in sorted(sent.items()) if name not in stored]
 
 
 def selftest():
@@ -71,20 +102,25 @@ def selftest():
             "tools/fpflow.js": "if (line.t === 'hello') go(); loop.lines.push({t: 'sent'});\n" + "".join(f"if (l.t === 'r{index}') x();\n" for index in range(5)),
             "lumilang-tools/packages/board-fingerprint/rank.js": 'if (l.t === "touch_bus") inv.touch_bus = l;\nif (typeof o.t === "string") ok();\n',
             "lumilang-fleet-api/src/boards/routes.ts": "select body from setups.trace where body->>'t' = 'i2cscan'\n",
+            "panel/main/trial.c": 'panel_settings_propose(config, s_say ? "mqtt" : "serial", false);\ntrial_start("restore", false);\npanel_orient_confirm("settings");\n'
+                                  'panel_settings_try(config, "touch", a, b);\nif (panel_settings_propose(config, "derived", false) != 0) { puts("not a source"); }\n',
+            "lumilang-fleet-api/src/setups/screens.ts": 'const Source = z.enum(["serial", "mqtt", "restore", "settings", "touch", "ha"]);\n',
             "probe/main/console.c": "".join(f'probe_emitf("{{\\"t\\":\\"{name}\\"}}");\n' for name in ["hello", "i2cscan", *(f"r{index}" for index in range(5)), *(f"e{index}" for index in range(5))]),
         }.items():
             (root / relative).parent.mkdir(parents=True, exist_ok=True)
             (root / relative).write_text(text)
-        (root / "lumilang-fleet-api/src/setups").mkdir(parents=True)
         found = problems(root)
         assert found == ["tid is read at tools/tidtally.py:1 and printed by nothing",
-                         "touch_bus is read at lumilang-tools/packages/board-fingerprint/rank.js:1 and printed by nothing"], found
+                         "touch_bus is read at lumilang-tools/packages/board-fingerprint/rank.js:1 and printed by nothing",
+                         "source derived (panel/main/trial.c) is sent in a screen report and the API refuses it"], found
+        screens = root / "lumilang-fleet-api/src/setups/screens.ts"
+        screens.write_text(screens.read_text().replace('"touch",', '"touch", "derived",'))
         (root / "probe/main/console.c").write_text((root / "probe/main/console.c").read_text()
                                                    + "".join(f'probe_emitf("{{\\"t\\":\\"{name}\\"}}");\n' for name in ("touch_bus", "tid")))
         assert problems(root) == [], problems(root)
         (root / "probe/main/console.c").write_text("")
         assert problems(root)[0].endswith("the scan did not run"), problems(root)
-    print("linecheck selftest: a reader without an emitter and an empty scan each fail")
+    print("linecheck selftest: a reader without an emitter, a source the API refuses and an empty scan each fail")
     return 0
 
 
@@ -106,8 +142,8 @@ def main(argv):
     found = problems(ROOT)
     for problem in found:
         print(f"linecheck: {problem}")
-    print(f"linecheck: {len(readers(ROOT))} read types, every one printed" if not found else
-          "linecheck: a reader waits for a line no firmware prints: add the emitter in probe/ or remove the reader")
+    print(f"linecheck: {len(readers(ROOT))} read types, every one printed; every panel source stored" if not found else
+          "linecheck: add the emitter or remove the reader, or let the API store the source (SRV-86)")
     return 1 if found else 0
 
 

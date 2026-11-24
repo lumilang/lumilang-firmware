@@ -435,6 +435,17 @@ scenario('the panel’s report is posted on the pick path too, then acknowledged
   check(ticked.sim.sent.some(line => line.startsWith('setup ') && line.split(' ').includes('share=0')), 'and the setup line told the panel');
 });
 
+scenario('the page posts the panel’s own source untouched, whatever the panel names it (SRV-86)', async function reportSource() {
+  const page = await pickedAndStored();
+  await confirmOnGlass(page);
+  const sources = ['touch', 'derived', 'display'];
+  for (const [index, source] of sources.entries()) {
+    page.sim.say({t: 'screen', report: Object.assign({}, QEMU_REPORT.report, {id: String(index + 1).repeat(32), source})});
+    await page.clock.advance(50);
+  }
+  check(screenPosts(page).map(post => JSON.parse(post.body).source).join() === sources.join(), 'posted as the panel named them: ' + screenPosts(page).length);
+});
+
 // A test the glass could not conclude, as the panel reports it after the revert: the tried line, the corners, no record.
 const FAILED_REPORT = {t: 'screen', report: Object.assign({}, QEMU_REPORT.report, {id: 'ab'.repeat(16), record: null,
   result: {ok: false, input: 'touch', reason: 'timeout', reached: ['top-left'], unreached: ['top-right', 'bottom-right', 'bottom-left'], seconds: 30}})};
