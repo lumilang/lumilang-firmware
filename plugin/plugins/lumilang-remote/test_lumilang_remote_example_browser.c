@@ -13,7 +13,8 @@
 
 #define SAMPLE "{\"lumilang\":1,\"id\":\"sample\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"hi\"}}"
 #define SERVER(id) "{\"lumilang\":1,\"id\":\"" id "\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
-#define CLASS_FILE "{\"class\":\"320x240-colour\",\"items\":[{\"id\":\"s\",\"title\":\"Sample\",\"doc\":\"d000000000000000\",\"bytes\":%zu,\"state\":\"\",\"state_bytes\":0}]}"
+#define TOPIC_FILE "{\"topic\":\"Sample\",\"items\":[{\"id\":\"s\",\"title\":\"Sample\",\"doc\":\"d000000000000000\",\"bytes\":%zu,\"state\":\"\",\"state_bytes\":0,\"c\":\"1\"}]}"
+#define TOPICS "{\"topics\":[{\"title\":\"Sample\",\"file\":\"cccccccccccccccc\",\"bytes\":%zu,\"count\":1}]}"
 
 void fake_store_provide_defaults(void) __attribute__((weak));   /* the store is composed only with the Examples app */
 
@@ -25,12 +26,14 @@ bool ctrl_display(char *out, size_t room)   // namecheck: ok the ctrl_ seam name
 
 static void served(void)
 {
-    static char class_file[256], index[256];
-    snprintf(class_file, sizeof class_file, CLASS_FILE, strlen(SAMPLE));
-    snprintf(index, sizeof index, "{\"v\":1,\"commit\":\"c\",\"classes\":{\"320x240-colour\":{\"file\":\"aaaaaaaaaaaaaaaa\",\"bytes\":%zu,\"count\":1}}}",
-             strlen(class_file));
+    static char topic_file[256], topics[256], index[320];
+    snprintf(topic_file, sizeof topic_file, TOPIC_FILE, strlen(SAMPLE));
+    snprintf(topics, sizeof topics, TOPICS, strlen(topic_file));
+    snprintf(index, sizeof index, "{\"v\":1,\"commit\":\"c\",\"classes\":{\"320x240-colour\":{\"file\":\"aaaaaaaaaaaaaaaa\",\"bytes\":9,\"count\":1,\"bit\":0}},"
+             "\"topics\":{\"file\":\"bbbbbbbbbbbbbbbb\",\"bytes\":%zu,\"count\":1}}", strlen(topics));
     fake_https_reply("examples/index.json", index);
-    fake_https_reply("examples/aaaaaaaaaaaaaaaa.json", class_file);
+    fake_https_reply("examples/bbbbbbbbbbbbbbbb.json", topics);
+    fake_https_reply("examples/cccccccccccccccc.json", topic_file);
     fake_https_reply("examples/d000000000000000.json", SAMPLE);
 }
 
@@ -58,6 +61,9 @@ int main(void)
     fake_mqtt_connect();
     hp_open("launcher");
     hp_open("example-browser");
+    hp_settle(5000);
+    hp_tick();
+    hp_emit("topic.0");
     hp_settle(5000);
     hp_tick();
     hp_emit("try.0");

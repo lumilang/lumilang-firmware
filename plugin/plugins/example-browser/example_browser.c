@@ -1,7 +1,8 @@
 /*
- * Examples: the lumilang/examples documents checked for this glass, listed from the store and run with their sample state
+ * Examples: every lumilang/examples document, by the website's topics, listed from the store and run with their sample state
  * until the person goes back. Nothing a document emits leaves the panel, and nothing is read until the tile opens.
- * The files are tools/examples_site.py's, under <store origin>examples/.
+ * The files are tools/examples_site.py's, under <store origin>examples/: the topics, then one topic's examples at a
+ * time, so the list held is one topic and never all of them.
  */
 /* @req PLG-115 */
 /* @req CAP-6 */
@@ -17,8 +18,8 @@
 #include "json_stream.h"
 #include "plug.h"
 
-#define ITEMS_MAX 96          /* examples_site.py's CLASS_ITEMS_LIMIT */
-#define PAGE_ITEMS 5
+#define ITEMS_MAX 64          /* examples_site.py's TOPIC_ITEMS_LIMIT, and LumiLang's most rows an `each` holds */
+#define TOPICS_MAX 64         /* examples_site.py's TOPICS_LIMIT */
 #define TITLE_ROOM 36         /* TITLE_LIMIT plus the NUL */
 #define NAME_ROOM 17          /* NAME_DIGITS plus the NUL */
 #define CLASS_ROOM 24
@@ -26,37 +27,59 @@
 #define NOTE_ROOM 96
 #define SCRATCH_ROOM 128
 #define TRY_PREFIX "try."
+#define TOPIC_PREFIX "topic."
+#define MARK_ROOM 4
+/* item_t.no: why an example opens nothing. 1..3 are examples_site.py's codes; 4 is this panel's own finding. */
+#define NO_MEMORY 4
 
 typedef struct {
     char     title[TITLE_ROOM];
-    char     doc[NAME_ROOM];
+    char     doc[NAME_ROOM];     /* "" when the store could not offer it */
     char     state[NAME_ROOM];   /* "" when the example has none */
     uint32_t doc_bytes;
     uint16_t state_bytes;
+    uint8_t  no;                 /* why it opens nothing, or 0 */
+    uint8_t  unchecked;          /* not checked for this glass */
 } item_t;
 
+typedef struct {
+    char     title[TITLE_ROOM];
+    char     file[NAME_ROOM];
+    uint32_t bytes;
+    uint16_t count;
+} topic_t;
+
+typedef enum { JOB_TOPICS, JOB_ITEMS, JOB_TRY } job_kind_t;
 typedef enum { MODE_IDLE, MODE_LISTING, MODE_LISTED, MODE_TRYING, MODE_SHOWING } examples_mode_t;
 
-/* What a job hands back; a list or a document and its state, or a note saying what failed. */
+/* What a job hands back; the topics, a topic's examples, or a document and its state, or a note saying what failed. */
 typedef struct {
     unsigned    serial;
+    topic_t    *topics;
     item_t     *items;
     unsigned    count;
+    int         bit;       /* this glass's bit in the examples' masks, or -1: none is checked for it */
     plug_doc_t *doc, *state;
     bool        retry;     /* the failure may pass: offer Retry */
+    bool        unfit;     /* it failed for want of memory */
     char        note[NOTE_ROOM];
 } result_t;
 
 typedef struct {
-    unsigned serial;
-    item_t   chosen;
-    char     glass[CLASS_ROOM];
+    unsigned   serial;
+    job_kind_t kind;
+    item_t     chosen;
+    topic_t    topic;
+    int        bit;
+    char       glass[CLASS_ROOM];
 } job_t;
 
 static examples_mode_t s_mode;
 static unsigned   s_serial;     /* a result of another serial is for a screen that has gone */
-static item_t    *s_items;
-static unsigned   s_count, s_page, s_page_items = PAGE_ITEMS;
+static topic_t   *s_topics;
+static item_t    *s_items;      /* the open topic's examples: held one topic at a time */
+static unsigned   s_topic_count, s_count;
+static int        s_topic = -1, s_asked = -1, s_again = -1, s_chosen, s_bit = -1;   /* open topic; the one being read; the one Retry reads; the example tried */
 static char       s_glass[CLASS_ROOM];
 static char       s_note[NOTE_ROOM];
 static bool       s_retry;
@@ -65,31 +88,20 @@ static bool       s_check_render;
 
 /* ------------------------------------------------------------------ the glass */
 
-/* Keys a page holds on a glass that cannot scroll (e-paper): what fits under the title, the note and the pager. */
-static unsigned page_items_for(int height, int dpi, bool round)
-{
-    int usable_height = height * 254 / dpi * (round ? 7 : 10) / 10 - 220;   /* tenths of a millimetre: 22 mm of chrome and gaps */
-    int fit = usable_height / 140;                                           /* a 12 mm key and its 2 mm gap */
-    return fit < 1 ? 1 : fit > PAGE_ITEMS ? PAGE_ITEMS : (unsigned) fit;
-}
-
 /* "320x240-colour", "240x240r-colour": the class examples_site.py files examples under; false before the panel answers. */
 static bool read_glass(char *out, size_t room)
 {
     char display[256];
-    int width = 0, height = 0, dpi = 0;
+    int width = 0, height = 0;
     char color[16] = "";
     if (!cap_control_display(display, sizeof display)) return false;
     const char *shape = strstr(display, "\"shape\":\"");
     const char *kind = strstr(display, "\"color\":\"");
     if (sscanf(display, "{\"w\":%d,\"h\":%d", &width, &height) != 2 || !shape || !kind) return false;
     sscanf(kind, "\"color\":\"%15[a-z0-9]", color);
-    const char *density = strstr(display, "\"dpi\":");
-    if (density) sscanf(density, "\"dpi\":%d", &dpi);
     bool round = !strncmp(shape + 9, "round", 5);
     bool colour = !strcmp(color, "rgb565") || !strcmp(color, "other");
     const char *name = colour ? "colour" : !strcmp(color, "mono") ? "mono" : "grey";
-    s_page_items = colour || dpi <= 0 ? PAGE_ITEMS : page_items_for(height, dpi, round);
     return snprintf(out, room, "%dx%d%s-%s", width, height, round ? "r" : "", name) < (int) room;
 }
 
@@ -145,10 +157,13 @@ static fetch_t get(const char *tail, body_t *body, char *note)
 }
 
 typedef struct {
+    topic_t *topics;
     item_t  *items;
-    unsigned count;
+    unsigned room, count;
+    int      bit;
     bool     bad;
     size_t   file_bytes;
+    unsigned topic_count;
     char     file[NAME_ROOM];
 } listing_t;
 
@@ -160,84 +175,159 @@ static void copy_cut(char *out, size_t room, const char *data, size_t length)
     out[keep] = '\0';
 }
 
-static uint32_t number_of(const char *data, size_t length)
+static uint32_t number_of(const char *data, size_t length, int base)
 {
     char text[NAME_ROOM];
     copy_cut(text, sizeof text, data, length);
-    return (uint32_t) strtoul(text, NULL, 10);
+    return (uint32_t) strtoul(text, NULL, base);
 }
 
-/* index.json's file and bytes for this glass: paths 0 and 1. */
+/* index.json: the topics file, its bytes and count, and this glass's bit (absent: -1): paths 0 to 3. */
 static void on_root(void *context, size_t path, const char *data, size_t length, bool truncated)
 {
     listing_t *listing = context;
     if (truncated || (path == 0 && length >= NAME_ROOM)) listing->bad = true;
     else if (path == 0) copy_cut(listing->file, NAME_ROOM, data, length);
-    else listing->file_bytes = number_of(data, length);
+    else if (path == 1) listing->file_bytes = number_of(data, length, 10);
+    else if (path == 2) listing->topic_count = number_of(data, length, 10);
+    else listing->bit = (int) number_of(data, length, 10);
 }
 
-/* A class file's members in the order examples_site.py writes them: the title opens an item. */
-static void on_item(void *context, size_t path, const char *data, size_t length, bool truncated)
+/* What both lists check of a member: a cut value, a member of nothing opened or more entries than there is room for is bad. */
+static bool entry_ok(listing_t *listing, size_t path, bool truncated)
+{
+    if (truncated || (path == 0 && listing->count >= listing->room) || (path && !listing->count)) listing->bad = true;
+    return !listing->bad;
+}
+
+/* The topics file's members in the order examples_site.py writes them: the title opens a topic. */
+static void on_topic(void *context, size_t path, const char *data, size_t length, bool truncated)
 {
     listing_t *listing = context;
-    if (truncated || listing->bad || (path == 0 && listing->count >= ITEMS_MAX) || (path && !listing->count)) {
-        listing->bad = true;
-        return;
-    }
+    if (!entry_ok(listing, path, truncated)) return;
     if (path == 0) {
-        copy_cut(listing->items[listing->count++].title, TITLE_ROOM, data, length);
+        copy_cut(listing->topics[listing->count++].title, TITLE_ROOM, data, length);
         return;
     }
-    item_t *item = &listing->items[listing->count - 1];
-    if (path == 2) item->doc_bytes = number_of(data, length);
-    else if (path == 4) item->state_bytes = (uint16_t) number_of(data, length);
-    else if (length >= NAME_ROOM || (path == 1 && length != NAME_ROOM - 1)) listing->bad = true;
+    topic_t *topic = &listing->topics[listing->count - 1];
+    if (path == 2) topic->bytes = number_of(data, length, 10);
+    else if (path == 3) topic->count = (uint16_t) number_of(data, length, 10);
+    else if (length != NAME_ROOM - 1) listing->bad = true;
+    else copy_cut(topic->file, NAME_ROOM, data, length);
+}
+
+/* One member of an example after its title. */
+static void set_member(listing_t *listing, item_t *item, size_t path, const char *data, size_t length)
+{
+    if (path == 2) item->doc_bytes = number_of(data, length, 10);
+    else if (path == 4) item->state_bytes = (uint16_t) number_of(data, length, 10);
+    else if (path == 5) item->unchecked = listing->bit < 0 || listing->bit > 31 || !((number_of(data, length, 16) >> listing->bit) & 1);
+    else if (path == 6) item->no = (uint8_t) number_of(data, length, 10);
+    else if (length >= NAME_ROOM || (path == 1 && length && length != NAME_ROOM - 1)) listing->bad = true;
     else copy_cut(path == 1 ? item->doc : item->state, NAME_ROOM, data, length);
 }
 
-/* One of the two reads of a listing: pass 0 the index's entry for this glass, pass 1 the class file it names. */
-static fetch_t read_pass(int pass, const char *glass, listing_t *listing, char *note)
+/* A topic file's examples, in the order examples_site.py writes them: the title opens an example. */
+static void on_item(void *context, size_t path, const char *data, size_t length, bool truncated)
 {
-    char scratch[SCRATCH_ROOM], file_path[64], bytes_path[64], tail[NAME_ROOM + 8];
-    snprintf(file_path, sizeof file_path, "/classes/%s/file", glass);
-    snprintf(bytes_path, sizeof bytes_path, "/classes/%s/bytes", glass);
-    const char *root_paths[] = { file_path, bytes_path };
-    const char *item_paths[] = { "/items/^/title", "/items/^/doc", "/items/^/bytes", "/items/^/state", "/items/^/state_bytes" };
-    body_t body = { .expect = pass ? listing->file_bytes : 0 };
-    body.json = pass ? json_stream_open(item_paths, 5, scratch, sizeof scratch, on_item, listing)
-                     : json_stream_open(root_paths, 2, scratch, sizeof scratch, on_root, listing);
+    listing_t *listing = context;
+    if (!entry_ok(listing, path, truncated)) return;
+    if (path) {
+        set_member(listing, &listing->items[listing->count - 1], path, data, length);
+        return;
+    }
+    item_t *added = &listing->items[listing->count++];
+    copy_cut(added->title, TITLE_ROOM, data, length);
+    added->unchecked = 1;   /* until its mask says otherwise */
+}
+
+typedef enum { PASS_INDEX, PASS_TOPICS, PASS_ITEMS } pass_t;
+
+/* One read of a listing: the index's entry for this glass, the topics file it names, or one topic's file. */
+static fetch_t read_pass(pass_t pass, const char *glass, listing_t *listing, char *note)
+{
+    char scratch[SCRATCH_ROOM], bit_path[64], tail[NAME_ROOM + 8];
+    snprintf(bit_path, sizeof bit_path, "/classes/%s/bit", glass);
+    const char *root_paths[] = { "/topics/file", "/topics/bytes", "/topics/count", bit_path };
+    const char *topic_paths[] = { "/topics/^/title", "/topics/^/file", "/topics/^/bytes", "/topics/^/count" };
+    const char *item_paths[] = { "/items/^/title", "/items/^/doc", "/items/^/bytes", "/items/^/state", "/items/^/state_bytes",
+                                 "/items/^/c", "/items/^/no" };
+    body_t body = { .expect = pass == PASS_INDEX ? 0 : listing->file_bytes };
+    body.json = pass == PASS_INDEX ? json_stream_open(root_paths, 4, scratch, sizeof scratch, on_root, listing)
+              : pass == PASS_TOPICS ? json_stream_open(topic_paths, 4, scratch, sizeof scratch, on_topic, listing)
+                                    : json_stream_open(item_paths, 7, scratch, sizeof scratch, on_item, listing);
     if (!body.json) return said(note, FETCH_FAILED, "No memory to read the examples.");
     snprintf(tail, sizeof tail, "%s.json", listing->file);
-    fetch_t outcome = get(pass ? tail : "index.json", &body, note);
+    fetch_t outcome = get(pass == PASS_INDEX ? "index.json" : tail, &body, note);
     bool whole = outcome == FETCH_OK && json_stream_end(body.json);
     json_stream_close(body.json);
     if (outcome != FETCH_OK) return outcome;
     return whole && !listing->bad ? FETCH_OK : said(note, FETCH_FINAL, "The list of examples is not readable.");
 }
 
-static fetch_t list_examples(const char *glass, listing_t *listing, char *note)
+static bool topics_valid(const listing_t *listing)
 {
-    fetch_t outcome = read_pass(0, glass, listing, note);
-    if (outcome == FETCH_OK && !listing->file[0]) {
-        snprintf(note, NOTE_ROOM, "No example is checked for %s yet.", glass);
-        return FETCH_FINAL;
+    for (unsigned index = 0; index < listing->count; index++) {
+        const topic_t *topic = &listing->topics[index];
+        if (!topic->bytes || !topic->count || topic->count > ITEMS_MAX) return false;
     }
-    if (outcome == FETCH_OK) outcome = read_pass(1, glass, listing, note);
+    return true;
+}
+
+/* The topics of the store, and this glass's bit in the masks of their examples. */
+static fetch_t list_topics(const char *glass, listing_t *listing, char *note)
+{
+    listing->bit = -1;
+    fetch_t outcome = read_pass(PASS_INDEX, glass, listing, note);
+    if (outcome == FETCH_OK && !listing->file[0]) return said(note, FETCH_FINAL, "The store has no list of topics yet.");
+    if (outcome != FETCH_OK) return outcome;
+    listing->room = listing->topic_count < TOPICS_MAX ? listing->topic_count : 0;
+    listing->topics = listing->room && plug_heap_room(listing->room * sizeof(topic_t)) ? calloc(listing->room, sizeof(topic_t)) : NULL;
+    if (!listing->topics) return said(note, listing->room ? FETCH_FAILED : FETCH_FINAL,
+                                      listing->room ? "No memory to read the examples." : "The list of examples is not readable.");
+    outcome = read_pass(PASS_TOPICS, glass, listing, note);
+    if (outcome == FETCH_OK && (listing->bad || !listing->count || !topics_valid(listing))) return said(note, FETCH_FINAL, "The list of examples is not readable.");
+    return outcome;
+}
+
+/* One topic's examples, checked ones first, then those not checked for this glass, then those that open nothing. */
+static unsigned rank_of(const item_t *item)
+{
+    return item->no ? 2 : item->unchecked;
+}
+
+static fetch_t list_items(const topic_t *topic, int bit, listing_t *listing, char *note)
+{
+    listing->bit = bit;
+    listing->room = topic->count;
+    listing->file_bytes = topic->bytes;
+    memcpy(listing->file, topic->file, sizeof listing->file);
+    listing->items = plug_heap_room(topic->count * sizeof(item_t)) ? calloc(topic->count, sizeof(item_t)) : NULL;
+    if (!listing->items) return said(note, FETCH_FAILED, "No memory to read the examples.");
+    fetch_t outcome = read_pass(PASS_ITEMS, "", listing, note);
     for (unsigned index = 0; index < listing->count && outcome == FETCH_OK; index++) {
-        if (!listing->items[index].doc_bytes) listing->bad = true;
+        const item_t *item = &listing->items[index];
+        if (item->no ? item->doc[0] : !item->doc_bytes) listing->bad = true;
     }
     if (outcome == FETCH_OK && (listing->bad || !listing->count)) return said(note, FETCH_FINAL, "The list of examples is not readable.");
+    for (unsigned next = 1; next < listing->count && outcome == FETCH_OK; next++) {   /* a stable insertion sort by rank */
+        item_t moved = listing->items[next];
+        unsigned place = next;
+        for (; place && rank_of(&listing->items[place - 1]) > rank_of(&moved); place--) listing->items[place] = listing->items[place - 1];
+        listing->items[place] = moved;
+    }
     return outcome;
 }
 
 /* A document or state `name` of `bytes`, read into the parser as it arrives; NULL with `note` saying why. */
-static plug_doc_t *read_file(const char *name, size_t bytes, bool view, char *note)
+static plug_doc_t *read_file(const char *name, size_t bytes, bool view, char *note, bool *unfit)
 {
     char tail[NAME_ROOM + 8];
     snprintf(tail, sizeof tail, "%s.json", name);
     body_t body = { .reader = view ? plug_view_read_begin() : plug_doc_read_begin(), .expect = bytes };
     if (!body.reader) {
         snprintf(note, NOTE_ROOM, "No memory to read the example.");
+        *unfit = true;
         return NULL;
     }
     fetch_t outcome = get(tail, &body, note);
@@ -248,6 +338,7 @@ static plug_doc_t *read_file(const char *name, size_t bytes, bool view, char *no
         return NULL;
     }
     if (!doc) snprintf(note, NOTE_ROOM, "This panel cannot read that example (%s).", refusal.why ? refusal.why : "parse");
+    if (!doc && refusal.why && (!strcmp(refusal.why, "no_memory") || !strcmp(refusal.why, "too_large"))) *unfit = true;
     return doc;
 }
 
@@ -256,6 +347,7 @@ static void job_end(job_t *job, result_t *result)
     result->serial = job->serial;
     free(job);
     if (!plug_publish(result, sizeof *result)) {   /* the screen has gone: nobody takes what was read */
+        free(result->topics);
         free(result->items);
         plug_doc_free(result->doc);
         plug_doc_free(result->state);
@@ -264,16 +356,19 @@ static void job_end(job_t *job, result_t *result)
 
 static void list_job(void *argument)
 {
+    const job_t *job = argument;
     result_t result = { 0 };
-    listing_t listing = { .items = plug_heap_room(ITEMS_MAX * sizeof(item_t)) ? calloc(ITEMS_MAX, sizeof(item_t)) : NULL };
-    fetch_t outcome = FETCH_FAILED;
-    if (listing.items) outcome = list_examples(((job_t *) argument)->glass, &listing, result.note);
-    else snprintf(result.note, NOTE_ROOM, "No memory to read the examples.");
+    listing_t listing = { 0 };
+    fetch_t outcome = job->kind == JOB_TOPICS ? list_topics(job->glass, &listing, result.note)
+                                              : list_items(&job->topic, job->bit, &listing, result.note);
     result.retry = outcome == FETCH_FAILED;
+    result.bit = listing.bit;
     if (outcome == FETCH_OK) {
+        result.topics = listing.topics;
         result.items = listing.items;
         result.count = listing.count;
     } else {
+        free(listing.topics);
         free(listing.items);
     }
     job_end(argument, &result);
@@ -283,9 +378,9 @@ static void try_job(void *argument)
 {
     job_t *job = argument;
     result_t result = { .retry = true };
-    result.doc = read_file(job->chosen.doc, job->chosen.doc_bytes, true, result.note);
+    result.doc = read_file(job->chosen.doc, job->chosen.doc_bytes, true, result.note, &result.unfit);
     if (result.doc && job->chosen.state[0]) {
-        result.state = read_file(job->chosen.state, job->chosen.state_bytes, false, result.note);
+        result.state = read_file(job->chosen.state, job->chosen.state_bytes, false, result.note, &result.unfit);
         if (!result.state) {
             plug_doc_free(result.doc);
             result.doc = NULL;
@@ -330,8 +425,80 @@ static void write_key(plug_doc_writer_t *writer, const char *id, const char *ver
     plug_doc_write(writer, "\"}]},");
 }
 
+/* Why an example opens nothing, in a sentence. */
+static const char *why_not(unsigned no)
+{
+    return no == 1 ? "That example is too large to send to a panel."
+         : no == 2 ? "That example links a picture over http, which a panel does not fetch."
+         : no == NO_MEMORY ? "This panel has no memory for that example."
+                           : "The store could not prepare that example.";
+}
+
+/* The line above a topic's examples when nothing else is to be said: what "?" and "!" on a key mean. */
+static void legend(char *out, size_t room)
+{
+    bool unchecked = false, unfit = false;
+    for (unsigned index = 0; index < s_count; index++) {
+        unfit = unfit || s_items[index].no;
+        unchecked = unchecked || (!s_items[index].no && s_items[index].unchecked);
+    }
+    out[0] = '\0';
+    if (unchecked) snprintf(out, room, "? not checked for %s", s_glass);
+    if (unfit) snprintf(out + strlen(out), room - strlen(out), "%s! does not open", unchecked ? ", " : "");
+}
+
+static unsigned count_of(void)
+{
+    return s_topic < 0 ? s_topic_count : s_count;
+}
+
+/* The list: one template key, built by the engine only for the rows in view from `rows` in the state. */
+static void write_list(plug_doc_writer_t *writer)
+{
+    plug_doc_writef(writer, "{\"type\":\"col\",\"id\":\"%s\",\"width\":\"fill\",\"height\":\"fill\",\"gap\":\"2mm\",\"scroll\":\"y\","
+                    "\"each\":{\"$\":\"rows\",\"limit\":%d},\"children\":[", s_topic < 0 ? "ex_topics" : "ex_items", ITEMS_MAX);
+    plug_doc_write(writer,
+        "{\"type\":\"button\",\"id\":\"ex_row\",\"width\":\"fill\",\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
+        "\"when\":{\"round\":{\"min-width\":\"7mm\"},\"regular\":{\"height\":\"12mm\"}},\"class\":\"tile\","
+        "\"on\":{\"tap\":{\"emit\":{\"$\":\".v\"}}},\"children\":[{\"type\":\"label\",\"class\":\"name\",\"text\":\"{.t}\"}]}]},");
+}
+
+/* The rows the list shows, as the state it is bound to: a label and the verb of each. */
+static plug_doc_t *rows_state(void)
+{
+    plug_doc_writer_t *writer = plug_doc_write_begin();
+    if (!writer) return NULL;
+    plug_doc_write(writer, "{\"rows\":[");
+    for (unsigned index = 0; s_mode == MODE_LISTED && index < count_of(); index++) {
+        char label[TITLE_ROOM + MARK_ROOM + 8];
+        if (s_topic < 0) {
+            snprintf(label, sizeof label, "%u %s", (unsigned) s_topics[index].count, s_topics[index].title);   /* the count first: a short key cuts the end */
+        } else {
+            const item_t *item = &s_items[index];
+            snprintf(label, sizeof label, "%s%s", item->no ? "! " : item->unchecked ? "? " : "", item->title);
+        }
+        plug_doc_writef(writer, "%s{\"v\":\"%s%u\",\"t\":\"", index ? "," : "", s_topic < 0 ? TOPIC_PREFIX : TRY_PREFIX, index);
+        put(writer, label);
+        plug_doc_write(writer, "\"}");
+    }
+    plug_doc_write(writer, "]}");
+    plug_doc_err_t refusal = { 0 };
+    return plug_doc_write_end(writer, &refusal);
+}
+
+/* Draws the screen again; a listed one carries its rows as state. */
+static void redraw(void)
+{
+    plug_doc_t *rows = s_mode == MODE_LISTED ? rows_state() : NULL;
+    if (rows) plug_refresh_doc(rows);
+    else plug_refresh(NULL);
+}
+
 static const char *browser(void)
 {
+    char line[NOTE_ROOM] = "";
+    bool listed = s_mode == MODE_LISTED;
+    if (listed && !s_note[0] && s_topic >= 0) legend(line, sizeof line);
     plug_doc_writer_t *writer = plug_doc_write_begin();
     plug_doc_write(writer,
         "{\"lumilang\":1,\"id\":\"examples\",\"classes\":{"
@@ -343,30 +510,10 @@ static const char *browser(void)
         "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"2mm\",\"justify\":\"center\","
         "\"align\":\"center\",\"children\":[{\"type\":\"col\",\"id\":\"ex_body\",\"width\":\"fill\",\"height\":\"fill\","
         "\"gap\":\"2mm\",\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},\"children\":[");
-    write_label(writer, "ex_title", "title", "Examples");
-    if (s_note[0]) write_label(writer, "ex_note", "note", s_note);
-    if (s_retry && s_mode == MODE_LISTED) write_key(writer, "ex_retry", "retry", "Retry", true);
-    plug_doc_write(writer, "{\"type\":\"col\",\"id\":\"ex_list\",\"width\":\"fill\",\"height\":\"fill\",\"gap\":\"2mm\","
-                           "\"scroll\":\"y\",\"children\":[");
-    unsigned first = s_page * s_page_items;
-    for (unsigned index = first; s_mode == MODE_LISTED && index < s_count && index < first + s_page_items; index++) {
-        char id[16], verb[16];
-        snprintf(id, sizeof id, "ex_%u", index);
-        snprintf(verb, sizeof verb, TRY_PREFIX "%u", index);
-        write_key(writer, id, verb, s_items[index].title, true);
-    }
-    plug_doc_write(writer, "]},");
-    unsigned pages = (s_count + s_page_items - 1) / s_page_items;
-    if (s_mode == MODE_LISTED && pages > 1) {
-        char label[16];
-        snprintf(label, sizeof label, "%u/%u", s_page + 1, pages);
-        plug_doc_write(writer, "{\"type\":\"row\",\"id\":\"ex_pager\",\"width\":\"fill\",\"justify\":\"center\","
-                               "\"align\":\"center\",\"gap\":\"2mm\",\"children\":[");
-        write_key(writer, "ex_prev", "page.prev", "<", false);
-        write_label(writer, "ex_page", "note", label);
-        write_key(writer, "ex_next", "page.next", ">", false);
-        plug_doc_write(writer, "]},");
-    }
+    write_label(writer, "ex_title", "title", s_topic >= 0 && listed ? s_topics[s_topic].title : "Examples");
+    if (s_note[0] || line[0]) write_label(writer, "ex_note", "note", s_note[0] ? s_note : line);
+    if (s_retry && listed) write_key(writer, "ex_retry", "retry", "Retry", true);
+    if (listed) write_list(writer);
     plug_doc_write(writer, "]}]}}");
     return plug_view_written(writer);
 }
@@ -382,6 +529,14 @@ static void forget_example(void)
     plug_hold_front(false);
 }
 
+static void forget_topic(void)
+{
+    free(s_items);
+    s_items = NULL;
+    s_count = 0;
+    s_topic = -1;
+}
+
 static void to_browser(const char *note, bool retry)
 {
     forget_example();
@@ -389,6 +544,18 @@ static void to_browser(const char *note, bool retry)
     s_mode = MODE_LISTED;
     snprintf(s_note, sizeof s_note, "%s", note);
     s_retry = retry;
+}
+
+static void submit(job_t *job, const char *loading, bool retry)
+{
+    if (!plug_submit(job->kind == JOB_TRY ? try_job : list_job, job)) {
+        free(job);
+        s_mode = MODE_LISTED;
+        snprintf(s_note, sizeof s_note, "Busy: try again in a moment.");
+        s_retry = retry;
+        return;
+    }
+    snprintf(s_note, sizeof s_note, "%s", loading);
 }
 
 static void start_listing(void)
@@ -399,37 +566,61 @@ static void start_listing(void)
         return;
     }
     job->serial = ++s_serial;
+    job->kind = JOB_TOPICS;
     s_mode = MODE_LISTING;
-    snprintf(s_note, sizeof s_note, "Loading the examples...");
+    forget_topic();
+    free(s_topics);
+    s_topics = NULL;
+    s_topic_count = 0;
+    s_asked = s_again = -1;
     if (!read_glass(s_glass, sizeof s_glass)) {
         free(job);
         to_browser("This panel has not told its screen yet.", true);
         return;
     }
     memcpy(job->glass, s_glass, sizeof job->glass);
-    if (!plug_submit(list_job, job)) {
-        free(job);
-        to_browser("Busy: try again in a moment.", true);
+    submit(job, "Loading the examples...", true);
+}
+
+static void start_topic(unsigned index)
+{
+    job_t *job = calloc(1, sizeof *job);
+    if (!job) {
+        to_browser("No memory to read the examples.", false);
+        return;
     }
+    job->serial = ++s_serial;
+    job->kind = JOB_ITEMS;
+    job->topic = s_topics[index];
+    job->bit = s_bit;
+    s_asked = (int) index;
+    s_mode = MODE_LISTING;
+    char loading[NOTE_ROOM];
+    snprintf(loading, sizeof loading, "Loading %s...", s_topics[index].title);
+    submit(job, loading, false);
 }
 
 static void start_try(unsigned index)
 {
     job_t *job = calloc(1, sizeof *job);
     if (!job) {
-        to_browser("No memory to read the example.", true);
+        to_browser("No memory to read the example.", false);
         return;
     }
     job->serial = ++s_serial;
+    job->kind = JOB_TRY;
     job->chosen = s_items[index];
+    s_chosen = (int) index;
     s_mode = MODE_TRYING;
-    snprintf(s_note, sizeof s_note, "Loading %s...", s_items[index].title);
-    if (!plug_submit(try_job, job)) {
-        free(job);
-        s_mode = MODE_LISTED;
-        snprintf(s_note, sizeof s_note, "Busy: try again in a moment.");
-        s_retry = false;
-    }
+    char loading[NOTE_ROOM];
+    snprintf(loading, sizeof loading, "Loading %s...", s_items[index].title);
+    submit(job, loading, false);
+}
+
+/* An example this panel found it cannot hold stays listed, marked, and says why when tapped. */
+static void mark_unfit(void)
+{
+    if (s_chosen >= 0 && (unsigned) s_chosen < s_count) s_items[s_chosen].no = NO_MEMORY;
 }
 
 static const char *view(void)
@@ -448,6 +639,55 @@ static const char *view(void)
     return browser();
 }
 
+static void free_result(result_t *result)
+{
+    free(result->topics);
+    free(result->items);
+    plug_doc_free(result->doc);
+    plug_doc_free(result->state);
+}
+
+/* A listing arrived: the topics, or the examples of the topic asked for. */
+static void take_listing(const result_t *result)
+{
+    if (result->topics) {
+        free(s_topics);
+        forget_topic();
+        s_topics = result->topics;
+        s_topic_count = result->count;
+        s_bit = result->bit;
+    } else if (result->items) {
+        forget_topic();
+        s_items = result->items;
+        s_count = result->count;
+        s_topic = s_asked;
+    }
+    if (!result->topics && !result->items) {
+        to_browser(result->note, result->retry);
+        s_again = result->retry ? s_asked : -1;
+        return;
+    }
+    s_again = -1;
+    to_browser("", false);
+    if (result->topics && s_bit < 0) snprintf(s_note, sizeof s_note, "No example is checked for %s yet.", s_glass);
+}
+
+/* A document and its state arrived, or the note saying why not. */
+static void take_tried(result_t *result)
+{
+    if (result->note[0] || !result->doc) {
+        if (result->unfit) mark_unfit();
+        plug_doc_free(result->doc);
+        plug_doc_free(result->state);
+        to_browser(result->note, false);
+        return;
+    }
+    s_doc = result->doc;
+    s_state = result->state;
+    s_mode = MODE_SHOWING;
+    plug_hold_front(true);
+}
+
 static void take_result(void)
 {
     size_t length = 0;
@@ -455,33 +695,17 @@ static void take_result(void)
     if (!taken || length != sizeof *taken) return;
     result_t result = *taken;
     if (result.serial != s_serial || (s_mode != MODE_LISTING && s_mode != MODE_TRYING)) {   /* its screen has gone */
-        free(result.items);
-        plug_doc_free(result.doc);
-        plug_doc_free(result.state);
+        free_result(&result);
         return;
     }
-    if (s_mode == MODE_LISTING) {
-        free(s_items);
-        s_items = result.items;
-        s_count = result.count;
-        s_page = 0;
-        to_browser(result.note, result.retry);
-    } else if (result.note[0] || !result.doc) {
-        plug_doc_free(result.doc);
-        plug_doc_free(result.state);
-        to_browser(result.note, false);
-    } else {
-        s_doc = result.doc;
-        s_state = result.state;
-        s_mode = MODE_SHOWING;
-        plug_hold_front(true);
-    }
+    if (s_mode == MODE_LISTING) take_listing(&result);
+    else take_tried(&result);
     if (s_mode == MODE_SHOWING) {
         plug_doc_t *state = s_state;
         s_state = NULL;
         plug_refresh_doc(state);   /* the core asks view() for the document, and takes the state */
     } else {
-        plug_refresh(NULL);
+        redraw();
     }
 }
 
@@ -493,40 +717,69 @@ static void tick(void)
         esp_err_t drawn = plug_render_result(&counts);
         s_check_render = false;
         if (drawn != ESP_OK) {
+            mark_unfit();
             to_browser("This panel cannot draw that example.", false);
-            plug_refresh(NULL);
+            redraw();
         }
     }
 }
 
+/* The system's back: out of an example or a load, or from a topic's examples to the topics. */
+static void on_back(void)
+{
+    if (s_mode == MODE_SHOWING || s_mode == MODE_TRYING || (s_mode == MODE_LISTING && s_topic_count)) {
+        to_browser("", false);
+    } else if (s_mode == MODE_LISTED && s_topic >= 0) {
+        forget_topic();
+        s_note[0] = '\0';
+        s_retry = false;
+        if (s_bit < 0) snprintf(s_note, sizeof s_note, "No example is checked for %s yet.", s_glass);
+    } else {
+        return;
+    }
+    plug_back_consumed();
+    redraw();
+}
+
+/* A tap on example `index` of the open topic. */
+static void on_tried(unsigned index)
+{
+    if (index >= s_count) return;
+    if (!s_items[index].no && !plug_heap_room(s_items[index].doc_bytes)) s_items[index].no = NO_MEMORY;
+    if (s_items[index].no) snprintf(s_note, sizeof s_note, "%s", why_not(s_items[index].no));
+    else start_try(index);
+    redraw();
+}
+
+static bool verb_index(const char *verb, const char *prefix, unsigned *index)
+{
+    size_t length = strlen(prefix);
+    if (strncmp(verb, prefix, length)) return false;
+    *index = (unsigned) strtoul(verb + length, NULL, 10);
+    return true;
+}
+
 static void event(const char *verb)
 {
+    unsigned index;
     if (!verb) return;
     if (!strcmp(verb, PLUG_VERB_BACK)) {
-        if (s_mode == MODE_SHOWING || s_mode == MODE_TRYING) {
-            to_browser("", false);
-            plug_back_consumed();
-            plug_refresh(NULL);
-        }
+        on_back();
         return;
     }
     if (s_mode != MODE_LISTED) return;   /* what an example emits goes nowhere */
-    if (!strncmp(verb, TRY_PREFIX, strlen(TRY_PREFIX))) {
-        unsigned index = (unsigned) strtoul(verb + strlen(TRY_PREFIX), NULL, 10);
-        if (index < s_count) {
-            start_try(index);
-            plug_refresh(NULL);
-        }
-    } else if (!strcmp(verb, "page.next") && (s_page + 1) * s_page_items < s_count) {
-        s_page++;
-        plug_refresh(NULL);
-    } else if (!strcmp(verb, "page.prev") && s_page > 0) {
-        s_page--;
-        plug_refresh(NULL);
+    if (verb_index(verb, TOPIC_PREFIX, &index) && s_topic < 0 && index < s_topic_count) {
+        start_topic(index);
+    } else if (verb_index(verb, TRY_PREFIX, &index) && s_topic >= 0) {
+        on_tried(index);
+        return;
     } else if (!strcmp(verb, "retry")) {
-        start_listing();
-        plug_refresh(NULL);
+        if (s_again >= 0 && s_topic_count) start_topic((unsigned) s_again);
+        else start_listing();
+    } else {
+        return;
     }
+    redraw();
 }
 
 static void stop(void)
@@ -534,14 +787,18 @@ static void stop(void)
     size_t length = 0;
     const result_t *waiting = plug_take(&length);   /* published and never taken: the runtime would drop it */
     if (waiting && length == sizeof *waiting) {
+        free(waiting->topics);
         free(waiting->items);
         plug_doc_free(waiting->doc);
         plug_doc_free(waiting->state);
     }
     forget_example();
-    free(s_items);
-    s_items = NULL;
-    s_count = s_page = 0;
+    forget_topic();
+    free(s_topics);
+    s_topics = NULL;
+    s_topic_count = 0;
+    s_asked = s_again = -1;
+    s_bit = -1;
     s_serial++;
     s_mode = MODE_IDLE;
 }

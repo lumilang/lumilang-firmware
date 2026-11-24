@@ -12,6 +12,12 @@ Layout, version 1, under the store origin (the panel reads nothing else):
   examples/<NAME>.json         a class file {"class":KEY,"items":[{"id","title","doc","bytes","state","state_bytes"}]}
                                or a document or state, named by the first 16 hex digits of its sha256 (immutable)
   examples/skipped.json        every document left out, with the reason
+Additions older panels never read (the index keeps "v":1): the index also names "topics":{"file","bytes","count"} and
+gives each class a "bit". The topics file is {"topics":[{"title","file","bytes","count"}]} in the order of the website's
+examples pages (docs/src/groups.js); a topic file is {"topic":TITLE,"items":[{"id","title","doc","bytes","state",
+"state_bytes","c"[,"no"]}]} of every example in the topic: "c" is the hex mask of the classes (their bits) it is checked
+for, "no" a code (1 over the file limit, 2 links a picture over http, 3 not resolvable) for a document left out, whose
+"doc" is empty. A glass with no class entry has no bit: every example is unchecked for it.
 A class is "<w>x<h>[r]-<colour|grey|mono>", read from renders.conf (r: round). index.json is written last, so a
 reader never meets a name that is not there; the files of the previous index stay one publish longer.
 """
@@ -31,7 +37,14 @@ NAME_DIGITS = 16
 DOCUMENT_LIMIT = 256 * 1024    # SEC-21's file limit
 CLASS_FILE_LIMIT = 16 * 1024   # the panel reads a class file whole into its table
 CLASS_ITEMS_LIMIT = 96
+CLASS_BITS_LIMIT = 32          # a panel reads an example's mask as 32 bits
+TOPICS_LIMIT = 64              # a panel holds the topics
+TOPIC_ITEMS_LIMIT = 64         # LumiLang's most rows an `each` holds, and what a panel holds of one topic
 TITLE_LIMIT = 35
+GROUPS_JS = ROOT / "docs" / "src" / "groups.js"
+PAGES = (("GROUPS", ""), ("HA_GROUPS", "HA: "), ("ART_GROUPS", "Art: "))   # the site's pages, and what names a topic of each
+OTHER_TOPIC = "More examples"   # a directory the site's groups do not name
+NO_FILE, NO_HTTP, NO_OTHER = 1, 2, 3
 CLASS_PATTERN = re.compile(r"^\d+x\d+r?$")
 DISPLAYS = ("colour", "grey", "mono")
 
@@ -91,18 +104,35 @@ def sent_form(document, scratch, library):
 
 
 def left_out(blob):
-    """Why a document is not offered on a panel, or None."""
+    """(code, why) a document is not offered on a panel, or None."""
     if len(blob) > DOCUMENT_LIMIT:
-        return f"{len(blob)} B is over the {DOCUMENT_LIMIT} B file limit"
+        return NO_FILE, f"{len(blob)} B is over the {DOCUMENT_LIMIT} B file limit"
     if re.search(rb'"https?://', blob):
-        return "it links a picture over http(s)"
+        return NO_HTTP, "it links a picture over http(s)"
     return None
+
+
+def topics_of(groups):
+    """[(title, [directory])] of the website's pages in its order: what docs/src/groups.js says, a topic of the
+    Home Assistant page or the art page titled by its page, the text after a colon dropped."""
+    done = subprocess.run(["node", "--input-type=module", "-e",
+                           "import(process.argv[1]).then(m=>console.log(JSON.stringify(process.argv.slice(2).map(k=>m[k]))))",
+                           Path(groups).resolve().as_uri(), *[page for page, _ in PAGES]], capture_output=True, text=True)
+    if done.returncode:
+        raise Refused(f"refused: {groups} is not readable: {done.stderr.strip().splitlines()[-1] if done.stderr.strip() else 'node'}")
+    found = []
+    for (_, prefix), groups_of_page in zip(PAGES, json.loads(done.stdout)):
+        for group in groups_of_page:
+            found.append(((prefix + group["title"].split(":")[0].strip())[:TITLE_LIMIT],
+                          [name for entry in group["names"] for name in (entry if isinstance(entry, list) else [entry])]))
+    return found
 
 
 class Build:
     """One build's files in `out`: the documents and states offered, what was left out, the items per class."""
 
     def __init__(self, out, library):
+        self.every, self.reached = {}, {}   # identity -> (directory name, item, code); identity -> the class keys checked
         self.out, self.library = Path(out), library
         self.out.mkdir(parents=True, exist_ok=True)
         self.scratch = self.out / "scratch"
@@ -118,16 +148,16 @@ class Build:
         return name
 
     def offer(self, document, identity):
-        """(bytes, name) of the document as a panel is sent it, or None when it is left out (and listed)."""
+        """(bytes, name, 0) of the document as a panel is sent it, or (0, "", code) when it is left out (and listed)."""
         if document not in self.sent:
             try:
                 blob = sent_form(document, self.scratch, self.library)
-                reason = left_out(blob)
+                refused = left_out(blob)
             except Refused as why:
-                blob, reason = None, str(why)
-            if reason:
-                self.skipped.append({"id": identity, "why": reason})
-            self.sent[document] = None if reason else (len(blob), self.keep(blob))
+                blob, refused = None, (NO_OTHER, str(why))
+            if refused:
+                self.skipped.append({"id": identity, "why": refused[1]})
+            self.sent[document] = (0, "", refused[0]) if refused else (len(blob), self.keep(blob), 0)
         return self.sent[document]
 
     def add(self, directory, title, key, suffix, case):
@@ -137,14 +167,17 @@ class Build:
         if not document.is_file():
             raise Refused(f"refused: {directory.name}/renders.conf draws {document.name}, which is not there")
         offered = self.offer(document, identity)
-        if offered is None:
-            return
         state_path = directory / (f"{directory.name}-{case}.state.json" if case else f"{directory.name}.state.json")
-        state = compact(json.loads(state_path.read_text())) if state_path.is_file() else b""
+        state = compact(json.loads(state_path.read_text())) if state_path.is_file() and not offered[2] else b""
         label = title if identity == directory.name else f"{title}: {identity[len(directory.name) + 1:]}"
-        self.held.setdefault(key, []).append({
-            "id": identity, "title": label[:TITLE_LIMIT], "doc": offered[1], "bytes": offered[0],
-            "state": self.keep(state) if state else "", "state_bytes": len(state)})
+        item = {"id": identity, "title": label[:TITLE_LIMIT], "doc": offered[1], "bytes": offered[0],
+                "state": self.keep(state) if state else "", "state_bytes": len(state)}
+        self.every.setdefault(identity, (directory.name, item, offered[2]))
+        self.reached.setdefault(identity, set())
+        if key:
+            self.reached[identity].add(key)
+        if key and not offered[2]:
+            self.held.setdefault(key, []).append(item)
 
     def classes(self):
         """The class files, one per glass key, and the index entry of each."""
@@ -158,18 +191,57 @@ class Build:
             classes[key] = {"file": self.keep(blob), "bytes": len(blob), "count": len(unique)}
         return classes
 
+    def topic_file(self, title, found, bits):
+        """The file of one topic's examples, and its entry in the topics file."""
+        items = []
+        for identity in found:
+            _, item, code = self.every[identity]
+            items.append({**item, "c": format(sum(1 << bits[key] for key in self.reached[identity]), "x"), **({"no": code} if code else {})})
+        blob = compact({"topic": title, "items": items})
+        if len(items) > TOPIC_ITEMS_LIMIT or len(blob) > CLASS_FILE_LIMIT:
+            raise Refused(f"refused: topic {title} holds {len(items)} examples in {len(blob)} B, over "
+                          f"{TOPIC_ITEMS_LIMIT} examples or {CLASS_FILE_LIMIT} B: split it")
+        return {"title": title, "file": self.keep(blob), "bytes": len(blob), "count": len(items)}
 
-def build(out, examples, commit, library):
+    def placed(self, topics):
+        """[(title, [identity])]: the examples of each topic in the order its names give, then those no topic names."""
+        by_directory = {}
+        for identity, (name, _, _) in self.every.items():
+            by_directory.setdefault(name, []).append(identity)
+        named = {name for _, names in topics for name in names}
+        rest = [identity for name, found in by_directory.items() if name not in named for identity in found]
+        return [(title, [identity for name in names for identity in by_directory.get(name, [])]) for title, names in topics] + [(OTHER_TOPIC, rest)]
+
+    def topics(self, topics):
+        """The topics file of the website's topics, a file per topic of every example in it; its index entry and the
+        bit of each class, which a topic's items carry as a mask."""
+        bits = {key: bit for bit, key in enumerate(sorted({key for keys in self.reached.values() for key in keys}))}
+        if len(bits) > CLASS_BITS_LIMIT:
+            raise Refused(f"refused: {len(bits)} glass classes, over the {CLASS_BITS_LIMIT} bits of a topic file's mask")
+        listed = [self.topic_file(title, found, bits) for title, found in self.placed(topics) if found]
+        if len(listed) > TOPICS_LIMIT:
+            raise Refused(f"refused: {len(listed)} topics, over {TOPICS_LIMIT}: merge some")
+        blob = compact({"topics": listed})
+        return {"file": self.keep(blob), "bytes": len(blob), "count": len(listed)}, bits
+
+
+def build(out, examples, commit, library, groups=GROUPS_JS):
     work = Build(out, library)
-    for directory in sorted(path for path in Path(examples).iterdir() if (path / "renders.conf").is_file()):
-        for key, suffix, case in dict.fromkeys(render_lines(directory)):   # a line differing only in its theme is one example
+    for directory in sorted(path for path in Path(examples).iterdir() if (path / f"{path.name}.lumi.json").is_file()):
+        lines = render_lines(directory) if (directory / "renders.conf").is_file() else []
+        for key, suffix, case in dict.fromkeys(lines):   # a line differing only in its theme is one example
             work.add(directory, heading(directory), key, suffix, case)
+        if (None, None) not in {(suffix, case) for _, suffix, case in lines}:   # drawn at no class: listed, checked for none
+            work.add(directory, heading(directory), None, None, None)
     classes = work.classes()
+    topics, bits = work.topics(topics_of(groups))
+    for key, entry in classes.items():
+        entry["bit"] = bits[key]
     for leftover in work.scratch.iterdir():
         leftover.unlink()
     work.scratch.rmdir()
     (work.out / "skipped.json").write_bytes(compact(work.skipped))
-    (work.out / "index.json").write_bytes(compact({"v": 1, "commit": commit, "classes": classes}))
+    (work.out / "index.json").write_bytes(compact({"v": 1, "commit": commit, "classes": classes, "topics": topics}))
     return f"{len(classes)} classes, {sum(1 for _ in work.out.glob('*.json')) - 2} files, {len(work.skipped)} left out"
 
 
@@ -178,11 +250,19 @@ def named_by(index_path):
     if not index_path.is_file():
         return set()
     names = set()
-    for entry in json.loads(index_path.read_text())["classes"].values():
-        names.add(entry["file"])
-        class_file = index_path.parent / f"{entry['file']}.json"
-        if class_file.is_file():
-            for item in json.loads(class_file.read_text())["items"]:
+    index = json.loads(index_path.read_text())
+    files = [entry["file"] for entry in index["classes"].values()]
+    topics = index.get("topics")
+    if topics:
+        files.append(topics["file"])
+        topics_file = index_path.parent / f"{topics['file']}.json"
+        if topics_file.is_file():
+            files += [entry["file"] for entry in json.loads(topics_file.read_text())["topics"]]
+    for name in files:
+        names.add(name)
+        listing = index_path.parent / f"{name}.json"
+        if listing.is_file():
+            for item in json.loads(listing.read_text()).get("items", []):
                 names |= {item["doc"], item["state"]} - {""}
     return names
 
@@ -234,6 +314,11 @@ def readback(base, commit=None, tries=30, pause=10):
     document and state per class are served with the bytes and name the index and class file give."""
     index = served_index(base, commit, tries, pause)
     checked = 0
+    topics = index.get("topics")
+    if topics:
+        listed = json.loads(served_file(base, topics["file"], topics["bytes"], "index.json names for the topics"))["topics"]
+        served_file(base, listed[0]["file"], listed[0]["bytes"], "the topics file names")
+        checked += 2
     for key, entry in index["classes"].items():
         first = json.loads(served_file(base, entry["file"], entry["bytes"], f"index.json names for {key}"))["items"][0]
         wanted = [(first["doc"], first["bytes"])] + ([(first["state"], first["state_bytes"])] if first["state"] else [])
@@ -257,6 +342,7 @@ def main(arguments):
     built.add_argument("--examples", default=str(ROOT / "lumilang" / "examples"))
     built.add_argument("--library", default=str(ROOT / "lumilang" / "lib"))
     built.add_argument("--commit", default="unknown")
+    built.add_argument("--groups", default=str(GROUPS_JS), help="the website's topics, docs/src/groups.js")
     published = commands.add_parser("publish")
     published.add_argument("out")
     published.add_argument("root")
@@ -265,7 +351,7 @@ def main(arguments):
     read.add_argument("commit", nargs="?")
     chosen = parser.parse_args(arguments)
     if chosen.verb == "build":
-        return build(chosen.out, chosen.examples, chosen.commit, chosen.library)
+        return build(chosen.out, chosen.examples, chosen.commit, chosen.library, chosen.groups)
     if chosen.verb == "publish":
         return publish(chosen.out, chosen.root)
     return readback(chosen.base or default_base(), chosen.commit)

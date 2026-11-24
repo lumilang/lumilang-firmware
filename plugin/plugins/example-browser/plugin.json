@@ -6,7 +6,7 @@
   "kind": "app",
   "component": "example_browser",
   "symbol": "example_browser_api",
-  "summary": "The LumiLang examples checked for this panel's glass, listed from the store; a tap runs one with its sample state until you go back.",
+  "summary": "Every LumiLang example by the website's topics, listed from the store; a tap runs one with its sample state until you go back.",
   "shape": "any",
   "handles": [
     "sys.back"
@@ -25,7 +25,7 @@
   },
   "provenance": {
     "origin": "generated",
-    "request": "an Examples tile on every panel: the lumilang/examples documents checked for this glass, run with their sample state until the person goes back (PLG-115).",
+    "request": "an Examples tile on every panel: the lumilang/examples documents by the website's topics, those checked for this glass first, run with their sample state until the person goes back (PLG-115).",
     "source": "plugin/plugins/example-browser",
     "expectation": "plugin/plugins/example-browser/EXPECTATION.md",
     "tested_against": [
@@ -33,7 +33,7 @@
     ],
     "note": "Reads only files under the store origin, the layout the site publishes for it, and trusts them as it trusts the store over TLS: no signature or pinned index yet, so a release panel shows the examples of the main build the site last published."
   },
-  "runtime_bounds": "A class file is read as it arrives into at most 96 items of 80 B (7,680 B of heap while the app is open); a document and its state are parsed as their pieces arrive within the core's node and pool budgets (CAP-6), never held as text. One fetch at a time, on the worker.",
+  "runtime_bounds": "The index and the topics file are read as they arrive into at most 64 topics of 64 B, and a topic's file into at most 64 examples of 80 B, only for the topic open: at most 4,096 B and 5,120 B of heap while the app is open (the store's 24 topics and its largest topic of 62 examples: 1,536 B and 4,960 B), never every topic's examples at once. The list is LumiLang's virtualised each over those rows as state, so the widgets built are those in view however many rows there are; a document and its state are parsed as their pieces arrive within the core's node and pool budgets (CAP-6), never held as text. One fetch at a time, on the worker.",
   "uses": [
     {
       "header": "json_stream.h",
