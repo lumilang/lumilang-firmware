@@ -148,6 +148,8 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 
 ## 13. Conformance
 
+What the page, the probe and the flash must be able to do, as numbered assertions with the test behind each: `probe/CAPABILITIES.md` (WEB-99).
+
 | Rule | Proof |
 |---|---|
 | list, offline | test_page.js |
