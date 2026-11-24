@@ -329,7 +329,7 @@ def test_an_epaper_panel_needs_no_backlight_pin():
 
 
 def test_a_touch_part_the_image_cannot_open_stays_off_the_line():
-    """HW-151: board_io links an SPI touch part on the classic ESP32 only, so on an S3 the display is generated and the line carries no touch."""
+    """HW-151: only a panel class that sets CONFIG_BOARD_IO_TOUCH_SPI (esp32-4mb) opens an SPI touch part, so on an S3 the display is generated and the line carries no touch."""
     offered, _ = planned([entry("spi_touch", "https://example.org/t", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
     line = line_of(offered["spi_touch"]).split()
     check("the display is generated and no touch field is", "ctrl=ST7789" in line and not [word for word in line if word.startswith(("tctrl=", "tcs="))], line)

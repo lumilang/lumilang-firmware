@@ -19,7 +19,7 @@ typedef struct {
 } board_io_touch_spi_t;
 
 /* An XPT2046 (600 kHz, polled) or an STMPE610 through esp_lcd_touch, on the bus the display already opened.
- * ESP_ERR_NOT_SUPPORTED where this image does not carry that driver (esp32 builds only); on failure nothing is left open.
+ * ESP_ERR_NOT_SUPPORTED where this image leaves CONFIG_BOARD_IO_TOUCH_SPI off; on failure nothing is left open.
  * `io` (may be NULL) gets the device to delete after the touch handle. */
 esp_err_t board_io_touch_open_spi(board_io_touch_kind_t kind, const board_io_touch_spi_t *config, esp_lcd_touch_handle_t *touch,
                                   esp_lcd_panel_io_handle_t *io);

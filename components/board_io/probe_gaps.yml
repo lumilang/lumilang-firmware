@@ -6,8 +6,8 @@ gaps:
     keys: [path:any:touch-chain]
     issue: display-fleet#2680
     why: >-
-      the probe opens an FT5x06 through board_io_touch_attach. Opening it through board_io_touch_try links all eight touch drivers
-      (+18,128 B on esp32s3, measured). Close it with a size-neutral way to open touch through the module.
+      the probe opens the one family a board file names through board_io_touch_open_kind; the panel walks board_io_touch_open_any's chain
+      of families (a name is evidence, the address is what answers). Close it by giving the probe the chain's other families as a second try.
   - id: G-08
     keys: [path:any:xpt2046-fit]
     issue: display-fleet#2680

@@ -57,15 +57,10 @@ dependencies:
     rules:
       - if: "target in [esp32p4]"
   espressif/esp_lcd_touch_st7123: "^1.0.2"
-  # @req HW-40 @req HW-66 - the SPI touch parts on the display's bus, esp32 only (licences: panel/dependencies.yml).
-  atanisoft/esp_lcd_touch_xpt2046:
-    version: "^1.0.6"
-    rules:
-      - if: "target in [esp32]"
-  espressif/esp_lcd_touch_stmpe610:
-    version: "^1.0.9"
-    rules:
-      - if: "target in [esp32]"
+  # @req HW-40 @req HW-66 - the SPI touch parts on the display's bus, on every chip (licences: panel/dependencies.yml);
+  # CONFIG_BOARD_IO_TOUCH_SPI says whether an image links them.
+  atanisoft/esp_lcd_touch_xpt2046: "^1.0.6"
+  espressif/esp_lcd_touch_stmpe610: "^1.0.9"
   # @req HW-67 - IO expanders: TCA9554 and the TCA9535 map the XL9535 shares (Apache-2.0); the CH422G is board_io's own.
   espressif/esp_io_expander_tca9554: "^2.0.3"
   espressif/esp_io_expander_tca95xx_16bit: "^2.0.2"

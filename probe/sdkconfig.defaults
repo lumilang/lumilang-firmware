@@ -37,3 +37,6 @@ CONFIG_ESPTOOLPY_FLASHSIZE_2MB=y
 # headers as built ("keep"), so the page's flash keeps the floor; CI merges
 # with --flash-size 2MB for that reason.
 CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
+
+# @req HW-107: every touch driver board_io has, on every chip, for boards nobody has listed.
+CONFIG_BOARD_IO_TOUCH_SPI=y

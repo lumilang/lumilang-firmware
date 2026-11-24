@@ -126,10 +126,16 @@ def check_switches(directory):
     """HW-97: a switch per row, a row per switch, a QSPI row under the bus switch, and a switch off drops the driver."""
     switches, rows = lcdgolden.kconfig_switches(), lcdgolden.table_rows()
     row_switches = {switch for switch, _, _, _ in rows}
-    check(set(switches) == row_switches | {"BOARD_IO_BUS_QSPI"},
-          f"Kconfig switches {sorted(set(switches) ^ (row_switches | {'BOARD_IO_BUS_QSPI'}))} have no row, or a row no switch")
+    other = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI"}
+    check(set(switches) == row_switches | other,
+          f"Kconfig switches {sorted(set(switches) ^ (row_switches | other))} have no row, or a row no switch")
     kconfig = (COMPONENT / "Kconfig").read_text()
     check(kconfig.count("default y") == len(switches), "every board_io switch defaults to on")
+    root = COMPONENT.parent.parent   # @req HW-40 @req HW-66: the SPI touch drivers are on in the probe and in the panel classes that name one, by flag and never by chip
+    on = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines())
+    check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
+    check("# CONFIG_BOARD_IO_TOUCH_SPI is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the SPI touch drivers off by default")
+    check("CONFIG_BOARD_IO_TOUCH_SPI=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries every SPI touch driver")
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")

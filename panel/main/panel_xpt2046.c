@@ -1,4 +1,4 @@
-/* @req HW-40. An XPT2046 resistive touch controller on the panel's own SPI bus (esp32 builds only).
+/* @req HW-40. An XPT2046 resistive touch controller on the panel's own SPI bus (a board class that turns on CONFIG_BOARD_IO_TOUCH_SPI).
  *
  * Raw ADC counts are mapped to the glass by the configuration's tcal= fit; a board without one runs on
  * Elecrow's figures until the board-settings test fits it from its four taps (panel_confirm.c). */

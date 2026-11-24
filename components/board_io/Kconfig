@@ -7,6 +7,14 @@ menu "board_io display drivers"
         help
             The rows driven over a QSPI bus; off in an image that opens no QSPI bus.
 
+    config BOARD_IO_TOUCH_SPI
+        bool "SPI touch controllers (XPT2046, STMPE610)"
+        default y
+        help
+            Links the esp_lcd drivers of the SPI touch parts, which any chip can carry. On in the probe, which
+            exists for boards nobody has listed; off in the panel unless a board class names one (panel/sdkconfig.defaults,
+            then the class's own fragment).
+
     config BOARD_IO_DRIVER_ILI9341
         bool "ILI9341 and ILI9342"
         default y

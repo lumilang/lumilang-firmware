@@ -18,3 +18,4 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # A board with an XPT2046 (`tcs=` in its configuration): raw ADC counts reach the panel, which fits them to the glass (panel_xpt2046.c, tcal).
 CONFIG_XPT2046_CONVERT_ADC_TO_COORDS=n
+CONFIG_BOARD_IO_TOUCH_SPI=y

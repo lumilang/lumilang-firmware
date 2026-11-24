@@ -7,13 +7,11 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_rom_sys.h"
 
-#if __has_include("esp_lcd_touch_xpt2046.h")
-#include "esp_lcd_touch_xpt2046.h"
-#define BOARD_IO_HAS_XPT2046 1
-#endif
-#if __has_include("esp_lcd_touch_stmpe610.h")
+#include "sdkconfig.h"
+
+#if CONFIG_BOARD_IO_TOUCH_SPI
 #include "esp_lcd_touch_stmpe610.h"
-#define BOARD_IO_HAS_STMPE610 1
+#include "esp_lcd_touch_xpt2046.h"
 #endif
 
 /* The CrowPanel 2.4 board file's touch.timing.freq_hz, from Elecrow's TFT_eSPI setup; the datasheet's DCLK ceiling is 2.5 MHz. */
@@ -28,14 +26,12 @@ esp_err_t board_io_touch_open_spi(board_io_touch_kind_t kind, const board_io_tou
     esp_lcd_panel_io_spi_config_t io_config;
     esp_err_t (*create)(esp_lcd_panel_io_handle_t, const esp_lcd_touch_config_t *, esp_lcd_touch_handle_t *);
     switch (kind) {
-#ifdef BOARD_IO_HAS_XPT2046
+#if CONFIG_BOARD_IO_TOUCH_SPI
     case BOARD_IO_TOUCH_XPT2046:
         io_config = (esp_lcd_panel_io_spi_config_t) ESP_LCD_TOUCH_IO_SPI_XPT2046_CONFIG(config->chip_select);
         io_config.pclk_hz = XPT2046_SPI_HZ;
         create = esp_lcd_touch_new_spi_xpt2046;
         break;
-#endif
-#ifdef BOARD_IO_HAS_STMPE610
     case BOARD_IO_TOUCH_STMPE610:   /* scales from its own fixed raw range (150-3800): no tap fit */
         io_config = (esp_lcd_panel_io_spi_config_t) ESP_LCD_TOUCH_IO_SPI_STMPE610_CONFIG(config->chip_select);
         create = esp_lcd_touch_new_spi_stmpe610;

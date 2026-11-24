@@ -1,10 +1,13 @@
-/* @req HW-40. The XPT2046 resistive touch controller, where the build carries board_io's SPI touch drivers (panel/main/CMakeLists.txt). */
+/* @req HW-40. The XPT2046 resistive touch controller, where the board class turns on CONFIG_BOARD_IO_TOUCH_SPI. */
 #pragma once
 
 #include "esp_err.h"
 #include "panel.h"
 
-#ifndef PANEL_HAS_XPT2046
+#include "sdkconfig.h"
+#ifdef CONFIG_BOARD_IO_TOUCH_SPI
+#define PANEL_HAS_XPT2046 CONFIG_BOARD_IO_TOUCH_SPI
+#else
 #define PANEL_HAS_XPT2046 0
 #endif
 
