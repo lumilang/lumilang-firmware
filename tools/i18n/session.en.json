@@ -70,5 +70,6 @@
   "ss.request.open": "support requested",
   "ss.request.answered": "support request answered",
   "ss.request.supported": "now supported: {name}",
-  "ss.request.install": "Set it up"
+  "ss.request.install": "Set it up",
+  "ss.late": "The board service did not answer within {seconds} s ({n} failed so far). Nothing was sent; try again."
 }

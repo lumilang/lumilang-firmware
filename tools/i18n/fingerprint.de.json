@@ -703,5 +703,16 @@
   "listen.pin": "Pin {pin}",
   "listen.reset": "Das war RESET, drücke die anderen",
   "listen.done": "Fertig",
-  "listen.none": "Es gibt keine"
+  "listen.none": "Es gibt keine",
+  "wait.timeout": "keine Antwort innerhalb von {seconds} s",
+  "page.service.timeout": "keine Antwort innerhalb von {seconds} s",
+  "page.write.late": "das Board hat innerhalb von {seconds} s nichts von dem angenommen, was die Seite gesendet hat",
+  "confirm.overdue": "Das Panel hat nicht gemeldet, wie die Prüfung endete. Frag es noch einmal; für dich wurde nichts entschieden.",
+  "confirm.ask": "Panel noch einmal fragen",
+  "resume.head": "Die Seite wurde mitten in einem Schritt neu geladen",
+  "resume.text": "„{what}“ lief gerade. Das Neuladen hat es gestoppt, und es wird nichts mehr geschrieben oder gesendet.",
+  "resume.write": "Ein abgebrochenes Schreiben beginnt von vorn: drück noch einmal auf Installieren.",
+  "resume.go": "Erkennung wieder öffnen",
+  "resume.over": "Von vorn beginnen",
+  "flash.timeout.file": "Die Liste der Firmware-Dateien dieser Seite hat nicht innerhalb von {seconds} Sekunden geantwortet. Am Board wurde nichts geändert; versuche es noch einmal."
 }

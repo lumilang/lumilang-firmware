@@ -275,6 +275,7 @@ class FakePort {
     // not open and its stream in flight has already failed - which is the
     // shape the page sees, in that order, before any event reaches it.
     this.gone = false;
+    this.stallWrites = 0;        // the next writes the port takes never finish, as on a stalled USB buffer
   }
   async open() {
     if (this.gone) throw new Error('The device has been lost.');
@@ -291,6 +292,7 @@ class FakePort {
     const decoder = new TextDecoder();
     this.writable = new WritableStream({
       write: chunk => {
+        if (this.stallWrites > 0) { this.stallWrites--; return new Promise(() => {}); }
         if (this.sim.chunks) this.sim.chunks.push(chunk.length);
         if (this.sim.lose && --this.sim.lose === 0) return;   // the nth piece from `lose` set is dropped, as a full ring drops it
         buf += decoder.decode(chunk, {stream: true});
@@ -802,7 +804,7 @@ function publishedBytes(files, name) {
 
 // What the page reaches beyond the DOM: object URLs a test can read back, the
 // manifests it fetches, and a console that keeps every line it was handed.
-function pageIO(files, service, boardService, missingParts = [], partBytes = null, partReply = null) {
+function pageIO(files, service, boardService, missingParts = [], partBytes = null, partReply = null, hungFiles = []) {
   const blobs = new Map(), consoleLines = [], requests = [], boardRequests = [], parts = [];
   let nblob = 0;
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
@@ -816,7 +818,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     const r = await service(name, init);
     const h = r.headers || {};
     const body = watched(init.method || 'GET', name, r);
-    return {ok: 400 > r.status, status: r.status, json: async () => body, blob: async () => new Blob([r.bytes || ''], {type: h['content-type'] || ''}), headers: {get: name => h[name.toLowerCase()] || null}};
+    return {ok: 400 > r.status, status: r.status, json: r.stallBody ? () => new Promise(() => {}) : async () => body, blob: async () => new Blob([r.bytes || ''], {type: h['content-type'] || ''}), headers: {get: name => h[name.toLowerCase()] || null}};
   };
   // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size; a promise holds the answer back).
   const partResponse = async name => {
@@ -827,6 +829,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(partBytes === null ? publishedBytes(files, name) : partBytes)};
   };
   const fetch = async (name, init = {}) => {
+    if (hungFiles.includes(name)) return new Promise(() => {});   // a request the network never answers
     if (boardService && name.startsWith('http') && name.slice(name.indexOf('/', 8)).startsWith('/v1/boards')) {
       const request = {url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null, credentials: init.credentials};
       boardRequests.push(request);
@@ -1052,7 +1055,7 @@ function loadPage(opts = {}) {
                     pathname: '/cvsfl/' + page};
 
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
-  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply);
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply, opts.hungFiles);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
   const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: [], bauds: [], reads: []});   // stray: an erase that did not come with a write; bauds: each loader's start and baud change
   // `rom.table`: the partition table in the board's flash (an Error: the read fails); the table of the first panel build unless a scenario says otherwise.

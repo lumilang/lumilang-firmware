@@ -66,17 +66,15 @@ function makeFingerprint(env) {
   }
   // soft: a 4xx the caller handles itself comes back as {rejected: status}, without the one-time warning.
   async function fetchJson(url, method, body, key, soft) {
-    const multipart = body instanceof env.FormData;
-    const headers = Object.assign(body && !multipart ? {'content-type': 'application/json'} : {},
-                                  key ? {authorization: 'Bearer ' + key} : {});
-    try {
-      const response = await fetchAgain(env, url, {method, headers, credentials: 'omit', mode: 'cors',
-                                      body: body && !multipart ? JSON.stringify(body) : body});
-      if (response.status === 429) return busy(response);
-      if (soft && response.status >= 400 && response.status < 500) return {rejected: response.status};
-      if (!response.ok) { svcNote('HTTP ' + response.status); return null; }
-      return response.status === 204 ? {} : await response.json();
-    } catch (e) { svcNote((e && e.message) || 'offline'); return null; }
+    F.late = null;
+    let exchange;
+    try { exchange = await serviceExchange(env, url, method, body, key); }
+    catch (error) { F.late = silenceSaid(t, error); svcNote(F.late || (error && error.message) || 'offline'); return null; }   // @req WEB-75 - the card names the silence
+    const response = exchange.response;
+    if (response.status === 429) return busy(response);
+    if (soft && response.status >= 400 && response.status < 500) return {rejected: response.status};
+    if (!response.ok) { svcNote('HTTP ' + response.status); return null; }
+    return response.status === 204 ? {} : exchange.body;
   }
   // 429: wait out Retry-After (seconds), identifying here meanwhile; nothing is sent until it has passed.
   function busy(r) {
@@ -536,7 +534,7 @@ function makeFingerprint(env) {
   // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
   function loopDown(why) {
     loop.failures++; running(false);
-    stepCard('probing', '<div id="fpLoopDown" class="notice warn"><p>' + tx('loop.down', {why: why || t(F.busyUntil > now() ? 'page.busy' : 'page.noanswer'), n: loop.failures}) + '</p></div>',
+    stepCard('probing', '<div id="fpLoopDown" class="notice warn"><p>' + tx('loop.down', {why: why || F.late || t(F.busyUntil > now() ? 'page.busy' : 'page.noanswer'), n: loop.failures}) + '</p></div>',
       {primary: button('fpAgain', 'loop.again'), secondary: button('fpPicker', 'notrec.choose', 'btn ghost')});
     wireWays();
     $('fpAgain').onclick = () => (F.session ? nextCandidate() : flush().then(sessionOrSaid));
@@ -662,14 +660,16 @@ function makeFingerprint(env) {
   }
   function countdown() {
     if (!F.confirm || F.confirm.state !== 'asking') return;
+    if (confirmOverdue(F.confirm, now())) F.confirm.state = 'overdue';
     renderConfirm();
+    if (F.confirm.state === 'overdue') return;
     env.setTimeout(countdown, 1000);
   }
   function renderConfirm() {
     const confirm = F.confirm, box = $('fpConfirm');
     $('fpCheck').dataset.state = 'active'; if (env.enter) env.enter('check');
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; delete box.dataset.shape; return; }
-    drawConfirm(confirm, {box, $, tx, escapeHtml: esc, send: env.send, seconds: confirmSecondsLeft(confirm.until, now()), orient});
+    drawConfirm(confirm, {box, $, tx, escapeHtml: esc, send: env.send, seconds: confirmSecondsLeft(confirm.until, now()), orient, again: countdown});
   }
   const orient = makeOrient({flow: F, environment: env, $, tx, translate: t, loop, redraw: () => renderConfirm(), failed: text => screenFailed(text)});   // @req WEB-91
   // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
@@ -797,7 +797,7 @@ function makeFingerprint(env) {
     offerHelp();
   }
   // @req WEB-37 - Get help once the screen check ends, kept or failed: a support link to post in the Home Assistant community.
-  function offerHelp() { if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
+  function offerHelp() { env.finished(); if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
 
   async function screenFailed(text, offerAnyway) {
     F.t.screen1 = now();
@@ -976,8 +976,7 @@ function makeFingerprint(env) {
   async function health() {
     if (!env.api) return;
     try {
-      const r = await env.fetch(env.api + '/v1/health', {method: 'GET', credentials: 'omit', mode: 'cors'});
-      const answer = r.ok ? await r.json() : {};
+      const answer = await env.within(env.fetch(env.api + '/v1/health', {method: 'GET', credentials: 'omit', mode: 'cors'}).then(reply => (reply.ok ? reply.json() : {})), 'service');
       F.healthy = !!answer.ok;
       F.decayAllowed = answer.decay === true;
     } catch (error) { F.healthy = false; F.healthRefused = true; }
@@ -1146,13 +1145,22 @@ const BACKLIGHT_SLOT = {spi: 6, rgb: 4, qspi: 7, dsi: 1, i80: 5};
 // The card while the glass asks (HW-73, HW-106): what to do, the code field when a code is typed, the ways out.
 // @req HW-134. null: the panel set no deadline (an e-paper trial), else the time the countdown ends.
 const confirmDeadline = (seconds, at) => (seconds === 0 ? null : at + 1000 * (Number(seconds) || 30));
+// @req WEB-75 - the panel's own deadline and this grace passed without a verdict: the page says so and asks again, it never counts on. A paper panel has no deadline.
+const CONFIRM_GRACE_MS = 15000;
+const confirmOverdue = (confirm, at) => confirm.until !== null && at > confirm.until + CONFIRM_GRACE_MS;
+const confirmOverdueHtml = tx => '<div class="notice warn"><p>' + tx('confirm.overdue') + '</p></div><p><button class="btn" id="fpConfirmAsk">' + tx('confirm.ask') + '</button></p>';
 const confirmSecondsLeft = (until, at) => (until === null ? null : Math.max(0, Math.ceil((until - at) / 1000)));
 // The cable checklist after a failed e-paper trial: a loose ribbon gives no error.
 const paperCheck = (confirm, translate) => (confirm.paper ? ' ' + translate('confirm.paper.check') : '');
 const typedInput = confirm => ['digits', 'keys'].includes(confirm.input);
 // @req HW-134
 // Drawn again only when its shape changes: a redraw on every tick replaced the code field and dropped what was typed and the focus.
-function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds, orient}) {
+function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds, orient, again}) {
+  if (confirm.state === 'overdue') {
+    box.innerHTML = confirmOverdueHtml(tx); delete box.dataset.shape;
+    $('fpConfirmAsk').onclick = () => { Object.assign(confirm, {state: 'asking', until: Date.now()}); send('screen'); again(); };
+    return;
+  }
   const shape = confirm.orient ? orientCardHtml(tx) : confirmCardHtml(confirm, tx, escapeHtml);
   if (box.dataset.shape !== shape) {
     box.dataset.shape = shape;
@@ -1901,8 +1909,9 @@ function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) 
     if (phone.thumbs.has(sha256)) return;
     phone.thumbs.set(sha256, null);   // one try per photo: the alt text stands in
     try {
-      const response = await environment.fetch(environment.api + at + '/photos/' + sha256, {credentials: 'omit', mode: 'cors', headers: {authorization: 'Bearer ' + session.key}});
-      const url = response.ok ? environment.objectUrl(await response.blob()) : null;
+      const blob = await environment.within(environment.fetch(environment.api + at + '/photos/' + sha256, {credentials: 'omit', mode: 'cors', headers: {authorization: 'Bearer ' + session.key}})
+        .then(response => (response.ok ? response.blob() : null)), 'service');
+      const url = blob ? environment.objectUrl(blob) : null;
       if (url && phone.open) phone.thumbs.set(sha256, url); else if (url) environment.revokeUrl(url);
     } catch (offline) { /* none */ }
   }
@@ -2250,6 +2259,17 @@ async function fetchAgain(environment, url, init) {
     }
   }
 }
+// One request to the board service and its body read whole, both inside the service deadline; a status other than 2xx comes back with an empty body.
+function serviceExchange(environment, url, method, body, key) {
+  const multipart = body instanceof environment.FormData;
+  const headers = Object.assign(body && !multipart ? {'content-type': 'application/json'} : {}, key ? {authorization: 'Bearer ' + key} : {});
+  return environment.within((async () => {
+    const response = await fetchAgain(environment, url, {method, headers, credentials: 'omit', mode: 'cors', body: body && !multipart ? JSON.stringify(body) : body});
+    return {response, body: response.ok && response.status !== 204 ? await response.json() : {}};
+  })(), 'service');
+}
+// The words for a request that ran out of its deadline, empty for any other failure.
+const silenceSaid = (say, error) => (error && error.timedOut ? say('wait.timeout', {seconds: error.seconds}) : '');
 // @req WEB-39 - every part a run writes is fetched whole and size-checked before the board is erased. A 5xx, a 429 or a dropped
 // connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
 // The parts wait on `run`, so a retry after a failed write downloads nothing. The manifests carry no hash, so none is checked.
@@ -2272,21 +2292,24 @@ const downloadError = (flasher, key, params) => Object.assign(new Error(flasher.
 async function downloadPart(flasher, part) {
   const failed = (key, params) => downloadError(flasher, key, Object.assign({path: part.path}, params));
   for (let attempt = 0; ; attempt++) {
-    let response = null, data = null;
+    let response = null, data = null, dropped = null;
     try {
       response = await flasher.fetch(part.path);
       if (response.ok) data = new Uint8Array(await response.arrayBuffer());
-    } catch (dropped) { response = null; }
+    } catch (error) { response = null; dropped = error; }
     if (data) {
       if (data.length !== part.bytes) throw failed('flash.download.size', {got: data.length, want: part.bytes});
       return data;
     }
     if (response && response.status !== 429 && response.status < 500) throw failed('flash.download.missing', {status: response.status});
-    if (attempt === PART_BACKOFF_MS.length) throw failed('flash.download.failed', {why: response ? 'HTTP ' + response.status : flasher.say('flash.download.offline')});
+    if (attempt === PART_BACKOFF_MS.length) throw failed('flash.download.failed', {why: notDownloaded(flasher, response, dropped)});
     const header = response && response.headers && response.headers.get('retry-after'), seconds = header ? Number(header) : NaN;
     await flasher.wait(seconds >= 0 ? Math.min(seconds * 1000, PART_WAIT_MAX_MS) : PART_BACKOFF_MS[attempt]);
   }
 }
+// Why a part did not come: the status it answered with, the deadline it ran out, or a dropped connection.
+const notDownloaded = (flasher, response, dropped) => (response ? 'HTTP ' + response.status
+  : silenceSaid((key, params) => flasher.say(key, params), dropped) || flasher.say('flash.download.offline'));
 const runBytes = parts => parts.reduce((sum, part) => sum + part.bytes, 0), tooBig = parts => runBytes(parts) > RUN_BYTES_MAX;
 const planFile = part => ({address: part.offset, data: {length: part.bytes}, part});
 // A prefetch guess that misses costs bandwidth only; its failure stays in the job until take(), so the install reports it and the choice never does.

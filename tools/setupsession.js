@@ -51,14 +51,20 @@ function setupCalls(env, state, t) {
     if (!env.api()) { state.said = t('ss.noapi'); return null; }
     const multipart = body instanceof env.FormData;
     try {
-      const response = await env.fetch(env.api() + path, {method, credentials: 'omit', mode: 'cors',
-        headers: Object.assign(body && !multipart ? {'content-type': 'application/json'} : {}, bearer ? {authorization: 'Bearer ' + bearer} : {}),
-        body: body && !multipart ? JSON.stringify(body) : body});
-      if (response.status === 204) return {};
-      const answer = await response.json().catch(() => ({}));
-      if (response.status === 429) { state.said = t('ss.busy'); return null; }
-      return response.ok ? answer : {rejected: response.status, body: answer};
-    } catch (e) { state.failures++; state.said = t('ss.down', {why: (e && e.message) || 'offline', n: state.failures}); return null; }
+      return await env.within((async () => {
+        const response = await env.fetch(env.api() + path, {method, credentials: 'omit', mode: 'cors',
+          headers: Object.assign(body && !multipart ? {'content-type': 'application/json'} : {}, bearer ? {authorization: 'Bearer ' + bearer} : {}),
+          body: body && !multipart ? JSON.stringify(body) : body});
+        if (response.status === 204) return {};
+        const answer = await response.json().catch(() => ({}));
+        if (response.status === 429) { state.said = t('ss.busy'); return null; }
+        return response.ok ? answer : {rejected: response.status, body: answer};
+      })(), multipart ? 'upload' : 'service');
+    } catch (error) {
+      state.failures++;
+      state.said = error && error.timedOut ? t('ss.late', {seconds: error.seconds, n: state.failures}) : t('ss.down', {why: (error && error.message) || 'offline', n: state.failures});
+      return null;
+    }
   }
   // The answer when the service took it; null, with what was said, when it did not.
   async function taken(method, path, body, bearer) {

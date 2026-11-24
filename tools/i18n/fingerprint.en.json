@@ -703,5 +703,16 @@
   "listen.pin": "pin {pin}",
   "listen.reset": "That was RESET, press the others",
   "listen.done": "Done",
-  "listen.none": "There are none"
+  "listen.none": "There are none",
+  "wait.timeout": "no answer within {seconds} s",
+  "page.service.timeout": "no answer within {seconds} s",
+  "page.write.late": "the board did not take what the page sent within {seconds} s",
+  "confirm.overdue": "The panel has not said how its check ended. Ask it again; nothing was decided for you.",
+  "confirm.ask": "Ask the panel again",
+  "resume.head": "The page was reloaded during a step",
+  "resume.text": "“{what}” was running. Reloading stopped it, and nothing more is being written or sent.",
+  "resume.write": "A write that was cut short is run again from the start: press Install again.",
+  "resume.go": "Open detection again",
+  "resume.over": "Start over",
+  "flash.timeout.file": "The page's own list of firmware files did not answer within {seconds} seconds. Nothing was changed on your board; try again."
 }
