@@ -1,16 +1,16 @@
 #!/bin/sh
-# HW-123: the I2C touch test against the binary $1 (the Makefile runs it on mutated binaries too, which must fail). SIM_TOUCH_PART names the one simulated part that answers.
+# HW-123: the I2C touch test against the binary $1 (and `p4` as $2: the same wiring on pins a P4 may drive) (the Makefile runs it on mutated binaries too, which must fail). SIM_TOUCH_PART names the one simulated part that answers.
 B=${1:-build/backtest}
-T=t_display_s3_rail_hypothesis
+if [ "${2:-}" = p4 ]; then T=t_display_p4_rail; SDA=7; SCL=8; RAIL=20; else T=t_display_s3_rail_hypothesis; SDA=18; SCL=17; RAIL=15; fi
 MAP="lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320"
 SIG="lamp map sig=10,11,12,46,4,5,-1"
 run() {   # PART NEEDLES TOUCH-WORDS: the transcript must hold every needle
     part=$1; needles=$2; shift 2
-    SIM_TOUCH_PART=$part SIM_TOUCH_MARK=1 $B console $T "$needles" "rail hold 15" "$MAP" "$SIG" "touch i2c sda=18 scl=17 $*" >/dev/null || { echo "touch: $part $* lacks $needles"; exit 1; }
+    SIM_TOUCH_PART=$part SIM_TOUCH_MARK=1 $B console $T "$needles" "rail hold $RAIL" "$MAP" "$SIG" "touch i2c sda=$SDA scl=$SCL $*" >/dev/null || { echo "touch: $part $* lacks $needles"; exit 1; }
 }
 refused() {   # PART NEEDLE TOUCH-WORDS: the transcript must not hold the needle
     part=$1; needle=$2; shift 2
-    if SIM_TOUCH_PART=$part SIM_TOUCH_MARK=1 $B console $T "$needle" "rail hold 15" "$MAP" "$SIG" "touch i2c sda=18 scl=17 $*" >/dev/null; then echo "touch: $part $* holds $needle"; exit 1; fi
+    if SIM_TOUCH_PART=$part SIM_TOUCH_MARK=1 $B console $T "$needle" "rail hold $RAIL" "$MAP" "$SIG" "touch i2c sda=$SDA scl=$SCL $*" >/dev/null; then echo "touch: $part $* holds $needle"; exit 1; fi
 }
 # each I2C family opens through board_io, passes its four marks, and is not opened by a part of another family answering
 for family in GT911 GT1151 CST328 AXS15231B CHSC6x ST7123 TT21100 FT5x06; do
@@ -42,11 +42,11 @@ run FT5x06 '"outcome":"passed"'
 # the SPI parts: an STMPE610 opened through board_io on the display's bus at its chip select, and the XPT2046 sampled by board_io's command sequence
 spi() {   # ENV-ASSIGNMENT NEEDLES TOUCH-WORDS: the transcript must hold every needle
     assign=$1; needles=$2; shift 2
-    env $assign SIM_TOUCH_MARK=1 $B console $T "$needles" "rail hold 15" "$MAP" "$SIG" "touch spi $*" >/dev/null || { echo "touch: spi $assign $* lacks $needles"; exit 1; }
+    env $assign SIM_TOUCH_MARK=1 $B console $T "$needles" "rail hold $RAIL" "$MAP" "$SIG" "touch spi $*" >/dev/null || { echo "touch: spi $assign $* lacks $needles"; exit 1; }
 }
 spi_refused() {   # ENV-ASSIGNMENT NEEDLE TOUCH-WORDS: the transcript must not hold the needle
     assign=$1; needle=$2; shift 2
-    if env $assign SIM_TOUCH_MARK=1 $B console $T "$needle" "rail hold 15" "$MAP" "$SIG" "touch spi $*" >/dev/null; then echo "touch: spi $assign $* holds $needle"; exit 1; fi
+    if env $assign SIM_TOUCH_MARK=1 $B console $T "$needle" "rail hold $RAIL" "$MAP" "$SIG" "touch spi $*" >/dev/null; then echo "touch: spi $assign $* holds $needle"; exit 1; fi
 }
 spi SIM_TOUCH_PART=STMPE610@21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true|"ctrl":"STMPE610","chip_id":-1,"identified":null' cs=21 ctrl=STMPE610
 spi SIM_TOUCH_PART=STMPE610@21 '"bus":"spi","outcome":"untestable","cause":"no_answer","cs":22' cs=22 ctrl=STMPE610

@@ -93,7 +93,7 @@ void sim_note(const char *what, const char *fmt, ...)
 
 static bool truth_by_id(const char *id, truth_t *out)
 {
-    return truth_rail_board(id, out) || truth_i2c_case(id, out) || truth_expander_case(id, out)
+    return truth_rail_board(id, out) || truth_esp32p4_rail_board(id, out) || truth_i2c_case(id, out) || truth_expander_case(id, out)
            || truth_console_pins_case(id, out) || truth_fingerprint_profile(id, out);
 }
 

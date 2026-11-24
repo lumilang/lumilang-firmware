@@ -198,6 +198,7 @@ listen-mutants: $(BUILD)/backtest
 dsi-cases:
 	$(MAKE) TARGET=esp32p4 build/esp32p4/backtest
 	sh dsi_cases.sh build/esp32p4/backtest
+	sh touch_cases.sh build/esp32p4/backtest p4
 	$(MAKE) TARGET=esp32p4 dsi-mutants
 
 dsi-mutants: $(BUILD)/backtest

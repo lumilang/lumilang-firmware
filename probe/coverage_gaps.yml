@@ -5,9 +5,3 @@ gaps:
   - key: display:qspi@ESP32-S3
     issue: display-fleet#2597
     why: the probe image leaves CONFIG_BOARD_IO_BUS_QSPI off (probe_gaps.yml G-02)
-  - key: display:dsi@ESP32-P4
-    issue: display-fleet#2600
-    why: pl_bus_probe_draws is false for every P4 bus (probe_gaps.yml G-05)
-  - key: display:spi@ESP32-P4
-    issue: display-fleet#2600
-    why: pl_bus_probe_draws is false for every P4 bus (probe_gaps.yml G-05)

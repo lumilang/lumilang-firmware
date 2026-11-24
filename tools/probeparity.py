@@ -277,6 +277,8 @@ def probe_verdict(chip, bus, name, entry, gate):
         return probe, "" if probe else ("the probe's gate is false on this chip" if not gate[(chip, bus)] else "the probe has no driver row for this controller on this bus")
     if bus == "rgb":
         return gate[(chip, "rgb")] and "GC9503" not in name.upper(), ""
+    if bus == "dsi":   # board_io_dsi_open, as the panel opens it (HW-154); only a P4 has the peripheral
+        return gate[(chip, "dsi")], "" if gate[(chip, "dsi")] else "the probe's gate is false on this chip"
     return False, f"the probe opens no {bus} bus"
 
 

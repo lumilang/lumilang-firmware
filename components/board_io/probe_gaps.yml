@@ -19,7 +19,3 @@ gaps:
     bus: qspi
     issue: display-fleet#2597
     why: the probe's image leaves CONFIG_BOARD_IO_BUS_QSPI off, so the AXS15231B, SH8601 and CO5300 AMOLED boards cannot be drawn
-  - id: G-05
-    keys: [bus:spi:open, bus:i80:open, bus:rgb:open, driver:spi:*, driver:i80:*, controller:rgb:*]
-    issue: display-fleet#2600
-    why: the probe's code opens SPI, i80 and RGB on a P4 but pl_bus_probe_draws is false for every P4 bus

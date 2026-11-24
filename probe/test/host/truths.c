@@ -81,6 +81,21 @@ bool truth_rail_board(const char *id, truth_t *truth)
 
 static void add_role(truth_t *truth, int gpio, pin_role_t role);
 
+/* @req HW-107. The rail board's wiring moved to pins a P4 may drive: 14-19 are its C6 link. */
+bool truth_esp32p4_rail_board(const char *id, truth_t *truth)
+{
+    if (strcmp(id, "t_display_p4_rail") || !truth_rail_board("t_display_s3_rail_hypothesis", truth)) {
+        return false;
+    }
+    truth->id = id;
+    truth->rail_pin = 20;
+    truth->t_sda = 7;
+    truth->t_scl = 8;
+    truth->t_int = 21;
+    truth->extra[truth->n_extra - 1].gpio = 20;
+    return true;
+}
+
 /* @req HW-116. An S3 on the XIAO base: an e-paper's chip select on 44 and a power enable on 43 (Seeed EE04), behind a UART bridge,
  * native USB alone, native USB with 44 tied to the rail (a load that wins against 5 mA), or native USB and a bridge line 100 ms in. */
 bool truth_console_pins_case(const char *id, truth_t *truth)

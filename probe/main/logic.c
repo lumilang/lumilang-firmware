@@ -297,9 +297,9 @@ bool pl_measured_loaded(const char *state)
 /* @req HW-7 */
 bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
 {
-    /* @req HW-29 @req SRV-89 @req HW-154. On a P4 only MIPI-DSI is drawn; SPI, i80 and RGB are G-05's (probe_gaps.yml). */
-    if (chip == PL_CHIP_P4) {
-        return bus == PL_BUS_DSI;
+    /* @req HW-154. MIPI-DSI exists on the P4 alone. */
+    if (bus == PL_BUS_DSI) {
+        return chip == PL_CHIP_P4;
     }
     if (bus == PL_BUS_SPI) {
         return true;
@@ -313,7 +313,7 @@ bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
      * and not about which sources were compiled - the same firmware source
      * answers differently on two chips because the two chips differ. */
     if (bus == PL_BUS_RGB) {
-        return chip == PL_CHIP_S3;
+        return chip == PL_CHIP_S3 || chip == PL_CHIP_P4;
     }
     /* QSPI and I2C panels: this image opens none of them (sdkconfig.defaults leaves BOARD_IO_BUS_QSPI off), though the panel image drives the first. */
     return false;
@@ -336,9 +336,8 @@ const char *pl_bus_probe_cannot_draw_why(pl_bus_t bus, pl_chip_t chip)
     if (pl_bus_probe_draws(bus, chip)) {
         return NULL;
     }
-    if (chip == PL_CHIP_P4) {
-        return "this is an ESP32-P4: this probe draws on its MIPI-DSI bus only - "
-               "the panel image carries the board's own configuration";
+    if (bus == PL_BUS_DSI) {
+        return "MIPI-DSI exists on the ESP32-P4 alone";
     }
     if (chip == PL_CHIP_C3) {
         return "this is an ESP32-C3, which has no LCD_CAM peripheral - only an "

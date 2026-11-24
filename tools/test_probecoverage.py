@@ -55,8 +55,8 @@ def probe_loses_a_driver(tree):
 
 def gaps_ratchet(tree):
     """A driver that lands makes its entry stale; an entry without an issue, or a finding nobody listed, fails."""
-    landed = tree.findings(run_gate={**tree.gate, ("ESP32-P4", "spi"): True})
-    check(any("display:spi@ESP32-P4" in each and "delete" in each for each in tree.problems(landed)), "a P4 draw that lands leaves its entry listed")
+    stale = [*tree.allowed, {"key": "display:spi@ESP32-P4", "issue": "display-fleet#2600", "why": "closed"}]
+    check(any("display:spi@ESP32-P4" in each and "delete" in each for each in tree.problems(allowed=stale)), "an entry the probe now covers stays listed")
     check(tree.problems(allowed=[each for each in tree.allowed if each["key"] != "display:qspi@ESP32-S3"]), "a gap nobody names passes")
     check(tree.problems(allowed=[{**each, "issue": None} for each in tree.allowed]), "an entry with no issue passes")
 
