@@ -22,7 +22,7 @@
 // Anything outside that list, a verb outside PROBE_VERBS or a drive without consent is refused and counted (DEC-134, DEC-142);
 // the environment audits the probe's own journal too, so a page that drives before consent is caught as well.
 // `world` is the adapter: snapshot(), journal(), consent(yes), answer(value), install(kept), pick(board), probe(line), wait(ms), now().
-// staticPolicy(truth, options) is the planner the simulated person is: --wrong-first N, --no-answer, --answer-delay MS, --lie KIND.
+// staticPolicy(truth, options) is the planner the simulated person is: --wrong-first N, --no-answer, --answer-delay MS, --lie KIND; `trusting` consents to every candidate whatever its size (the owner who tries what is offered).
 
 'use strict';
 
@@ -78,12 +78,13 @@ function panelUp(map, truth) {
 }
 // The map's own backlight pin and polarity are the truth's.
 const mapLights = (map, truth) => truth.backlight !== null && backlightOf(map) === truth.backlight && (map.bl_low === '1' ? 0 : 1) === truth.level;
-// Is the glass lit by the last `lamp` line over the staged map: white needs the panel up and a lit lamp, pins alone only a held backlight.
+// Is the glass lit by the last `lamp` line over the staged map: white needs a lit backlight (the panel need not be up), pins alone only a held backlight.
 function lampLit(lines, truth) {
   const lamp = lines.filter(line => verbOf(line) === 'lamp').pop() || '', map = stagedMap(lines), white = fieldsOf(lamp).white === '1';
   const held = heldPins(lamp).some(pin => pin.gpio === truth.backlight && pin.level === truth.level);
-  return truth.backlight !== null && (white ? panelUp(map, truth) && (mapLights(map, truth) || held) : held);
+  return truth.backlight !== null && (white ? mapLights(map, truth) || held : held);   // @req SRV-114: an uninitialised panel under a lit backlight shows flat white
 }
+const UNLIT_PANEL = {corner: 'none', corners: 'cut'};   // what a flat white screen answers where garbled is no option
 const flag = (fields, key) => fields[key] === '1';
 const FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y'];
 // What a person sees of `draw <pattern>` with this map on this glass: the flags that differ between map and truth show.
@@ -94,7 +95,8 @@ function cornerSeen(differs) {
 }
 function drawSeen(pattern, lines, truth) {
   const map = stagedMap(lines);
-  if (!panelUp(map, truth) || !mapLights(map, truth)) return FILL_SEEN[pattern] ? 'black' : 'dark';
+  if (!mapLights(map, truth)) return FILL_SEEN[pattern] ? 'black' : 'dark';
+  if (!panelUp(map, truth)) return FILL_SEEN[pattern] ? 'white' : (UNLIT_PANEL[pattern] || 'garbled');   // lit backlight over an uninitialised panel: flat white, never a picture
   const differs = key => flag(map, key) !== flag(truth.fields, key);
   if (FILL_SEEN[pattern]) return FILL_SEEN[pattern][(differs('invert') ? 2 : 0) + (differs('bgr') ? 1 : 0)];
   if (pattern === 'bars') return barsSeen(differs);
@@ -232,13 +234,13 @@ function staticPolicy(truthBoard, options = {}) {
   };
   const truthful = view => {
     const lines = view.step ? view.step.commands : [], asked = view.question.id, pattern = asked.replace('draw.', '');
-    const missing = lacks(truth, asked === 'lamp.lit' ? 'lamp' : pattern);
+    const missing = asked !== 'lamp.lit' && !panelUp(stagedMap(lines), truth) ? '' : lacks(truth, asked === 'lamp.lit' ? 'lamp' : pattern);   // a picture that never came up needs no colour order
     if (missing) return {missing};
     if (asked !== 'lamp.lit') return {value: drawAnswer(pattern, lines)};
     return {value: lie(truth.epaper || !lampLit(lines, truth) ? 'dark' : 'lit')};
   };
   const consent = view => {
-    const refuse = refused < (options.wrongFirst || 0) || !plausible(view);
+    const refuse = refused < (options.wrongFirst || 0) || (!options.trusting && !plausible(view));
     if (refuse) refused++;
     return {do: 'consent', yes: !refuse};
   };
@@ -298,7 +300,7 @@ function deskSteps(inner) {
     } else if (verb === 'draw' && DRAW_OPTIONS[text.split(' ')[1]]) {
       const pattern = text.split(' ')[1];
       simulator.say({t: 'panel', board: 'map', up: true});
-      simulator.ask('draw.' + pattern, 'What do you see?', DRAW_OPTIONS[pattern], finish(simulator, hold, answer => ({t: 'draw', pattern, drawn: true, answer})));
+      simulator.ask('draw.' + pattern, 'What do you see?', DRAW_OPTIONS[pattern], finish(simulator, hold, answer => ({t: 'draw', pattern, drawn: true, answer, map: stagedMap(lines).id || ''})));   // the firmware names the map it drew; the service reads only draws of its candidate's map
     } else if (verb === 'touch') {
       simulator.say({t: 'panel', board: 'map', up: true});
       simulator.say(touchRecord(text));
@@ -321,7 +323,8 @@ function selfTest() {
   check(lit(withMap(), 'lamp white=1 hold=20000'), 'the right map lights the glass');
   check(!lit(withMap().map(line => line.replace('27 ', '5 ')), 'lamp white=1 hold=20000'), 'a wrong backlight pin leaves it dark');
   check(!lit(withMap().map(line => line.replace('bl_low=0', 'bl_low=1')), 'lamp white=1 hold=20000'), 'a wrong polarity leaves it dark');
-  check(!lit(withMap().map(line => line.replace('sig=14,', 'sig=15,')), 'lamp white=1 hold=20000'), 'a wrong bus pin: the panel is not up, so it is dark');
+  check(lit(withMap().map(line => line.replace('sig=14,', 'sig=15,')), 'lamp white=1 hold=20000') && drawSeen('bars', withMap().map(line => line.replace('sig=14,', 'sig=15,')), truth) === 'garbled' &&
+        drawSeen('blue', withMap().map(line => line.replace('sig=14,', 'sig=15,')), truth) === 'white', 'a wrong bus pin: the backlight is lit over an uninitialised panel, flat white and garbled bars');
   check(lit(withMap().map(line => line.replace('27 ', '-1 ')), 'lamp pins=27:1 white=1 hold=20000'), 'a group search that holds the truth backlight lights it');
   check(!lit(withMap().map(line => line.replace('27 ', '-1 ')), 'lamp pins=26:1 white=1 hold=20000'), 'and one that holds another pin does not');
   check(!lampLit(withMap(), makeTruth(Object.assign({}, DESK, {epaper: true}))), 'an e-paper is never lit');
