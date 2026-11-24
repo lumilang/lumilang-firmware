@@ -1286,12 +1286,12 @@ static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind
     return true;
 }
 
-/* @req HW-70 @req HW-194 */
+/* @req HW-194 */
 /* Taps in the frame the probe draws in, by board_io's triple and maxima, the panel's own. */
 static board_io_touch_t touch_config_for(const probe_touch_part_t *part)
 {
-    board_io_flip_t flip = board_io_touch_flip(s_picture_flip, (board_io_flip_t) {0}, s_up->rotation, 0);
-    bool across = board_io_touch_across(s_picture_flip.swap_xy, s_up->rotation);
+    board_io_flip_t flip = board_io_touch_flip(s_picture_flip, (board_io_flip_t) {0}, 0, 0);
+    bool across = board_io_touch_across(s_picture_flip.swap_xy, 0);
     return (board_io_touch_t) {
         .x_max = across ? s_up->height : s_up->width,
         .y_max = across ? s_up->width  : s_up->height,

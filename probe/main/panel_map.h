@@ -30,7 +30,6 @@ typedef struct probe_board_s {
     bool backlight_active_low;
     bool swap_xy, mirror_x, mirror_y;
     bool borrow;    /* @req HW-164. the map allowed the borrowed ILI9341 init */
-    int rotation;   /* @req HW-70: degrees mounted turned */
     const char *touch_controller;
     const char *touch_addr;
     int touch[4];   /* sda scl int rst */
