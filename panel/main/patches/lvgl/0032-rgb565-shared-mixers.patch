@@ -1,0 +1,131 @@
+lvgl 9.6: the plain and the byte-swapped RGB565 blend files call one copy of each colour mixer
+
+The three mixers were written twice, byte for byte, and -Os kept an out-of-line copy of each in both objects.
+Not reported upstream (display-fleet: LVGL flash).
+
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+@@ -78,9 +78,10 @@
+ 
+ static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ l8_to_rgb565(const uint8_t c1);
+ 
+-static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix);
+-
+-static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix);
++/*LumiLang: the one copy of each mixer, also called by lv_draw_sw_blend_to_rgb565_swapped.c*/
++uint16_t lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix);
++uint16_t lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix);
++uint16_t lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix);
+ 
+ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * buf, uint32_t stride);
+ 
+@@ -1445,7 +1446,7 @@
+ 
+ #if LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
+ 
+-static inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix)
++inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix)
+ {
+     if(mix == 0) {
+         return c2;
+@@ -1622,7 +1623,7 @@
+     return ((c1 & 0xF8) << 8) + ((c1 & 0xFC) << 3) + ((c1 & 0xF8) >> 3);
+ }
+ 
+-static inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix)
++inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix)
+ {
+     /*No shortcuts for a fully transparent, fully opaque or equal foreground: the callers pick
+      *those pixels off before calling, where a skip is a real skip instead of a mix that reads
+@@ -1639,7 +1640,7 @@
+     return (uint16_t)((result >> 16) | result);
+ }
+ 
+-static inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix)
++inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix)
+ {
+     /*No shortcuts for a fully transparent, fully opaque or equal foreground: the callers pick
+      *those pixels off before calling, where a skip is a real skip instead of a mix that reads
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
+@@ -79,9 +79,10 @@
+ 
+ static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ l8_to_rgb565(const uint8_t c1);
+ 
+-static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix);
+-
+-static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix);
++/*LumiLang: the one copy of each mixer, defined in lv_draw_sw_blend_to_rgb565.c, which a build with LV_DRAW_SW_SUPPORT_RGB565 off does not link*/
++uint16_t lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix);
++uint16_t lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix);
++uint16_t lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix);
+ 
+ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * buf, uint32_t stride);
+ 
+@@ -1503,25 +1504,6 @@
+ 
+ #if LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
+ 
+-static inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix)
+-{
+-    if(mix == 0) {
+-        return c2;
+-    }
+-    else if(mix == 255) {
+-        return ((c1[2] & 0xF8) << 8)  + ((c1[1] & 0xFC) << 3) + ((c1[0] & 0xF8) >> 3);
+-    }
+-    else {
+-        lv_opa_t mix_inv = 255 - mix;
+-
+-        uint8_t r = (c1[2] >> 3) + ((((c2 >> 11) & 0x1F) * mix_inv) >> 8);
+-        uint8_t g = (c1[1] >> 2) + ((((c2 >> 5) & 0x3F) * mix_inv) >> 8);
+-        uint8_t b = (c1[0] >> 3) + ((((c2 >> 0) & 0x1F) * mix_inv) >> 8);
+-
+-        return (r << 11) + (g << 5) + (b);
+-    }
+-}
+-
+ static void LV_ATTRIBUTE_FAST_MEM argb8888_premultiplied_image_blend(lv_draw_sw_blend_image_dsc_t * dsc)
+ {
+     int32_t w = dsc->dest_w;
+@@ -1684,40 +1666,6 @@
+     return ((c1 & 0xF8) << 8) + ((c1 & 0xFC) << 3) + ((c1 & 0xF8) >> 3);
+ }
+ 
+-static inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix)
+-{
+-    /*No shortcuts for a fully transparent, fully opaque or equal foreground: the callers pick
+-     *those pixels off before calling, where a skip is a real skip instead of a mix that reads
+-     *and writes the pixel back unchanged. The maths below is correct for 0 and 255 anyway,
+-     *`mix5` becomes 0 or 32, so a caller that doesn't is only slower, never wrong.*/
+-    uint16_t c1_16 = l8_to_rgb565(c1);
+-
+-    /*Spelled out instead of calling lv_color_16_16_mix_inlined(): size-optimized builds inline
+-     *neither helper, so delegating would cost a second call on every pixel.*/
+-    uint32_t mix5 = ((uint32_t)mix + 4) >> 3;
+-    uint32_t bg = LV_COLOR_MIX_16_PREPARE(c2);
+-    uint32_t fg = LV_COLOR_MIX_16_PREPARE(c1_16);
+-    uint32_t result = ((((fg - bg) * mix5) >> 5) + bg) & 0x07E0F81Fu;
+-    return (uint16_t)((result >> 16) | result);
+-}
+-
+-static inline uint16_t LV_ATTRIBUTE_FAST_MEM lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix)
+-{
+-    /*No shortcuts for a fully transparent, fully opaque or equal foreground: the callers pick
+-     *those pixels off before calling, where a skip is a real skip instead of a mix that reads
+-     *and writes the pixel back unchanged. The maths below is correct for 0 and 255 anyway,
+-     *`mix5` becomes 0 or 32, so a caller that doesn't is only slower, never wrong.*/
+-    uint16_t c1_16 = LV_COLOR_24_TO_16(c1);
+-
+-    /*Spelled out instead of calling lv_color_16_16_mix_inlined(): size-optimized builds inline
+-     *neither helper, so delegating would cost a second call on every pixel.*/
+-    uint32_t mix5 = ((uint32_t)mix + 4) >> 3;
+-    uint32_t bg = LV_COLOR_MIX_16_PREPARE(c2);
+-    uint32_t fg = LV_COLOR_MIX_16_PREPARE(c1_16);
+-    uint32_t result = ((((fg - bg) * mix5) >> 5) + bg) & 0x07E0F81Fu;
+-    return (uint16_t)((result >> 16) | result);
+-}
+-
+ #if LV_DRAW_SW_SUPPORT_I1
+ 
+ static inline uint8_t LV_ATTRIBUTE_FAST_MEM get_bit(const uint8_t * buf, int32_t bit_idx)
