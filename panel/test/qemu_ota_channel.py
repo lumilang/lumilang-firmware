@@ -11,7 +11,8 @@ development; (b) with an image of key A there it switches, the stable manifest's
 panel asks that manifest from then on; (c) a key-B image offered there is still refused. Then, on the booted sheet, a
 tap on the channel row asks for the Development confirm, and confirming it is refused while the console drives the
 panel (DEV-41), the channel unchanged. (f) An image installed from development whose origin then goes dark is rolled
-back, and the panel comes back on stable with the sheet saying the last try failed. `heap` boots the bench with its origin pinned, opens the sheet and prints the internal heap before and
+back, and the panel comes back on stable with the sheet saying the last try failed. (g) A panel booted with an address pinned reports `pinned`, its row asks for the unpin confirm,
+and confirming it is refused while the console drives the panel, the pin kept. `heap` boots the bench with its origin pinned, opens the sheet and prints the internal heap before and
 after; `--without-channel` builds it with PANEL_UPDATE_CHANNEL=0, where the row and the word are absent. Full lab only (a NIC). Exit 0 when every check passed.
 
 @req OTA-18
@@ -229,6 +230,27 @@ def sheet(board):
     check(health(board).get("ch") == "stable", "and the channel is still stable")
 
 
+def pinned(work, keys):
+    print("g. a pinned panel: the row asks, and the confirm is refused while the console drives the panel", flush=True)
+    stem = (work / "signed.bin").read_bytes()[bench.plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
+    running = image(work, stem, "c1", RUNNING_NUMBER, keys["a"])
+    Origin.manifests = {}
+    board = Watched(bench.flash_image(work, running[0], SIGNED_BUILD, [f"url,data,string,{ORIGIN}{stable_path(stem)}"]), psram=False)
+    try:
+        check(board.wait(r"^@@READY", 300) is not None, "the bench boots with an address pinned")
+        check(health(board).get("ch") == "pinned", "the console reports pinned")
+        check(open_sheet(board) and touch(board, "set_channel"), "the sheet opens and the channel row is tapped")
+        words = label_text(board.tree(), "set_unpinc") or ""
+        check(words.startswith("This panel follows the pinned address ") and "/stable/firmware.json" in words, f"the tap asks first ({words!r})")
+        check(touch(board, "set_unpin_go"), "the confirm can be tapped")
+        note = label_text(board.tree(), "set_channeln")
+        check(note == "an agent controls this panel", f"confirming is refused while the console drives the panel ({note!r})")
+        check(health(board).get("ch") == "pinned", "and the pin is kept")
+    finally:
+        board.stop()
+        (work / "console-pinned.log").write_text("\n".join(board.log) + "\n")
+
+
 def heap(work, keys, fresh, channel):
     """A fresh boot at idle, then the sheet open: the internal heap each time, for the build with or without the channel."""
     built = bench.SIGNED_BUILD if channel else bench.SIGNED_BUILD.parents[1] / OFF_SET / "build"
@@ -273,6 +295,7 @@ def main():
         if args.only == "switch":
             switch(work, keys)
             rollback(work, keys)
+            pinned(work, keys)
         else:
             heap(work, keys, not args.no_build, not args.without_channel)
     finally:

@@ -49,6 +49,7 @@ wifi:
   ssid: workshop
 
 store:
+  pin: https://...            # optional: the panel starts pinned to this address (NVS ota/url, as a console `follow` leaves it)
   catalogue:                  # what device.json serves, as rows
     - {id: desk, title: Desk, state: published}
 
@@ -200,7 +201,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `verb: VERB` | carrying that verb |
 | `dispatched: [VERB...]` | the panel dispatched exactly those verbs during this step, in order — and `[]` is the assertion that it dispatched none |
 | `display: active \| dim \| off` | what the panel is doing: the display timeout's own state (UI-13), which is not the same question as what its backlight is doing |
-| `follows: SUFFIX` | the channel in NVS ends with it |
+| `follows: SUFFIX` | the channel in NVS ends with it; `""` says no address is pinned |
 | `channel: NAME` | the update channel stored in NVS `ota/ch` (`stable`, `dev`, `""` when none; OTA-18) |
 | `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that; `state` is `valid`, `pending_verify` or `invalid` (rolled back) |
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |

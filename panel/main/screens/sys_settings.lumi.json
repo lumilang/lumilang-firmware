@@ -171,6 +171,53 @@
             ]
           },
           {
+            "type": "col",
+            "id": "set_unpin_ask",
+            "hidden": "{!has(pin)}",
+            "class": "info",
+            "gap": "1mm",
+            "children": [
+              {
+                "type": "label",
+                "id": "set_unpinc",
+                "width": "fill",
+                "max-lines": 4,
+                "class": "v",
+                "text": "This panel follows the pinned address {pin}. It will stop and return to the update channel, Production by default."
+              },
+              {
+                "type": "label",
+                "id": "set_unpinb",
+                "width": "fill",
+                "max-lines": 3,
+                "class": "v",
+                "text": "The plugin set it was pinned for may be replaced by the channel's set at the next update."
+              },
+              {
+                "type": "button",
+                "id": "set_unpin_go",
+                "class": "warn",
+                "text": "Return to Production",
+                "on": {
+                  "tap": {
+                    "emit": "sys.channel_unpin"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "id": "set_unpin_no",
+                "class": "row",
+                "text": "Cancel",
+                "on": {
+                  "tap": {
+                    "emit": "sys.channel_cancel"
+                  }
+                }
+              }
+            ]
+          },
+          {
             "type": "button",
             "id": "set_home",
             "class": "row",

@@ -1,0 +1,170 @@
+# A panel pinned by the console's `follow <url>` is returned to the channels from its own Settings sheet, after a confirm.
+# @req OTA-18
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-channel-pinned.yml --out /tmp/settings-channel-pinned
+#
+# A document from elsewhere cannot send the verb (SEC-20); an agent controlling the panel is refused in panel_ota.c, which
+# no host tier compiles (`panel/test/qemu_ota_channel.py`).
+
+scenario: settings-channel-pinned
+title: A pinned panel stops following its address only when the owner confirms it on the Settings sheet
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: true
+
+store:
+  pin: https://OWNER.github.io/lumilang/q3wnp/sets/abc123/firmware.json
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: a-foreign-document-cannot-unpin
+    do: doc
+    doc: plugin/host/scenarios/settings-channel-pinned.lumi.json
+    expect:
+      present: [foreign_unpin]
+
+  - name: its-button-is-dropped
+    do: tap
+    target: foreign_unpin
+    after_ms: 1000
+    expect:
+      dispatched: []
+      follows: sets/abc123/firmware.json
+
+  - name: open-the-sheet
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      resident: [set_channel]
+
+  - name: the-row-says-pinned
+    do: scroll_to
+    target: set_channel
+    expect:
+      text: {set_channelv: pinned}
+      absent: [set_unpinc]
+
+  - name: the-tap-asks-first
+    do: tap
+    target: set_channel
+    expect:
+      dispatched: [sys.channel]
+      resident: [set_unpinc, set_unpinb, set_unpin_go, set_unpin_no]
+      absent: [set_channelc]
+      text:
+        set_unpinc: This panel follows the pinned address sets/abc123/firmware.json. It will stop and return to the update channel, Production by default.
+        set_unpinb: The plugin set it was pinned for may be replaced by the channel's set at the next update.
+      follows: sets/abc123/firmware.json
+
+  - name: reach-the-buttons
+    do: scroll_to
+    target: set_unpin_no
+    expect:
+      present: [set_unpin_go, set_unpin_no]
+
+  - name: cancel-keeps-the-pin
+    do: tap
+    target: set_unpin_no
+    expect:
+      dispatched: [sys.channel_cancel]
+      absent: [set_unpinc, set_unpin_go]
+      follows: sets/abc123/firmware.json
+      channel: ""
+      ota: {fetches: 0, installs: 0, restarts: 0}
+
+  - name: ask-for-a-production-with-nothing
+    do: scroll_to
+    target: set_channel
+    expect:
+      text: {set_channelv: pinned}
+
+  - name: ask-for-a-production-with-nothing-tap
+    do: tap
+    target: set_channel
+    expect:
+      dispatched: [sys.channel]
+      resident: [set_unpin_go]
+
+  - name: reach-the-confirm-first
+    do: scroll_to
+    target: set_unpin_go
+    expect:
+      present: [set_unpin_go]
+
+  - name: production-with-nothing-keeps-the-pin
+    # Production's manifest names another application: nothing to land on, so the pin stays and the row says why.
+    do: tap
+    target: set_unpin_go
+    serves: {stable: other-app}
+    after_ms: 3000
+    expect:
+      dispatched: [sys.channel_unpin]
+      absent: [set_unpinc]
+      text: {set_channeln: nothing published for this panel}
+      follows: sets/abc123/firmware.json
+      channel: ""
+      ota: {installs: 0, restarts: 0}
+
+  - name: ask-again
+    do: scroll_to
+    target: set_channel
+    expect:
+      text: {set_channelv: pinned}
+
+  - name: ask-again-tap
+    do: tap
+    target: set_channel
+    expect:
+      dispatched: [sys.channel]
+      resident: [set_unpin_go]
+
+  - name: reach-the-confirm
+    do: scroll_to
+    target: set_unpin_go
+    expect:
+      present: [set_unpin_go]
+
+  - name: confirm-returns-to-production
+    do: tap
+    target: set_unpin_go
+    serves: {stable: same}
+    after_ms: 3000
+    expect:
+      dispatched: [sys.channel_unpin]
+      absent: [set_unpinc, set_channeln]
+      follows: ""
+      channel: stable
+      ota: {installs: 0, restarts: 0}
+
+  - name: the-row-says-production
+    do: scroll_to
+    target: set_channel
+    expect:
+      text: {set_channelv: Production}
+
+  - name: development-still-asks
+    do: tap
+    target: set_channel
+    expect:
+      dispatched: [sys.channel]
+      resident: [set_channel_go, set_channel_no]
+      absent: [set_unpinc]
+      channel: stable

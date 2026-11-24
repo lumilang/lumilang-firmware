@@ -68,6 +68,7 @@ static bool s_handed_off;
 #define VERB_CHANNEL        "sys.channel"          /* @req OTA-18 */
 #define VERB_CHANNEL_GO     "sys.channel_dev"
 #define VERB_CHANNEL_CANCEL "sys.channel_cancel"
+#define VERB_CHANNEL_UNPIN  "sys.channel_unpin"
 
 /* screens/sys_settings.lumi.json: every row is 7 mm, the floor, or a 320x240 sheet has Restart below the glass (TOUCH.md
  * rule 15); Restart sits at the far end from the rows people touch (rule 8); `on-accent` and `fg` on `surface-1`, `danger`
@@ -216,7 +217,8 @@ static void put_image(state_writer_t *writer)
 }
 
 #if PANEL_UPDATE_CHANNEL
-static bool s_channel_asking;       /* the Development confirm is showing */
+enum { ASK_NONE, ASK_DEVELOPMENT, ASK_UNPIN };
+static int s_channel_asking;        /* which confirm is showing */
 static const char *s_channel_say = "";   /* why the last switch did not happen, a literal; cleared when the sheet closes */
 
 /* @req OTA-18. Firmware channel row, the last switch's note and the Development confirm, whose words are what the owner agrees to. */
@@ -227,21 +229,32 @@ static void put_channel(state_writer_t *writer)
              : !strcmp(channel, "stable") ? "Production" : !strcmp(channel, "dev") ? "Development" : channel);
     const char *say = s_channel_say[0] ? s_channel_say : panel_ota_rolled_back()[0] ? "last try failed" : "";
     if (say[0]) put_text(writer, "note", say);
-    if (s_channel_asking) put_number(writer, "ask", 1);
+    if (s_channel_asking == ASK_DEVELOPMENT) put_number(writer, "ask", 1);
+    if (s_channel_asking == ASK_UNPIN) {   /* the pinned address after the store's origin, its last 30 characters */
+        char pinned[128];
+        panel_store_channel(pinned, sizeof pinned);
+        size_t origin = strlen(panel_store_origin());
+        const char *tail = !strncmp(pinned, panel_store_origin(), origin) ? pinned + origin : pinned;
+        put_text(writer, "pin", strlen(tail) > 30 ? tail + strlen(tail) - 30 : tail);
+    }
 }
 
-/* @req OTA-18. A tap on the row, the confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is said at the top. */
+/* @req OTA-18. A tap on the row, a confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is said at the top. */
 static bool channel_event(const char *verb)
 {
     s_channel_say = "";
     if (!strcmp(verb, VERB_CHANNEL)) {
-        if (!strcmp(panel_ota_channel(), "stable")) s_channel_asking = true;
-        else s_channel_say = panel_ota_channel_ask("stable");
+        const char *channel = panel_ota_channel();
+        s_channel_asking = !strcmp(channel, "stable") ? ASK_DEVELOPMENT : !strcmp(channel, "pinned") && !panel_ota_held() ? ASK_UNPIN : ASK_NONE;
+        if (!s_channel_asking) s_channel_say = panel_ota_channel_ask("stable");
     } else if (!strcmp(verb, VERB_CHANNEL_GO)) {
-        s_channel_asking = false;
+        s_channel_asking = ASK_NONE;
         s_channel_say = panel_ota_channel_ask("dev");
+    } else if (!strcmp(verb, VERB_CHANNEL_UNPIN)) {
+        s_channel_asking = ASK_NONE;
+        s_channel_say = panel_ota_unpin();
     } else if (!strcmp(verb, VERB_CHANNEL_CANCEL)) {
-        s_channel_asking = false;
+        s_channel_asking = ASK_NONE;
     } else {
         return false;
     }
@@ -322,7 +335,7 @@ void ui_settings_took_back(void)
 void ui_settings_hide(void)
 {
 #if PANEL_UPDATE_CHANNEL
-    s_channel_asking = false;
+    s_channel_asking = ASK_NONE;
     s_channel_say = "";
 #endif
     /* @lv-obj-del SH1 uncover_app,drop_sheet: lv_obj_remove_flag lv_obj_remove_event_cb lv_obj_add_flag lv_obj_delete_async -> lumilang_layer_close */

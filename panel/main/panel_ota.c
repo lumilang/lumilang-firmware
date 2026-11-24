@@ -156,6 +156,7 @@ uint32_t panel_ota_progress_count(void) { return s_progress; }
 #if PANEL_UPDATE_CHANNEL
 /* @req OTA-18. A switch is asked on any task and made on the OTA task, which has the stack for TLS. */
 static volatile int s_channel_ask = -1;      /* the store_channel_t asked for, -1 when none */
+static volatile bool s_channel_unpin;        /* the asked switch also erases the pinned address once it is made */
 static const char *s_channel_note = "";      /* what the last switch came to; always a literal */
 static volatile uint32_t s_channel_serial;   /* moves when the note or the channel does, so an open sheet redraws */
 #endif
@@ -828,6 +829,7 @@ static __attribute__((noinline)) manifest_t fetch_followed(const char *condition
 static __attribute__((noinline)) manifest_t channel_switch(char *version, size_t version_size, char *bin, size_t bin_size)
 {
     store_channel_t channel = (store_channel_t) s_channel_ask;
+    bool unpin = s_channel_unpin;
     char url[256], set[32] = "";
     bool answered = s_origin_answered;   /* an origin this panel does not follow yet proves nothing to probation */
     manifest_t got = MANIFEST_FAILED;
@@ -839,6 +841,7 @@ static __attribute__((noinline)) manifest_t channel_switch(char *version, size_t
     }
     if (got == MANIFEST_FOUND) {
         panel_nvs_text_set(OTA_SPACE, "ch", store_channel_name(channel));
+        if (unpin) panel_nvs_erase(OTA_SPACE, "url");   /* only now: a channel with nothing for this panel keeps the pin */
         if (channel == STORE_CHANNEL_DEV) {
             panel_nvs_erase(OTA_SPACE, "push_ok");
         }
@@ -1046,19 +1049,30 @@ void panel_ota_start(panel_ota_cb_t progress)
 #if PANEL_UPDATE_CHANNEL
 /* @req OTA-18. NULL once a switch to `name` is under way, else why it was refused here and now. A switch to dev is
  * refused while an agent controls the panel (DEV-41): a touch it sent cannot be told from the owner's. It never lifts
- * a hold. */
-const char *panel_ota_channel_ask(const char *name)
+ * a hold. `unpin` lets it start from a pinned address, which the OTA task erases only with the switch. */
+static const char *channel_ask(const char *name, bool unpin)
 {
     store_channel_t channel;
     if (!store_channel_parse(name, &channel)) return "no such channel";
-    if (nvs_named("url")) return "pinned address";
+    if (nvs_named("url") && !unpin) return "pinned address";
     if (held()) return "hand build - held";
     if (channel == STORE_CHANNEL_DEV && panel_agent_control_taken()) return "an agent controls this panel";
     if (!panel_wifi_is_connected()) return "no network yet";
     if (!panel_ota_claim()) return "an update is running";
     s_channel_note = "";
     s_channel_ask = channel;
+    s_channel_unpin = unpin;
     start_claimed(NULL);
     return NULL;
+}
+
+const char *panel_ota_channel_ask(const char *name) { return channel_ask(name, false); }
+
+/* @req OTA-18. Leaves the pinned address for Production: the same switch, whose fetch of Production's manifest decides;
+ * a manifest with nothing for this panel keeps the pin. */
+const char *panel_ota_unpin(void)
+{
+    if (panel_agent_control_taken()) return "an agent controls this panel";
+    return channel_ask("stable", true);
 }
 #endif

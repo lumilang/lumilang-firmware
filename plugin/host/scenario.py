@@ -482,7 +482,7 @@ def _unmet(what, got, expected):
 def _grade_followed(step, want):
     """The sentences for what the panel follows (`follows`, the stored `channel`) and what its OTA doubles did (`ota`)."""
     bad = []
-    if "follows" in want and not step["follow"].endswith(want["follows"]):
+    if "follows" in want and not (step["follow"].endswith(want["follows"]) if want["follows"] else step["follow"] == ""):
         bad.append(_unmet("the channel this panel follows", step["follow"], want["follows"]))
     if "channel" in want and step.get("channel") != want["channel"]:   # @req OTA-18
         bad.append(_unmet("the update channel stored", step.get("channel"), want["channel"]))
@@ -752,7 +752,7 @@ def run(harness, path, out_directory, build_only=False):
     steps = scn["steps"]
     todo, index, records = list(steps), 0, []
     current = [name for name, im in images.items() if im.get("boots")][0]
-    follow, probation, run_s = "", False, 0.0
+    follow, probation, run_seconds = store.get("pin", ""), False, 0.0
 
     while todo:
         im = images[current]
@@ -801,7 +801,7 @@ def run(harness, path, out_directory, build_only=False):
         r = subprocess.run([str(im["exe"]), "--run", str(runfile),
                             "--out", str(out)],
                            capture_output=True, text=True)
-        run_s += time.time() - t1
+        run_seconds += time.time() - t1
         sys.stderr.write(r.stderr)
         got = segment(r.stdout)
         if r.returncode and not got:
@@ -886,7 +886,7 @@ def run(harness, path, out_directory, build_only=False):
     print(f"\nscenario {scn['scenario']}: {shots} step(s), "
           f"{len(images)} image(s), {fails} unmet expectation(s), "
           f"{time.time() - t0:.1f}s wall clock "
-          f"({run_s:.1f}s of it running the OS), "
+          f"({run_seconds:.1f}s of it running the OS), "
           f"screens in {out}")
     return 1 if fails else 0
 
