@@ -18,6 +18,9 @@ const {BOARD, STRONG, WEAK, SCAN, SIGNED, consentPage} = require('./test_page_fp
 const {probe, service: repairService, OPTIONS} = require('./test_page_probefirst');
 const {clickValue} = require('./pageanswer');
 
+// `--lang de` runs the tours and the browser in German; the budget and the order are checked in either.
+const LANGUAGE = process.argv.includes('--lang') ? process.argv[process.argv.indexOf('--lang') + 1] : 'en', LANGUAGE_TAG = LANGUAGE === 'de' ? 'de-DE' : 'en-US';
+
 const LISTED = 'esp32-4848s040c';
 const FOCUS_LINE = '    firstControl(card).focus();\n';
 const CLEAR_LINE = "    if (!filled) for (const id of SLOTS) $(id).innerHTML = '';\n";
@@ -31,8 +34,12 @@ const BUDGET = {headingWords: 8, sentences: 2, words: 35, summaryLines: 2, detai
 const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
 const SAFETY_PARTS = ['detectNote', 'probeWarn', 'fpChoice', 'detectWrites', 'detectHow', 'detectMoreHead'];
 const markup = element => element.innerHTML || String(element.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+// The blocks under a card's body (WEB-100): the progress block with its time, the unplug note and Details, and the first flash's line.
+const STATE_PARTS = ['progress', 'flashDetailsHead', 'progStatus', 'progPct', 'progLeft', 'progHelp', 'progStop', 'unplug', 'flashDetails', 'flashSaid'];
+const stateOf = page => Object.assign(Object.fromEntries(STATE_PARTS.map(id => [id, {hidden: page.$(id).hidden === true, text: String(page.$(id).textContent || '')}])),
+  {progMsg: {hidden: false, text: page.$('progress').querySelector('.msg').textContent}, progView: {hidden: page.$('progress').dataset.vh === '1', text: page.$('progress').dataset.state || ''}});
 const snapshot = (page, label, parts = STEP_PARTS) => ({label, card: page.$('cards').dataset.card, run: !!page.$('cards').dataset.run, back: page.$('cardBack').textContent,
-  html: Object.fromEntries(parts.map(id => [id, markup(page.$(id))]))});
+  html: Object.fromEntries(parts.map(id => [id, markup(page.$(id))])), state: stateOf(page)});
 const ASK = (question, options) => ({kind: 'ask', id: 'ask.' + question, question_key: 'step.ask.' + question, options, why: ''});
 const RUN_STEPS = [ASK('shape', ['rect', 'round', 'dont_know']), ASK('touch', []), ASK('diagonal', ['3.5', '7', 'other', 'dont_know']), ASK('photo', []), SIGNED('dlc35010r', '7,8')];
 const ASKED = new RegExp('data-ask="([^"]+)"');
@@ -48,7 +55,7 @@ function pressOn(page) {
 }
 // One detection run, card by card: the safety card, Start detection, then every card the run shows until the offer to install.
 async function detectionRun(options = {}) {
-  const page = await detectPage({probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, steps: probeSteps()}, mutate: options.mutate,
+  const page = await detectPage({lang: LANGUAGE, probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, steps: probeSteps()}, mutate: options.mutate,
     service: fpSession.service({candidates: [STRONG], steps: RUN_STEPS.map(step => Object.assign({}, step))})});
   await page.clock.advance(60);
   await openDetect(page);
@@ -67,7 +74,7 @@ async function detectionRun(options = {}) {
 // A chosen board's test: its consent, the stripes, the four fills and the corner picture, and the failure card after an answer no setting mends.
 const PREVIEWS = {stripes: 'stripes', blue: 'fill-blue', red: 'fill-red', green: 'fill-green', white: 'fill-white', letter: 'letter'};
 async function drawRun() {
-  const page = await detectPage({probe: {mode: 'boot-report', hello: HELLO, steps: probe()}, builds: DRAW_BUILDS, service: repairService()});
+  const page = await detectPage({lang: LANGUAGE, probe: {mode: 'boot-report', hello: HELLO, steps: probe()}, builds: DRAW_BUILDS, service: repairService()});
   pickBoard(page, LISTED);
   await page.install('new', {chip: 'ESP32-S3'});
   for (let spent = 0; spent < 120 && !page.step().includes('id="testTry"'); spent++) await page.clock.advance(250);
@@ -92,7 +99,7 @@ const withFinding = service => async (url, init) => {
 // The bars question as the service path asks it: stripes seen, the third bar, the right bar (WEB-88).
 async function barsRun() {
   const draw = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw bars hold=60000'], why: ''};
-  const page = await fpSession({fp: BOARD, identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [draw]})});
+  const page = await fpSession({fp: BOARD, identify: true, page: {lang: LANGUAGE_TAG}, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [draw]})});
   const shots = [snapshot(page, 'bars-seen')];
   clickValue(page, 'yes'); shots.push(snapshot(page, 'bars-third'));
   clickValue(page, 'yellow'); shots.push(snapshot(page, 'bars-right'));
@@ -103,19 +110,36 @@ async function lampRun() {
   const shots = [];
   for (const [label, command] of [['lamp-pixels', 'lamp white=1 hold=20000 blink=1000'], ['lamp-backlight', 'lamp pins=5:1 white=1 hold=20000 blink=1000'], ['lamp-bare', 'lamp hold=20000']]) {
     const step = {kind: 'lamp', why: '', question: {id: 'lamp.lit', text: 'Is it lit? (the service)', options: ['lit', 'dark'].map(value => ({value, label: value}))}, commands: [command]};
-    const page = await consentPage({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, step]})});
+    const page = await consentPage({page: {lang: LANGUAGE_TAG}, svc: fpSession.service({candidates: [WEAK], steps: [SCAN, step]})});
     page.click('fpTry');
     await page.clock.advance(100);
     shots.push(snapshot(page, label));
   }
   return shots;
 }
+// The touch card as the owner met it, the first flash's line still set: no square yet, then squares one after another on a resistive and on a capacitive controller, and a silent wait (WEB-100).
+const TOUCH_MAP = 'lamp map id=dlc35010r ctrl=ST7789 bus=spi sig=14,13,12,15,2,-1,21', SQUARES = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const squareNote = id => ({t: 'note', msg: 'touch the GREEN square (' + id + ') until it goes'});
+async function touchRun(label, command, squares, silentMs = 0) {
+  const words = require('./i18n/fingerprint.' + LANGUAGE + '.json');
+  const page = await fpSession({fp: BOARD, identify: true, agree: true, page: {lang: LANGUAGE_TAG}, steps: probeSteps([], () => null),
+    svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [{kind: 'touch', commands: ['lamp map clear', TOUCH_MAP, command], board: 'dlc35010r', line: 'L-b', why: ''}]})});
+  await page.clock.advance(1000);
+  page.$('flashSaid').textContent = 'ESP32-S3, 16 MB ' + (LANGUAGE === 'de' ? 'Flash' : 'flash') + ': ' + words['flash.first.combined'];
+  page.$('flashSaid').hidden = false;
+  for (const id of SQUARES.slice(0, squares)) { page.sim.say(squareNote(id)); await page.clock.advance(100); }
+  await page.clock.advance(silentMs);
+  return snapshot(page, label);
+}
+const SPI_TOUCH = 'touch spi cs=33', I2C_TOUCH = 'touch i2c sda=38 scl=39 ctrl=GT911';
+const touchRuns = async () => [await touchRun('touch-start', SPI_TOUCH, 0), await touchRun('touch-spi-2', SPI_TOUCH, 2), await touchRun('touch-spi-silent', SPI_TOUCH, 2, 11000), await touchRun('touch-i2c-3', I2C_TOUCH, 3)];
+
 // Every card a run can show, once: the browser replays these.
 async function cardTour() {
   const {shots} = await detectionRun();
-  const none = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})});
-  const unknown = await fpSession({fp: BOARD, identify: true, svc: withFinding(fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
-  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun(), await barsRun(), await lampRun());
+  const none = await fpSession({fp: BOARD, identify: true, page: {lang: LANGUAGE_TAG}, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})});
+  const unknown = await fpSession({fp: BOARD, identify: true, page: {lang: LANGUAGE_TAG}, svc: withFinding(fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
+  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun(), await barsRun(), await lampRun(), await touchRuns());
 }
 
 async function shellScenarios({check, scenario}) {
@@ -183,7 +207,7 @@ async function runScenarios({check, scenario}) {
 
   await scenario('the safety card holds the bullets and Start detection; on every later card the CSS hides them, and on the safety card the run’s body (WEB-58)', async function safetyHidden() {
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
-    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice),#cards[data-card="detect"] #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
+    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
     const {shots} = await detectionRun();
     check(count(shots[0].html.probeWarn, '<li') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
           'three bullets, Start detection in the primary slot, the session form behind the link: ' + shots[0].html.slotLink);
@@ -306,7 +330,7 @@ function overBudget(budget) {
   const bullets = blocks.filter(node => node.tagName === 'LI'), text = blocks.filter(node => node.tagName !== 'LI').map(node => node.textContent.trim()).join(' ');
   const sentences = (text.match(new RegExp('[^.!?]+[.!?]+(?=\\s|$)', 'g')) || []).length, words = text.split(new RegExp('\\s+')).filter(Boolean).length;
   const heading = card.querySelector('.card-head h2').textContent.trim().split(new RegExp('\\s+')).length, summary = card.querySelector('.card-summary');
-  const details = [...body.querySelectorAll('details')].filter(shown), controls = [...body.querySelectorAll('button, input, select, textarea')].filter(shown).filter(node => !node.closest('.fpaskgrid'));
+  const details = [...body.querySelectorAll('details:not(#flashDetails)')].filter(shown), controls = [...body.querySelectorAll('button, input, select, textarea')].filter(shown).filter(node => !node.closest('.fpaskgrid'));
   if (heading > budget.headingWords) problems.push('heading of ' + heading + ' words');
   if (summary && (summary.innerHTML.split('<br>').length > budget.summaryLines || summary.scrollHeight > summary.clientHeight + 1)) problems.push('summary over two lines');
   if (sentences > (safety ? budget.safetySentences : budget.sentences)) problems.push(sentences + ' sentences: ' + text.slice(0, 120));
@@ -316,11 +340,23 @@ function overBudget(budget) {
   if (controls.length > budget.bodyControls) problems.push(controls.length + ' controls in the body outside the answer grid');
   return problems;
 }
+// WEB-100: where the person acts, the body leads the card and what sits under it is quiet; on any card the heading is whole. Runs in the page.
+function directionProblems(acting, name) {
+  const problems = [], visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  const heading = document.querySelector('#side .card-head h2'), body = document.getElementById('fpBox'), progress = document.getElementById('progress'), unplug = document.getElementById('unplug');
+  if (['touch', 'ask', 'look', 'listen'].includes(name) && heading.scrollWidth > heading.clientWidth + 1) problems.push('the heading is cut off: ' + heading.textContent.trim());
+  if (!acting.includes(name)) return problems;
+  const size = node => parseFloat(getComputedStyle(node).fontSize);
+  if (visible(progress) && body.getBoundingClientRect().top > progress.getBoundingClientRect().top) problems.push('the body is below the progress block');
+  if ([...progress.querySelectorAll('.prow, .msg')].some(visible)) problems.push('the bar or its message shows on a card that asks');
+  if (visible(unplug) && (size(unplug) >= size(heading) || getComputedStyle(unplug).fontWeight >= 600 || parseFloat(getComputedStyle(unplug).borderTopWidth) > 0)) problems.push('the unplug note is louder than a note');
+  return problems;
+}
 // The content a person sees on the visible card: the body's text and controls and the slots' buttons, Back aside.
 function noteVisible() {
   const card = [...document.querySelectorAll('.screen-card')].find(node => node.getClientRects().length);
   const shown = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('details:not([open]) > :not(summary)');
-  window.cardSeen = [...card.querySelectorAll('.card-body p, .card-body li, .card-body button, .card-body input, .card-body details, .card-actions button:not(#cardBack)')].filter(shown);
+  window.cardSeen = [...card.querySelectorAll('.card-body p, .card-body li, .card-body button, .card-body input, .card-body details, .card-actions button:not(#cardBack)')].filter(shown).filter(node => !node.closest('#progress'));   // the progress block is the page's, not the card before
 }
 // What of the last card is still visible on this one.
 function leftovers() {
@@ -330,6 +366,13 @@ function leftovers() {
 // A run card from the harness, drawn into the real page: the safety card's parts once, every later card's head, summary, body and slots.
 function replay(shot) {
   for (const [id, html] of Object.entries(shot.html)) document.getElementById(id).innerHTML = html;
+  for (const [id, shown] of Object.entries(shot.state)) {
+    if (id === 'progMsg') { document.querySelector('#progress .msg').textContent = shown.text; continue; }
+    if (id === 'progView') { document.getElementById('progress').dataset.state = shown.text; if (shown.hidden) document.getElementById('progress').dataset.vh = '1'; else delete document.getElementById('progress').dataset.vh; continue; }
+    const node = document.getElementById(id);
+    node.hidden = shown.hidden;
+    if (!['progress', 'flashDetails'].includes(id)) node.textContent = shown.text;
+  }
   const cards = document.getElementById('cards');
   cards.dataset.card = shot.card;
   if (shot.run) cards.dataset.run = 'on'; else delete cards.dataset.run;
@@ -337,6 +380,8 @@ function replay(shot) {
   document.getElementById('boardCard').hidden = true;
   document.getElementById('cardBack').textContent = shot.back;
 }
+const ACTING = ['ask', 'look', 'touch', 'listen', 'offer', 'test'];   // the cards where the person acts (WEB-100)
+const LAST = () => { const body = document.getElementById('fpBox'); body.parentNode.appendChild(body); };   // the body after the progress block
 const STEPS = [
   ['load', () => {}],
   ['pick', () => document.querySelector('#boardList [data-pick]').click()],
@@ -369,7 +414,7 @@ async function walkSteps(page, label, shots, plant) {
     const seen = await page.evaluate(measure);
     first[seen.card] = first[seen.card] || seen;
     problems.push(...stepProblems(step, seen, first[seen.card], first[Object.keys(first)[0]], label.includes('reduce') && animating));
-    if (shots && ['load', 'pick', 'detect'].includes(step)) await page.screenshot({path: path.join(shots, 'cards-' + label + '-' + step + '.png')});
+    if (shots && ['load', 'pick', 'detect'].includes(step)) await page.screenshot({path: path.join(shots, 'cards-' + LANGUAGE + '-' + label + '-' + step + '.png')});
     console.log('      ' + step.padEnd(14) + seen.card.padEnd(8) + 'actions ' + seen.actions + '  focus ' + seen.focus);
   }
   return problems;
@@ -385,11 +430,11 @@ async function walkTour(page, tour, label, shots, plant) {
     const seen = await page.evaluate(measure), over = await page.evaluate(overBudget, BUDGET), left = await page.evaluate(leftovers);
     if (shot.card !== 'detect') rows = rows || seen;   // the safety card lays itself out around its button (WEB-76)
     if (shot.card !== 'detect') for (const row of ['head', 'body', 'actions', 'slots']) if (seen[row] !== rows[row]) problems.push(shot.label + ': the ' + row + ' moved ' + rows[row] + ' -> ' + seen[row]);
-    for (const problem of over) problems.push(shot.label + ': over budget, ' + problem);
+    for (const problem of over.map(found => 'over budget, ' + found).concat(await page.evaluate(directionProblems, ACTING, shot.card))) problems.push(shot.label + ': ' + problem);
     if (seen.start) problems.push(...startProblems(shot.label, Object.assign(seen.start, {focused: true})));   // a replay has no focus to judge; the steps walk does
     if (shot !== tour[0] && left.length) problems.push(shot.label + ': still visible from the card before: ' + left.join(', '));
     if (seen.overflow > 0) problems.push(shot.label + ': the page scrolls sideways by ' + seen.overflow);
-    if (shots) await page.screenshot({path: path.join(shots, 'card-' + label + '-' + shot.label + '.png')});
+    if (shots) await page.screenshot({path: path.join(shots, 'card-' + LANGUAGE + '-' + label + '-' + shot.label + '.png')});
     console.log('      ' + shot.label.padEnd(14) + shot.card.padEnd(8) + (over.length ? 'OVER ' + over.join('; ') : 'in budget'));
   }
   return problems;
@@ -407,6 +452,7 @@ async function answerRequest(request, boards) {
 async function openPage(browser, file, width, scheme, motion) {
   const page = await browser.newPage(), boards = fakeBoards();
   await page.setViewport({width, height: width === 400 ? 800 : 900});
+  await page.evaluateOnNewDocument(tag => Object.defineProperty(navigator, 'language', {get: () => tag}), LANGUAGE_TAG);
   await page.emulateMediaFeatures([{name: 'prefers-color-scheme', value: scheme}, {name: 'prefers-reduced-motion', value: motion}]);
   await page.setRequestInterception(true);
   page.on('request', request => answerRequest(request, boards));
@@ -499,6 +545,7 @@ async function browserCheck(shots) {
     failures += reportMutant('a removed button', await walkSteps(mutant, width + '-mutant', null, () => document.getElementById('detectOpen').remove()));
     failures += reportMutant('a third sentence', (await walkTour(mutant, tour.slice(1, 2), width + '-mutant', null, EXTRA_TEXT)).filter(problem => problem.includes('over budget')));
     failures += reportMutant('the safety text on a later card', (await walkTour(mutant, tour.slice(0, 2), width + '-mutant', null, SHOW_SAFETY)).filter(problem => problem.includes('still visible')));
+    failures += reportMutant('the action after the progress block', (await walkTour(mutant, tour.filter(shot => shot.label === 'touch-spi-2'), width + '-mutant', null, LAST)).filter(problem => problem.includes('below the progress')));
     await mutant.close();
     const small = await open(width, 'dark', 'no-preference');
     failures += reportMutant('a small Start detection', (await walkSteps(small, width + '-mutant', null, SMALL_START)).filter(problem => problem.includes('small')));

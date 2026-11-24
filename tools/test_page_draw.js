@@ -17,9 +17,9 @@ const attributes = (page, name) => Array.from(html(page).matchAll(new RegExp(nam
 const buttons = page => Array.from(html(page).matchAll(/<button[^>]*id="fpAnswer\d+"[^>]*>([^<]*)<\/button>/g), found => found[1]);
 const WORDS = {
   'en-US': {bars: 'Four vertical bars, from left to right: red, green, blue, white.', question: 'Do you see coloured vertical stripes on the screen?', labels: ['Yes, coloured stripes', 'No, the screen is dark or empty', 'Something else, such as noise or other shapes', 'I do not know'],
-            fill: {blue: 'A completely blue screen.', red: 'A completely red screen.', green: 'A completely green screen.', white: 'A completely white screen.'}, stripes: 'Sixteen vertical stripes numbered 1 to 16', at: 'which stripe is black?', steady: 'A fully lit white screen.', blink: 'takes 1 s', blinkTwo: 'takes 2 s'},
+            fill: {blue: 'A completely blue screen.', red: 'A completely red screen.', green: 'A completely green screen.', white: 'A completely white screen.'}, stripes: 'Sixteen vertical stripes numbered 1 to 16', at: 'Which stripe is black, counting from the left?', steady: 'A fully lit white screen.', blink: 'takes 1 s', blinkTwo: 'takes 2 s'},
   'de-DE': {bars: 'Vier senkrechte Balken, von links nach rechts: Rot, Grün, Blau, Weiß.', question: 'Siehst du farbige senkrechte Streifen auf dem Bildschirm?', labels: ['Ja, farbige Streifen', 'Nein, der Bildschirm ist dunkel oder leer', 'Etwas anderes, zum Beispiel Rauschen oder andere Formen', 'Ich weiß es nicht'],
-            fill: {blue: 'Ein ganz blauer Bildschirm.', red: 'Ein ganz roter Bildschirm.', green: 'Ein ganz grüner Bildschirm.', white: 'Ein ganz weißer Bildschirm.'}, stripes: 'Sechzehn senkrechte Streifen', at: 'welcher Streifen ist schwarz?', steady: 'Ein voll leuchtender weißer Bildschirm.', blink: 'dauert 1 s', blinkTwo: 'dauert 2 s'}};
+            fill: {blue: 'Ein ganz blauer Bildschirm.', red: 'Ein ganz roter Bildschirm.', green: 'Ein ganz grüner Bildschirm.', white: 'Ein ganz weißer Bildschirm.'}, stripes: 'Sechzehn senkrechte Streifen', at: 'Welcher Streifen ist schwarz, von links gezählt?', steady: 'Ein voll leuchtender weißer Bildschirm.', blink: 'dauert 1 s', blinkTwo: 'dauert 2 s'}};
 
 // What a bars card must show, as booleans; the planted slips below each turn one false.
 const barsChecks = async (language, mutate) => {
@@ -71,10 +71,10 @@ module.exports = async function drawScenarios({check, scenario}) {
     }
     const page = await open('bars');
     clickValue(page, 'yes');
-    check(plain(page).join(' ').includes('third bar from the left should be blue') && marked(page) === '1:blue' && attributes(page, 'data-asking').length === 1 && !page.sim.sent.includes('@1 yes'),
+    check(plain(page).join(' ').includes('third bar from the left? It should be blue') && marked(page) === '1:blue' && attributes(page, 'data-asking').length === 1 && !page.sim.sent.includes('@1 yes'),
           'the third bar is asked, marked blue, nothing sent yet: ' + marked(page) + ' ' + page.sim.sent.slice(-1));
     clickValue(page, 'blue');
-    check(plain(page).join(' ').includes('bar on the right should be white') && marked(page) === '1:white', 'then the right bar, marked white: ' + marked(page));
+    check(plain(page).join(' ').includes('bar on the right? It should be white') && marked(page) === '1:white', 'then the right bar, marked white: ' + marked(page));
     // The owner's photo: the third bar yellow and the right bar orange-red, which fits no row, goes on as garbled, not as an answer a row names.
     const lilac = await open('bars');
     for (const choice of ['yes', 'yellow', 'other']) clickValue(lilac, choice);

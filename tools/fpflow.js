@@ -343,12 +343,11 @@ function makeFingerprint(env) {
   }
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
-  const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines});
+  const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines}), Touch = makeTouchWatch(env, () => loop.step, () => renderStep());
   const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', display_id: 'tid', xpt2046: 'xpt2046', touch: 'touch'};
-  const REASONS = ['timeout', 'misses', 'digits', 'restarted', 'user'];
   const TOUCH_MS = 90000;   // four marks, each waits 20 s at the probe
   const nameOf = id => boardName(id, env.boards, F.lib);
 
@@ -377,6 +376,7 @@ function makeFingerprint(env) {
   // A probe line during a step: its question opens, its record or an `err` ends the console line in flight.
   function stepLine(step, line) {
     if (step.after) step.seen.push(line);
+    Touch.note(step, line);
     if (line.t === 'ask' && Number.isInteger(line.seq) && Array.isArray(line.opts)) { step.asking = line; renderStep(); return; }
     const command = step.commands[step.at] || '';
     const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
@@ -408,7 +408,7 @@ function makeFingerprint(env) {
   }
   // Back on a run's card is Stop: nothing more is driven, drawn or sent for this run.
   function stop() {
-    env.clearTimeout(loop.timer); env.clearTimeout(F.timer); env.left(0); loop.step = null; Object.assign(F, {active: false, halted: true});
+    env.clearTimeout(loop.timer); Touch.clear(); env.clearTimeout(F.timer); env.left(0); loop.step = null; Object.assign(F, {active: false, halted: true});
     if (trial.job) stopTest(); running(false); env.waiting(false);
     Listen.stop();
   }
@@ -464,13 +464,13 @@ function makeFingerprint(env) {
   function runStep(step) {
     if (step.kind === 'touch' && !step.after) step = Object.assign({}, step, {after: seen => touchRead(step, seen)});
     running(true);
-    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, seen: []};
+    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, seen: [], marks: [], stalled: false};
     sendNext();
   }
   const COMMAND_WAIT_MS = 30000, PROBE_BAR_FROM = 10, PROBE_BAR_TO = 90;   // @req WEB-81
   function sendNext() {
     const step = loop.step;
-    env.clearTimeout(loop.timer); env.left(0);
+    env.clearTimeout(loop.timer); Touch.clear(); env.left(0);
     if (step.at >= step.commands.length) {
       loop.step = null;
       if (step.after) { step.after(step.seen); return; }
@@ -483,7 +483,7 @@ function makeFingerprint(env) {
       if (loop.step !== step) return;
       env.warn('[no answer to "' + command + '" after ' + (hold + COMMAND_WAIT_MS) / 1000 + ' s]'); step.slow = true; step.at++; sendNext();
     }, hold + COMMAND_WAIT_MS);
-    env.bar(PROBE_BAR_FROM + (PROBE_BAR_TO - PROBE_BAR_FROM) * step.at / step.commands.length); env.left((hold + COMMAND_WAIT_MS) / 1000);
+    env.bar(PROBE_BAR_FROM + (PROBE_BAR_TO - PROBE_BAR_FROM) * step.at / step.commands.length); env.left((hold + COMMAND_WAIT_MS) / 1000); Touch.arm(step, command);
     renderStep();
     env.send(command);
   }
@@ -528,7 +528,7 @@ function makeFingerprint(env) {
     const {line, board} = loop.installed, kept = !!message && message.state === 'kept' && message.input !== 'skipped';
     loop.installed = null;
     if (kept) attempt('kept', null, message.input === 'touch' || touchPassedOf(board) ? [{kind: 'touch.answering', value: true, origin: 'measured'}] : [], line);
-    else if (message && message.state === 'reverted') attempt('reverted', REASONS.includes(message.reason) ? message.reason : null, [], line);
+    else if (message && message.state === 'reverted') attempt('reverted', ['timeout', 'misses', 'digits', 'restarted', 'user'].includes(message.reason) ? message.reason : null, [], line);
     else attempt('unknown', message && message.state === 'kept' ? 'user' : null, [], line);
     return nextCandidate(kept);
   }
@@ -1178,7 +1178,7 @@ function confirmNote(confirm, message, translate) {
 }
 function confirmHeadHtml(confirm, seconds, tx) {
   const touch = confirm.input === 'touch', typed = typedInput(confirm);
-  return '<strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + (seconds === null ? tx('confirm.patient') : tx('confirm.left', {seconds}));
+  return '<strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> <span class="hint">' + (seconds === null ? tx('confirm.patient') : tx('confirm.left', {seconds})) + '</span>';
 }
 // Everything below that line; it holds the code field, so it is drawn again only when it differs.
 function confirmCardHtml(confirm, tx, escapeHtml) {
@@ -1951,11 +1951,44 @@ function deviceExtras(raw, hello) {
 function notFoundHtml(form, tx) {
   return '<div id="fpNotFound"><p>' + tx('loop.notfound') + '</p><details id="fpImport"><summary>' + tx('cards.details') + '</summary><p>' + tx('not.import') + '</p>' + form + '</details></div>';
 }
+// @req WEB-100 - the touch card's body: the four squares as a small screen, how many are done and where the green one is, then only the hints that apply.
+const TOUCH_MARKS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'], TOUCH_STALL_MS = 10000;
+// The probe notes each square as it draws it, so the one before was reached; no new square for TOUCH_STALL_MS adds the hint to press firmly and tap the board.
+function makeTouchWatch(env, current, redraw) {
+  let timer = null;
+  const arm = step => {
+    env.clearTimeout(timer);
+    step.stalled = false;
+    timer = env.setTimeout(() => { if (current() === step) { step.stalled = true; redraw(); } }, TOUCH_STALL_MS);
+  };
+  return {clear: () => env.clearTimeout(timer), arm: (step, command) => { if (command.startsWith('touch ')) arm(step); },
+    note: (step, line) => {
+      const mark = step.kind === 'touch' && line.t === 'note' && TOUCH_MARKS.find(id => String(line.msg).includes('(' + id + ')'));
+      if (!mark) return;
+      if (!step.marks.includes(mark)) step.marks.push(mark);
+      arm(step);
+      if (current() === step) redraw();
+    }};
+}
+const RESISTIVE_TOUCH = new RegExp('^touch\\s+spi\\b|\\b(?:XPT2046|STMPE610|ADS7846|TSC2046|TSC2007|NS2009|AR1021)\\b', 'i');
+function touchCardHtml(step, tx) {
+  const done = Math.max(0, step.marks.length - 1), now = step.marks[step.marks.length - 1];
+  const squares = TOUCH_MARKS.map((id, index) => '<i data-state="' + (index < done ? 'done' : id === now ? 'now' : 'todo') + '">' + (index < done ? '\u2713' : '') + '</i>').join('');
+  const resistive = step.commands.some(command => command.startsWith('touch ') && RESISTIVE_TOUCH.test(command));
+  return '<div id="fpLoop"><div class="fptouch"><span class="fpmap" id="fpTouchMap" role="img" aria-label="' + tx('touch.map', {done}) + '">' + squares + '</span>' +
+    '<p class="fptouchcount" id="fpTouchCount" aria-live="polite"><strong>' + tx('touch.count', {done}) + '</strong><span>' + (now ? tx('touch.at', {corner: tx('corner.' + now)}) : tx('touch.coming')) + '</span></p></div>' +
+    (resistive ? '<p class="hint" id="fpTouchResistive">' + tx('touch.resistive') + '</p>' : '') +
+    (step.stalled ? '<p class="hint" id="fpTouchStalled">' + tx('touch.stalled') + '</p>' : '') + '</div>';
+}
 // A probe step's card: the question's own (look with a preview) while the probe asks, the touch test's, else probing with Not this beside a candidate.
 function stepView(step, parts, board, tx, button) {
   const beside = board ? ' data-board="' + board + '"' : '';
   if (parts) return [parts.preview ? 'look' : 'ask', '<div id="fpLoop"' + beside + '>' + parts.body + '</div>', parts.slots];
-  if (step.kind === 'touch' && step.after) return ['touch', '<div id="fpLoop"><p>' + tx('touch.body') + '</p></div>', {head: tx('touch.head')}];
+  if (step.kind === 'touch' && step.after) {
+    const refresh = !!step.drawn;
+    step.drawn = true;
+    return ['touch', touchCardHtml(step, tx), {head: tx('touch.head'), refresh}];
+  }
   return ['probing', '<div id="fpLoop"' + beside + '><p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>' + (step.slow ? '<p class="hint" id="fpSlow">' + tx('loop.slow') + '</p>' : '') + (board ? '<p class="hint">' + tx('loop.measuring') + '</p>' : '') + '</div>',
     board ? {secondary: button('fpNo', 'loop.no', 'btn ghost')} : {}];
 }

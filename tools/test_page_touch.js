@@ -2,6 +2,7 @@
 // @req SRV-62
 // @req WEB-75
 // @req WEB-77
+// @req WEB-100
 // @req HW-107
 // The touch question, the touch step and the verdicts a confirmed setup rests on: the page asks in its own words, drives the probe's `touch` line
 // after the person agreed, says what failed or could not be checked and offers retry, "no touch" or another board but never a way past, carries the
@@ -10,14 +11,14 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {fpSession, probeSteps, TOUCH_PASSED, confirmOnGlass, API, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own export
+const {fpSession, probeSteps, TOUCH_PASSED, confirmOnGlass, API, BOARDS_FIXTURE, generatePage} = require('./pageharness');   // namecheck: ok the harness's own export
 const {BOARD, STRONG, plain, inBox, asked} = require('./test_page_fp');
 
 const askStep = () => ({kind: 'ask', id: 'ask.touch', question_key: 'step.ask.touch', options: ['yes', 'no'], answer: 'touch', why: 'LEAK-service-text'});
 const MAP = 'lamp map id=dlc35010r ctrl=ST7789 bus=spi sig=14,13,12,15,2,-1,21';
 const touchStep = (extra = {}) => Object.assign({kind: 'touch', commands: ['lamp map clear', MAP, 'touch spi cs=33'], board: 'dlc35010r', line: 'L-b', why: 'the line declares a touch part'}, extra);
-const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Touch the marks', 'Touch was not confirmed', 'Try again', 'Touch could not be checked on this board.', 'This blocks the confirmation'],
-                   ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Berühre die Markierungen', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen', 'Touch ließ sich auf diesem Board nicht prüfen.', 'Das blockiert die Bestätigung']];
+const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Tap the green square.', 'Touch was not confirmed', 'Try again', 'Touch could not be checked on this board.', 'This blocks the confirmation'],
+                   ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Tippe auf das grüne Quadrat.', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen', 'Touch ließ sich auf diesem Board nicht prüfen.', 'Das blockiert die Bestätigung']];
 const failed = hits => ({t: 'touch', bus: 'spi', outcome: 'failed', cause: null, cs: 33, hits: TOUCH_PASSED.hits.slice(0, hits)});
 const untestable = cause => ({t: 'touch', bus: 'spi', outcome: 'untestable', cause, cs: -1, hits: []});
 const wentOn = page => rows(page).some(row => row.t === 'sent' && row.kind === 'touch');
@@ -133,7 +134,7 @@ async function touchScenarios({check, scenario}) {
     check(posts(unknown, '/answers').length === 0 && rows(unknown).some(row => row.t === 'asked' && row.id === 'ask.touch'), 'I don\'t know: no answer posted, the asked line goes');
   });
 
-  await scenario('the touch step waits for the person\'s yes, shows "Touch the marks" while the probe waits and posts the passed record', async function passes() {
+  await scenario('the touch step waits for the person\'s yes, shows the instruction while the probe waits and posts the passed record', async function passes() {
     for (const [language, , head] of LANGUAGES) {
       const waiting = await touchPage([touchStep()], () => null, {agree: false, page: {lang: language}});
       check(inBox(waiting, 'fpConsent') && !waiting.sim.sent.some(line => line.startsWith('touch ')), language + ': the consent card first, nothing driven');
@@ -211,4 +212,76 @@ async function touchScenarios({check, scenario}) {
   });
 }
 
-module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); };
+// @req WEB-100 - the touch card leads with the instruction, shows the squares as the probe draws them, and gives only the hints that apply.
+async function directionScenarios({check, scenario}) {
+  const note = id => ({t: 'note', msg: 'touch the GREEN square (' + id + ') until it goes'});
+  const SPI = 'touch spi cs=33', GT911 = 'touch i2c sda=38 scl=39 ctrl=GT911';
+  const touching = async (command, language, mutate = []) => {
+    const page = await touchPage([touchStep({commands: ['lamp map clear', MAP, command]})], () => null, {page: {lang: language, mutate}});
+    await page.clock.advance(100);
+    return page;
+  };
+  const states = page => [...page.step().matchAll(new RegExp('<i data-state="(\\w+)"', 'g'))].map(found => found[1]).join();
+  const said = async (page, ids) => { for (const id of ids) { page.sim.say(note(id)); await page.clock.advance(50); } };
+
+  await scenario('the touch card\'s heading is the instruction, short, and the body is the first block of the card, ahead of the progress, time and Details (WEB-100)', async function leads() {
+    for (const [language, , head] of LANGUAGES) {
+      const page = await touching(SPI, language);
+      check(page.$('cardHead').textContent === head && head.split(' ').length <= 8, language + ': the heading is the instruction: ' + page.$('cardHead').textContent);
+      check(!plain(page).join(' ').match(/green square appears|grünes Quadrat erscheint/i) && page.$('unplug').hidden === false && page.$('unplug').textContent.length > 0, language + ': no paragraph of directions below it, and the unplug note stays: ' + plain(page).join(' | '));
+    }
+    const html = generatePage(), before = (first, second) => html.indexOf(first) > 0 && html.indexOf(first) < html.indexOf(second);
+    check(before('id="fpBox"', 'id="progress"') && before('id="flashDetails"', 'id="flashSaid"') && before('id="flashSaid"', 'id="flashLog"'), 'in the page the body comes before the progress block, and the first flash\'s line sits in Details');
+    const last = html.replace('<div id="fpBox"></div>', '').replace('<section class="card" id="boardCard"', '<div id="fpBox"></div><section class="card" id="boardCard"');
+    check(last.indexOf('id="fpBox"') > last.indexOf('id="progress"'), 'mutation: a body placed after the progress block is what the order check above reads');
+  });
+
+  await scenario('the resistive hint shows only for a resistive controller, in both languages (WEB-100)', async function resistive() {
+    for (const [language] of LANGUAGES) {
+      for (const [command, shows] of [[SPI, true], ['touch spi cs=5 ctrl=STMPE610', true], ['touch i2c sda=1 scl=2 ctrl=XPT2046', true], [GT911, false], ['touch i2c sda=1 scl=2', false]]) {
+        const page = await touching(command, language);
+        check(inBox(page, 'fpTouchResistive') === shows, language + ' ' + command + ': hint ' + (shows ? 'shown' : 'absent') + ': ' + plain(page).join(' | '));
+      }
+    }
+    const mutant = await touching(GT911, 'en-US', [['RESISTIVE_TOUCH.test(command)', 'true']]);
+    check(inBox(mutant, 'fpTouchResistive'), 'mutation: a hint for every controller shows on a capacitive one, so the check above can fail');
+  });
+
+  await scenario('the card counts the squares as the probe draws them, and after 10 s without a new one says to press firmly and tap the board (WEB-100)', async function progress() {
+    for (const [language] of LANGUAGES) {
+      const page = await touching(GT911, language);
+      check(states(page) === 'todo,todo,todo,todo' && inBox(page, 'fpTouchCount'), language + ': before the first square: ' + states(page));
+      await said(page, ['top-left']);
+      check(states(page) === 'now,todo,todo,todo' && plain(page).join(' ').includes(language === 'de-DE' ? '0 von 4 geschafft' : '0 of 4 done'), language + ': the first square: ' + states(page) + ' ' + plain(page).join(' | '));
+      await said(page, ['top-right']);
+      check(states(page) === 'done,now,todo,todo' && plain(page).join(' ').includes(language === 'de-DE' ? '1 von 4 geschafft' : '1 of 4 done'), language + ': one done: ' + states(page));
+      await page.clock.advance(9000);
+      check(!inBox(page, 'fpTouchStalled'), language + ': no hint before 10 s');
+      await page.clock.advance(1500);
+      check(inBox(page, 'fpTouchStalled') && plain(page).join(' ').match(/not this page|nicht auf diese Seite/), language + ': the hint after 10 s: ' + plain(page).join(' | '));
+      await said(page, ['bottom-left', 'bottom-right']);
+      check(states(page) === 'done,done,done,now' && !inBox(page, 'fpTouchStalled'), language + ': three done, and the next square clears the hint: ' + states(page));
+    }
+    const frozen = await touching(GT911, 'en-US', [['if (!step.marks.includes(mark)) step.marks.push(mark);', '']]);
+    await said(frozen, ['top-left', 'top-right']);
+    check(states(frozen) === 'todo,todo,todo,todo', 'mutation: squares that are not recorded leave the card at the start, so the progress check can fail');
+    const quiet = await touching(GT911, 'en-US', [['step.stalled = true;', '']]);
+    await quiet.clock.advance(12000);
+    check(!inBox(quiet, 'fpTouchStalled'), 'mutation: a timer that sets nothing shows no hint, so the hint check can fail');
+  });
+
+  await scenario('Try again after a failed test draws the squares afresh, with none of the failure card\'s buttons left (WEB-100)', async function retryFresh() {
+    const afterRetry = async mutate => {
+      const page = await touchPage([touchStep()], count => (count ? null : failed(2)), {page: {mutate}});
+      page.click('fpTouchRetry');
+      await page.clock.advance(100);
+      return page;
+    };
+    const page = await afterRetry([]);
+    check(states(page) === 'todo,todo,todo,todo' && !inBox(page, 'fpTouchNone') && !page.$('slotLink').innerHTML.includes('fpTouchOther'), 'the squares again, no failure buttons: ' + states(page) + ' ' + page.$('slotLink').innerHTML);
+    const mutant = await afterRetry([['const refresh = !!step.drawn;', 'const refresh = true;']]);
+    check(mutant.$('slotLink').innerHTML.includes('fpTouchOther'), 'mutation: a retry drawn as a refresh keeps the failure card\'s buttons, so the check above can fail');
+  });
+}
+
+module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); await directionScenarios(tools); };
