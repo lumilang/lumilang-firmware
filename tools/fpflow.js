@@ -953,10 +953,10 @@ function makeFingerprint(env) {
     testConsent(repaired.changed);
   }
   const payloadClient = () => ({kind: 'page', version: env.page});
-  // A session for the chosen board alone: no fingerprint, so nothing of the board's measurements leaves the browser.
+  // The session the pick opened, else one for the chosen board alone: no fingerprint, so nothing of the board's measurements leaves the browser.
   async function testSession(job) {
     if (F.session) return true;
-    const answer = await call('POST', '/v1/setups', {client: payloadClient(), share: !env.shareOff(), claimed_board: job.board}, null, true);
+    const answer = F.pick ? {session: F.pick} : await call('POST', '/v1/setups', {client: payloadClient(), share: !env.shareOff(), claimed_board: job.board}, null, true);   // @req WEB-98
     if (!answer || answer.rejected || !answer.session || !answer.session.id) return false;
     write(SESSIONS_KEY, sessions().concat([compact({id: answer.session.id, key: answer.session.key, token: answer.session.delete_token, at: new Date().toISOString()})]));
     F.identify = {at: new Date().toISOString()};
@@ -996,7 +996,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 // @req WEB-93 - the rows the service ranked at each reply, newest last: an AI's reason is never copied (DEC-141), the shortlist's own is.

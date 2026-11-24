@@ -1315,6 +1315,17 @@ function boardsSetup(cards, lines, id) {
   if (!lines[id]) return {status: 404, body: {code: 'setup-not-found', what: 'setup'}};
   return {status: 200, body: {experimental: true, board: id, setup: lines[id].setup, source: lines[id].source}};
 }
+// The service's session rule (SRV-38): a named session needs its Bearer, else the pick opens one and answers it.
+function boardsSetupIn(handler, cards, lines, id, request) {
+  const given = JSON.parse(request.body || '{}').session, key = (request.headers.authorization || '').replace('Bearer ', '');
+  const known = given && handler.sessions.find(entry => entry.id === given);
+  if (given && !(known && known.key === key)) return {status: 401, body: {code: 'setup-key-invalid'}};
+  const answer = boardsSetup(cards, lines, id);
+  if (answer.status !== 200 || given) return answer;
+  const opened = {id: 'pick' + (handler.sessions.length + 1), key: 'key' + (handler.sessions.length + 1)};
+  handler.sessions.push(opened);
+  return {status: 200, body: Object.assign({}, answer.body, {session: opened})};
+}
 function fakeBoards(options = {}, clock = null) {
   const cards = options.cards || BOARDS_FIXTURE.boards, lines = options.lines || BOARDS_FIXTURE.lines;
   const handler = async (route, request) => {
@@ -1322,13 +1333,14 @@ function fakeBoards(options = {}, clock = null) {
     if (handler.state.down) throw new TypeError('Failed to fetch');
     if (handler.state.status) return {status: handler.state.status, body: {code: 'setup-rate-limited'}};
     const url = new URL('http://x' + route), found = new RegExp('^/v1/boards/([^/]+)/setup$').exec(url.pathname);
-    if (found && request.method === 'POST') return boardsSetup(cards, lines, decodeURIComponent(found[1]));
+    if (found && request.method === 'POST') return boardsSetupIn(handler, cards, lines, decodeURIComponent(found[1]), request);
     if (url.pathname !== '/v1/boards' || request.method !== 'GET') return {status: 404, body: {}};
     // The whole index in one answer, tagged by its content (lumilang-fleet-api contract/boards.md `fields=index`).
     if (url.searchParams.get('fields') === 'index') return {status: 200, headers: {etag: '"' + cards.length + '-' + cardText(cards[0] || {}).length + '"'},
       body: {experimental: true, total: cards.length, next: null, boards: cards.map(indexCard)}};
     return boardsList(cards, url);
   };
+  handler.sessions = options.sessions || [];   // every session a pick opened or the identify run brought
   handler.state = Object.assign({down: false, status: 0}, options.state);
   return handler;
 }
