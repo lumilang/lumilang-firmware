@@ -3,7 +3,7 @@
  * classes its field CONFIRM, the restart, kept, reverted and FREE-only paths of dtest/resume, the pixel clock's picks, and
  * the hand-over between the test and this screen. A line "FAIL" and exit 1 on any miss. `--document BUS` prints the
  * document of a board on that bus for the renderer. Built by test_display_options.py.
- * @req UI-119 */
+ * @req UI-119 @req HW-197 */
 #define panel_settings_propose settings_propose_unwatched
 #include "../main/screen_confirm.c"
 #undef panel_settings_propose
@@ -159,6 +159,9 @@ void panel_nvs_erase(const char *space, const char *key)
 }
 
 bool panel_ota_unconfirmed(void) { return false; }
+void panel_ota_confirm(void) {}
+void panel_trial_guard_start(void) {}
+void panel_trial_guard_stop(void) {}
 void panel_confirm_wake(void) {}
 static bool s_checking;
 bool panel_confirm_showing(void) { return s_checking; }
@@ -240,11 +243,17 @@ static const expected_t EXPECTED[] = {
 #define EXPECTED_COUNT (sizeof(EXPECTED) / sizeof(EXPECTED[0]))
 static const panel_bus_t BUSES[] = {PANEL_BUS_SPI, PANEL_BUS_I80, PANEL_BUS_QSPI, PANEL_BUS_RGB, PANEL_BUS_DSI};
 
+#define BENCH_MIN "bench-min"   /* test_display_options.py's rgb board: 16 MHz, a stated minimum of 12 */
+
 static panel_config_t board(panel_bus_t bus, bool backlight_pin)
 {
     panel_config_t config;
     memset(&config, 0, sizeof(config));
-    snprintf(config.id, sizeof(config.id), "bench-%d", (int) bus);
+    if (bus == PANEL_BUS_RGB) {
+        snprintf(config.id, sizeof(config.id), "%s", BENCH_MIN);
+    } else {
+        snprintf(config.id, sizeof(config.id), "bench-%d", (int) bus);
+    }
     config.bus = bus;
     config.width = 480;
     memset(config.sig, -1, sizeof(config.sig));
@@ -543,50 +552,84 @@ static panel_config_t clocked(const char *id, int frequency)
     return config;
 }
 
-#define SMART_86 "waveshare-esp32-s3-smart-86-box"   /* its board file's clock is 16 MHz, the 4848S040C's 12.5 */
+#define SMART_86 "waveshare-esp32-s3-smart-86-box"   /* its board file's clock is 16 MHz and states no minimum, the 4848S040C's 12.5 */
 #define BOARD_4848 "esp32-4848s040c"
 #define NO_CLOCK "bench-3"
+
+static void check_clock_unstated(void);
+static void check_clock_minimum(void);
 
 static void check_clock(void)
 {
     panel_config_t config = clocked(SMART_86, 16000000);
     fresh(config);
-    expect(clock_shows("10 12 14 16", 16000000), "16 MHz stored on a 16 MHz board: picks 10 12 14 16, 16 selected");
-    display_options_text(DISPLAY_OPTIONS_VERB ".choice.bb", "6");
-    expect(strstr(s_loaded, "display_apply") == NULL && !clock_staged(config, 18000000) && !clock_staged(config, 6000000),
-           "a clock above the board's, below the floor, or bounce lines not offered: refused");
-    fresh(config);
-    expect(kept_clock(10000000) && kept_clock(8000000), "16 down to 10 and to 8 MHz: each one Apply, on trial, kept");
-    expect(clock_shows("8 10 12 14", 8000000), "stuck at 8 MHz: the control is still there, 8 10 12 14, 8 selected");
-    expect(kept_clock(14000000) && kept_clock(16000000), "8 up to 14 and to 16 MHz: each one Apply, on trial, kept");
-    expect(clock_shows("10 12 14 16", 16000000), "back at the board's own 16 MHz");
-    config = clocked(BOARD_4848, 10000000);
-    fresh(config);
-    expect(clock_shows("8 10 12 12.5", 10000000) && clock_staged(config, 12500000),
-           "a 12.5 MHz board lowered to 10: its own clock is the last pick and can be chosen");
-    config = clocked(SMART_86, 16000000);
-    fresh(config);
-    open_screen();
-    pick_clock(10000000);
-    expect(!strcmp(picks(), "10 12 14 16") && selected_clock() == 10000000, "a pick is staged and selected; the picks stay where the stored 16 MHz put them");
-    config = clocked(SMART_86, 11000000);
-    fresh(config);
-    expect(clock_shows("10 11 12 14", 11000000), "11 MHz stored, off the ladder: among the picks and selected");
-    config = clocked(SMART_86, 20000000);
-    fresh(config);
-    expect(clock_shows("12 14 16 20", 20000000) && !clock_staged(config, 18000000), "20 MHz stored above the 16 MHz board: the only pick above it");
-    config = clocked(SMART_86, 6000000);
-    fresh(config);
-    expect(clock_shows("6 8 10 12", 6000000) && !clock_staged(config, 4000000), "6 MHz stored below the floor: shown, and the way up");
-    config = clocked(NO_CLOCK, 16000000);
-    fresh(config);
-    expect(clock_shows("10 12 14 16", 16000000) && !clock_staged(config, 18000000), "a board with no clock of its file: the stored one is the top");
-    config = clocked(NO_CLOCK, 8000000);
-    fresh(config);
-    expect(clock_shows("", 0) && !shown("pclk"), "no clock of its own and stored at 8 MHz: no clock control");
+    expect(clock_shows("", 0) && !shown("pclk"), "a 16 MHz board that states no minimum: its own clock is the only pick, so no clock control");
+    expect(!clock_staged(config, 12000000) && !clock_staged(config, 18000000), "and no clock is taken, below or above it");
+    check_clock_unstated();
 }
 
-/* An id as other spellings of it reach the store (HW-158): the board's clock is found, so a panel stuck at 8 MHz can still climb. */
+/* The board files state no minimum: each offers its own clock, and a stored lower one the way up to it. */
+static void check_clock_unstated(void)
+{
+    panel_config_t config = clocked(SMART_86, 12000000);
+    fresh(config);
+    expect(clock_shows("12 16", 12000000) && clock_staged(config, 16000000) && !clock_staged(config, 14000000),
+           "12 MHz stored on it (an older image's pick): shown, and the way up to 16, nothing between");
+    config = clocked(BOARD_4848, 10000000);
+    fresh(config);
+    expect(clock_shows("10 12.5", 10000000) && clock_staged(config, 12500000), "a 12.5 MHz board stored at 10: its own clock is the way up");
+    config = clocked(SMART_86, 20000000);
+    fresh(config);
+    expect(clock_shows("16 20", 20000000) && !clock_staged(config, 18000000), "20 MHz stored above the 16 MHz board: the only pick above it");
+    config = clocked(NO_CLOCK, 16000000);
+    fresh(config);
+    expect(clock_shows("", 0) && !shown("pclk"), "a board with no clock of its file: the stored one is the top, one pick, no control");
+}
+
+/* A stated minimum of 12 MHz under a 16 MHz board. */
+static void check_clock_minimum(void)
+{
+    panel_config_t config = clocked(BENCH_MIN, 16000000);
+    fresh(config);
+    expect(clock_shows("12 14 16", 16000000), "a stated minimum of 12 on a 16 MHz board: picks 12 14 16, 16 selected");
+    display_options_text(DISPLAY_OPTIONS_VERB ".choice.bb", "6");
+    expect(strstr(s_loaded, "display_apply") == NULL && !clock_staged(config, 18000000) && !clock_staged(config, 10000000) &&
+           !clock_staged(config, 8000000), "a clock above the board's, under its minimum, or bounce lines not offered: refused");
+    fresh(config);
+    expect(kept_clock(14000000) && kept_clock(12000000), "16 down to 14 and to the minimum 12 MHz: each one Apply, on trial, kept");
+    expect(clock_shows("12 14 16", 12000000), "at the minimum: the control is still there, 12 selected");
+    expect(kept_clock(14000000) && kept_clock(16000000) && clock_shows("12 14 16", 16000000), "12 up to 14 and to 16: each one Apply, on trial, kept");
+    config = clocked(BENCH_MIN, 6000000);
+    fresh(config);
+    expect(clock_shows("6 12 14 16", 6000000) && !clock_staged(config, 8000000), "6 MHz stored under the minimum: shown, and the way up; nothing between");
+    config = clocked(BENCH_MIN, 20000000);
+    fresh(config);
+    expect(clock_shows("12 14 16 20", 20000000) && !clock_staged(config, 18000000), "20 MHz stored above the board's: the only pick above it");
+    config = clocked(BENCH_MIN, 16000000);
+    fresh(config);
+    open_screen();
+    pick_clock(12000000);
+    expect(!strcmp(picks(), "12 14 16") && selected_clock() == 12000000, "a pick is staged and selected; the picks stay where the stored 16 MHz put them");
+}
+
+/* A minimum of 8 MHz is five rungs to a 16 MHz board: the window of four picks follows the stored clock. */
+static void check_clock_window(void)
+{
+    panel_config_t config = clocked("bench-wide", 16000000);
+    fresh(config);
+    expect(clock_shows("10 12 14 16", 16000000), "8 to 16 MHz, 16 stored: the window shows the top four");
+    expect(kept_clock(10000000) && kept_clock(8000000), "16 down to 10 and to 8 MHz: each one Apply, on trial, kept");
+    expect(clock_shows("8 10 12 14", 8000000), "at the minimum 8: the window starts there");
+    expect(kept_clock(14000000) && kept_clock(16000000) && clock_shows("10 12 14 16", 16000000), "8 up to 14 and to 16 MHz: each one Apply, on trial, kept");
+    config = clocked("bench-wide", 11000000);
+    fresh(config);
+    expect(clock_shows("10 11 12 14", 11000000), "11 MHz stored, off the ladder: among the picks and selected");
+    config = clocked("bench-odd", 10000000);
+    fresh(config);
+    expect(clock_shows("8 10 12 12.5", 10000000) && clock_staged(config, 12500000), "a 12.5 MHz board lowered to 10: its own clock is the last pick and can be chosen");
+}
+
+/* An id as other spellings of it reach the store (HW-158): the board's clock is found, so a panel stored low can still climb. */
 static void check_clock_ids(void)
 {
     static const char *const SPELLINGS[] = {"Waveshare_ESP32_S3_Smart_86_Box", "waveshare_esp32_s3_smart_86_box", "WAVESHARE-ESP32-S3-SMART-86-BOX"};
@@ -594,7 +637,7 @@ static void check_clock_ids(void)
     int found = 0, refused = 0;
     for (size_t spelling = 0; spelling < sizeof(SPELLINGS) / sizeof(SPELLINGS[0]); spelling++) {
         fresh(clocked(SPELLINGS[spelling], 8000000));
-        found += clock_shows("8 10 12 14", 8000000);
+        found += clock_shows("8 16", 8000000);
     }
     expect(found == 3, "the 86 box's id in other letter case or with _ for -: its clock is found");
     for (size_t other = 0; other < sizeof(OTHER_BOARDS) / sizeof(OTHER_BOARDS[0]); other++) {
@@ -607,22 +650,22 @@ static void check_clock_ids(void)
 /* A raise on trial that gets no verdict, or a reverted one: the last confirmed clock, and the row still offers the way up. */
 static void check_clock_unconfirmed(void)
 {
-    panel_config_t kept = clocked(SMART_86, 8000000);
+    panel_config_t kept = clocked(BENCH_MIN, 12000000);
     fresh(kept);
     open_screen();
     pick_clock(14000000);
     verb(DISPLAY_OPTIONS_VERB ".apply");
     boot();
     confirm_boot_t step = boot();
-    expect(step == CONFIRM_BOOT_REVERT && s_current.rgb.pclk_hz == 8000000 && clock_shows("8 10 12 14", 8000000),
-           "8 raised to 14 and restarted with no verdict: back at the confirmed 8 MHz, the row still shown");
+    expect(step == CONFIRM_BOOT_REVERT && s_current.rgb.pclk_hz == 12000000 && clock_shows("12 14 16", 12000000),
+           "12 raised to 14 and restarted with no verdict: back at the confirmed 12 MHz, the row still shown");
     fresh(kept);
     open_screen();
     pick_clock(14000000);
     verb(DISPLAY_OPTIONS_VERB ".apply");
     boot();
     verdict(CONFIRM_REVERTED);
-    expect(s_current.rgb.pclk_hz == 8000000 && clock_shows("8 10 12 14", 8000000), "8 raised to 14 and reverted by the glass: back at 8 MHz, the row still shown");
+    expect(s_current.rgb.pclk_hz == 12000000 && clock_shows("12 14 16", 12000000), "12 raised to 14 and reverted by the glass: back at 12 MHz, the row still shown");
 }
 
 static void check_hand_over(void)
@@ -669,6 +712,8 @@ int main(int argc, char **argv)
     check_trial_paths();
     check_only_offered_fields();
     check_clock();
+    check_clock_minimum();
+    check_clock_window();
     check_clock_ids();
     check_clock_unconfirmed();
     check_hand_over();

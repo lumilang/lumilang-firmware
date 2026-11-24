@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """up/announce, up/device and up/health off the emulator, then a setup line
 over MQTT end to end: refused unapproved, refused for Wi-Fi, a strap and a
-flash pin; stored and confirmed; reverted after three boots and after 300 s
-without the broker; `setup restore` and dn/setup/restore.
+flash pin; stored and confirmed; reverted by a second boot and after 30 s with nobody at
+the glass, the broker only told afterwards (HW-195); `setup restore` and dn/setup/restore.
 
 Full lab only (a NIC, the lab's own broker identity, the operator credential):
 
-    python3 panel/test/qemu_setup_mqtt.py [--no-build] [--skip-timer]
+    python3 panel/test/qemu_setup_mqtt.py [--no-build]
 
 The broker is taken away from the emulator by taking its NIC's link down over
 QMP; QEMU keeps it down across the guest's restarts. @req DEV-28 @req DEV-29
@@ -143,17 +143,16 @@ def confirmed(b):
 
 
 def boots_revert(b):
-    # Three boots without the broker: reverted on the fourth.
+    # A second boot before a verdict reverts, with no broker.
     off = espsim.log_size()
     mark = b.send("setup/line", b"w=100")
     check('"stored":true' in setup_answer(b, mark, "stored"), "w=100 stored over MQTT")
     bridge(False)
-    for i in range(3):   # boots 1-3 of the trial, each restarted by hand, no broker
-        check(booted(off), f"trial boot {i + 1}")
-        off = espsim.log_size()
-        door("restart", r"restarting", 5)
-    reverted = espsim.wait_for(r"reverted: 3 boots", off, 120)
-    check(bool(reverted), "the fourth boot without the broker reverts")
+    check(booted(off), "trial boot 1")
+    off = espsim.log_size()
+    door("restart", r"restarting", 5)
+    reverted = espsim.wait_for(r'"state":"reverted".*"reason":"restarted"', off, 120)
+    check(bool(reverted), "the second boot reverts it")
     off = espsim.log_size()
     check(booted(off), "and restarts")
     check('"panel":"200x240"' in door("id"), "back on w=200")
@@ -162,6 +161,7 @@ def boots_revert(b):
 
 
 def timer_revert(b):
+    # Nobody at the glass for 30 s: reverted, whatever the broker does.
     off = espsim.log_size()
     mark = b.send("setup/line", b"w=150")
     check('"stored":true' in setup_answer(b, mark, "stored"), "w=150 stored over MQTT")
@@ -170,15 +170,15 @@ def timer_revert(b):
     off = espsim.log_size()
     t0 = time.time()
     got = None
-    while not got and time.time() - t0 < 420:   # pumped, so the broker keeps this session
+    while not got and time.time() - t0 < 120:   # pumped, so the broker keeps this session
         b.pump(5)
-        got = espsim.wait_for(r"reverted: the broker was not reached within 300 s", off, 0.1)
-    check(bool(got), f"no broker for 300 s: reverted ({time.time() - t0:.0f} s after boot)")
+        got = espsim.wait_for(r'"state":"reverted".*"reason":"timeout"', off, 0.1)
+    check(bool(got), f"30 s with nobody at the glass: reverted ({time.time() - t0:.0f} s after boot)")
     off = espsim.log_size()
     booted(off)
     check('"panel":"200x240"' in door("id"), "back on w=200")
     bridge(True)
-    check(b.wait("up/setup", lambda p: '"reverted":true' in p and "300 s" in p, 120, mark), "and says so")
+    check(b.wait("up/setup", lambda p: '"reverted":true' in p and "timeout" in p, 120, mark), "and says so")
 
 
 def restores(b):
@@ -216,15 +216,13 @@ def fresh(arguments):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--no-build", action="store_true")
-    ap.add_argument("--skip-timer", action="store_true", help="skip the 300 s revert (the boot-count one still runs)")
     arguments = ap.parse_args()
     board = fresh(arguments)
     reports(board)
     gates(board, board.dev)
     confirmed(board)
     boots_revert(board)
-    if not arguments.skip_timer:
-        timer_revert(board)
+    timer_revert(board)
     restores(board)
     board.send("ota/revoke")
     sim("stop")

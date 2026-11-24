@@ -26,6 +26,7 @@
 #include "display_options.h"
 #include "display_test.h"
 #include "panel_gesture.h"
+#include "panel_wdog.h"
 #include "screen_confirm.h"
 #include "store_url.h"
 
@@ -117,6 +118,18 @@ bool panel_touch_test_event(const char *verb)
     }
     return ours;
 }
+
+#ifdef PANEL_CRASH_TEST
+void panel_confirm_hang_proof(void)
+{
+    char source[16] = "";
+    if (panel_nvs_text_get("setuprvt", "src", source, sizeof(source)) && !strcmp(source, "hang")) {
+        for (;;) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+    }
+}
+#endif
 
 void panel_confirm_restart(void)
 {
@@ -263,6 +276,7 @@ static void begin(void)
     int seconds = panel_display_is_epd() ? 0 : CONFIRM_SECONDS;   /* @req HW-134 0: no deadline, the page says so */
     if (!seconds) {
         s_ask->deadline_ms = CONFIRM_NO_DEADLINE;
+        panel_trial_guard_stop();   /* @req HW-196: this trial waits for the owner, however long */
     }
     panel_config_t config;
     if (panel_config_load(&config) == ESP_OK && confirm_needs_fit(&config)) {

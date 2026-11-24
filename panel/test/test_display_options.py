@@ -12,9 +12,10 @@
 3. --mutants plants each slip of MUTANTS into a copy of display_options.c, a planted direct write among them; each must go red.
 Exit 0 passed, 1 failed, 2 could not build.
 
-@req UI-119
+@req UI-119 @req HW-197
 """
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "plugin" / "host"), str(ROOT / "lumilang")]
+import yaml  # noqa: E402
 import harness  # noqa: E402
 import firmware_headers  # noqa: E402  (harness puts tools/ on the path)
 
@@ -42,11 +44,14 @@ MUTANTS = (
     ("the trial asked for live", "panel_settings_propose(proposal, SOURCE, false)", "panel_settings_propose(proposal, SOURCE, true)"),
     ("invert on an rgb bus", '"Invert colours", CONTROL_FLAG, CONTROLLER_BUSES,', '"Invert colours", CONTROL_FLAG, COLOUR_BUSES,'),
     ("polarity without a backlight pin", "return config->sig[panel_backlight_slot(config->bus)] >= 0;", "return true;"),
-    ("the clock below 8 MHz", "#define CLOCK_FLOOR_HZ 8000000", "#define CLOCK_FLOOR_HZ 6000000"),
-    ("the ceiling is the stored clock, as it shipped", "top = board_clock_of(screen->stored.id, stored),", "top = board_clock_of(screen->stored.id, stored) * 0 + stored,"),
-    ("a board with no clock of its own is given a ceiling", "board_clock_of(screen->stored.id, stored)", "board_clock_of(screen->stored.id, stored + CLOCK_STEP_HZ)"),
-    ("a stored clock above the board's lifts the ceiling", "top = board_clock_of(screen->stored.id, stored),",
-     "top = stored > board_clock_of(screen->stored.id, stored) ? stored : board_clock_of(screen->stored.id, stored),"),
+    ("a board with no stated minimum climbs from 8 MHz", "*lowest = row->pclk_min_hz > 0 ? row->pclk_min_hz : row->pclk_hz;",
+     "*lowest = row->pclk_min_hz > 0 ? row->pclk_min_hz : 8000000;"),
+    ("the stated minimum is ignored", "*lowest = row->pclk_min_hz > 0 ? row->pclk_min_hz : row->pclk_hz;", "*lowest = row->pclk_hz;"),
+    ("the picks start under the stated minimum", "*lowest = row->pclk_min_hz > 0 ? row->pclk_min_hz : row->pclk_hz;",
+     "*lowest = (row->pclk_min_hz > 0 ? row->pclk_min_hz : row->pclk_hz) - CLOCK_STEP_HZ;"),
+    ("the ceiling is the stored clock, as it shipped", "top = board_clock_of(screen->stored.id, stored, &lowest),", "top = (board_clock_of(screen->stored.id, stored, &lowest), stored),"),
+    ("a board with no clock of its own is given a ceiling", "            return row->pclk_hz;\n        }\n    }\n    return fallback;", "            return row->pclk_hz;\n        }\n    }\n    return fallback + CLOCK_STEP_HZ;"),
+    ("a stored clock above the board's lifts the ceiling", "limit = top > stored ? top : stored;", "limit = top > stored ? top : stored;\n    top = stored > top ? stored : top;"),
     ("the limit takes the lower of the board's and the stored clock", "limit = top > stored ? top : stored;", "limit = top < stored ? top : stored;"),
     ("the board's own clock is not a rung", "rung = rung >= top ? limit : top - rung > CLOCK_STEP_HZ ? rung + CLOCK_STEP_HZ : top;",
      "rung = rung >= top ? limit : rung + CLOCK_STEP_HZ;"),
@@ -83,9 +88,24 @@ def compile_flags():
              f"-I{harness.HOST / 'shim'}"] + [f"-I{path}" for path in harness.ENGINE_INCS] + harness.lv_flags())
 
 
+def bench_board_keys():
+    """board_keys.h as the build makes it, with the bench board whose file states a minimum: no board file does yet (HW-197)."""
+    import boardgen
+    docs = [yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))]
+    timing = {"pclk_hz": 16000000, "pclk_min_hz": 12000000, "pclk_min_source": "a bench board of this test"}
+    benches = [("bench-min", timing), ("bench-wide", {**timing, "pclk_min_hz": 8000000}),
+               ("bench-odd", {**timing, "pclk_hz": 12500000, "pclk_min_hz": 8000000})]   # 8 to 16 MHz is five rungs; 12.5 is off the 2 MHz grid
+    return boardgen.keys_header([doc for doc in docs if doc and doc.get("id")] +
+                                [{"id": name, "panel": {"interface": "rgb", "timing": row}} for name, row in benches])
+
+
 def build(source, directory):
-    """The test binary around `source`, or None with the compiler's words."""
+    """The test binary around a copy of `source` that reads the bench header, or None with the compiler's words."""
     binary = Path(directory) / "test_display_options"
+    Path(directory, "board_keys.h").write_text(bench_board_keys())   # found before MAIN's, beside the source
+    if Path(source).parent != Path(directory):
+        shutil.copy(source, Path(directory) / "display_options.c")
+        source = Path(directory) / "display_options.c"
     result = subprocess.run(["cc", *compile_flags(), "-o", str(binary), str(TEST / "test_display_options.c"), str(source), "-lm"],
                             capture_output=True, text=True, check=False)
     if result.returncode:

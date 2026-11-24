@@ -1,4 +1,4 @@
-/* @req UI-119 @req UI-20 */
+/* @req UI-119 @req UI-20 @req HW-197 */
 #include "display_options.h"
 
 #include <stdarg.h>
@@ -20,7 +20,6 @@
 #define RESUME_KEY "resume"
 #define SOURCE "display"              /* the trial's source: a change after the first setup (HW-144) */
 #define CLOCK_STEP_HZ 2000000
-#define CLOCK_FLOOR_HZ 8000000        /* inferred, not from a datasheet (UI-119's note) */
 #define CHOICES_MOST 4                /* one row of a segmented control on the narrowest rgb glass, 4 inches */
 #define BUS(bus) (1u << (bus))
 #define CONTROLLER_BUSES (BUS(PANEL_BUS_SPI) | BUS(PANEL_BUS_I80) | BUS(PANEL_BUS_QSPI))
@@ -79,10 +78,12 @@ static int *number_of(panel_config_t *config, const control_t *control)
 }
 
 /* A stored id may spell the board's id another way (HW-158): the shared comparison finds its row. */
-static int board_clock_of(const char *id, int fallback)
+static int board_clock_of(const char *id, int fallback, int *lowest)
 {
+    *lowest = fallback;   /* @req HW-197: only a stated minimum goes under the board's clock */
     for (const board_clock_t *row = BOARD_CLOCKS; row->board; row++) {
         if (board_io_id_equal(row->board, id)) {
+            *lowest = row->pclk_min_hz > 0 ? row->pclk_min_hz : row->pclk_hz;
             return row->pclk_hz;
         }
     }
@@ -92,8 +93,8 @@ static int board_clock_of(const char *id, int fallback)
 /* The picks come from the stored clock, not the staged one, or a tap would move the window from under the finger. */
 static int clock_choices(const screen_t *screen, int choices[CHOICES_MOST])
 {
-    int stored = screen->stored.rgb.pclk_hz, top = board_clock_of(screen->stored.id, stored), limit = top > stored ? top : stored;
-    int rung = CLOCK_FLOOR_HZ < limit ? CLOCK_FLOOR_HZ : limit, pick = 0, count = 0;   /* rung: the next step, then the board's clock, then a stored clock above it */
+    int stored = screen->stored.rgb.pclk_hz, lowest, top = board_clock_of(screen->stored.id, stored, &lowest), limit = top > stored ? top : stored;
+    int rung = lowest < limit ? lowest : limit, pick = 0, count = 0;   /* rung: the next step, then the board's clock, then a stored clock above it */
     for (;;) {
         pick = stored > pick && stored < rung ? stored : rung;
         if (count == CHOICES_MOST) {
@@ -555,4 +556,5 @@ void display_options_boot(confirm_boot_t step)
     }
     screen_confirm_on_kept(resume_after_kept);
     display_test_set_settings_hook(display_options_request);
+    panel_confirm_hang_proof();
 }

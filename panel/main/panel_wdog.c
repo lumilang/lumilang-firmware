@@ -1,4 +1,4 @@
-/* @req DEV-27 @req DEV-41. The lapse is judged in the display loop, since a stopped loop is the task watchdog's to reset. */
+/* @req DEV-27 @req DEV-41 @req HW-196. The lapse is judged in the display loop, since a stopped loop is the task watchdog's to reset. */
 #include "panel_wdog.h"
 
 #ifdef ESP_PLATFORM
@@ -18,6 +18,8 @@
 /* One timeout serves every subscriber, so this is also how long a starved idle task waits. */
 #define UI_STALL_MS 30000   /* until the passes the field shows (up/health disp_pass_ms) allow a tighter one */
 #define CONTROL_LAPSE_MS (5 * 60 * 1000)
+
+#define TRIAL_GUARD_MS 60000   /* the display's start, and the 30 s the glass is asked */
 
 static const char *TAG = "wdog";
 static bool s_started;
@@ -78,7 +80,8 @@ static void stall_if_asked(void)
 }
 #endif
 
-void panel_wdog_start(void)
+/* The task watchdog as the display loop wants it; the trial guard may have started it first, so a started one is reconfigured. */
+static esp_err_t watchdog_configure(void)
 {
     esp_task_wdt_config_t config = {
         .timeout_ms = UI_STALL_MS,
@@ -92,11 +95,55 @@ void panel_wdog_start(void)
         ,
         .trigger_panic = true,
     };
-#if CONFIG_ESP_TASK_WDT_INIT
-    esp_err_t result = esp_task_wdt_reconfigure(&config);
-#else
-    esp_err_t result = esp_task_wdt_init(&config);   /* the QEMU bench (sdkconfig.qemu) leaves it uninitialised */
-#endif
+    return esp_task_wdt_status(NULL) == ESP_ERR_INVALID_STATE ? esp_task_wdt_init(&config) : esp_task_wdt_reconfigure(&config);
+}
+
+static esp_timer_handle_t s_guard;
+static esp_task_wdt_user_handle_t s_guard_user;
+static int64_t s_guard_end_us;
+
+/* The timer task, not the display's: it ends the trial however far the display got. */
+static void guard_tick(void *unused)
+{
+    (void) unused;
+    if (esp_timer_get_time() >= s_guard_end_us) {
+        ESP_LOGW(TAG, "board settings on trial: no verdict in %d s, restarting to put the old ones back", TRIAL_GUARD_MS / 1000);
+        crash_report_restart("trial: no verdict");   /* a fault's restart, not a planned one: no output is restored */
+    }
+    esp_task_wdt_reset_user(s_guard_user);
+}
+
+void panel_trial_guard_start(void)
+{
+    const esp_timer_create_args_t timer = {.callback = guard_tick, .name = "trial"};
+    if (s_guard) {
+        return;
+    }
+    if (watchdog_configure() == ESP_OK && esp_timer_create(&timer, &s_guard) == ESP_OK) {
+        if (esp_task_wdt_add_user("trial", &s_guard_user) == ESP_OK) {
+            s_guard_end_us = esp_timer_get_time() + (int64_t) TRIAL_GUARD_MS * 1000;
+            esp_timer_start_periodic(s_guard, 1000 * 1000);
+            return;
+        }
+        esp_timer_delete(s_guard);
+        s_guard = NULL;
+    }
+    ESP_LOGE(TAG, "The trial guard could not start: a hang before the display's own watchdog is not caught.");
+}
+
+void panel_trial_guard_stop(void)
+{
+    if (s_guard) {
+        esp_timer_stop(s_guard);
+        esp_timer_delete(s_guard);
+        esp_task_wdt_delete_user(s_guard_user);
+        s_guard = NULL;
+    }
+}
+
+void panel_wdog_start(void)
+{
+    esp_err_t result = watchdog_configure();
     if (result == ESP_OK) {
         result = esp_task_wdt_add(NULL);
     }
@@ -159,6 +206,8 @@ const char *panel_wdog_cause(void)
 #else  /* !ESP_PLATFORM: the host tier has no task watchdog. */
 
 void panel_wdog_start(void) {}
+void panel_trial_guard_start(void) {}
+void panel_trial_guard_stop(void) {}
 void panel_wdog_tick(void) {}
 void panel_agent_control_note(const char *line) { (void) line; }
 #if PANEL_UPDATE_CHANNEL

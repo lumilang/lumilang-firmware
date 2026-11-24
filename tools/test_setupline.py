@@ -94,4 +94,6 @@ code, said = sent("mirror_x=1", [[STORED], [RESTARTED], [(TOPICS["up/setup"], '{
 check(code == 0 and "confirmed" in said, "a display line ends on the glass confirmation as before")
 code, said = sent(POWER, [[STORED, (TOPICS["up/setup"], '{"t":"setup","reverted":true,"note":"n"}')]])
 check(code == 1 and "reverted" in said, "a power-only line still fails on reverted")
+check("300 s" not in setupline.__doc__ and "three times" not in setupline.__doc__ and "30 s" in setupline.__doc__,
+      "the tool says what the firmware does: 30 s on the glass or a second boot reverts, no 300 s or three-boot rule")
 sys.exit(1 if fails else 0)

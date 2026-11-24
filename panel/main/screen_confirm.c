@@ -1,4 +1,4 @@
-/* @req HW-73 @req HW-72 @req HW-75
+/* @req HW-73 @req HW-72 @req HW-75 @req HW-195 @req HW-196 @req OTA-19
  * Propose, ask, keep or revert, and the report each verdict leaves. NVS "setuprvt" holds the trial (pend, boots,
  * src, in, why, stay), the digests of the configurations last kept and last refused (kept, refused; kfw the firmware
  * and kid the board that wrote kept; ksrc grandfathered when an update kept it, skipped when the person did) and the
@@ -11,6 +11,7 @@
 #include <strings.h>
 
 #include "board_io_orient.h"
+#include "panel_wdog.h"
 #include "xpt2046_fit.h"
 
 #define TRIAL "setuprvt"
@@ -320,6 +321,7 @@ confirm_boot_t screen_confirm_boot(void)
     panel_nvs_byte_set(TRIAL, "boots", boots > 255 ? 255 : boots);
     confirm_boot_t step = confirm_boot_step(true, boots);
     if (step == CONFIRM_BOOT_ASK) {
+        panel_trial_guard_start();   /* before the display starts: it may be the thing that hangs */
         panel_confirm_wake();
     } else {
         confirm_ask_t ask = {.input = (confirm_input_t) panel_nvs_byte_get(TRIAL, "in", CONFIRM_NONE),
@@ -817,6 +819,10 @@ static bool derived_touch(const confirm_ask_t *ask, panel_config_t *config)
 static void say_verdict(const confirm_ask_t *ask, const char *back_on)
 {
     bool kept = ask->state == CONFIRM_KEPT;
+    if (kept && (ask->input == CONFIRM_TOUCH || ask->input == CONFIRM_KEYS || ask->input == CONFIRM_DIGITS ||
+                 ask->input == CONFIRM_BUTTON)) {
+        panel_ota_confirm();   /* @req OTA-19: a person saw it work; a reset before probation ends would boot the probe */
+    }
     char unreached[96] = "", note[160];
     if (!kept && ask->input == CONFIRM_TOUCH && ask->reason != CONFIRM_REASON_RESTARTED) {
         corner_list(unreached, sizeof(unreached), "unreached", ~ask->reached & CONFIRM_ALL_CORNERS);
@@ -958,6 +964,7 @@ void screen_confirm_on_kept(void (*hook)(void))
 
 void screen_confirm_verdict(const confirm_ask_t *ask)
 {
+    panel_trial_guard_stop();
     if (s_keep || s_undo) {
         try_verdict(ask);
         return;

@@ -880,9 +880,28 @@ def stated_clock(doc):
 def clock_table_faults(header, want):
     """What is wrong with BOARD_CLOCKS in `header` against `want` (id: hertz): its rows, and the `{0, 0}` end display_options.c's lookup stops at."""
     table = header.split("BOARD_CLOCKS[]")[1]
-    rows = dict(re.findall(r'\{"([^"]+)", (\d+)\},', table))
+    rows = {board: clock for board, clock, _ in re.findall(r'\{"([^"]+)", (\d+), (\d+)\},', table)}
     faults = [] if rows == want else [f"rows {rows}, not {want}"]
-    return faults + ([] if re.search(r"\{0, 0\},\s*\};", table) else ["no {0, 0} end, so the lookup reads past the table"])
+    return faults + ([] if re.search(r"\{0, 0, 0\},\s*\};", table) else ["no {0, 0, 0} end, so the lookup reads past the table"])
+
+
+def check_clock_minimum():
+    """@req HW-197: a stated minimum reaches BOARD_CLOCKS with the clock; one with no source, above the clock or not a number is refused by name."""
+    timing = {"pclk_hz": 16000000, "pclk_min_hz": 12000000, "pclk_min_source": "datasheet v1.2 p. 40, DCLK minimum"}
+    stated = {"id": "bench-min", "panel": {"interface": "rgb", "timing": timing}}
+    check('{"bench-min", 16000000, 12000000},' in boardgen.keys_header([stated]), "board_keys.h: a stated minimum is carried beside the board's clock")
+    check('{"bench-min", 16000000, 0},' in boardgen.keys_header([{**stated, "panel": {"interface": "rgb", "timing": {"pclk_hz": 16000000}}}]),
+          "board_keys.h: a board that states none carries 0")
+    for what, change in (("with no source", {"pclk_min_source": ""}), ("above the clock", {"pclk_min_hz": 20000000}), ("as text", {"pclk_min_hz": "12M"})):
+        try:
+            boardgen.keys_header([{**stated, "panel": {"interface": "rgb", "timing": {**timing, **change}}}])
+            check(False, f"boardgen: a minimum {what} should be refused")
+        except SystemExit as refusal:
+            check("pclk_min" in str(refusal), f"boardgen: a minimum {what} is refused naming the key, got {refusal}")
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        doc = yaml.safe_load(path.read_text())
+        timing = ((doc or {}).get("panel") or {}).get("timing") or {}
+        check("pclk_min_hz" not in timing or timing.get("pclk_min_source"), f"{path.name}: a pclk_min_hz states its pclk_min_source")
 
 
 def check_clock_rows():
@@ -892,11 +911,12 @@ def check_clock_rows():
     want = {doc["id"]: stated_clock(doc) for doc in docs if stated_clock(doc)}
     header = boardgen.keys_header(docs)
     check(not clock_table_faults(header, want) and bool(want), f"board_keys.h: the rgb boards' own clocks {want}: {clock_table_faults(header, want)}")
-    check(clock_table_faults("".join(header.rsplit("    {0, 0},\n", 1)), want), "board_keys.h: the check can fail, a table cut short of its {0, 0} end is named")
+    check(clock_table_faults("".join(header.rsplit("    {0, 0, 0},\n", 1)), want), "board_keys.h: the check can fail, a table cut short of its {0, 0, 0} end is named")
     clock = next(iter(want.values()))
-    check(clock_table_faults(header.replace(f'", {clock}}}', f'", {int(clock) + 1}}}', 1), want), "board_keys.h: the check can fail, a wrong clock is named")
+    check(clock_table_faults(header.replace(f'", {clock}, ', f'", {int(clock) + 1}, ', 1), want), "board_keys.h: the check can fail, a wrong clock is named")
     odd = [{"id": "bench-no-clock", "panel": {"interface": "rgb"}}, {"id": "bench-text-clock", "panel": {"interface": "rgb", "timing": {"pclk_hz": "16M"}}},
            {"id": "bench-spi-clock", "panel": {"interface": "spi", "timing": {"pclk_hz": 16000000}}}, {"id": "bench-no-panel"}]
+    check_clock_minimum()
     check(not clock_table_faults(boardgen.keys_header(docs + odd), want),
           "board_keys.h: an rgb file with no clock or a text one, another bus with one, and a file with no panel get no row")
 

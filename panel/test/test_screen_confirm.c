@@ -1,4 +1,4 @@
-/* @req HW-73 @req HW-72
+/* @req HW-73 @req HW-72 @req HW-195 @req HW-196 @req OTA-19
  * screen_confirm.c against a fake NVS and configuration pair: propose, confirm, timeout, wrong digits, revert, a
  * restart mid-confirm, a live proposal, a second proposal on trial, no previous configuration, restore; the first boot
  * after an install, built in or stored without a proposal; a resistive panel fitted by the test; the report's queue,
@@ -22,7 +22,8 @@ static int fails;
 /* ---- the configuration pair (panel_config.c's) ------------------------------------------------------------------ */
 static panel_config_t s_current, s_previous, s_built_in;
 static bool s_have_current, s_have_previous, s_kept_any;
-static int s_restarts, s_wakes, s_mqtt_said;
+static int s_restarts, s_wakes, s_mqtt_said, s_confirms, s_guard_starts, s_guard_stops;
+static bool s_guard_on;   /* panel_wdog.c's trial guard: the timer and the watchdog user */
 
 static panel_config_t board(const char *id)
 {
@@ -103,6 +104,9 @@ int panel_setup_line(const panel_config_t *config, char *out, size_t size)
         : snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911 swap_xy=%d tswap_xy=%d tmirror_x=%d tmirror_y=%d",
                    config->id, config->width, config->height, config->swap_xy ? 1 : 0, config->touch_swap_axes ? 1 : 0,
                    config->touch_mirror_x ? 1 : 0, config->touch_mirror_y ? 1 : 0);
+    if (config->rgb.pclk_hz) {
+        length += snprintf(out + length, size - (size_t) length, " rgb=%d", config->rgb.pclk_hz);
+    }
     if (s_free_field || config->battery[0] != 0) {
         length += snprintf(out + length, size - (size_t) length, " batt=%d,0,-1,0", config->battery[0]);
     }
@@ -110,6 +114,9 @@ int panel_setup_line(const panel_config_t *config, char *out, size_t size)
 }
 static bool s_updated;   /* the image is on probation: an update over the air */
 bool panel_ota_unconfirmed(void) { return s_updated; }
+void panel_ota_confirm(void) { s_confirms++; s_updated = false; }
+void panel_trial_guard_start(void) { s_guard_on = true; s_guard_starts++; }
+void panel_trial_guard_stop(void) { s_guard_on = false; s_guard_stops++; }
 void panel_confirm_wake(void) { s_wakes++; }
 void panel_confirm_restart(void) { s_restarts++; }
 void panel_setup_mqtt_connected(void) { s_mqtt_said++; }
@@ -131,7 +138,8 @@ static void reset(void)
     s_have_current = true;
     s_have_previous = s_kept_any = false;
     memset(&s_built_in, 0, sizeof(s_built_in));
-    s_restarts = s_wakes = s_mqtt_said = 0;
+    s_restarts = s_wakes = s_mqtt_said = s_confirms = s_guard_starts = s_guard_stops = 0;
+    s_guard_on = false;
     s_updated = s_store_fails = false;
     s_new_field = s_free_field = false;
     s_firmware = "0.9.0+launcher.abc1234";
@@ -1494,6 +1502,182 @@ static void test_unmap_wraps(void)
     CHECK(x == 700 && y == 10, "esp_lcd_touch's 16-bit wrap is undone: the controller's point is 700, not minus 65,000");
 }
 
+
+/* ---- the install's confirmation is final (HW-195, OTA-19, HW-196) ---------------------------------------------- */
+
+/* tools/mksite.py's install: NVS erased, the configuration and its trial (source page) written, nothing kept before. */
+static void page_install(const char *id)
+{
+    fake_nvs_reset();
+    s_keep = s_undo = NULL;
+    s_current = board(id);
+    s_have_current = true;
+    s_have_previous = s_kept_any = false;
+    s_restarts = s_wakes = s_confirms = s_guard_starts = s_guard_stops = 0;
+    s_guard_on = false;
+    panel_nvs_byte_set("setuprvt", "pend", 1);
+    panel_nvs_byte_set("setuprvt", "boots", 0);
+    panel_nvs_text_set("setuprvt", "src", "page");
+}
+
+/* A reset: an image still on probation goes back to the probe, whose screen is black; else the panel boots and counts its trial. */
+static bool panel_boots(confirm_boot_t *step)
+{
+    if (s_updated) {
+        return false;
+    }
+    *step = screen_confirm_boot();
+    return true;
+}
+
+static void four_taps(confirm_ask_t *ask)
+{
+    confirm_ask_begin(ask, CONFIRM_TOUCH, 0, "", 0);
+    touch_shown(ask, 4);
+}
+
+/* The sequence that left the 86 box black: a bad clock stored, a page install, the corner taps, the Wi-Fi step, a restart. */
+static void test_page_install_confirmed_is_final(void)
+{
+    printf("a page install on probation: corner taps, the Wi-Fi step, a restart\n");
+    reset();
+    panel_config_t slow = board("confirmed-board");
+    slow.rgb.pclk_hz = 12000000;        /* the clock the box stopped at, stored on trial */
+    panel_settings_propose(&slow, "display", false);
+    page_install("page-board");         /* the page erases all of it */
+    s_updated = true;                   /* the probe's handover: the panel is on probation */
+    confirm_boot_t step;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "the first boot asks");
+    confirm_ask_t ask;
+    four_taps(&ask);
+    CHECK(ask.state == CONFIRM_KEPT, "four taps keep it");
+    screen_confirm_verdict(&ask);
+    CHECK(s_confirms == 1 && !s_updated, "the person's taps end the probation");
+    CHECK(!pending() && s_have_current && !strcmp(s_current.id, "page-board"), "the configuration is final");
+    CHECK(panel_boots(&step) && step == CONFIRM_BOOT_NOTHING, "the Wi-Fi step's restart boots the panel, not the probe, and asks nothing");
+    CHECK(panel_boots(&step) && step == CONFIRM_BOOT_NOTHING && s_have_current && !strcmp(s_current.id, "page-board"),
+          "and so does the next one, on the confirmed configuration");
+    CHECK(s_restarts == 0, "nothing reverted or restarted");
+}
+
+/* A board without touch: the digits its glass shows, typed on the page. */
+static void test_page_install_digits_is_final(void)
+{
+    printf("a page install on a board without touch: the number on the glass\n");
+    reset();
+    page_install("no-touch-board");
+    s_updated = true;
+    confirm_boot_t step;
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "42", 0);
+    CHECK(!confirm_ask_digits(&ask, "41") && ask.state == CONFIRM_ASKING, "a wrong number keeps asking");
+    CHECK(confirm_ask_digits(&ask, "42") && ask.state == CONFIRM_KEPT, "the number shown keeps it");
+    screen_confirm_verdict(&ask);
+    CHECK(s_confirms == 1 && !s_updated && !pending(), "the typed number ends the trial and the probation");
+    CHECK(panel_boots(&step) && step == CONFIRM_BOOT_NOTHING && !strcmp(s_current.id, "no-touch-board"),
+          "a restart boots the panel on it");
+    CHECK(panel_nvs_byte_get("setuprvt", "boots", 0) == 0 && strstr(last_report(), "\"input\":\"digits\"") != NULL,
+          "reported as digits");
+}
+
+/* Only a person's answer ends the probation. */
+static void test_only_a_person_ends_probation(void)
+{
+    printf("what does not end the probation\n");
+    confirm_ask_t ask;
+    reset();
+    page_install("p");
+    s_updated = true;
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(s_confirms == 0 && s_updated, "a timeout leaves it on probation");
+
+    page_install("p");
+    s_updated = true;
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_bench(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(s_confirms == 0 && s_updated, "a lab bench's keep leaves it on probation");
+
+    page_install("p");
+    s_updated = true;
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "", 0);
+    confirm_ask_skip(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(s_confirms == 0 && s_updated, "a skipped check leaves it on probation");
+
+    page_install("p");
+    s_updated = true;
+    screen_confirm_boot();
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && s_confirms == 0 && s_updated, "a restart mid-test leaves it too");
+
+    reset();
+    panel_config_t next = board("next-board");
+    s_updated = true;
+    panel_settings_propose(&next, "serial", false);
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(s_confirms == 1, "a key press on a keyed board does end it");
+}
+
+/* HW-196: the revert of a timing change is not left to the display it may have stopped. */
+static void test_trial_guard(void)
+{
+    printf("a timing trial whose display start never returns\n");
+    reset();
+    panel_config_t slow = board("confirmed-board");
+    slow.rgb.pclk_hz = 12000000;
+    CHECK(panel_settings_propose(&slow, "display", false) == ESP_OK && !s_guard_on, "proposed: nothing armed yet");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && s_guard_on && s_guard_starts == 1,
+          "the asking boot arms the guard before anything starts the display");
+    /* panel_display_start() hangs here: no verdict, the guard's timer or the watchdog restarts the panel */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && s_current.rgb.pclk_hz == 0 && s_restarts == 1,
+          "the restart reverts it: the old clock is back");
+    CHECK(!s_guard_on && s_guard_stops == 1, "and the guard is stopped");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !s_guard_on, "a boot with nothing on trial arms nothing");
+
+    reset();
+    panel_settings_propose(&slow, "display", false);
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    four_taps(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(!s_guard_on && s_guard_stops == 1, "a verdict kept stops it");
+}
+
+/* tools/setupline.py with nobody at the glass: the broker's side of the trial is the one fallback left. */
+static void test_setupline_with_nobody(void)
+{
+    printf("a setup line over MQTT, nobody at the glass\n");
+    reset();
+    panel_config_t sent = board("confirmed-board");
+    sent.swap_xy = true;
+    CHECK(panel_settings_propose(&sent, "mqtt", false) == ESP_OK && pending(), "stored on trial");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && s_guard_on, "asked at the first boot");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && !s_current.swap_xy && s_restarts == 1,
+          "no verdict by the second boot: the previous configuration comes back");
+    CHECK(s_confirms == 0, "and no image was confirmed for it");
+    char note[160] = "";
+    panel_nvs_text_get("setuprvt", "why", note, sizeof(note));
+    CHECK(s_mqtt_said >= 1 && strstr(note, "\"reverted\":true") != NULL && strstr(note, "back on confirmed-board") != NULL,
+          "the reverted line waits for the broker");
+    reset();
+    panel_settings_propose(&sent, "mqtt", false);
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(!s_current.swap_xy && s_restarts == 1 && s_confirms == 0, "30 s with nobody reverts it as well");
+}
+
 int main(void)
 {
     test_boot_steps();
@@ -1535,6 +1719,11 @@ int main(void)
     test_derived_try();
     test_derivation_refused();
     test_recorded_tab5();
+    test_page_install_confirmed_is_final();
+    test_page_install_digits_is_final();
+    test_only_a_person_ends_probation();
+    test_trial_guard();
+    test_setupline_with_nobody();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

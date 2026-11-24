@@ -50,6 +50,13 @@ void panel_confirm_wake(void);
 void panel_confirm_restart(void);
 void panel_confirm_start(void);
 void panel_confirm_command(char *args);
+/* @req HW-196. Test builds (PANEL_CRASH_TEST) only: a trial whose source is "hang" never leaves this call, as the 86 box's display start
+ * did at 12 MHz, called from display_options_boot(); every other build has none. */
+#ifdef PANEL_CRASH_TEST
+void panel_confirm_hang_proof(void);
+#else
+#define panel_confirm_hang_proof() ((void) 0)
+#endif
 /* panel_confirm.c: a check is on the glass; it holds lumilang's one overlay until its verdict, so nothing else opens one. */
 bool panel_confirm_showing(void);
 /* panel_keys.c: a board key press that reached its role; it answers a check that takes a key (confirm_ask_key). */

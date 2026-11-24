@@ -8,6 +8,8 @@ static const char *s_firmware = "0.1.3+new";
 void esp_restart(void) { s_restarts++; }
 void panel_restart_planned(void) { s_restarts++; }
 void panel_confirm_command(char *args) { (void) args; }
+void panel_trial_guard_start(void) {}
+void panel_trial_guard_stop(void) {}
 void panel_confirm_wake(void) { s_wakes++; }
 void panel_confirm_restart(void) { s_restarts++; }
 void panel_setup_mqtt_connected(void) {}
