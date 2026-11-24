@@ -310,16 +310,16 @@ function makeFingerprint(env) {
   function stalled(section) {
     if (!F.active) return;
     env.log('[no fingerprint ' + section + ' from the board]');
-    if (!F.raw) { unsupported(); return; }
+    if (!F.raw) { if (F.tried.length < SILICON_TRIES) collect(section); else readDown(); return; }   // only silicon is asked before a record: a restart or a USB re-enumeration is asked again, then said
     F.sectionMissing = true;
     F.want = null;
     collected();
   }
-  function unsupported() {
-    env.clearTimeout(F.timer); env.left(0);
-    F.active = false; running(false);
-    stepCard('probing', '<p class="hint" id="fpOld">' + tx('read.old') + '</p>');
+  function endRun(body, parts) { env.clearTimeout(F.timer); env.left(0); F.active = false; running(false); stepCard('probing', body, parts); }
+  function readDown() {
+    env.status(t('read.down.status')); endRun(...readDownCard({tx, button})); wireWays(); $('fpReadAgain').onclick = () => { if (begin()) running(true); };
   }
+  function unsupported() { endRun('<p class="hint" id="fpOld">' + tx('read.old') + '</p>'); }
   function onRecord(line) {
     if (!B()) return;
     const p = B().parseRecord(line);
@@ -996,7 +996,13 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+}
+
+const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
+// @req WEB-25 - the probe never gave its first record: said as that, with the way to ask again and the list; never a dead card.
+function readDownCard({tx, button}) {
+  return ['<div id="fpReadDown" class="notice warn"><p>' + tx('read.down') + '</p></div>', {primary: button('fpReadAgain', 'read.again'), secondary: button('fpPicker', 'notrec.choose', 'btn ghost')}];
 }
 
 // @req WEB-93 - the rows the service ranked at each reply, newest last: an AI's reason is never copied (DEC-141), the shortlist's own is.
