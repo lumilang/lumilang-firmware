@@ -1,34 +1,10 @@
 /* @req PLG-20
  * @req PLG-21
  * @req SEC-2
- *
- * The store, on the panel, without a store or a panel.
+ * @req UI-183
+ * The store on the panel without a store: a fake HTTPS double answers what a case says and records what was asked.
  *
  *     python3 plugin/host/harness.py test plugin-manager
- *
- * This is the plugin the harness was worth building for. It fetches over
- * HTTPS on a task it starts itself, parses a document somebody else wrote,
- * and has a dozen different ways to fail - and until now not one of those
- * paths had ever been executed anywhere, because reaching them meant standing
- * up a store that returns the wrong thing on purpose.
- *
- * Six of those ways used to be one. esp_http_client_open() answers
- * ESP_ERR_HTTP_CONNECT for a name that does not resolve, a connection that is
- * never made, a TLS handshake that runs out of time, one that cannot allocate
- * and one whose certificate the bundle will not vouch for - and cap_https
- * passed that single code up, so the panel printed the same four words for all
- * five, plus a sixth case where there was no network to begin with. Those are
- * six different things to go and do something about. The cases below are what
- * holds them apart, and each one asserts the sentence rather than the code,
- * because the sentence is the product.
- *
- * Three things make it testable here. The double answers what the test says
- * and refuses everything else, so a wrong URL is a failed test rather than a
- * silent 404. The double *records*, so "which URL, in what order, and what did
- * it send" are assertions. And the task the plugin starts does not run until
- * this file pumps it, so "the fetch is in flight and here is what the panel
- * shows meanwhile" is a state a test can stand in - which is the state the
- * whole phase machinery exists for.
  */
 #include <string.h>
 
@@ -74,7 +50,9 @@ static void a_fetch_that_is_still_in_flight(void)
     fake_store_set_origin("https://store.example/");
     fake_https_reply("device.json", CATALOGUE);
 
+    unsigned views = hp_view_reads();
     hp_open("plugin-manager");
+    hp_check(hp_view_reads() > views, "the store's view is read as a view, so its {note} is an expression and not text");
     hp_check(hp_state() == NULL,
              "opening renders with no state, so the note init() wrote is not "
              "on screen yet");

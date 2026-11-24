@@ -941,7 +941,7 @@ static void redraw(void)
 
 static const char *view(void)
 {
-    s_w = plug_doc_write_begin();
+    s_w = plug_view_write_begin();   /* a view: its {note} is an expression, which state's braces are not */
     build();
     const char *v = plug_view_written(s_w);
     s_w = NULL;
