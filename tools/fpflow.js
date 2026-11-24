@@ -70,12 +70,12 @@ function makeFingerprint(env) {
     const headers = Object.assign(body && !multipart ? {'content-type': 'application/json'} : {},
                                   key ? {authorization: 'Bearer ' + key} : {});
     try {
-      const r = await env.fetch(url, {method, headers, credentials: 'omit', mode: 'cors',
+      const response = await fetchAgain(env, url, {method, headers, credentials: 'omit', mode: 'cors',
                                       body: body && !multipart ? JSON.stringify(body) : body});
-      if (r.status === 429) return busy(r);
-      if (soft && r.status >= 400 && r.status < 500) return {rejected: r.status};
-      if (!r.ok) { svcNote('HTTP ' + r.status); return null; }
-      return r.status === 204 ? {} : await r.json();
+      if (response.status === 429) return busy(response);
+      if (soft && response.status >= 400 && response.status < 500) return {rejected: response.status};
+      if (!response.ok) { svcNote('HTTP ' + response.status); return null; }
+      return response.status === 204 ? {} : await response.json();
     } catch (e) { svcNote((e && e.message) || 'offline'); return null; }
   }
   // 429: wait out Retry-After (seconds), identifying here meanwhile; nothing is sent until it has passed.
@@ -2239,6 +2239,16 @@ function settingsFate(files, eraseAll, nvs) {
   return eraseAll || files.some(reaches) ? 'erased' : 'kept';
 }
 
+const RETRY_BACKOFF_MS = [500, 1500];
+// A request the connection dropped before any answer is sent again after each wait; the last error is the caller's.
+async function fetchAgain(environment, url, init) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await environment.fetch(url, init); } catch (error) {
+      if (attempt === RETRY_BACKOFF_MS.length) throw error;
+      await new Promise(done => environment.setTimeout(done, RETRY_BACKOFF_MS[attempt]));
+    }
+  }
+}
 // @req WEB-39 - every part a run writes is fetched whole and size-checked before the board is erased. A 5xx, a 429 or a dropped
 // connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
 // The parts wait on `run`, so a retry after a failed write downloads nothing. The manifests carry no hash, so none is checked.

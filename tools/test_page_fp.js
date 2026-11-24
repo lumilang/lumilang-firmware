@@ -56,6 +56,16 @@ const shows = (page, id) => page.step().includes('This looks like: ' + BOARDS_FI
 // The board a question card asks about sits in its summary strip (WEB-58).
 const summarised = (page, id) => page.$('cardSummary').innerHTML.includes(BOARDS_FIXTURE.boards.find(card => card.id === id).name);
 
+// A request the connection drops is sent again after a short wait: the person sees no failure; one that stays dropped says so and offers again.
+const dropping = (drops, base) => { let left = drops; return (url, init) => { if (url.endsWith('/candidates') && init.method === 'POST' && left-- > 0) throw new TypeError('Failed to fetch'); return base(url, init); }; };
+scenario('a request the connection drops once is sent again; one dropped every time says so, offers to ask again and keeps the session (WEB-34)', async function dropped() {
+  const candidatePosts = page => sent(page).filter(request => request.url.endsWith('/candidates')).length;
+  const once = await detected({identify: true, agree: false, steps: probeSteps(), svc: dropping(1, fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
+  check(!inBox(once, 'fpLoopDown') && candidatePosts(once) === 2, 'one dropped request: no failure card, asked twice: ' + candidatePosts(once) + ' ' + inBox(once, 'fpLoopDown'));
+  const always = await detected({identify: true, agree: false, steps: probeSteps(), wait: 20000, svc: dropping(99, fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
+  check(inBox(always, 'fpLoopDown') && inBox(always, 'fpAgain') && candidatePosts(always) === 3, 'dropped every time: the card and its button after three tries: ' + candidatePosts(always));
+});
+
 // What a panel (QEMU, HW-72) printed for a kept configuration, and the service's screen reports among the requests.
 const QEMU_REPORT = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'screen-report-qemu.json'), 'utf8'));
 const screenPosts = page => page.requests.filter(request => request.url === API + '/v1/screen-reports');
@@ -1343,7 +1353,7 @@ scenario('an unreachable service leaves the record queued, retried with the same
   up = true;
   await P.clock.advance(16000);
   const posts = sent(P).filter(IDENTIFY).map(r => JSON.parse(r.body).client_id);
-  check(posts.length === 2 && posts[0] === id && posts[1] === id && P.idb.rows.size === 0, 'tried again with the same client_id, then dequeued: ' + posts);
+  check(posts.length === 4 && posts.every(post => post === id) && P.idb.rows.size === 0, 'sent three times while down, then once more with the same client_id, then dequeued: ' + posts);
   check(P.$('fpDelete').hidden === false, 'and the session is there to delete');
 
   up = false;
