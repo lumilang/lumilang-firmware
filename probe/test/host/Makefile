@@ -23,7 +23,7 @@ TARGET_FLAGS_esp32p4 := -DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_SPIRAM=1
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
-           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_sequences.c board_io_rgb.c board_io_touch.c \
+           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_sequences.c board_io_rgb.c board_io_touch.c board_io_touch_spi.c \
              board_io_orient.c board_io_power.c board_io_expander_map.c board_io_expander_lines.c board_io_init.c board_io_revision.c board_io_letter.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c lcdread.c
 
@@ -176,6 +176,7 @@ backtest: $(BUILD)/backtest touch-mutants draw-mutants epd-mutants expander-muta
 touch-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/touch.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=touch.c TSV=touch_mutants.tsv CASES=touch_cases.sh LABEL=touch sh mutants.sh
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/board_io_touch.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(BOARD_IO) BUILD=$(BUILD) SOURCE=board_io_touch.c TSV=touch_io_mutants.tsv CASES=touch_cases.sh LABEL=touch_io sh mutants.sh
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/board_io_touch_spi.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(BOARD_IO) BUILD=$(BUILD) SOURCE=board_io_touch_spi.c TSV=touch_spi_mutants.tsv CASES=touch_cases.sh LABEL=touch_spi sh mutants.sh
 
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest

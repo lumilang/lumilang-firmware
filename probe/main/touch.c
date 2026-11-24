@@ -22,9 +22,9 @@
 #define WAKE_STEP_MS 250
 
 typedef struct {
-    int sda, scl, reset, address;
+    int sda, scl, reset, address, chip_select;
     char controller[16];
-} i2c_job_t;
+} touch_job_t;
 
 /* The name sent, the id read (-1 none) and whether the two agree (-1: no id register). */
 typedef struct {
@@ -61,7 +61,7 @@ static void report(const char *bus, bool absent, const char *cause, const probe_
 
 static bool i2c_word(void *target, const char *key, char *value)
 {
-    i2c_job_t *job = target;
+    touch_job_t *job = target;
     if (!strcmp(key, "ctrl")) {
         snprintf(job->controller, sizeof job->controller, "%s", value);
         return true;
@@ -83,7 +83,7 @@ static bool driven_controller(const char *name)
 }
 
 /* A CST816 sleeps untouched and NACKs; with no reset to wake it the person is asked for a touch and the open retried. */
-static probe_touch_open_t open_part(const i2c_job_t *job, const probe_touch_part_t *part)
+static probe_touch_open_t open_part(const touch_job_t *job, const probe_touch_part_t *part)
 {
     probe_touch_open_t opened = probe_touch_open(part);
     if (opened == PROBE_TOUCH_SILENT && is_cst816(job->controller) && part->reset < 0) {
@@ -96,8 +96,40 @@ static probe_touch_open_t open_part(const i2c_job_t *job, const probe_touch_part
     return opened;
 }
 
-/* Each mark in turn, judged by its quadrant; silence is `absent` only after a reset pulse or from a part that cannot sleep-NACK. */
-static const char *i2c_marks(const i2c_job_t *job, probe_hit_t hits[MARK_COUNT], bool *absent, part_evidence_t *part)
+/* Each mark in turn, judged by its quadrant, on the part just opened; the part and the screen are closed on the way out. */
+static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
+{
+    int width = probe_panel_width(), height = probe_panel_height();
+    for (int mark = 0; mark < MARK_COUNT; mark++) {
+        probe_fill(0x0000);
+        probe_mark_corner(mark, 0x07E0);
+        probe_emitf("{\"t\":\"note\",\"msg\":\"touch the GREEN square (%s) until it goes\"}", MARK_IDS[mark]);
+        int x = -1, y = -1;
+        if (!probe_touch_wait(&x, &y, MARK_WAIT_MS)) {
+            break;
+        }
+        bool right = x >= width / 2, down = y >= height / 2;
+        hits[mark] = (probe_hit_t) {.tapped = true, .hit = right == (mark & 1) && down == ((mark >> 1) & 1), .x = x, .y = y,
+                                    .raw_x = -1, .raw_y = -1};
+    }
+    probe_fill(0x0000);
+    probe_touch_close();
+    return NULL;
+}
+
+/* An STMPE610 on the display's own SPI bus, opened through board_io and tapped as an I2C part is. */
+static const char *spi_marks(const touch_job_t *job, probe_hit_t hits[MARK_COUNT])
+{
+    bool carried = true;
+    probe_touch_open_t opened = probe_touch_open_spi(job->chip_select, &carried);
+    if (!carried) {
+        return "no_driver";
+    }
+    return opened == PROBE_TOUCH_OPENED ? tap_marks(hits) : "no_answer";
+}
+
+/* The named I2C part opened through board_io, then its marks; silence is `absent` only after a reset pulse or from a part that cannot sleep-NACK. */
+static const char *i2c_marks(const touch_job_t *job, probe_hit_t hits[MARK_COUNT], bool *absent, part_evidence_t *part)
 {
     const probe_board_t *board = probe_panel_board();
     part->controller = job->controller;
@@ -120,26 +152,30 @@ static const char *i2c_marks(const i2c_job_t *job, probe_hit_t hits[MARK_COUNT],
         return *absent ? "no_ack" : "no_answer";
     }
     part->chip_id = probe_touch_chip_id(&part->identified);
-    int width = probe_panel_width(), height = probe_panel_height();
-    for (int mark = 0; mark < MARK_COUNT; mark++) {
-        probe_fill(0x0000);
-        probe_mark_corner(mark, 0x07E0);
-        probe_emitf("{\"t\":\"note\",\"msg\":\"touch the GREEN square (%s) until it goes\"}", MARK_IDS[mark]);
-        int x = -1, y = -1;
-        if (!probe_touch_wait(&x, &y, MARK_WAIT_MS)) {
-            break;
-        }
-        bool right = x >= width / 2, down = y >= height / 2;
-        hits[mark] = (probe_hit_t) {.tapped = true, .hit = right == (mark & 1) && down == ((mark >> 1) & 1), .x = x, .y = y,
-                                    .raw_x = -1, .raw_y = -1};
+    return tap_marks(hits);
+}
+
+static bool spi_word(void *target, const char *key, char *value)
+{
+    touch_job_t *job = target;
+    if (!strcmp(key, "ctrl")) {
+        snprintf(job->controller, sizeof job->controller, "%s", value);
+    } else if (!strcmp(key, "cs")) {
+        job->chip_select = atoi(value);
     }
-    probe_fill(0x0000);
-    probe_touch_close();
-    return NULL;
+    return true;
+}
+
+/* `ctrl=STMPE610` on `touch spi`: the one SPI part board_io reads through esp_lcd; any other SPI touch is the XPT2046's own test. */
+static bool stmpe610_named(const char *words, touch_job_t *job)
+{
+    char copy[96];
+    snprintf(copy, sizeof copy, "%s", words ? words : "");
+    return probe_words_parse(copy, spi_word, job) && board_io_touch_kind(job->controller) == BOARD_IO_TOUCH_STMPE610;
 }
 
 /* The bus word and, for I2C, its pins; false (with the usage said) for anything else. */
-static bool touch_parsed(char *words, bool *spi, i2c_job_t *job, char **rest)
+static bool touch_parsed(char *words, bool *spi, touch_job_t *job, char **rest)
 {
     char *bus = strtok_r(words, " ", rest);
     *spi = bus && !strcmp(bus, "spi");
@@ -150,15 +186,15 @@ static bool touch_parsed(char *words, bool *spi, i2c_job_t *job, char **rest)
         return false;
     }
     if (!pins) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
     }
     return pins;
 }
 
-/* `touch spi cs=G[,G] [int=G,...]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
+/* `touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
 void probe_touch_command(char *words)
 {
-    i2c_job_t job = {.sda = -1, .scl = -1, .reset = -1};
+    touch_job_t job = {.sda = -1, .scl = -1, .reset = -1, .chip_select = -1};
     char *rest = NULL;
     bool spi;
     if (!touch_parsed(words, &spi, &job, &rest)) {
@@ -168,17 +204,21 @@ void probe_touch_command(char *words)
     int chip_select = -1;
     bool fitted = false;
     bool absent = false;
-    part_evidence_t part = {.controller = spi ? "XPT2046" : job.controller, .chip_id = -1, .identified = -1};
+    bool stmpe610 = spi && stmpe610_named(rest, &job);
+    part_evidence_t part = {.controller = stmpe610 ? job.controller : spi ? "XPT2046" : job.controller, .chip_id = -1, .identified = -1};
     const char *cause = probe_staged_up();
     if (!cause) {
-        if (spi) {
+        if (stmpe610) {
+            chip_select = job.chip_select;
+            cause = spi_marks(&job, hits);
+        } else if (spi) {
             cause = probe_xpt2046_marks(rest, hits, &chip_select, &fitted);
         } else {
             cause = i2c_marks(&job, hits, &absent, &part);
         }
         probe_staged_down();
     }
-    for (int mark = 0; spi && !cause && !fitted && mark < MARK_COUNT; mark++) {
+    for (int mark = 0; spi && !stmpe610 && !cause && !fitted && mark < MARK_COUNT; mark++) {
         hits[mark].hit = false;   /* taps no fit explains are not hits */
     }
     report(spi ? "spi" : "i2c", absent, cause, hits, chip_select, &part);

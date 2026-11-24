@@ -39,3 +39,20 @@ for name in GSL3680 XPT2046 STMPE610; do
 done
 # no name at all is the FT5x06, the commonest
 run FT5x06 '"outcome":"passed"'
+# the SPI parts: an STMPE610 opened through board_io on the display's bus at its chip select, and the XPT2046 sampled by board_io's command sequence
+spi() {   # ENV-ASSIGNMENT NEEDLES TOUCH-WORDS: the transcript must hold every needle
+    assign=$1; needles=$2; shift 2
+    env $assign SIM_TOUCH_MARK=1 $B console $T "$needles" "rail hold 15" "$MAP" "$SIG" "touch spi $*" >/dev/null || { echo "touch: spi $assign $* lacks $needles"; exit 1; }
+}
+spi_refused() {   # ENV-ASSIGNMENT NEEDLE TOUCH-WORDS: the transcript must not hold the needle
+    assign=$1; needle=$2; shift 2
+    if env $assign SIM_TOUCH_MARK=1 $B console $T "$needle" "rail hold 15" "$MAP" "$SIG" "touch spi $*" >/dev/null; then echo "touch: spi $assign $* holds $needle"; exit 1; fi
+}
+spi SIM_TOUCH_PART=STMPE610@21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true|"ctrl":"STMPE610","chip_id":-1,"identified":null' cs=21 ctrl=STMPE610
+spi SIM_TOUCH_PART=STMPE610@21 '"bus":"spi","outcome":"untestable","cause":"no_answer","cs":22' cs=22 ctrl=STMPE610
+spi SIM_TOUCH_PART=XPT2046@21 '"outcome":"untestable","cause":"no_answer","cs":21' cs=21 ctrl=STMPE610
+spi_refused SIM_TOUCH_PART=XPT2046@21 '"outcome":"passed"' cs=21 ctrl=STMPE610
+spi SIM_TOUCH_PART=GT911 '"outcome":"untestable","cause":"no_answer"' cs=21 ctrl=STMPE610
+spi SIM_XPT_CS=21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296' cs=21
+spi 'SIM_XPT_CS=21 SIM_XPT_FIXED=1' '"bus":"spi","outcome":"failed","cause":null,"cs":21' cs=21
+spi SIM_NOTHING=1 '"bus":"spi","outcome":"untestable","cause":"no_answer","cs":-1,"hits":[]' cs=21

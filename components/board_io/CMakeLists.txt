@@ -3,7 +3,7 @@
 # board_io_line.c is host-only for now; an image takes it by adding its field table (setupfields.py line-fields) to tools/firmware_headers.py.
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_revision_i2c.c" "board_io_bus.c" "board_io_panel.c"
-         "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_ppa_recovery.c" "board_io_touch.c" "board_io_chsc6x.c"
+         "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_ppa_recovery.c" "board_io_touch.c" "board_io_touch_spi.c" "board_io_chsc6x.c"
          "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c"
          "board_io_screen.c" "board_io_flush_cost.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c" "board_io_letter.c"
     INCLUDE_DIRS "include"

@@ -2,4 +2,3 @@
 # (HW-64); ST7789 needs no entry anywhere, being part of ESP-IDF's own esp_lcd.
 dependencies:
   idf: ">=5.3"
-  atanisoft/esp_lcd_touch_xpt2046: "*"

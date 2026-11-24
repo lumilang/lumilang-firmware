@@ -2,3 +2,4 @@
 a hand-kept list drives only the FT5x06	s#!name\[0\] || board_io_touch_is_i2c(board_io_touch_kind(name))#!name[0] || board_io_touch_kind(name) == BOARD_IO_TOUCH_FT5X06#
 an SPI family is sent down the I2C path	s#!name\[0\] || board_io_touch_is_i2c(board_io_touch_kind(name))#!name[0] || board_io_touch_kind(name) != BOARD_IO_TOUCH_UNKNOWN#
 an unnamed part is no driver	s#!name\[0\] || board_io_touch_is_i2c#board_io_touch_is_i2c#
+an STMPE610 is not told from an XPT2046	s#board_io_touch_kind(job->controller) == BOARD_IO_TOUCH_STMPE610#board_io_touch_kind(job->controller) == BOARD_IO_TOUCH_UNKNOWN#

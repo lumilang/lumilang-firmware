@@ -1,0 +1,7 @@
+# name	sed edit on components/board_io/board_io_touch_spi.c
+the STMPE610 is opened with the XPT2046's driver	s#create = esp_lcd_touch_new_spi_stmpe610;#create = esp_lcd_touch_new_spi_xpt2046;#
+the STMPE610 is opened at chip select 0	s#ESP_LCD_TOUCH_IO_SPI_STMPE610_CONFIG(config->chip_select)#ESP_LCD_TOUCH_IO_SPI_STMPE610_CONFIG(0)#
+the XPT2046's X is read with its Y command	s#COMMAND_X = 0xD0#COMMAND_X = 0x90#
+the XPT2046's Y is read with its X command	s#COMMAND_Y = 0x90#COMMAND_Y = 0xD0#
+the XPT2046's pressure is read with Z2's command	s#COMMAND_Z1 = 0xB0#COMMAND_Z1 = 0xC0#
+the XPT2046's reading drops its low bits wrongly	s#>> 3 \& 0x0FFF#>> 4 \& 0x0FFF#

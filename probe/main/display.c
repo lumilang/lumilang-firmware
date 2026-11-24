@@ -49,6 +49,7 @@
 #include "epd_panel.h"
 #include "board_io_orient.h"
 #include "board_io_st7701.h"
+#include "board_io_touch_spi.h"
 #include "board_io_i2c.h"
 #include "board_io_touch.h"
 
@@ -1318,6 +1319,24 @@ probe_touch_open_t probe_touch_open(const probe_touch_part_t *part)
     }
     s_touch_chip_id = board_io_touch_identity(kind, s_tio, part->controller, &s_touch_identified);
     return PROBE_TOUCH_OPENED;
+}
+
+/* @req HW-66 @req HW-107. The SPI part through board_io on the bus the staged map opened, in the frame the probe draws in. */
+probe_touch_open_t probe_touch_open_spi(int chip_select, bool *carried)
+{
+    probe_touch_close();
+    s_touch_chip_id = s_touch_identified = -1;
+    *carried = true;
+    if (!s_up || s_up->bus != BUS_SPI || chip_select < 0) {
+        return PROBE_TOUCH_UNUSABLE;
+    }
+    probe_touch_part_t part = {.swap_xy = s_up->swap_xy, .mirror_x = s_up->mirror_x, .mirror_y = s_up->mirror_y};
+    board_io_touch_t frame = touch_config_for(&part);
+    board_io_touch_spi_t spi = {.chip_select = chip_select, .x_max = frame.x_max, .y_max = frame.y_max,
+                                .swap_xy = frame.swap_xy, .mirror_x = frame.mirror_x, .mirror_y = frame.mirror_y};
+    esp_err_t error = board_io_touch_open_spi(BOARD_IO_TOUCH_STMPE610, &spi, &s_touch, &s_tio);
+    *carried = error != ESP_ERR_NOT_SUPPORTED;
+    return error == ESP_OK ? PROBE_TOUCH_OPENED : PROBE_TOUCH_UNUSABLE;
 }
 
 /* One touch, debounced by waiting for release. Returns false on timeout. */

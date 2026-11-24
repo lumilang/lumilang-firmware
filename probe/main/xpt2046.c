@@ -8,17 +8,16 @@
 #include <string.h>
 
 #include "driver/gpio.h"
-#include "driver/spi_master.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
 
+#include "board_io_touch_spi.h"
 #include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 
-#define CLOCK_HZ 1000000        /* the datasheet's DCLK ceiling is 2.5 MHz; the panel runs it at 600 kHz */
 #define CHIP_SELECT_MOST 4
 #define INTERRUPT_MOST 8
 #define SAMPLE_MS 20
@@ -28,7 +27,6 @@
 #define MARK_TIMEOUT_MS 20000   /* a mark the owner does not touch ends the test, as its page's Skip would */
 #define CORNER_INSET 24         /* the centre of probe_mark_corner()'s 48 px square */
 
-enum { COMMAND_Z1 = 0xB0, COMMAND_Z2 = 0xC0, COMMAND_X = 0xD0, COMMAND_Y = 0x90 };   /* power-down mode 00: PENIRQ on */
 enum { PHASE_IDLE, PHASE_HELD, PHASE_RELEASED };
 
 typedef struct {
@@ -38,7 +36,7 @@ typedef struct {
     bool taps;
 } job_t;
 
-static spi_device_handle_t s_devices[CHIP_SELECT_MOST];
+static board_io_xpt2046_t s_wires[CHIP_SELECT_MOST];
 static probe_xpt2046_t s_found = {.chip_select = -1, .data_in = -1, .interrupt = -1};
 static bool s_touch_claimed;
 static uint64_t s_touch_moved;
@@ -137,6 +135,10 @@ static void bus_open(const job_t *job)
     for (int index = 0; index < job->interrupt_count; index++) {
         input(job->interrupts[index]);
     }
+    for (int index = 0; index < job->chip_select_count; index++) {
+        s_wires[index] = (board_io_xpt2046_t) {.chip_select = job->chip_selects[index], .clock = job->clock,
+                                               .data_out = job->data_out, .data_in = job->data_in};
+    }
     if (job->clock >= 0) {
         gpio_set_level(job->clock, 0);
         gpio_set_level(job->data_out, 0);
@@ -149,12 +151,9 @@ static void bus_open(const job_t *job)
         return;
     }
     for (int index = 0; index < job->chip_select_count; index++) {
-        spi_device_interface_config_t device = {.clock_speed_hz = CLOCK_HZ, .mode = 0,
-                                                .spics_io_num = job->chip_selects[index], .queue_size = 1};
-        if (spi_bus_add_device(SPI2_HOST, &device, &s_devices[index]) != ESP_OK) {
+        if (!board_io_xpt2046_attach(&s_wires[index])) {
             probe_emitf("{\"t\":\"err\",\"msg\":\"xpt2046: the display's spi bus refused CS %d\"}",
                         job->chip_selects[index]);
-            s_devices[index] = NULL;
         }
     }
 }
@@ -162,10 +161,7 @@ static void bus_open(const job_t *job)
 static void bus_close(const job_t *job)
 {
     for (int index = 0; index < job->chip_select_count; index++) {
-        if (s_devices[index]) {
-            spi_bus_remove_device(s_devices[index]);
-            s_devices[index] = NULL;
-        }
+        board_io_xpt2046_detach(&s_wires[index]);
         probe_release_one(job->chip_selects[index]);
     }
     for (int index = 0; index < job->interrupt_count; index++) {
@@ -178,45 +174,11 @@ static void bus_close(const job_t *job)
     }
 }
 
-/* Mode 0 by hand: out on the low clock, in on the rise - the XPT2046 shifts out on the fall. */
-static void bit_banged(const job_t *job, int chip_select, uint8_t command, uint8_t in[3])
+static void read_sample(int slot, xpt2046_sample_t *sample)
 {
-    gpio_set_level(chip_select, 0);
-    for (int bit = 0; bit < 24; bit++) {
-        gpio_set_level(job->data_out, bit < 8 && (command >> (7 - bit) & 1));
-        esp_rom_delay_us(1);
-        gpio_set_level(job->clock, 1);
-        in[bit / 8] |= (uint8_t) (gpio_get_level(job->data_in) << (7 - bit % 8));
-        esp_rom_delay_us(1);
-        gpio_set_level(job->clock, 0);
-    }
-    gpio_set_level(chip_select, 1);
-}
-
-/* One conversion as 12 bits, or -1 when the bus refused. */
-static int transfer(const job_t *job, int slot, uint8_t command)
-{
-    uint8_t in[3] = {0, 0, 0};
-    if (job->clock >= 0) {
-        bit_banged(job, job->chip_selects[slot], command, in);
-    } else {
-        spi_transaction_t transaction = {.flags = SPI_TRANS_USE_TXDATA | SPI_TRANS_USE_RXDATA, .length = 24,
-                                         .tx_data = {command}};
-        if (!s_devices[slot] || spi_device_transmit(s_devices[slot], &transaction) != ESP_OK) {
-            return -1;
-        }
-        memcpy(in, transaction.rx_data, 3);
-    }
-    return (in[1] << 8 | in[2]) >> 3 & 0x0FFF;
-}
-
-static void read_sample(const job_t *job, int slot, xpt2046_sample_t *sample)
-{
-    sample->z1 = transfer(job, slot, COMMAND_Z1);
-    sample->z2 = transfer(job, slot, COMMAND_Z2);
-    (void) transfer(job, slot, COMMAND_X);   /* the first X after Z settles late; the panel driver drops it too */
-    sample->x = transfer(job, slot, COMMAND_X);
-    sample->y = transfer(job, slot, COMMAND_Y);
+    board_io_xpt2046_sample_t counts;
+    board_io_xpt2046_sample(&s_wires[slot], &counts);
+    *sample = (xpt2046_sample_t) {.z1 = counts.z1, .z2 = counts.z2, .x = counts.x, .y = counts.y};
 }
 
 /* ---- press and release -------------------------------------------------- */
@@ -253,7 +215,7 @@ static void sample_phase(const job_t *job, int phase, int count, tallies_t *tall
                 continue;
             }
             xpt2046_sample_t sample;
-            read_sample(job, slot, &sample);
+            read_sample(slot, &sample);
             tally_add(&tallies->chip_selects[slot], phase,
                       phase == PHASE_HELD ? xpt2046_pressed(&sample) : xpt2046_at_rest(&sample));
             probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"%s\",\"cs\":%d,\"s\":[%d,%d,%d,%d],\"int\":[%s]}",
@@ -306,7 +268,7 @@ static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap, int timeout
     int sum_x = 0, sum_y = 0, run = 0, quiet = 0;
     while (run < TAP_RUN && xTaskGetTickCount() < end) {
         xpt2046_sample_t sample;
-        read_sample(job, slot, &sample);
+        read_sample(slot, &sample);
         bool pressed = xpt2046_pressed(&sample);
         sum_x = pressed ? sum_x + sample.x : 0;
         sum_y = pressed ? sum_y + sample.y : 0;
@@ -315,7 +277,7 @@ static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap, int timeout
     }
     while (run == TAP_RUN && quiet < TAP_QUIET && xTaskGetTickCount() < end) {
         xpt2046_sample_t sample;
-        read_sample(job, slot, &sample);
+        read_sample(slot, &sample);
         quiet = xpt2046_at_rest(&sample) ? quiet + 1 : 0;
         vTaskDelay(pdMS_TO_TICKS(SAMPLE_MS));
     }
@@ -398,7 +360,7 @@ static void emit_begin(const job_t *job)
                 own ? "own" : "display",
                 own ? job->clock : board->sig[0], own ? job->data_out : board->sig[1],
                 own ? job->data_in : board->sig[2], chip_selects, interrupts, read_only, drove,
-                own ? 0 : CLOCK_HZ, own ? "true" : "false", straps);
+                own ? 0 : BOARD_IO_XPT2046_PROBE_HZ, own ? "true" : "false", straps);
 }
 
 /* Rest, press, release, then the corners: the CS found, or -1. The bus is closed on every way out. */

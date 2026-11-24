@@ -16,9 +16,6 @@
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
-#if __has_include("esp_lcd_touch_stmpe610.h")
-#include "esp_lcd_touch_stmpe610.h"
-#endif
 #include "epd_panel.h"
 #include "power_sleep.h"
 #include "board_hold.h"
@@ -28,6 +25,7 @@
 #include "board_io_display.h"
 #include "board_io_expander_lines.h"
 #include "board_io_flush_cost.h"
+#include "board_io_touch_spi.h"
 #include "board_io_i2c.h"
 #include "board_io_st7701.h"
 #include "board_io_touch.h"
@@ -1144,29 +1142,6 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
-#if __has_include("esp_lcd_touch_stmpe610.h")
-/* @req HW-66. The driver scales from its own fixed raw range (150-3800): no three-tap fit, unlike the XPT2046. */
-static esp_err_t open_stmpe610(const panel_config_t *config)
-{
-    esp_lcd_panel_io_spi_config_t io_config = ESP_LCD_TOUCH_IO_SPI_STMPE610_CONFIG(config->touch_cs);
-    esp_lcd_panel_io_handle_t io = NULL;
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, &io), TAG,
-                        "STMPE610 io");
-    esp_lcd_touch_config_t touch = {
-        .x_max = panel_touch_swapped(config) ? config->height : config->width,
-        .y_max = panel_touch_swapped(config) ? config->width : config->height,
-        .rst_gpio_num = -1,
-        .int_gpio_num = -1,
-        .flags = {.swap_xy = config->swap_xy, .mirror_x = config->mirror_x, .mirror_y = config->mirror_y},
-    };
-    esp_err_t error = esp_lcd_touch_new_spi_stmpe610(io, &touch, &s_touch);
-    if (error != ESP_OK) {
-        esp_lcd_panel_io_del(io);
-    }
-    return error;
-}
-#endif
-
 /* @req HW-40 @req HW-66. An SPI touch controller on the panel's bus: an STMPE610 when named, else the XPT2046,
  * mapped by the configuration's tcal (the board-settings test fits one that has none). */
 static void open_spi_touch(const panel_config_t *c)
@@ -1174,15 +1149,18 @@ static void open_spi_touch(const panel_config_t *c)
     if (c->touch_cs < 0) {
         return;
     }
-#if __has_include("esp_lcd_touch_stmpe610.h")
+#if PANEL_HAS_XPT2046
+    const board_io_touch_spi_t stmpe610 = {
+        .chip_select = c->touch_cs, .x_max = panel_touch_swapped(c) ? c->height : c->width,
+        .y_max = panel_touch_swapped(c) ? c->width : c->height,
+        .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
+    };
     if (board_io_touch_kind(c->touch_controller) == BOARD_IO_TOUCH_STMPE610 && c->bus == PANEL_BUS_SPI
-        && open_stmpe610(c) == ESP_OK) {
+        && board_io_touch_open_spi(BOARD_IO_TOUCH_STMPE610, &stmpe610, &s_touch, NULL) == ESP_OK) {
         ESP_LOGW(TAG, "touch: STMPE610 on the panel's spi bus, cs %d, at the driver's fixed range, not fitted",
                  c->touch_cs);
         return;
     }
-#endif
-#if PANEL_HAS_XPT2046
     if (board_io_touch_kind(c->touch_controller) != BOARD_IO_TOUCH_STMPE610 && c->bus == PANEL_BUS_SPI
         && panel_xpt2046_open(c, &s_touch) == ESP_OK) {
         s_touch_resistive = true;

@@ -4,19 +4,15 @@
  * Elecrow's figures until the board-settings test fits it from its four taps (panel_confirm.c). */
 #include "panel_xpt2046.h"
 
-#if __has_include("esp_lcd_touch_xpt2046.h")
+#if PANEL_HAS_XPT2046
 
-#include "driver/spi_common.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_touch_xpt2046.h"
+#include "board_io_touch_spi.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "xpt2046_fit.h"
 
 static const char *TAG = "xpt2046";
 
-/* boards/dis03024h.yml touch.timing.freq_hz, from Elecrow's TFT_eSPI setup. */
-#define XPT_SPI_HZ 600000
 #define XPT2046_PRESS_GAP_US 100000   /* a sample this long after the last one starts a new press */
 
 /* Elecrow's TFT_eSPI set {557, 3263, 369, 3493, rotate|invert_x} for rotation 1, moved to
@@ -64,13 +60,6 @@ bool panel_xpt2046_counts(int *x, int *y)
 
 esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *out)
 {
-    esp_lcd_panel_io_spi_config_t io = ESP_LCD_TOUCH_IO_SPI_XPT2046_CONFIG(c->touch_cs);
-    io.pclk_hz = XPT_SPI_HZ;
-    esp_lcd_panel_io_handle_t tio = NULL;
-    esp_err_t e = esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io, &tio);
-    if (e != ESP_OK) {
-        return e;
-    }
     s_w = panel_touch_swapped(c) ? c->height : c->width;
     s_h = panel_touch_swapped(c) ? c->width : c->height;
     const int *fit = c->touch_calibration;
@@ -79,18 +68,13 @@ esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *ou
         s_cal = XPT_DEFAULT;
         ESP_LOGW(TAG, "no tcal for this panel: Elecrow's figures, another unit's, until the board-settings test fits it");
     }
-    esp_lcd_touch_config_t tp = {
-        .x_max = s_w,
-        .y_max = s_h,
-        .rst_gpio_num = -1,
-        .int_gpio_num = -1,          /* polled, as every touch here */
-        .process_coordinates = to_native,
-        .flags = {.swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y},
+    const board_io_touch_spi_t spi = {
+        .chip_select = c->touch_cs, .x_max = s_w, .y_max = s_h, .process_coordinates = to_native,
+        .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
     };
-    e = esp_lcd_touch_new_spi_xpt2046(tio, &tp, out);
-    if (e != ESP_OK) {
-        esp_lcd_panel_io_del(tio);
-        return e;
+    esp_err_t error = board_io_touch_open_spi(BOARD_IO_TOUCH_XPT2046, &spi, out, NULL);
+    if (error != ESP_OK) {
+        return error;
     }
     s_handle = *out;
     return ESP_OK;

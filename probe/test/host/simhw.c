@@ -825,6 +825,7 @@ struct sim_lcd_io {
     esp_lcd_panel_io_color_trans_done_cb_t done;
     void *ctx;
     bool touch;
+    int chip_select;   /* a touch part's own SPI device */
 };
 struct sim_lcd_panel { int dummy; };
 /* @req HW-98. The e-paper fake's state (below, before draw_bitmap). */
@@ -893,8 +894,15 @@ esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
                                    const esp_lcd_panel_io_spi_config_t *c,
                                    esp_lcd_panel_io_handle_t *out)
 {
-    HAL_DRIVE();
     (void) bus;
+    if (c->dc_gpio_num < 0) {   /* a touch part's own device: no display state is touched */
+        struct sim_lcd_io *io = calloc(1, sizeof(*io));
+        io->touch = true;
+        io->chip_select = c->cs_gpio_num;
+        *out = io;
+        return ESP_OK;
+    }
+    HAL_DRIVE();
     lcd_trace_io_spi(c);
     g_lcd.bus = BUS_SPI;
     g_lcd.dc = c->dc_gpio_num;
@@ -1308,6 +1316,18 @@ esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io, const esp_lc
     (void) io;
     const esp_lcd_touch_io_gt911_config_t *own = c->driver_data;
     return part_new("GT911", own ? own->dev_addr : 0, c, out);
+}
+
+esp_err_t esp_lcd_touch_new_spi_stmpe610(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                         esp_lcd_touch_handle_t *out)
+{
+    return part_new("STMPE610", io->chip_select, config, out);
+}
+
+esp_err_t esp_lcd_touch_new_spi_xpt2046(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                        esp_lcd_touch_handle_t *out)
+{
+    return part_new("XPT2046", io->chip_select, config, out);
 }
 
 /* @req HW-123. SIM_CST816=<hex id>|none scripts a CST816 with the registry driver's traffic (reset, 0xA7, five bytes at 0x02), logged. */

@@ -304,6 +304,8 @@ typedef struct {
 /* SILENT: lines idle high and nothing ACKed; UNUSABLE: no map, no bus, a held line or a controller not driven. */
 typedef enum { PROBE_TOUCH_OPENED, PROBE_TOUCH_SILENT, PROBE_TOUCH_UNUSABLE } probe_touch_open_t;
 probe_touch_open_t probe_touch_open(const probe_touch_part_t *part);
+/* An STMPE610 on the display's own SPI bus at `chip_select`; *carried is false where this image has no driver for it. */
+probe_touch_open_t probe_touch_open_spi(int chip_select, bool *carried);
 int  probe_touch_chip_id(int *identified);   /* board_io_touch_identity of the open part */
 bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms);
 void probe_touch_close(void);

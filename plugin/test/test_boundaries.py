@@ -1264,7 +1264,7 @@ BOARD_ID_BASELINE = {
     "panel/main/ctrl_channel.c": {"dlc35010r": 1},
     "panel/main/panel_display.c": {"nm-epd-420": 1, "trmnl-og-75": 1, "dlc35010r": 3},
     "panel/main/panel_input.c": {"dlc35010r": 1},
-    "panel/main/panel_xpt2046.c": {"dis03024h": 2},
+    "panel/main/panel_xpt2046.c": {"dis03024h": 1},
     "panel/main/setup_pins.h": {"dlc35010r": 1},
     "panel/sdkconfig.defaults": {"dlc35010r": 2},
     "panel/sdkconfig.defaults.esp32p4": {"waveshare-p4-7b": 1},

@@ -1,13 +1,15 @@
-/* @req HW-40. The XPT2046 resistive touch controller, where the build carries it. */
+/* @req HW-40. The XPT2046 resistive touch controller, where the build carries board_io's SPI touch drivers (panel/main/CMakeLists.txt). */
 #pragma once
 
 #include "esp_err.h"
 #include "panel.h"
 
-#if __has_include("esp_lcd_touch_xpt2046.h")
-#include "esp_lcd_touch.h"
+#ifndef PANEL_HAS_XPT2046
+#define PANEL_HAS_XPT2046 0
+#endif
 
-#define PANEL_HAS_XPT2046 1
+#if PANEL_HAS_XPT2046
+#include "esp_lcd_touch.h"
 
 /* On SPI2_HOST, which the panel's own bus already opened with MISO = touch_miso; mapped by the configuration's tcal. */
 esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *out);
@@ -15,6 +17,4 @@ esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *ou
 bool      panel_xpt2046_counts(int *x, int *y);
 /* panel.h's panel_touch_calibrate(), for this controller. */
 bool      panel_xpt2046_calibrate(const int *x, const int *y, const int *raw_x, const int *raw_y, int fit[5]);
-#else
-#define PANEL_HAS_XPT2046 0
 #endif
