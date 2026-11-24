@@ -492,6 +492,32 @@ def('the built page carries no setup line, no pin and no board (WEB-33)', async 
   check(!('boards' in loaded.win.INSTALL), 'no board is built into the panel, so the page carries none');
 });
 
+// @req WEB-94 @req WEB-96
+const WITH_DEV = {builds: ['probe-esp32s3.bin', 'panel-ota-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-dev'}]};
+const inClosedDisclosure = (html, id) => { const before = html.slice(0, html.indexOf('id="' + id + '"')); return (before.match(/<details\b/g) || []).length > (before.match(/<\/details>/g) || []).length; };
+async function choosePanel(extra) {
+  const loaded = await page({}, Object.assign({}, WITH_DEV, extra));
+  loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === 'esp32-4848s040c').click();
+  return loaded;
+}
+const installOff = loaded => loaded.$('installBtn').querySelector('button[slot=activate]').disabled === true;
+def('the install page shows the Firmware choice in view, and Development keeps Install off until its consent is ticked (WEB-94, WEB-96)', async () => {
+  const loaded = await choosePanel();
+  check(loaded.$('chan').hidden === false && !inClosedDisclosure(generatePage(WITH_DEV.builds, 'install.html'), 'chan'), 'the choice is in view, in no disclosure');
+  check(loaded.$('chanConsent').hidden === true && !installOff(loaded) && loaded.$('installBtn').getAttribute('manifest') === 'install-esp32-4848s040c.json', 'Production is the default, asks nothing and installs');
+  loaded.$('chanDev').click();
+  check(loaded.$('chanConsent').hidden === false && /unreviewed and can restart this panel/.test(generatePage(WITH_DEV.builds, 'install.html')) && installOff(loaded), 'Development shows its consent and Install is off');
+  loaded.$('chanAgree').checked = true; loaded.$('chanAgree').click();
+  check(!installOff(loaded) && loaded.$('installBtn').getAttribute('manifest') === 'install-esp32-4848s040c-dev.json', 'ticked, Install is on and carries the dev image');
+  loaded.$('chanProd').click();
+  loaded.$('chanDev').click();
+  check(installOff(loaded) && loaded.$('chanAgree').checked === false, 'a later Development starts unticked');
+  const slipped = await choosePanel({mutate: [["disabled = S.dev && !S.devAgreed;", "disabled = false;"]]});
+  slipped.$('chanDev').click();
+  check(!installOff(slipped), 'mutation: an install page that does not hold Install off is caught by the check above');
+  check(inClosedDisclosure(generatePage(WITH_DEV.builds, 'install.html').replace('<div id="chan" hidden>', '<details><div id="chan" hidden>'), 'chan'), 'mutation: the choice put back inside a disclosure is caught');
+});
+
 def('an experimental board is installable: its line is one request when the installer asks for it (WEB-33)', async () => {
   const loaded = await page({}, WITH_CLASS);
   const pick = BOARDS_FIXTURE.boards.find(card => card.status === 'ready' && card.tier === 'experimental' && card.chip === 'ESP32-S3' && card.attribution.source && loaded.win.INSTALL.installable.includes(card.id));
