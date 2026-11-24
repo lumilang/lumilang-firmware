@@ -601,9 +601,9 @@
       "bytes": 32,
       "why": "a record's subtree, LUMILANG_MAX_DEPTH levels."
     },
-    "lumilang.c:tree_picks_fold": {
+    "lumilang.c:picks_of": {
       "depth": 9,
-      "bytes": 64,
+      "bytes": 80,
       "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns before it recurses."
     },
     "lumilang.c:tree_pick_looks": {
