@@ -107,7 +107,9 @@ static void settled(void)
 
 static void opened(void)
 {
+    unsigned views = hp_view_reads();
     hp_open("example-browser");
+    hp_check(hp_view_reads() > views, "the screen is read as a view, so the row's {.t} is an expression and not text");
     settled();
 }
 

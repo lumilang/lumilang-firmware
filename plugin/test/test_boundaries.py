@@ -1303,6 +1303,18 @@ def check_no_board_ids(fail):
                 fail(f"HW-130: {name} names {board} {seen} times, below the baseline {allowed}; lower BOARD_ID_BASELINE")
 
 
+def check_views_are_written_as_views(fail):
+    """A view's braces are expressions only when it is begun as a view; the state writer leaves them text. @req UI-183"""
+    for source in sorted(PLUGINS.glob("*/*.c")):
+        if source.name.startswith("test_"):
+            continue
+        for body in source.read_text().split("\n}\n"):   # one function at a time: a writer's name is reused
+            state_writers = set(re.findall(r"(\w+)\s*=\s*plug_doc_write_begin\(\)", body))
+            for writer in re.findall(r"plug_view_written\(\s*(\w+)\s*\)", body):
+                if writer in state_writers:
+                    fail(f"UI-183: {source.relative_to(ROOT)} writes a view through plug_doc_write_begin(); use plug_view_write_begin()")
+
+
 def main():
     bad = []
 
@@ -1328,6 +1340,7 @@ def main():
     check_capability_chips(fail)
     check_set_directory_reuse(fail)
     check_no_board_ids(fail)
+    check_views_are_written_as_views(fail)
 
     for msg in bad:
         print("\nFAIL " + msg)

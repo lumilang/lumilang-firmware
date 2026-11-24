@@ -499,7 +499,7 @@ static const char *browser(void)
     char line[NOTE_ROOM] = "";
     bool listed = s_mode == MODE_LISTED;
     if (listed && !s_note[0] && s_topic >= 0) legend(line, sizeof line);
-    plug_doc_writer_t *writer = plug_doc_write_begin();
+    plug_doc_writer_t *writer = plug_view_write_begin();   /* a view: the row's {.t} is an expression, which state's braces are not */
     plug_doc_write(writer,
         "{\"lumilang\":1,\"id\":\"examples\",\"classes\":{"
         "\"title\":{\"font\":\"label\",\"color\":\"muted\"},"
