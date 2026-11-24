@@ -46,6 +46,16 @@ esp_err_t board_io_touch_attach(i2c_master_bus_handle_t bus, esp_lcd_panel_io_i2
 esp_err_t board_io_touch_try(i2c_master_bus_handle_t bus, board_io_touch_kind_t kind, const board_io_touch_t *config,
                              esp_lcd_touch_handle_t *touch, esp_lcd_panel_io_handle_t *io);
 
+/* @req HW-123. One family opened by name, as the probe's touch test does: `board_io_touch_try`, and a GT911 that is
+ * silent at `config->address` (0: 0x5D) once more at the other of 0x14/0x5D with no reset and no INT, since its address
+ * is latched by whatever INT did during a reset the board may not have. On failure nothing is left open. */
+esp_err_t board_io_touch_open_kind(i2c_master_bus_handle_t bus, board_io_touch_kind_t kind, const board_io_touch_t *config,
+                                   esp_lcd_touch_handle_t *touch, esp_lcd_panel_io_handle_t *io);
+
+/* @req HW-123. The id an open part answers with, -1 when it has none or it was unreadable: a CST816's id register
+ * byte, a GT911's 911. `identified`: 1 when it is the part `claimed` names, 0 when not, -1 for a family with no id. */
+int board_io_touch_identity(board_io_touch_kind_t kind, esp_lcd_panel_io_handle_t io, const char *claimed, int *identified);
+
 /* board_io_touch_tries()'s chain: the named controller first at `config->address` (a name is evidence, the
  * address is what answers), then the others, then a GT911 on its other address, where one with no INT can sit
  * after a cold start. Only the first attempt resets. `clock_hz`, the board's touch bus clock (0: each driver's

@@ -139,6 +139,8 @@ typedef enum {
 board_io_touch_kind_t board_io_touch_kind(const char *controller);
 /* "GT911", "FT5x06", ...; "unknown" for UNKNOWN. */
 const char *board_io_touch_name(board_io_touch_kind_t kind);
+/* @req HW-123. True for a family the I2C open reaches: known, and not one on the display's SPI bus. */
+bool board_io_touch_is_i2c(board_io_touch_kind_t kind);
 
 /* @req HW-67. An I2C IO expander a board drives its panel's reset, power, backlight or touch reset through. */
 typedef enum {
@@ -175,6 +177,7 @@ static inline bool board_io_diodes_identity(uint8_t id)
  * panel and touch reset in Espressif's and Seeed's board support is; backlight and power active high. */
 #define BOARD_IO_EXPANDER_LOW_DEFAULT ((1 << BOARD_IO_EXPANDER_LCD_RESET) | (1 << BOARD_IO_EXPANDER_TOUCH_RESET))
 
+#define BOARD_IO_GT911_ID_REGISTER    0x8140   /* four bytes: "911" */
 #define BOARD_IO_GT911_ADDRESS        0x5D   /* INT low while reset rises (Goodix GT911 datasheet) */
 #define BOARD_IO_GT911_ADDRESS_BACKUP 0x14   /* INT high while reset rises */
 

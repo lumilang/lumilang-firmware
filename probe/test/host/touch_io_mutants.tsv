@@ -1,0 +1,12 @@
+# name	sed edit on components/board_io/board_io_touch.c
+a silent GT911 is not tried at its other address	s#error == ESP_OK || kind != BOARD_IO_TOUCH_GT911#1#
+the other address is the same address	s#other.address = config->address == BOARD_IO_GT911_ADDRESS_BACKUP ? BOARD_IO_GT911_ADDRESS : BOARD_IO_GT911_ADDRESS_BACKUP;#other.address = config->address;#
+the second try pulses the reset again	s#other.reset_gpio = other.interrupt_gpio = -1;#other.interrupt_gpio = -1;#
+the GT911 row opens a GT1151	s#, esp_lcd_touch_new_i2c_gt911},#, esp_lcd_touch_new_i2c_gt1151},#
+the GT1151 row opens a CST328	s#, esp_lcd_touch_new_i2c_gt1151},#, esp_lcd_touch_new_i2c_cst328},#
+the CST328 row opens an AXS15231B	s#, esp_lcd_touch_new_i2c_cst328},#, esp_lcd_touch_new_i2c_axs15231b},#
+the AXS15231B row opens an ST7123	s#, esp_lcd_touch_new_i2c_axs15231b},#, esp_lcd_touch_new_i2c_st7123},#
+the CHSC6x row opens a TT21100	s#BOARD_IO_CHSC6X_ADDRESS, board_io_touch_new_chsc6x}#BOARD_IO_CHSC6X_ADDRESS, esp_lcd_touch_new_i2c_tt21100}#
+the ST7123 row opens a GT911	s#, esp_lcd_touch_new_i2c_st7123},#, esp_lcd_touch_new_i2c_gt911},#
+the TT21100 row opens a CHSC6x	s#, esp_lcd_touch_new_i2c_tt21100},#, board_io_touch_new_chsc6x},#
+the FT5x06 row opens a GT911	s#, esp_lcd_touch_new_i2c_ft5x06},#, esp_lcd_touch_new_i2c_gt911},#

@@ -11,6 +11,7 @@
 #include "esp_lcd_touch_st7123.h"
 #include "esp_lcd_touch_tt21100.h"
 #include "esp_log.h"
+#include <string.h>
 
 static const char *TAG = "disp";
 
@@ -173,6 +174,34 @@ esp_err_t board_io_touch_try(i2c_master_bus_handle_t bus, board_io_touch_kind_t 
         *io = touch_io;
     }
     return error;
+}
+
+esp_err_t board_io_touch_open_kind(i2c_master_bus_handle_t bus, board_io_touch_kind_t kind, const board_io_touch_t *config,
+                                   esp_lcd_touch_handle_t *touch, esp_lcd_panel_io_handle_t *io)
+{
+    esp_err_t error = board_io_touch_try(bus, kind, config, touch, io);
+    if (error == ESP_OK || kind != BOARD_IO_TOUCH_GT911) {
+        return error;
+    }
+    board_io_touch_t other = *config;
+    other.address = config->address == BOARD_IO_GT911_ADDRESS_BACKUP ? BOARD_IO_GT911_ADDRESS : BOARD_IO_GT911_ADDRESS_BACKUP;
+    other.reset_gpio = other.interrupt_gpio = -1;
+    return board_io_touch_try(bus, kind, &other, touch, io);
+}
+
+int board_io_touch_identity(board_io_touch_kind_t kind, esp_lcd_panel_io_handle_t io, const char *claimed, int *identified)
+{
+    *identified = -1;
+    uint8_t id[4];
+    if (kind == BOARD_IO_TOUCH_CST816 && board_io_cst816_read_id(io, id) == ESP_OK) {
+        *identified = board_io_cst816_identified(claimed, id[0]);
+        return id[0];
+    }
+    if (kind == BOARD_IO_TOUCH_GT911 && esp_lcd_panel_io_rx_param(io, BOARD_IO_GT911_ID_REGISTER, id, sizeof id) == ESP_OK) {
+        *identified = !memcmp(id, "911", 3);
+        return *identified ? 911 : -1;
+    }
+    return -1;
 }
 
 board_io_touch_kind_t board_io_touch_open_any(i2c_master_bus_handle_t bus, board_io_touch_kind_t named,

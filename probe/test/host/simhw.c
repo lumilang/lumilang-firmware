@@ -1257,22 +1257,57 @@ esp_err_t esp_lcd_panel_disp_on_off(esp_lcd_panel_handle_t p, bool on)
 
 /* ---- touch: taps land where the operator puts a finger ------------------- */
 
+/* @req HW-123. SIM_TOUCH_PART=NAME[@ADDR,ADDR] answers as the one I2C family NAME (a GT911 only at the addresses listed); every open is logged "name@addr reset=N;". Unset, an FT5x06 answers. */
+static bool part_answers(const char *family, int address)
+{
+    const char *named = getenv("SIM_TOUCH_PART");
+    size_t length = strlen(family);
+    if (!named) {
+        return !strcmp(family, "FT5x06");
+    }
+    if (strncasecmp(named, family, length) || (named[length] && named[length] != '@')) {
+        return false;
+    }
+    for (const char *list = named[length] ? named + length + 1 : NULL; list; list = strchr(list, ',') ? strchr(list, ',') + 1 : NULL) {
+        if ((int) strtol(list, NULL, 0) == address) {
+            return true;
+        }
+    }
+    return !named[length];
+}
+
+static void touch_log(const char *format, ...);
+
+static esp_err_t handle_new(const esp_lcd_touch_config_t *config, esp_lcd_touch_handle_t *out)
+{
+    struct sim_touch *t = calloc(1, sizeof(*t));
+    t->config = *config;
+    *out = t;
+    return ESP_OK;
+}
+
+static esp_err_t part_new(const char *family, int address, const esp_lcd_touch_config_t *config, esp_lcd_touch_handle_t *out)
+{
+    if (getenv("SIM_TOUCH_PART")) {
+        touch_log("%s@0x%02x reset=%d;", family, address, config->rst_gpio_num);
+    }
+    return part_answers(family, address) ? handle_new(config, out) : ESP_FAIL;
+}
+
 esp_err_t esp_lcd_touch_new_i2c_ft5x06(esp_lcd_panel_io_handle_t io,
                                        const esp_lcd_touch_config_t *c,
                                        esp_lcd_touch_handle_t *out)
 {
     (void) io;
-    struct sim_touch *t = calloc(1, sizeof(*t));
-    t->config = *c;
-    *out = t;
-    return ESP_OK;
+    return part_new("FT5x06", 0, c, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                       esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    const esp_lcd_touch_io_gt911_config_t *own = c->driver_data;
+    return part_new("GT911", own ? own->dev_addr : 0, c, out);
 }
 
 /* @req HW-123. SIM_CST816=<hex id>|none scripts a CST816 with the registry driver's traffic (reset, 0xA7, five bytes at 0x02), logged. */
@@ -1305,7 +1340,7 @@ esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_
     if (!getenv("SIM_CST816") || esp_lcd_panel_io_rx_param(io, 0xA7, &id, 1) != ESP_OK) {
         return ESP_FAIL;
     }
-    return esp_lcd_touch_new_i2c_ft5x06(io, c, out);
+    return handle_new(c, out);
 }
 
 esp_err_t esp_lcd_new_panel_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
@@ -1356,44 +1391,44 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
 esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                         esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) config; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    return part_new("TT21100", 0, config, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_gt1151(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                        esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) config; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    return part_new("GT1151", 0, config, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_cst328(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                        esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    return part_new("CST328", 0, c, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                           esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    return part_new("AXS15231B", 0, c, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_st7123(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                        esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    return part_new("ST7123", 0, c, out);
 }
 
-/* board_io_chsc6x.c is not built here; the probe opens no CHSC6x. */
+/* board_io_chsc6x.c is not built here. */
 esp_err_t board_io_touch_new_chsc6x(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                     esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    return part_new("CHSC6x", 0, c, out);
 }
 
 esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
@@ -1415,7 +1450,11 @@ esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, v
         *(uint8_t *) parameters = (uint8_t) id;
         return id < 0 ? ESP_FAIL : ESP_OK;
     }
-    return ESP_FAIL;   /* the sim opens no GT911, whose range is the only thing read back */
+    if (getenv("SIM_TOUCH_PART") && !strncasecmp(getenv("SIM_TOUCH_PART"), "GT911", 5) && command == 0x8140 && size == 4) {
+        memcpy(parameters, "911", 4);   /* the product id; the range at 0x8048 stays unreadable and is logged by board_io */
+        return ESP_OK;
+    }
+    return ESP_FAIL;
 }
 
 esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t) { free(t); return ESP_OK; }

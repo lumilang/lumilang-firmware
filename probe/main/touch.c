@@ -26,7 +26,7 @@ typedef struct {
     char controller[16];
 } i2c_job_t;
 
-/* The name sent, the id byte read (-1 none) and whether the two agree (-1: no id register). */
+/* The name sent, the id read (-1 none) and whether the two agree (-1: no id register). */
 typedef struct {
     const char *controller;
     int chip_id, identified;
@@ -76,10 +76,10 @@ static bool i2c_word(void *target, const char *key, char *value)
 
 static bool is_cst816(const char *name) { return board_io_touch_kind(name) == BOARD_IO_TOUCH_CST816; }
 
-/* The families board_io opens that the probe drives; another controller is said to have no driver rather than read with the wrong one. */
+/* A controller board_io opens over I2C; any other is said to have no driver rather than read with the wrong one. */
 static bool driven_controller(const char *name)
 {
-    return !name[0] || is_cst816(name) || board_io_touch_kind(name) == BOARD_IO_TOUCH_FT5X06;
+    return !name[0] || board_io_touch_is_i2c(board_io_touch_kind(name));
 }
 
 /* A CST816 sleeps untouched and NACKs; with no reset to wake it the person is asked for a touch and the open retried. */
@@ -119,10 +119,7 @@ static const char *i2c_marks(const i2c_job_t *job, probe_hit_t hits[MARK_COUNT],
         *absent = opened == PROBE_TOUCH_SILENT && (reset >= 0 || !is_cst816(job->controller));
         return *absent ? "no_ack" : "no_answer";
     }
-    part->chip_id = probe_touch_chip_id();
-    if (part->chip_id >= 0) {
-        part->identified = board_io_cst816_identified(job->controller, (uint8_t) part->chip_id);
-    }
+    part->chip_id = probe_touch_chip_id(&part->identified);
     int width = probe_panel_width(), height = probe_panel_height();
     for (int mark = 0; mark < MARK_COUNT; mark++) {
         probe_fill(0x0000);

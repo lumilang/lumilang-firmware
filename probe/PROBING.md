@@ -155,14 +155,12 @@ The bus and pins are the declared touch pins or the ones the server orders.
 
 `touch spi cs=G[,G] [int=G,...]` and `touch i2c sda=G scl=G [ctrl=NAME]` (HW-107) are the necessary test: the staged map up, the four corner
 squares one at a time (20 s each), one `{"t":"touch","bus","outcome","cause","cs","hits":[{"id","hit","x","y","raw_x","raw_y"}]}` line. SPI uses the
-XPT2046 that answers at rest on the display's own bus and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain); I2C reads
-only the FT5x06 family and says `no_driver` for any other controller, so a GT911 or CST816 is untestable and its coordinates stay unread. A hit is a tap
+XPT2046 that answers at rest on the display's own bus and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain); I2C opens any family board_io names (GT911, GT1151, CST816, CST328, CHSC6x, FT5x06, AXS15231B, TT21100, ST7123) through `board_io_touch_open_kind`, the code the panel runs, and says `no_driver` for a controller it has no I2C reader for (an unnamed part, XPT2046 and STMPE610, which are SPI). A GT911 is opened at the scan's `addr` (else 0x5D) and, when silent there, at the other of 0x14/0x5D with no reset and no INT; the record's `chip_id` is 911 and `identified` true when its product id reads `911`. A hit is a tap
 in the mark's quadrant. Passed is all four; failed is any other; untestable has a cause (no_driver, map_unready, ctrl_refused, no_answer, other).
 
 NECESSARY where the board has touch: no confirmation without a passed touch test. Passed: the declared part answers and a
 held finger moves its signal (`int_edges` above 0, `xpt2046` verdict present, or `touch` outcome passed; with `taps=1` the four-corner fit also
-holds). A silent part is failed. An I2C part's coordinates are not read by the probe (UNSPECIFIED); the point test is the
-panel's own after install (HW-73).
+holds). A silent part is failed. An I2C part's coordinates are read by `touch i2c` (HW-123); only the host simulates any family, none has passed on glass.
 
 WHY: a finger changes only a real touch signal. HW-85, HW-87, HW-4, HW-73.
 

@@ -1255,9 +1255,13 @@ void probe_touch_close(void)
     s_touch_bus_shared = false;
 }
 
-static int s_touch_chip_id = -1;
+static int s_touch_chip_id = -1, s_touch_identified = -1;
 
-int probe_touch_chip_id(void) { return s_touch_chip_id; }
+int probe_touch_chip_id(int *identified)
+{
+    *identified = s_touch_identified;
+    return s_touch_chip_id;
+}
 
 /* @req HW-152 @req HW-159. The touch bus leased, false when it cannot be, or when the expander that shares the
  * pair takes the address the touch part answers on (a CH422G takes 0x38 as its output byte). */
@@ -1298,24 +1302,21 @@ static board_io_touch_t touch_config_for(const probe_touch_part_t *part)
 probe_touch_open_t probe_touch_open(const probe_touch_part_t *part)
 {
     probe_touch_close();
-    s_touch_chip_id = -1;
+    s_touch_chip_id = s_touch_identified = -1;
     board_io_touch_kind_t kind = part->controller[0] ? board_io_touch_kind(part->controller) : BOARD_IO_TOUCH_FT5X06;
-    if (!s_up || part->sda < 0 || part->scl < 0 || (kind != BOARD_IO_TOUCH_FT5X06 && kind != BOARD_IO_TOUCH_CST816)) {
+    if (!s_up || part->sda < 0 || part->scl < 0 || !board_io_touch_is_i2c(kind)) {
         return PROBE_TOUCH_UNUSABLE;
     }
     if (!touch_bus_leased(part, kind)) {
         return PROBE_TOUCH_UNUSABLE;
     }
     board_io_touch_t touch = touch_config_for(part);
-    if (board_io_touch_try(s_tbus, kind, &touch, &s_touch, &s_tio) != ESP_OK) {
+    if (board_io_touch_open_kind(s_tbus, kind, &touch, &s_touch, &s_tio) != ESP_OK) {
         bool idle = gpio_get_level(part->sda) && gpio_get_level(part->scl);
         probe_touch_close();
         return idle ? PROBE_TOUCH_SILENT : PROBE_TOUCH_UNUSABLE;
     }
-    uint8_t chip_id = 0;
-    if (kind == BOARD_IO_TOUCH_CST816 && board_io_cst816_read_id(s_tio, &chip_id) == ESP_OK) {
-        s_touch_chip_id = chip_id;
-    }
+    s_touch_chip_id = board_io_touch_identity(kind, s_tio, part->controller, &s_touch_identified);
     return PROBE_TOUCH_OPENED;
 }
 

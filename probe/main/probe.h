@@ -304,7 +304,7 @@ typedef struct {
 /* SILENT: lines idle high and nothing ACKed; UNUSABLE: no map, no bus, a held line or a controller not driven. */
 typedef enum { PROBE_TOUCH_OPENED, PROBE_TOUCH_SILENT, PROBE_TOUCH_UNUSABLE } probe_touch_open_t;
 probe_touch_open_t probe_touch_open(const probe_touch_part_t *part);
-int  probe_touch_chip_id(void);   /* the open CST816's id byte, else -1 */
+int  probe_touch_chip_id(int *identified);   /* board_io_touch_identity of the open part */
 bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms);
 void probe_touch_close(void);
 void probe_panel_down(void);

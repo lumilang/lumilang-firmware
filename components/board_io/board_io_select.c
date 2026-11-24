@@ -177,6 +177,12 @@ const char *board_io_touch_name(board_io_touch_kind_t kind)
     return family ? family->name : "unknown";
 }
 
+bool board_io_touch_is_i2c(board_io_touch_kind_t kind)
+{
+    const touch_family_t *family = touch_family(kind);
+    return family && !family->spi;
+}
+
 /* @req HW-67 @req HW-97 @req HW-150 @req HW-161. One row per expander chip, matched in this order on a substring of the chip name. */
 static const struct {
     const char              *token;
