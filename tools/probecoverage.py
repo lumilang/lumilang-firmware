@@ -46,11 +46,11 @@ def called_bodies(source, function):
 
 
 def testable_touch(source, families):
-    """The touch families the probe's test reaches: the kinds driven_controller names (I2C) and the SPI parts touch.c names."""
+    """The touch families the probe's test reaches: the kinds driven_controller names (I2C) and the SPI parts touch.c names, as a string or as board_io's kind."""
     reached = called_bodies(source, "driven_controller")
     kinds = set(re.findall(r"BOARD_IO_TOUCH_(\w+)", reached))
     every_i2c = "board_io_touch_is_i2c" in reached   # board_io's own predicate: each I2C family, none named here
-    return {each["family"] for each in families if (every_i2c or each["family"].upper() in kinds if not each["spi"] else f'"{each["family"]}"' in source)}
+    return {each["family"] for each in families if (every_i2c or each["family"].upper() in kinds if not each["spi"] else f'"{each["family"]}"' in source or f"BOARD_IO_TOUCH_{each['family'].upper()}" in source)}
 
 
 def touch_findings(support, boards, source):

@@ -2,9 +2,6 @@
 # tools/probecoverage.py check fails on a finding no entry names and on an entry the probe has since closed: delete the line when the driver lands.
 # keys: touch:FAMILY (board_io's name for the part) and display:BUS@CHIP; probecoverage.py gaps lists the boards behind each.
 gaps:
-  - key: touch:STMPE610
-    issue: display-fleet#4502
-    why: the probe's SPI touch test drives the XPT2046 only
   - key: display:qspi@ESP32-S3
     issue: display-fleet#2597
     why: the probe image leaves CONFIG_BOARD_IO_BUS_QSPI off (probe_gaps.yml G-02)

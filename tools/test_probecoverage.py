@@ -45,6 +45,7 @@ def probe_loses_a_driver(tree):
     for name in ("FT5x06", "CST816", "GT911"):
         check(lost.get(f"touch:{name}") and any(f"touch:{name}" in each for each in tree.problems(lost)), f"removing {name} from the probe is not caught")
     check(tree.problems(tree.findings(touch_source=tree.source.replace('"XPT2046"', '""'))), "removing the SPI XPT2046 test is not caught")
+    check(tree.problems(tree.findings(touch_source=tree.source.replace("BOARD_IO_TOUCH_STMPE610", "BOARD_IO_TOUCH_UNKNOWN"))), "removing the SPI STMPE610 test is not caught")
     rows = tree.support.manifest["display"]["rows"]
     check(any(each["family"] == "st7789" for each in rows), "no st7789 driver row to remove")
     lost_driver = [{**each, "firmwares": ["panel"]} if each["family"] == "st7789" else each for each in rows]
@@ -54,9 +55,9 @@ def probe_loses_a_driver(tree):
 
 def gaps_ratchet(tree):
     """A driver that lands makes its entry stale; an entry without an issue, or a finding nobody listed, fails."""
-    landed = tree.source + ' static const char *spi_touch = "STMPE610";'
-    check(any("touch:STMPE610" in each and "delete" in each for each in tree.problems(tree.findings(touch_source=landed))), "an STMPE610 test that lands leaves its entry listed")
-    check(tree.problems(allowed=[each for each in tree.allowed if each["key"] != "touch:STMPE610"]), "a gap nobody names passes")
+    landed = tree.findings(run_gate={**tree.gate, ("ESP32-P4", "spi"): True})
+    check(any("display:spi@ESP32-P4" in each and "delete" in each for each in tree.problems(landed)), "a P4 draw that lands leaves its entry listed")
+    check(tree.problems(allowed=[each for each in tree.allowed if each["key"] != "display:qspi@ESP32-S3"]), "a gap nobody names passes")
     check(tree.problems(allowed=[{**each, "issue": None} for each in tree.allowed]), "an entry with no issue passes")
 
 
@@ -78,7 +79,7 @@ def main():
     tree = Tree()
     check(not tree.problems(), f"the committed gaps do not balance: {tree.problems()}")
     check(not probecoverage.judge_contract(tree.contract, tree.register) and not probecoverage.links_missing(), "the committed contract or its links fail")
-    check(tree.found.get("touch:STMPE610") and tree.found.get("display:qspi@ESP32-S3"), "no GT911 or QSPI gap found: the mutants below prove nothing")
+    check(tree.found.get("display:qspi@ESP32-S3"), "no QSPI gap found: the mutants below prove nothing")
     for mutants in (probe_loses_a_driver, gaps_ratchet, contract_points_at_nothing):
         mutants(tree)
     if time.time() - started > 10:
