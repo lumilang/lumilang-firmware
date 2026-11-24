@@ -428,7 +428,7 @@
   "step.ask.tech.mono": "Einfarbig",
   "step.ask.resolution": "Wie hoch ist die Bildschirmauflösung?",
   "step.ask.resolution.hint": "Sie steht auf der Produktseite oder der Verpackung, zum Beispiel 480 × 320.",
-  "step.ask.photo.board": "Die Probe kann dein Board noch nicht benennen, fotografiere daher seine Rückseite oder Aufdrucke.",
+  "step.ask.photo.board": "Die Erkennung läuft gut. Ein Foto der Rückseite oder der Aufdrucke hilft nur, zwischen ein paar ähnlichen Boards zu wählen, du kannst es überspringen.",
   "step.ask.photo.lamp": "Der Test der Hintergrundbeleuchtung zeigte nichts, fotografiere daher die Rückseite des Boards oder Aufdrucke.",
   "step.ask.photo.picture": "Die genannten Farben passen zu keiner Einstellung, fotografiere daher die Rückseite des Boards oder Aufdrucke.",
   "step.ask.photo.hint": "Freiwillig; wird gespeichert, um Boards zu erkennen, von einem KI-Dienst gelesen und lässt sich unter Meine Setups löschen.",

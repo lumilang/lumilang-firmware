@@ -1763,7 +1763,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   let over = false;
   const done = () => { if (over) return; over = true; if (id) lines.push({t: 'asked', id}); next(); };
   const card = (html, slots) => { hold(false); environment.waiting(true); draw('ask', '<div id="fpAsk" data-ask="' + (known || 'unknown') + '">' + html + '</div>', slots); $('fpAskSkip').onclick = done; };
-  const skip = (label, primary) => '<button class="' + (primary ? 'btn' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
+  const skip = (label, primary, ghost) => '<button class="' + (primary ? 'btn' : ghost ? 'btn ghost' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
   const sending = () => { environment.waiting(false); draw('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); };
   const grid = (buttons, count) => '<div class="fpaskgrid" data-options="' + count + '">' + buttons + '</div>';
   const reply = async (question, value, label) => {
@@ -1820,7 +1820,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
       (ready ? '<label class="fpok"><input type="checkbox" id="fpAskConsent" style="width:auto"> ' + escapeHtml(consent.text) + '</label>' : '') +
       (session ? '<p><button class="btn ghost" id="fpAskPhoneOpen">' + tx('step.ask.photo.phone') + '</button></p><div id="fpAskPhone"></div>' : '') +
       '<p class="hint" id="fpAskMessage"' + (ready ? ' hidden' : '') + '>' + tx(ready ? 'step.ask.photo.failed' : 'step.ask.photo.offline') + '</p>',
-      {primary: '<button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.continue') + '</button>', link: skip('step.ask.skip')});
+      {primary: '<button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.continue') + '</button>', secondary: skip('step.ask.skip', false, true)});
     const phone = session ? phoneChannel({$, environment, tx, escapeHtml, call, session, changed: sendable}) : null;
     const finish = () => { if (phone) phone.stop(); done(); };
     $('fpAskSkip').onclick = finish;

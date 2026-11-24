@@ -428,7 +428,7 @@
   "step.ask.tech.mono": "Monochrome",
   "step.ask.resolution": "What is the screen resolution?",
   "step.ask.resolution.hint": "It is printed on the product page or the box, for example 480 × 320.",
-  "step.ask.photo.board": "The probe cannot yet name your board, so photograph its back or any markings.",
+  "step.ask.photo.board": "Identification is going well. A photo of the board’s back or its markings only helps choose between a few similar boards, so you can skip it.",
   "step.ask.photo.lamp": "The backlight test showed nothing, so photograph the board’s back or any markings.",
   "step.ask.photo.picture": "The colours you named fit no setting, so photograph the board’s back or any markings.",
   "step.ask.photo.hint": "Optional; kept to recognise boards and read by an AI service; deletable under My setups.",
