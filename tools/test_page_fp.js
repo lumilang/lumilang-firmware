@@ -1791,6 +1791,38 @@ scenario('Start detection on a probe stopped on a question restarts it and does 
   check(page.port.resets > resets && !page.sim.pending, 'the probe was reset, which closed its question: ' + page.port.resets);
 });
 
+// A restart on the same board carries what the person said and struck into the fresh session; another board carries nothing.
+const SHAPE = {kind: 'ask', id: 'ask.shape', question_key: 'step.ask.shape', options: ['rect', 'round', 'dont_know'], answer: 'shape', why: 'x'};
+const afterRestart = (page, tail) => {
+  const reopened = page.requests.map(request => request.method + ' ' + request.url).lastIndexOf('POST ' + API + '/v1/identify');
+  return page.requests.slice(reopened + 1).filter(request => request.url.endsWith(tail));
+};
+async function answeredThenRefused(options = {}) {
+  const page = await detected(Object.assign({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [THREE[2], THREE[1], THREE[0]], steps: [SHAPE]})}, options));
+  page.click('fpAskSize0');
+  await page.clock.advance(500);
+  check(inBox(page, 'fpNo') && shows(page, THREE[2].board), 'the first run recommended a board after the shape answer: ' + page.step().slice(0, 120));
+  page.click('fpNo');
+  await page.clock.advance(500);
+  return page;
+}
+
+scenario('a restart on the same board posts the earlier answers to the fresh session and sends the struck board as a cancelled attempt', async function restartCarries() {
+  const page = await answeredThenRefused();
+  await restarted(page, 'fpIdentify');
+  const answers = afterRestart(page, '/answers').map(request => JSON.parse(request.body)), candidates = afterRestart(page, CANDIDATES).map(request => JSON.parse(request.body));
+  check(answers.length === 1 && JSON.stringify(answers[0]) === '{"answers":{"shape":"rect"},"asked":["shape"]}', 'the answer is posted again: ' + JSON.stringify(answers));
+  check(candidates.length > 0 && JSON.stringify(candidates[0].attempts) === JSON.stringify([{line: THREE[2].line, verdict: 'cancelled', reason: 'user'}]),
+        'the first request of the fresh session carries the struck line: ' + JSON.stringify((candidates[0] || {}).attempts));
+});
+
+scenario('a restart on another board carries nothing', async function restartOtherBoard() {
+  const page = await answeredThenRefused();
+  page.sim.fp = Object.assign({}, BOARD, {record: Object.assign({}, RECORD, {flash: {mb: 4, mfr: '68', dev: '4016'}})});
+  await restarted(page, 'fpIdentify');
+  check(afterRestart(page, '/answers').length === 0 && afterRestart(page, CANDIDATES).every(request => !JSON.parse(request.body).attempts), 'no answer and no attempt for a different board');
+});
+
 // @req WEB-34: no candidate's pins are driven until the person agrees to try that board.
 const SHORTLIST = (rank, score, i2c) => "the probe's shortlist, rank " + rank + ' (score ' + score + ', pin inventory); I2C evidence ' + i2c;
 const WEAK = {board: 'nm-epd-420', line: 'L-a', why: SHORTLIST(1, 6, 0), source: 'shortlist'};

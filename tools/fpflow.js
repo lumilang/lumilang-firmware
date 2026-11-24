@@ -189,7 +189,7 @@ function makeFingerprint(env) {
     if (mine && !identifying()) { await deleteRecords(false); return false; }   // deleted while it was starting
     if (!mine) return true;
     F.session = {id: r.session.id, key};
-    $('fpDelete').hidden = false;
+    $('fpDelete').hidden = false; await carryOver(F, loop, call);
     const lib = r.library && typeof r.library === 'object' ? r.library.version : r.library;   // {version, sha256} or a string
     if (lib && F.lib && lib !== F.lib.version && $('fpLibNote')) {
       $('fpLibNote').textContent = t('library.newer', {version: lib, decision: r.decision});
@@ -288,7 +288,7 @@ function makeFingerprint(env) {
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], trace: [], given: [], answered: {}, findingWaits: 0, cause: PHOTO_CAUSES[0]});
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], trace: [], given: [], answered: {}, struck: [], findingWaits: 0, cause: PHOTO_CAUSES[0], carry: F.raw ? {raw: F.raw, answered: loop.answered, struck: loop.struck} : loop.carry});
     Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
     Listen.reset();
     F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
@@ -344,7 +344,7 @@ function makeFingerprint(env) {
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
   const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines}), Touch = makeTouchWatch(env, () => loop.step, () => renderStep());
-  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
+  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, struck: [], said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', display_id: 'tid', xpt2046: 'xpt2046', touch: 'touch'};
@@ -457,7 +457,7 @@ function makeFingerprint(env) {
   }
 
   function attempt(verdict, reason, observations, line) {
-    loop.pending.push(compact({line: line || loop.current.line, verdict, reason, observations: observations.length ? observations : null}));
+    const row = compact({line: line || loop.current.line, verdict, reason, observations: observations.length ? observations : null}); loop.pending.push(row); if (verdict === 'cancelled' && reason === 'user') loop.struck.push(row);
   }
 
   // A probe step: its console lines one at a time, each until its record, an `err`, or its hold and half a minute more.
@@ -1300,6 +1300,17 @@ function showConsent({$, environment, tx, draw}, shown, handlers) {
   $(weak ? 'fpNotThis' : 'fpTry').focus();
 }
 
+// @req WEB-46 A restart on the same board: its answers go to the fresh session and its struck lines with the first candidate request; another board starts clean.
+const SAME_BOARD = ['chip', 'rev', 'flash', 'psram'];
+async function carryOver(flow, loop, call) {
+  const carry = loop.carry, asked = carry ? Object.keys(carry.answered) : [];
+  loop.carry = null;
+  if (!carry || !SAME_BOARD.every(field => JSON.stringify(carry.raw[field]) === JSON.stringify((flow.raw || {})[field]))) return;
+  Object.assign(loop.answered, carry.answered);
+  loop.pending.unshift(...carry.struck); loop.struck.push(...carry.struck);
+  if (asked.length) await call('POST', '/v1/identify/' + encodeURIComponent(flow.session.id) + '/answers', {answers: carry.answered, asked}, flow.session.key, true);
+}
+
 // --- the probe-first install's pure parts ----------------------------------------------------------------------
 // The pictures the probe draws for a chosen board, and what an answer to each means: a list of the faults a flag mends, [] for a pass;
 // an answer not listed (noise, nothing, no square) is no flag's to mend.
@@ -1745,10 +1756,10 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   const skip = (label, primary) => '<button class="' + (primary ? 'btn' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
   const sending = () => { environment.waiting(false); draw('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); };
   const grid = (buttons, count) => '<div class="fpaskgrid" data-options="' + count + '">' + buttons + '</div>';
-  const reply = async (question, value, label, key = null) => {
+  const reply = async (question, value, label) => {
     sending();
     if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {[question]: value}, asked: [question]}, session.key, true);
-    answered(key, value, label, question);
+    answered(question, value, label, question);
     done();
   };
   if (known === 'ask.touch') askTouch();
@@ -1758,7 +1769,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   else card('<p>' + tx('step.ask.unknown') + '</p>', {primary: skip('step.ask.skip', true)});
   // @req WEB-61 - the owner's word on touch: yes tests it, no ends it, "I don't know" leaves the setup unverified.
   function askTouch() {
-    const answer = value => reply('touch', value, tx(value === 'yes' ? 'summary.touch' : 'summary.notouch'), 'touch');
+    const answer = value => reply('touch', value, tx(value === 'yes' ? 'summary.touch' : 'summary.notouch'));
     card('<p><strong>' + tx('step.ask.touch') + '</strong></p><p class="hint">' + tx('step.ask.touch.hint') + '</p>' + touchMeasuredHtml(step.measured, tx) +
       grid('<button class="btn ghost" id="fpAskYes">' + tx('step.ask.touch.yes') + '</button><button class="btn ghost" id="fpAskNo">' + tx('step.ask.touch.no') + '</button>', 2),
       {link: skip('step.ask.touch.unknown')});
@@ -1778,7 +1789,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   function askChoice(question, sized) {
     const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length || question !== 'diagonal' ? given : DIAGONAL_SIZES;
     const shown = options.filter(option => labelOf(question, option) !== null);
-    const answer = value => reply(question, value, labelOf(question, value) || value, question === 'tech' ? 'tech' : null);
+    const answer = value => reply(question, value, labelOf(question, value) || value);
     card('<p><strong>' + tx('step.ask.' + question) + '</strong></p><p class="hint">' + tx('step.ask.' + question + '.hint') + '</p>' +
       grid(shown.map((option, index) => '<button class="btn ghost" id="fpAskSize' + index + '">' + escapeHtml(labelOf(question, option)) + '</button>').join(''), shown.length) +
       (sized ? '<p><label>' + tx('step.ask.diagonal.type') + ' <input id="fpAskInches" type="text" inputmode="decimal" maxlength="5" size="4"></label> <button class="btn" id="fpAskUse">' + tx('step.ask.diagonal.use') + '</button></p>' : '') +
