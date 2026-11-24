@@ -201,6 +201,13 @@ def test_a_rebuild_with_another_build_configures_again():
         check("another build touches the set's CMake files",
               plugc.restamp_if_stale(setdir, "0.1.2+aa.def5678") == "0.1.2+aa.def5678" and listfile.stat().st_mtime > 1)
         check("a tree never configured is left to its first configure", plugc.restamp_if_stale(setdir / "none", "v") == "v")
+        (setdir / "build" / "CMakeCache.txt").write_text("")
+        plugc.restamp_if_stale(setdir, "0.1.2+aa.abc1234")
+        check("a configure cut short (a cache and no build.ninja) is configured again", not (setdir / "build" / "CMakeCache.txt").exists())
+        (setdir / "build" / "CMakeCache.txt").write_text("")
+        (setdir / "build" / "build.ninja").write_text("")
+        plugc.restamp_if_stale(setdir, "0.1.2+aa.abc1234")
+        check("a configured tree keeps its cache", (setdir / "build" / "CMakeCache.txt").exists())
 
 
 def _image(version):
