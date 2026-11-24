@@ -62,8 +62,9 @@ function fakeTransport() {
 const src = (p) => readFileSync(join(ROOT, p), "utf8");
 const link = src("plugin/plugins/mqtt-link/mqtt_link.c");
 const boardWill = link.match(/#define MQTT_LINK_WILL "([^"]*)"/)?.[1];
-const fmt = link.slice(link.indexOf("snprintf(s_announce"));
-const boardKeys = [...fmt.slice(0, fmt.indexOf(");")).matchAll(/\\"(\w+)\\":/g)].map((m) => m[1]);
+/* The comma: announce_channel() appends its own field with snprintf(s_announce + n, ...). */
+const announceFormat = link.slice(link.indexOf("snprintf(s_announce,"));
+const boardKeys = [...announceFormat.slice(0, announceFormat.indexOf(");")).matchAll(/\\"(\w+)\\":/g)].map((match) => match[1]);
 
 const EX = join(ROOT, "lumilang", "examples", "watch-launcher");
 const DOC = readFileSync(join(EX, "watch-launcher.lumi.json"), "utf8");
