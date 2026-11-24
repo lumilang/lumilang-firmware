@@ -67,6 +67,7 @@ static esp_lcd_panel_io_handle_t  s_io;
 static esp_lcd_panel_handle_t     s_panel;
 static esp_lcd_touch_handle_t     s_touch;
 static const probe_board_t       *s_up;      /* the board currently driven */
+static board_io_flip_t            s_picture_flip; /* the touch is turned by the flips the picture took, never the map's (a DSI picture takes none) @req HW-194 */
 static SemaphoreHandle_t          s_flushed; /* one give per finished transfer */
 static const probe_board_t       *s_last;    /* survives panel_down, for reapply */
 
@@ -479,17 +480,18 @@ void probe_panel_down(void)
  * visible except a wrong pixel clock, which looks like a wrong map. Costs
  * 750 kB of PSRAM at 800x480 and ~21 pins, so the caller asks first.
  */
-/* The three things every bus does once its panel is actually up. */
-static void panel_now_up(const probe_board_t *b)
+/* The three things every bus does once its panel is actually up, and the map's flips its picture took. */
+static void panel_now_up(const probe_board_t *board, board_io_flip_t taken)
 {
-    if (b->bus != BUS_RGB && b->bus != BUS_DSI && (s_gap_x || s_gap_y)) {
+    if (board->bus != BUS_RGB && board->bus != BUS_DSI && (s_gap_x || s_gap_y)) {
         esp_lcd_panel_set_gap(s_panel, s_gap_x, s_gap_y);
     }
     if (!s_epd_board) {
-        backlight(b, true);
+        backlight(board, true);
     }
-    s_up = b;
-    s_last = b;
+    s_up = board;
+    s_picture_flip = taken;
+    s_last = board;
 }
 
 #if SOC_LCD_RGB_SUPPORTED
@@ -709,7 +711,7 @@ static bool rgb_panel_up(const probe_board_t *b)
         }
     }
     s_sync_draw = true;
-    panel_now_up(b);
+    panel_now_up(b, (board_io_flip_t) {b->swap_xy, b->mirror_x, b->mirror_y});
 
     rgb_report_up(b, &t, frame_bytes);
     return true;
@@ -784,7 +786,7 @@ static bool dsi_panel_up(const probe_board_t *board)
     }
     s_dsi = true;
     s_sync_draw = true;
-    panel_now_up(board);
+    panel_now_up(board, (board_io_flip_t) {0});   /* board_io_dsi_open takes no flip: the marks stay in the glass's own frame */
     probe_emitf("{\"t\":\"roles\",\"bus\":\"dsi\",\"reset\":%d,\"backlight\":%d}", board->sig[0], board->sig[1]);
     probe_emitf("{\"t\":\"dsi\",\"controller\":\"%s\",\"lanes\":%d,\"lane_mbps\":%d,\"ldo_channel\":%d,\"ldo_mv\":%d,\"pclk_hz\":%d,\"fb_bytes\":%u}",
                 dsi.controller, dsi.lanes, dsi.lane_mbps, dsi.ldo_channel, dsi.ldo_millivolts, dsi.pclk_hz, (unsigned) frames);
@@ -879,7 +881,7 @@ static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t 
     const board_io_screen_start_t start = {.set_swap_axes = true, .swap_axes = board->swap_xy,
                                            .set_mirror = true, .mirror_x = board->mirror_x, .mirror_y = board->mirror_y};
     board_io_screen_start(s_panel, &start);   /* a driver that lacks a step is lit all the same */
-    panel_now_up(board);
+    panel_now_up(board, (board_io_flip_t) {board->swap_xy, board->mirror_x, board->mirror_y});
     return true;
 }
 
@@ -1284,12 +1286,12 @@ static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind
     return true;
 }
 
-/* @req HW-70. Taps in the frame the probe draws in: touch reads upright at the mounting rotation, so it
- * turns by that, against maxima of its own upright frame. */
+/* @req HW-70 @req HW-194 */
+/* Taps in the frame the probe draws in, by board_io's triple and maxima, the panel's own. */
 static board_io_touch_t touch_config_for(const probe_touch_part_t *part)
 {
-    board_io_flip_t flip = board_io_flip_turned((board_io_flip_t) {part->swap_xy, part->mirror_x, part->mirror_y}, s_up->rotation);
-    bool across = part->swap_xy != (s_up->rotation % 180 != 0);
+    board_io_flip_t flip = board_io_touch_flip(s_picture_flip, (board_io_flip_t) {0}, s_up->rotation, 0);
+    bool across = board_io_touch_across(s_picture_flip.swap_xy, s_up->rotation);
     return (board_io_touch_t) {
         .x_max = across ? s_up->height : s_up->width,
         .y_max = across ? s_up->width  : s_up->height,
@@ -1330,8 +1332,7 @@ probe_touch_open_t probe_touch_open_spi(int chip_select, bool *carried)
     if (!s_up || s_up->bus != BUS_SPI || chip_select < 0) {
         return PROBE_TOUCH_UNUSABLE;
     }
-    probe_touch_part_t part = {.swap_xy = s_up->swap_xy, .mirror_x = s_up->mirror_x, .mirror_y = s_up->mirror_y};
-    board_io_touch_t frame = touch_config_for(&part);
+    board_io_touch_t frame = touch_config_for(&(probe_touch_part_t) {.reset = -1});
     board_io_touch_spi_t spi = {.chip_select = chip_select, .x_max = frame.x_max, .y_max = frame.y_max,
                                 .swap_xy = frame.swap_xy, .mirror_x = frame.mirror_x, .mirror_y = frame.mirror_y};
     esp_err_t error = board_io_touch_open_spi(BOARD_IO_TOUCH_STMPE610, &spi, &s_touch, &s_tio);

@@ -14,3 +14,4 @@ the sync figures are not carried	s/.sync = {timing.hsync_pulse_width, timing.hsy
 the reset GPIO is not carried	s/.reset_gpio = lcd_pin(board->sig\[0\]), .bgr = s_bgr,/.reset_gpio = -1, .bgr = s_bgr,/
 the DSI is not closed with the panel	s/board_io_dsi_close(s_panel, s_io);/;/
 the DSI map's own driver check is skipped	s/bool known = board_io_dsi_controller(board_io_panel_kind(map->controller));/bool known = true;/
+the DSI picture is said to take the map's flags	s#panel_now_up(board, (board_io_flip_t) {0});   /\* board_io_dsi_open#panel_now_up(board, (board_io_flip_t) {board->swap_xy, board->mirror_x, board->mirror_y});   /* board_io_dsi_open#

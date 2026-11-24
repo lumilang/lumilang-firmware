@@ -1479,6 +1479,21 @@ esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, v
 
 esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t) { free(t); return ESP_OK; }
 
+/* @req HW-194 */
+/* SIM_TOUCH_GLASS=W,H (the map's): a finger where the square landed on the glass, reported in the glass's own frame. */
+static void glass_point(bool pressed, int *x, int *y)
+{
+    const char *frame = getenv("SIM_TOUCH_GLASS");
+    int draw_width = 0, draw_height = 0;
+    if (!pressed || !frame || sscanf(frame, "%d,%d", &draw_width, &draw_height) != 2) {
+        return;
+    }
+    int glass_width = g_lcd.swap_xy ? draw_height : draw_width, glass_height = g_lcd.swap_xy ? draw_width : draw_height;
+    int across = g_lcd.swap_xy ? *y : *x, down = g_lcd.swap_xy ? *x : *y;
+    *x = g_lcd.mirror_x ? glass_width - across : across;
+    *y = g_lcd.mirror_y ? glass_height - down : down;
+}
+
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
 {
     int x, y;
@@ -1490,6 +1505,7 @@ esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
     } else {
         t->pressed = world_tap(&x, &y);
     }
+    glass_point(t->pressed, &x, &y);
     if (t->pressed && getenv("SIM_CST816")) {   /* the 5-byte frame at 0x02: count, then 12-bit x and y (high nibble first) */
         uint8_t frame[6] = {1, (uint8_t) (x >> 8 & 0x0F), (uint8_t) x, (uint8_t) (y >> 8 & 0x0F), (uint8_t) y, 0};
         touch_log("rx 02 %02x%02x%02x%02x%02x;", frame[0], frame[1], frame[2], frame[3], frame[4]);

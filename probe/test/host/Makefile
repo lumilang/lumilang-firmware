@@ -47,7 +47,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest touch-mutants draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants display-id-mutants golden golden-write clean
+.PHONY: all backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants display-id-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -67,7 +67,7 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest touch-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants dsi-cases
+backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants dsi-cases
 	sh draw_cases.sh $(BUILD)/backtest
 	sh touch_cases.sh $(BUILD)/backtest
 	sh expander_cases.sh $(BUILD)/backtest
@@ -177,6 +177,10 @@ touch-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/touch.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=touch.c TSV=touch_mutants.tsv CASES=touch_cases.sh LABEL=touch sh mutants.sh
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/board_io_touch.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(BOARD_IO) BUILD=$(BUILD) SOURCE=board_io_touch.c TSV=touch_io_mutants.tsv CASES=touch_cases.sh LABEL=touch_io sh mutants.sh
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/board_io_touch_spi.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(BOARD_IO) BUILD=$(BUILD) SOURCE=board_io_touch_spi.c TSV=touch_spi_mutants.tsv CASES=touch_cases.sh LABEL=touch_spi sh mutants.sh
+
+# HW-194: the same cases fail on each planted slip in display.c's touch frame (touch_frame_mutants.tsv).
+touch-frame-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=touch_frame_mutants.tsv CASES=touch_cases.sh LABEL=touch_frame sh mutants.sh
 
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest

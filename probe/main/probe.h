@@ -299,7 +299,6 @@ const struct probe_board_s *probe_panel_board(void);
 typedef struct {
     int         sda, scl, reset, address;
     const char *controller;
-    bool        swap_xy, mirror_x, mirror_y;
 } probe_touch_part_t;
 /* SILENT: lines idle high and nothing ACKed; UNUSABLE: no map, no bus, a held line or a controller not driven. */
 typedef enum { PROBE_TOUCH_OPENED, PROBE_TOUCH_SILENT, PROBE_TOUCH_UNUSABLE } probe_touch_open_t;

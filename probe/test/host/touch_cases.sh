@@ -56,3 +56,12 @@ spi SIM_TOUCH_PART=GT911 '"outcome":"untestable","cause":"no_answer"' cs=21 ctrl
 spi SIM_XPT_CS=21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296' cs=21
 spi 'SIM_XPT_CS=21 SIM_XPT_FIXED=1' '"bus":"spi","outcome":"failed","cause":null,"cs":21' cs=21
 spi SIM_NOTHING=1 '"bus":"spi","outcome":"untestable","cause":"no_answer","cs":-1,"hits":[]' cs=21
+# @req HW-194
+# Where the controller takes the flags the picture took (an SPI panel): a finger on each mark at its place on the glass, read in the glass's own frame, lands in the mark's quadrant.
+# The eight swap and mirror triples are the four turns (0, 90, 180, 270 degrees) and the single flags; SIM_TOUCH_GLASS is the map's w,h. A frame this thin puts a wrong maximum in a wrong quadrant.
+THIN="lamp map id=lcd ctrl=ST7789 bus=spi w=100 h=400"
+SPI_HITS='"outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24,"raw_x":-1,"raw_y":-1},{"id":"top-right","hit":true,"x":76,"y":24,"raw_x":-1,"raw_y":-1},{"id":"bottom-left","hit":true,"x":24,"y":376,"raw_x":-1,"raw_y":-1},{"id":"bottom-right","hit":true,"x":76,"y":376,"raw_x":-1,"raw_y":-1}]'
+for flags in 'swap_xy=0' 'swap_xy=1 mirror_y=1' 'mirror_x=1 mirror_y=1' 'swap_xy=1 mirror_x=1' 'swap_xy=1' 'mirror_x=1' 'mirror_y=1' 'swap_xy=1 mirror_x=1 mirror_y=1'; do
+    SIM_TOUCH_PART=FT5x06 SIM_TOUCH_MARK=1 SIM_TOUCH_GLASS=100,400 $B console $T "$SPI_HITS" "rail hold 15" "$THIN" "$SIG" "lamp map $flags" 'touch i2c sda=18 scl=17' >/dev/null \
+        || { echo "touch: a tap in the glass's own frame misses its mark under $flags"; exit 1; }
+done

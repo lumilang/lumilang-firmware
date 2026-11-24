@@ -141,11 +141,6 @@ static const char *i2c_marks(const touch_job_t *job, probe_hit_t hits[MARK_COUNT
     int reset = job->reset >= 0 ? job->reset : board && board->touch[3] >= 0 ? board->touch[3] : -1;
     probe_touch_part_t wanted = {.sda = job->sda, .scl = job->scl, .reset = reset, .address = job->address,
                                  .controller = job->controller};
-    if (board) {
-        wanted.swap_xy = board->swap_xy;
-        wanted.mirror_x = board->mirror_x;
-        wanted.mirror_y = board->mirror_y;
-    }
     probe_touch_open_t opened = board ? open_part(job, &wanted) : PROBE_TOUCH_UNUSABLE;
     if (opened != PROBE_TOUCH_OPENED) {
         *absent = opened == PROBE_TOUCH_SILENT && (reset >= 0 || !is_cst816(job->controller));
