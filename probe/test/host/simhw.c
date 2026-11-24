@@ -893,12 +893,20 @@ static esp_lcd_panel_io_handle_t new_io(esp_lcd_panel_io_color_trans_done_cb_t d
     return io;
 }
 
+esp_err_t esp_lcd_panel_io_register_event_callbacks(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_io_callbacks_t *callbacks, void *context)
+{
+    struct sim_lcd_io *fake = (struct sim_lcd_io *) io;
+    fake->done = callbacks->on_color_trans_done;
+    fake->ctx = context;
+    return ESP_OK;
+}
+
 esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
                                    const esp_lcd_panel_io_spi_config_t *c,
                                    esp_lcd_panel_io_handle_t *out)
 {
     (void) bus;
-    if (c->dc_gpio_num < 0) {   /* a touch part's own device: no display state is touched */
+    if (c->dc_gpio_num < 0 && !c->flags.quad_mode) {   /* a touch part's own device: no display state is touched */
         struct sim_lcd_io *io = calloc(1, sizeof(*io));
         io->touch = true;
         io->chip_select = c->cs_gpio_num;
@@ -907,7 +915,7 @@ esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
     }
     HAL_DRIVE();
     lcd_trace_io_spi(c);
-    g_lcd.bus = BUS_SPI;
+    g_lcd.bus = c->flags.quad_mode ? BUS_QSPI : BUS_SPI;
     g_lcd.dc = c->dc_gpio_num;
     route(c->dc_gpio_num, true);
     *out = new_io(c->on_color_trans_done, c->user_ctx, c->cs_gpio_num, c->pclk_hz);
@@ -991,14 +999,14 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 
 static const char *driver_trace_name(int driver)
 {
-    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351", "gc9107"};
+    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351", "gc9107", "axs15231b", "sh8601", "co5300"};
     return NAMES[driver];
 }
 
-static esp_err_t new_panel(int driver, const esp_lcd_panel_dev_config_t *config, int buffer,
-                           esp_lcd_panel_handle_t *out)
+static esp_err_t new_traced_panel(int driver, const esp_lcd_panel_dev_config_t *config, int quad, int buffer,
+                                  esp_lcd_panel_handle_t *out)
 {
-    lcd_trace_panel_new(driver_trace_name(driver), config, -1, buffer);
+    lcd_trace_panel_new(driver_trace_name(driver), config, quad, buffer);
     g_lcd.exists = true;
     g_lcd.driver = driver;
     g_lcd.rst = config->reset_gpio_num;
@@ -1006,6 +1014,11 @@ static esp_err_t new_panel(int driver, const esp_lcd_panel_dev_config_t *config,
     route(config->reset_gpio_num, true);
     *out = &s_panel_obj;
     return ESP_OK;
+}
+
+static esp_err_t new_panel(int driver, const esp_lcd_panel_dev_config_t *config, int buffer, esp_lcd_panel_handle_t *out)
+{
+    return new_traced_panel(driver, config, -1, buffer, out);
 }
 
 esp_err_t esp_lcd_new_panel_ili9341(esp_lcd_panel_io_handle_t io,
@@ -1369,22 +1382,25 @@ esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_
 esp_err_t esp_lcd_new_panel_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
                                       esp_lcd_panel_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    const axs15231b_vendor_config_t *vendor = c->vendor_config;
+    return new_traced_panel(DRV_AXS15231B, c, vendor->flags.use_qspi_interface, -1, out);
 }
 
 esp_err_t esp_lcd_new_panel_sh8601(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    const sh8601_vendor_config_t *vendor = c->vendor_config;
+    return new_traced_panel(DRV_SH8601, c, vendor->flags.use_qspi_interface, -1, out);
 }
 
 esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    (void) io;
+    const co5300_vendor_config_t *vendor = c->vendor_config;
+    return new_traced_panel(DRV_CO5300, c, vendor->flags.use_qspi_interface, -1, out);
 }
 
 esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,

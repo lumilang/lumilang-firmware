@@ -112,7 +112,7 @@ def probe_stream(cases):
         commands = probe_commands(case)
         trace = run([backtest, "lcdtrace", TRUTH] + commands)
         if not trace:  # a refusal must be the one the case expects, or an empty stream hides a mistyped map line
-            needle = "lamp map refused bus" if case["bus"] == "qspi" else '"using":"none"'
+            needle = '"using":"none"'
             seen = subprocess.run([backtest, "console", TRUTH, needle] + commands, capture_output=True, text=True)
             if seen.returncode:
                 sys.exit(f"{case['id']}: the probe drew nothing and did not say {needle}\n{seen.stdout}")

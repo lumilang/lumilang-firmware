@@ -1,0 +1,7 @@
+# name	sed edit on probe/main/display.c
+the QSPI data lines are read in a swapped order	s#\.data = {lcd_pin(board->sig\[1\]), lcd_pin(board->sig\[2\])#.data = {lcd_pin(board->sig[2]), lcd_pin(board->sig[1])#
+the QSPI chip select is the SPI one	s#\.cs = lcd_pin(board->sig\[5\])#.cs = lcd_pin(board->sig[3])#
+the QSPI reset is the chip select slot	s#driver_up(board, driver, lcd_pin(board->sig\[6\]))#driver_up(board, driver, lcd_pin(board->sig[5]))#
+the QSPI io ignores the controller's SPI mode	s#\.spi_mode = board_io_qspi_mode(driver->kind),#.spi_mode = 0,#
+a QSPI map looks for an SPI driver	s#bus == BUS_QSPI ? BOARD_IO_BUS_QSPI#bus == BUS_QSPI ? BOARD_IO_BUS_SPI#
+the driver is not told the io is QSPI	s#\.quad = board->bus == BUS_QSPI,#.quad = false,#

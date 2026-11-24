@@ -55,10 +55,9 @@ def probe_loses_a_driver(tree):
 
 def gaps_ratchet(tree):
     """A driver that lands makes its entry stale; an entry without an issue, or a finding nobody listed, fails."""
-    stale = [*tree.allowed, {"key": "display:spi@ESP32-P4", "issue": "display-fleet#2600", "why": "closed"}]
-    check(any("display:spi@ESP32-P4" in each and "delete" in each for each in tree.problems(allowed=stale)), "an entry the probe now covers stays listed")
-    check(tree.problems(allowed=[each for each in tree.allowed if each["key"] != "display:qspi@ESP32-S3"]), "a gap nobody names passes")
-    check(tree.problems(allowed=[{**each, "issue": None} for each in tree.allowed]), "an entry with no issue passes")
+    stale = [*tree.allowed, {"key": "display:qspi@ESP32-S3", "issue": "display-fleet#2597", "why": "closed"}]
+    check(any("display:qspi@ESP32-S3" in each and "delete" in each for each in tree.problems(allowed=stale)), "an entry the probe now covers stays listed")
+    check(tree.problems(allowed=[{**stale[-1], "issue": None}]), "an entry with no issue passes")
 
 
 def contract_points_at_nothing(tree):
@@ -79,7 +78,7 @@ def main():
     tree = Tree()
     check(not tree.problems(), f"the committed gaps do not balance: {tree.problems()}")
     check(not probecoverage.judge_contract(tree.contract, tree.register) and not probecoverage.links_missing(), "the committed contract or its links fail")
-    check(tree.found.get("display:qspi@ESP32-S3"), "no QSPI gap found: the mutants below prove nothing")
+    check(tree.found.get("display:qspi@ESP32-S3") is None and tree.problems(tree.findings(run_gate={**tree.gate, ("ESP32-S3", "qspi"): False})), "a QSPI bus lost to the probe is not caught")
     for mutants in (probe_loses_a_driver, gaps_ratchet, contract_points_at_nothing):
         mutants(tree)
     if time.time() - started > 10:

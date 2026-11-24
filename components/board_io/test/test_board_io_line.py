@@ -97,7 +97,7 @@ def check_words(failures, program):
 
 
 def check_caps(failures, directory):
-    """HW-157: the report of the panel's and the probe's driver table; the probe image opens no QSPI bus and carries no QSPI row."""
+    """HW-157: the report of the panel's and the probe's driver table; the probe image opens the QSPI bus and carries every QSPI row, as the panel does."""
     reports = {}
     for firmware in ("panel", "probe"):
         length, _, text = ask(build(directory, firmware), "caps")[0].partition(" ")
@@ -107,9 +107,9 @@ def check_caps(failures, directory):
     probe_families = {row["family"] for row in reports["probe"]["display"]}
     carried = {family.lower() for switch, family, _, _ in lcdgolden.table_rows() if switch in lcdgolden.switches_on("panel")}
     failures.check(panel_families == carried, f"panel caps families {sorted(panel_families ^ carried)} differ from the driver table")
-    failures.check("qspi" in reports["panel"]["buses"] and "qspi" not in reports["probe"]["buses"], "QSPI is a panel bus, not a probe bus")
-    failures.check(panel_families - probe_families == {"axs15231b", "sh8601", "co5300"}, f"the probe lacks {sorted(panel_families - probe_families)}")
-    failures.check(all("qspi" not in row["buses"] for row in reports["probe"]["display"]), "no probe row is driven on QSPI")
+    failures.check("qspi" in reports["panel"]["buses"] and "qspi" in reports["probe"]["buses"], "QSPI is a panel bus and a probe bus")
+    failures.check(panel_families == probe_families, f"the probe lacks {sorted(panel_families - probe_families)}")
+    failures.check({row["family"] for row in reports["probe"]["display"] if "qspi" in row["buses"]} == {"axs15231b", "sh8601", "co5300"}, "the probe's QSPI rows are the panel's")
     short = ask(build(directory, "panel"), "caps")[1]
     failures.check(short == "-1", f"a 20-byte buffer gave {short}, not -1")
     return reports
@@ -119,7 +119,7 @@ def check_line_check(failures, directory):
     """BUS_ON_CHIP and NO_DRIVER, with the borrowed init allowed (the panel today) and refused (the recommended probe rule)."""
     base = "id=t w=240 h=240 sig=1,2,-1,3,4,5,6"
     ok, no_driver, no_bus = "ok ", "no_driver ctrl", "bus_on_chip bus"
-    # (line, panel with the borrow allowed, panel refused, probe allowed, probe refused): the probe image has no QSPI bus
+    # (line, panel with the borrow allowed, panel refused, probe allowed, probe refused)
     cases = [
         (f"{base} ctrl=ST7789 bus=spi", ok, ok, ok, ok),
         (f"{base} ctrl=ST7789V3 bus=i80", ok, ok, ok, ok),
@@ -131,8 +131,8 @@ def check_line_check(failures, directory):
         (f"{base} ctrl=ILI9488 bus=i80", ok, ok, ok, ok),
         (f"{base} ctrl=ST7701 bus=rgb", ok, ok, ok, ok),
         (f"{base} ctrl=ST7701 bus=dsi", no_bus, no_bus, no_bus, no_bus),
-        (f"{base} ctrl=SH8601 bus=qspi", ok, ok, no_bus, no_bus),
-        (f"{base} ctrl=ST7789 bus=qspi", no_driver, no_driver, no_bus, no_bus),
+        (f"{base} ctrl=SH8601 bus=qspi", ok, ok, ok, ok),
+        (f"{base} ctrl=ST7789 bus=qspi", no_driver, no_driver, no_driver, no_driver),
         (f"{base} ctrl=ST7789", "required bus", "required bus", "required bus", "required bus"),
         ("id=t ctrl=ST7789 bus=spi w=oops", "value w", "value w", "value w", "value w"),
     ]

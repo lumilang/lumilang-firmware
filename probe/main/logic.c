@@ -58,6 +58,7 @@ int pl_backlight_slot(pl_bus_t bus)
         case PL_BUS_SPI: return BOARD_IO_BACKLIGHT_SLOT_SPI;
         case PL_BUS_RGB: return BOARD_IO_BACKLIGHT_SLOT_RGB;
         case PL_BUS_DSI: return BOARD_IO_BACKLIGHT_SLOT_DSI;
+        case PL_BUS_QSPI: return BOARD_IO_BACKLIGHT_SLOT_QSPI;
         default:         return BOARD_IO_BACKLIGHT_SLOT_I80;
     }
 }
@@ -315,8 +316,8 @@ bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
     if (bus == PL_BUS_RGB) {
         return chip == PL_CHIP_S3 || chip == PL_CHIP_P4;
     }
-    /* QSPI and I2C panels: this image opens none of them (sdkconfig.defaults leaves BOARD_IO_BUS_QSPI off), though the panel image drives the first. */
-    return false;
+    /* @req HW-97. QSPI is SPI2 with four data lines, which every GPSPI die has. */
+    return bus == PL_BUS_QSPI;
 }
 
 /* @req HW-153. The buses this image draws on, as the JSON list the hello record carries. */
@@ -324,7 +325,7 @@ void pl_bus_draws_list(pl_chip_t chip, char *out, size_t size)   // namecheck: o
 {
     size_t used = 0;
     out[0] = '\0';
-    for (pl_bus_t bus = PL_BUS_SPI; bus <= PL_BUS_DSI && used < size; bus++) {
+    for (pl_bus_t bus = PL_BUS_SPI; bus <= PL_BUS_QSPI && used < size; bus++) {
         if (pl_bus_probe_draws(bus, chip)) {
             used += (size_t) snprintf(out + used, size - used, "%s\"%s\"", used ? "," : "", pl_bus_name(bus));
         }
@@ -364,8 +365,19 @@ const char *pl_bus_name(pl_bus_t bus)
         case PL_BUS_I80: return "i80";
         case PL_BUS_RGB: return "rgb";
         case PL_BUS_DSI: return "dsi";
+        case PL_BUS_QSPI: return "qspi";
         default:         return "unknown";
     }
+}
+
+static bool all_known(const signed char *pins, int count)
+{
+    for (int slot = 0; slot < count; slot++) {
+        if (pins[slot] < 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool pl_map_drivable(const signed char *sig, const signed char *data,
@@ -382,22 +394,13 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
          * optional - most panels never answer - and so are CS and RST. */
         return sig[0] >= 0 && sig[1] >= 0 && sig[4] >= 0;
     }
+    if (bus == PL_BUS_QSPI) {
+        /* The clock and all four data lines: a half-known bus writes garbage to the pins it does know. CS and RST are optional. */
+        return all_known(sig, 5);
+    }
     if (bus == PL_BUS_I80) {
-        /* Write strobe, command/data select, and a data bus wide enough to
-         * be one, with every line of it known. A half-known bus is worse than
-         * none: it writes garbage to the pins it does know. */
-        if (sig[0] < 0 || sig[2] < 0) {
-            return false;
-        }
-        if (data_width != 8 && data_width != 16) {
-            return false;
-        }
-        for (int i = 0; i < data_width; i++) {
-            if (data[i] < 0) {
-                return false;
-            }
-        }
-        return true;
+        /* Write strobe, command/data select, and a data bus wide enough to be one, with every line of it known. */
+        return sig[0] >= 0 && sig[2] >= 0 && (data_width == 8 || data_width == 16) && all_known(data, data_width);
     }
     if (bus == PL_BUS_RGB) {
         /* "Is this a complete map of its own bus" and "can we drive it here"
@@ -821,8 +824,9 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
     }
     if (!strcmp(key, "bus")) {
         map->bus = !strcmp(value, "spi") ? PL_BUS_SPI : !strcmp(value, "i80") ? PL_BUS_I80
-                 : !strcmp(value, "rgb") ? PL_BUS_RGB : !strcmp(value, "dsi") ? PL_BUS_DSI : PL_BUS_UNKNOWN;
-        return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80, rgb or dsi" : NULL;
+                 : !strcmp(value, "rgb") ? PL_BUS_RGB : !strcmp(value, "dsi") ? PL_BUS_DSI
+                 : !strcmp(value, "qspi") ? PL_BUS_QSPI : PL_BUS_UNKNOWN;
+        return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80, rgb, dsi or qspi" : NULL;
     }
     return !strcmp(key, "pwr") ? lamp_power(map, value) : !strcmp(key, "rgb") ? lamp_rgb(map, value)
          : lamp_ignore(map, key);

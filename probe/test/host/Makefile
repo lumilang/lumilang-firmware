@@ -47,7 +47,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants display-id-mutants golden golden-write clean
+.PHONY: all backtest qspi-mutants touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants display-id-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -67,9 +67,10 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants dsi-cases
+backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants qspi-mutants dsi-cases
 	sh draw_cases.sh $(BUILD)/backtest
 	sh touch_cases.sh $(BUILD)/backtest
+	sh qspi_cases.sh $(BUILD)/backtest
 	sh expander_cases.sh $(BUILD)/backtest
 # HW-154: only a P4 draws a MIPI-DSI map; any other chip refuses it before a pin or an expander line moves.
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"refused","id":"m5stack-tab5","bus":"dsi"|hal_drives=0|expander_ops=none' 'lamp map id=m5stack-tab5 ctrl=ST7123 bus=dsi w=720 h=1280 sig=-1,22 dsi=2,1000,3,2500' 'lamp map rgb=70000000,2,40,40,2,8,220,0' 'lamp white=1 hold=1000'
@@ -97,7 +98,7 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 	sh layout_cases.sh $(BUILD)/backtest
 	$(BUILD)/backtest console rst_gt911 '"confirmed":{"0x5D":"9110"}|"int_level":0,"selects":"0x5D","pulsed":true,"sda":8,"scl":9,"kept":1|"confirmed":{"0x14":"9110"}|"rst":14,"int":-1,"int_level":0,"selects":"none","pulsed":true,"sda":8,"scl":9,"kept":0' 'touchrst rst=21 int=16 level=0 pair=8/9' 'touchrst rst=21 int=16 level=1 pair=8/9' 'touchrst rst=14 pair=8/9'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"lamp","asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"lit"|"asked":"2:1","drove":[2],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"dark"|"ignored":"tsda"' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=1000' 'lamp pins=2:1 white=1 hold=1000'
-	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"","answer":"dark"|white needs a map|lamp map refused bus|GPIO 27 is reserved, held or not a GPIO|GPIO 8 is a pin the map uses|GPIO 38 is named twice|usage: lamp|GPIO 15 is a pin the map uses' 'lamp white=1' 'lamp map bus=qspi' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=1000' 'lamp pins=27:1' 'lamp pins=8:1 white=1' 'lamp pins=38:1,38:0' 'lamp pins=1,2,4,10,11,12,13,14,16' 'lamp map pwr=15:1' 'lamp pins=15:1 white=1'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"","answer":"dark"|white needs a map|lamp map refused bus|GPIO 27 is reserved, held or not a GPIO|GPIO 8 is a pin the map uses|GPIO 38 is named twice|usage: lamp|GPIO 15 is a pin the map uses' 'lamp white=1' 'lamp map bus=mipi' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=1000' 'lamp pins=27:1' 'lamp pins=8:1 white=1' 'lamp pins=38:1,38:0' 'lamp pins=1,2,4,10,11,12,13,14,16' 'lamp map pwr=15:1' 'lamp pins=15:1 white=1'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"opts":"lit,dark,steady,again,none_of_these"|"asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"lit","hold_ms":3000,"blink_ms":1000,"shown":1|"answer":"dark","hold_ms":3000,"blink_ms":1000|pin_edges=2:H@0,2:F@550,2:H@1050,2:F@1550,2:H@2050|38:H@0,38:F@550,38:H@1050,38:F@1550,38:H@2050' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=3000 blink=1000' 'lamp pins=2:1 white=1 hold=3000 blink=1000'
 	$(BUILD)/backtest console t_display_s3_lamp_on '"asked":"","drove":[],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"lit","hold_ms":3000,"blink_ms":1000|"asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"steady"|"asked":"","drove":[],"failed":[],"map":"","white":false,"pwr":"","answer":"lit","hold_ms":3000,"blink_ms":0,"shown":1' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp white=1 hold=3000 blink=1000' 'lamp pins=38:1 white=1 hold=3000 blink=1000' 'rail hold 15' 'lamp hold=3000'
 	$(BUILD)/backtest console t_display_s3_lamp_low '"asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"dark"|"asked":"38:0","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"lit"|38:L@2419,38:F@2969,38:L@3469' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=3000 blink=1000' 'lamp pins=38:0 white=1 hold=3000 blink=1000'
@@ -196,6 +197,10 @@ epd-mutants: $(BUILD)/backtest
 display-id-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=display_id_mutants.tsv CASES=display_id_cases.sh LABEL=display_id sh mutants.sh
 
+# HW-97: the QSPI cases fail on each planted slip in display.c's QSPI branch (qspi_mutants.tsv).
+qspi-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=qspi_mutants.tsv CASES=qspi_cases.sh LABEL=qspi sh mutants.sh
+
 # HW-117: the listen cases fail on each planted slip in listen.c (listen_mutants.tsv).
 listen-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/listen.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=listen.c TSV=listen_mutants.tsv CASES=listen_cases.sh LABEL=listen sh mutants.sh
@@ -205,6 +210,7 @@ dsi-cases:
 	$(MAKE) TARGET=esp32p4 build/esp32p4/backtest
 	sh dsi_cases.sh build/esp32p4/backtest
 	sh touch_cases.sh build/esp32p4/backtest p4
+	sh qspi_cases.sh build/esp32p4/backtest
 	$(MAKE) TARGET=esp32p4 dsi-mutants
 
 dsi-mutants: $(BUILD)/backtest

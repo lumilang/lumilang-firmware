@@ -10,7 +10,7 @@
 #define PIN_NONE    (-2)  /* sourced, not wired - pass -1 to esp_lcd */
 #define PIN_OFFCHIP (-3)  /* sourced, behind an IO expander - not a GPIO */
 
-typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB, BUS_DSI } probe_bus_t;
+typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB, BUS_DSI, BUS_QSPI } probe_bus_t;
 
 typedef struct probe_board_s {
     const char *id;
@@ -23,7 +23,7 @@ typedef struct probe_board_s {
     int width_mm, height_mm, diagonal_mm;
     const char *shape;
     /* SPI: sck mosi miso cs dc rst bl busy | I80: wr rd dc cs rst bl
-     * RGB: de vsync hsync pclk bl - busy is EPD-only, -1 elsewhere. @req HW-23 */
+     * RGB: de vsync hsync pclk bl | QSPI: sclk d0 d1 d2 d3 cs rst bl - busy is EPD-only, -1 elsewhere. @req HW-23 */
     int sig[8];
     int data[16];
     int data_width;

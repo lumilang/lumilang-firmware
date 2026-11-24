@@ -273,6 +273,8 @@ typedef struct { int unused; } esp_lcd_panel_io_event_data_t;
 typedef bool (*esp_lcd_panel_io_color_trans_done_cb_t)(esp_lcd_panel_io_handle_t io,
                                                       esp_lcd_panel_io_event_data_t *ev,
                                                       void *ctx);
+typedef struct { esp_lcd_panel_io_color_trans_done_cb_t on_color_trans_done; } esp_lcd_panel_io_callbacks_t;
+esp_err_t esp_lcd_panel_io_register_event_callbacks(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_io_callbacks_t *callbacks, void *ctx);
 typedef enum { LCD_CLK_SRC_DEFAULT = 0 } lcd_clock_source_t;
 typedef enum { LCD_RGB_ELEMENT_ORDER_RGB = 0, LCD_RGB_ELEMENT_ORDER_BGR = 1 } lcd_rgb_element_order_t;
 #define ESP_COLOR_FOURCC_RGB16 0x50424752u

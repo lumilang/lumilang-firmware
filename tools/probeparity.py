@@ -60,7 +60,7 @@ EXPANDER_ROLES = experimental_boards.EXPANDER_ROLES
 GUESS = {"spi": "st7789", "i80": "ili9488"}   # probe/main/display.c choose_driver
 CHIPS = ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-P4")
 CHIP_ENUM = {"ESP32": "PL_CHIP_ESP32", "ESP32-S3": "PL_CHIP_S3", "ESP32-C3": "PL_CHIP_C3", "ESP32-P4": "PL_CHIP_P4"}
-BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "rgb": "PL_BUS_RGB", "dsi": "PL_BUS_DSI"}
+BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "qspi": "PL_BUS_QSPI", "rgb": "PL_BUS_RGB", "dsi": "PL_BUS_DSI"}
 # A bus on a chip needs its peripheral; spi and qspi (SPI2) every built chip has (soc_caps.h, hwsupport.lcd_bus_chips()).
 PERIPHERAL = hwsupport.lcd_bus_chips()
 NO_FINDING = ""
@@ -272,7 +272,7 @@ def probe_verdict(chip, bus, name, entry, gate):
     """(draws, why not) for a board's bus and controller on the probe; entry is the driver row for its family."""
     if chip not in CHIPS:
         return False, f"no probe image is built for {chip}"
-    if bus in ("spi", "i80"):   # a map naming no controller has no entry, so no row: the probe sends no guessed init
+    if bus in ("spi", "i80", "qspi"):   # a map naming no controller has no entry, so no row: the probe sends no guessed init
         probe = bool(entry and "probe" in entry["firmwares"] and bus in entry["buses"] and gate[(chip, bus)])
         return probe, "" if probe else ("the probe's gate is false on this chip" if not gate[(chip, bus)] else "the probe has no driver row for this controller on this bus")
     if bus == "rgb":

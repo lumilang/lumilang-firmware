@@ -141,8 +141,8 @@ def check_switches(directory):
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")
     check_switches_drop_code(directory, rows)
     probe = {driver for switch, _, buses, driver in rows if switch in lcdgolden.switches_on("probe")}
-    check(probe and not any("QSPI" in buses for switch, _, buses, driver in rows if driver in probe),
-          f"the probe opens no QSPI bus and links no QSPI row: {sorted(probe)}")
+    check(probe and {driver for _, _, buses, driver in rows if "QSPI" in buses} <= probe,
+          f"the probe opens the QSPI bus and links every QSPI row: {sorted(probe)}")
 
 
 EPD_TEST = COMPONENT / "test" / "test_board_io_epd.c"

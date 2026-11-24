@@ -44,6 +44,7 @@
 #include "logic.h"
 #include "probe.h"
 #include "board_io_display.h"
+#include "board_io_flush_cost.h"
 #include "board_io_letter.h"
 #include "board_io_expander_lines.h"
 #include "epd_panel.h"
@@ -374,7 +375,8 @@ static const board_io_panel_driver_t *choose_driver(const char *controller, prob
         driver = board_io_panel_driver(kind);
         lent = driver != NULL;
     }
-    if (!driver || !(driver->buses & (bus == BUS_SPI ? BOARD_IO_BUS_SPI | BOARD_IO_BUS_EPD : BOARD_IO_BUS_I80))) {
+    unsigned wanted = bus == BUS_SPI ? BOARD_IO_BUS_SPI | BOARD_IO_BUS_EPD : bus == BUS_QSPI ? BOARD_IO_BUS_QSPI : BOARD_IO_BUS_I80;
+    if (!driver || !(driver->buses & wanted)) {
         snprintf(why, why_size, "no driver for %s", named ? controller : busy_pin >= 0 ? "a map wired as e-paper"
                                                                                     : "a map naming no controller");
         return NULL;
@@ -812,6 +814,10 @@ static int never_driven_hit(const probe_board_t *b)
         for (int i = 0; i < 5; i++) {
             p[n++] = b->sig[SPI_OUT[i]];
         }
+    } else if (b->bus == BUS_QSPI) {
+        for (int slot = 0; slot < 7; slot++) {   /* sclk d0-d3 cs rst; the backlight is backlight()'s */
+            p[n++] = b->sig[slot];
+        }
     } else if (b->bus == BUS_DSI) {
         p[n++] = b->sig[0];   /* the reset; the backlight is backlight()'s */
     } else {
@@ -871,7 +877,7 @@ static bool bring_up_refused(const probe_board_t *b)
 static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t *driver, int reset_gpio)
 {
     s_epd_board = (driver->buses & BOARD_IO_BUS_EPD) ? board : NULL;
-    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]),
+    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI,
                                   .width = board->width, .height = board->height};
     if (driver->create(&args, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
@@ -970,6 +976,45 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
 }
 #endif
 
+/* @req HW-97. QSPI as the panel opens it (board_io_screen.c): sig is sclk, d0-d3, cs, rst, backlight; SPI2's bus is freed with the SPI one. */
+static bool qspi_panel_up(const probe_board_t *board, const board_io_panel_driver_t *driver)
+{
+    board_io_qspi_bus_t bus = {
+        .sclk = lcd_pin(board->sig[0]),
+        .data = {lcd_pin(board->sig[1]), lcd_pin(board->sig[2]), lcd_pin(board->sig[3]), lcd_pin(board->sig[4])},
+        .max_transfer = (size_t) board->width * STRIP_ROWS * sizeof(uint16_t),
+    };
+    if (board_io_qspi_bus_open(&bus) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"qspi bus refused these pins\"}");
+        return false;
+    }
+    s_spi_bus_up = true;
+    board_io_qspi_io_t io_config = {
+        .cs = lcd_pin(board->sig[5]),
+        .pclk_hz = BOARD_IO_QSPI_PCLK_HZ,
+        .spi_mode = board_io_qspi_mode(driver->kind),
+        .queue_depth = 4,
+    };
+    if (!s_flushed) {
+        s_flushed = xSemaphoreCreateCounting(16, 0);
+    }
+    const esp_lcd_panel_io_callbacks_t callbacks = {.on_color_trans_done = on_trans_done};   /* the panel registers its own the same way */
+    if (board_io_qspi_io_open(&io_config, &s_io) != ESP_OK || esp_lcd_panel_io_register_event_callbacks(s_io, &callbacks, NULL) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"qspi panel io failed\"}");
+        probe_panel_down();
+        return false;
+    }
+    if (!driver_up(board, driver, lcd_pin(board->sig[6]))) {
+        return false;
+    }
+    probe_emitf("{\"t\":\"roles\",\"bus\":\"qspi\",\"sclk\":%d,\"d0\":%d,\"d1\":%d,\"d2\":%d,\"d3\":%d,"
+                "\"cs\":%d,\"rst\":%d,\"backlight\":%d}",
+                board->sig[0], board->sig[1], board->sig[2], board->sig[3], board->sig[4], board->sig[5], board->sig[6], board->sig[7]);
+    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\",\"bus\":\"qspi\",\"size\":\"%dx%d\",\"up\":true}",
+                board->id, board->controller, board->width, board->height);
+    return true;
+}
+
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
@@ -1047,6 +1092,10 @@ bool probe_panel_up(const probe_board_t *b)
                     "\"bus\":\"spi\",\"size\":\"%dx%d\",\"up\":true}",
                     b->id, b->controller, b->width, b->height);
         return true;
+    }
+
+    if (b->bus == BUS_QSPI) {
+        return qspi_panel_up(b, driver);
     }
 
     return i80_panel_up(b, driver);

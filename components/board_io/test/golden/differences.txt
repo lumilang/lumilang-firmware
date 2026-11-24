@@ -65,9 +65,12 @@ trmnl-og-75	callback	io_spi.done probe=1 panel=0
 trmnl-og-75	queue	io_spi.queue probe=4 panel=10
 trmnl-og-75	probe-only	panel_swap_xy panel_mirror panel_invert epd_draw panel_del io_del spi_bus_free
 trmnl-og-75	order	probe: panel_reset panel_init panel_disp_on panel_disp_on | panel: panel_reset panel_init panel_disp_on
-jc3248w535	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=axs15231b reset=-1 bgr=0 bits=16 quad=1 buffer=-1
-sh8601_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=sh8601 reset=-1 bgr=0 bits=16 quad=1 buffer=-1
-co5300_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=co5300 reset=17 bgr=0 bits=16 quad=1 buffer=-1
+jc3248w535	queue	io_spi.queue probe=4 panel=10
+jc3248w535	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+sh8601_class	queue	io_spi.queue probe=4 panel=10
+sh8601_class	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+co5300_class	queue	io_spi.queue probe=4 panel=10
+co5300_class	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 hx8357d_featherwing	callback	io_spi.done probe=1 panel=0
 hx8357d_featherwing	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 hx8357d_featherwing	queue	io_spi.queue probe=4 panel=10

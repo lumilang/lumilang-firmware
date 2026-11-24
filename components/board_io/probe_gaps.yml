@@ -14,8 +14,3 @@ gaps:
     why: >-
       the probe fits an XPT2046 with its own corner pairs, the panel by least squares; they differ on 155 of 200000 random trials at +-400
       counts, 672 at +-800, none up to +-100 (host). Close it with a replay backtest on stored touch sessions that proves no change.
-  - id: G-02
-    keys: [bus:qspi:open, driver:qspi:*]
-    bus: qspi
-    issue: display-fleet#2597
-    why: the probe's image leaves CONFIG_BOARD_IO_BUS_QSPI off, so the AXS15231B, SH8601 and CO5300 AMOLED boards cannot be drawn
