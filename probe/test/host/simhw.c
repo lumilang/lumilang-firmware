@@ -1515,6 +1515,20 @@ static void finger_point(int tap, int *x, int *y)
     }
 }
 
+/* @req HW-107. SIM_TOUCH_WIRING=SWAP,MX,MY,W,H: the controller is wired so that board_io's read through that triple lands the finger where it is;
+ * the point is moved back through the triple, over the maxima it frames, into the controller's own counts. */
+static void wired_point(int *x, int *y)
+{
+    int swap, mirror_x, mirror_y, width, height;
+    if (!getenv("SIM_TOUCH_WIRING") || sscanf(getenv("SIM_TOUCH_WIRING"), "%d,%d,%d,%d,%d", &swap, &mirror_x, &mirror_y, &width, &height) != 5) {
+        return;
+    }
+    int x_max = swap ? height : width, y_max = swap ? width : height;
+    int before_x = swap ? *y : *x, before_y = swap ? *x : *y;
+    *x = mirror_x ? x_max - before_x : before_x;
+    *y = mirror_y ? y_max - before_y : before_y;
+}
+
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
 {
     int x, y;
@@ -1524,6 +1538,7 @@ esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
         y = s_mark_y;
         t->pressed = (++reads / 3) % 2 == 1;
         finger_point(reads / 6, &x, &y);
+        wired_point(&x, &y);
     } else {
         t->pressed = world_tap(&x, &y);
     }

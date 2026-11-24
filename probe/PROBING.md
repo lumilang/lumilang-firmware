@@ -159,7 +159,7 @@ XPT2046 that answers at rest on the display's own bus and maps its counts throug
 square's half (24 px) plus 6 mm from its centre, the millimetres from the map's `wmm`, else `dmm` over the frame's diagonal, else 150 dpi; a tap
 elsewhere is a miss, drawn as a `{"t":"tap","id","hit","x","y","w","h","dx","dy"}` line, and the square stays until a hit or its 20 s are out. Each `hits` entry
 gives the last tap's `dx`, `dy` (the tap less the mark's centre) and the `misses` before it, the line the `reach` in px. An XPT2046 is judged by the same distance after its
-fit, once four taps are made; the fit absorbs an offset or scale the four taps share, so only a tap's residual from its mark counts there. Passed is all four; failed is any other; untestable has a cause (no_driver, map_unready, ctrl_refused, no_answer, other).
+fit, once four taps are made; the fit absorbs an offset or scale the four taps share, so only a tap's residual from its mark counts there. When no tap hit but exactly one of the eight touch-only flips (`tswap_xy`, `tmirror_x`, `tmirror_y`) puts every tap, misses included, within its mark's reach, the line says `"corrected":{...}` and the test passes (INS-6); the page puts those keys in the setup line. Passed is all four hits or one correction; failed is any other; untestable has a cause (no_driver, map_unready, ctrl_refused, no_answer, other).
 
 NECESSARY where the board has touch: no confirmation without a passed touch test. Passed: the declared part answers and a
 held finger moves its signal (`int_edges` above 0, `xpt2046` verdict present, or `touch` outcome passed; with `taps=1` the four-corner fit also

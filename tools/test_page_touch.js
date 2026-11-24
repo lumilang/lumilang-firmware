@@ -76,6 +76,36 @@ async function errorScenarios({check, scenario}) {
   });
 }
 
+// @req HW-107 - a controller wired another way round: the probe names the flips, the page says so, and the line carries them.
+async function orientationScenarios({check, scenario}) {
+  const fixed = Object.assign({}, TOUCH_PASSED, {outcome: 'passed', corrected: {tswap_xy: 1, tmirror_x: 0, tmirror_y: 1}});
+
+  await scenario('a passed test with a corrected orientation is said on its card in both languages and goes on only when the person continues (HW-107)', async function said() {
+    for (const [language, head] of [['en-US', 'Touch was mirrored – corrected.'], ['de-DE', 'Touch war gespiegelt – korrigiert.']]) {
+      const page = await touchPage([touchStep()], () => fixed, {page: {lang: language}});
+      check(plain(page).includes(head) && inBox(page, 'fpTouchGo') && !wentOn(page), language + ': the card says it and waits: ' + plain(page).join(' | '));
+      page.click('fpTouchGo');
+      await page.clock.advance(16000);
+      check(wentOn(page) && rows(page).some(row => row.t === 'touch' && row.corrected && row.corrected.tswap_xy === 1), language + ': after Continue the record and the sent line go on');
+    }
+    const plainPass = await touchPage([touchStep()]);
+    check(!inBox(plainPass, 'fpTouchGo') && wentOn(plainPass), 'a pass with nothing corrected goes straight on');
+    const lost = await touchPage([touchStep()], () => fixed, {page: {mutate: [["if (record && record.outcome === 'passed' && record.corrected) {", "if (false) {"]]}});
+    check(!inBox(lost, 'fpTouchGo') && wentOn(lost), 'mutation: a page that passes a corrected record straight on says nothing, so the check above can fail');
+  });
+
+  await scenario('the corrected flips replace the line\'s own touch-only keys, and only for a passed record (the shipped function, read from the page source)', async function flips() {
+    const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
+    const touchLine = new Function(source.slice(source.indexOf('function touchLine'), source.indexOf('// A step the probe carries out')) + '; return touchLine;')();
+    const line = BOARDS_FIXTURE.lines['esp32-4848s040c'].setup;
+    const mended = touchLine(line, fixed).split(' ');
+    check(mended.includes('tswap_xy=1') && mended.includes('tmirror_y=1') && !mended.some(word => word.startsWith('tmirror_x=')) && touchLine(line, fixed).startsWith(line), 'the set flips are appended: ' + mended.slice(-4).join(' '));
+    const had = touchLine(line + ' tmirror_x=1 tswap_xy=1', fixed).split(' ');
+    check(!had.includes('tmirror_x=1') && had.filter(word => word.startsWith('tswap_xy=')).length === 1 && had.includes('tmirror_y=1'), 'the line\'s own keys are replaced, never doubled: ' + had.slice(-4).join(' '));
+    check(touchLine(line, Object.assign({}, fixed, {outcome: 'failed'})) === line && touchLine(line, TOUCH_PASSED) === line && touchLine(line, Object.assign({}, fixed, {corrected: 'x'})) === line, 'a failed record, one with nothing corrected and a malformed one leave the line alone');
+  });
+}
+
 // @req WEB-77 - the clue in the question and the two cards that refuse to go on.
 async function clueScenarios({check, scenario}) {
   const CLUE = {address: '15', id: 'b6', family: 'CST816', could_be: ['CST816', 'CST820', 'CST716'], sure: 'id_read', shared: false};
@@ -320,4 +350,4 @@ async function missScenarios({check, scenario}) {
 
 }
 
-module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); await directionScenarios(tools); await missScenarios(tools); };
+module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); await directionScenarios(tools); await missScenarios(tools); await orientationScenarios(tools); };

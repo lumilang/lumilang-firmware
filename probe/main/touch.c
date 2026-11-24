@@ -33,6 +33,10 @@ typedef struct {
 } part_evidence_t;
 
 static int s_reach_pixels;   /* read while the staged map is up; the report is made after it is down */
+static struct {
+    bool found;
+    board_io_flip_t flips;   /* the touch-only keys (tswap_xy, tmirror_x, tmirror_y) the taps call for */
+} s_corrected;
 
 static const char *const MARK_IDS[MARK_COUNT] = {"top-left", "top-right", "bottom-left", "bottom-right"};
 
@@ -52,14 +56,19 @@ static void report(const char *bus, bool absent, const char *cause, const probe_
                  hits[mark].dx, hits[mark].dy, hits[mark].misses, hits[mark].raw_x, hits[mark].raw_y);
         hit_count += hits[mark].hit;
     }
-    const char *outcome = absent ? "absent" : cause ? "untestable" : hit_count == MARK_COUNT ? "passed" : "failed";
+    const char *outcome = absent ? "absent" : cause ? "untestable" : hit_count == MARK_COUNT || s_corrected.found ? "passed" : "failed";
+    char corrected[72] = "null";
+    if (s_corrected.found && !absent && !cause) {
+        snprintf(corrected, sizeof corrected, "{\"tswap_xy\":%d,\"tmirror_x\":%d,\"tmirror_y\":%d}", s_corrected.flips.swap_xy,
+                 s_corrected.flips.mirror_x, s_corrected.flips.mirror_y);
+    }
     char cause_json[32] = "null";
     if (cause) {
         snprintf(cause_json, sizeof cause_json, "\"%s\"", cause);
     }
     probe_emitf("{\"t\":\"touch\",\"bus\":\"%s\",\"outcome\":\"%s\",\"cause\":%s,\"cs\":%d,\"hits\":[%s],"
-                "\"reach\":%d,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s}", bus, outcome, cause_json, chip_select, list,
-                s_reach_pixels,
+                "\"reach\":%d,\"corrected\":%s,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s}", bus, outcome, cause_json, chip_select, list,
+                s_reach_pixels, corrected,
                 part->controller, part->chip_id, part->identified < 0 ? "null" : part->identified ? "true" : "false");
 }
 
@@ -120,9 +129,55 @@ static bool judge_tap(int mark, int x, int y, int misses, probe_hit_t *hit)
     return within;
 }
 
+/* The controller's own point behind a tap read through `flip`: board_io_touch_read undone, with the maxima it frames. */
+static void controller_point(board_io_flip_t flip, int width, int height, int x, int y, int *raw_x, int *raw_y)
+{
+    bool across = board_io_touch_across(flip.swap_xy, 0);
+    int x_max = across ? height : width, y_max = across ? width : height;
+    int before_x = flip.swap_xy ? y : x, before_y = flip.swap_xy ? x : y;
+    *raw_x = flip.mirror_x ? x_max - before_x : before_x;
+    *raw_y = flip.mirror_y ? y_max - before_y : before_y;
+}
+
+/* Whether `delta`, turned over the picture's flips, puts the last tap on each of the four marks within the reach. */
+static bool flips_fit(board_io_flip_t picture, board_io_flip_t delta, const probe_hit_t hits[MARK_COUNT], int width, int height)
+{
+    for (int mark = 0; mark < MARK_COUNT; mark++) {
+        int x, y, centre_x, centre_y;
+        if (!hits[mark].tapped) {
+            return false;
+        }
+        controller_point(picture, width, height, hits[mark].x, hits[mark].y, &x, &y);
+        board_io_touch_read(picture, delta, 0, 0, width, height, &x, &y);
+        touch_mark_centre(mark, width, height, &centre_x, &centre_y);
+        if (!touch_within(x - centre_x, y - centre_y, s_reach_pixels)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* @req HW-107. The one of the eight touch-only flips that explains every tap, hits and misses; none or two or more explain nothing. */
+static void orientation_found(const probe_hit_t hits[MARK_COUNT])
+{
+    board_io_flip_t picture = probe_picture_flip();
+    int width = probe_panel_width(), height = probe_panel_height(), fits = 0;
+    unsigned fitted = 0;
+    for (unsigned bits = 0; bits < 8; bits++) {
+        board_io_flip_t delta = {bits & 1, bits & 2, bits & 4};
+        if (flips_fit(picture, delta, hits, width, height)) {
+            fits++;
+            fitted = bits;
+        }
+    }
+    s_corrected.found = fits == 1 && fitted != 0;
+    s_corrected.flips = (board_io_flip_t) {fitted & 1, fitted & 2, fitted & 4};
+}
+
 /* Each mark in turn, until a tap lands within its reach or MARK_WAIT_MS run out, on the part just opened; the part and the screen are closed on the way out. */
 static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
 {
+    s_reach_pixels = probe_touch_reach_pixels();
     for (int mark = 0; mark < MARK_COUNT; mark++) {
         probe_fill(0x0000);
         probe_mark_corner(mark, 0x07E0);
@@ -139,6 +194,7 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
             break;   /* nobody is tapping: the rest would only wait */
         }
     }
+    orientation_found(hits);
     probe_fill(0x0000);
     probe_touch_close();
     return NULL;
@@ -224,6 +280,7 @@ void probe_touch_command(char *words)
     }
     probe_hit_t hits[MARK_COUNT] = {{0}};
     s_reach_pixels = 0;
+    s_corrected.found = false;
     int chip_select = -1;
     bool fitted = false;
     bool absent = false;

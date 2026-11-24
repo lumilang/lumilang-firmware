@@ -16,7 +16,7 @@ Tiers: `host sim` (probe host build, board_io on fakes), `page harness` (`tools/
 | INS-3 | A retry or a repeated question keeps the owner's earlier answers | WEB-34, WEB-61 | `tools/e2e_identify.py --owner scenarios`; `tools/test_page_touch.js` | e2e, page harness | partly | display-fleet#4507 |
 | INS-4 | Every display bus and controller in the corpus that the panel drives can be brought up by the probe | HW-152, HW-64, SRV-95 | `tools/probecoverage.py check`; `tools/probeparity.py check`; `tools/lcdgolden.py check` | host sim | partly | display-fleet#2597 |
 | INS-5 | Every touch controller in the corpus that board_io drives can be touch-tested by the probe | HW-107, HW-121, HW-123, HW-66, HW-87 | `tools/probecoverage.py check`; `probe/test/host/touch_cases.sh`; `probe/test/host/Makefile`; `tools/test_page_touch.js` | host sim, page harness | covered | |
-| INS-6 | The touch test derives swap_xy, mirror_x and mirror_y from the four taps and writes them into the setup line | HW-107, HW-73, WEB-91 | | host sim | gap | display-fleet#4503 |
+| INS-6 | The touch test derives swap_xy, mirror_x and mirror_y from the four taps and writes them into the setup line | HW-107, HW-73, WEB-91 | `probe/test/host/touch_cases.sh`; `tools/test_page_touch.js` | host sim, page harness | covered | |
 | INS-7 | A touch test that could not run or failed never counts as a pass, and the page offers retry, no touch or another board, never a way past | WEB-61, WEB-75 | `tools/test_page_touch.js`; `tools/test_page_cannot.js` | page harness | covered | |
 | INS-8 | A failed fast flash is rerun once at 115200 and that baud is kept for the USB id | WEB-39, WEB-97 | `tools/test_page_baud.js` | page harness | covered | |
 | INS-9 | A failed write is never restarted by itself: a reset, a reconnect or a new Start detection writes nothing | WEB-97, WEB-35 | `tools/test_page_baud.js` | page harness | covered | |
@@ -33,7 +33,6 @@ Tiers: `host sim` (probe host build, board_io on fakes), `page harness` (`tools/
 - display-fleet#4505 A failed screen test on a wrong board strikes that candidate instead of looping through colour flips.
 - display-fleet#2597 QSPI controllers have no probe path: the probe image leaves the QSPI bus off (`components/board_io/probe_gaps.yml` G-02).
 - display-fleet#4502 The probe's touch test drives the STMPE610 SPI controller (every I2C kind is covered since display-fleet#4510).
-- display-fleet#4503 The probe's touch test derives swap_xy, mirror_x and mirror_y from the four taps and writes them into the setup line.
 - display-fleet#4506 The flashing page shows the Development consent and leaves the panel following its channel by name (WEB-96).
 
 ## The controller check

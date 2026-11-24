@@ -9,3 +9,7 @@ a mark that timed out after a miss ends the test	s#if (silent \&\& !hits\[mark\]
 the offset is not reported	s#.dx = offset_x, .dy = offset_y#.dx = 0, .dy = 0#
 the misses are not counted	s#judge_tap(mark, x, y, misses, #judge_tap(mark, x, y, 0, #
 the reach is read once the map is down	s#s_reach_pixels = probe_touch_reach_pixels();##
+the swap is not undone behind a tap	s#int before_x = flip.swap_xy ? y : x, before_y = flip.swap_xy ? x : y;#int before_x = x, before_y = y;#
+the mirror is not undone behind a tap	s#\*raw_x = flip.mirror_x ? x_max - before_x : before_x;#*raw_x = before_x;#
+no flips at all count as the fix	s#fits == 1 \&\& fitted != 0#fits == 1#
+a tap needs no reach to fit	s#!touch_within(x - centre_x, y - centre_y, s_reach_pixels)#0#

@@ -505,9 +505,9 @@ function makeFingerprint(env) {
     const board = loop.current && loop.current.board, record = seen.filter(line => line.t === 'touch').pop() || null;
     const settle = verdict => {
       loop.touch = {board, verdict, record: verdict === 'passed' ? record : null};
-      loop.lines.push({t: 'sent', kind: 'touch', commands: step.commands});
-      nextCandidate();
+      loop.lines.push({t: 'sent', kind: 'touch', commands: step.commands}); nextCandidate();
     };
+    if (record && record.outcome === 'passed' && record.corrected) { running(false); env.waiting(true); stepCard('touch', touchFixedHtml(tx), {head: tx('touch.corrected')}); $('fpTouchGo').onclick = () => settle('passed'); return; }   // @req HW-107: the taps fit another orientation; the line carries it
     if (record && record.outcome === 'passed') { settle('passed'); return; }
     running(false); env.waiting(true);
     stepCard('touch', touchFailedHtml(record, tx), touchSlots(record, tx, button, !!(env.setup && env.setup.askSupport)));
@@ -1457,6 +1457,8 @@ const touchCannot = record => !!record && record.outcome === 'untestable' && TOU
 // The error card's heading and links (WEB-82: its two buttons are the card's own): another board always, a support request where the page can make one and the part has no driver.
 const touchSlots = (record, tx, button, askable) => ({head: tx(touchBlocked(record) ? 'touch.blocked.head' : 'touch.failed.head'),
   link: button('fpTouchOther', 'consent.no', 'link') + (touchCannot(record) && askable ? ' ' + button('fpTouchSupport', 'notrec.support', 'link') : '')});
+// @req HW-107 - a passed test whose taps fit another orientation: said, and the person goes on.
+const touchFixedHtml = tx => '<div id="fpTouchFixed"><p>' + tx('touch.corrected.body') + '</p><div class="fpaskgrid" data-options="1"><button class="btn" id="fpTouchGo">' + tx('touch.go') + '</button></div></div>';
 // The error card: what happened in the page's words, and the ways on (never a way past).
 function touchFailedHtml(record, tx) {
   const hits = record && Array.isArray(record.hits) ? record.hits.filter(hit => hit && hit.hit === true).length : 0, blocked = touchBlocked(record);
@@ -1525,7 +1527,15 @@ function makeListen({env, $, t, button, draw, hold, lines}) { // namecheck: ok e
   return {wanted, start, line, restarted, resume, reset: () => { now = null; }, stop: () => { if (now) { now.over = true; env.clearTimeout(now.timer); } }};
 }
 // @req WEB-61 - the touch keys a passed SPI touch test established replace the line's own: the panel's SPI2 bus is the display's, so its MISO is the touch part's.
-function touchLine(line, record) {
+function touchLine(line, record) { return touchFlipsLine(touchPinsLine(line, record), record); }
+// @req HW-107 - the orientation the taps called for goes into the line as the touch-only keys, in place of any the line had.
+function touchFlipsLine(line, record) {
+  const corrected = record && record.outcome === 'passed' && record.corrected;
+  const keys = ['tswap_xy', 'tmirror_x', 'tmirror_y'];
+  if (!corrected || typeof corrected !== 'object') return line;
+  return line.split(' ').filter(word => !keys.some(key => word.startsWith(key + '='))).concat(keys.filter(key => corrected[key] === 1).map(key => key + '=1')).join(' ');
+}
+function touchPinsLine(line, record) {
   const signals = /(?:^| )sig=(-?\d+),(-?\d+),(-?\d+)/.exec(line), miso = signals ? Number(signals[3]) : -1;
   if (!record || record.bus !== 'spi' || !/(?:^| )bus=spi(?: |$)/.test(line) || !Number.isInteger(record.cs) || record.cs < 0 || miso < 0) return line;
   return line.split(' ').filter(word => !/^(?:tsda|tscl|tctrl|tcs|tmiso)=/.test(word)).concat('tsda=-1', 'tscl=-1', 'tctrl=XPT2046', 'tcs=' + record.cs, 'tmiso=' + miso).join(' ');

@@ -35,7 +35,7 @@ run 'GT911@0x14,0x5d' '"outcome":"passed"|touch_i2c=GT911@0x5d reset=-1;' ctrl=G
 run 'GT911@0x77' '"outcome":"absent","cause":"no_ack"|touch_i2c=GT911@0x5d reset=-1;GT911@0x14 reset=-1;' ctrl=GT911
 # no known I2C reader: a name nobody knows, and the SPI families the I2C path never opens
 for name in GSL3680 XPT2046 STMPE610; do
-    run FT5x06 "\"outcome\":\"untestable\",\"cause\":\"no_driver\",\"cs\":-1,\"hits\":[],\"reach\":59,\"ctrl\":\"$name\"|hal_drives=" "ctrl=$name"
+    run FT5x06 "\"outcome\":\"untestable\",\"cause\":\"no_driver\",\"cs\":-1,\"hits\":[],\"reach\":59,\"corrected\":null,\"ctrl\":\"$name\"|hal_drives=" "ctrl=$name"
 done
 # no name at all is the FT5x06, the commonest
 run FT5x06 '"outcome":"passed"'
@@ -101,3 +101,20 @@ reach 'SIM_TOUCH_OFFSET=72,0' "lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 w
 reach 'SIM_TOUCH_OFFSET=73,0' "lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 wmm=30 dmm=48" '"outcome":"failed"'
 reach 'SIM_TOUCH_OFFSET=59,0' "$MAP" '"outcome":"passed"|"reach":59'
 reach 'SIM_TOUCH_OFFSET=60,0' "$MAP" '"outcome":"failed"'
+# @req HW-107
+# A controller wired to some other triple than the picture's (SIM_TOUCH_WIRING=SWAP,MX,MY,W,H): the taps, misses included, are read through the eight touch-only flips and the one that puts every tap on its mark is reported and the test passed.
+SQUARE="lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=240 dmm=48"
+# the picture's own flips come first (a map with swap_xy, mirror_x, mirror_y), so the controller's flips are the wiring turned over them
+for picture in '0,0,0:' '1,1,0:swap_xy=1 mirror_x=1' '0,0,1:mirror_y=1' '1,0,0:swap_xy=1'; do
+    for wiring in '0,0,0' '0,1,0' '0,0,1' '0,1,1' '1,0,0' '1,1,0' '1,0,1' '1,1,1'; do
+        flips=$(echo "${picture%%:*} $wiring" | awk '{ split($1, p, ","); split($2, w, ","); s = (p[1] + w[1]) % 2; x = (p[2] + w[2]) % 2; y = (p[3] + w[3]) % 2;
+            if (s + x + y == 0) printf "null"; else printf "{\"tswap_xy\":%d,\"tmirror_x\":%d,\"tmirror_y\":%d}", s, x, y }')
+        map="$SQUARE"; [ -n "${picture#*:}" ] && map=$(echo "$SQUARE ${picture#*:}")
+        reach "SIM_TOUCH_WIRING=$wiring,240,240" "$map" "\"outcome\":\"passed\"|\"corrected\":$flips"
+        reach "SIM_TOUCH_WIRING=$wiring,240,240 SIM_TOUCH_OFFSET=12,8" "$map" "\"outcome\":\"passed\"|\"corrected\":$flips"
+    done
+done
+# no flip explains a tap that is off by more than the reach, or one that is at the centre: the taps are reported and the test fails
+reach 'SIM_TOUCH_WIRING=1,0,1,240,240 SIM_TOUCH_OFFSET=100,0' "$SQUARE" '"outcome":"failed"|"corrected":null'
+reach "$CENTRE_ALWAYS SIM_TOUCH_WIRING=1,0,1,240,240" "$SQUARE" '"outcome":"failed"|"corrected":null'
+reach 'SIM_TOUCH_OFFSET=100,0' "$SQUARE" '"outcome":"failed"|"corrected":null'

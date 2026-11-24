@@ -67,8 +67,8 @@ def contract_points_at_nothing(tree):
     for what, broken in (("a missing test", contract.replace("tools/test_page_gate.js", "tools/test_nothing.js", 1)),
                          ("an unknown requirement", contract.replace("HW-147", "HW-99999", 1)),
                          ("an unknown status", contract.replace("| covered |", "| done |", 1)),
-                         ("a gap without an issue", contract.replace("display-fleet#4503", "", 1)),
-                         ("an issue with no line in the list", re.sub(r"^- display-fleet#4503 .*$", "", contract, flags=re.M)),
+                         ("a gap without an issue", contract.replace("display-fleet#4506", "", 1)),
+                         ("an issue with no line in the list", re.sub(r"^- display-fleet#4506 .*$", "", contract, flags=re.M)),
                          ("an unknown tier", contract.replace("| page harness | covered |", "| nowhere | covered |", 1))):
         check(probecoverage.judge_contract(broken, tree.register), f"{what} passes")
     check(probecoverage.judge_contract("no table here", tree.register), "an empty contract passes")

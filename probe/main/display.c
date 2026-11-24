@@ -1286,6 +1286,9 @@ static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind
     return true;
 }
 
+/* @req HW-107. The flips the picture took, which the touch is read through. */
+board_io_flip_t probe_picture_flip(void) { return s_picture_flip; }
+
 /* @req HW-194 */
 /* Taps in the frame the probe draws in, by board_io's triple and maxima, the panel's own. */
 static board_io_touch_t touch_config_for(const probe_touch_part_t *part)

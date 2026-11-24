@@ -24,6 +24,7 @@
 #include "esp_adc/adc_oneshot.h"
 
 #include "board_fp.h"
+#include "board_io_orient.h"
 #include "logic.h"
 
 struct probe_board_s;
@@ -435,6 +436,8 @@ typedef struct {
 } probe_hit_t;
 /* The reach in pixels of the staged panel's marks (touch_reach with the map's size). */
 int probe_touch_reach_pixels(void);
+/* The flips the picture took: the touch test reads taps through them. */
+board_io_flip_t probe_picture_flip(void);
 /* The four corner marks tapped on the display's SPI bus through the XPT2046 that answers at rest: NULL when it ran, else the
  * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fitted`: the four taps made a fit. */
 const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted);
