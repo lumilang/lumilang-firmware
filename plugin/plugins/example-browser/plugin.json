@@ -1,0 +1,43 @@
+{
+  "plugin": 1,
+  "id": "example-browser",
+  "version": "0.1.0",
+  "title": "Examples",
+  "kind": "app",
+  "component": "example_browser",
+  "symbol": "example_browser_api",
+  "summary": "The LumiLang examples checked for this panel's glass, listed from the store; a tap runs one with its sample state until you go back.",
+  "shape": "any",
+  "handles": [
+    "sys.back"
+  ],
+  "requires": [
+    { "cap": "control", "range": "^1.14" },
+    { "cap": "https", "range": "^1.4" },
+    { "cap": "store", "range": "^1.0" }
+  ],
+  "provides": [],
+  "icon": "",
+  "designed_for": {
+    "shape": "any",
+    "class": "compact",
+    "min": [240, 240]
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "an Examples tile on every panel: the lumilang/examples documents checked for this glass, run with their sample state until the person goes back (PLG-115).",
+    "source": "plugin/plugins/example-browser",
+    "expectation": "plugin/plugins/example-browser/EXPECTATION.md",
+    "tested_against": [
+      "plugin/plugins/example-browser/test_example_browser.c"
+    ],
+    "note": "Reads only files under the store origin, the layout the site publishes for it, and trusts them as it trusts the store over TLS: no signature or pinned index yet, so a release panel shows the examples of the main build the site last published."
+  },
+  "runtime_bounds": "A class file is read as it arrives into at most 96 items of 80 B (7,680 B of heap while the app is open); a document and its state are parsed as their pieces arrive within the core's node and pool budgets (CAP-6), never held as text. One fetch at a time, on the worker.",
+  "uses": [
+    {
+      "header": "json_stream.h",
+      "why": "json-stream, the panel's JSON reader (PLG-59): an ESP-IDF component in every panel image (panel/components/json_stream), so it is linked, not composed. It turns the bytes of the index and a class file into values and reaches no network or hardware."
+    }
+  ]
+}

@@ -315,6 +315,9 @@ typedef uint32_t (*plug_quiet_fn)(void);
 void plug_set_quiet(plug_quiet_fn fn);
 bool plug_watch(void (*fn)(void));
 bool plug_front(const char **held_by);
+/* The caller, while it is the app in front, is in use whatever the quiet time: plug_front() holds off for it until
+ * plug_hold_front(false) (its stop() does). */
+void plug_hold_front(bool hold);
 
 /* Redraw the active app with fresh state. This is the whole of the
  * runtime's dynamic-value story: LumiLang re-renders a document rather than

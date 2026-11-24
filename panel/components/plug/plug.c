@@ -533,13 +533,23 @@ bool plug_watch(void (*fn)(void))
     return false;
 }
 
+static const plug_entry_t *s_front_holder;
+
+void plug_hold_front(bool hold)
+{
+    const plug_entry_t *self = current_entry();
+    if (hold || s_front_holder == self) {
+        s_front_holder = hold ? self : NULL;
+    }
+}
+
 bool plug_front(const char **held_by)
 {
     const plug_entry_t *self = current_entry();
     if (!self || s_active == self) {
         return self != NULL;
     }
-    if (s_active && !plug_at_home() && (!s_quiet || s_quiet() < PLUG_FRONT_QUIET_MS)) {
+    if (s_active && (s_active == s_front_holder || (!plug_at_home() && (!s_quiet || s_quiet() < PLUG_FRONT_QUIET_MS)))) {
         if (held_by) {
             *held_by = s_active->id;
         }
