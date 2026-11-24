@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HEADER = "lumilang/include/lumilang_framebench.h"
-GUARDED_NAMES = ("lumilang_frame_hook", "frame_tasks_queued", "framebench_run_host", "s_frame_patch", "LUMILANG_FRAME_POINTS")
+GUARDED_NAMES = ("lumilang_frame_hook", "frame_tasks_queued", "framebench_run_host", "framebench_suite_host", "s_frame_patch", "s_bench_add", "LUMILANG_FRAME_POINTS")
 SOURCE_SUFFIXES = (".c", ".inc", ".h")
 SOURCE_ROOTS = ("lumilang", "panel/main", "plugin/host/render", "components")
 SWITCH_OWNERS = {HEADER, "panel/main/CMakeLists.txt", "lumilang/ports/esp-idf/lumilang/CMakeLists.txt", "plugin/plugc.py", "plugin/host/render/host_render.c",

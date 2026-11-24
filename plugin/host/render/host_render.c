@@ -733,6 +733,10 @@ static const char *s_frame_patch, *s_frame_back;
 static int s_frame_repeat = 1, s_frame_warm = 3;
 static bool s_frame_flush = true;
 int framebench_run_host(const char *patch, const char *back, int repeat, int warm, bool flush);
+/* --bench-add "NAME FRAME-WORDS" (up to 8) [--bench-sessions N]: the chip's BENCH verb, one answer for all cases. @req MEA-16 */
+static const char *s_bench_add[8];
+static int s_bench_adds, s_bench_sessions = 1;
+int framebench_suite_host(const char *const *adds, int count, int sessions);
 #endif
 
 static void opts_defaults(render_opts_t *o)
@@ -800,6 +804,8 @@ static int parse_frame_argument(int argc, char **argv, int *index)
     if (!strcmp(option, "--repeat") && *index + 1 < argc) { s_frame_repeat = atoi(argv[++*index]); return 1; }
     if (!strcmp(option, "--warm") && *index + 1 < argc)   { s_frame_warm = atoi(argv[++*index]); return 1; }
     if (!strcmp(option, "--no-flush"))                { s_frame_flush = false; return 1; }
+    if (!strcmp(option, "--bench-add") && *index + 1 < argc && s_bench_adds < 8) { s_bench_add[s_bench_adds++] = argv[++*index]; return 1; }
+    if (!strcmp(option, "--bench-sessions") && *index + 1 < argc) { s_bench_sessions = atoi(argv[++*index]); return 1; }
     return 0;
 }
 #endif
@@ -1929,6 +1935,14 @@ static int run_frame(render_opts_t *options)
     lumilang_refresh_now();
     return framebench_run_host(s_frame_patch, s_frame_back, s_frame_repeat, s_frame_warm, s_frame_flush);
 }
+
+static int run_bench(render_opts_t *options)
+{
+    int first_nodes = 0;
+    if (!open_with_globals(options, &first_nodes)) return 2;
+    lumilang_refresh_now();
+    return framebench_suite_host(s_bench_add, s_bench_adds, s_bench_sessions);
+}
 #endif
 
 /* The one-purpose runs a geometry may be asked for instead of its picture; -1 when it was asked for none. */
@@ -1937,6 +1951,7 @@ static int run_alternate(render_opts_t *options)
     if (options->phases > 0 && options->doc_path) return run_phases(options);
 #if LUMILANG_FRAMEBENCH
     if (s_frame_patch && options->doc_path) return run_frame(options);
+    if (s_bench_adds && options->doc_path) return run_bench(options);
 #endif
     return -1;
 }
