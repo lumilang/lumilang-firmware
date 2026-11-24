@@ -291,6 +291,7 @@
   "flash.download.offline": "keine Verbindung",
   "flash.incomplete": "Das Board kann unvollständig sein, bis ein Schreiben gelingt. Lass das Kabel stecken und versuche es noch einmal; die Firmware-Dateien sind schon geladen.",
   "flash.again": "Noch einmal versuchen",
+  "flash.again.slow": "Noch einmal langsam versuchen",
   "flash.keepcable": "Lass das Kabel stecken und versuche es noch einmal.",
   "flash.stopped": "Das Schreiben ist bei {percent} % stehen geblieben. {detail}. {next}",
   "flash.firstblock": "Das Schreiben ist ausgefallen, bevor der erste Block bestätigt wurde. {detail}. Halte BOOT gedrückt, drücke RESET, lass BOOT los und drücke dann „{again}“. Die Firmware-Dateien sind schon geladen.",

@@ -1,6 +1,8 @@
 // @req WEB-39
+// @req WEB-97
 // The flash baud: a UART bridge is raised to 460800 (921600 for the families that hold it), a native USB port is left alone, one failure
-// after the raise runs the session once more at 115200, and the baud that worked is kept per USB id (tools/test_page.js runs this).
+// after the raise runs the session once more at 115200, a failure after the raise (a lost port too) keeps 115200 for the next start, and
+// nothing starts a second write but the person (tools/test_page.js runs this).
 
 'use strict';
 const {detectPage} = require('./pageharness');
@@ -51,10 +53,10 @@ module.exports = async function baudScenarios({check, scenario}) {
     check(next.bauds === 'loader@115200' && !next.seen.some(line => /Fast connection/.test(line)), 'the next flash starts at the kept baud, with no change and no note: ' + next.bauds);
   });
 
-  await scenario('a failure at both bauds is tried once more only, and keeps nothing', async function twice() {
+  await scenario('a failure at both bauds is tried once more only, and keeps 115200', async function twice() {
     const both = await flashed({rom: {failAt: 1}});
-    check(both.bauds === 'loader@115200 changeBaud@460800 loader@115200' && both.kept === undefined && both.page.writes.length === 2 && both.page.$('writeAgain'),
-          'two sessions, no third: ' + both.bauds + ' writes ' + both.page.writes.length);
+    check(both.bauds === 'loader@115200 changeBaud@460800 loader@115200' && both.kept === '115200' && both.page.writes.length === 2 && both.page.$('writeAgain'),
+          'two sessions, no third: ' + both.bauds + ' writes ' + both.page.writes.length + ' kept ' + both.kept);
     check(/The board may be incomplete/.test(both.page.$('banner').textContent), 'the board is reported as touched: ' + both.page.$('banner').textContent);
     const silent = await flashed({rom: {unreachable: true}});
     check(silent.bauds === 'loader@115200' && silent.page.writes.length === 0, 'a board that never answered has no baud to blame: ' + silent.bauds);
@@ -65,5 +67,46 @@ module.exports = async function baudScenarios({check, scenario}) {
     check((await flashed({store: {[KEY + '1a86:7523']: 777}})).bauds === 'loader@115200 changeBaud@460800', 'a baud nobody offers is ignored');
     const blocked = await flashed({noStorage: true});
     check(blocked.bauds === 'loader@115200 changeBaud@460800' && blocked.page.writes.length === 1, 'site data blocked: still flashes fast: ' + blocked.bauds);
+  });
+
+  await scenario('a port lost after the raise keeps 115200, offers Try again slowly, and the person\'s press writes at 115200 only (WEB-39)', async function lostPort() {
+    for (const [name, ids, fast] of [['CH340', BRIDGES.ch340, 460800], ['FTDI', BRIDGES.ftdi, 921600]]) {
+      const lost = await flashed({ids, rom: {dropsWhenRaised: true}});
+      check(lost.bauds === 'loader@115200 changeBaud@' + fast && lost.page.writes.length === 1 && lost.kept === '115200', name + ' lost: ' + lost.bauds + ' kept ' + lost.kept);
+      const button = lost.page.$('writeAgain'), card = lost.page.$('banner').textContent;
+      check(button && /^The cable or USB connection was lost.*press Try again slowly\. Try again slowly$/.test(card), name + ' card: ' + card);
+      lost.page.rom.dropsWhenRaised = false;
+      button.click();
+      await lost.page.clock.advance(30000);
+      const after = lost.page.writes.bauds.join(' ');
+      check(after === 'loader@115200 changeBaud@' + fast + ' loader@115200' && lost.page.writes.length === 2 && lost.page.store.get(KEY + ids.map(id => id.toString(16).padStart(4, '0')).join(':')) === '115200',
+            name + ' the press runs slow, once, and stays slow: ' + after);
+    }
+    const german = await flashed({language: 'de-DE', rom: {dropsWhenRaised: true}});
+    check(/drücke dann „Noch einmal langsam versuchen“\. Noch einmal langsam versuchen$/.test(german.page.$('banner').textContent), 'German card: ' + german.page.$('banner').textContent);
+  });
+
+  await scenario('after a failed fast write a reset, a reconnect and a new Start detection write nothing; only the card\'s button does, at 115200', async function noRestart() {
+    const failed = await flashed({rom: {dropsWhenRaised: true}});
+    const page = failed.page, sessions = () => page.writes.bauds.filter(entry => entry.startsWith('loader@')).length;
+    await page.dropStream();
+    await page.replug();
+    await page.clock.advance(60000);
+    check(sessions() === 1 && page.writes.length === 1, 'a reconnect alone writes nothing: ' + page.writes.bauds.join(' '));
+    page.$('fpIdentify').click();
+    await page.clock.advance(10000);
+    check(sessions() === 1 && page.writes.length === 1 && page.$('writeAgain'), 'Start detection on the silent board does not write again: ' + page.writes.bauds.join(' '));
+    page.rom.dropsWhenRaised = false;
+    page.$('writeAgain').click();
+    await page.clock.advance(30000);
+    check(page.writes.bauds.join(' ') === 'loader@115200 changeBaud@460800 loader@115200' && page.writes.length === 2, 'the button writes at 115200: ' + page.writes.bauds.join(' '));
+  });
+
+  await scenario('Stop at a fast step is not a baud failure: nothing is kept and no second session starts', async function stopped() {
+    const page = await detectPage({probe: {mode: 'boot-report'}, builds: BUILDS, port: {info: {usbVendorId: 0x1a86, usbProductId: 0x7523}}, rom: {chip: 'ESP32-S3', flashId: 0x1740ef, hang: 'flash'}});
+    await page.install('probe', {chip: 'ESP32-S3'});
+    page.$('progStop').click();
+    await page.clock.advance(30000);
+    check(page.writes.bauds.join(' ') === 'loader@115200 changeBaud@460800' && page.store.get(KEY + '1a86:7523') === undefined, 'stopped: ' + page.writes.bauds.join(' ') + ' kept ' + page.store.get(KEY + '1a86:7523'));
   });
 };

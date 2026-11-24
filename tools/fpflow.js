@@ -2347,17 +2347,20 @@ function rememberBaud(flasher, key, baud) {
   try { if (key && flasher.store && remembered(flasher, key) !== baud) flasher.store.setItem(key, JSON.stringify(baud)); } catch (blocked) { /* a private window keeps nothing */ }
 }
 
-// A failure after the speed was raised, other than the files or the cable, is run once more at the ROM loader's own baud.
+// @req WEB-97 - a failure after the speed was raised (not the files, not Stop) demotes this bridge to 115200 before it is reported; a lost cable is not rerun here, the person's next start is slow.
 const cableLost = error => !!error && ['NetworkError', 'InvalidStateError'].includes(error.name);
 async function romFlash(flasher, choose) {
   const ids = portIds(flasher.port), key = baudKey(ids), baud = flashBaud(flasher, ids);
   let result;
   try { result = await romSession(flasher, choose, baud, false);
   } catch (error) {
-    if (baud === ROM_BAUD || !error.afterBaudChange || error.download || cableLost(error)) throw error;
+    if (baud === ROM_BAUD || !error.afterBaudChange || error.download || error.stopped) throw error;
+    rememberBaud(flasher, key, ROM_BAUD);
+    error.slower = true;
+    if (cableLost(error)) throw error;
     flasher.log('the write failed at ' + baud + ' baud, again at ' + ROM_BAUD + ': ' + ((error && error.message) || error));
     try { result = await romSession(flasher, choose, ROM_BAUD, true);
-    } catch (slowError) { throw error.boardTouched && !slowError.boardTouched ? Object.assign(slowError, {boardTouched: true}) : slowError; }
+    } catch (slowError) { throw Object.assign(slowError, {slower: true}, error.boardTouched ? {boardTouched: true} : {}); }
   }
   if (result.build) rememberBaud(flasher, key, result.baud);
   return result;

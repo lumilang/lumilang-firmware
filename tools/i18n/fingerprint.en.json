@@ -291,6 +291,7 @@
   "flash.download.offline": "no connection",
   "flash.incomplete": "The board may be incomplete until a write succeeds. Keep the cable in and try again; the firmware files are already downloaded.",
   "flash.again": "Try again",
+  "flash.again.slow": "Try again slowly",
   "flash.keepcable": "Keep the cable in and try again.",
   "flash.stopped": "Writing stopped at {percent} %. {detail}. {next}",
   "flash.firstblock": "The write failed before the first block was confirmed. {detail}. Hold BOOT, press RESET, release BOOT, then press {again}. The firmware files are already downloaded.",
