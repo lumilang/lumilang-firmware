@@ -352,6 +352,13 @@ function directionProblems(acting, name) {
   if (visible(unplug) && (size(unplug) >= size(heading) || getComputedStyle(unplug).fontWeight >= 600 || parseFloat(getComputedStyle(unplug).borderTopWidth) > 0)) problems.push('the unplug note is louder than a note');
   return problems;
 }
+// WEB-100: the instruction of a touch or listen card is large, and the corner diagram is the thing the eye finds. Runs in the page.
+function instructionProblems(name) {
+  const heading = document.querySelector('#side .card-head h2'), map = document.getElementById('fpTouchMap'), size = parseFloat(getComputedStyle(heading).fontSize), problems = [];
+  if (size < 25) problems.push('the instruction is only ' + size + ' px');
+  if (name === 'touch' && map.getBoundingClientRect().width < 100) problems.push('the corner diagram is small');
+  return problems;
+}
 // The content a person sees on the visible card: the body's text and controls and the slots' buttons, Back aside.
 function noteVisible() {
   const card = [...document.querySelectorAll('.screen-card')].find(node => node.getClientRects().length);
@@ -380,6 +387,7 @@ function replay(shot) {
   document.getElementById('boardCard').hidden = true;
   document.getElementById('cardBack').textContent = shot.back;
 }
+const INSTRUCTION = ['touch', 'listen'];   // the cards whose heading is the instruction: large, wrapping, a taller header (WEB-100)
 const ACTING = ['ask', 'look', 'touch', 'listen', 'offer', 'test'];   // the cards where the person acts (WEB-100)
 const LAST = () => { const body = document.getElementById('fpBox'); body.parentNode.appendChild(body); };   // the body after the progress block
 const STEPS = [
@@ -391,6 +399,11 @@ const STEPS = [
   ['back', () => document.getElementById('cardBack').click()],
 ];
 
+// The rows of a card against the first card's, and its head and body against its own first state where the header grows with the instruction.
+function rowProblems(shot, seen, rows, own) {
+  return ['head', 'body', 'actions', 'slots'].filter(row => seen[row] !== (['head', 'body'].includes(row) && INSTRUCTION.includes(shot.card) ? own : rows)[row])
+    .map(row => shot.label + ': the ' + row + ' moved ' + (['head', 'body'].includes(row) && INSTRUCTION.includes(shot.card) ? own : rows)[row] + ' -> ' + seen[row]);
+}
 // What one step broke: a row or slot that moved against the card's first look, a removed button, focus outside, sideways scroll, motion under reduce.
 function stepProblems(step, seen, before, firstCard, animated) {
   const problems = [];
@@ -423,14 +436,17 @@ async function walkSteps(page, label, shots, plant) {
 async function walkTour(page, tour, label, shots, plant) {
   const problems = [];
   let rows = null;
+  const first = {};   // a card keeps its rows across its own states; an instruction card's header is taller than the others'
   for (const shot of tour) {
     await page.evaluate(noteVisible);
     await page.evaluate(replay, shot);
     if (plant) await page.evaluate(plant);
     const seen = await page.evaluate(measure), over = await page.evaluate(overBudget, BUDGET), left = await page.evaluate(leftovers);
     if (shot.card !== 'detect') rows = rows || seen;   // the safety card lays itself out around its button (WEB-76)
-    if (shot.card !== 'detect') for (const row of ['head', 'body', 'actions', 'slots']) if (seen[row] !== rows[row]) problems.push(shot.label + ': the ' + row + ' moved ' + rows[row] + ' -> ' + seen[row]);
-    for (const problem of over.map(found => 'over budget, ' + found).concat(await page.evaluate(directionProblems, ACTING, shot.card))) problems.push(shot.label + ': ' + problem);
+    first[shot.card] = first[shot.card] || seen;
+    if (shot.card !== 'detect') problems.push(...rowProblems(shot, seen, rows, first[shot.card]));
+    const large = INSTRUCTION.includes(shot.card) ? await page.evaluate(instructionProblems, shot.card) : [];
+    for (const problem of over.map(found => 'over budget, ' + found).concat(await page.evaluate(directionProblems, ACTING, shot.card), large)) problems.push(shot.label + ': ' + problem);
     if (seen.start) problems.push(...startProblems(shot.label, Object.assign(seen.start, {focused: true})));   // a replay has no focus to judge; the steps walk does
     if (shot !== tour[0] && left.length) problems.push(shot.label + ': still visible from the card before: ' + left.join(', '));
     if (seen.overflow > 0) problems.push(shot.label + ': the page scrolls sideways by ' + seen.overflow);
