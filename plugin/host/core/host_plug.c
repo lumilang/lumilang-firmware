@@ -102,8 +102,12 @@ void hp_set_quiet_ms(uint32_t ms) { s_quiet_ms = ms; }
 struct plug_doc_reader { plug_doc_reader_t *core; char *text; size_t len; };
 struct plug_doc { char *text; size_t len; };
 
+static unsigned s_view_reads;
+unsigned hp_view_reads(void) { return s_view_reads; }   // namecheck: ok hp_ prefixes every name of this harness
+
 static plug_doc_reader_t *text_begin(bool document)
 {
+    s_view_reads += document;
     plug_doc_reader_t *r = calloc(1, sizeof *r);
     if (r && !(r->core = plug_doc_luminode_ops.begin(document))) { free(r); return NULL; }
     return r;

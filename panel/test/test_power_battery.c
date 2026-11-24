@@ -1,4 +1,4 @@
-/* @req PWR-4 @req HW-132
+/* @req PWR-4 @req HW-132 @req PWR-10
  *
  *     cc -Wall -Wextra -Werror -o test_power_battery test_power_battery.c ../main/power_battery.c -I../main
  */
@@ -107,7 +107,38 @@ static void sampling(void)
     ok(!power_battery_declared(&no_divider) && !power_battery_declared(&odd_cell) && power_battery_declared(&pins),
        "a divider of nothing or a chemistry this build lacks is not a battery");
     filled(&rig, 40000);
-    ok(power_battery_sample(&pins, &io, &millivolts) && millivolts == UINT16_MAX, "a reading past 16 bits saturates");
+    ok(!power_battery_sample(&pins, &io, &millivolts), "a reading past 16 bits is no cell, not a wrapped one");
+}
+
+/* A pin with nothing behind it is no battery: it reads near 0 V, at the rail, or drifts. */
+static void no_cell(void)
+{
+    power_battery_pins_t pins = { 1, 200, 6, POWER_CHEMISTRY_LIPO };
+    rig_t rig;
+    power_battery_io_t io = io_of(&rig);
+    uint16_t millivolts = 0;
+    filled(&rig, 20);
+    ok(!power_battery_sample(&pins, &io, &millivolts) && !rig.switched_on, "a floating pin at 20 mV (40 mV through the divider) is no cell, and the switch is off");
+    filled(&rig, 3100);
+    ok(!power_battery_sample(&pins, &io, &millivolts), "a pin at the 3.3 V rail (6.2 V through the divider) is no cell");
+    filled(&rig, 1249);
+    ok(!power_battery_sample(&pins, &io, &millivolts), "2.498 V is under a cell's range");
+    filled(&rig, 1250);
+    ok(power_battery_sample(&pins, &io, &millivolts) && millivolts == 2500, "2.500 V is a deeply discharged cell");
+    filled(&rig, 2250);
+    ok(power_battery_sample(&pins, &io, &millivolts) && millivolts == 4500, "4.500 V is a cell on a charger");
+    filled(&rig, 2251);
+    ok(!power_battery_sample(&pins, &io, &millivolts), "4.502 V is not");
+
+    memset(&rig, 0, sizeof rig);
+    for (int index = 0; index < 16; index++) rig.script[index] = 1000 + (uint32_t) index * 40;
+    rig.length = 16;
+    ok(!power_battery_sample(&pins, &io, &millivolts), "reads drifting 600 mV over a plausible median are a floating pin");
+    memset(&rig, 0, sizeof rig);
+    for (int index = 0; index < 16; index++) rig.script[index] = 1890 + (uint32_t) (index % 4) * 10;
+    rig.length = 16;
+    ok(power_battery_sample(&pins, &io, &millivolts) && millivolts == 3800 + 20, "a cell's reads 30 mV wide are one reading");
+    ok(power_battery_is_cell(3000) && !power_battery_is_cell(0) && !power_battery_is_cell(7400), "a pack of two is no one cell's voltage");
 }
 
 static void percent_and_floor(void)
@@ -138,6 +169,7 @@ static void percent_and_floor(void)
 int main(void)
 {
     sampling();
+    no_cell();
     percent_and_floor();
     printf("test_power_battery: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

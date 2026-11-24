@@ -1,4 +1,4 @@
-/* @req PWR-8 @req HW-172 */
+/* @req PWR-8 @req HW-172 @req PWR-10 */
 #include "power_monitor.h"
 
 #include <string.h>
@@ -89,9 +89,13 @@ void power_monitor_report(const power_monitor_t *monitor, power_report_t *report
         return;
     }
     const int32_t *values = monitor->part.values;
+    uint16_t cell_millivolts = (uint16_t) (monitor->millivolts / values[BOARD_IO_INA226_CELLS]);
+    if (!power_battery_is_cell(cell_millivolts)) {   /* a bus with no pack on it reads 0 V */
+        return;
+    }
     report->has_battery = true;
     report->battery_millivolts = monitor->millivolts;
-    report->battery_percent = power_battery_percent(POWER_CHEMISTRY_LIPO, (uint16_t) (monitor->millivolts / values[BOARD_IO_INA226_CELLS]));
+    report->battery_percent = power_battery_percent(POWER_CHEMISTRY_LIPO, cell_millivolts);
     report->has_current = values[BOARD_IO_INA226_ORIENTATION] != 0;
     report->battery_milliamperes = monitor->milliamperes;
 }

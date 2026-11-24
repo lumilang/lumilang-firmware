@@ -171,9 +171,10 @@ static void build(plug_doc_writer_t *w)
 
 static const char *view(void)
 {
-    plug_doc_writer_t *w = plug_doc_write_begin();
-    build(w);
-    return plug_view_written(w);
+    /* A view, not state: only a view's braces are expressions, and the battery row's hidden is one. @req UI-183 */
+    plug_doc_writer_t *writer = plug_view_write_begin();
+    build(writer);
+    return plug_view_written(writer);
 }
 
 static void event(const char *verb)

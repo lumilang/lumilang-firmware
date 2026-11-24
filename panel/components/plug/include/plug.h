@@ -384,6 +384,8 @@ size_t             plug_doc_bytes(const plug_doc_t *doc);
  * plug_doc_write_end() says why. @req CAP-6 */
 typedef struct plug_doc_writer plug_doc_writer_t;
 plug_doc_writer_t *plug_doc_write_begin(void);
+/* plug_doc_write_begin() for a view: its braces are expressions (plug_view_read_begin()); state, a patch or a theme takes the other. */
+plug_doc_writer_t *plug_view_write_begin(void);
 bool               plug_doc_writef(plug_doc_writer_t *w, const char *fmt, ...)
                    __attribute__((format(printf, 2, 3)));
 bool               plug_doc_write(plug_doc_writer_t *w, const char *s);

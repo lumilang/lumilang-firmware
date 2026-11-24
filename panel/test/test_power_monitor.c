@@ -1,4 +1,4 @@
-/* @req PWR-8 @req HW-172. The INA226 reading against raw register values worked out by hand from TI SBOS547C (bus
+/* @req PWR-8 @req HW-172 @req PWR-10. The INA226 reading against raw register values worked out by hand from TI SBOS547C (bus
  * 1.25 mV a count, shunt 2.5 uV a count, the MODE bits and conversion times of 7.1.1), never from the code under
  * test; and the rate at which a panel that stays awake reports, over a fake clock.
  *
@@ -199,6 +199,28 @@ static void reporting(void)
        "an unknown orientation reports the voltage and no ma");
 }
 
+/* A gauge whose bus carries no pack reads 0 V, and is no battery. */
+static void no_pack(void)
+{
+    board_io_part_t part = part_of("ina226:touch:0x41:-:5000:1:2");
+    chip_t chip = { .manufacturer = POWER_MONITOR_MANUFACTURER_ID, .bus = 0, .shunt = 0, .configuration = CONTINUOUS };
+    power_monitor_io_t io = CHIP_IO(chip);
+    power_monitor_t monitor;
+    power_report_t report = { .charging = -1 };
+    power_monitor_start(&monitor, &part, &io);
+    ok(power_monitor_sample(&monitor, &io), "an empty bus still reads");
+    power_monitor_report(&monitor, &report);
+    ok(!report.has_battery && !report.has_current, "0 V on the bus reports no battery and no current");
+    chip.bus = 0x0E00;
+    power_monitor_sample(&monitor, &io);
+    power_monitor_report(&monitor, &report);
+    ok(!report.has_battery, "4.48 V on two cells is 2.24 V a cell: no pack");
+    chip.bus = 0x1730;
+    power_monitor_sample(&monitor, &io);
+    power_monitor_report(&monitor, &report);
+    ok(report.has_battery && report.battery_percent == 17, "a 7.4 V pack on two cells reports");
+}
+
 static power_report_t pack(uint8_t percent, int32_t milliamperes)
 {
     return (power_report_t) { .charging = -1, .has_battery = true, .battery_millivolts = 7400, .battery_percent = percent,
@@ -292,6 +314,7 @@ int main(void)
     awake_drift();
     sampling();
     reporting();
+    no_pack();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

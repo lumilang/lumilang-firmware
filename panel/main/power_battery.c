@@ -1,4 +1,4 @@
-/* @req PWR-4 @req HW-132 */
+/* @req PWR-4 @req HW-132 @req PWR-10 */
 #include "power_battery.h"
 
 static bool in_range(int value, int low, int high)
@@ -24,6 +24,11 @@ static void sort_up(uint32_t *values, int count)
     }
 }
 
+bool power_battery_is_cell(uint32_t cell_millivolts)
+{
+    return cell_millivolts >= POWER_BATTERY_CELL_MIN_MILLIVOLTS && cell_millivolts <= POWER_BATTERY_CELL_MAX_MILLIVOLTS;
+}
+
 bool power_battery_sample(const power_battery_pins_t *pins, const power_battery_io_t *io, uint16_t *millivolts)
 {
     if (!power_battery_declared(pins)) return false;
@@ -38,9 +43,10 @@ bool power_battery_sample(const power_battery_pins_t *pins, const power_battery_
     if (pins->enable >= 0) io->enable(io->context, pins->enable, false);
     if (good < POWER_BATTERY_SAMPLES_MIN) return false;
     sort_up(reads, good);
+    if (reads[good * 3 / 4] - reads[good / 4] > POWER_BATTERY_SPREAD_MILLIVOLTS) return false;
     uint64_t scaled = (uint64_t) reads[good / 2] * (uint64_t) pins->divider_hundredths / 100u;
     *millivolts = scaled > UINT16_MAX ? UINT16_MAX : (uint16_t) scaled;
-    return true;
+    return power_battery_is_cell(*millivolts);
 }
 
 typedef struct {

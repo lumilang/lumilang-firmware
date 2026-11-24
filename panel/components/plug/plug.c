@@ -852,14 +852,24 @@ struct plug_doc_writer {
     bool               lost;    /* a piece could not be formatted: the document is refused */
 };
 
-plug_doc_writer_t *plug_doc_write_begin(void)
+static plug_doc_writer_t *writer_begin(bool view)
 {
     plug_doc_writer_t *w = calloc(1, sizeof *w);
-    if (w && !(w->r = plug_doc_read_begin())) {
+    if (w && !(w->r = view ? plug_view_read_begin() : plug_doc_read_begin())) {
         free(w);
         return NULL;
     }
     return w;
+}
+
+plug_doc_writer_t *plug_doc_write_begin(void)
+{
+    return writer_begin(false);
+}
+
+plug_doc_writer_t *plug_view_write_begin(void)
+{
+    return writer_begin(true);
 }
 
 bool plug_doc_write(plug_doc_writer_t *w, const char *s)

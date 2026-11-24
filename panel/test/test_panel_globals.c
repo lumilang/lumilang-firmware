@@ -2,7 +2,7 @@
  * The globals' injector (UI-89, HA-40, UI-125, UI-164) on a fake clock, a fake cell and fake system figures: it feeds
  * only what the document on the glass declares, runs no timer for a document with none, and a key nothing reads moves
  * nothing.
- * @req UI-89 @req HA-40 @req UI-125 @req UI-164
+ * @req UI-89 @req HA-40 @req UI-125 @req UI-164 @req UI-183 @req PWR-10
  *
  *     python3 panel/test/test_panel_globals.py
  */
@@ -11,6 +11,7 @@
 #include "lumilang_records_rig.h"
 #define PANEL_GLOBALS_FIGURES
 #include "panel_globals.c"   /* the injector itself, its port swapped for the fake clock below */
+#include "power_battery.c"   /* the sensing the boards below are read through */
 
 bool panel_time_now(time_t *out) { (void) out; return false; }
 
@@ -296,6 +297,54 @@ static void a_board_without_a_cell_feeds_present_zero_only(void)
 
 /* The RTC record holds the glass's battery: a wake whose reading lands on the same step may skip its build, one whose
  * step moved may not, and a wake whose read failed shows what the record says. */
+/* A pin the fake ADC reads: `jitter` millivolts either side of `millivolts`, alternating. */
+typedef struct { uint32_t millivolts, jitter; unsigned reads; } pin_t;
+
+static bool pin_read(void *context, int adc, uint32_t *millivolts)
+{
+    pin_t *pin = context;
+    (void) adc;
+    *millivolts = pin->millivolts + (pin->reads++ % 2 ? pin->jitter : 0);
+    return true;
+}
+
+static void pin_enable(void *context, int pin, bool on) { (void) context; (void) pin; (void) on; }
+static void pin_wait(void *context, uint32_t milliseconds) { (void) context; (void) milliseconds; }
+
+/* What power_sleep.c makes of a reading: present only when a cell was read. The document hides its battery on present 0, as the home screen does. */
+static const char *shown_for(bool read, uint8_t percent)
+{
+    open_doc("{\"lumilang\":1,\"id\":\"h\",\"globals\":{\"g.batt.present\":0,\"g.batt.level\":0},\"root\":{\"type\":\"col\",\"children\":["
+             "{\"type\":\"label\",\"id\":\"b\",\"hidden\":\"{g.batt.present == 0}\",\"text\":\"bat {g.batt.level}\"},"
+             "{\"type\":\"label\",\"id\":\"t\",\"text\":\"home\"}]}}");
+    panel_globals_battery(&(panel_battery_t) { .present = read, .percent = percent, .state = 1, .estimate = 1, .shown = PANEL_BATTERY_NONE });
+    return strstr(rig_all_text(), "bat") ? rig_all_text() : "nothing";
+}
+
+static void an_adc_pin_with_no_cell_draws_no_battery(void)
+{
+    power_battery_pins_t pins = { 1, 200, -1, POWER_CHEMISTRY_LIPO };
+    struct { const char *board; pin_t pin; bool shown; } adc[] = {
+        { "an ADC pin pulled to 0 V", { 0, 0, 0 }, false },
+        { "a floating ADC pin at 20 mV", { 20, 5, 0 }, false },
+        { "a floating ADC pin drifting between 1.0 and 1.5 V", { 1000, 500, 0 }, false },
+        { "an ADC pin at the 3.3 V rail", { 3100, 0, 0 }, false },
+        { "an ADC pin on a 3.8 V cell through the divider", { 1900, 6, 0 }, true },
+    };
+    char seen[160] = "";
+    bool all = true;
+    for (size_t board = 0; board < sizeof adc / sizeof adc[0]; board++) {
+        power_battery_io_t io = { &adc[board].pin, pin_enable, pin_wait, pin_read };
+        uint16_t millivolts = 0;
+        bool read = power_battery_sample(&pins, &io, &millivolts);
+        bool drawn = strcmp(shown_for(read, read ? power_battery_percent(pins.chemistry, millivolts) : 0), "nothing") != 0;
+        all &= drawn == adc[board].shown;
+        if (drawn != adc[board].shown) snprintf(seen + strlen(seen), sizeof seen - strlen(seen), "%s draws %s; ", adc[board].board, drawn ? "a battery" : "none");
+    }
+    snprintf(got, sizeof got, "%s", seen[0] ? seen : "every board draws what it has");
+    expect("an ADC pin with no cell (0 V, 20 mV, drifting, at the rail) draws no battery, and one on a cell draws it", all);
+}
+
 static void a_step_while_asleep_is_drawn_at_the_next_wake(void)
 {
     open_doc(DECL("\"g.batt.level\":50", "g.batt.level"));
@@ -379,5 +428,6 @@ RUN_ALL(an_hour_document_patches_once_an_hour, a_document_without_globals_runs_n
         a_zone_is_a_posix_rule_or_refused, a_clock_stepped_back_still_feeds,
         a_discharge_on_an_lcd_patches_a_step_at_a_time, a_discharge_on_epaper_draws_a_step_at_a_time,
         a_document_without_battery_keys_moves_nothing, a_board_without_a_cell_feeds_present_zero_only,
+        an_adc_pin_with_no_cell_draws_no_battery,
         a_step_while_asleep_is_drawn_at_the_next_wake, the_level_moves_past_its_boundary_by_the_margin,
         an_ignored_set_costs)
