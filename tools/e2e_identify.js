@@ -21,7 +21,7 @@ const readline = require('readline');
 const {randomBytes} = require('crypto');
 const {spawn} = require('child_process');
 const {pathToFileURL} = require('url');
-const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim} = require('./pageharness');
+const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim, standInImage, BUILD} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {PanelSim} = require('./panelsim');
 const {SimulatedOwner, staticPolicy, deskSteps, askActions, askIdOf} = require('./simulated_owner');
 const {answerValue} = require('./pageanswer');
@@ -114,8 +114,9 @@ class ProbeProcess {
       buffer = lines.pop();
       for (const line of lines.map(text => text.replace(new RegExp('\\r$'), ''))) {
         if (this.kind !== 'probe') continue;
-        this.emitted.push(line);
-        if (this.sink) this.sink(line);
+        const said = line.includes('"t":"hello"') ? line.replace(new RegExp('"build":"[0-9a-f]+"'), '"build":"' + BUILD + '"') : line;   // the page's own stand-in probe is the build it keeps
+        this.emitted.push(said);
+        if (this.sink) this.sink(said);
       }
     });
   }
@@ -223,9 +224,11 @@ async function installJudged(P, kept) {
 }
 
 // A page whose serial port is a probe process, booted, with Start detection pressed: a probe answering `hello` is used as it is.
-async function serialPage(makeProbe, booted, environment, api, html) {
+async function serialPage(makeProbe, booted, environment, api, html, probeBuild = BUILD) {
   let probe = null;
-  const harnessPage = loadPage({html, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
+  const standIn = name => ({file: name, text: standInImage('0.1.0+testpage', 'probe', probeBuild)});
+  const served = [standIn('probe-esp32.bin'), standIn('probe-esp32s3.bin'), {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
+  const harnessPage = loadPage({html, builds: served, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
   await harnessPage.ready;
   if (harnessPage.$('detectOpen').onclick) harnessPage.click('detectOpen');   // a page from before the cards shows Start detection at once
   if (!(await pumpUntil(harnessPage, () => harnessPage.choice().includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
@@ -349,7 +352,7 @@ async function identify({fp: fingerprint, board, library, decline, api, qemu, ho
   const attempts = harnessPage.requests.filter(request => request.url.endsWith('/candidates')).flatMap(request => JSON.parse(request.body || '{}').attempts || []);
   return {requests: said(harnessPage), offered, accepted, log, cards, printed, identified, attempts, sent: harnessPage.sim.sent || [], steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
           answersPosted: harnessPage.requests.filter(request => request.url.endsWith('/answers')).map(request => JSON.parse(request.body)), photosUploaded: harnessPage.requests.filter(request => request.url.endsWith('/evidence') && typeof request.body !== 'string').length,
-          refused: [...answered.filter(reply => reply.status >= 400).map(reply => `${reply.path} ${reply.status}`), ...unreachable],
+          refused: [...answered.filter(reply => reply.status >= 400 && !(reply.status === 403 && reply.path.endsWith('/probe'))).map(reply => `${reply.path} ${reply.status}`), ...unreachable],
           macSent: harnessPage.requests.filter(request => /"mac"|([0-9a-f]{2}:){5}[0-9a-f]{2}/i.test(request.body || '')).map(request => request.url),
           session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code'), owner: ownerScore};
 }
@@ -360,7 +363,7 @@ async function identifyPage({fingerprint, library, api, qemu, host, replay, publ
   const html = published ? fs.readFileSync(published, 'utf8') : undefined;   // a published page's own bytes, else one built here
   if (qemu) return serialPage(clock => qemuProbe(clock, qemu), qemuBooted, environment, base, html);
   if (host) return serialPage(clock => hostProbe(clock, host, desk), () => true, environment, base, html);
-  if (replay) return serialPage(clock => new ReplayProbe(clock, replay), () => true, environment, base, html);
+  if (replay) return serialPage(clock => new ReplayProbe(clock, replay), () => true, environment, base, html, REPLAY_BUILD);
   return fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: desk ? deskSteps(probeSteps()) : probeSteps(), agree: !desk, page: {html}});
 }
 

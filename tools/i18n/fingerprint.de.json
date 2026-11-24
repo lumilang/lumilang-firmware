@@ -332,6 +332,7 @@
   "probe.card.again": "Neu flashen",
   "probe.card.current": "Aktuelle Probe flashen",
   "probe.card.unknown": "unbekannt",
+  "probe.card.updating": "Die Probe auf diesem Board ({version}) ist nicht die dieser Seite, deshalb wird die aktuelle Probe geschrieben.",
   "probe.card.none": "Das Board hat nicht als Probe geantwortet, deshalb wird die aktuelle Probe geschrieben.",
   "flash.install.button": "Auf diesem Board installieren",
   "flash.install.hint": "Ersetzt alles auf dem Board, auch seine Einstellungen, durch die Panel-Software, die Einstellungen dieses Boards und dein WLAN.",

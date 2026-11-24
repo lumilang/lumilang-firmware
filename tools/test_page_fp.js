@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const {loadPage, loadSettled, detectPage, fpSession, fpFinish, fpAccept, API, BUILD, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
-const {confirmOnGlass, probeSteps} = require('./pageharness');
+const {confirmOnGlass, probeSteps, standInImage} = require('./pageharness');
 const {panelDoor, inOrder} = require('./test_page_probefirst');
 const {answerValue} = require('./pageanswer');
 
@@ -1426,10 +1426,14 @@ scenario('the probe-level body carries the probe’s log and the typed events, n
 });
 
 scenario('the page sends no probe-level body for a build that is not on its list, and stops after a 403', async function probe2() {
-  const P = await detected({identify: true, page: {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']}});
-  await fpAccept(P);
-  await fpFinish(P);
-  check(!sent(P).some(r => r.url.endsWith('/probe')), 'a page published without a list sends none');
+  const bare = name => ({file: name, text: standInImage()});   // a probe image with no build: only a restart's Continue keeps the probe that answers
+  const unlisted = await detected({identify: true, page: {builds: [bare('probe-esp32.bin'), bare('probe-esp32s3.bin'), 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin'],
+    granted: true, session: new Map([['LumiLang:port-sig', '6790:29987']])}});
+  unlisted.click('probeContinue');
+  await unlisted.clock.advance(5000);
+  await fpAccept(unlisted);
+  await fpFinish(unlisted);
+  check(!sent(unlisted).some(request => request.url.endsWith('/probe')), 'a page published without a list sends none');
   const Q = await detected({identify: true, svc: fpSession.service({probe403: true}), page: {builds: WITH_LIST}});
   await fpAccept(Q);
   await fpFinish(Q);

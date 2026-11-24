@@ -996,7 +996,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
@@ -2156,10 +2156,11 @@ function importFormHtml(importer, tx, esc) {
 // The one comparison: a probe's hello `build` (16 hex of its app ELF sha256) against the builds of the probe images this page flashes.
 const runsCurrentProbe = (answer, current) => !!answer && new RegExp('^[0-9a-f]{16}$').test(String(answer.build)) && current.includes(answer.build);
 
+const probeVersion = (answer, say) => (answer && typeof answer.fw === 'string' && answer.fw.trim().slice(0, 40)) || say('probe.card.unknown');
+
 // @req WEB-35 - the card a restart shows when a probe answers hello: the current one offers Continue first, an older or unreadable one the flash.
 function probeCardHtml(answer, currentBuilds, say, tx) {
-  const current = runsCurrentProbe(answer, currentBuilds), fw = answer && typeof answer.fw === 'string' ? answer.fw.trim().slice(0, 40) : '';
-  const version = fw || say('probe.card.unknown'), primary = current ? 'probeContinue' : 'probeFlash';
+  const current = runsCurrentProbe(answer, currentBuilds), version = probeVersion(answer, say), primary = current ? 'probeContinue' : 'probeFlash';
   const style = id => (id === primary ? 'btn' : 'link');
   const keep = '<button class="' + style('probeContinue') + '" id="probeContinue">' + tx('probe.card.continue') + '</button>';
   const flash = '<button class="' + style('probeFlash') + '" id="probeFlash">' + tx(current ? 'probe.card.again' : 'probe.card.current') + '</button>';

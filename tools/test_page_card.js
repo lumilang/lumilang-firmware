@@ -79,4 +79,18 @@ module.exports = async function cardScenarios({check, scenario}) {
     const page = await fpSession({fp: BOARD, identify: true, hello: hello(CURRENT, '0.9.0+probe'), page: {builds: BUILDS, rom: FLASHER}});
     check(!page.$('banner').innerHTML.includes('probeContinue') && page.writes.calls.length === 0 && sessions(page) === 1, 'used as it is: ' + card(page));
   });
+
+  await scenario('the first detection on an older or unreadable probe replaces it with the served probe, saying so in one line', async function firstOlder() {
+    const unreadable = Object.assign({}, HELLO, {build: undefined, fw: undefined});
+    const cases = [[hello(OLDER, '0.8.0'), 'en', 'The probe on this board (0.8.0) is not the one this page carries, so the current probe is written.'],
+      [unreadable, 'de', 'Die Probe auf diesem Board (unbekannt) ist nicht die dieser Seite, deshalb wird die aktuelle Probe geschrieben.']];
+    for (const [answer, language, line] of cases) {
+      const page = await fpSession({fp: BOARD, identify: true, hello: answer, page: {lang: language, builds: BUILDS, rom: FLASHER}});
+      await page.clock.advance(7000);
+      check(card(page).includes(line) && !page.$('banner').innerHTML.includes('probeContinue') && writtenCalls(page).length === 0, language + ': the line, no card, nothing written before the answer: ' + card(page));
+      page.$('flashUse').click();
+      await page.clock.advance(5000);
+      check(page.writes.length === 1 && page.writes.stray.length === 0, language + ': one write after the answer: ' + page.writes.length);
+    }
+  });
 };

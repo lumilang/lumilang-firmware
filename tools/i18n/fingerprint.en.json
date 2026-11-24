@@ -332,6 +332,7 @@
   "probe.card.again": "Flash it again",
   "probe.card.current": "Flash the current probe",
   "probe.card.unknown": "unknown",
+  "probe.card.updating": "The probe on this board ({version}) is not the one this page carries, so the current probe is written.",
   "probe.card.none": "The board did not answer as a probe, so the current probe is written.",
   "flash.install.button": "Install on this board",
   "flash.install.hint": "Replaces everything on the board, including its settings, with the panel software, this board’s settings and your Wi-Fi.",
