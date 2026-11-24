@@ -28,7 +28,7 @@ const {answerValue} = require('./pageanswer');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
-const pending = new Set(), answered = [];
+const pending = new Set(), answered = [], unreachable = [];
 let running = null, page = null, country = 'DE';
 let refused = null;   // the first 429 forward() answered, thrown by the next pumpUntil()
 
@@ -36,7 +36,10 @@ let refused = null;   // the first 429 forward() answered, thrown by the next pu
 function forward(base) {
   const go = fpSession.forward(base);
   return (url, init) => {
-    const request = go(url, init).then(reply => {
+    const request = go(url, init).catch(error => {
+      unreachable.push(`${new URL(url).pathname} unreachable: ${error.message}${error.cause ? ' (' + (error.cause.code || error.cause.message) + ')' : ''}`);
+      throw error;
+    }).then(reply => {
       const where = new URL(url).pathname, params = (reply.body && reply.body.params) || {};
       answered.push({path: where, status: reply.status, body: reply.body});
       if (reply.status === 429 && !refused) refused = new Error(`${where} is rate limited: ${params.max} per client, spent until ${params.resetsAt}`);
@@ -330,7 +333,7 @@ async function ownerLoop(page, run, options, turns) {
 // Kept nowhere: the picker, when `board` is given. Stops on the proof stage. `cards`: each card the loop waited on, with the
 // step of the answer behind it.
 async function identify({fp: fingerprint, board, library, decline, api, qemu, host, replay, page: published, verdicts = [], lit = false, turns = 80, owner}) {
-  if (host || replay || owner) answered.length = 0;   // one process runs several loops: each judges its own answers
+  if (host || replay || owner) { answered.length = 0; unreachable.length = 0; }   // one process runs several loops: each judges its own answers
   const harnessPage = await identifyPage({fingerprint, library, api, qemu, host, replay, published, desk: !!owner});
   const run = {offered: [], log: [], cards: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
   let ownerScore = null;
@@ -346,7 +349,7 @@ async function identify({fp: fingerprint, board, library, decline, api, qemu, ho
   const attempts = harnessPage.requests.filter(request => request.url.endsWith('/candidates')).flatMap(request => JSON.parse(request.body || '{}').attempts || []);
   return {requests: said(harnessPage), offered, accepted, log, cards, printed, identified, attempts, sent: harnessPage.sim.sent || [], steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
           answersPosted: harnessPage.requests.filter(request => request.url.endsWith('/answers')).map(request => JSON.parse(request.body)), photosUploaded: harnessPage.requests.filter(request => request.url.endsWith('/evidence') && typeof request.body !== 'string').length,
-          refused: answered.filter(reply => reply.status >= 400).map(reply => `${reply.path} ${reply.status}`),
+          refused: [...answered.filter(reply => reply.status >= 400).map(reply => `${reply.path} ${reply.status}`), ...unreachable],
           macSent: harnessPage.requests.filter(request => /"mac"|([0-9a-f]{2}:){5}[0-9a-f]{2}/i.test(request.body || '')).map(request => request.url),
           session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code'), owner: ownerScore};
 }

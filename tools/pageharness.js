@@ -1382,7 +1382,13 @@ async function waitAgreeing(page, wait, agree) {
 fpSession.service = fakeService;
 fpSession.forward = base => async (url, init) => {
   for (let attempt = 0; ; attempt++) {
-    const reply = await fetch(base + url.slice(url.indexOf('/', 8)), init);
+    // A connection DEV resets before answering is sent again, twice at most; the third error is the page's.
+    const reply = await fetch(base + url.slice(url.indexOf('/', 8)), init).catch(async error => {
+      if (attempt >= 2) throw error;
+      await new Promise(done => setTimeout(done, 2000 * (attempt + 1)));
+      return null;
+    });
+    if (!reply) continue;
     const retryAfter = Number(reply.headers.get('retry-after')) || 10 * (attempt + 1);
     // A shared API's brief rate limit is not its answer to the page: wait up to a minute, three times; a longer one is answered.
     if (reply.status === 429 && attempt < 3 && retryAfter <= 60) {
