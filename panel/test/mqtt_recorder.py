@@ -4,7 +4,8 @@
     python3 panel/test/mqtt_recorder.py selftest      # one client of tools/otaflash.py's, host only
 
 No authentication, no retained store, no forwarding between clients: it is the far end of a panel that must be watched,
-never a broker. `messages` keeps every publish's payload; `deliver()` sends the test's own lines to a subscriber.
+never a broker (mqtt_router.py's Router is one, through the published/subscribed/closed hooks).
+`messages` keeps every publish's payload; `deliver()` sends the test's own lines to a subscriber.
 @req DEV-40
 """
 import socket
@@ -95,7 +96,7 @@ class Recorder:
             threading.Thread(target=self.serve, args=(connection,), daemon=True).start()
 
     def serve(self, connection):
-        client = None
+        client, clean = None, False
         try:
             while True:
                 kind, flags, body = read_packet(connection)
@@ -111,21 +112,25 @@ class Recorder:
                         self.events.append(("publish", client, topic))
                         self.messages.append((topic, body[at:]))
                         self.redelivered += bool(flags & 8)
+                    self.published(topic, body[at:], bool(flags & 1))
                 elif kind == 8:
-                    at, granted = 2, b""
+                    at, granted, filters = 2, b"", []
                     while at < len(body):
                         topic, at = take_string(body, at)
                         at += 1
                         granted += b"\x00"
+                        filters.append(topic)
                         with self.lock:
                             self.events.append(("subscribe", client, topic))
                             self.subscribers.append((connection, topic))
                     self.send(connection, packet(0x90, body[:2] + granted))
+                    self.subscribed(connection, filters)
                 elif kind == 10:
                     self.send(connection, packet(0xB0, body[:2]))
                 elif kind == 12:
                     self.send(connection, packet(0xD0, b""))
                 elif kind == 14:
+                    clean = True
                     return
         except (ConnectionError, OSError, struct.error):
             return
@@ -133,6 +138,16 @@ class Recorder:
             with self.lock:
                 self.subscribers = [entry for entry in self.subscribers if entry[0] is not connection]
             connection.close()
+            self.closed(client, clean)
+
+    def published(self, topic, payload, retain):
+        """A publish arrived; a subclass routes it."""
+
+    def subscribed(self, connection, filters):
+        """A SUBSCRIBE was acknowledged; a subclass replays what it holds."""
+
+    def closed(self, client, clean):
+        """A connection ended, with a DISCONNECT when `clean`; a subclass publishes the will."""
 
     def send(self, connection, data):
         with self.send_lock:
@@ -157,14 +172,15 @@ class Recorder:
         flags = body[at + 1]
         at += 4   # level, flags, keepalive
         client, at = take_string(body, at)
-        will = None
+        will, will_payload = None, b""
         if flags & 4:
             will, at = take_string(body, at)
             (size,) = struct.unpack_from("!H", body, at)
+            will_payload = body[at + 2:at + 2 + size]
             at += 2 + size
         user = take_string(body, at)[0] if flags & 128 else ""
         with self.lock:
-            self.clients.append({"client": client, "user": user, "will": will, "at": time.monotonic()})
+            self.clients.append({"client": client, "user": user, "will": will, "will_payload": will_payload, "will_retain": bool(flags & 32), "at": time.monotonic()})
         return client
 
     def topics(self):
