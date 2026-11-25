@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "driver/uart.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -43,7 +44,10 @@ static const char *TAG = "sim";
 #define SIM_LINE_MAX    6144
 #endif
 
-static char s_doc[SIM_LINE_MAX];
+/* PSRAM holds the console line and the document, so a bench with it takes the largest corpus document (200 KB minified) at no internal-RAM cost. */
+#define CONSOLE_LINE_PSRAM_BYTES 262144
+static char *s_doc;
+static size_t s_line_max = SIM_LINE_MAX;
 static char s_state_json[1024];
 static volatile bool s_doc_ready;
 static char s_theme[1024];           /* a theme message, as dn/lumilang/theme carries it */
@@ -187,7 +191,7 @@ bool sim_control_verb(const char *line)
         return true;
     }
     if (strncmp(line, "LUMILANG ", 6) == 0) {
-        snprintf(s_doc, sizeof(s_doc), "%s", line + 6);
+        snprintf(s_doc, s_line_max, "%s", line + 6);
         s_doc_ready = true;
         return true;
     }
@@ -197,8 +201,7 @@ bool sim_control_verb(const char *line)
 /* @req LAB-1 */
 static void reader_task(void *arg)
 {
-    (void) arg;
-    static char line[SIM_LINE_MAX];
+    char *line = (char *) arg;
     size_t len = 0;
 
     for (;;) {
@@ -211,23 +214,23 @@ static void reader_task(void *arg)
             continue;
         }
         if (ch == '\n') {
-            if (len < SIM_LINE_MAX) {
+            if (len < s_line_max) {
                 line[len] = '\0';
                 if (!panel_setup_feed(line)) {   /* the door, never over MQTT */
                     ctrl_feed(line);
                 }
             }
             len = 0;
-        } else if (len < SIM_LINE_MAX - 1) {
+        } else if (len < s_line_max - 1) {
             line[len++] = (char) ch;
-        } else if (len == SIM_LINE_MAX - 1) {
+        } else if (len == s_line_max - 1) {
             /* Dropping the rest in silence would deliver a shorter command
              * than was sent, which for a base64 payload is a shorter payload -
              * the exact failure a payload-carrying verb must not suffer. Say so,
              * and poison the line so it cannot be acted on. */
-            printf("@@ERR line over %d characters, discarded\n", SIM_LINE_MAX - 1);
+            printf("@@ERR line over %d characters, discarded\n", (int) s_line_max - 1);
             line[0] = '\0';
-            len = SIM_LINE_MAX;   /* swallow the remainder until newline */
+            len = s_line_max;   /* swallow the remainder until newline */
         }
     }
 }
@@ -250,7 +253,18 @@ esp_err_t sim_control_init(void)
 #else
     const uint32_t stack = 6144;
 #endif
-    if (xTaskCreate(reader_task, "sim_ctrl", stack, NULL, 5, NULL) != pdPASS) {
+    char *line = heap_caps_malloc(CONSOLE_LINE_PSRAM_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (line) {
+        s_doc = heap_caps_malloc(CONSOLE_LINE_PSRAM_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        s_line_max = CONSOLE_LINE_PSRAM_BYTES;
+    } else {
+        line = malloc(SIM_LINE_MAX);
+        s_doc = malloc(SIM_LINE_MAX);
+    }
+    if (!line || !s_doc) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (xTaskCreate(reader_task, "sim_ctrl", stack, line, 5, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     ESP_LOGI(TAG, "console reader ready (LUMILANG/FSTATE, and every verb in "
