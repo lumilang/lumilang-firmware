@@ -22,6 +22,7 @@
 #include "lvgl.h"
 
 #include "esp_err.h"
+#include "esp_event.h"
 #include "lumilang.h"
 #include "lumilang_imath.h"
 #include "lumilang_icons.h"
@@ -521,8 +522,34 @@ static void on_wifi(bool connected)
     if (!s_watching) {
         s_watching = true;
         panel_ota_watch_start(ui_ota_progress);
+        ESP_LOGI(TAG, "%s: %u bytes of its stack never used", pcTaskGetName(NULL), (unsigned) uxTaskGetStackHighWaterMark(NULL));
     }
 }
+
+#if PANEL_SIM
+/* The bench has no Wi-Fi event: its connection reaches on_wifi through the default event loop, on that task's stack, as a board's does. @req OTA-22 */
+ESP_EVENT_DEFINE_BASE(BENCH_CONNECTION_EVENT);
+
+static void on_bench_connection(void *argument, esp_event_base_t base, int32_t id, void *data)
+{
+    on_wifi(true);
+}
+
+/* True when the bench follows a channel it was given and the event loop delivers its connection. */
+static bool bench_connection_start(void)
+{
+    if (!panel_ota_follows_named()) return false;
+    esp_err_t loop = esp_event_loop_create_default();   /* cap_tcp may have made it */
+    return (loop == ESP_OK || loop == ESP_ERR_INVALID_STATE)
+        && esp_event_handler_register(BENCH_CONNECTION_EVENT, ESP_EVENT_ANY_ID, on_bench_connection, NULL) == ESP_OK;
+}
+
+static void bench_connection_post(void)
+{
+    static bool posted;
+    if (!posted) posted = esp_event_post(BENCH_CONNECTION_EVENT, 0, NULL, 0, 0) == ESP_OK;
+}
+#endif
 
 /* One look at an image on probation; true once nothing is left to decide. @req OTA-4 */
 static bool probation_step(uint32_t loop_ms)
@@ -625,12 +652,12 @@ static void lvgl_task(void *arg)
     bool settled = !panel_ota_unconfirmed();
     int64_t loop_start_us = esp_timer_get_time();
 #if PANEL_SIM
-    bool bench_follows = panel_ota_follows_named();   /* the bench has no Wi-Fi event: it watches a channel it was given */
+    bool bench_follows = bench_connection_start();   /* the bench has no Wi-Fi event: it watches a channel it was given */
 #endif
     for (;;) {
 #if PANEL_SIM
         if (bench_follows && !s_watching && panel_wifi_is_connected()) {
-            on_wifi(true);
+            bench_connection_post();
         }
 #endif
         panel_wdog_tick();

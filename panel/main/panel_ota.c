@@ -969,6 +969,14 @@ static void watch_task(void *arg)
     uint32_t wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
     UBaseType_t least = (UBaseType_t) -1;
 
+    /* Verifies the image the bootloader left behind, signature included: far more stack than an event task has. @req OTA-22 */
+    refusal_load();
+    rolled_back_note();
+    ESP_LOGI(TAG, "running %s, checking for a newer one in a minute, then hourly%s",
+             panel_ota_running_version(),
+             held() ? " - holding: a hand build is not replaced by the store"
+                    : "");
+
     for (;;) {
         /* A person's check runs mid-wait and leaves the schedule alone; a followed channel ends the wait. */
         TickType_t due = xTaskGetTickCount() + pdMS_TO_TICKS(1000) * wait_seconds;
@@ -998,13 +1006,7 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
     if (!s_cb) {
         s_cb = progress;
     }
-    refusal_load();
-    rolled_back_note();
     xTaskCreate(watch_task, "ota_watch", OTA_STACK, NULL, 3, &s_watch);
-    ESP_LOGI(TAG, "running %s, checking for a newer one in a minute, then hourly%s",
-             panel_ota_running_version(),
-             held() ? " - holding: a hand build is not replaced by the store"
-                    : "");
 }
 
 /* A check for the claim this caller holds: the watch task runs it, or a task of its own when there is no watch. */

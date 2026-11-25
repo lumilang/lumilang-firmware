@@ -38,6 +38,7 @@ TickType_t  xTaskGetTickCount(void);
 uint32_t    ulTaskNotifyTake(BaseType_t clear, TickType_t ticks);
 BaseType_t  xTaskNotifyGive(TaskHandle_t t);
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t);
+const char *pcTaskGetName(TaskHandle_t t);
 
 /* Hand the baton back from inside a task without asking for a delay, and take
  * it again next time the test pumps. Returns false if the caller is not a

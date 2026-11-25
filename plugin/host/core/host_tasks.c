@@ -352,6 +352,13 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t)
     return of ? of->stack : 0;
 }
 
+/* The name the task was created with; "main" for the thread that is no task. */
+const char *pcTaskGetName(TaskHandle_t t)
+{
+    const slot_t *of = t ? (const slot_t *) t : s_self;
+    return of ? of->name : "main";
+}
+
 /* ------------------------------------------------------------- the pump */
 
 void host_timers_run(void) __attribute__((weak));   /* host_shim.c */
