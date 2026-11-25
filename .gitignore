@@ -208,3 +208,6 @@ panel/main/board_keys.h
 panel/main/setup_fields.inc
 components/board_io/include/board_io_backlight_slot.h
 probe/main/i2c_ranked.h
+
+# tools/rendercheck.py writes the pictures of a band that differs here
+/reports/
