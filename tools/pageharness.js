@@ -443,6 +443,7 @@ function makeSerial(clock, sim, port, opts) {
 //   mode 'legacy'       the same, with no handshake at all - every line that
 //                       is not one of the options is an error.
 //   mode 'silent'       nothing on the wire. A board that never came up.
+//   mode 'loop'         a firmware in a crash loop: `loop.lines` printed every `loop.every` ms, `loop.times` times from 200 ms, and no answer to anything (WEB-102).
 //   mode 'panel'        the panel application's door, which a test switches to once it has flashed one.
 //
 // `answers` is what the operator would press; anything not listed is answered
@@ -461,6 +462,7 @@ class ProbeSim {
     this.helloSilent = !!opts.helloSilent;          // swallows `hello` without a word
     this.hello = opts.hello || null;                // answers `hello` with this when set; a firmware from before the gate does not (WEB-28)
     this.rom = opts.rom || null;
+    this.loop = opts.loop || null;
     this.steps = opts.steps || null;                // answers the service's step verbs (WEB-34): (line, sim) => true when taken
     this.asked = 0;                                 // the `seq` of the last question, as the probe numbers them
     this.sink = null;
@@ -487,6 +489,11 @@ class ProbeSim {
   reset() { this.pending = null; this.phase = this.runsAtBoot ? 'running' : 'idle'; this.booted = false; this.boot(); }
 
   boot() {
+    if (this.mode === 'loop') {
+      const {lines, every, times} = this.loop;
+      for (let round = 0; round < times; round++) for (const [index, line] of lines.entries()) this.clock.setTimeout(() => this.raw(line), 200 + round * every + index * 20);
+      return;
+    }
     if (this.mode === 'silent' || this.mode === 'panel') return;
     // A board reset twice in quick succession - which is what a flash
     // followed by the page's own pulse is - boots once, not twice.
@@ -550,7 +557,7 @@ class ProbeSim {
 
   heard(text) {
     this.sent.push(text);
-    if (this.mode === 'silent') return;      /* nothing is listening */
+    if (['silent', 'loop'].includes(this.mode)) return;      /* nothing is listening */
     // The panel's door after a flash: HW-39's proof line is acknowledged, anything else it does not know is
     // panel_setup.c's error, which names no command; `oldPanel` is a build from before HW-39.
     if (this.mode === 'panel') {
@@ -867,7 +874,7 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       this.terminal = terminal;
       this.baudrate = baudrate;
       writes.bauds.push('loader@' + baudrate);
-      this.chip = Object.assign({CHIP_NAME: rom.chip}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
+      this.chip = Object.assign({CHIP_NAME: rom.chip, readMac: async () => rom.mac || '24:0a:c4:11:22:33'}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
                                 rom.psramCap === undefined ? {} : {getPsramCap: async () => rom.psramCap});
     }
     async main() {
@@ -898,7 +905,11 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     async eraseRegion() { writes.calls.push('eraseRegion'); writes.stray.push('eraseRegion'); }
     async readFlash(address, size) {
       writes.reads.push([address, size]);
+      writes.order.push('read');
       if (rom.table instanceof Error) throw rom.table;
+      const refused = rom.readError && rom.readError(address);
+      if (refused) throw refused;
+      if (rom.flash) return Uint8Array.from(Buffer.concat([rom.flash.subarray(address, address + size), Buffer.alloc(size, 0xFF)]).subarray(0, size));   // a whole flash image: erased beyond it
       return Uint8Array.from(Buffer.concat([rom.table, Buffer.alloc(size, 0xFF)]).subarray(0, size));
     }
     async readFlashId() {
@@ -910,6 +921,7 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     }
     async writeFlash(options) {
       writes.calls.push('writeFlash');
+      writes.order.push('write');
       this.refuseBeforeWriting();
       writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
                    files: new Map(options.fileArray.map(file => [file.address, file.data]))});
@@ -1057,7 +1069,7 @@ function loadPage(opts = {}) {
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply, opts.hungFiles);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
-  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: [], bauds: [], reads: []});   // stray: an erase that did not come with a write; bauds: each loader's start and baud change
+  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: [], bauds: [], reads: [], order: []});   // stray: an erase that did not come with a write; bauds: each loader's start and baud change
   // `rom.table`: the partition table in the board's flash (an Error: the read fails); the table of the first panel build unless a scenario says otherwise.
   if (rom.table === undefined) {
     const panel = (opts.builds || DEFAULT_BUILDS).find(build => typeof build === 'object' && /^panel/.test(build.name));
@@ -1232,6 +1244,7 @@ const ROUTES = [
   // `decay` as the service placed the client (WEB-40): true unless an option says false, or undefined for a service that does not say.
   ['GET', path => path === '/v1/health', options => (options.unhealthy ? {status: 503, body: {}}
     : {status: 200, body: Object.assign({ok: true, version: 'test'}, 'decay' in options ? (options.decay === undefined ? {} : {decay: options.decay}) : {decay: true})})],
+  ['POST', route => route === '/v1/evidence-reports', options => ({status: options.evidenceStatus || 201, body: {id: 'e1'}})],   // @req SRV-116
   ['POST', p => p === '/v1/identify', () => ({status: 201, body: {experimental: true, library: {version: '2026.10.08.test'},
     decision: 'match', session: {id: 's1', key: 'k1'}}})],
   ['GET', p => p === '/v1/setups/consent', () => ({status: 200, body: CONSENT})],

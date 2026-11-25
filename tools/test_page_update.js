@@ -17,7 +17,8 @@ const kept = rows => rows.filter(row => row.type === 1 && row.subtype > 1).conca
 const overlaps = (file, range) => file.address < range.offset + range.size && range.offset < file.address + file.data.length;
 
 const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
-const unit = text => new Function(text.slice(text.indexOf('const NVS_RANGE'), text.indexOf('// One ROM-loader session')) + '; return {updateWrites, boardPartitions, sameLayout};')();
+const evidenceSource = fs.readFileSync(path.join(__dirname, 'evidence.js'), 'utf8');
+const unit = text => new Function(evidenceSource + text.slice(text.indexOf('const NVS_RANGE'), text.indexOf('// One ROM-loader session')) + '; return {updateWrites, boardPartitions, sameLayout};')();
 const {updateWrites, boardPartitions, sameLayout} = unit(source);
 const inFlash = csv => Uint8Array.from(Buffer.concat([partsTable(csv), Buffer.alloc(0xC00, 0xFF)]).subarray(0, 0xC00));   // the 0xC00 bytes a read returns
 const OLD_TABLE = 'panel/partitions.esp32-4mb.csv', CHAIN_TABLE = 'panel/partitions.chain-4mb.csv';
@@ -81,7 +82,7 @@ module.exports = async function updateScenarios({check, scenario}) {
   await scenario('an update reads the board’s table and writes when it matches the build’s, for every partition table the panel has', async function sameTable() {
     for (const csv of TABLES) {
       const {page, written} = await update([{name: 'panel-esp32s3', csv}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']);
-      check(written && JSON.stringify(page.writes.reads) === JSON.stringify([[0x8000, 0xC00]]), csv + ': the table was read once, then the update written');
+      check(written && page.writes.reads.filter(([address]) => address === 0x8000).length === 1, csv + ': the table was read once, then the update written');
     }
   });
 

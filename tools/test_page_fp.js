@@ -47,7 +47,8 @@ module.exports.BOARD = BOARD;
 module.exports.pickedAndStored = (...args) => pickedAndStored(...args);   // hoisted: test_page_wifi.js starts from the same stored board
 const detected = (o = {}) => fpSession(Object.assign({fp: BOARD}, o));
 // What reached the service beyond the health check, which carries nothing.
-const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health'));
+const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health') && !r.url.endsWith('/v1/evidence-reports'));   // namecheck: ok an existing name; this line only adds a filter. The evidence report is WEB-102's, counted in tools/test_page_evidence.js
+const evidenceReports = page => page.requests.filter(request => request.url.endsWith('/v1/evidence-reports'));
 const bodies = P => sent(P).map(r => r.method + ' ' + r.url.slice(API.length) + ' ' + (typeof r.body === 'string' ? r.body : '')).join('\n');
 const outcomes = P => sent(P).filter(r => r.url.endsWith('/outcome'));
 const inBox = (page, id) => page.step().includes('id="' + id + '"');
@@ -561,7 +562,7 @@ scenario('a busy service (429) is waited out by its Retry-After; identification 
   check(sent(P).length === n, 'nothing is sent before Retry-After has passed: ' + bodies(P));
 });
 
-scenario('Pick my board: the whole setup completes and nothing reaches the service', async function fp1() {
+scenario('Pick my board: the whole setup completes and nothing but the board\'s evidence report reaches the service (WEB-102)', async function pickedBoardSetup() {
   const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
@@ -574,7 +575,8 @@ scenario('Pick my board: the whole setup completes and nothing reaches the servi
   await P.clock.advance(10);
   check(P.$('fpProof').innerHTML.includes('screen works'), 'the digits are checked here');
   check(P.$('fpContribute').innerHTML === '', 'no contribution: there is no record to add it to');
-  check(sent(P).length === 0, 'no request at all: ' + bodies(P));
+  check(sent(P).length === 0, 'no setup or identify request at all: ' + bodies(P));
+  check(evidenceReports(P).length === 1, 'the one evidence report: ' + evidenceReports(P).length);
 });
 
 scenario('opened with #identify, the page opens the detect panel, one click from Start detection (WEB-35)', async function fp0c() {

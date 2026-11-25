@@ -100,6 +100,7 @@ function detailsReportText(facts, secrets) {
   const text = [].concat(
     ['LumiLang flashing page: details report', 'page ' + (facts.page || 'local') + ', panel ' + (facts.panel || 'none') + ', channel ' + facts.channel,
       'manifests: ' + (facts.manifests.join(', ') || 'none'), 'chip ' + (facts.chip || 'unknown') + ', mac ending ' + (macAddressEnd(facts.mac) || 'unknown')],
+    facts.evidence ? [facts.evidence] : [],
     rows('i2c scans:', records.filter(record => record.t === 'i2cscan').map(scan => 'sda ' + scan.sda + ' scl ' + scan.scl + ': ' + scan.outcome + ', seen ' + seen(scan))),
     rows('ranked candidates:', facts.ranked.map(row => row.n + '. ' + row.board + ' (' + row.source + ', after ' + row.step + ')' + (row.why ? ': ' + row.why : ''))),
     ['named: ' + (facts.named ? facts.named.board + ', ' + facts.named.how + (facts.named.source ? ', source ' + facts.named.source : '') : 'none')],
