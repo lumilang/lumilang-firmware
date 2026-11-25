@@ -14,7 +14,7 @@
   "uses": [
     {
       "header": "esp_app_desc.h",
-      "why": "The home screen's first line is when this image was built, and esp_app_desc_t is where the build already records it - `date` and `time`, from __DATE__ and __TIME__. Declared rather than free because it is the descriptor a panel reports about itself (PLG-5, OTA-3) and the list of plugins that read it is worth being able to read. Nothing here writes it and nothing here reads `version`, which stays the core's answer to which set this is."
+      "why": "The home screen's first line names the running image: the commit that ends `version` and the commit's `date`, both stamped into the descriptor by plugc. Declared rather than free because it is the descriptor a panel reports about itself (PLG-5, OTA-3) and the list of plugins that read it is worth being able to read. Nothing here writes it."
     }
   ],
   "provides": [],

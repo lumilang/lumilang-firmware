@@ -35,7 +35,9 @@ panel/'s tree to make this decision - moves the version while the set id
 stays put (issue #54).
 """
 import contextlib
+import datetime
 import functools
+import hashlib
 import http.server
 import json
 import os
@@ -235,6 +237,16 @@ def test_a_new_build_is_stamped_into_the_built_image():
         app.write_bytes(built + b"\xff" * (-len(built) % 4096) + b"\xe7\x02" + bytes(4094))
         plugc.stamp_version(app, "0.1.2+aa.def5678")
         check("a signature an earlier build left is dropped for sign() to add again", app.read_bytes() == _image("0.1.2+aa.def5678"))
+        app.write_bytes(_image("0.1.2+aa.dev"))
+        plugc.stamp_version(app, "0.1.2+aa.def5678", built=datetime.datetime(2026, 11, 4, 17, 20, 3, tzinfo=datetime.timezone.utc))
+        stamped = app.read_bytes()
+        check("the commit's date and time go into the descriptor, as __DATE__ and __TIME__ lay them out",
+              stamped[plugc.DATE_FIELD].rstrip(b"\0") == b"Nov  4 2026" and stamped[plugc.TIME_FIELD].rstrip(b"\0") == b"17:20:03")
+        check("the date and time stamp leaves the image valid: checksum and SHA-256 match",
+              stamped[-32:] == hashlib.sha256(stamped[:-32]).digest()
+              and functools.reduce(lambda total, byte: total ^ byte, stamped[32:32 + int.from_bytes(stamped[28:32], "little")], 0xEF) == stamped[-33])
+        check("a commit this tree does not hold has no time, so the descriptor is left as built",
+              plugc.commit_time("0000000000000000000000000000000000000000") is None)
         app.write_bytes(b"\x00" * 64)
         try:
             plugc.stamp_version(app, "v")

@@ -23,15 +23,17 @@
 
 #define PLAIN_ID "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
 
-/* "built 2 Sep 14:32", the builder's clock: .github/workflows/build.yml keeps
- * ccache from reusing another build's __DATE__. The set id when unreadable. */
+/* "e7faa9d 24 Nov": the commit ending the version string and the date of that commit, which plugc stamps
+ * into the descriptor (a build cache reuses __DATE__, so the compile date dates no image). The set id when unreadable. */
 static void build_stamp(char *out, size_t n)
 {
     const esp_app_desc_t *d = esp_app_get_description();
+    const char *plus = d ? strchr(d->version, '+') : NULL;
+    const char *commit = plus ? strrchr(plus, '.') : NULL;
     char mon[4] = "";
     int day = 0;
-    if (d && sscanf(d->date, "%3s %d", mon, &day) == 2 && strlen(d->time) >= 5) {
-        snprintf(out, n, "built %d %s %.5s", day, mon, d->time);
+    if (commit && commit[1] && sscanf(d->date, "%3s %d", mon, &day) == 2) {
+        snprintf(out, n, "%s %d %s", commit + 1, day, mon);
         return;
     }
     snprintf(out, n, "%s", g_plug_set_id);

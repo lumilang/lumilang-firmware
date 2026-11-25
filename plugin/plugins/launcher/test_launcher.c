@@ -13,10 +13,21 @@
  * plugin/test/test_qemu.py's storedapp case pins the tile, the tap and the
  * removal with wasm-host composed in.
  */
+#include <stdio.h>
 #include <string.h>
+
+#include "esp_app_desc.h"
 
 #include "fakes.h"
 #include "hostplug.h"
+
+/* The descriptor of an image CI published for commit e7faa9d (esp32s3-dev), its date the commit's, as plugc stamps it. */
+static esp_app_desc_t s_desc = {.version = "0.1.3+bbe7f741.e7faa9d", .date = "Nov 24 2026", .time = "17:20:03"};
+
+const esp_app_desc_t *esp_app_get_description(void)
+{
+    return &s_desc;
+}
 
 static bool has(const char *needle)
 {
@@ -67,6 +78,12 @@ int main(void)
     unsigned views = hp_view_reads();
     hp_home();
     hp_check(has("\"id\":\"home_title\""), "home screen drawn");
+    hp_check(has("\"id\":\"home_title\",\"text\":\"e7faa9d 24 Nov\""), "the title names the image's commit and that commit's date");
+    snprintf(s_desc.version, sizeof s_desc.version, "0.1.0+uncomposed.dev");
+    hp_home();
+    hp_check(has("\"text\":\"dev 24 Nov\""), "a hand build says dev, not a stale sha");
+    snprintf(s_desc.version, sizeof s_desc.version, "0.1.3+bbe7f741.e7faa9d");
+    hp_home();
     hp_check(!has("open_launcher"), "home is not a tile on itself");
     hp_check(has("\"globals\":{\"g.batt.present\":0,") && has("\"hidden\":\"{g.batt.present == 0}\""),
              "the battery is declared and hidden until the panel reads a cell");
