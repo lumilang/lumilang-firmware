@@ -27,8 +27,10 @@ int host_board_height(void);
  * a person looking at a board. */
 int  host_board_backlight_changes(void);
 bool host_board_backlight(void);
-/* @req UI-120. Whether the board dims (a scenario says so before boot), and the level it was last told to show; 0 before any. */
-void host_board_set_dims(bool dims);
+/* @req UI-120 @req HW-198. The backlight a scenario wires before boot (the panel's own rule decides whether it dims), and the level it was last told to show; 0 before any. */
+void host_board_set_backlight(const char *controller, int pin, int rate, bool expander, bool active_low);
+/* What the last level became on the wire: the 10-bit LEDC duty of a pin (inverted for active low), the 0x51 byte of an emissive controller, -1 for a switch. */
+int  host_board_light_drive(void);
 int  host_board_light_level(void);
 
 /* @req UI-96. Under HOST_EPD=1, the pixels in the last frame that were

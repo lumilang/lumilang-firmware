@@ -41,6 +41,7 @@
 #include "panel_outputs_esp.h"
 #include "panel_gesture.h"
 #include "screen_confirm.h"
+#include "board_io_backlight.h"
 #include "board_io_orient.h"
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "board_io_display.h"
@@ -1285,7 +1286,8 @@ bool ctrl_device(char *out, size_t n)
     d.pclk_hz = c.bus == PANEL_BUS_RGB || c.bus == PANEL_BUS_DSI ? c.rgb.pclk_hz : 0;
     d.rgb_rst = c.rgb.restart_vsync;
     d.tctrl = c.touch_sda >= 0 ? c.touch_controller : NULL;
-    d.bl_pin = panel_darkens(&c);
+    d.backlight_command = board_io_backlight_emissive(board_io_panel_kind(c.controller));   /* @req HW-198 */
+    d.bl_pin = panel_darkens(&c) || d.backlight_command;
 #endif
     d.bl_dim = panel_backlight_dims();   /* @req HW-180 */
     char loader[32], loader_version[32];

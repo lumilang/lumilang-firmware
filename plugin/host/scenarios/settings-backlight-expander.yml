@@ -1,0 +1,41 @@
+# A backlight on an expander's line keeps the on/off row and says so, whatever rate is stated.
+# @req UI-120 @req HW-198
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-backlight-expander.yml --out /tmp/settings-backlight-expander
+#
+# Same sheet as settings-backlight.yml; only the wiring differs, and the panel's own rule says what it means.
+
+scenario: settings-backlight-expander
+title: A backlight on an expander's line is on and off only, whatever rate is stated
+
+panel:
+  size: 320x240
+  nav: gesture
+  backlight: {controller: ST7701, pin: -1, hz: 5000, expander: true}   # the expander's line has no dimming here
+
+wifi:
+  creds: true
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, calculator]
+    boots: true
+
+steps:
+  - name: boot
+    do: shot
+    expect:
+      light_level: 0
+      announces_brightness: false
+      light_drive: -1
+
+  - name: sheet
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      present: [set_light]
+      absent: [set_bright]

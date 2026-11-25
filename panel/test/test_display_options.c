@@ -8,6 +8,7 @@
 #include "../main/screen_confirm.c"
 #undef panel_settings_propose
 
+#include "board_io.h"
 #include "board_io_orient.h"
 #include "display_options.h"
 #include "display_test.h"
@@ -54,9 +55,9 @@ bool panel_setup_key_confirms(const char *key)
 int panel_setup_line(const panel_config_t *config, char *out, size_t size)
 {
     return snprintf(out, size, "id=%s bus=%d w=%d swap_xy=%d mirror_x=%d mirror_y=%d invert=%d bgr=%d swap_bytes=%d gap=%d,%d bl_low=%d "
-                    "rgbrst=%d bb=%d rgb=%d", config->id, (int) config->bus, config->width, config->swap_xy, config->mirror_x,
+                    "rgbrst=%d bb=%d rgb=%d blhz=%d", config->id, (int) config->bus, config->width, config->swap_xy, config->mirror_x,
                     config->mirror_y, config->invert, config->bgr, config->swap_bytes, config->gap_x, config->gap_y,
-                    config->backlight_active_low, config->rgb.restart_vsync, config->rgb.bb_lines, config->rgb.pclk_hz);
+                    config->backlight_active_low, config->rgb.restart_vsync, config->rgb.bb_lines, config->rgb.pclk_hz, config->backlight_pwm_hz);
 }
 
 /* ---- the store, watched: a write from the screen outside panel_settings_propose() is a direct write ------------ */
@@ -236,6 +237,7 @@ static const expected_t EXPECTED[] = {
     {"gap_x", "gap", offsetof(panel_config_t, gap_x), sizeof(int), CONTROLLERS},
     {"gap_y", "gap", offsetof(panel_config_t, gap_y), sizeof(int), CONTROLLERS},
     {"bl_low", "bl_low", offsetof(panel_config_t, backlight_active_low), sizeof(bool), EVERY_BUS},
+    {"blhz", "blhz", offsetof(panel_config_t, backlight_pwm_hz), sizeof(int), EVERY_BUS},
     {"rgbrst", "rgbrst", offsetof(panel_config_t, rgb.restart_vsync), sizeof(bool), ON(PANEL_BUS_RGB)},
     {"bb", "bb", offsetof(panel_config_t, rgb.bb_lines), sizeof(int), ON(PANEL_BUS_RGB)},
     {"pclk", "rgb", offsetof(panel_config_t, rgb.pclk_hz), sizeof(int), ON(PANEL_BUS_RGB)},
@@ -308,7 +310,7 @@ static void change(const expected_t *control)
         verb(text);
     } else {
         snprintf(text, sizeof(text), DISPLAY_OPTIONS_VERB ".choice.%s", control->name);
-        display_options_text(text, !strcmp(control->name, "bb") ? "4" : "14000000");
+        display_options_text(text, !strcmp(control->name, "bb") ? "4" : !strcmp(control->name, "blhz") ? "5000" : "14000000");
     }
 }
 
@@ -339,7 +341,7 @@ static void check_presence(void)
             open_screen();
             int wrong = 0;
             for (size_t index = 0; index < EXPECTED_COUNT; index++) {
-                bool wanted = (EXPECTED[index].buses & ON(BUSES[bus])) && (pin || strcmp(EXPECTED[index].name, "bl_low"));
+                bool wanted = (EXPECTED[index].buses & ON(BUSES[bus])) && (pin || (strcmp(EXPECTED[index].name, "bl_low") && strcmp(EXPECTED[index].name, "blhz")));
                 if (shown(EXPECTED[index].name) != wanted) {
                     printf("  bus %d pin %d: %s %s\n", (int) BUSES[bus], pin, EXPECTED[index].name, wanted ? "missing" : "shown");
                     wrong++;
@@ -429,6 +431,29 @@ static void check_classes(void)
                  confirms ? "only once the verdict keeps it" : "at once, nothing to confirm");
         expect(resumed(confirms), what);
     }
+}
+
+/* @req HW-198. The pick that turns dimming on where no board file states a rate: only on a GPIO backlight, the stored rate always among the picks. */
+static void check_backlight_rates(void)
+{
+    fresh(board(PANEL_BUS_RGB, true));
+    open_screen();
+    expect(strstr(s_loaded, "\"label\":\"Off\"") && strstr(s_loaded, "\"label\":\"5000 Hz\"") && strstr(s_loaded, "\"value\":\"0\",\"on\""),
+           "a GPIO backlight with no rate: Off, 1000, 5000 and 20000 Hz, Off selected");
+    display_options_text(DISPLAY_OPTIONS_VERB ".choice.blhz", "7777");
+    expect(strstr(s_loaded, "display_apply") == NULL, "a rate that was not offered is refused");
+    panel_config_t typed = board(PANEL_BUS_RGB, true);
+    typed.backlight_pwm_hz = 7777;
+    fresh(typed);
+    open_screen();
+    expect(strstr(s_loaded, "\"label\":\"7777 Hz\"") && strstr(s_loaded, "\"value\":\"7777\",\"on\""), "a typed rate is among the picks and selected");
+    panel_config_t expander = board(PANEL_BUS_RGB, true);
+    snprintf(expander.expander, sizeof(expander.expander), "TCA9554");
+    memset(expander.expander_pins, -1, sizeof(expander.expander_pins));
+    expander.expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] = 3;
+    fresh(expander);
+    open_screen();
+    expect(!shown("blhz"), "an expander's backlight line has no dimming pick");
 }
 
 static void check_trial_paths(void)
@@ -709,6 +734,7 @@ int main(int argc, char **argv)
     }
     check_presence();
     check_classes();
+    check_backlight_rates();
     check_trial_paths();
     check_only_offered_fields();
     check_clock();

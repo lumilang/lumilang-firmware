@@ -35,7 +35,8 @@ panel:
   keys: {step: 45, act: 0}    # optional: role: GPIO, in the order of boards/README.md's role sets (HW-42)
   touch: false                # optional, default true: no touch bus (one key is then `scan`, not `system`)
   dpi: 119                    # optional: the glass's density; the panel is told its size in mm (150 if absent)
-  dimmable: true              # optional, default false: the board's backlight dims, so the settings sheet has a slider (UI-120)
+  dimmable: true              # optional, default false: a GPIO backlight with a rate, so the settings sheet has a slider (UI-120)
+  backlight: {controller: SH8601, pin: 38, hz: 5000, active: low, expander: false}   # optional, instead of dimmable: the wiring, and the panel's own rule (HW-198) says whether it dims; `announces_brightness:` expects the announce's flag, `light_drive:` the duty or 0x51 byte the level became
 
 time:
   tick: 33                    # ms of harness clock per frame

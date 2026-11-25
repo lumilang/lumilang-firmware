@@ -1,0 +1,41 @@
+# A GPIO backlight lit by a low pin dims through the slider; the duty on the wire is inverted.
+# @req UI-120 @req HW-198
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-backlight-active-low.yml --out /tmp/settings-backlight-active-low
+#
+# Same sheet as settings-backlight.yml; only the wiring differs, and the panel's own rule says what it means.
+
+scenario: settings-backlight-active-low
+title: A GPIO backlight lit by a low pin dims through the slider, its duty inverted
+
+panel:
+  size: 320x240
+  nav: gesture
+  backlight: {controller: ST7701, pin: 4, hz: 5000, active: low}   # the Smart 86 Box's wiring
+
+wifi:
+  creds: true
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, calculator]
+    boots: true
+
+steps:
+  - name: boot
+    do: shot
+    expect:
+      light_level: 100
+      announces_brightness: true
+      light_drive: 0
+
+  - name: sheet
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      present: [set_bright]
+      absent: [set_light]

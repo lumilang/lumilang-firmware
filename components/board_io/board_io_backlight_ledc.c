@@ -2,6 +2,7 @@
 #include "board_io_backlight.h"
 
 #include "driver/ledc.h"
+#include "esp_lcd_panel_io.h"
 
 #define BACKLIGHT_TIMER LEDC_TIMER_0
 #define BACKLIGHT_CHANNEL LEDC_CHANNEL_0
@@ -26,4 +27,14 @@ void board_io_backlight_show(int level)
 {
     ledc_set_duty(LEDC_LOW_SPEED_MODE, BACKLIGHT_CHANNEL, board_io_backlight_duty(level, s_active_low));
     ledc_update_duty(LEDC_LOW_SPEED_MODE, BACKLIGHT_CHANNEL);
+}
+
+#define QSPI_WRITE_COMMAND 0x02u         /* the opcode both drivers put above the command on a QSPI IO */
+#define DCS_WRITE_DISPLAY_BRIGHTNESS 0x51u
+
+bool board_io_backlight_command_send(void *panel_io, int level)
+{
+    uint8_t value = board_io_backlight_command_value(level);
+    return esp_lcd_panel_io_tx_param((esp_lcd_panel_io_handle_t) panel_io,
+                                     (int) ((QSPI_WRITE_COMMAND << 24) | (DCS_WRITE_DISPLAY_BRIGHTNESS << 8)), &value, 1) == ESP_OK;
 }

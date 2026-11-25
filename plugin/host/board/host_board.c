@@ -25,6 +25,7 @@
  * comment. panel_display.c is 397 lines and none of them run here.
  * plugin/host/README.md says so again where it will be read.
  */
+#include "board_io_backlight.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,7 +57,8 @@ static void        *s_draw;
 static int          s_w, s_h;
 static lv_display_t *s_disp;
 static bool          s_backlight;
-static bool          s_dims;
+static bool          s_dims, s_active_low;
+static board_io_backlight_path_t s_path;
 static int           s_light_level;
 static int           s_bl_changes;
 static char          s_shape[8] = "rect";
@@ -335,9 +337,20 @@ uint32_t host_board_epd_grey(void)      { return s_epd_grey; }
 bool host_board_backlight(void)         { return s_backlight; }
 int host_board_light_level(void)        { return s_light_level; }
 
-void host_board_set_dims(bool dims)
+void host_board_set_backlight(const char *controller, int pin, int rate, bool expander, bool active_low)
 {
-    s_dims = dims;
+    board_io_backlight_wiring_t wiring = {.kind = board_io_panel_kind(controller), .pin = pin, .expander = expander, .pwm_hz = rate};
+    s_path = board_io_backlight_path(&wiring);
+    s_active_low = active_low;
+    s_dims = board_io_backlight_dims(s_path);
+}
+
+int host_board_light_drive(void)
+{
+    if (s_path == BOARD_IO_BACKLIGHT_COMMAND) {
+        return board_io_backlight_command_value(s_light_level);
+    }
+    return s_path == BOARD_IO_BACKLIGHT_PWM ? (int) board_io_backlight_duty(s_light_level, s_active_low) : -1;
 }
 
 void host_board_set_shape(const char *shape)
@@ -368,7 +381,8 @@ void host_board_reset(void)
     s_keys_held = 0;
     s_backlight = false;
     s_bl_changes = 0;
-    s_dims = false;
+    s_dims = s_active_low = false;
+    s_path = BOARD_IO_BACKLIGHT_NONE;
     s_light_level = 0;
     memset(&g_board_pointer, 0, sizeof(g_board_pointer));
 }

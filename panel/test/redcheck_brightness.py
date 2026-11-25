@@ -5,7 +5,7 @@
 
 Each mutant breaks one rule in a copy of one source under a temporary directory, builds the test of that source against it
 and expects it red. NOT RED or BROKEN MUTATION, or a test not green on the unbroken tree, exits non-zero. The tree is never
-written. @req UI-120 @req HW-180
+written. @req UI-120 @req HW-180 @req HW-198
 """
 
 import subprocess
@@ -49,6 +49,13 @@ MUTANTS = [
     (DUTY, "off is not off", "if (level >= BOARD_IO_BACKLIGHT_LEVEL_MIN) {", "if (1) {"),
     (DUTY, "0 Hz is a rate", "rate >= BOARD_IO_BACKLIGHT_RATE_MIN &&", "rate >= 0 &&"),
     (DUTY, "a rate has no ceiling", " && rate <= BOARD_IO_BACKLIGHT_RATE_MAX", ""),
+    (DUTY, "an emissive controller waits for a pin", "    if (board_io_backlight_emissive(wiring->kind)) {\n        return BOARD_IO_BACKLIGHT_COMMAND;", "    if (board_io_backlight_emissive(wiring->kind) && wiring->pin >= 0) {\n        return BOARD_IO_BACKLIGHT_COMMAND;"),
+    (DUTY, "an expander's line dims", "    if (wiring->expander) {\n        return BOARD_IO_BACKLIGHT_SWITCH;", "    if (wiring->expander && wiring->pwm_hz == 0) {\n        return BOARD_IO_BACKLIGHT_SWITCH;"),
+    (DUTY, "a GPIO without a rate dims", "return board_io_backlight_rate_ok(wiring->pwm_hz) ?", "return wiring->pwm_hz >= 0 ?"),
+    (DUTY, "a missing pin switches", "    if (wiring->pin < 0) {\n        return BOARD_IO_BACKLIGHT_NONE;", "    if (wiring->pin < 0) {\n        return BOARD_IO_BACKLIGHT_SWITCH;"),
+    (DUTY, "e-paper has a backlight", "wiring->kind == BOARD_IO_PANEL_SSD1683 || wiring->kind == BOARD_IO_PANEL_UC8179", "0"),
+    (DUTY, "the AMOLED brightness is not clamped", "return (uint8_t) (value > 255 ? 255 : value);", "return (uint8_t) value;"),
+    (DUTY, "the AMOLED brightness keeps the 10-bit duty", "BOARD_IO_BACKLIGHT_BITS - 8", "0"),
 ]
 
 

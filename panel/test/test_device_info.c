@@ -23,6 +23,15 @@ static const device_info_t I80 = {
     .bl_pin = true,
 };
 
+/* @req HW-198. An emissive panel on QSPI: no backlight pin, its brightness a controller command. */
+static const device_info_t EMISSIVE = {
+    .board = "lilygo-amoled", .cfg = "stored", .target = "esp32s3", .idf = "v5.5.1", .rev = 2, .cores = 2,
+    .mhz = 240, .flash_kb = 16384, .psram_kb = 8192, .psram = "octal", .pool_kb = 96,
+    .ctrl = "SH8601", .bus = "qspi", .w = 368, .h = 448, .render = "rgb565", .wire = "rgb565", .bits = 16,
+    .diag_mm = 45, .dpi = 326, .pixel_aspect = 1000, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 2,
+    .bl_pin = true, .bl_dim = true, .backlight_command = true,
+};
+
 static const device_info_t RGB = {
     .board = "esp32-4848s040", .cfg = "mqtt", .target = "esp32s3", .idf = "v5.5.1", .rev = 2, .cores = 2,
     .mhz = 240, .flash_kb = 16384, .psram_kb = 8192, .psram = "octal", .pool_kb = 96,
@@ -135,6 +144,7 @@ int main(void)
 {
     emit("i80", &I80);
     emit("rgb", &RGB);
+    emit("amoled", &EMISSIVE);
     emit("spi", &SPI);
     emit("round", &ROUND);
     emit("epd", &EPD);

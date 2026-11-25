@@ -16,7 +16,7 @@ panel:
   size: 320x240
   shape: rect
   nav: gesture
-  dimmable: true
+  backlight: {controller: ST7701, pin: 38, hz: 5000}   # a GPIO with a rate, active high; HW-198
 
 time:
   tick: 33
@@ -39,6 +39,8 @@ steps:
       open: launcher
       # The stored level is on before the first frame: nothing stored, so full.
       light_level: 100
+      announces_brightness: true
+      light_drive: 1024   # active high: full light is the full 10-bit duty
       dispatched: []
 
   - name: open-the-sheet
@@ -67,3 +69,4 @@ steps:
       hit: set_bright
       dispatched: [sys.brightness]
       light_level: 50
+      light_drive: 558

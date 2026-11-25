@@ -1,0 +1,41 @@
+# An AMOLED controller dims through the slider by its brightness command; there is no pin and no rate.
+# @req UI-120 @req HW-198
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-backlight-amoled.yml --out /tmp/settings-backlight-amoled
+#
+# Same sheet as settings-backlight.yml; only the wiring differs, and the panel's own rule says what it means.
+
+scenario: settings-backlight-amoled
+title: An AMOLED controller dims by its brightness command with no backlight pin or rate
+
+panel:
+  size: 320x240
+  nav: gesture
+  backlight: {controller: SH8601, pin: -1, hz: 0}   # no backlight to wire: the pixels are the light
+
+wifi:
+  creds: true
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, calculator]
+    boots: true
+
+steps:
+  - name: boot
+    do: shot
+    expect:
+      light_level: 100
+      announces_brightness: true
+      light_drive: 255
+
+  - name: sheet
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      present: [set_bright]
+      absent: [set_light]

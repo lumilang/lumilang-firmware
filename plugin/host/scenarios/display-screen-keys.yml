@@ -189,6 +189,11 @@ steps:
     expect:
       hit: display_bl_low
       present: [display_screen, display_apply]
+  - name: backlight-dimming
+    do: key
+    target: next
+    expect:
+      hit: display_blhz
   - name: to-apply
     do: key
     target: next

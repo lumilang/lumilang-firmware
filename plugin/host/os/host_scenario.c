@@ -72,6 +72,7 @@
 #include "host_board.h"
 #include "host_os_env.h"
 #include "panel.h"
+#include "panel_backlight.h"
 #include "panel_gesture.h"
 #include "platform.h"
 #include "plug.h"
@@ -387,7 +388,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"at_home\":%s,\"set\":\"%s\",\"apps\":%d,\"ms\":%lld,"
            "\"follow\":\"%s\",\"channel\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
-           "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"display\":\"%s\","
+           "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"announces_brightness\":%s,\"light_drive\":%d,\"display\":\"%s\","
            "\"lv_used_pct\":%d,\"heap_live\":%zu,\"heap_peak\":%zu,\"heap_refused\":%u,\"flushes\":%u,\"bg\":\"#%06x\","
            "\"rotation\":%d,\"stored_rotation\":%d,\"setup_rot\":\"%s\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
@@ -397,7 +398,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            fake_restart_count(), fake_ota_install_count(), fake_ota_abort_count(),
            fake_ota_state(), fake_ota_confirmed() ? "true" : "false",
            fake_ota_fetch_count(), fake_https_call_count(),
-           host_board_backlight() ? "true" : "false", host_board_light_level(),
+           host_board_backlight() ? "true" : "false", host_board_light_level(), panel_backlight_level() >= 0 ? "true" : "false" /* what mqtt-link's announce says */, host_board_light_drive(),
            /* What the panel is doing, which is not what its backlight is
             * doing: a reflective panel's "off" is the updates stopping and
             * its light never moves. @req UI-13 */
@@ -446,12 +447,19 @@ static bool flag(cJSON *o, const char *k, bool dflt)
     return cJSON_IsBool(v) ? cJSON_IsTrue(v) : dflt;
 }
 
-/* The board the run starts as: every fact refusing, then its shape and whether its backlight dims. @req UI-120 */
+/* The board the run starts as: every fact refusing, then its shape and its backlight's wiring, which the panel's rule says dims or not;
+ * `dimmable` is the wiring of a GPIO with a rate. @req UI-120 @req HW-198 */
 static void board_from(cJSON *run)
 {
     host_board_reset();
     host_board_set_shape(str(run, "shape", "rect"));
-    host_board_set_dims(flag(run, "dimmable", false));
+    cJSON *wiring = cJSON_GetObjectItem(run, "backlight");
+    if (cJSON_IsObject(wiring)) {
+        host_board_set_backlight(str(wiring, "controller", "ST7701"), num(wiring, "pin", -1), num(wiring, "hz", 0), flag(wiring, "expander", false),
+                                 !strcmp(str(wiring, "active", "high"), "low"));
+    } else if (flag(run, "dimmable", false)) {
+        host_board_set_backlight("ST7701", 38, 5000, false, false);
+    }
 }
 
 /* The run's keys, touch bus and glass size on the stored configuration; false when it states none of them. */

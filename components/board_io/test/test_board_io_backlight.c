@@ -1,4 +1,4 @@
-/* @req HW-180. The duty a backlight level means, both ways round, and the rates the board file may state.
+/* @req HW-180 @req HW-198. The path a board's light takes, the duty a backlight level means, both ways round, and the rates the board file may state.
  * cc -Wall -Wextra -Werror -o test_board_io_backlight test_board_io_backlight.c ../board_io_backlight.c -I../include
  * redcheck_brightness.py breaks each rule and expects this to turn red. */
 #include "board_io_backlight.h"
@@ -56,9 +56,57 @@ static void active_low(void)
     }
 }
 
+/* The wiring the owner's rule names, one row each: a GPIO with a rate dims whatever the board; an expander line, a GPIO without a rate
+ * and a missing pin do not; an emissive controller dims by command with no pin or rate at all. */
+static void paths(void)
+{
+    typedef struct {
+        const char *what;
+        board_io_backlight_wiring_t wiring;
+        board_io_backlight_path_t path;
+    } row_t;
+    static const row_t ROWS[] = {
+        {"a GPIO with a rate (active high or low is the pin's, not the path's)", {BOARD_IO_PANEL_ST7701, 38, false, 5000}, BOARD_IO_BACKLIGHT_PWM},
+        {"a GPIO on any chip family's controller", {BOARD_IO_PANEL_ILI9341, 3, false, 1000}, BOARD_IO_BACKLIGHT_PWM},
+        {"a GPIO with no rate stated", {BOARD_IO_PANEL_ST7701, 38, false, 0}, BOARD_IO_BACKLIGHT_SWITCH},
+        {"a GPIO with a rate out of range", {BOARD_IO_PANEL_ST7701, 38, false, 50}, BOARD_IO_BACKLIGHT_SWITCH},
+        {"an expander's line, whatever rate is stated", {BOARD_IO_PANEL_ST7701, -1, true, 5000}, BOARD_IO_BACKLIGHT_SWITCH},
+        {"an expander's line beside a pin", {BOARD_IO_PANEL_ST7701, 4, true, 5000}, BOARD_IO_BACKLIGHT_SWITCH},
+        {"no pin and no expander", {BOARD_IO_PANEL_ST7701, -1, false, 5000}, BOARD_IO_BACKLIGHT_NONE},
+        {"an unknown controller still follows its wiring", {BOARD_IO_PANEL_UNKNOWN, 9, false, 5000}, BOARD_IO_BACKLIGHT_PWM},
+        {"an SH8601 with no pin and no rate", {BOARD_IO_PANEL_SH8601, -1, false, 0}, BOARD_IO_BACKLIGHT_COMMAND},
+        {"a CO5300 whatever pin, expander and rate", {BOARD_IO_PANEL_CO5300, 12, true, 5000}, BOARD_IO_BACKLIGHT_COMMAND},
+        {"an e-paper SSD1683 with a pin and a rate", {BOARD_IO_PANEL_SSD1683, 5, false, 5000}, BOARD_IO_BACKLIGHT_NONE},
+        {"an e-paper UC8179", {BOARD_IO_PANEL_UC8179, 5, false, 0}, BOARD_IO_BACKLIGHT_NONE},
+    };
+    for (size_t index = 0; index < sizeof ROWS / sizeof ROWS[0]; index++) {
+        board_io_backlight_path_t got = board_io_backlight_path(&ROWS[index].wiring);
+        expect(got == ROWS[index].path, ROWS[index].what, (int) index, (long) got);
+    }
+    expect(board_io_backlight_emissive(BOARD_IO_PANEL_SH8601) && board_io_backlight_emissive(BOARD_IO_PANEL_CO5300), "both AMOLED families are emissive", 0, 0);
+    expect(!board_io_backlight_emissive(BOARD_IO_PANEL_ST7701) && !board_io_backlight_emissive(BOARD_IO_PANEL_AXS15231B), "an LCD is not", 0, 0);
+}
+
+/* The 0x51 byte: 0 off, 255 at 100, never past it, and each level brighter than the last. */
+static void command_value(void)
+{
+    expect(board_io_backlight_command_value(0) == 0, "off is brightness 0", 0, board_io_backlight_command_value(0));
+    expect(board_io_backlight_command_value(100) == 255, "level 100 is brightness 255", 100, board_io_backlight_command_value(100));
+    expect(board_io_backlight_command_value(999) == 255, "a level past 100 is 255", 999, board_io_backlight_command_value(999));
+    expect(board_io_backlight_command_value(1) == 25, "level 1 is the 10 % floor, 25 of 255", 1, board_io_backlight_command_value(1));
+    int before = 0;
+    for (int level = 1; level <= 100; level++) {
+        int value = board_io_backlight_command_value(level);
+        expect(value > before, "each level is brighter than the last", level, value);
+        before = value;
+    }
+}
+
 int main(void)
 {
     rates();
+    paths();
+    command_value();
     active_high();
     active_low();
     printf("%d checks, %d failed\n", checks, failures);

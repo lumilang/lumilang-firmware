@@ -56,6 +56,7 @@ typedef struct {
     bool touch;             /* a pointer device is registered */
     /* backlight */
     bool bl_pin, bl_dim;
+    bool backlight_command;   /* @req HW-198. An emissive controller's own brightness, with no pin */
     /* @req OTA-15: what a chain table's loader slot holds (chainload, board-probe, empty); NULL off one */
     const char *loader, *loader_version;
 } device_info_t;

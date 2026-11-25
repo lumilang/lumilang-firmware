@@ -246,7 +246,7 @@ def read_document(path):
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes", "flushes_at_least",
-                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level",
+                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level", "announces_brightness", "light_drive",
                 "document_room", "above_bar", "channel"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state", "serves"}
@@ -542,9 +542,12 @@ def roomed(step, want):
 
 
 def lit(step, want):
-    """@req UI-120: the level the backlight was last told to show."""
-    return [f"the backlight level: expected {want['light_level']!r}, got {step.get('light_level')!r}"] \
+    """@req UI-120 @req HW-198: the level the backlight was last told to show, and whether the announce says the panel dims."""
+    bad = [f"the backlight level: expected {want['light_level']!r}, got {step.get('light_level')!r}"] \
         if "light_level" in want and step.get("light_level") != want["light_level"] else []
+    for key in ("announces_brightness", "light_drive"):
+        bad += [f"{key}: expected {want[key]!r}, got {step.get(key)!r}"] if key in want and step.get(key) != want[key] else []
+    return bad
 
 
 def cleared(step, want):
@@ -678,7 +681,7 @@ def _panel_doc(panel):
     return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"),
             "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
             "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0),
-            "dimmable": panel.get("dimmable", False)}
+            "dimmable": panel.get("dimmable", False), "backlight": panel.get("backlight")}
 
 
 def published(images, by_channel, current, follow):

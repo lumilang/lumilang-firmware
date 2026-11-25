@@ -73,13 +73,20 @@ static esp_lcd_panel_io_handle_t s_command_io;
 /* The family board_io_screen_open() constructs (HW-65), chosen before the bus is opened. */
 static board_io_panel_kind_t s_kind;
 
-/* @req HW-180. Whether LEDC holds the backlight pin, the level shown while on (1-100) and whether the light is on. */
+/* @req HW-180 @req HW-198. Whether the light dims (LEDC on the pin, or an emissive controller's brightness command), the level shown while on (1-100) and whether the light is on. */
 static bool s_backlight_dims;
+static bool s_backlight_command;
 static int  s_backlight_level = BOARD_IO_BACKLIGHT_LEVEL_MAX;
 static bool s_backlight_on;
 
 static void backlight_drive(void)
 {
+    if (s_backlight_command) {
+        if (s_io) {   /* the command goes out once the bus is open; the first present sends the level then */
+            board_io_backlight_command_send(s_io, s_backlight_on ? s_backlight_level : 0);
+        }
+        return;
+    }
     if (board_io_expander_lines_role(BOARD_IO_EXPANDER_BACKLIGHT, s_backlight_on)) {
         return;
     }
@@ -1434,15 +1441,19 @@ static esp_err_t rails_up(const panel_config_t *c)
 {
     ESP_RETURN_ON_ERROR(expander_start(c), TAG, "the io expander");
     int bl = c->sig[panel_backlight_slot(c->bus)];
+    board_io_backlight_wiring_t wiring = {.kind = board_io_panel_kind(c->controller), .pin = bl, .pwm_hz = c->backlight_pwm_hz,
+                                          .expander = c->expander[0] && c->expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] >= 0};
+    board_io_backlight_path_t path = board_io_backlight_path(&wiring);
+    s_backlight_command = path == BOARD_IO_BACKLIGHT_COMMAND;
+    s_backlight_dims = s_backlight_command;
     if (bl >= 0) {
         gpio_config_t g = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_OUTPUT};
         gpio_config(&g);
         panel_display_backlight(false);
-        bool expander_backlight = c->expander[0] && c->expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] >= 0;
-        s_backlight_dims = c->backlight_pwm_hz > 0 && !expander_backlight && board_io_backlight_start(bl, c->backlight_pwm_hz, c->backlight_active_low);
-        if (c->backlight_pwm_hz > 0 && !s_backlight_dims) {
-            ESP_LOGW(TAG, "backlight PWM of %d Hz refused: the backlight only switches", c->backlight_pwm_hz);
-        }
+        s_backlight_dims = s_backlight_dims || (path == BOARD_IO_BACKLIGHT_PWM && board_io_backlight_start(bl, c->backlight_pwm_hz, c->backlight_active_low));
+    }
+    if (c->backlight_pwm_hz > 0 && !s_backlight_dims) {
+        ESP_LOGW(TAG, "backlight PWM of %d Hz refused: the backlight only switches", c->backlight_pwm_hz);
     }
     return ESP_OK;
 }

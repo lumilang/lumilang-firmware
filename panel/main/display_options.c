@@ -1,4 +1,4 @@
-/* @req UI-119 @req UI-20 @req HW-197 */
+/* @req UI-119 @req UI-20 @req HW-197 @req HW-198 */
 #include "display_options.h"
 
 #include <stdarg.h>
@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board_io.h"
 #include "board_io_id.h"
 #include "board_io_orient.h"
 #include "board_keys.h"
@@ -48,6 +49,7 @@ static const control_t CONTROLS[] = {
     {"gap", "gap_y", "Picture offset y", CONTROL_STEP, CONTROLLER_BUSES, offsetof(panel_config_t, gap_y)},
     {"bl_low", "bl_low", "Backlight on when its pin is low", CONTROL_FLAG, COLOUR_BUSES,
      offsetof(panel_config_t, backlight_active_low)},
+    {"blhz", "blhz", "Backlight dimming", CONTROL_CHOICE, COLOUR_BUSES, offsetof(panel_config_t, backlight_pwm_hz)},
     {"rgbrst", "rgbrst", "Restart on vsync", CONTROL_FLAG, BUS(PANEL_BUS_RGB), offsetof(panel_config_t, rgb.restart_vsync)},
     {"bb", "bb", "Bounce lines", CONTROL_CHOICE, BUS(PANEL_BUS_RGB), offsetof(panel_config_t, rgb.bb_lines)},
     {"rgb", "pclk", "Pixel clock", CONTROL_CHOICE, BUS(PANEL_BUS_RGB), offsetof(panel_config_t, rgb.pclk_hz)},
@@ -55,6 +57,7 @@ static const control_t CONTROLS[] = {
 #define CONTROL_COUNT (sizeof(CONTROLS) / sizeof(CONTROLS[0]))
 
 static const int BOUNCE_LINES[] = {0, 4, 8};
+static const int BACKLIGHT_RATES[CHOICES_MOST] = {0, 1000, 5000, 20000};   /* hertz; 0 is the switch. Any rate is a try the glass confirms (HW-198) */
 
 /* Heap while the screen is up: what NVS held at opening, and the picks staged over it. */
 typedef struct {
@@ -113,8 +116,24 @@ static int clock_choices(const screen_t *screen, int choices[CHOICES_MOST])
     }
 }
 
+/* The rates, with a stored rate none of them is (a typed setup line) in the last place. */
+static int rate_choices(const screen_t *screen, int choices[CHOICES_MOST])
+{
+    memcpy(choices, BACKLIGHT_RATES, sizeof(BACKLIGHT_RATES));
+    int stored = screen->stored.backlight_pwm_hz;
+    bool listed = false;
+    for (int choice = 0; choice < CHOICES_MOST; choice++) {
+        listed = listed || choices[choice] == stored;
+    }
+    choices[CHOICES_MOST - 1] = listed ? choices[CHOICES_MOST - 1] : stored;
+    return CHOICES_MOST;
+}
+
 static int choices_of(const screen_t *screen, const control_t *control, int choices[CHOICES_MOST])
 {
+    if (control->offset == offsetof(panel_config_t, backlight_pwm_hz)) {
+        return rate_choices(screen, choices);
+    }
     if (strcmp(control->name, "pclk")) {
         memcpy(choices, BOUNCE_LINES, sizeof(BOUNCE_LINES));
         return (int) (sizeof(BOUNCE_LINES) / sizeof(BOUNCE_LINES[0]));
@@ -129,8 +148,12 @@ static bool control_present(const screen_t *screen, const control_t *control)
     if (config->bus < PANEL_BUS_SPI || config->bus > PANEL_BUS_QSPI || !(control->buses & BUS(config->bus))) {
         return false;
     }
+    bool pin = config->sig[panel_backlight_slot(config->bus)] >= 0;
     if (control->offset == offsetof(panel_config_t, backlight_active_low)) {
-        return config->sig[panel_backlight_slot(config->bus)] >= 0;
+        return pin;
+    }
+    if (control->offset == offsetof(panel_config_t, backlight_pwm_hz)) {   /* a GPIO backlight, not an expander's line or an emissive glass */
+        return pin && !(config->expander[0] && config->expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] >= 0);
     }
     int choices[CHOICES_MOST];
     return control->kind != CONTROL_CHOICE || choices_of(screen, control, choices) > 1;
@@ -257,14 +280,20 @@ static void step_row(page_t *page, screen_t *screen, const control_t *control)
 static void choice_row(page_t *page, screen_t *screen, const control_t *control)
 {
     int choices[CHOICES_MOST], count = choices_of(screen, control, choices);
-    bool clock = control->offset == offsetof(panel_config_t, rgb.pclk_hz);
+    bool clock = control->offset == offsetof(panel_config_t, rgb.pclk_hz), rates = control->offset == offsetof(panel_config_t, backlight_pwm_hz);
     put(page, ",{\"type\":\"col\",\"width\":\"fill\",\"align\":\"start\",\"gap\":\"0.3mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"%s%s\",\"class\":\"k\"},{\"type\":\"input\",\"id\":\"display_%s\",\"kind\":\"segmented\","
         "\"width\":\"fill\",\"height\":\"7mm\",\"options\":[", control->label, staged_mark(screen, control), control->name);
     for (int choice = 0; choice < count; choice++) {
         int millions = choices[choice] / 1000000, tenths = choices[choice] / 100000 % 10;
         put(page, choice ? "," : "");
-        if (!clock) {
+        if (rates) {
+            char label[12] = "Off";
+            if (choices[choice]) {
+                snprintf(label, sizeof label, "%d Hz", choices[choice]);
+            }
+            put(page, "{\"value\":\"%d\",\"label\":\"%s\"}", choices[choice], label);
+        } else if (!clock) {
             put(page, "\"%d\"", choices[choice]);
         } else if (tenths) {
             put(page, "{\"value\":\"%d\",\"label\":\"%d.%d MHz\"}", choices[choice], millions, tenths);

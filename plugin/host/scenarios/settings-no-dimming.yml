@@ -14,6 +14,7 @@ panel:
   size: 320x240
   shape: rect
   nav: gesture
+  backlight: {controller: ST7701, pin: 38, hz: 0}   # a GPIO and no stated rate: on and off only, HW-198
 
 time:
   tick: 33
@@ -50,6 +51,7 @@ steps:
         set_lightv: "on, no dimming"
       dispatched: []
       light_level: 0
+      announces_brightness: false
 
   - name: switch-it-off
     do: tap

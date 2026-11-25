@@ -32,6 +32,7 @@
 #include "boot_screen.h"
 #include "display_options.h"
 #include "display_test.h"
+#include "board_io_backlight.h"
 #include "panel.h"
 #include "panel_backlight.h"
 #include "panel_outputs_esp.h"
@@ -716,7 +717,7 @@ static void panel_idle_begin(const panel_config_t *c)
     int dim_s = 0, off_s = 0;
     panel_pref_timeout_load(&dim_s, &off_s);
     panel_idle_start((uint32_t) dim_s * 1000, (uint32_t) off_s * 1000,
-                     panel_darkens(c));
+                     panel_darkens(c) || board_io_backlight_emissive(board_io_panel_kind(c->controller)));   /* @req HW-198 */
 }
 
 #if PANEL_SIM

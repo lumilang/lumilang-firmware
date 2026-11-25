@@ -51,6 +51,15 @@ static void put(w_t *w, const char *fmt, ...)
     w->at += w->ok ? (size_t) k : 0;
 }
 
+/* @req HW-198 */
+static const char *backlight_word(const device_info_t *info)
+{
+    if (!info->bl_pin) {
+        return "none";
+    }
+    return info->backlight_command ? "command" : info->bl_dim ? "pwm" : "switch";
+}
+
 /* A stored string as a JSON value: NVS holds whatever the probe or an older
  * image wrote, so a quote, a backslash or a control byte becomes '.', at most
  * 31 bytes (every such field's own limit). */
@@ -224,7 +233,7 @@ bool device_info_json(const device_info_t *d, char *out, size_t n)
         }
         put(&w, "}");
     }
-    str(&w, "backlight", !d->bl_pin ? "none" : d->bl_dim ? "pwm" : "switch");
+    str(&w, "backlight", backlight_word(d));
     if (set(d->loader)) {
         str(&w, "loader", d->loader);
         str(&w, "loader_version", d->loader_version);
