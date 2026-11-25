@@ -40,8 +40,8 @@ SET = "psrtbench"
 SETDIR = PANEL / "sets" / "esp32s3" / SET
 BUILD = SETDIR / "build.psrt"
 SDK = SETDIR / "sdkconfig.psrt"
-FRAGS = ["sdkconfig.defaults", "sdkconfig.defaults.esp32s3", "sdkconfig.psram", str(HERE / "bench.sdkconfig")]
-GLASS_FRAGS = ["sdkconfig.defaults", "sdkconfig.defaults.esp32s3", "sdkconfig.psram", str(HERE / "bench.glass.sdkconfig")]
+FRAGMENTS = ["sdkconfig.defaults", "sdkconfig.defaults.esp32s3", "sdkconfig.psram", "sdkconfig.qemu-esp32s3", str(HERE / "bench.sdkconfig")]
+GLASS_FRAGMENTS = ["sdkconfig.defaults", "sdkconfig.defaults.esp32s3", "sdkconfig.psram", str(HERE / "bench.glass.sdkconfig")]
 OTA1, OTA1_SIZE = 0x320000, 0x300000        # panel/partitions.csv
 QDIR = Path(os.environ.get("PSRT_QEMU_DIR", "/opt/qplug"))
 QEMU_TAG = "esp-develop-9.2.2-20260417"      # the lab image's qemu-xtensa, rebuilt with --enable-plugins
@@ -91,28 +91,28 @@ def setup(_a):
     print(f"psramtrace: {q / 'build' / 'qemu-system-xtensa'} and {so}")
 
 
-def build(frags=None, bdir=None, sdk=None, comps=()):
-    frags, bdir, sdk = frags or FRAGS, bdir or BUILD, sdk or SDK
+def build(fragments=None, build_directory=None, sdk=None, components=()):
+    fragments, build_directory, sdk = fragments or FRAGMENTS, build_directory or BUILD, sdk or SDK
     env = dict(os.environ, PLUG_SET_VERSION=SET, CCACHE_DISABLE="1")
     env.pop("PANEL_OTA_KEY", None)
     if not (SETDIR / "components").is_dir():
         subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
                         "--name", SET], check=True, env=env)
-    digest = hashlib.sha256(b"".join((PANEL / f if not os.path.isabs(f) else Path(f)).read_bytes()
-                                     for f in frags)).hexdigest()
+    digest = hashlib.sha256(b"".join((PANEL / fragment if not os.path.isabs(fragment) else Path(fragment)).read_bytes()
+                                     for fragment in fragments)).hexdigest()
     stamp = sdk.with_name(sdk.name + ".sha256")
     if sdk.exists() and (not stamp.exists() or stamp.read_text() != digest):
         sdk.unlink()
-    cmd = (f"idf.py -C {PANEL} -B {bdir} -DIDF_TARGET=esp32s3 -DSDKCONFIG={sdk} "
-           f"-DSDKCONFIG_DEFAULTS='{';'.join(frags)}' "
-           f"-DEXTRA_COMPONENT_DIRS='{';'.join([f'{SETDIR}/components', f'{HERE}/wrap', *comps])}' "
+    command = (f"idf.py -C {PANEL} -B {build_directory} -DIDF_TARGET=esp32s3 -DSDKCONFIG={sdk} "
+           f"-DSDKCONFIG_DEFAULTS='{';'.join(fragments)}' "
+           f"-DEXTRA_COMPONENT_DIRS='{';'.join([f'{SETDIR}/components', f'{HERE}/wrap', *components])}' "
            f"-DPANEL_DEBUG_DUMP=ON -DPANEL_DEBUG_MODULES='{HERE}/bench_main.c' "
            f"-DNET_AGENT_IO_CAP=2048 -DSIM_LINE_MAX=6144 build")
-    if sh(cmd, env=env).returncode:
+    if sh(command, env=env).returncode:
         sys.exit("psramtrace: build failed")
     stamp.write_text(digest)
     for sub in ("merge_bin", "merge-bin"):
-        if sh(f"cd {bdir} && esptool.py --chip esp32s3 {sub} --fill-flash-size 16MB -o flash.bin @flash_args",
+        if sh(f"cd {build_directory} && esptool.py --chip esp32s3 {sub} --fill-flash-size 16MB -o flash.bin @flash_args",
               capture_output=True).returncode == 0:
             break
     else:
@@ -310,7 +310,7 @@ def glass(a):
     out.mkdir(parents=True, exist_ok=True)
     gb, gs = SETDIR / "build.glass", SETDIR / "sdkconfig.glass"
     if not a.no_build:
-        build(GLASS_FRAGS, gb, gs)
+        build(GLASS_FRAGMENTS, gb, gs)
     conf = sdkconf(gs)["sdkconfig"]
     if conf["SPIRAM_MODE_OCT"] != "y":
         sys.exit("psramtrace: the glass image is not octal; refusing")
@@ -371,13 +371,13 @@ def glass_report(a):
 def variant(a):
     """The image a run uses: the bench, or a variant (--frag/--component) in a build dir and sdkconfig of its own."""
     global BUILD, SDK
-    frags, comps = list(FRAGS), [str(Path(c).resolve()) for c in a.component or []]
-    if a.frag or comps:
-        tag = a.tag or "-".join([Path(f).stem for f in a.frag or []] + [Path(c).name for c in comps])
-        frags += [str(Path(f).resolve()) for f in a.frag or []]
+    fragments, components = list(FRAGMENTS), [str(Path(component).resolve()) for component in a.component or []]
+    if a.frag or components:
+        tag = a.tag or "-".join([Path(fragment).stem for fragment in a.frag or []] + [Path(component).name for component in components])
+        fragments += [str(Path(fragment).resolve()) for fragment in a.frag or []]
         BUILD, SDK = SETDIR / f"build.{tag}", SETDIR / f"sdkconfig.{tag}"
     if not a.no_build:
-        build(frags, BUILD, SDK, comps)
+        build(fragments, BUILD, SDK, components)
 
 
 def trace_pair(arg, a, out, plugin_args):

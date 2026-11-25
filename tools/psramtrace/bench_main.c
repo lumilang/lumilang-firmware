@@ -16,6 +16,7 @@
 #include "lumilang.h"
 #include "lumilang_debug.h"
 #include "lumilang_icons.h"
+#include "paint_meter.h"
 #include "images/icons_compiled.h"
 
 #define OUT(...) do { printf(__VA_ARGS__); fflush(stdout); } while (0)
@@ -172,37 +173,42 @@ static int32_t s_px, s_py;
 static bool s_pressed;
 static uint32_t tick_cb(void) { return s_ms; }
 
+/* FNV-1a of every flushed byte, and of the frame those flushes assemble (a shadow of the glass), which a band height does not change. */
+static uint32_t s_flush_hash = 2166136261u, s_bytes_flushed;
+static uint16_t *s_shadow;
+static int s_shadow_width, s_shadow_height;
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
-    (void) a;
-    (void) px;
+    const int width = a->x2 - a->x1 + 1, height = a->y2 - a->y1 + 1;
+    const uint32_t stride = lv_draw_buf_width_to_stride((uint32_t) width, LV_COLOR_FORMAT_RGB565);
+    for (int row = 0; row < height; row++) {
+        const uint8_t *line = px + (size_t) row * stride;
+        for (int offset = 0; offset < width * 2; offset++) s_flush_hash = (s_flush_hash ^ line[offset]) * 16777619u;
+        if (s_shadow && a->y1 + row < s_shadow_height) memcpy(s_shadow + (size_t) (a->y1 + row) * s_shadow_width + a->x1, line, (size_t) width * 2);
+    }
+    s_bytes_flushed += (uint32_t) width * height * 2;
     s_flushes++;
     lv_display_flush_ready(d);
 }
 
-static void read_cb(lv_indev_t *i, lv_indev_data_t *d)
-{
-    (void) i;
-    d->point.x = s_px;
-    d->point.y = s_py;
-    d->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    lumilang_input(s_px, s_py, s_pressed, lv_tick_get());
-}
 
 /* 33 ms of main.c's loop on a virtual clock */
 static void frame_run(void)
 {
     s_end += 33;
+    lumilang_input(s_px, s_py, s_pressed, lv_tick_get());   /* the panel feeds LumiLang itself; LVGL links no indev */
     while ((int32_t) (s_ms - s_end) < 0) {
         uint32_t w = lv_timer_handler();
         s_ms += w == 0 ? 5 : w > 100 ? 100 : w;
     }
 }
 
+uint32_t paint_meter[PAINT_METER_SLOTS];
 static int64_t s_t0;
 
 static void win_open(void)
 {
+    memset(paint_meter, 0, sizeof paint_meter);
     psrt_mark();
     s_t0 = esp_timer_get_time();
     ic_zero();
@@ -215,6 +221,14 @@ static void win_close(const char *kind, int idx, uint32_t f0)
     psrt_mark();
     OUT("@@W %lu %s %d %lu %lu %lld\n", (unsigned long) s_win++, kind, idx, (unsigned long) c,
         (unsigned long) (s_flushes - f0), (long long) us);
+    if (s_flushes != f0) {
+        uint32_t frame_hash = 2166136261u;
+        if (s_shadow) for (size_t index = 0; index < (size_t) s_shadow_width * s_shadow_height; index++) frame_hash = (frame_hash ^ s_shadow[index]) * 16777619u;
+        OUT("@@H %lu %s %d flush=%08lx frame=%08lx bytes=%lu\n", (unsigned long) (s_win - 1), kind, idx, (unsigned long) s_flush_hash, (unsigned long) frame_hash, (unsigned long) s_bytes_flushed);
+    }
+    OUT("@@M %lu %s %d", (unsigned long) (s_win - 1), kind, idx);
+    for (int slot = 0; slot < PAINT_METER_SLOTS; slot++) OUT(" %lu", (unsigned long) paint_meter[slot]);
+    OUT("\n");
     vTaskDelay(1);   /* outside the window: the idle task runs, as between a board's frames */
 }
 
@@ -232,31 +246,30 @@ static void phase(const char *name)
     psrt_phase();
 }
 
-static lv_display_t *display_open(int w, int h, int band, int dpi)
+static lv_display_t *display_open(int width, int height, int band, int dpi)
 {
     lv_init();
     lv_tick_set_cb(tick_cb);
-    lv_display_t *disp = lv_display_create(w, h);
-    lv_display_set_flush_cb(disp, flush_cb);
-    size_t bytes = (size_t) w * band * 2;
+    lv_display_t *display = lv_display_create(width, height);
+    lv_display_set_flush_cb(display, flush_cb);
+    size_t bytes = (size_t) width * band * 2;
     void *b1 = heap_caps_aligned_alloc(64, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     void *b2 = heap_caps_aligned_alloc(64, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     if (!b1 || !b2) {
         OUT("@@PSRT {\"fatal\":\"no internal DMA RAM for two %u B bands\"}\n", (unsigned) bytes);
         return NULL;
     }
-    lv_display_set_buffers(disp, b1, b2, (uint32_t) bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    lv_indev_t *ind = lv_indev_create();
-    lv_indev_set_type(ind, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(ind, read_cb);
-    lv_indev_set_display(ind, disp);
+    lv_display_set_buffers(display, b1, b2, (uint32_t) bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    s_shadow_width = width;
+    s_shadow_height = height;
+    s_shadow = heap_caps_calloc((size_t) width * height, 2, MALLOC_CAP_SPIRAM);
     lumilang_icons_set(&icons_compiled);
     lumilang_set_dpi(dpi);
     lumilang_set_shape("rect");
     lumilang_refresh_now();
     vTaskDelay(2);
-    return disp;
+    return display;
 }
 
 static void bench(const char *bundle)
@@ -283,8 +296,8 @@ static void bench(const char *bundle)
         "\"int_largest\":%u}\n", name, params, (unsigned) dl, (unsigned) heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
         (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
         (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
-    lv_display_t *disp = display_open(w, h, band, dpi);
-    if (!disp) return;
+    lv_display_t *display = display_open(w, h, band, dpi);
+    if (!display) return;
     OUT("@@PSRT {\"int_free_display\":%u}\n", (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     phase("boot");
 
@@ -292,8 +305,11 @@ static void bench(const char *bundle)
     uint32_t f0 = s_flushes;
     win_open();
     esp_err_t err = lumilang_load(doc, st0, &rep);
+    win_close("build", 0, f0);
+    f0 = s_flushes;
+    win_open();
     lumilang_refresh_now();
-    win_close("open", 0, f0);
+    win_close("draw", 0, f0);
     OUT("@@PSRT {\"open\":\"%s\",\"nodes\":%d,\"int_free\":%u,\"int_min\":%u}\n", esp_err_to_name(err), rep.nodes,
         (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
         (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
@@ -306,7 +322,7 @@ static void bench(const char *bundle)
     for (int i = 0; i < stat; i++) {
         f0 = s_flushes;
         win_open();
-        lv_obj_invalidate(lv_screen_active());
+        lumilang_redraw();
         lumilang_refresh_now();
         win_close("repaint", i, f0);
     }
