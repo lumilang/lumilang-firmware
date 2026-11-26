@@ -324,25 +324,8 @@
   "panel.backlight_active"
  ],
  "esp32_s3_box_3": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active",
   "touch.addr",
-  "touch.flipped",
-  "touch.rst"
- ],
- "esp32_s3_eye": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active"
+  "touch.flipped"
  ],
  "esp32_s3_usb_otg": [
   "panel.swap_xy",
@@ -520,31 +503,11 @@
   "touch.rst"
  ],
  "lilygo_tlora_pager": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "panel.backlight_active"
  ],
- "lilygo_twatch_s3": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active",
-  "touch.flipped"
- ],
  "lilygo_twatch_ultra": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
   "panel.backlight",
   "panel.backlight_active",
   "touch.flipped",
@@ -752,12 +715,7 @@
  ],
  "waveshare_esp32_p4_wifi6_touch_lcd_10_1": [
   "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
   "panel.backlight_active",
-  "panel.bits_per_pixel",
   "touch.flipped",
   "touch.rst"
  ],
@@ -907,16 +865,9 @@
   "touch.rst"
  ],
  "waveshare_esp32_s3_touch_amoled_206": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
   "panel.backlight",
   "panel.backlight_active",
-  "touch.addr",
-  "touch.flipped"
+  "touch.addr"
  ],
  "waveshare_esp32_s3_touch_amoled_2_16": [
   "panel.invert",
