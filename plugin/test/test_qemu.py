@@ -48,13 +48,25 @@ DISPLAY = ":97"
 TOLERANCE = 10
 
 
+def shipped_set():
+    return next(x["plugins"] for x in json.load(open(ROOT / "plugin/store/store.json"))["sets"]
+                if x["name"] == "shipped")
+
+
+def plugin_count(ids):
+    """What `@@SET ... "count"` reports: the set closed over its dependencies, as plugc composes it."""
+    sys.path.insert(0, str(ROOT / "plugin"))
+    import plugc
+    return len(plugc.resolve_for_target(ids, plugc.DEFAULT_TARGET)["plugins"])
+
+
 # Each case is one composed image. `absent` is as important as `widgets`: a
 # panel showing a plugin that should not be on screen is the failure this
 # architecture exists to prevent, and it looks exactly like success in a log.
 CASES = {
     "clock": {
         "set": ["clock-face"],
-        "serial": [r'"count":1', r'"id":"clock-face".*"started":true'],
+        "serial": [r'"count":{count}\b', r'"id":"clock-face".*"started":true'],
         "widgets": ["clock_time", "clock_note"],
         "absent": ["sonos_title", "dlna_title"],
         # The document asks for the `bg` token, so the corners are the one
@@ -83,7 +95,7 @@ CASES = {
     # @req UI-24
     "clockfaces": {
         "set": ["clock-faces"],
-        "serial": [r'"count":1', r'"id":"clock-faces".*"started":true'],
+        "serial": [r'"count":{count}\b', r'"id":"clock-faces".*"started":true'],
         "widgets": ["face", "sweep", "centre"],
         "absent": ["clock_time", "sonos_title"],
         "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
@@ -129,14 +141,13 @@ CASES = {
         "absent": ["sonos_title", "clock_time"],
         "pixels": [(4, 4, "#181008")],
     },
-    # calculator-wasm with the six real PANEL_SET members it ships with
-    # (build.yml, store.json's `shipped` set), opened from its launcher tile
+    # calculator-wasm with the members of store.json's `shipped` set (read at
+    # run time, so a member added there is composed here), opened from its launcher tile
     # (@req PLG-68). A whole sum: `+` and `=` sit half below calc_keys' edge
     # here, and read "23" while `espsim click` tapped their hidden centre (#555).
     "shipwasm": {
-        "set": ["launcher", "plugin-manager", "calculator-wasm", "clock-faces",
-                "mqtt-link", "samsung-tv", "lumilang-remote"],
-        "serial": [r'"count":10', r'"id":"calculator-wasm".*"started":true'],
+        "set": shipped_set(),
+        "serial": [r'"count":{count}\b', r'"id":"calculator-wasm".*"started":true'],
         "widgets": ["home_title", "open_calculator-wasm"],
         "absent": ["calc_readout"],
         "pixels": [(4, 4, "#181008")],
@@ -400,7 +411,7 @@ CASES = {
     },
     "sonos": {
         "set": ["sonos-remote"],
-        "serial": [r'"count":2', r'"id":"upnp-av".*"kind":"library"',
+        "serial": [r'"count":{count}\b', r'"id":"upnp-av".*"kind":"library"',
                    r'@@USES.*"cap":"upnp.av"'],
         "widgets": ["sonos_title", "btn_play", "sonos_vol"],
         "absent": ["dlna_title", "clock_time"],
@@ -408,7 +419,7 @@ CASES = {
     },
     "pair": {
         "set": ["sonos-remote", "dlna-renderer"],
-        "serial": [r'"count":3', r'"id":"dlna-renderer".*"started":true'],
+        "serial": [r'"count":{count}\b', r'"id":"dlna-renderer".*"started":true'],
         # Both apps are in this image and both started. Only one owns the
         # screen, and the other must not have drawn anything into it.
         #
@@ -696,7 +707,8 @@ def _check(name, case, fails, t0):
             return [err], time.time() - t0
 
         log = serial(case.get("settle", 0))
-        _assert_screen(fails, name, log, case["serial"], case["widgets"], case["absent"])
+        want = [p.replace("{count}", str(plugin_count(case["set"]))) for p in case["serial"]]
+        _assert_screen(fails, name, log, want, case["widgets"], case["absent"])
 
         _assert_texts(fails, name, "", case.get("texts", {}))
 
