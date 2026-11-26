@@ -844,10 +844,39 @@ static struct sim_lcd_panel s_panel_obj;
 static struct sim_lcd_i80 s_i80_obj;
 static struct sim_lcd_io *s_io_lcd;
 
+static int s_drawn_width, s_drawn_height;   /* the extent the probe drew to, the frame SIM_FRAME_PPM writes */
+
+/* @req WEB-106. SIM_FRAME_PPM=PATH: the controller's memory as the probe wrote it, over the extent it drew, one binary PPM a panel. */
+static void frame_write(void)
+{
+    const char *path = getenv("SIM_FRAME_PPM");
+    FILE *file = path && g_lcd.fb && s_drawn_width > 0 ? fopen(path, "wb") : NULL;
+    if (!file) {
+        return;
+    }
+    fprintf(file, "P6\n%d %d\n255\n", s_drawn_width, s_drawn_height);
+    for (int y = 0; y < s_drawn_height; y++) {
+        for (int x = 0; x < s_drawn_width; x++) {
+            uint16_t word = g_lcd.fb[(size_t) y * (size_t) g_lcd.fbw + (size_t) x];
+            uint8_t pixel[3] = {(uint8_t) ((word >> 11) * 255 / 31), (uint8_t) ((word >> 5 & 63) * 255 / 63), (uint8_t) ((word & 31) * 255 / 31)};
+            fwrite(pixel, 1, sizeof pixel, file);
+        }
+    }
+    fclose(file);
+}
+
+static void frame_extend(int right, int bottom)
+{
+    s_drawn_width = right > s_drawn_width && right <= g_lcd.fbw ? right : s_drawn_width;
+    s_drawn_height = bottom > s_drawn_height && bottom <= g_lcd.fbh ? bottom : s_drawn_height;
+}
+
 /* The panel object goes; the bus and its io (torn down separately, after it,
  * by probe_panel_down) keep their pins until their own del call. */
 static void lcd_forget(void)
 {
+    frame_write();
+    s_drawn_width = s_drawn_height = 0;
     free(g_lcd.fb);
     lcd_state_t keep = g_lcd;
     memset(&g_lcd, 0, sizeof(g_lcd));
@@ -1250,6 +1279,7 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
     HAL_DRIVE();
     (void) p;
     lcd_trace_draw(x0, y0, x1, y1);
+    frame_extend(x1, y1);
     const uint16_t *px = data;
     int w = x1 - x0;
     note_square(x0, y0, x1, y1, px[0]);

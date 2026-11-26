@@ -89,25 +89,27 @@ WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 ### 0.7 Display draw test
 
 `draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
-bars (kept for a service that still orders them), sixteen bit-stripes (stripe N is data bit N), a pure blue, red, green or white fill, or 48 px
+bars (kept for a service that still orders them), colour ramps (`stripes`, WEB-106), a pure blue, red, green or white fill, or 48 px
 white squares on black. One question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a
-millimetre question; `letter` (HW-163) draws one white F, 10 units tall, centred on black, and asks which of seven turns and mirrors of it the glass shows (`image.shape`; hello carries `"letter":true`). The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
+millimetre question; `letter` (HW-163) draws one white F, 10 units of a thirteenth of the short side tall, centred on black inside the inscribed circle, and asks which of seven turns and mirrors of it the glass shows (`image.shape`; hello carries `"letter":true`). The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
 drives nothing and reports `none`, meaning cannot test.
 
 The colour test (HW-111, HW-136) is the stripes, then the four fills in the order blue, red, green, white. A fill asks one question, which
 of black, white, grey, red, green, blue, cyan, magenta, yellow, another colour the person sees; the probe settles nothing from it (`obs` is
 empty). The server reads the four answers together: a swapped colour order, an inversion, swapped bytes or one dead channel each give a
-different row of four colours (SRV-80). The stripes offer ok, black, garbled, dark, again and unknown. `black` asks its own card
-(`draw.stripes.at`, 1-16 from the left; the stripe is the data bit position - 1); two cards keep each ask line under the 640-byte buffer
-(`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight pictures in all, then
-the answer is null. The `draw` record carries `at` (the follow-up's answer), `shown` and `obs`, the facts the answer settles, named for the
+different row of four colours (SRV-80). `stripes` draws red, green and blue ramps, each from black to the full colour, labelled R, G
+and B in white at the black end with a 0 above it, all inside the inscribed circle (`pl_ramps_pixel`), so a round glass shows it whole and
+the page's preview is the same picture: an inverted glass starts the ramps white, a red/blue swap shows the R ramp blue, a mirror shows
+the labels mirrored, and a stuck or swapped data line breaks a ramp into steps or bands. It offers ok, garbled, dark, again and unknown;
+which data line is at fault is no longer named (the sixteen bit-stripes did that, and nothing read it). Each ask line stays under the
+640-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight
+pictures in all, then the answer is null. The `draw` record carries `shown` and `obs`, the facts the answer settles, named for the
 service; a name the answer leaves open is absent:
 
 | name | values | settled by |
 |---|---|---|
 | `colour.order` | `rgb`, `bgr`, `unknown` | bars |
 | `colour.inverted` | `true`, `false`, `"unknown"` | bars |
-| `data.line_stuck_low` | bit index 0-15, or `null` | stripes `black` and its position; `null` when ok or the position is unknown |
 | `image.garbled` | `true`, `false` | bars or stripes that are noise or wrong |
 
 The probe only names; ranking on them is the service's. `rgb.scan` is not ported (parked).
@@ -1178,7 +1180,7 @@ separates faults the previous one merges.
 |---|---|
 | **solid red** | colour-order faults — BGR or a byte swap shows blue (a green fill then says which), inversion shows cyan |
 | **four bars** | "no pixels at all" from "pixels land but wrong" — bars only appear if addressing works |
-| **16 bit-stripes** | *which data line*. Stripe N is lit by data bit N alone |
+| **16 bit-stripes** | *which data line*. Stripe N is lit by data bit N alone (retired: `draw stripes` draws WEB-106's ramps, §0.7) |
 | **corner squares** | mirrors, offsets, and wrong resolution |
 
 The stripe pattern is the one that names a wire. In RGB565 the bits are five

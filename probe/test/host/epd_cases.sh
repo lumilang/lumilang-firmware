@@ -18,7 +18,7 @@ none() {   # ENVIRONMENT ANSWERS NEEDLE COMMAND...: the transcript must not hold
 }
 # One picture each, one refresh each: the squares, bars and stripes where the frame puts them (white pixels, top left, bottom right, edges along the first row).
 one '' draw.corner=tl "\"pattern\":\"corner\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"tl\"|\"refreshes\":1}|epd_frames=400x300:white=2304,tl=1,br=0,edges=1${NL}" "$SSD" "$SSD_PINS" 'draw corner hold=1000'
-one '' draw.letter=ok "\"pattern\":\"letter\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"ok\"|epd_frames=400x300:white=25000,tl=0,br=0,edges=0${NL}" "$SSD" "$SSD_PINS" 'draw letter hold=1000'
+one '' draw.letter=ok "\"pattern\":\"letter\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"ok\"|epd_frames=400x300:white=21160,tl=0,br=0,edges=0${NL}" "$SSD" "$SSD_PINS" 'draw letter hold=1000'
 one '' draw.corners=both "\"pattern\":\"corners\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"both\"|epd_frames=400x300:white=4608,tl=1,br=1,edges=1${NL}" "$SSD" "$SSD_PINS" 'draw corners hold=1000'
 one '' draw.bars=garbled "\"pattern\":\"bars\",\"map\":\"nm-epd-420\",\"drawn\":true|epd_frames=400x300:white=60000,tl=0,br=1,edges=3${NL}" "$SSD" "$SSD_PINS" 'draw bars hold=1000'
 one '' draw.stripes=ok "\"pattern\":\"stripes\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"ok\"|epd_frames=400x300:white=60000,tl=0,br=1,edges=15${NL}" "$SSD" "$SSD_PINS" 'draw stripes hold=1000'
@@ -29,7 +29,7 @@ none '' draw.corner=tl 'draw.corner:panel=1' "$SSD" "$SSD_PINS" 'draw corner hol
 # A backlight pin a map names for an e-paper is never driven.
 one '' draw.corner=tl "pins_ever_driven=5${NL}|\"drawn\":true" "$SSD" 'lamp map sig=2,1,-1,46,4,5,38,6' 'draw corner hold=1000'
 # BUSY that never falls, or a callback that never comes: failed, nothing asked, nothing left held.
-one SIM_EPD_STUCK=1 '' "\"pattern\":\"corner\",\"map\":\"nm-epd-420\",\"drawn\":\"failed\",\"answer\":null,\"at\":null,\"mm\":-1,\"failed\":[],\"hold_ms\":1000,\"shown\":1|\"refreshes\":1}|pins_left_driven=${NL}|asked_state=${NL}" "$SSD" "$SSD_PINS" 'draw corner hold=1000'
+one SIM_EPD_STUCK=1 '' "\"pattern\":\"corner\",\"map\":\"nm-epd-420\",\"drawn\":\"failed\",\"answer\":null,\"mm\":-1,\"failed\":[],\"hold_ms\":1000,\"shown\":1|\"refreshes\":1}|pins_left_driven=${NL}|asked_state=${NL}" "$SSD" "$SSD_PINS" 'draw corner hold=1000'
 one SIM_EPD_SILENT=1 '' "\"drawn\":\"failed\",\"answer\":null|\"refreshes\":1}|pins_left_driven=${NL}|asked_state=${NL}" "$SSD" "$SSD_PINS" 'draw corner hold=1000'
 # Three refreshes a session, kept across `lamp map clear`; the fourth is refused, said, and spends nothing.
 A=draw.corner=tl,draw.corner=tl,draw.corner=tl,draw.corner=tl

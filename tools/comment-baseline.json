@@ -4152,12 +4152,6 @@
    "lines": 10,
    "words": 124
   },
-  "probe/main/display.c::b91d0e094e": {
-   "file": "probe/main/display.c",
-   "line": 1520,
-   "lines": 19,
-   "words": 164
-  },
   "probe/main/display.c::f3c544edb1": {
    "file": "probe/main/display.c",
    "line": 307,
@@ -4172,13 +4166,13 @@
   },
   "probe/main/logic.h::2f1d70bd03": {
    "file": "probe/main/logic.h",
-   "line": 214,
+   "line": 215,
    "lines": 12,
    "words": 136
   },
   "probe/main/logic.h::52772499c4": {
    "file": "probe/main/logic.h",
-   "line": 23,
+   "line": 24,
    "lines": 8,
    "words": 108
   },
@@ -4274,19 +4268,19 @@
   },
   "probe/main/probe.h::0d388cca08": {
    "file": "probe/main/probe.h",
-   "line": 488,
+   "line": 472,
    "lines": 9,
    "words": 125
   },
   "probe/main/probe.h::4accc34cbe": {
    "file": "probe/main/probe.h",
-   "line": 282,
+   "line": 266,
    "lines": 7,
    "words": 101
   },
   "probe/main/probe.h::d58b21b77c": {
    "file": "probe/main/probe.h",
-   "line": 319,
+   "line": 303,
    "lines": 11,
    "words": 132
   },
@@ -4370,7 +4364,7 @@
   },
   "tools/mksite.py::42419f24c2": {
    "file": "tools/mksite.py",
-   "line": 557,
+   "line": 570,
    "lines": 24,
    "words": 246
   },
@@ -4418,7 +4412,7 @@
   },
   "tools/test_boards.py::6bebc13da3": {
    "file": "tools/test_boards.py",
-   "line": 48,
+   "line": 49,
    "lines": 19,
    "words": 195
   },
@@ -4448,6 +4442,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5170,
+ "measured": 5166,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

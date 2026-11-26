@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "xpt2046_fit.h"   /* board_io: the panel's fit, one copy (HW-152) */
 
@@ -50,8 +51,8 @@ const char *pl_ask_escape_label(void);
 /* The free-text follow-up, asked only when the escape is taken. */
 const char *pl_ask_escape_question(void);
 
-/* Longest list is the stripe position (16 and unknown); a list at the cap is asked unescaped. */
-#define PL_ASK_MAX_OPTIONS  17   // namecheck: ok pl_ prefixes every name of logic.h
+/* Longest list is the colours (11) and the escape; a list at the cap is asked unescaped. */
+#define PL_ASK_MAX_OPTIONS  12   // namecheck: ok pl_ prefixes every name of logic.h
 #define PL_ASK_SAID_MAX  160
 
 /* Which slot of sig[] holds the backlight.
@@ -406,4 +407,11 @@ void touch_mark_centre(int corner, int width, int height, int *x, int *y);
 int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres);
 /* Whether a tap at (dx, dy) from the centre is within `reach` pixels. */
 bool touch_within(int dx, int dy, int reach);
+/* @req end */
+
+/* ---- the colour ramps `draw stripes` draws (WEB-106) ---------------------- */
+/* @req WEB-106 begin */
+/* The RGB565 word at (x, y) of a width x height screen: red, green and blue ramps from black, each labelled R, G or B at its black end, a 0 above
+ * that end, white on black, all inside the inscribed circle. */
+uint16_t pl_ramps_pixel(int width, int height, int x, int y);
 /* @req end */

@@ -1127,31 +1127,39 @@ static void draw_done(void)
     probe_ask_settle_after(pl_settle_ms(rgb ? &s_rgb_timing : NULL));
 }
 
-/* Clock one prepared strip down the whole panel, then let it go. The strip
- * itself is the only thing the two callers below disagree about, and they had
- * a line-for-line copy of everything after it. `sent` is reported so a refusal
- * can say how far it got. */
-static bool draw_strips(uint16_t *buf, int *sent_out)
+/* @req HW-136 SPI has no peripheral swap (i80's io flag does it), so swap_bytes=1 swaps here, as the panel's LVGL format does. */
+static void strip_swap(uint16_t *buf)
+{
+    for (size_t pixel_index = 0; s_swap_bytes && s_up->bus == BUS_SPI && pixel_index < (size_t) s_up->width * STRIP_ROWS; pixel_index++) {
+        buf[pixel_index] = __builtin_bswap16(buf[pixel_index]);
+    }
+}
+
+/* Clock a full-width strip down the whole panel, then free it: the one prepared strip each time, or what `paint` writes
+ * into it for rows top to top + rows - 1. `sent` is reported so a refusal can say how far it got. */
+static bool draw_strips(uint16_t *buf, int *sent_out, void (*paint)(uint16_t *strip, int top, int rows))
 {
     int sent = 0;
     esp_err_t err = ESP_OK;
-    /* @req HW-136 SPI has no peripheral swap (i80's io flag does it), so swap_bytes=1 swaps here, as the panel's LVGL format does. */
-    if (s_swap_bytes && s_up->bus == BUS_SPI) {
-        for (size_t pixel_index = 0; pixel_index < (size_t) s_up->width * STRIP_ROWS; pixel_index++) {
-            buf[pixel_index] = __builtin_bswap16(buf[pixel_index]);
-        }
+    if (!paint) {
+        strip_swap(buf);
     }
     for (int y = 0; y < s_up->height && err == ESP_OK; y += STRIP_ROWS) {
         int h = (y + STRIP_ROWS > s_up->height) ? s_up->height - y : STRIP_ROWS;
+        if (paint) {
+            paint(buf, y, h);
+            strip_swap(buf);
+        }
         err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);
         if (err == ESP_OK) {
             sent++;
         }
+        if (err == ESP_OK && paint && !s_sync_draw) {   /* the next paint would overwrite a strip still on its way out */
+            xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
+        }
     }
-    /* Wait for every queued transfer before the buffer goes away - unless the
-     * draws were synchronous, in which case there is no callback to wait for
-     * and this would be `sent` full timeouts of doing nothing. */
-    for (int i = 0; !s_sync_draw && i < sent; i++) {
+    /* A synchronous draw has no callback to wait for: this would be `sent` full timeouts of doing nothing. */
+    for (int strip = paint ? sent : 0; !s_sync_draw && strip < sent; strip++) {
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(buf);
@@ -1180,7 +1188,7 @@ bool probe_fill(uint16_t colour)
         buf[i] = colour;
     }
     int sent = 0;
-    if (draw_strips(buf, &sent)) {
+    if (draw_strips(buf, &sent, NULL)) {
         return true;
     }
     probe_emitf("{\"t\":\"err\",\"msg\":\"the panel refused a draw\","
@@ -1208,7 +1216,7 @@ bool probe_bars(void)
             buf[row * s_up->width + x] = BAR[(x * 4) / s_up->width];
         }
     }
-    return draw_strips(buf, NULL);
+    return draw_strips(buf, NULL, NULL);
 }
 
 /* @req HW-163 begin */
@@ -1516,47 +1524,27 @@ bool probe_panel_reapply(void)
 }
 
 
-/*
- * Sixteen vertical stripes, stripe N lit only by data bit N.
- *
- * This is the one pattern that turns "the colours look wrong" into "wire
- * number nine". In RGB565 the bits are five blue, six green, five red, so a
- * working bus draws five blue stripes darkest-to-brightest, then six green,
- * then five red - a shape a person can describe without knowing anything
- * about pixel formats.
- *
- * Every data-bus fault has a distinct signature in it:
- *   a stuck-low line   one black stripe, and its position is the bit number
- *   a stuck-high line  every stripe tinted with that bit's colour
- *   two lines swapped  the brightness order breaks - a bright stripe sits
- *                      among dim ones
- *   halves swapped     the colour groups arrive in the wrong order
- *
- * A solid fill can show none of these: it is one colour, and one colour
- * cannot say which of sixteen wires is wrong.
- */
-bool probe_bit_stripes(void)
+/* @req WEB-106 begin */
+static void ramps_paint(uint16_t *strip, int top, int rows)
+{
+    for (int row = 0; row < rows; row++) {
+        for (int x = 0; x < s_up->width; x++) {
+            strip[row * s_up->width + x] = pl_ramps_pixel(s_up->width, s_up->height, x, top + row);
+        }
+    }
+}
+
+/* Red, green and blue ramps from a labelled black end (pl_ramps_pixel): inverted glass starts them white, a red/blue swap shows R blue,
+ * and a stuck or swapped data line breaks a ramp into steps or bands. */
+bool probe_ramps(void)
 {
     if (!panel_drawable()) {
         return false;
     }
-    int w = s_up->width;
-    size_t px = (size_t) w * STRIP_ROWS;
-    uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
-    if (!buf) {
-        return false;
-    }
-    for (int row = 0; row < STRIP_ROWS; row++) {
-        for (int x = 0; x < w; x++) {
-            int bit = (x * 16) / w;               /* 0..15 left to right */
-            buf[row * w + x] = (uint16_t) (1u << bit);
-        }
-    }
-    /* The third copy of the strip loop until @req HW-26 gave them all a
-     * reason to agree: this one draws and is then asked about, so it has to
-     * arm the settle gate exactly as the other two do. */
-    return draw_strips(buf, NULL);
+    uint16_t *buf = heap_caps_malloc((size_t) s_up->width * STRIP_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);
+    return buf && draw_strips(buf, NULL, ramps_paint);
 }
+/* @req end */
 
 /* ---- display_id: the controller's id, read on the staged map before any picture ------------------------------ */
 /* @req HW-112 begin */

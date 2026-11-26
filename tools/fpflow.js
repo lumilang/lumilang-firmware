@@ -1675,8 +1675,8 @@ function lampQuestion(step, translate) {
 }
 // @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
 const LETTER_ASKED = ['ok', 'mirror_x', 'unknown'];
-const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.letter', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes', 'draw.stripes.at'];
-const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.letter': 'letter', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes'};
+const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.letter', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes'];
+const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.letter': 'letter', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes'};
 // @req WEB-88 - colour answers in the order people tell apart best, red and green late; the others keep the probe's order.
 const COLOUR_TILES = ['blue', 'yellow', 'white', 'black', 'cyan', 'magenta', 'grey', 'red', 'green'];
 const tileRank = value => (COLOUR_TILES.includes(value) ? COLOUR_TILES.indexOf(value) : COLOUR_TILES.length + (value === 'unknown' ? 1 : 0));
@@ -1713,15 +1713,8 @@ function barsQuestion(step, translate) {
 }
 // What the probe drew, drawn again beside the question; the colours are the ones it writes (display.c), the blink runs at the period it was told.
 const BAR_COLOURS = ['red', 'green', 'blue', 'white'], FILL_COLOURS = {'fill-blue': 'blue', 'fill-red': 'red', 'fill-green': 'green', 'fill-white': 'white'};
-const STRIPE_COUNT = 16, STRIPE_GROUPS = [{bits: 5, channel: 2}, {bits: 6, channel: 1}, {bits: 5, channel: 0}];   // RGB565 from bit 0: blue, green, red
-// The colour a stripe shows: its bit's weight, 0-255, in the one channel its group lights.
-function stripeColour(position) {
-  let bit = position - 1, group = 0;
-  while (bit >= STRIPE_GROUPS[group].bits) bit -= STRIPE_GROUPS[group++].bits;
-  const channels = [0, 0, 0];
-  channels[STRIPE_GROUPS[group].channel] = Math.round(255 * Math.pow(2, bit) / (Math.pow(2, STRIPE_GROUPS[group].bits) - 1));
-  return 'rgb(' + channels.join(',') + ')';
-}
+// @req WEB-106 - the ramps `draw stripes` draws (probe logic.c pl_ramps_pixel): each from black under the 0 to the full colour, its label at the black end.
+const RAMPS = [['R', '#ff0000'], ['G', '#00ff00'], ['B', '#0000ff']];
 function previewHtml(preview, tx) {
   const frame = (kind, description, inner, extra) => '<div class="fpprev" data-preview="' + kind + '"' + (extra || '') + ' role="img" aria-label="' + description + '">' + inner + '</div>';
   if (preview.kind === 'steady') return frame('steady', tx('preview.steady.alt'), '<span class="fpsw" data-colour="white"></span>');
@@ -1741,8 +1734,8 @@ function previewHtml(preview, tx) {
   if (preview.kind === 'corner') return frame('corner', tx('preview.corner.alt'), '<span class="fpsw" data-colour="black"><i class="fpcorner"></i></span>');
   if (FILL_COLOURS[preview.kind]) return frame(preview.kind, tx('preview.' + preview.kind + '.alt'), '<span class="fpsw" data-colour="' + FILL_COLOURS[preview.kind] + '"></span>');
   if (preview.kind === 'stripes') {
-    const stripes = Array.from({length: STRIPE_COUNT}, (_, index) => '<span class="fpsw" data-position="' + (index + 1) + '" style="background:' + stripeColour(index + 1) + '">' + (index + 1) + '</span>');
-    return frame('stripes', tx('preview.stripes.alt'), stripes.join(''));
+    const ramps = RAMPS.map(([label, colour]) => '<span class="fpramp" data-ramp="' + label + '"><b>' + label + '</b><i style="background:linear-gradient(to right,#000,' + colour + ')"></i></span>');
+    return frame('stripes', tx('preview.stripes.alt'), '<span class="fpsw" data-colour="black"><span class="fpramp-zero">0</span>' + ramps.join('') + '</span>');
   }
   return '';
 }

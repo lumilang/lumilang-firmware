@@ -1,7 +1,7 @@
 // @req WEB-68
 // @req HW-111
 // The cards of the lamp and the colour checks: the page's own words in both languages, a preview of what the probe drew with an alternative text, a
-// blink that runs at the period the probe was told, the stripes numbered for the position card, and "I do not know" on each; planted slips turn them red.
+// blink that runs at the period the probe was told, the ramps from black with their labels, and "I do not know" on each; planted slips turn them red.
 
 'use strict';
 const fs = require('fs');
@@ -14,12 +14,15 @@ const drawStep = pattern => ({kind: 'draw', commands: ['lamp map clear', 'lamp m
 const open = (pattern, options = {}) => fpSession(Object.assign({fp: BOARD, identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [drawStep(pattern)]})}, options));
 const html = page => page.step();
 const attributes = (page, name) => Array.from(html(page).matchAll(new RegExp(name + '="([^"]*)"', 'g')), found => found[1]);
+// @req WEB-106 - the preview's ramps: R, G, B from the top, each from black to its full colour, and the 0 over their black end.
+const rampsDrawn = page => attributes(page, 'data-ramp').join() === 'R,G,B' && html(page).includes('class="fpramp-zero">0<')
+  && ['#ff0000', '#00ff00', '#0000ff'].every(colour => html(page).includes('linear-gradient(to right,#000,' + colour + ')'));
 const buttons = page => Array.from(html(page).matchAll(/<button[^>]*id="fpAnswer\d+"[^>]*>([^<]*)<\/button>/g), found => found[1]);
 const WORDS = {
   'en-US': {bars: 'Four vertical bars, from left to right: red, green, blue, white.', question: 'Do you see coloured vertical stripes on the screen?', labels: ['Yes, coloured stripes', 'No, the screen is dark or empty', 'Something else, such as noise or other shapes', 'I do not know'],
-            fill: {blue: 'A completely blue screen.', red: 'A completely red screen.', green: 'A completely green screen.', white: 'A completely white screen.'}, stripes: 'Sixteen vertical stripes numbered 1 to 16', at: 'Which stripe is black, counting from the left?', steady: 'A fully lit white screen.', blink: 'takes 1 s', blinkTwo: 'takes 2 s'},
+            fill: {blue: 'A completely blue screen.', red: 'A completely red screen.', green: 'A completely green screen.', white: 'A completely white screen.'}, stripes: 'Three ramps on black, labelled R, G and B', steady: 'A fully lit white screen.', blink: 'takes 1 s', blinkTwo: 'takes 2 s'},
   'de-DE': {bars: 'Vier senkrechte Balken, von links nach rechts: Rot, Grün, Blau, Weiß.', question: 'Siehst du farbige senkrechte Streifen auf dem Bildschirm?', labels: ['Ja, farbige Streifen', 'Nein, der Bildschirm ist dunkel oder leer', 'Etwas anderes, zum Beispiel Rauschen oder andere Formen', 'Ich weiß es nicht'],
-            fill: {blue: 'Ein ganz blauer Bildschirm.', red: 'Ein ganz roter Bildschirm.', green: 'Ein ganz grüner Bildschirm.', white: 'Ein ganz weißer Bildschirm.'}, stripes: 'Sechzehn senkrechte Streifen', at: 'Welcher Streifen ist schwarz, von links gezählt?', steady: 'Ein voll leuchtender weißer Bildschirm.', blink: 'dauert 1 s', blinkTwo: 'dauert 2 s'}};
+            fill: {blue: 'Ein ganz blauer Bildschirm.', red: 'Ein ganz roter Bildschirm.', green: 'Ein ganz grüner Bildschirm.', white: 'Ein ganz weißer Bildschirm.'}, stripes: 'Drei Verläufe auf Schwarz, links mit R, G und B', steady: 'Ein voll leuchtender weißer Bildschirm.', blink: 'dauert 1 s', blinkTwo: 'dauert 2 s'}};
 
 // What a bars card must show, as booleans; the planted slips below each turn one false.
 const barsChecks = async (language, mutate) => {
@@ -94,20 +97,14 @@ module.exports = async function drawScenarios({check, scenario}) {
     check(tilesOf.slice(0, 4).map(tile => tile.value).join() === 'blue,yellow,white,black' && tilesOf.slice(7, 9).map(tile => tile.value).join() === 'red,green', 'blue, yellow, white, black first and red, green late: ' + tilesOf.map(tile => tile.value));
   });
 
-  await scenario('the stripes card numbers sixteen stripes; black asks the position on a card of sixteen numbered buttons and unknown, each answer reaches the probe', async function stripes() {
+  await scenario('the stripes card shows the R, G and B ramps from black under a 0, as the probe draws them, and five answers that reach the probe', async function stripes() {
     for (const [language, words] of Object.entries(WORDS)) {
       const page = await open('stripes', {page: {lang: language}});
-      check(attributes(page, 'data-position').join() === Array.from({length: 16}, (_, index) => index + 1).join() && attributes(page, 'aria-label')[0].includes(words.stripes) && buttons(page).length === 6,
-            language + ': sixteen numbered stripes and six answers: ' + buttons(page).join(' | '));
-      page.click('fpAnswer1');   // black
+      check(rampsDrawn(page) && attributes(page, 'aria-label')[0].includes(words.stripes) && buttons(page).length === 5,
+            language + ': three ramps from black and five answers: ' + buttons(page).join(' | '));
+      page.click('fpAnswer0');   // ok
       await page.clock.advance(100);
-      const numbers = buttons(page);
-      check(plain(page).join(' ').includes(words.at) && numbers.slice(0, 16).join() === Array.from({length: 16}, (_, index) => String(index + 1)).join() && numbers.length === 17 && attributes(page, 'data-position').length === 16,
-            language + ': the position card: ' + numbers.join(','));
-      page.click('fpAnswer6');   // 7
-      await page.clock.advance(100);
-      const record = asked(page).flatMap(body => body.probe || []).find(row => row.t === 'draw');
-      check(page.sim.sent.includes('@1 black') && page.sim.sent.includes('@2 7') && (!record || record.at === '7'), language + ': black, then 7: ' + page.sim.sent.slice(-3).join(' | '));
+      check(page.sim.sent.includes('@1 ok'), language + ': ok reaches the probe: ' + page.sim.sent.slice(-2).join(' | '));
     }
   });
 
@@ -149,8 +146,8 @@ module.exports = async function drawScenarios({check, scenario}) {
       const results = await barsChecks('en-US', [[from, to]]);
       check(!results[index], 'the mutant stays caught: ' + name + ' ' + results.join());
     }
-    const stripes = await open('stripes', {page: {mutate: [['(index + 1) + \'">\' + (index + 1)', '(index + 1) + \'">\' + index']]}});
-    check(!html(stripes).includes('>16</span>'), 'the mutant that numbers the stripes from 0 shows no 16');
+    const whiteStart = await open('stripes', {page: {mutate: [['linear-gradient(to right,#000,', 'linear-gradient(to right,#fff,']]}});
+    check(!rampsDrawn(whiteStart), 'the mutant whose ramps start white is caught');
     const rate = await consentPage({page: {mutate: [["animation-duration:' + preview.rate + 'ms", "animation-duration:1000ms"]]}, svc: fpSession.service({candidates: [STRONG],
       steps: [SCAN, Object.assign({}, BLINKING('5:1'), {commands: BLINKING('5:1').commands.slice(0, 2).concat(['lamp pins=5:1 white=1 hold=20000 blink=2000'])})]})});
     rate.click('fpTry');

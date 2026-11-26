@@ -217,9 +217,8 @@ bool probe_pins_known(const struct probe_board_s *b);
 bool probe_fill(uint16_t colour);
 bool probe_bars(void);
 bool probe_letter(void);
-/* 16 stripes, one per data bit - a dead wire shows as a black stripe whose
- * position is its bit number. */
-bool probe_bit_stripes(void);
+/* `draw stripes`: red, green and blue ramps from a labelled black end. @req WEB-106 */
+bool probe_ramps(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 
@@ -261,21 +260,6 @@ bool probe_panel_reapply(void);
 void probe_panel_invert(bool on);
 void probe_panel_gap(int x, int y);
 
-/* The refinement ladder run once pixels are on the glass. */
-
-/* @req HW-4. The sixteen bit-stripes drawn on the panel that is up, and what
- * the operator says of their order. Four solid bars cannot see two lines
- * swapped inside a channel or a channel reversed; these can, down to the
- * lines bright enough to see. `group` is 0 blue, 1 green, 2 red for
- * REVERSED. UNDRAWN when the panel refused the draw. */
-typedef enum {
-    PROBE_STRIPES_OK,
-    PROBE_STRIPES_REVERSED,
-    PROBE_STRIPES_ORDER,
-    PROBE_STRIPES_JUMBLED,
-    PROBE_STRIPES_STOP,
-    PROBE_STRIPES_UNDRAWN,
-} probe_stripes_t;
 void probe_drive_low(const int *pins, int n);
 void probe_release(const int *pins, int n);
 void probe_release_one(int gpio);

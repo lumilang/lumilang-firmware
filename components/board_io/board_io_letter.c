@@ -5,7 +5,7 @@ void board_io_letter_rects(int width, int height, board_io_letter_rect_t out[BOA
 {
     /* Stem, top arm, middle arm, in units from the box's top left; the box is 8 wide and 10 tall. */
     static const int UNITS[BOARD_IO_LETTER_RECTS][4] = {{0, 0, 2, 10}, {2, 0, 6, 2}, {2, 4, 4, 2}};
-    int unit = (width < height ? width : height) / 12;
+    int unit = (width < height ? width : height) / 13;   /* the box half-diagonal is 6.4 units, inside a round glass of the short side */
     int left = (width - 8 * unit) / 2, top = (height - 10 * unit) / 2;
     for (int index = 0; index < BOARD_IO_LETTER_RECTS; index++) {
         out[index] = (board_io_letter_rect_t) {left + UNITS[index][0] * unit, top + UNITS[index][1] * unit, UNITS[index][2] * unit, UNITS[index][3] * unit};

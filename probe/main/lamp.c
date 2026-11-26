@@ -409,13 +409,8 @@ static const probe_option_t COLOURS[] = {
     {"unknown", "I do not know"},
 };
 static const probe_option_t STRIPES[] = {
-    {"ok", "Dimming smoothly"}, {"black", "One black stripe"}, {"garbled", "Something looks wrong"}, {"dark", "Nothing"},
+    {"ok", "Each ramp from black to its colour"}, {"garbled", "Something looks wrong"}, {"dark", "Nothing"},
     {"again", "Draw it again"}, {"unknown", "I do not know"},
-};
-static const probe_option_t STRIPE_AT[] = {
-    {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}, {"8", "8"}, {"9", "9"},
-    {"10", "10"}, {"11", "11"}, {"12", "12"}, {"13", "13"}, {"14", "14"}, {"15", "15"}, {"16", "16"},
-    {"unknown", "I do not know"},
 };
 static const probe_option_t CORNER[] = {
     {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}, {"none", "No square"}, {"unknown", "I do not know"},
@@ -437,7 +432,7 @@ static const probe_option_t MILLIMETRES[] = {
 
 static const draw_pattern_t PATTERNS[] = {
     {"bars", "draw.bars", "Four bars were drawn, left to right. What colours do you see?", BARS, 7, 0},
-    {"stripes", "draw.stripes", "Sixteen stripes, three colour groups each dimming to the right. What do you see?", STRIPES, 6, 0},
+    {"stripes", "draw.stripes", "Three ramps, R, G and B, each from black under the 0 to full red, green and blue. What do you see?", STRIPES, 5, 0},
     {"blue", "draw.blue", "The whole panel is filled with pure BLUE. Which colour do you see?", COLOURS, 11, 0x001F},
     {"red", "draw.red", "The whole panel is filled with pure RED. Which colour do you see?", COLOURS, 11, 0xF800},
     {"green", "draw.green", "The whole panel is filled with pure GREEN. Which colour do you see?", COLOURS, 11, 0x07E0},
@@ -457,7 +452,7 @@ static bool draw_picture(const draw_pattern_t *pattern)
         return probe_bars();
     }
     if (!strcmp(name, "stripes")) {
-        return probe_bit_stripes();
+        return probe_ramps();
     }
     if (!strcmp(name, "letter")) {
         return probe_letter();
@@ -476,23 +471,13 @@ static const struct {
     {"bars", "inverted_bgr", "\"colour.order\":\"bgr\",\"colour.inverted\":true"},
     {"bars", "garbled", "\"image.garbled\":true"},
     {"bars", "unknown", "\"colour.order\":\"unknown\",\"colour.inverted\":\"unknown\""},
-    {"stripes", "ok", "\"image.garbled\":false,\"data.line_stuck_low\":null"},
+    {"stripes", "ok", "\"image.garbled\":false"},
     {"stripes", "garbled", "\"image.garbled\":true"},
 };
 
-/* `black` names the line by the position the person gave: stripe n from the left is bit n - 1. */
-static void draw_observed(char *out, size_t size, const char *pattern, const char *answer, const char *at)
+static void draw_observed(char *out, size_t size, const char *pattern, const char *answer)
 {
     out[0] = '\0';
-    if (!strcmp(pattern, "stripes") && !strcmp(answer, "black")) {
-        int position = at ? atoi(at) : 0;
-        char bit[12] = "null";
-        if (position >= 1 && position <= 16) {
-            snprintf(bit, sizeof bit, "%d", position - 1);
-        }
-        snprintf(out, size, "\"image.garbled\":true,\"data.line_stuck_low\":%s", bit);
-        return;
-    }
     if (!strcmp(pattern, "letter") && strcmp(answer, "none") && strcmp(answer, "unknown") && answer[0]) {
         snprintf(out, size, "\"image.shape\":\"%s\"", answer);   /* "ok" is the F upright */
         return;
@@ -504,27 +489,24 @@ static void draw_observed(char *out, size_t size, const char *pattern, const cha
     }
 }
 
-static void draw_record(const draw_pattern_t *pattern, const char *drawn, const char *answer, const char *at, int millimetres,
+static void draw_record(const draw_pattern_t *pattern, const char *drawn, const char *answer, int millimetres,
                         unsigned long long failed, int hold_ms, int shown)
 {
-    char failed_list[64], quoted[16] = "null", quoted_at[16] = "null", observed[96];
+    char failed_list[64], quoted[16] = "null", observed[96];
     pl_join_bits(failed_list, sizeof failed_list, failed);
     if (answer) {
         snprintf(quoted, sizeof quoted, "\"%s\"", answer);
     }
-    if (at) {
-        snprintf(quoted_at, sizeof quoted_at, "\"%s\"", at);
-    }
-    draw_observed(observed, sizeof observed, pattern->name, answer ? answer : "", at);
+    draw_observed(observed, sizeof observed, pattern->name, answer ? answer : "");
     /* The drawn word and the flags it went out under, so a colour that matches no row can be told from a swap the bus never applied. */
     bool swapped = s_map.swap_bytes && (s_map.bus == PL_BUS_SPI || s_map.bus == PL_BUS_I80);
     char refreshes[24] = "";   /* @req HW-98: an e-paper's record says how many of the session's refreshes are spent */
     if (probe_epaper_map(&s_map)) {
         snprintf(refreshes, sizeof refreshes, ",\"refreshes\":%d", probe_epd_refreshes());
     }
-    probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"at\":%s,\"mm\":%d,\"failed\":[%s],"
+    probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"mm\":%d,\"failed\":[%s],"
                 "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s},\"rgb565\":%u,\"bus\":\"%s\",\"bgr\":%d,\"invert\":%d,\"swap_bytes\":%d,\"swap_applied\":%d%s}",
-                pattern->name, s_map.id, drawn, quoted, quoted_at, millimetres, failed_list, hold_ms, shown, observed, pattern->fill,
+                pattern->name, s_map.id, drawn, quoted, millimetres, failed_list, hold_ms, shown, observed, pattern->fill,
                 pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped, refreshes);
 }
 
@@ -571,19 +553,14 @@ static int draw_asked(const draw_pattern_t *pattern, int hold_ms, int *shown, co
     return answer >= 0 && !strcmp(pattern->options[answer].value, "again") ? -1 : answer;
 }
 
-/* The follow-up card an answer calls for: the black stripe's position, the corners' millimetres. */
-static const char *draw_followed(const draw_pattern_t *pattern, int answer, int hold_ms, int *millimetres)
+/* The corners' follow-up card: how far off the squares sit. */
+static int draw_millimetres(const draw_pattern_t *pattern, int answer, int hold_ms)
 {
-    const char *value = answer >= 0 ? pattern->options[answer].value : "";
-    if (!strcmp(pattern->name, "stripes") && !strcmp(value, "black")) {
-        int pick = probe_ask("draw.stripes.at", "Counting from the left, which stripe is black?", PROBE_UI_BUTTONS, STRIPE_AT, sizeof STRIPE_AT / sizeof STRIPE_AT[0], hold_ms);
-        return pick >= 0 ? STRIPE_AT[pick].value : NULL;
+    if (pattern->options != CORNERS || answer < 1 || answer > 4) {
+        return -1;
     }
-    if (pattern->options == CORNERS && answer >= 1 && answer <= 4) {
-        int pick = probe_ask("draw.mm", "About how far off is it?", PROBE_UI_BUTTONS, MILLIMETRES, sizeof MILLIMETRES / sizeof MILLIMETRES[0], hold_ms);
-        *millimetres = pick >= 0 && pick < 5 ? atoi(MILLIMETRES[pick].value) : -1;
-    }
-    return NULL;
+    int pick = probe_ask("draw.mm", "About how far off is it?", PROBE_UI_BUTTONS, MILLIMETRES, sizeof MILLIMETRES / sizeof MILLIMETRES[0], hold_ms);
+    return pick >= 0 && pick < 5 ? atoi(MILLIMETRES[pick].value) : -1;
 }
 
 /* `draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS]`: the staged map up with its power enables, one picture, one question. */
@@ -595,21 +572,21 @@ void probe_draw_command(char *words)
         return;
     }
     if (!probe_driver_check(&s_map)) {
-        draw_record(pattern, "\"none\"", NULL, NULL, -1, 0, hold_ms, 0);
+        draw_record(pattern, "\"none\"", NULL, -1, 0, hold_ms, 0);
         return;
     }
     if (s_map.bus == PL_BUS_RGB) {
         probe_rgb_consent();
     }
     unsigned long long failed = 0;
-    int shown = 0, millimetres = -1, answer = -1;
+    int shown = 0, answer = -1;
     const char *drawn = "\"failed\"";
     if (probe_epaper_map(&s_map) || map_up(&failed)) {
         answer = draw_asked(pattern, hold_ms, &shown, &drawn, &failed);
     }
-    const char *at = draw_followed(pattern, answer, hold_ms, &millimetres);
+    int millimetres = draw_millimetres(pattern, answer, hold_ms);
     map_down();
-    draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, at, millimetres, failed, hold_ms, shown);
+    draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, millimetres, failed, hold_ms, shown);
 }
 
 /* `display_id`: the staged map's power enables held while its controller id is read (HW-112). */

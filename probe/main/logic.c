@@ -1028,3 +1028,42 @@ bool touch_within(int dx, int dy, int reach)
     return (long) dx * dx + (long) dy * dy <= (long) reach * reach;
 }
 /* @req end */
+
+/* @req WEB-106 begin */
+/* 5x7 glyphs, a row a byte, bit 4 the left column: 0 over the black end, then the labels R, G and B. */
+static const uint8_t RAMP_GLYPHS[4][7] = {
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
+    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11},
+    {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F},
+    {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E},
+};
+static const uint8_t RAMP_TOP_LEVEL[3] = {31, 63, 31};
+static const uint8_t RAMP_SHIFT[3] = {11, 5, 0};
+
+/* 1 where glyph `glyph` is lit at (across, down) from its top left, 0 where unlit, -1 outside its box. */
+static int ramp_glyph(int glyph, int across, int down, int scale)
+{
+    if (across < 0 || across >= 5 * scale || down < 0 || down >= 7 * scale) {
+        return -1;
+    }
+    return RAMP_GLYPHS[glyph][down / scale] >> (4 - across / scale) & 1;
+}
+
+/* A box of 0.84 by 0.5 of the short side has its corners at 0.489 of it from the centre, inside the inscribed circle. */
+uint16_t pl_ramps_pixel(int width, int height, int x, int y)
+{
+    int side = width < height ? width : height;
+    int scale = side / 80 + (side < 80), row_height = 10 * scale, box_width = side * 84 / 100;
+    int left = (width - box_width) / 2, top = (height - 4 * row_height) / 2, ramp_left = left + 7 * scale;
+    int row = (y - top + row_height) / row_height - 1, down = y - top - row * row_height;
+    if (row < 0 || row > 3 || x < left || x >= left + box_width) {
+        return 0;
+    }
+    int glyph = ramp_glyph(row, x - (row ? left : ramp_left), down - (row_height - 7 * scale) / 2, scale);
+    if (glyph >= 0 || row == 0 || x < ramp_left || down < scale || down >= row_height - scale) {
+        return glyph > 0 ? 0xFFFF : 0;
+    }
+    int channel = row - 1, span = left + box_width - ramp_left;
+    return (uint16_t) ((x - ramp_left) * RAMP_TOP_LEVEL[channel] / (span - 1) << RAMP_SHIFT[channel]);
+}
+/* @req end */
