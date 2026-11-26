@@ -1,11 +1,8 @@
 {
  "adafruit_feather_esp32s3_tft": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset"
+  "panel.mirror_y"
  ],
  "arduino_esp32_s3_box": [
   "panel.invert",
@@ -512,6 +509,7 @@
   "touch.flipped"
  ],
  "lilygo_t_embed": [
+  "panel.rgb_order",
   "panel.mirror_x",
   "panel.backlight_active"
  ],
@@ -556,11 +554,7 @@
   "touch.rst"
  ],
  "m5_atom_s3": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
   "panel.offset",
   "panel.backlight_active"
  ],
@@ -574,16 +568,12 @@
  ],
  "m5stack_atoms3": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
   "panel.backlight_active"
  ],
  "m5stack_core_s3": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -593,12 +583,9 @@
   "touch.flipped"
  ],
  "m5stickc_plus2": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "panel.backlight_active"
  ],
  "makerfabs_esp32s3_tft_touch_parallel16": [
@@ -609,10 +596,8 @@
  ],
  "odroid_go": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
-  "panel.mirror_y",
   "panel.offset"
  ],
  "seeed_ee04_75": [
@@ -1024,11 +1009,15 @@
   "touch.flipped",
   "touch.rst"
  ],
- "wifiboy_pro": [
+ "wifiboy_mini": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
+  "panel.mirror_y"
+ ],
+ "wifiboy_pro": [
+  "panel.invert",
+  "panel.swap_xy",
   "panel.mirror_y",
   "panel.offset"
  ],
