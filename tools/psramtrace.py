@@ -93,7 +93,7 @@ def setup(_a):
 
 def build(fragments=None, build_directory=None, sdk=None, components=()):
     fragments, build_directory, sdk = fragments or FRAGMENTS, build_directory or BUILD, sdk or SDK
-    env = dict(os.environ, PLUG_SET_VERSION=SET, CCACHE_DISABLE="1")
+    env = dict(os.environ, PLUG_SET_VERSION=SET)
     env.pop("PANEL_OTA_KEY", None)
     if not (SETDIR / "components").is_dir():
         subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",

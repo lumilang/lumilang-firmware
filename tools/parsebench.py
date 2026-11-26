@@ -155,7 +155,7 @@ def load_corpus(path):
 def build_image(tier):
     target = lumilangcompare.TARGETS[tier]
     environment = dict(os.environ, PANEL_DEBUG_MODULES=str(BENCH.relative_to(ROOT)), PLUG_DEBUG_COMPONENTS=str(WRAP.relative_to(ROOT)),
-                       CCACHE_DISABLE="1", CMAKE_BUILD_PARALLEL_LEVEL="4", IDF_PY_BUILD_JOBS="4", MAKEFLAGS="-j4", **target["env"])
+                       CMAKE_BUILD_PARALLEL_LEVEL="4", IDF_PY_BUILD_JOBS="4", MAKEFLAGS="-j4", **target["env"])
     done = subprocess.run([sys.executable, str(ROOT / "plugin" / "plugc.py"), "--target", target["chip"], "build", "launcher",
                            "--name", "parsebench"], env=environment, cwd=ROOT, capture_output=True, text=True)
     if done.returncode:
