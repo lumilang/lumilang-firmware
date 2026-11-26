@@ -2,7 +2,7 @@
 """test_cap_python_dev - the dev Python session (docs/architecture/dev-python-session.md) on the host: the real
 MicroPython built as a PANEL_DEV_PYTHON=1 image builds it (genembed.py's dev package), cap_python.c and the
 python_dev_*.c files, real_cap_https.c over libcurl against a loopback HTTP server started here, the real cap_i2c
-over fake_cap_i2c's mock SHT3x, cap_network's adapter over fake_cap_network, the real cap_ble over fake_cap_ble's mock
+over fake_cap_i2c's mock SHT3x, cap_network's adapter over fake_cap_network, cap_ssdp's over the real cap_ssdp.c and loopback responders, the real cap_ble over fake_cap_ble's mock
 radio (CAP_PYTHON_BLE, as in a set that composes it), and test_cap_python_dev.c's transport, consumer and renderer
 doubles. Bounds are compiled smaller (a stall ends in 1.5 s, not 60).
 
@@ -18,6 +18,7 @@ import hashlib
 import http.server
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -122,6 +123,40 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.reply(200 if ok else 401, f"{size} {digest.hexdigest()}".encode() if ok else b"no")
 
 
+SSDP_ZONE_PLAYER = "urn:schemas-upnp-org:device:ZonePlayer:1"
+SSDP_TARGET: list = []   # cap_ssdp's group and port, moved onto the loopback responders by start_ssdp_responders()
+
+
+def start_ssdp_responders() -> None:
+    """Two Sonos-shaped responders, each its own source, answering a ZonePlayer M-SEARCH and nothing else."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener.bind(("127.0.0.1", 0))
+    second = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    second.bind(("127.0.0.1", 0))
+
+    def reply(room: str, port: int) -> bytes:
+        return (f"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age = 1800\r\nEXT:\r\n"
+                f"LOCATION: http://127.0.0.1:{port}/xml/device_description.xml\r\nST: {SSDP_ZONE_PLAYER}\r\n"
+                + (f"USN: uuid:RINCON_{room}::{SSDP_ZONE_PLAYER}\r\n" if room else "") + "\r\n").encode()
+
+    crowd = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(32)]   # with `second`, one past the bound
+    for member in crowd:
+        member.bind(("127.0.0.1", 0))
+
+    def answer():
+        while True:
+            datagram, sender = listener.recvfrom(2048)
+            if f"ST: {SSDP_ZONE_PLAYER}".encode() in datagram:
+                listener.sendto(reply("KITCHEN", 1400), sender)
+                second.sendto(reply("", 1401), sender)
+            elif b"ST: ssdp:all" in datagram:
+                for port, member in enumerate([second, *crowd], start=2000):
+                    member.sendto(reply("", port), sender)
+
+    threading.Thread(target=answer, daemon=True).start()
+    SSDP_TARGET[:] = ['-DCAP_SSDP_ADDR="127.0.0.1"', f"-DCAP_SSDP_PORT={listener.getsockname()[1]}"]
+
+
 def dev_package() -> Path | None:
     env = dict(os.environ, PANEL_DEV_PYTHON="1")
     made = subprocess.run([sys.executable, str(CAP / "genembed.py")], capture_output=True, text=True, env=env)
@@ -133,7 +168,7 @@ def dev_package() -> Path | None:
 
 def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: str, defines=(), libs=()) -> Path | None:
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DPANEL_DEV_PYTHON=1", "-DCAP_PYTHON_BLE=1",
-             *BOUNDS, *defines,
+             *BOUNDS, *SSDP_TARGET, *defines,
              *sanitize(), *[f"-I{include}" for include in includes]]
     return link_python(out, ours, theirs, flags, name, link=["-pthread"], libs=[*libs, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
@@ -146,6 +181,7 @@ def session_sources(swap=None) -> list:
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
+                   CAPS / "cap_ssdp" / "cap_ssdp_python.c", CAPS / "cap_ssdp" / "cap_ssdp.c", HOST / "fakes" / "fake_wall_clock.c",
                    CAPS / "cap_ble" / "cap_ble_python.c", CAPS / "cap_ble" / "cap_ble.c", HOST / "fakes" / "fake_cap_ble.c",
                    HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c"]
 
@@ -163,7 +199,7 @@ def build_render(out: Path) -> Path | None:
     includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
                 ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
-                CAPS / "cap_ble" / "include", HOST / "fakes"]
+                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes"]
     library = harness.build_lvgl(quiet=True)
     # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
@@ -176,7 +212,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     if not package:
         return None
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test"]
+                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test"]
     ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev")
 
@@ -261,6 +297,7 @@ def main() -> int:
     if not line_bounds_agree() or not build_gate_holds():
         return 1
     mutants = "--no-mutants" not in args
+    start_ssdp_responders()
     cases = [arg for arg in args if not arg.startswith("--")]
     class Quiet(http.server.ThreadingHTTPServer):
         def handle_error(self, request, client_address):   # a client closing a 5 MB answer early is a case, not a fault

@@ -18,6 +18,7 @@
 #include "cap_i2c.h"
 #include "cap_python.h"
 #include "cap_python_dev.h"
+#include "esp_log.h"
 #include "fakes.h"
 #include "python_dev.h"
 #include "python_dev_event.h"
@@ -769,6 +770,32 @@ static void case_network(void)
     fake_network_reset();
 }
 
+/* cap_ssdp.c's log gate, which host_shim.c would own; this build does not link it. */
+esp_log_level_t host_log_level = ESP_LOG_WARN;
+
+/* @req PLG-116 */
+static void case_ssdp(void)
+{
+    run_script("s1", "import lumilang\nfor hit in sorted(lumilang.ssdp.search('urn:schemas-upnp-org:device:ZonePlayer:1', 600)):\n"
+               "    print(hit[0], '|' + hit[1] + '|')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("http://127.0.0.1:1400/xml/device_description.xml "
+                                        "|uuid:RINCON_KITCHEN::urn:schemas-upnp-org:device:ZonePlayer:1|\n")
+           && out_has("http://127.0.0.1:1401/xml/device_description.xml ||\n"),
+       "search() lists both responders with their USNs (%s)", c.done_detail);
+    run_script("s2", "import lumilang\nprint(lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300))\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("[]\n"), "a type nobody answers is [] (%s)", c.done_detail);
+    run_script("s3", "import lumilang\nlumilang.ssdp.search('ssdp:all', 99)\n", NULL, 1, 3000);
+    ok(out_has("ValueError: ssdp: timeout_ms is 100..5000"), "a timeout under 100 ms is refused (%s)", c.done_detail);
+    run_script("s4", "import lumilang\nprint(len(lumilang.ssdp.search('ssdp:all', 1500)))\n", NULL, 1, 4000);
+    ok(!strcmp(c.done, "ok") && out_has("32\n"), "33 responders are listed as 32, the bound (%s)", c.done_detail);
+    run_script("s5", "import lumilang\nlumilang.ssdp.search('ssdp:all\\r\\nMAN: x', 300)\n", NULL, 1, 3000);
+    ok(out_has("ValueError: ssdp: st is 1..128 bytes on one line"), "a target with a line break is refused (%s)", c.done_detail);
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    run_script("s6", "import lumilang\nlumilang.ssdp.search('ssdp:all', 300)\n", NULL, 1, 3000);
+    ok(out_has("OSError: ssdp: no network, or no route for the M-SEARCH"), "no network is an OSError (%s)", c.done_detail);
+    fake_tcp_set_up(ESP_OK);
+}
+
 /* @req PLG-109 */
 static void case_ble(void)
 {
@@ -1003,7 +1030,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };
 

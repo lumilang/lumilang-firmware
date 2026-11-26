@@ -12,6 +12,9 @@
 
 #include "esp_err.h"
 
+/* Distinct responders one search dedupes (512 B of its stack); past them a responder may be reported twice. */
+#define CAP_SSDP_MAX_SOURCES 32
+
 /* Called once per responder. Returning false stops the search early. */
 typedef bool (*cap_ssdp_hit_t)(const char *location, const char *usn,
                                void *user);

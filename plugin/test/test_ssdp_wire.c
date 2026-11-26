@@ -16,17 +16,9 @@
 
 #include "cap_ssdp.h"
 #include "esp_log.h"
-#include "esp_timer.h"
 
-/* cap_ssdp.c's two links into host_shim.c, without its FreeRTOS emulation. */
+/* cap_ssdp.c's log gate, which host_shim.c would own; fake_wall_clock.c is its clock. */
 esp_log_level_t host_log_level = ESP_LOG_WARN;
-
-int64_t esp_timer_get_time(void)
-{
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (int64_t) tv.tv_sec * 1000000 + tv.tv_usec;
-}
 
 static int checks, fails;
 

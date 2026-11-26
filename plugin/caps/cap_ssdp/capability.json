@@ -5,6 +5,7 @@
   "component": "cap_ssdp",
   "header": "cap_ssdp.h",
   "wasm_header": "cap_ssdp_wasm.h",
+  "python_source": "cap_ssdp_python.c",
   "summary": "SSDP M-SEARCH discovery on the local segment.",
   "requires": [{ "cap": "tcp", "range": "^1.0" }],
   "exposes": ["cap_ssdp_search"],

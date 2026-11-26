@@ -222,7 +222,7 @@ run test_cap_ble_mitm_capture
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.
 $CC -o "$OUT/test_ssdp_wire" test_ssdp_wire.c ../caps/cap_ssdp/cap_ssdp.c \
-    ../host/fakes/fake_cap_tcp.c \
+    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_wall_clock.c \
     -I../caps/cap_ssdp/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes \
     -DCAP_SSDP_ADDR='"127.0.0.1"' -DCAP_SSDP_PORT=41900

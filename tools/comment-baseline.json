@@ -1980,12 +1980,6 @@
    "lines": 10,
    "words": 113
   },
-  "plugin/caps/cap_ssdp/cap_ssdp.c::1ba5570bae": {
-   "file": "plugin/caps/cap_ssdp/cap_ssdp.c",
-   "line": 51,
-   "lines": 10,
-   "words": 116
-  },
   "plugin/caps/cap_ssdp/cap_ssdp.c::54fb53067d": {
    "file": "plugin/caps/cap_ssdp/cap_ssdp.c",
    "line": 1,

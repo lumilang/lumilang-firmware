@@ -48,18 +48,8 @@ static const char *TAG = "cap.ssdp";
 #define SSDP_ADDR CAP_SSDP_ADDR
 #define SSDP_PORT CAP_SSDP_PORT
 
-/* Retries, and how many distinct responders one search remembers. Both are
- * PLG-45: reference-implementations/sonos/README.md measured a real,
- * actively-playing Sonos zone answering only 9 of 12 solo M-SEARCHes and
- * found that raising the burst from 3 to 8 bought nothing further, and
- * reference-implementations/samsung-tv/samsung.py - the reference client
- * against a real Samsung TV - already sends 3 before it listens. A source
- * past the SSDP_MAX_SOURCESth distinct one a search hears from is not
- * deduped against - 32 stack-local entries (512 bytes) is well past any
- * home network's device count, so this bounds a search's own stack rather
- * than actually limiting anything a real network is expected to hit. */
+/* A real Sonos zone answered 9 of 12 solo M-SEARCHes and a burst of 8 bought nothing over 3 (PLG-45). */
 #define SSDP_SEND_ATTEMPTS 3
-#define SSDP_MAX_SOURCES 32
 
 /* Case-insensitive header lookup. SSDP responders disagree about the case of
  * "LOCATION" in practice, and a case-sensitive match silently finds nothing —
@@ -158,7 +148,7 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
      * it that many times. Dedupe by source address across the whole search
      * instead, so a caller sees each responder once regardless of how many
      * of the three attempts it heard. */
-    struct sockaddr_in seen[SSDP_MAX_SOURCES];
+    struct sockaddr_in seen[CAP_SSDP_MAX_SOURCES];
     int nseen = 0;
 
     char buf[768], location[192], usn[128];
@@ -182,7 +172,7 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         if (!header(buf, "USN", usn, sizeof(usn))) {
             usn[0] = '\0';
         }
-        if (nseen < SSDP_MAX_SOURCES) {
+        if (nseen < CAP_SSDP_MAX_SOURCES) {
             seen[nseen++] = from;
         }
         hits++;

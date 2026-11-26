@@ -19,6 +19,7 @@
 
 #include "cap_i2c_python.h"
 #include "cap_network_python.h"
+#include "cap_ssdp_python.h"
 #if CAP_PYTHON_BLE
 #include "cap_ble_python.h"
 #endif
@@ -268,6 +269,7 @@ static const mp_rom_map_elem_t dev_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_http), MP_ROM_PTR(&python_dev_http_module) },
     { MP_ROM_QSTR(MP_QSTR_i2c), MP_ROM_PTR(&i2c_python_module) },
     { MP_ROM_QSTR(MP_QSTR_network), MP_ROM_PTR(&network_python_module) },
+    { MP_ROM_QSTR(MP_QSTR_ssdp), MP_ROM_PTR(&ssdp_python_module) },
 #if CAP_PYTHON_BLE
     { MP_ROM_QSTR(MP_QSTR_ble), MP_ROM_PTR(&ble_python_module) },
 #endif
