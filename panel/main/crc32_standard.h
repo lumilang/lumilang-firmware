@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(ESP_PLATFORM) && defined(__has_include) && __has_include("esp_rom_crc.h")
+#ifdef ESP_PLATFORM
 #include "esp_rom_crc.h"
 static inline uint32_t crc32_standard(const void *bytes, size_t size)
 {

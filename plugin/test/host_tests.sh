@@ -441,7 +441,7 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     ../../panel/components/json_stream/json_stream.c \
     -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
     -I../caps/cap_wasm/include -I../caps/cap_control/include \
-    -I../caps/cap_ws/include -I../caps/cap_keep/include \
+    -I../caps/cap_ws/include -I../caps/cap_keep/include -DFAKES_HAVE_WS=1 \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../../panel/components/plug/include \
     -I../host/shim -I../host/core -I../host/fakes -I../host/platform \

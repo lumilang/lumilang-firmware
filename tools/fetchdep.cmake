@@ -16,6 +16,9 @@ function(fetchdep pin)
         message(FATAL_ERROR "fetchdep: ${pin} and ${first} are both named "
                             "'${name}'; rename one")
     endif()
+    if(NOT first)
+        set_property(GLOBAL APPEND PROPERTY fetchdep_pins "${pin}")   # ccache_namespace.cmake's input
+    endif()
     set_property(GLOBAL PROPERTY fetchdep_pin_${name} "${pin}")
     # Several components may read one pin; declare and watch it once.
     FetchContent_GetProperties(${name})

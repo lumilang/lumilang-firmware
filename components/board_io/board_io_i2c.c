@@ -1,5 +1,5 @@
 /* A board's I2C buses, one per SDA/SCL pair, on the ports the chip has, each leased and counted. @req HW-48 @req HW-159 */
-#if __has_include("driver/i2c_master.h")   /* empty on the host tier */
+#ifdef ESP_PLATFORM   /* empty off ESP-IDF; test_board_io_i2c.c defines it over test/i2c_stub/ */
 #include "board_io_i2c.h"
 
 #include <pthread.h>

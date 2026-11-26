@@ -323,18 +323,9 @@ void fake_network_self(const char *address, const char *mask, const char *gatewa
 
 /* -------------------------------------------------------------- websocket */
 
-/* Only a set that actually links cap_ws has its header on the include path,
- * and fake_ws_fail() needs cap_ws_err_t to be a type rather than a number.
- * The same reason fake_reset.c makes every reset weak: a set that asked for
- * none of this still has to compile. */
-#if defined(__has_include)
-#  if __has_include("cap_ws.h")
-#    include "cap_ws.h"
-#    define FAKES_HAVE_WS 1
-#  endif
-#endif
-
+/* FAKES_HAVE_WS: the build's -D for a set whose include path has cap_ws.h (harness.py fake_flags()); fake_reset.c's weak resets keep the rest compiling. */
 #ifdef FAKES_HAVE_WS
+#include "cap_ws.h"
 /* Declare a host:port that will accept an upgrade. Everything else refuses. */
 void fake_ws_listen(const char *host, int port);
 void fake_ws_fail(cap_ws_err_t why);

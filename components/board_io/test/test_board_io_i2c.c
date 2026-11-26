@@ -2,7 +2,7 @@
  * The bus layer against a fake i2c_master driver: one bus per pin pair, ports handed out in order, none past the chip's
  * high-power count, a lease counted and the last release closing the bus, a timeout resets the bus and nothing else does.
  *
- *     for hp in 1 2; do cc -Wall -Wextra -Werror -pthread -DTEST_HP=$hp -o test_board_io_i2c test_board_io_i2c.c ../board_io_i2c.c \
+ *     for hp in 1 2; do cc -Wall -Wextra -Werror -pthread -DESP_PLATFORM -DTEST_HP=$hp -o test_board_io_i2c test_board_io_i2c.c ../board_io_i2c.c \
  *        -Ii2c_stub -I../include -I../../../plugin/host/shim && ./test_board_io_i2c; done
  */
 #include <stdio.h>

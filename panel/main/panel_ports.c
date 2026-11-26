@@ -1,7 +1,7 @@
 /* The board's plugin buses and ports (board_ports.h), served to cap_i2c and cap_uart. @req HW-58 */
 #include "panel_ports.h"
 
-#if __has_include("driver/i2c_master.h")   /* empty off ESP-IDF, as panel_display.c is (HW-40) */
+#ifdef ESP_PLATFORM   /* empty off ESP-IDF, as panel_display.c is (HW-40) */
 
 #include <stdio.h>
 #include <string.h>

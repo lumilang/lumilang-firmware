@@ -24,7 +24,7 @@
 /* ---- CRC32 (poly 0xEDB88320, the standard/zlib one), bit-by-bit - the
  * table is written a few hundred bytes at a time, on mount/write/defrag
  * only, so a lookup table isn't worth the code size. ---- */
-#if defined(ESP_PLATFORM) && defined(__has_include) && __has_include("esp_rom_crc.h")   /* on a chip: the mask ROM routine, the same value (panel/main/crc32_standard.h) */
+#ifdef ESP_PLATFORM   /* on a chip: the mask ROM routine, the same value (panel/main/crc32_standard.h) */
 #include "esp_rom_crc.h"
 static uint32_t crc32_compute(const void *data, size_t length) {
     return esp_rom_crc32_le(0, (const uint8_t *)data, (uint32_t)length);

@@ -1,0 +1,4 @@
+# Files of our own that may keep a __has_include (CI-56; why and when: tools/has_include_check.py's header).
+# Each entry: `path` (one tracked file) and `reason` (why no ESP_PLATFORM, CONFIG_* or -D can say it, and why the
+# probed header can never appear after the file's first compile). Vendor trees are not scanned and need no entry.
+allow: []
