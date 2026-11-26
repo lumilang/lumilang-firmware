@@ -418,8 +418,6 @@
   "panel.backlight_active"
  ],
  "esp32_s3touchlcd2p8": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -745,14 +743,10 @@
   "panel.offset"
  ],
  "tft_espi_setup302_waveshare_esp32s3_gc9a01": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
   "touch.addr",
-  "touch.flipped",
   "touch.rst"
  ],
  "tft_espi_setup44_ttgo_cameraplus": [
@@ -838,7 +832,6 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.backlight_active",
   "panel.bits_per_pixel",
   "touch.flipped"
  ],
@@ -859,7 +852,6 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.backlight_active",
   "panel.bits_per_pixel",
   "touch.addr",
   "touch.flipped"
