@@ -223,12 +223,17 @@ async function installJudged(P, kept) {
   await settle(P);
 }
 
+// A published page writes its own probe over any build it does not serve (WEB-42): the stand-in on the port is named among its probes, as the one it just wrote would be.
+function servingStandIn(html, build) {
+  return html.replace(new RegExp('"(probeBuilds|probeCurrent)": \\[(\\s*\\])?', 'g'), (list, key, empty) => `"${key}": [${JSON.stringify(build)}${empty ? ']' : ', '}`);
+}
+
 // A page whose serial port is a probe process, booted, with Start detection pressed: a probe answering `hello` is used as it is.
 async function serialPage(makeProbe, booted, environment, api, html, probeBuild = BUILD) {
   let probe = null;
   const standIn = name => ({file: name, text: standInImage('0.1.0+testpage', 'probe', probeBuild)});
   const served = [standIn('probe-esp32.bin'), standIn('probe-esp32s3.bin'), {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
-  const harnessPage = loadPage({html, builds: served, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
+  const harnessPage = loadPage({html: html && servingStandIn(html, probeBuild), builds: served, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
   await harnessPage.ready;
   if (harnessPage.$('detectOpen').onclick) harnessPage.click('detectOpen');   // a page from before the cards shows Start detection at once
   if (!(await pumpUntil(harnessPage, () => harnessPage.choice().includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
@@ -364,7 +369,7 @@ async function identifyPage({fingerprint, library, api, qemu, host, replay, publ
   if (qemu) return serialPage(clock => qemuProbe(clock, qemu), qemuBooted, environment, base, html);
   if (host) return serialPage(clock => hostProbe(clock, host, desk), () => true, environment, base, html);
   if (replay) return serialPage(clock => new ReplayProbe(clock, replay), () => true, environment, base, html, REPLAY_BUILD);
-  return fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: desk ? deskSteps(probeSteps()) : probeSteps(), agree: !desk, page: {html}});
+  return fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: desk ? deskSteps(probeSteps()) : probeSteps(), agree: !desk, page: {html: html && servingStandIn(html, BUILD)}});
 }
 
 // Each candidates answer the service gave: its status, candidate, lines served and the step it named.
