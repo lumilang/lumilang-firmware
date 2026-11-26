@@ -644,7 +644,7 @@
   },
   "k8s/esp32-lab/tiny-template.yml::903302abdf": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 845,
+   "line": 844,
    "lines": 11,
    "words": 120
   },
@@ -4409,18 +4409,6 @@
    "line": 557,
    "lines": 24,
    "words": 246
-  },
-  "tools/mksite.py::534aed8782": {
-   "file": "tools/mksite.py",
-   "line": 2209,
-   "lines": 17,
-   "words": 171
-  },
-  "tools/mksite.py::b187f73e28": {
-   "file": "tools/mksite.py",
-   "line": 1632,
-   "lines": 22,
-   "words": 207
   },
   "tools/mkstore.py::4ad0cba4f2": {
    "file": "tools/mkstore.py",

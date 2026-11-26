@@ -1553,6 +1553,7 @@ scenario('with the AI still running the card waits on the session, then asks onc
         'one more candidates request once no call runs, and the finding shown: ' + page.step().slice(0, 300));
 });
 
+// @req WEB-70
 scenario('not_recognised offers a support request in its primary slot, Get help beside it: an optional address under one privacy line, no consent box, sent with the key (WEB-70)', async function notRecognisedSupport() {
   const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED)});
   check(page.$('slotPrimary').innerHTML.includes('id="fpAskSupport"') && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the request in the primary slot, Get help beside it: ' + page.$('slotPrimary').innerHTML);

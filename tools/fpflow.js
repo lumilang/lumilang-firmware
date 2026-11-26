@@ -2526,7 +2526,7 @@ async function romSession(flasher, choose, baud, slower) {
 // A chosen board: its own panel image beside the probe, or the refusal that stops before anything is erased (no image that fits; a second write that could not carry NVS).
 function boardFirst(flasher, chip, flash, psram, combinedFor) {
   const own = boardBuild(flasher.board.classes || flasher.board.builds, chip, flash.mb, psram, (flasher.board.builds || [])[0]);
-  if (!own) return {build: null};
+  if (!own) return {build: null, why: flasher.say('flash.toosmall', {mb: flash.mb})};
   const combined = combinedFor(panelDirectory(own));
   if (!combined && (!own.nvs || own.nvs.refused)) return {build: null, why: (own.nvs && own.nvs.refused) || flasher.say('flash.nonvs')};
   return {combined};
