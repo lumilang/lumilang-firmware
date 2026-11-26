@@ -27,7 +27,6 @@
  ],
  "cyd_2432s028_ili9342": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -35,8 +34,6 @@
   "panel.rst"
  ],
  "cyd_2432s028r_2usb": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -198,49 +195,37 @@
   "touch.rst"
  ],
  "esp32_1732s019": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "touch.controller",
   "touch.addr",
   "touch.flipped",
   "touch.rst"
  ],
  "esp32_1732s019c": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "touch.flipped"
  ],
  "esp32_2432s022c": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
-  "touch.addr",
   "touch.flipped"
  ],
  "esp32_2432s022n": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset"
  ],
  "esp32_2432s024": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
   "touch.controller",
@@ -250,33 +235,24 @@
  ],
  "esp32_2432s024c": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
-  "touch.addr",
-  "touch.flipped"
+  "panel.offset"
  ],
  "esp32_2432s024r": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset"
  ],
  "esp32_2432s028rv3": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset"
  ],
  "esp32_2432s032c": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -284,16 +260,12 @@
   "touch.flipped"
  ],
  "esp32_2432s032n": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset"
  ],
  "esp32_2432s032r": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -301,12 +273,9 @@
  ],
  "esp32_3248s035c": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
-  "touch.flipped"
+  "panel.offset"
  ],
  "esp32_4827s043c": [
   "panel.invert",
@@ -694,9 +663,7 @@
  ],
  "sunton_esp32_2432s028_ili9341": [
   "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset"
  ],
