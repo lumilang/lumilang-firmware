@@ -61,8 +61,6 @@
   "touch.rst"
  ],
  "elecrow_crowpanel_128_rotary": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -72,7 +70,6 @@
   "panel.rst",
   "touch.controller",
   "touch.addr",
-  "touch.flipped",
   "touch.rst"
  ],
  "elecrow_crowpanel_21_rotary": [

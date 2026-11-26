@@ -249,12 +249,13 @@ async function runScenarios({check, scenario}) {
     const shots = await drawRun();
     check(shots.map(shot => shot.card).join(' ') === 'test look look look look look look test', 'consent, the six pictures, the failure: ' + shots.map(shot => shot.label + '=' + shot.card).join(' '));
     for (const shot of shots.filter(shot => shot.card === 'look')) {
-      const pattern = shot.label.slice('draw-'.length), answers = count(shot.html.fpBox, 'id="fpAnswer');
-      check(shot.html.fpBox.includes('data-preview="' + PREVIEWS[pattern] + '"') && answers === OPTIONS[pattern].length && shot.html.fpBox.includes('class="fpaskgrid" data-options="' + answers + '"'),
-            pattern + ': the preview and ' + OPTIONS[pattern].length + ' answers in the grid: ' + answers);
+      const pattern = shot.label.slice('draw-'.length), answers = count(shot.html.fpBox, 'id="fpAnswer'), offered = pattern === 'letter' ? 3 : OPTIONS[pattern].length;   // WEB-106: normal, mirrored, I don't know
+      check(shot.html.fpBox.includes('data-preview="' + PREVIEWS[pattern] + '"') && answers === offered && shot.html.fpBox.includes('class="fpaskgrid" data-options="' + answers + '"'),
+            pattern + ': the preview and ' + offered + ' answers in the grid: ' + answers);
     }
     const letter = shots.find(shot => shot.label === 'draw-letter').html.fpBox;   // @req WEB-91
-    check(['Like the F, upright', 'mirrored left to right', 'upside down', 'mirrored top to bottom', 'No letter'].every(label => letter.includes(label)) && letter.split('class="fporient"').length === 9, 'the letter answers are the sample shapes, each with its drawn F: ' + letter.slice(300, 700));
+    check(['I can read it normally', 'It is mirrored'].every(label => letter.includes(label)) && !letter.includes('upside down') && letter.split('class="fporient"').length === 3,
+          'the letter asks normal or mirrored, each with its drawn F, and no turn (WEB-106): ' + letter.slice(300, 700));
   });
 }
 

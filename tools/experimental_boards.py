@@ -76,6 +76,7 @@ HELD_SUPPLIES = ("display", "touch", "board")   # power enables a generated file
 WINDOWED = ("ST7735", "GC9107")
 VENDOR_RANK = ((r"espressif/esp-bsp", 0), (r"lovyan03/LovyanGFX", 1),
                (r"moononournation/Arduino_GFX", 2), (r"Bodmer/TFT_eSPI", 3))
+ORIENTATION_FLAGS = ("swap_xy", "mirror_x", "mirror_y")   # by hand in the corpus: the controller's MADCTL flips this project's driver needs for an upright picture
 FACT_KEYS = ("diagonal_inch", "diagonal_inch_source", "diagonal_marketed", "diagonal_marketed_source", "shape", "shape_source", "tech", "tech_source")   # @req HW-109
 ACRONYMS = {"esp", "tft", "lcd", "led", "usb", "otg", "cyd", "hmi", "eye", "box", "ttgo", "bsp"}
 PSRAM_MODULE = re.compile(r"WROVER|D0WDR2|D2WD|PICO[-_ ]?(?:D4|V3)", re.I)   # modules that wire GPIO 16/17 to PSRAM or flash
@@ -602,6 +603,12 @@ def facts_of(panel):
     return {key: panel[key] for key in FACT_KEYS if panel.get(key) is not None}
 
 
+def flips_of(entry, touch):
+    """The corpus's hand-written flips: the picture's, and those the touch alone needs (HW-191)."""
+    stated = (entry.get("touch") or {}).get("flipped") or [] if touch else []
+    return {"flips": [key for key in ORIENTATION_FLAGS if entry["panel"].get(key) is True], "touch_flipped": [key for key in ORIENTATION_FLAGS if key in stated]}
+
+
 def build_record(entry, shown, data, touch, touch_note, taken):
     panel, ident = entry["panel"], str(entry["id"])
     names = [str(alias) for alias in entry.get("aliases") or []]
@@ -617,6 +624,7 @@ def build_record(entry, shown, data, touch, touch_note, taken):
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
             "offset": window_of(panel), "size": size_of(entry), "facts": facts_of(panel), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
             "rgb_order": panel.get("rgb_order") if panel.get("rgb_order") in ("rgb", "bgr") else None,
+            **flips_of(entry, touch),
             "sources": sources_of(entry), "rank": source_rank(entry), "touch_note": touch_note,
             "conflict_on": [str(role) for role in entry.get("conflict_on") or []], "names": names}
 
@@ -807,6 +815,13 @@ def identity_lines(record):
     return lines
 
 
+def colour_flag_lines(record):
+    """invert, rgb_order and the picture's flips, as the corpus states them."""
+    lines = [f"  invert: {'true' if record['invert'] else 'false'}"] if record["invert"] is not None else []
+    lines += [f"  rgb_order: {record['rgb_order']}"] if record["rgb_order"] else []
+    return lines + [f"  {key}: true" for key in record.get("flips", [])]
+
+
 def panel_lines(record):
     lines = ["", "panel:", f"  width: {record['width']}", f"  height: {record['height']}",
              f"  interface: {record['bus']}", f"  controller: {record['controller']}", "  unverified: true"]
@@ -816,10 +831,7 @@ def panel_lines(record):
         lines += [f"  width_mm: {width}", f"  height_mm: {height}"] + ([f"  size_source: {cited}"] if cited else [])
     if record["offset"]:
         lines.append(f"  offset: [{record['offset'][0]}, {record['offset'][1]}]")
-    if record["invert"] is not None:
-        lines.append(f"  invert: {'true' if record['invert'] else 'false'}")
-    if record["rgb_order"]:
-        lines.append(f"  rgb_order: {record['rgb_order']}")
+    lines += colour_flag_lines(record)
     lines.append("  pins:")
     for role in ROLES[record["bus"]] + (("miso",) if record["bus"] == "spi" else ()):
         lines.append(f"    {role}: {pin_text(record['pins'][role])}")
@@ -890,7 +902,9 @@ def touch_lines(record):
     touch = record["touch"]
     if not touch:
         return ["", f"# no touch: {record['touch_note']}"] if record["touch_note"] else []
-    lines = ["", "touch:", f"  controller: {touch['controller']}", f"  bus: {touch['bus']}", "  unverified: true", "  pins:"]
+    lines = ["", "touch:", f"  controller: {touch['controller']}", f"  bus: {touch['bus']}", "  unverified: true"]
+    lines += ["  flipped: [" + ", ".join(record["touch_flipped"]) + "]"] if record.get("touch_flipped") else []   # @req HW-191
+    lines += ["  pins:"]
     return lines + [f"    {role}: {touch[role]}" for role in ("sda", "scl", "cs", "miso", "irq", "rst", "int") if role in touch]
 
 

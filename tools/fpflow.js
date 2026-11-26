@@ -895,7 +895,7 @@ function makeFingerprint(env) {
     const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = picturesFor(F.hello).map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
     const cause = untestableCause(seen, map, drawn); if (cause) { testCannot(cause); return; }
     if (drawn.some(line => line.drawn !== true)) { testFailed('test.nodraw'); return; }
-    const colours = colourOutcome(drawn), faults = drawn.filter(line => !FILLS.includes(line.pattern)).map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
+    const colours = colourOutcome(drawn), faults = pictureFaults(drawn.filter(line => !FILLS.includes(line.pattern)), colours.kinds);
     loop.lines.push(colours.line); if (!colours.kinds || faults.some(fault => !fault)) { testFailed(colours.kinds ? 'test.fail' : 'test.colours'); return; }
     const kinds = [...new Set(faults.flat().concat(colours.kinds))];
     if (!kinds.length) { job.repaired ? testKeep() : testPassed(); return; }
@@ -1336,6 +1336,13 @@ const PICTURE_FAULTS = {
   letter: {ok: [], mirror_x: ['image.shape:mirror_x'], upside_down: ['image.shape:upside_down'], mirror_y: ['image.shape:mirror_y'], turn_cw: ['image.shape:turn_cw'],
     turn_ccw: ['image.shape:turn_ccw'], transpose: ['image.shape:transpose'], transpose_anti: ['image.shape:transpose_anti']},
 };
+// @req WEB-106 - a ramp drawn inverted, mirrored, turned or with red and blue swapped looks wrong too: where the other pictures name a fault a
+// flag mends, "something looks wrong" on the stripes is that fault, which the flip mends and the test after it checks.
+function pictureFaults(lines, colourKinds) {
+  const faults = lines.map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
+  const excused = index => colourKinds && (colourKinds.length > 0 || faults.some(fault => fault && fault.length)) && faults.every((fault, other) => other === index || fault);
+  return lines.map((line, index) => (line.pattern === 'stripes' && line.answer === 'garbled' && excused(index) ? [] : faults[index]));
+}
 // @req SRV-80 @req WEB-78 - what the glass shows of the four fills when the drawn line differs from it in these flags, or loses one colour channel;
 // the service holds the same rows. A byte swap shows the green fill red or crimson.
 const COLOUR_ROWS = [
@@ -1632,6 +1639,7 @@ function lampQuestion(step, translate) {
           options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
 // @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
+const LETTER_ASKED = ['ok', 'mirror_x', 'unknown'];
 const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.letter', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes', 'draw.stripes.at'];
 const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.letter': 'letter', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes'};
 // @req WEB-88 - colour answers in the order people tell apart best, red and green late; the others keep the probe's order.
@@ -1639,8 +1647,9 @@ const COLOUR_TILES = ['blue', 'yellow', 'white', 'black', 'cyan', 'magenta', 'gr
 const tileRank = value => (COLOUR_TILES.includes(value) ? COLOUR_TILES.indexOf(value) : COLOUR_TILES.length + (value === 'unknown' ? 1 : 0));
 function drawQuestion(id, step, translate) {
   if (id === 'draw.bars') return barsQuestion(step, translate);
-  const offered = step.asking.opts.map(option => option.v), number = new RegExp('^\\d+$'), fill = FILLS.includes(id.slice('draw.'.length));
-  const key = value => (id === 'draw.letter' && ORIENT_SHAPES[value] ? 'orient.shape.' : 'ask.' + (fill ? 'draw.colour' : id) + '.') + value;   // @req WEB-91 the letter's answers are the pick's shapes
+  // @req WEB-106 - of the letter only a mirror is asked: a turn goes away when the person turns the screen, and one mirror flag mends either mirror.
+  const offered = step.asking.opts.map(option => option.v).filter(value => id !== 'draw.letter' || LETTER_ASKED.includes(value)), number = new RegExp('^\\d+$'), fill = FILLS.includes(id.slice('draw.'.length));
+  const key = value => 'ask.' + (fill ? 'draw.colour' : id) + '.' + value;
   const options = offered.filter(value => number.test(value) || value === 'unknown' || translate(key(value)) !== key(value))
     .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : number.test(value) ? value : translate(key(value)), colour: fill && COLOUR_TILES.includes(value) ? value : undefined,
       shape: id === 'draw.letter' ? (value === 'ok' ? [0, 0, 0] : ORIENT_SHAPES[value]) : undefined}));
