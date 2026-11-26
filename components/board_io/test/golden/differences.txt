@@ -86,4 +86,5 @@ ssd1351_oled128	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap p
 gc9107_atoms3	callback	io_spi.done probe=1 panel=0
 gc9107_atoms3	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 gc9107_atoms3	queue	io_spi.queue probe=4 panel=10
-gc9107_atoms3	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+gc9107_atoms3	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
+gc9107_atoms3	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB0 C0 tx_param 0xB2 2F tx_param 0x36 00 panel_disp_on panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB0 C0 tx_param 0xB2 2F tx_param 0x36 00 panel_invert panel_disp_on

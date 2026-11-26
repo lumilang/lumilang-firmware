@@ -771,6 +771,7 @@ static esp_err_t start_rgb(const panel_config_t *c)
         .init_spi = c->init_spi,
         .board = c->id,
         .init_port = board_io_expander_lines_init_port(),
+        .bgr = c->bgr,
         .bounce_lines = board_io_rgb_bounce_lines(c->rgb.bb_lines, c->width, c->height,
                                                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
         .restart_vsync = c->rgb.restart_vsync,

@@ -49,8 +49,11 @@ bool board_io_st7701_dark(const char *board, const st7701_port_t *port, const st
  * CS low around each command and its parameters. */
 void board_io_st7701_send(const st7701_port_t *port, const st7701_op_t *steps, int count);
 
+/* @req HW-31. `board`'s sequence over `port`, then MADCTL with the BGR bit when `bgr`; the ops sent. */
+int board_io_st7701_send_init(const st7701_port_t *port, const char *board, bool bgr);
+
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
-/* pins: cs, sck, sda; `board` picks the sequence (board_io_st7701_sequence). */
-esp_err_t board_io_st7701_init(const int pins[3], const char *board);
+/* pins: cs, sck, sda; board_io_st7701_send_init() over them. */
+esp_err_t board_io_st7701_init(const int pins[3], const char *board, bool bgr);
 #endif

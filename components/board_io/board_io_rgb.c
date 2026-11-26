@@ -104,12 +104,11 @@ esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t
     }
     board_io_rgb_init_t init_kind = board_io_rgb_init(config->controller);
     if (init_kind == BOARD_IO_RGB_INIT_BUS && config->init_port) {   /* @req HW-89 */
-        int count = 0;
-        const st7701_op_t *steps = board_io_st7701_sequence(config->board, &count);
-        board_io_st7701_send(config->init_port, steps, count);
+        const int count = board_io_st7701_send_init(config->init_port, config->board, config->bgr);
+        (void) count;   /* read only by ESP_LOGI, which a host build drops */
         ESP_LOGI(TAG, "st7701 init sent: %d ops through the io expander", count);
     } else if (init_kind == BOARD_IO_RGB_INIT_BUS) {
-        esp_err_t init = board_io_st7701_init(config->init_spi, config->board);
+        esp_err_t init = board_io_st7701_init(config->init_spi, config->board, config->bgr);
         if (init != ESP_OK) {
             return init;
         }

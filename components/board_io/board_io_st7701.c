@@ -128,6 +128,21 @@ const st7701_op_t *board_io_st7701_sequence(const char *board, int *count)
     return BOARD_IO_ST7701_INIT;
 }
 
+/* @req HW-31. esp_lcd_st7701 (esp-iot-solution@4962410c80 esp_lcd_st7701_rgb.c lines 73-79, 218-220) sends MADCTL with bit 3 for BGR;
+ * both tables end in the command set, where MADCTL is addressed, so it goes last. */
+static const st7701_op_t BGR_ORDER = {0x36, 1, {0x08}, 0};
+
+int board_io_st7701_send_init(const st7701_port_t *port, const char *board, bool bgr)
+{
+    int count = 0;
+    const st7701_op_t *steps = board_io_st7701_sequence(board, &count);
+    board_io_st7701_send(port, steps, count);
+    if (bgr) {
+        board_io_st7701_send(port, &BGR_ORDER, 1);
+    }
+    return count + bgr;
+}
+
 bool board_io_st7701_dark(const char *board, const st7701_port_t *port, const st7701_dark_t *hooks, bool dark)
 {
     int count = 0;
@@ -195,26 +210,25 @@ static void esp_wait(void *ctx, int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-esp_err_t board_io_st7701_init(const int pins[3], const char *board)
+esp_err_t board_io_st7701_init(const int pins[3], const char *board, bool bgr)
 {
     uint64_t mask = 0;
-    for (int i = 0; i < 3; i++) {
-        if (pins[i] < 0) {
+    for (int pin_index = 0; pin_index < 3; pin_index++) {
+        if (pins[pin_index] < 0) {
             ESP_LOGE("st7701", "init pin %d is not set (cs %d sck %d sda %d)",
-                     i, pins[0], pins[1], pins[2]);
+                     pin_index, pins[0], pins[1], pins[2]);
             return ESP_ERR_INVALID_ARG;
         }
-        mask |= 1ULL << pins[i];
+        mask |= 1ULL << pins[pin_index];
     }
-    gpio_config_t g = {.pin_bit_mask = mask, .mode = GPIO_MODE_OUTPUT};
-    esp_err_t err = gpio_config(&g);
-    if (err != ESP_OK) {
-        return err;
+    gpio_config_t outputs = {.pin_bit_mask = mask, .mode = GPIO_MODE_OUTPUT};
+    esp_err_t configured = gpio_config(&outputs);
+    if (configured != ESP_OK) {
+        return configured;
     }
     st7701_port_t port = {.pin = esp_pin, .wait_ms = esp_wait, .ctx = (void *) pins};
-    int count = 0;
-    const st7701_op_t *steps = board_io_st7701_sequence(board, &count);
-    board_io_st7701_send(&port, steps, count);
+    const int count = board_io_st7701_send_init(&port, board, bgr);
+    (void) count;   /* read only by ESP_LOGI, which a host build drops */
     ESP_LOGI("st7701", "init sent: %d ops over cs %d sck %d sda %d", count, pins[0], pins[1], pins[2]);
     return ESP_OK;
 }

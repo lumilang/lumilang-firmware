@@ -197,4 +197,5 @@ tx_param 0x11
 tx_param 0xB0 C0
 tx_param 0xB2 2F
 tx_param 0x36 00
+panel_invert 0
 panel_disp_on 1

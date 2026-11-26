@@ -79,7 +79,7 @@ def panel_stream(cases):
         run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-DESP_PLATFORM", f"-I{PROBE_HOST}/idf", f"-I{BOARD_IO}/include",
              f"-I{BOARD_IO}/test", "-o", str(binary)] + switch_flags("panel") + [str(path) for path in sources])
         stream = run([str(binary), str(GOLDEN / "cases.tsv")])
-        for name in ("screen_start", "open_limits"):
+        for name in ("screen_start", "open_limits", "st7701_order"):
             EXTRA_TRACES[name + ".trace"] = run([str(binary), name])
     carried = {driver for switch, _, _, driver in table_rows() if switch in switches_on("panel")}
     uncovered = carried - set(re.findall(r"panel_new driver=(\w+)", stream))

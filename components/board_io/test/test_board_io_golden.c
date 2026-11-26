@@ -7,6 +7,7 @@
 #include "board_io.h"
 #include "board_io_display.h"
 #include "board_io_sequences.h"
+#include "board_io_st7701.h"
 #include "dcs_panel.h"
 #include "epd_panel.h"
 #include "lcd_trace.h"
@@ -338,15 +339,63 @@ static void open_limits_case(void)
     }
 }
 
+/* ---- an ST7701's 3-wire init as it reaches the bus: one line per command with its parameters ---- */
+
+static int s_init_level[3] = {1, 0, 0}, s_init_bits, s_init_word;
+static char s_init_line[96];
+
+static void init_pin(void *context, int which, int level)
+{
+    (void) context;
+    if (which == 0 && level && !s_init_level[0] && s_init_line[0]) {   /* CS released: the command is whole */
+        lcd_trace_line("%s", s_init_line);
+        s_init_line[0] = '\0';
+    }
+    if (which == 1 && level && !s_init_level[1] && !s_init_level[0]) {   /* SCK rising while CS is low */
+        s_init_word = (s_init_word << 1) | s_init_level[2];
+        if (++s_init_bits == 9) {
+            size_t used = strlen(s_init_line);
+            snprintf(s_init_line + used, sizeof s_init_line - used, used ? " %02X" : "st7701 %02X", s_init_word & 0xFF);
+            s_init_bits = s_init_word = 0;
+        }
+    }
+    s_init_level[which] = level;
+}
+
+static void init_wait(void *context, int milliseconds)
+{
+    (void) context;
+    lcd_trace_line("st7701_wait %d", milliseconds);
+}
+
+/* @req HW-31 @req HW-89. The owned ST7701 boards' init through board_io_rgb_open as their files set it, then the Guition one with BGR. */
+static void st7701_order_case(void)
+{
+    static const int DATA[16] = {0};
+    static const struct { const char *board; bool bgr; } ROWS[] = {
+        {"esp32-4848s040c", false}, {"waveshare-esp32-s3-smart-86-box", false}, {"esp32-4848s040c", true},
+    };
+    const st7701_port_t port = {.pin = init_pin, .wait_ms = init_wait};
+    printf("== st7701_order\n");
+    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
+        board_io_rgb_t rgb = {.controller = "ST7701", .width = 480, .height = 480, .pclk_hz = 12500000, .data = DATA,
+                              .board = ROWS[row].board, .init_port = &port, .bgr = ROWS[row].bgr};
+        esp_lcd_panel_handle_t panel = NULL;
+        lcd_trace_reset();
+        board_io_rgb_open(&rgb, &panel);
+        printf("-- %s bgr=%d\n%s", ROWS[row].board, ROWS[row].bgr, lcd_trace_text());
+    }
+}
+
 int main(int argc, char **argv)
 {
-    if (argc == 2 && !strcmp(argv[1], "open_limits")) {
-        open_limits_case();
-        return 0;
-    }
-    if (argc == 2 && !strcmp(argv[1], "screen_start")) {
-        screen_start_case();
-        return 0;
+    static const struct { const char *name; void (*run)(void); } ONE_OFF[] = {
+        {"open_limits", open_limits_case}, {"screen_start", screen_start_case}, {"st7701_order", st7701_order_case}};
+    for (size_t trace = 0; argc == 2 && trace < sizeof ONE_OFF / sizeof ONE_OFF[0]; trace++) {
+        if (!strcmp(argv[1], ONE_OFF[trace].name)) {
+            ONE_OFF[trace].run();
+            return 0;
+        }
     }
     if (argc != 2) {
         fprintf(stderr, "usage: test_board_io_golden cases.tsv\n");

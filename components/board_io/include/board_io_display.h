@@ -166,6 +166,7 @@ typedef struct {
     const int *init_spi;          /* cs, sck, sda of the controller's init bus */
     const char *board;            /* board id: picks an ST7701 sequence (HW-89) */
     const struct st7701_port *init_port;   /* the init bus on expander pins; NULL: init_spi's GPIOs */
+    bool bgr;                     /* an ST7701's colour order, sent after its init (HW-31) */
     int  bounce_lines;            /* already bounded by board_io_rgb_bounce_lines() */
     bool restart_vsync;           /* restart the GDMA every VSYNC (HW-31) */
     bool single_buffer;           /* one frame buffer, for a caller that draws in strips (the probe); else two */

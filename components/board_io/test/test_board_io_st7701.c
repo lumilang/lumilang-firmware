@@ -105,6 +105,18 @@ static void check_sequences(void)
           "every other board gets the Guition sequence");
 }
 
+/* @req HW-31. BGR adds MADCTL 08 after the sequence; RGB sends the sequence alone. */
+static void check_colour_order(void)
+{
+    st7701_port_t port = {.pin = fpin, .wait_ms = fwait};
+    s_nw = 0;
+    int sent = board_io_st7701_send_init(&port, "waveshare-esp32-s3-smart-86-box", true);
+    CHECK(sent == 39 && s_nw >= 2 && s_words[s_nw - 2] == 0x136 && s_words[s_nw - 1] == 0x08, "BGR ends with MADCTL 08: %d ops", sent);
+    s_nw = 0;
+    CHECK(board_io_st7701_send_init(&port, "waveshare-esp32-s3-smart-86-box", false) == 38 && s_words[s_nw - 1] == 0x129,
+          "RGB ends with the table's display on");
+}
+
 /* @req HW-176. The dark sequence: what reaches the bus and the light, in order. */
 static char s_events[16][24];
 static int s_event_count;
@@ -172,7 +184,7 @@ int main(void)
 
     s_lv[0] = 1;
     st7701_port_t port = {.pin = fpin, .wait_ms = fwait};
-    board_io_st7701_send(&port, BOARD_IO_ST7701_INIT, BOARD_IO_ST7701_INIT_COUNT);
+    CHECK(board_io_st7701_send_init(&port, "esp32-4848s040c", false) == BOARD_IO_ST7701_INIT_COUNT, "the Guition sequence alone");
 
     CHECK(s_nw >= 1 && s_words[0] == 0x101, "the init starts with SWRESET (no reset line)");
     CHECK(s_nw - 1 == nwant, "words after SWRESET: %d, Arduino_GFX type9 has %d", s_nw - 1, nwant);
@@ -191,6 +203,7 @@ int main(void)
           "ST7701 and ST7701S want the init, a TCON does not");
 
     check_sequences();
+    check_colour_order();
     check_dark();
 
     /* @req HW-31. The bounce-buffer bound the RGB bus is opened with. */

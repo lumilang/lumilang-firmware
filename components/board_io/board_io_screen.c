@@ -117,8 +117,9 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         return error;
     }
     const bool restate = !screen->epd && screen->kind == BOARD_IO_PANEL_ST7735;   /* @req HW-65: its init resets MADCTL, BGR too */
+    const bool inverted_init = screen->kind == BOARD_IO_PANEL_GC9107;   /* @req HW-170: its table sends INVON */
     const board_io_screen_start_t start = {.gap_x = config->gap_x, .gap_y = config->gap_y,
-                                           .set_invert = config->invert || restate, .invert = config->invert,
+                                           .set_invert = config->invert || restate || inverted_init, .invert = config->invert,
                                            .set_mirror = restate};   /* the rotation's starting state: mirror off */
     return board_io_screen_start(screen->panel, &start);
 }
