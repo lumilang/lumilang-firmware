@@ -179,8 +179,27 @@ async function storedScenarios({check, scenario}) {
   });
 };
 
+async function silenceScenarios({check, scenario}) {
+  // @req WEB-57
+  await scenario('an empty network name sends nothing, and a panel that never answers the Wi-Fi line is said after 20 s with the step still open (WEB-57)', async function unanswered() {
+    const empty = await kept();
+    await confirmOnGlass(empty, BY_KEY, 'wait');
+    await typeAndSend(empty, '', PASS);
+    check(wifiLines(empty).length === 0 && /type the network’s name first/.test(visible(empty)) && !checkEnded(empty), 'no name, nothing sent: ' + visible(empty).slice(0, 160));
+    const silent = await kept();
+    await confirmOnGlass(silent, BY_KEY, 'wait');
+    await typeAndSend(silent);
+    await silent.clock.advance(19000);
+    check(!/the panel did not answer/.test(visible(silent)), 'not before its time');
+    await silent.clock.advance(2000);
+    check(/the panel did not answer/.test(visible(silent)) && !checkEnded(silent), 'said, and the step stays: ' + visible(silent).slice(0, 160));
+    await typeAndSend(silent);
+    check(wifiLines(silent).length === 2, 'and it can be sent again');
+  });}
+
 module.exports = async function wifiScenarios(runner) {
   await stepScenarios(runner);
+  await silenceScenarios(runner);
   await sharedScenarios(runner);
   await storedScenarios(runner);
 };

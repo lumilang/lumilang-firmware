@@ -771,7 +771,7 @@ function makeFingerprint(env) {
   const failButtons = () => '<p><button class="link" id="fpMirror">' + tx('proof.mirror') + '</button> ' +
     '<button class="link" id="fpBlank">' + tx('proof.blank') + '</button></p>';
   function wireFail() {
-    $('fpMirror').onclick = () => (env.orientLine ? orient.card($('fpProof'), () => renderProof()) : screenFailed(t('fail.mirror')));
+    $('fpMirror').onclick = () => orient.card($('fpProof'), () => renderProof());
     $('fpBlank').onclick = () => screenFailed(t('fail.blank'));
   }
 

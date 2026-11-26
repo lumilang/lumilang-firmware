@@ -399,6 +399,64 @@ def('a board that is not the one the design was made for', async () => {
   check(!hidden(P, 's_wifi'), 'Continue carries on to Wi-Fi');
 });
 
+// @req WEB-35
+def('Stop on a design made for another board sends nothing more and says so (WEB-35)', async () => {
+  const panelPage = await page({cfg: 'stored', id: 'jc3248w535'}, {hash: link()});
+  panelPage.$('skip').click();
+  await panelPage.clock.advance(4000);
+  const before = panelPage.sim.sent.length;
+  panelPage.$('stop').click();
+  await panelPage.clock.advance(20000);
+  check(/^Stopped\. Nothing more was sent to the panel\./.test(panelPage.$('banner').textContent) && panelPage.sim.sent.length === before && hidden(panelPage, 's_wifi'),
+        'nothing after Stop: ' + JSON.stringify(panelPage.sim.sent.slice(before)) + ' ' + panelPage.$('banner').textContent.slice(0, 120));
+});
+
+// @req WEB-16
+def('a typed broker that is not mqtt:// or an account with a space is refused before anything is kept (WEB-16)', async () => {
+  for (const [uri, account, said] of [['http://10.0.0.2:1883', 'kitchen', /^Fill in a broker address starting mqtt:\/\//], ['mqtt://10.0.0.2:1883', 'two words', /^Fill in the broker account, one word/]]) {
+    const panelPage = await page({wpass: WIFI_PW});
+    await panelPage.install('install');
+    await panelPage.clock.advance(12000);
+    panelPage.pickNet('Home Net');
+    panelPage.$('wpass').value = WIFI_PW;
+    panelPage.$('wifiGo').click();
+    Object.assign(panelPage.$('uri'), {value: uri});
+    panelPage.$('bid').value = account;
+    panelPage.$('bpass').value = BROKER_PW;
+    const before = panelPage.sim.sent.length;
+    panelPage.$('go').click();
+    await panelPage.clock.advance(15000);
+    check(said.test(panelPage.$('banner').textContent) && !panelPage.sim.sent.slice(before).some(line => line.startsWith('keep ')) && hidden(panelPage, 's_done'),
+          uri + ' / ' + account + ': refused, nothing kept: ' + panelPage.$('banner').textContent.slice(0, 100) + ' ' + JSON.stringify(panelPage.sim.sent.slice(before)));
+  }
+});
+
+// @req WEB-35
+def('pressing Install while the page holds the port lets go of it and says to press Install again (WEB-35)', async () => {
+  const panelPage = await page({cfg: 'stored', id: 'dlc35010r'}, {hash: link()});
+  panelPage.$('skip').click();
+  await panelPage.clock.advance(4000);
+  const held = panelPage.port.open_;
+  panelPage.$('installBtn').querySelector('button[slot=activate]').fire('click');
+  await panelPage.clock.advance(1000);
+  check(held && panelPage.port.open_ === false && /The page let go of the port\. Press Install again\./.test(panelPage.$('banner').textContent),
+        'the port is closed for the installer, and the page says so: ' + held + ' ' + panelPage.port.open_ + ' ' + panelPage.$('banner').textContent.slice(0, 120));
+});
+
+// @req WEB-35
+def('a dismissed port chooser says No port and leaves both buttons free to press again (WEB-35)', async () => {
+  const panelPage = await page({cfg: 'stored', id: 'dlc35010r'}, {hash: link()});
+  panelPage.chooser.refuse = 'NotFoundError';
+  panelPage.$('skip').click();
+  await panelPage.clock.advance(2000);
+  check(/^No port: /.test(panelPage.$('banner').textContent) && panelPage.$('skip').disabled === false && panelPage.$('go').disabled === false && panelPage.$('skip').getAttribute('aria-busy') === 'false',
+        'said, and not left busy: ' + panelPage.$('banner').textContent.slice(0, 80) + ' ' + panelPage.$('skip').disabled + ' ' + panelPage.$('go').disabled);
+  panelPage.chooser.refuse = null;
+  panelPage.$('skip').click();
+  await panelPage.clock.advance(4000);
+  check(panelPage.port.open_ === true, 'the second press takes the port');
+});
+
 def('the buttons that take the port refuse a second press: one chooser, one open, disabled and busy from the first press (WEB-35)', async () => {
   const twice = async (id, mutate) => {
     const opened = await page({}, {mutate});

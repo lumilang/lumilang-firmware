@@ -1244,6 +1244,22 @@ scenario('a panel that cannot draw the check is asked about plainly', async func
   check(P.$('fpProof').innerHTML.includes('screen works'), 'and "it looks right" finishes it');
 });
 
+// @req WEB-25
+scenario('wrong digits on the screen check are refused and asked again; only the shown number proves the screen (WEB-25)', async function proofWrongDigits() {
+  const page = await fpSession.oneGo({identify: true, fp: BOARD, verdict: null});
+  const shown = (page.sim.sent.find(line => line.startsWith('proof ')) || '').split(' ')[2] || '';
+  const before = outcomes(page).length;
+  page.$('fpDigits').value = shown === '00' ? '11' : '00';
+  page.click('fpDigitsGo');
+  await page.clock.advance(50);
+  check(/That is not the number sent to the panel/.test(page.$('fpProof').textContent) && page.$('fpCheck').dataset.state !== 'done' && outcomes(page).length === before,
+        'a wrong number is said and proves nothing: ' + page.$('fpProof').textContent.slice(0, 160));
+  page.$('fpDigits').value = shown;
+  page.click('fpDigitsGo');
+  await page.clock.advance(50);
+  check(page.$('fpCheck').dataset.state === 'done' && JSON.parse((outcomes(page)[before] || {body: '{}'}).body).proof === 'digits', 'the shown number then proves it');
+});
+
 scenario('a probe without the fingerprint command is said to be too old, and nothing is run', async function fp10() {
   const P = await detected({identify: true, fp: null, wait: 15000});
   check(P.sim.sent.includes('fingerprint silicon') && !P.sim.sent.includes('run') && P.step().includes('cannot report a fingerprint'),
@@ -1717,6 +1733,57 @@ scenario('after a combined first flash the card says Use this board and the pres
   check(usedBesideHolds(run), 'one write; boot panel, the Wi-Fi line, the settings line, in that order: ' + run.writes + ' ' + run.ordered + ' ' + JSON.stringify(run.door));
   check(!run.page.sim.sent.some(line => line.startsWith('setup mac=') && /ssid=|pass=/.test(line)), 'the settings line carries no Wi-Fi');
   check([...run.page.store.values(), ...run.page.session.values(), ...run.page.consoleLines].join('\n').indexOf(PASSWORD) < 0, 'the password is in no log or storage');
+});
+
+// @req WEB-39 @req WEB-75
+scenario('a panel that never keeps its settings is sent them three times at most, then the page stops and says so (WEB-75)', async function settingsNotKept() {
+  const forgetful = (text, simulator) => {
+    if (text !== 'boot panel' && !text.startsWith('setup mac=')) return false;
+    if (text === 'boot panel') simulator.say({t: 'boot', to: 'panel', slot: 'ota_0', at: 0x20000});
+    simulator.mode = 'panel';
+    simulator.clock.setTimeout(() => simulator.say({t: 'panel', mac: simulator.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'fallback', panel: '0x0'}), 1500);
+    return true;
+  };
+  const page = await detectedAfterFlash(null, Object.assign({}, FOUR_MB, {door: forgetful}));
+  page.click('fpUse');
+  await page.clock.advance(1700);
+  page.click('installGo');
+  for (let press = 0; press < 5; press++) {
+    await page.clock.advance(20000);
+    if (page.$('sendBox').innerHTML.includes('id="sendAgain"')) page.click('sendAgain');
+  }
+  await page.clock.advance(20000);
+  const sends = page.sim.sent.filter(line => line.startsWith('setup mac=')).length;
+  check(/The settings were sent several times and the panel did not take them\. Nothing more is sent/.test(page.$('banner').textContent) && sends === 3 && page.writes.length === 1,
+        'three sends, then the card, nothing flashed again: ' + sends + ' sends, ' + page.writes.length + ' writes, ' + page.$('banner').textContent.slice(0, 160));
+});
+
+// @req WEB-35
+scenario('a candidate the page has no configuration to install for says so and offers the list; nothing is written or sent (WEB-35)', async function noImage() {
+  const page = await detectPage({builds: FIRST_BUILDS, rom: {chip: 'ESP32-S3', flashId: 0x1740ef},
+    probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true}, service: fpSession.service({candidates: [{board: 'adafruit_35_featherwing', line: 'L-x', why: 'pins agree', source: 'builtin'}]})});
+  await page.install('probe');
+  page.sim.helloSilent = false;
+  await page.clock.advance(20000);
+  const writes = page.writes.length;
+  page.click('fpUse');
+  await page.clock.advance(5000);
+  check(inBox(page, 'fpNoImage') && /has no configuration this page can install; choose another board from the list/.test(page.step()) && page.$('slotPrimary').innerHTML.includes('id="fpPicker"') &&
+        page.writes.length === writes && !page.sim.sent.some(line => /^(setup |boot panel)/.test(line)),
+        'said, with the list, nothing written: ' + page.step().replace(/<[^>]*>/g, ' ').slice(0, 200) + ' | writes ' + page.writes.length + '/' + writes);
+});
+
+// @req WEB-39
+scenario('a board picked after a combined first flash that needs another image than the one beside the probe is told the install writes it again, and the pick writes nothing (WEB-39)', async function besideOther() {
+  const builds = ['probe-esp32s3.bin', {name: 'panel-esp32s3-4mb', chain: true}, {name: 'panel-esp32s3-4mb-quad', chain: true}, 'panel-ota-esp32s3.bin'];
+  const page = await detectedAfterFlash(null, {builds, rom: {chip: 'ESP32-S3', flashId: 0x1640ef}, door: () => false});
+  const writes = page.writes.length;
+  page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === 'm5dial').click();
+  await page.clock.advance(3000);
+  const hint = page.$('installHint').textContent;
+  check(/The panel software on the board is the image \S+, and this board needs \S+, so installing writes it again\./.test(hint) && page.$('installGo').textContent !== 'Use this board',
+        'the card says the install writes again: ' + page.$('installGo').textContent + ' | ' + hint);
+  check(page.writes.length === writes, 'nothing is written by the pick: ' + page.writes.length + '/' + writes);
 });
 
 scenario('the Use this board card in German', async function useBoardGerman() {
