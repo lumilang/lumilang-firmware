@@ -129,6 +129,7 @@ en  # ISO 639 language code
 de  # ISO 639 language code
 git  # the tool's name
 gh  # the GitHub CLI's name
+github  # the hosting service's own name, as its API and gh spell it
 npm  # the tool's name
 mtls  # mutual TLS, standard term
 tlv  # type-length-value, standard encoding name

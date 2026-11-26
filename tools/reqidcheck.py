@@ -71,6 +71,7 @@ import urllib.request
 from pathlib import Path
 
 import deepen
+import github_cache
 
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
@@ -223,35 +224,36 @@ class _CredentialStaysHome(urllib.request.HTTPRedirectHandler):
         return follow
 
 
-def api(path, text=False):
-    """One API read, through `gh` when it is here and over https when it is
-    not. `gh` first because CLAUDE.md says GitHub operations go through it,
-    and because it already holds the credential a developer has. `text`: the
-    body as it came (a job's log), not JSON."""
+def api(path, text=False, kept=False):
+    """One API read, through `gh` and the shared ETag cache (`github_cache`) when
+    `gh` is here, over https when it is not. `gh` first because CLAUDE.md says
+    GitHub operations go through it, and because it already holds the credential
+    a developer has. `text`: the body as it came, not JSON. `kept`: the answer
+    is pinned to a sha and never changes."""
     if shutil.which("gh"):
-        r = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github+json",
-                            path], capture_output=True, text=True, timeout=120)
-        if r.returncode == 0:
-            return r.stdout if text else json.loads(r.stdout)
-        err = r.stderr.strip()
+        try:
+            body = github_cache.read(path, accept="application/vnd.github+json", kept=kept, timeout=120)
+            return body if text else json.loads(body)
+        except github_cache.GithubError as error:
+            refusal = str(error)
     else:
-        err = "gh is not installed"
+        refusal = "gh is not installed"
     token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
              or os.environ.get("GH_PAT"))
     if not token:
-        raise CannotAsk(f"cannot reach the GitHub API: {err}, and no GH_TOKEN, "
+        raise CannotAsk(f"cannot reach the GitHub API: {refusal}, and no GH_TOKEN, "
                         f"GITHUB_TOKEN or GH_PAT in the environment")
-    req = urllib.request.Request(
+    request = urllib.request.Request(
         f"https://api.github.com{path}",
         headers={"Authorization": f"token {token}",
                  "Accept": "application/vnd.github+json",
                  "User-Agent": "reqidcheck"})
     try:
-        with urllib.request.build_opener(_CredentialStaysHome).open(req, timeout=60) as response:
+        with urllib.request.build_opener(_CredentialStaysHome).open(request, timeout=60) as response:
             body = response.read().decode()
             return body if text else json.loads(body)
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        raise CannotAsk(f"cannot reach the GitHub API: {e}. `gh` said: {err}") from e
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise CannotAsk(f"cannot reach the GitHub API: {error}. `gh` said: {refusal}") from error
 
 
 def api_pages(path):
@@ -293,11 +295,20 @@ def register_ids_of(number, listed_file):
     if not url.startswith("https://api.github.com/"):
         raise CannotAsk(f"PR #{number} changes requirements.yml and GitHub returned neither a patch nor "
                         f"a file to read, so the ids it adds cannot be read")
-    blob = api(url[len("https://api.github.com"):])
+    blob = api(url[len("https://api.github.com"):], kept="ref=" in url)
     return ANY_ID.findall(base64.b64decode(blob.get("content", "")).decode())
 
 
-def added_by(number):
+def changed_files(number, sha, base):
+    """The files listing of one open pull request at head `sha` onto `base`, read once.
+
+    The API compares against the merge base, which moves only with the head or the base."""
+    def listing():
+        return json.dumps([changed for batch in api_pages(f"/repos/{slug()}/pulls/{number}/files") for changed in batch])
+    return json.loads(github_cache.kept_text(f"pull files {slug()} {number} {sha} {base}", listing))
+
+
+def added_by(number, sha, base):
     """The ids one open pull request adds, read from its own diff.
 
     {id: blob sha of its requirements/<id>.md, or None when the pull request
@@ -308,18 +319,17 @@ def added_by(number):
     the way it should be, and one that has not is measured the way it will be
     when somebody tries to land it."""
     ids = {}
-    for batch in api_pages(f"/repos/{slug()}/pulls/{number}/files"):
-        for f in batch:
-            name = f.get("filename", "")
-            if f.get("status") in ADDING:
-                m = PROSE_PATH.match(name)
-                if m:
-                    # The blob sha comes with the listing, and it is what tells
-                    # "we both add UI-36" from "we both add the SAME UI-36".
-                    ids[m.group(1)] = f.get("sha")
-            if name == "requirements.yml" and f.get("status") != "removed":
-                for new_id in new_ids(register_ids_of(number, f), ids_on(trunk_branch())):
-                    ids.setdefault(new_id, None)
+    for changed in changed_files(number, sha, base):
+        name = changed.get("filename", "")
+        if changed.get("status") in ADDING:
+            m = PROSE_PATH.match(name)
+            if m:
+                # The blob sha comes with the listing, and it is what tells
+                # "we both add UI-36" from "we both add the SAME UI-36".
+                ids[m.group(1)] = changed.get("sha")
+        if name == "requirements.yml" and changed.get("status") != "removed":
+            for new_id in new_ids(register_ids_of(number, changed), ids_on(trunk_branch())):
+                ids.setdefault(new_id, None)
     return ids
 
 
@@ -380,14 +390,14 @@ def elsewhere(me, pulls):
     for taken in ids_on(trunk_branch()):
         claims.setdefault(taken, []).append(f"{TRUNK}")
     asked = []
-    for number, head, sha, _base, _title in pulls:
+    for number, head, sha, base, _title in pulls:
         if mine_too(me, number, head, sha):
             recognised = True
         elif not built_on(sha):
-            asked.append((number, head))
-    with ThreadPoolExecutor(8) as pool:  # one API read per open PR, and each waits on the network
-        added = list(pool.map(added_by, [number for number, _ in asked]))
-    for (number, head), found in zip(asked, added):
+            asked.append((number, head, sha, base))
+    with ThreadPoolExecutor(8) as pool:  # one API read per open PR not seen at this head, each waiting on the network
+        added = list(pool.map(lambda pull: added_by(pull[0], pull[2], pull[3]), asked))
+    for (number, head, _sha, _base), found in zip(asked, added):
         for added_id, blob in found.items():
             if blob and blob == prose_blob(added_id):
                 # Byte-identical prose: the same allocation reached through two
@@ -506,7 +516,15 @@ def crossed(claims, mine):
     return out
 
 
+def say_budget():
+    """The shared GitHub budget's low line on stderr, where gh carries the reads."""
+    low = github_cache.budget_line(github_cache.budget()) if shutil.which("gh") else None
+    if low:
+        print(f"reqidcheck: {low}", file=sys.stderr)
+
+
 def cmd_check(_args):
+    say_budget()
     try:
         me = whoami()
         pulls = open_prs()

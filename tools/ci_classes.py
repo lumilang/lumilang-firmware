@@ -58,7 +58,7 @@ POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lan
 TOOLING_ONLY = (("tools/keyword-baseline.json", ("doc",)), ("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
 TOOLING_PLUS = (
     (("k8s/*", "tools/lab*", "tools/deepen.py", ".githooks/*"), ("lab", "cidog")),
-    (("tools/reqidcheck.py",), ("ids",)),
+    (("tools/reqidcheck.py", "tools/github_cache.py"), ("ids",)),   # reqidcheck reads through github_cache
     (("tools/keywordcheck.py",), ("doc",)),   # FMT-22: it reads the examples and the lumilang-tools schema
     (("tools/kindkeys.py",), ("schema",)),   # test_lumilang.py reads its PENDING keys
     (("tools/test_board_import.py", "tools/boardgen.py", "tools/boardnvs.py"), ("npm",)),   # HW-41: imports by package name
