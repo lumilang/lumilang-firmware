@@ -12,6 +12,7 @@
 #define MICROPY_FLOAT_IMPL                      (MICROPY_FLOAT_IMPL_FLOAT)
 #define MICROPY_PY_MATH                         (1)
 #define MICROPY_PY_BUILTINS_MIN_MAX             (1)
+#define MICROPY_PY_BUILTINS_SLICE               (1)   /* @req PLG-117: the one builtin above the minimum an app needed */
 #define MICROPY_PY_GC                           (0)
 #define MICROPY_PY_SYS                          (0)
 #define MICROPY_PY_IO                           (0)

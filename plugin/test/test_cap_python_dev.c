@@ -757,6 +757,17 @@ static void case_i2c(void)
     ok(free_slots, "the session's end closed its handles");
 }
 
+/* @req PLG-117 */
+static void case_slice(void)
+{
+    run_script("sl1", "s = 'uuid:RINCON_ABC::urn'\nprint(s[5:15], s[-3:], s[:4], b'abcdef'[1:4], [1, 2, 3, 4][1:-1])\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("RINCON_ABC urn uuid b'bcd' [2, 3]\n"), "str, bytes and list slice (%s)", c.done_detail);
+    run_script("sl3", "print('abc'[::-1])\n", NULL, 1, 3000);
+    ok(out_has("NotImplementedError"), "a step other than 1 is refused, named (%s)", c.done_detail);
+    run_script("sl2", "x = 1\nprint(f'{x}')\n", NULL, 1, 3000);
+    ok(out_has("SyntaxError"), "f-strings stay out (%s)", c.done_detail);
+}
+
 /* @req NET-6 */
 static void case_network(void)
 {
@@ -1030,7 +1041,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };
 
