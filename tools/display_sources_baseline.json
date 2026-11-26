@@ -824,17 +824,12 @@
   "touch.flipped"
  ],
  "waveshare_esp32_p4_wifi6_touch_lcd_3_5": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
-  "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
   "panel.backlight",
-  "panel.backlight_active",
   "panel.rst",
   "touch.addr",
-  "touch.flipped",
   "touch.rst"
  ],
  "waveshare_esp32_p4_wifi6_touch_lcd_4c": [
@@ -843,14 +838,11 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.backlight_active",
   "panel.bits_per_pixel",
   "touch.addr",
   "touch.flipped"
  ],
  "waveshare_esp32_s3_geek": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -858,62 +850,39 @@
   "panel.backlight_active"
  ],
  "waveshare_esp32_s3_lcd_169": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active",
   "touch.flipped"
  ],
  "waveshare_esp32_s3_lcd_1_3": [
-  "panel.invert",
   "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active"
+  "panel.swap_xy"
  ],
  "waveshare_esp32_s3_lcd_1_47": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active"
+  "panel.mirror_y"
  ],
  "waveshare_esp32_s3_lcd_1_47b": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active"
+  "panel.mirror_y"
  ],
  "waveshare_esp32_s3_lcd_1_9": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active",
   "touch.addr",
   "touch.flipped",
   "touch.rst"
  ],
  "waveshare_esp32_s3_lcd_2_8": [
-  "panel.invert",
   "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
-  "panel.backlight_active",
   "touch.controller",
   "touch.addr",
   "touch.flipped"
@@ -924,7 +893,6 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "panel.backlight",
   "panel.backlight_active",
   "touch.flipped"
@@ -947,7 +915,6 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "panel.backlight",
   "panel.backlight_active",
   "touch.addr",
@@ -960,7 +927,6 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "panel.backlight",
   "panel.backlight_active",
   "touch.addr",
@@ -972,7 +938,6 @@
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
   "panel.backlight",
   "panel.backlight_active",
   "panel.rst",
@@ -1018,42 +983,31 @@
   "touch.flipped"
  ],
  "waveshare_esp32_s3_touch_lcd_1_54": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
-  "panel.backlight_active",
   "touch.addr",
   "touch.flipped"
  ],
  "waveshare_esp32_s3_touch_lcd_1_83": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
-  "panel.backlight_active",
   "touch.addr",
   "touch.flipped"
  ],
  "waveshare_esp32_s3_touch_lcd_2": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.offset",
-  "panel.backlight_active",
   "touch.addr",
   "touch.flipped",
   "touch.rst"
  ],
  "waveshare_esp32_s3_touch_lcd_35": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -1094,8 +1048,6 @@
   "touch.flipped"
  ],
  "waveshare_esp32_touch_lcd_3_5": [
-  "panel.invert",
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
