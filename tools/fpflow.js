@@ -879,9 +879,10 @@ function makeFingerprint(env) {
   // Every drive asks first (DEC-134): the card names the pins the map drives and has no timer.
   function testConsent(changed) {
     const job = trial.job, pins = drivenPins(job.plan.lines);
-    testCard('fpTest', '<p>' + (changed ? tx('repair.try', {settings: esc(changed)}) : tx('test.head')) + '</p>' + pinsDisclosure(pins, tx), {primary: button('testTry', 'consent.try')});
+    testCard('fpTest', '<p>' + (changed ? tx('repair.try', {settings: esc(changed)}) : tx('test.head')) + '</p>' + pinsDisclosure(pins, tx),
+             {primary: button('testTry', 'consent.try'), secondary: changed ? undefined : button('testSkip', 'test.skip', 'btn ghost')});
     $('testTry').focus();
-    testButtons({testTry: testDrive});
+    testButtons(changed ? {testTry: testDrive} : {testTry: testDrive, testSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped'}); testGoOn('skipped'); }});   // @req WEB-106 the test runs unless skipped
   }
 
   function testDrive() {
@@ -902,7 +903,31 @@ function makeFingerprint(env) {
     if (job.repairs) { testFailed('repair.still'); return; }
     testRepair(kinds);
   }
-  function testPassed() { testGoOn(false); }
+  function testPassed() { touchTrial(); }
+  // @req WEB-106 @req HW-107 - after the picture passed, a line with touch taps the probe's four marks unless skipped; the flips the taps call for
+  // (the probe's `corrected`) go into the line as the touch-only keys, so touch matches the picture without a question.
+  function touchTrial() {
+    const job = trial.job, command = touchCommandOf(job.line);
+    if (!command) { testGoOn(false); return; }
+    testCard('fpTouchTrial', '<p>' + tx('test.touch.head') + '</p>', {primary: button('touchTry', 'test.touch.try'), secondary: button('touchSkip', 'test.skip', 'btn ghost')});
+    $('touchTry').focus();
+    testButtons({touchTry: () => { env.waiting(false); runStep({kind: 'touch', commands: job.plan.lines.concat(command), after: seen => touchTrialRead(seen)}); },
+                 touchSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped', part: 'touch'}); testGoOn(false); }});
+  }
+  function touchTrialRead(seen) {
+    const job = trial.job, record = seen.filter(line => line.t === 'touch').pop() || null;
+    loop.lines.push({t: 'test', part: 'touch', outcome: record ? record.outcome : 'silent'});
+    if (record && record.outcome === 'passed') {
+      job.line = touchFlipsLine(job.line, Object.assign({}, record, {corrected: record.corrected || {}}));   // the taps outrank the board file: no correction clears its keys
+      if (!record.corrected) { testGoOn(false); return; }
+      testCard('fpTouchFixed', touchFixedHtml(tx), {head: tx('touch.corrected')});
+      testButtons({fpTouchGo: () => testGoOn(false)});
+      return;
+    }
+    const why = record && record.outcome === 'failed' ? 'test.touch.failed' : 'test.touch.cannot';
+    testCard('fpTouchTrialFailed', '<p>' + tx(why) + '</p>', {primary: button('touchTry', 'touch.retry'), secondary: button('touchSkip', 'test.skip', 'btn ghost')});
+    testButtons({touchTry: touchTrial, touchSkip: () => testGoOn(false)});
+  }
   // The panel follows an untestable board too (its own screen check comes after), on the owner's word; bootPanel starts only for a line recorded here.
   function testGoOn(untestable) {
     const job = trial.job;
@@ -1227,11 +1252,13 @@ function lineOriented(line, wiring) {
 // How the sample letter F looks in a shape, as the CSS matrix that draws it: x' = a x + c y, y' = b x + d y.
 const orientMatrix = turn => (turn[0] ? [0, turn[2] ? -1 : 1, turn[1] ? -1 : 1, 0] : [turn[1] ? -1 : 1, 0, 0, turn[2] ? -1 : 1]);
 const orientGlyph = turn => '<span class="fporient" style="display:inline-block;transform:matrix(' + orientMatrix(turn).join(',') + ',0,0)">F</span> ';
+// @req WEB-106 - only a mirror is offered: a turn goes away when the person turns the screen, and one mirror flag mends either mirror.
+const ORIENT_OFFERED = ['mirror_x'];
 function orientCardHtml(tx) {
-  const tiles = Object.keys(ORIENT_SHAPES).map((name, index) =>
-    '<button class="btn ghost" id="fpOrient' + index + '" data-v="' + name + '" aria-label="' + tx('orient.shape.' + name) + '">' + orientGlyph(ORIENT_SHAPES[name]) + tx('orient.shape.' + name) + '</button>').join(' ');
-  return '<p><strong>' + tx('orient.head') + '</strong></p><div class="fpaskgrid" data-options="7">' + tiles + '</div><p class="hint">' + tx('orient.hint') +
-    '</p><p><button class="link" id="fpOrientBack">' + tx('orient.back') + '</button></p>';
+  const tiles = ORIENT_OFFERED.map((name, index) =>
+    '<button class="btn" id="fpOrient' + index + '" data-v="' + name + '" aria-label="' + tx('orient.shape.' + name) + '">' + orientGlyph(ORIENT_SHAPES[name]) + tx('orient.shape.' + name) + '</button>').join(' ');
+  return '<p><strong>' + tx('orient.head') + '</strong></p><div class="fpaskgrid" data-options="' + ORIENT_OFFERED.length + '">' + tiles +
+    '<button class="btn ghost" id="fpOrientBack">' + tx('orient.back') + '</button></div>';
 }
 
 // @req WEB-91. The person names the shape the text has on the glass; the page sends the line that undoes it and the panel asks again.
@@ -1241,7 +1268,7 @@ function makeOrient({flow, environment, $, tx, translate, loop, redraw, failed})
     open() { flow.confirm.orient = true; redraw(); },
     // The tiles, wired; `back` draws what they replaced.
     wire(back) {
-      Object.keys(ORIENT_SHAPES).forEach((name, index) => { $('fpOrient' + index).onclick = () => orient.send(name); });
+      ORIENT_OFFERED.forEach((name, index) => { $('fpOrient' + index).onclick = () => orient.send(name); });
       $('fpOrientBack').onclick = back || (() => { flow.confirm.orient = false; $('fpConfirm').dataset.shape = ''; redraw(); });
     },
     send(name) {
@@ -1403,6 +1430,13 @@ function testPlan(chip, line, probeChips) {
   if (EPAPER.test(fields.ctrl || '')) return {why: 'epaper'};
   const lines = mapLines(line);
   return lines ? {lines} : {why: 'long'};
+}
+// @req WEB-106 - the probe's touch test for a line's own touch part: `touch i2c` with its pins, controller and reset, or `touch spi` with its CS; null without one.
+function touchCommandOf(line) {
+  const fields = lineFields(line), word = (key, name) => (fields[key] && fields[key] !== '-1' ? ' ' + name + '=' + fields[key] : '');
+  if (fields.tcs && fields.tcs !== '-1') return 'touch spi cs=' + fields.tcs + word('tirq', 'int') + (fields.tctrl ? ' ctrl=' + fields.tctrl : '');
+  if (!fields.tsda || !fields.tscl || fields.tsda === '-1' || fields.tscl === '-1') return null;
+  return 'touch i2c sda=' + fields.tsda + ' scl=' + fields.tscl + word('tctrl', 'ctrl') + word('trst', 'rst');
 }
 // The service's repaired line judged: only flags of the chosen line differ, and those are flipped on the chosen line itself, so no pin or word
 // the service's normal form dropped is lost. {line, changed} or null.

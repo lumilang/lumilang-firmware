@@ -143,6 +143,32 @@ def renders(binary, scratch):
     return failed
 
 
+MIRROR_FIX = ("display_mirror_x", "display_invert", "display_bgr")   # what a glass drawn mirrored, inverted or red/blue swapped needs from here
+
+
+def nodes_of(node):
+    """Every node of a document's tree, depth first."""
+    yield node
+    for child in node.get("children") or []:
+        yield from nodes_of(child)
+
+
+def mirror_safe(binary):
+    """@req WEB-106: on a glass drawn mirrored the touch is not, so a tap lands at the mirror image of what the person aimed at; the way
+    to the fix (Settings pulled down from the top edge, its Display row, the flag rows here) must take a tap at either side."""
+    settings = json.loads((MAIN / "screens" / "sys_settings.lumi.json").read_text())
+    row = next(node for node in nodes_of(settings["root"]) if node.get("id") == "set_display")
+    width = row.get("width") or settings["classes"].get(row.get("class"), {}).get("width")
+    failed = 0
+    print(f"{'ok  ' if width == 'fill' else 'FAIL'}  Settings' Display row spans the sheet ({width}), so a mirrored tap still opens it")
+    failed += width != "fill"
+    document = json.loads(run(binary, "--document", str(BUSES["spi"])).stdout)
+    widths = {node.get("id"): node.get("width") for node in nodes_of(document["root"]) if node.get("id") in MIRROR_FIX}
+    ok = set(widths) == set(MIRROR_FIX) and all(width == "fill" for width in widths.values())
+    print(f"{'ok  ' if ok else 'FAIL'}  the mirror, invert and red/blue rows span the screen, so a mirrored tap toggles the one aimed at: {widths}")
+    return failed + (not ok)
+
+
 def taken(draw, text, stem):
     """Whether lumilang drew `text` and took every node and property, and what it said."""
     source = stem.with_suffix(".json")
@@ -191,6 +217,7 @@ def main():
         result = run(binary)
         print(result.stdout, end="")
         failed = result.returncode != 0
+        failed += mirror_safe(binary)
         if "--no-render" not in sys.argv:
             failed += renders(binary, scratch)
         if "--mutants" in sys.argv:

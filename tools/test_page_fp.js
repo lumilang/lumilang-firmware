@@ -177,7 +177,7 @@ scenario('reverted on the glass: the page names the corners not reached and star
   const said = page.$('fpProof').innerHTML;
   check(said.includes('last working setup') && said.includes('bottom left, bottom right') && !proofSent(page), 'said: ' + said.slice(0, 200));
   page.click('fpOrientLate');   // @req WEB-91: the countdown can run out while the shapes are read
-  check(page.$('fpProof').innerHTML.split('data-v="').length === 8, 'after the revert the shapes are still offered');
+  check(page.$('fpProof').innerHTML.split('data-v="').length === 2, 'after the revert the mirror is still offered, and no turn (WEB-106)');
 });
 
 scenario('picture right, touch wrong turns the test into the digits; nothing usable reverts at once', async function confirm5() {
@@ -252,10 +252,10 @@ scenario('the screen check names the text mirrored: the corrected line is sent, 
   check(page.$('fpConfirm').innerHTML.includes('id="fpOrient"') && !/class="(btn|mini)" id="fpOrient"/.test(page.$('fpConfirm').innerHTML), 'the answer is a link on the check');
   const first = words(settings().at(-1));
   page.click('fpOrient');
-  check(page.$('fpConfirm').innerHTML.split('data-v="').length === 8 && page.$('fpConfirm').innerHTML.includes('mirrored left to right'), 'seven shapes are offered');
+  check(page.$('fpConfirm').innerHTML.split('data-v="').length === 2 && page.$('fpConfirm').innerHTML.includes('It is mirrored') && !new RegExp('data-v=.(upside_down|turn_|transpose|mirror_y)').test(page.$('fpConfirm').innerHTML), 'only the mirror is offered, never a turn (WEB-106)');
   page.click('fpOrientBack');
   check(page.$('fpConfirm').innerHTML.includes('id="fpNothing"'), 'Back returns to the check');
-  const rounds = [['fpOrient0', 'mirror_x'], ['fpOrient1', 'upside_down'], ['fpOrient2', 'mirror_y']];
+  const rounds = [['fpOrient0', 'mirror_x'], ['fpOrient0', 'mirror_x'], ['fpOrient0', 'mirror_x']];
   const before = settings().length;
   for (const [id] of rounds) {
     page.click('fpOrient'); page.click(id); await page.clock.advance(50);
