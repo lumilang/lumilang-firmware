@@ -1,0 +1,1243 @@
+{
+ "adafruit_feather_esp32s3_tft": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "arduino_esp32_s3_box": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "arduino_t_or_arduino_twatch_base_or_arduino_twatch_2020_v1_or_arduino_twatch_2020_v2": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "cyd_2432s028_ili9342": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.rst"
+ ],
+ "cyd_2432s028r_2usb": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.controller"
+ ],
+ "dis03024h": [
+  "panel.offset",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller"
+ ],
+ "dis08070h": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.addr",
+  "touch.rst"
+ ],
+ "dlc35010r": [
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller",
+  "touch.addr",
+  "touch.rst"
+ ],
+ "elecrow_crowpanel_128_rotary": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "elecrow_crowpanel_21_rotary": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "elecrow_crowpanel_advance_24": [
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "elecrow_crowpanel_advance_43": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "elecrow_crowpanel_advanced_7_p4": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "elecrow_crowpanel_epaper_42": [
+  "panel.invert",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y"
+ ],
+ "elecrow_crowpanel_hmi_24_v2_1": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "elecrow_crowpanel_hmi_28": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "elecrow_esp32_lcd_28": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "elecrow_esp32_lcd_32": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "elecrow_esp32_lcd_35": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "elecrow_solo_miner_24": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.rst",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "esp-box-lite": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "esp32-2424s012": [
+  "panel.backlight_active"
+ ],
+ "esp32-4848s040c": [
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.rst"
+ ],
+ "esp32_1732s019": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "esp32_1732s019c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.flipped"
+ ],
+ "esp32_2432s022c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "esp32_2432s022n": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "esp32_2432s024": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "esp32_2432s024c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "esp32_2432s024r": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "esp32_2432s028rv3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "esp32_2432s032c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.flipped"
+ ],
+ "esp32_2432s032n": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "esp32_2432s032r": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "esp32_3248s035c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.flipped"
+ ],
+ "esp32_4827s043c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "esp32_4827s043n": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst"
+ ],
+ "esp32_8048s043c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "esp32_8048s043n": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst"
+ ],
+ "esp32_8048s050c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "esp32_8048s050n": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst"
+ ],
+ "esp32_8048s070c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "esp32_8048s070n": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst"
+ ],
+ "esp32_c3_lcdkit": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "esp32_p4_eye": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "esp32_s3_box_3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "esp32_s3_eye": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "esp32_s3_usb_otg": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "esp32_s3touchlcd2p8": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "esp32_s3touchlcd4p3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "esp32_s3touchlcd7": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "elecrow_crowpanel_101_p4": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "guition_jc4880p443": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "guition_jc2432w328c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "guition_jc8012p4a1_v2": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "jc1060p470": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "jc3248w535": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "jc8012p4a1": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "jczn_2432s028r": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "lilygo_t_deck": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "lilygo_t_display_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.flipped"
+ ],
+ "lilygo_t_display_s3_amoled_1_64": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "lilygo_t_display_s3_long": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "lilygo_t_display_s3_pro": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "lilygo_t_embed": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "lilygo_t_watch_2021": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "lilygo_tlora_pager": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "lilygo_twatch_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "lilygo_twatch_ultra": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "m5_atom_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "m5stack-tab5": [
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller",
+  "touch.addr",
+  "touch.rst"
+ ],
+ "m5stack_atoms3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "m5stack_core_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "m5stickc_plus2": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "makerfabs_esp32s3_tft_touch_parallel16": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "nm-epd-420": [
+  "panel.rst"
+ ],
+ "odroid_go": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "seeed_ee04_75": [
+  "panel.invert",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y"
+ ],
+ "seeed_reterminal_e1001": [
+  "panel.invert",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y"
+ ],
+ "sunton_esp32_2432s028_ili9341": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup200_gc9a01": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "tft_espi_setup207_lilygo_t_hmi": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "tft_espi_setup209_lilygo_t_dongle_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "tft_espi_setup210_lilygo_t_embed_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup211_lilygo_t_qt_pro_s3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup213_lilygo_t_beam_shield": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup250_esp32_s3_box_lite": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup302_waveshare_esp32s3_gc9a01": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "tft_espi_setup44_ttgo_cameraplus": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "tft_espi_setup51_lilypi_ili9481": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup52_lilypi_st7796": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup72_esp32_st7789_172x320": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "tft_espi_setup77_st7796u_esp32_32e": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.controller"
+ ],
+ "trmnl-og-75": [
+  "panel.rst"
+ ],
+ "ttgo_t4_display": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "ttgo_t_display": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "ttgo_t_watch": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare-esp32-s3-smart-86-box": [
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.controller",
+  "touch.addr",
+  "touch.rst"
+ ],
+ "waveshare-p4-7b": [
+  "panel.invert",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "panel.timing",
+  "panel.bits_per_pixel",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_p4_86_panel": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight_active",
+  "panel.bits_per_pixel",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_p4_wifi6_touch_lcd_10_1": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight_active",
+  "panel.bits_per_pixel",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_p4_wifi6_touch_lcd_3_4c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight_active",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_p4_wifi6_touch_lcd_3_5": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_p4_wifi6_touch_lcd_4c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight_active",
+  "panel.bits_per_pixel",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_geek": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "waveshare_esp32_s3_lcd_169": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_lcd_1_3": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "waveshare_esp32_s3_lcd_1_47": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "waveshare_esp32_s3_lcd_1_47b": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active"
+ ],
+ "waveshare_esp32_s3_lcd_1_9": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_s3_lcd_2_8": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.controller",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_amoled_1_32": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_amoled_1_43c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_amoled_1_64": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_s3_touch_amoled_1_75": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_amoled_1_75c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_s3_touch_amoled_1_8": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_s3_touch_amoled_206": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_amoled_2_16": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_lcd_1_54": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_lcd_1_83": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_lcd_2": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "waveshare_esp32_s3_touch_lcd_35": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.rst",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_lcd_3_49": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_lcd_3_5b": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_s3_touch_lcd_43_family": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.addr",
+  "touch.flipped"
+ ],
+ "waveshare_esp32_touch_lcd_3_5": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "wifiboy_pro": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset"
+ ],
+ "wt32_sc01": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "touch.addr",
+  "touch.flipped",
+  "touch.rst"
+ ],
+ "xiao_epaper_panel_75_c3": [
+  "panel.invert",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y"
+ ]
+}

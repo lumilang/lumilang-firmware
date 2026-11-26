@@ -28,6 +28,7 @@ import board_documents  # noqa: E402
 import boardview  # noqa: E402
 import boardnvs  # noqa: E402
 import display_facts  # noqa: E402
+import display_sources  # noqa: E402
 
 fails = []
 
@@ -993,6 +994,20 @@ def check_board_buses():
 
 
 # @req HW-114
+def check_display_sources():
+    """@req HW-199: every offered board's display and touch settings are cited, and a removed citation is caught."""
+    found = display_sources.all_gaps()
+    for problem in display_sources.problems(found):
+        check(False, f"display sources: {problem}")
+    planted = dict(found, m5dial=sorted(set(found.get("m5dial", [])) | {"panel.invert"}))
+    check(any("m5dial: panel.invert has no cited source" in line for line in display_sources.problems(planted)),
+          "display sources: a board whose invert lost its citation passes")
+    board = {"panel": {"tech": "tft", "interface": "spi"}, "provenance": {"panel.invert": "https://github.com/acme/board/blob/main/a.c#L3",
+                                                                          "panel.rgb_order": "https://github.com/acme/board/blob/" + "0" * 40 + "/a.c#L4"}}
+    missing = display_sources.gaps(board)
+    check("panel.invert" in missing and "panel.rgb_order" not in missing, "display sources: an unpinned GitHub URL cites, or a pinned one does not")
+
+
 def check_documents():
     for problem in board_documents.problems():
         check(False, f"documents: {problem}")
@@ -1215,6 +1230,7 @@ def main():
     check_physics()
     check_design_panels()
     check_documents()
+    check_display_sources()
     check_board_bundle()
     check_wake()
     check_board_code()

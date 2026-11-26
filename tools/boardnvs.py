@@ -97,14 +97,15 @@ def gt911_rows(touch, touch_pins, board):
 
 
 def touch_fields(board):
-    """The touch bus, controller, its I2C clock and, for a GT911, its INT and address."""
+    """The touch bus, controller, its I2C clock, the flips it alone needs and, for a GT911, its INT and address."""
     touch = board.get("touch") or {}
     pins = touch.get("pins") or {}
     wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso"), pins_of(("sda", "scl", "rst", "cs", "miso"), pins)))
     interrupt = {key: value for key, _, value in gt911_rows(touch, pins, board)}
     return {**{key: pin if pin >= 0 else None for key, pin in wired.items()}, "tctrl": touch.get("controller") or None,
             "tirq": interrupt["tirq"] if interrupt["tirq"] >= 0 else None, "tadr": interrupt["tadr"] or None,
-            "thz": touch.get("freq_hz") or None}   # @req HW-64: the touch I2C clock the board file states
+            "thz": touch.get("freq_hz") or None,   # @req HW-64: the touch I2C clock the board file states
+            **{f"t{key}": 1 for key in ("swap_xy", "mirror_x", "mirror_y") if key in (touch.get("flipped") or [])}}   # @req HW-191
 
 
 def panel_fields(board, bus):
