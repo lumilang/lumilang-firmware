@@ -139,13 +139,6 @@
   "panel.mirror_y",
   "panel.offset"
  ],
- "elecrow_solo_miner_24": [
-  "panel.rst",
-  "touch.controller",
-  "touch.addr",
-  "touch.flipped",
-  "touch.rst"
- ],
  "esp-box-lite": [
   "panel.mirror_x",
   "panel.offset",
