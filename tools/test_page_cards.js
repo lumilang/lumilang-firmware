@@ -207,13 +207,13 @@ async function runScenarios({check, scenario}) {
 
   await scenario('the safety card holds the bullets and Start detection; on every later card the CSS hides them, and on the safety card the run’s body (WEB-58)', async function safetyHidden() {
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
-    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
+    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice,#detectChannel,#wifiDetect),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
     const {shots} = await detectionRun();
     check(count(shots[0].html.probeWarn, '<li') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
           'three bullets, Start detection in the primary slot, the session form behind the link: ' + shots[0].html.slotLink);
   });
 
-  await scenario('the detect card centres Start detection, keeps the note and the check strip before the press only, and demotes its other actions to links (WEB-76)', async function detectCard() {
+  await scenario('the detect card centres Start detection, keeps the note and the check strip before the press only, and shows its other action as a secondary button (WEB-76, WEB-108)', async function detectCard() {
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
     check(css.includes('#cards[data-card="detect"] .slot.primary{grid-row:2;justify-content:center') && css.includes('#cards[data-card="detect"] .slot.primary .btn{width:min(100%,24rem);min-height:64px;font-size:1.25rem}') &&
           css.includes('.slot.secondary{display:none}'), 'the CSS puts the button in the middle row, large, and gives the secondary slot no row');
@@ -265,7 +265,7 @@ const DETECT_MUTANTS = [
   ['the note missing', "$('detectNote').textContent = FP.say('probe.note');", "$('detectNote').textContent = '';"],
   ['the safety strip removed', "['probe.warn.usb', 'probe.warn.external', 'probe.warn.mains'].map(", '[].map('],
   ['still shown after the press', 'byId(id).hidden = !!started;', 'byId(id).hidden = false;'],
-  ['Tell us about the board a button', "button('detectTell', 'detect.tell', 'link')", "button('detectTell', 'detect.tell', 'btn')"],
+  ['Tell us about the board a primary', "button('detectTell', 'detect.tell', 'btn ghost')", "button('detectTell', 'detect.tell', 'btn')"],
 ];
 async function detectCardProblems(language, mutate) {
   const html = generatePage(), words = require('./i18n/fingerprint.' + language + '.json'), problems = [], expect = (ok, what) => { if (!ok) problems.push(what); };
@@ -278,7 +278,7 @@ async function detectCardProblems(language, mutate) {
   const strip = page.$('probeWarn').innerHTML;
   expect(count(strip, '<li') === BUDGET.safetyBullets && ['usb', 'external', 'mains'].every(key => strip.includes(words['probe.warn.' + key])) && !strip.includes('warn"') && shown('probeWarn'), 'three safety lines, not styled as an error: ' + strip);
   expect(shown('detectMore') && page.$('detectMoreHead').textContent === words['choice.link'] && count(html, '<details id="detectMore">') === 1, 'the one disclosure');
-  expect(!page.$('slotSecondary').innerHTML && page.$('slotLink').innerHTML.includes('class="link" id="detectTell"') && html.includes('class="link" id="cardBack"'), 'the other actions are links');
+  expect(!page.$('slotSecondary').innerHTML && page.$('slotLink').innerHTML.includes('class="btn ghost" id="detectTell"') && html.includes('class="link" id="cardBack"'), 'Tell us about the board is the secondary button, Back the link');
   page.click('fpIdentify');
   await page.clock.advance(300);
   expect(!['detectNote', 'probeWarn', 'detectMore'].some(shown), 'after the press the note, the strip and the disclosure are gone');

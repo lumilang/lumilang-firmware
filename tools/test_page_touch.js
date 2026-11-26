@@ -17,8 +17,8 @@ const {BOARD, STRONG, plain, inBox, asked} = require('./test_page_fp');
 const askStep = () => ({kind: 'ask', id: 'ask.touch', question_key: 'step.ask.touch', options: ['yes', 'no'], answer: 'touch', why: 'LEAK-service-text'});
 const MAP = 'lamp map id=dlc35010r ctrl=ST7789 bus=spi sig=14,13,12,15,2,-1,21';
 const touchStep = (extra = {}) => Object.assign({kind: 'touch', commands: ['lamp map clear', MAP, 'touch spi cs=33'], board: 'dlc35010r', line: 'L-b', why: 'the line declares a touch part'}, extra);
-const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Tap the green square.', 'Touch was not confirmed', 'Try again', 'Touch could not be checked on this board.', 'This blocks the confirmation'],
-                   ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Tippe auf das grüne Quadrat.', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen', 'Touch ließ sich auf diesem Board nicht prüfen.', 'Das blockiert die Bestätigung']];
+const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Tap the green square.', 'Touch was not confirmed', 'Try again', 'Touch could not be checked on this board.', 'Confirming needs a passed touch test'],
+                   ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Tippe auf das grüne Quadrat.', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen', 'Touch ließ sich auf diesem Board nicht prüfen.', 'Bestätigen braucht einen bestandenen Touch-Test']];
 const failed = hits => ({t: 'touch', bus: 'spi', outcome: 'failed', cause: null, cs: 33, hits: TOUCH_PASSED.hits.slice(0, hits)});
 const untestable = cause => ({t: 'touch', bus: 'spi', outcome: 'untestable', cause, cs: -1, hits: []});
 const wentOn = page => rows(page).some(row => row.t === 'sent' && row.kind === 'touch');
@@ -43,7 +43,7 @@ async function errorScenarios({check, scenario}) {
     await page.clock.advance(300000);
     check(inBox(page, 'fpTouch') && !wentOn(page), 'the card waits for the person, with no timer that ends it');
     const unready = await touchPage([touchStep()], () => untestable('map_unready'));
-    check(inBox(unready, 'fpTouchRetry') && plain(unready).join(' ').includes('This blocks the confirmation'), 'a cause a retry can mend keeps Try again and still blocks: ' + plain(unready).join(' | '));
+    check(inBox(unready, 'fpTouchRetry') && plain(unready).join(' ').includes('Confirming needs a passed touch test'), 'a cause a retry can mend keeps Try again and still blocks: ' + plain(unready).join(' | '));
   });
 
   // The rule: a touch step ends only on a passed record or the person's word of no touch; failed, untestable of every cause and silent end on a card.
@@ -112,7 +112,7 @@ async function clueScenarios({check, scenario}) {
   const issueStep = (issue, answered, presence, found = [CLUE]) => ({kind: 'touch_issue', issue, answered, board: 'dlc35010r', line: 'L-b', why: 'x', measured: {presence, pair: [19, 45], found}});
 
   await scenario('the touch question shows what the scan found as a clue in both languages, never as an identification, and drops service text outside the safe set (WEB-77)', async function clues() {
-    for (const [language, row, caution] of [['en-US', 'Address 0x15 could be CST816, CST820, CST716.', 'not a certain identification'], ['de-DE', 'Adresse 0x15 könnte CST816, CST820, CST716 sein.', 'keine sichere Erkennung']]) {
+    for (const [language, row, caution] of [['en-US', 'Address 0x15 could be CST816, CST820, CST716.', 'is not certain'], ['de-DE', 'Adresse 0x15 könnte CST816, CST820, CST716 sein.', 'ist aber nicht sicher']]) {
       const page = await touchPage([Object.assign(askStep(), {measured: {presence: 'unmeasured', pair: [19, 45], found: [CLUE, {address: '<img src=x>', could_be: ['X'], sure: 'address'}]}})], undefined, {agree: false, page: {lang: language}});
       const text = plain(page).join(' ');
       check(text.includes(row) && text.includes(caution) && !page.step().includes('<img') && inBox(page, 'fpAskYes') && inBox(page, 'fpAskNo') && inBox(page, 'fpAskSkip'), language + ': ' + text);
@@ -309,9 +309,9 @@ async function directionScenarios({check, scenario}) {
       return page;
     };
     const page = await afterRetry([]);
-    check(states(page) === 'todo,todo,todo,todo' && !inBox(page, 'fpTouchNone') && !page.$('slotLink').innerHTML.includes('fpTouchOther'), 'the squares again, no failure buttons: ' + states(page) + ' ' + page.$('slotLink').innerHTML);
+    check(states(page) === 'todo,todo,todo,todo' && !inBox(page, 'fpTouchNone') && !page.$('slotSecondary').innerHTML.includes('fpTouchOther'), 'the squares again, no failure buttons: ' + states(page) + ' ' + page.$('slotSecondary').innerHTML);
     const mutant = await afterRetry([['const refresh = !!step.drawn;', 'const refresh = true;']]);
-    check(mutant.$('slotLink').innerHTML.includes('fpTouchOther'), 'mutation: a retry drawn as a refresh keeps the failure card\'s buttons, so the check above can fail');
+    check(mutant.$('slotSecondary').innerHTML.includes('fpTouchOther'), 'mutation: a retry drawn as a refresh keeps the failure card\'s buttons, so the check above can fail');
   });
 }
 

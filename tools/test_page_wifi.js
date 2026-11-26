@@ -35,7 +35,7 @@ async function stepScenarios({check, scenario}) {
     check(setups(page).length === 1 && !/ ssid=| pass=/.test(setups(page)[0]), 'the first line is the configuration alone: ' + setups(page).join('|').slice(0, 80));
     check(stepHtml(page) === '' && !checkEnded(page), 'no Wi-Fi card before the glass has spoken');
     await confirmOnGlass(page, BY_KEY, 'wait');
-    check(stepHtml(page).includes('id="wifiSend"') && /Connect the panel to Wi-Fi/.test(visible(page)) && !checkEnded(page), 'then the card, and the check waits: ' + visible(page).slice(0, 120));
+    check(stepHtml(page).includes('id="wifiSend"') && /Wi-Fi \(optional\)/.test(visible(page)) && !checkEnded(page), 'then the card, and the check waits: ' + visible(page).slice(0, 120));
     check(page.$('progress').dataset.state === 'waiting' && page.$('progPct').textContent === '', 'the indicator is the one static waiting state, no progress');
     check(page.sim.sent.includes('wifi scan'), 'and the panel is asked what it hears');
     page.sim.say({t: 'wifi', ap: 'Cafe%20Net', rssi: -40, open: false});
@@ -54,12 +54,12 @@ async function stepScenarios({check, scenario}) {
     check(/Wi-Fi: saved on the board/.test(visible(page)) && checkEnded(page), 'its next announcement says so, and the check ends');
   });
 
-  await scenario('skipping sends nothing, says the panel works offline, and the check ends; a refused line can be retried', async function skip() {
+  await scenario('skipping sends nothing, says the panel shows its own screen, and the check ends; a refused line can be retried', async function skip() {
     const page = await kept();
     await confirmOnGlass(page, BY_KEY, 'wait');
     page.click('wifiSkip');
     await page.clock.advance(50);
-    check(wifiLines(page).length === 0 && /works offline and shows its own screen/.test(visible(page)) && checkEnded(page), 'skipped: ' + visible(page).slice(0, 160));
+    check(wifiLines(page).length === 0 && /shows its own screen/.test(visible(page)) && checkEnded(page), 'skipped: ' + visible(page).slice(0, 160));
     check(page.$('progress').dataset.state !== 'waiting', 'the owner no longer waits');
     const failing = await kept();
     await confirmOnGlass(failing, BY_KEY, 'wait');
@@ -69,11 +69,6 @@ async function stepScenarios({check, scenario}) {
     check(/did not take it: bad ssid/.test(visible(failing)) && !checkEnded(failing), 'a refusal is named on the card, the step stays');
     await typeAndSend(failing);
     check(wifiLines(failing).length === 2, 'and it can be sent again');
-    const device = await kept();
-    await confirmOnGlass(device, BY_KEY, 'wait');
-    device.click('wifiDevice');
-    await device.clock.advance(50);
-    check(wifiLines(device).length === 0 && /Choose the network on the panel/.test(visible(device)) && checkEnded(device), 'on the device: nothing sent, the glass does it');
   });
 
   await scenario('a board that already holds Wi-Fi says so, offers Change, and the page never claims it added it', async function had() {
@@ -93,7 +88,7 @@ async function sharedScenarios({check, scenario}) {
   await scenario('the Install card and the step are one component with the same markup, and Install keeps its Wi-Fi in the image (WEB-57)', async function shared() {
     const page = await kept();
     const installed = page.$('wifiHost').innerHTML;
-    check(installed.includes('id="wifiSsid"') && installed.includes('id="wifiSkip"') && installed.includes('id="wifiDevice"'), 'the Install card draws the card');
+    check(installed.includes('id="wifiSsid"') && installed.includes('id="wifiSkip" hidden') && !installed.includes('wifiDevice'), 'the Install card draws the card, its empty fields the skip (WEB-108)');
     await confirmOnGlass(page, BY_KEY, 'wait');
     check(withoutHidden(stepHtml(page)) === withoutHidden(installed) && page.$('wifiHost').innerHTML === '', 'the step draws the identical markup, and only one copy exists');
     const typed = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
@@ -101,10 +96,6 @@ async function sharedScenarios({check, scenario}) {
           'typed at Install, written with the image: no second question, no serial line, the state shown: ' + visible(typed).slice(0, 120));
     const bare = await fpSession.oneGo({identify: true, fp: BOARD});
     check(checkEnded(bare) && /Wi-Fi: not set/.test(visible(bare)), 'left empty at Install, the board says not set: ' + visible(bare).slice(0, 120));
-    const skipped = await kept();
-    skipped.click('wifiSkip');
-    await confirmOnGlass(skipped, BY_KEY, 'wait');
-    check(/Skipped/.test(visible(skipped)) && checkEnded(skipped), 'skipped on the Install card, the step does not ask again');
   });
 
   await scenario('the planted password reaches the board once and no server, store, log or screen, on both paths; the check can fail', async function planted() {
@@ -160,7 +151,7 @@ async function storedScenarios({check, scenario}) {
 
   await scenario('the card, the step and the stored-settings card speak German with none of the English left', async function german() {
     const page = await kept({lang: 'de'});
-    check(/Panel mit dem WLAN verbinden/.test(page.$('wifiHost').textContent) && /Jetzt überspringen/.test(page.$('wifiHost').textContent), 'the Install card: ' + page.$('wifiHost').textContent.slice(0, 100));
+    check(/WLAN \(freiwillig\)/.test(page.$('wifiHost').textContent) && /Jetzt überspringen/.test(page.$('wifiHost').textContent), 'the Install card: ' + page.$('wifiHost').textContent.slice(0, 100));
     check(!ENGLISH.test(page.$('wifiHost').textContent), 'no English on the Install card: ' + page.$('wifiHost').textContent);
     await confirmOnGlass(page, BY_KEY, 'wait');
     page.$('wifiSsid').value = SSID;
@@ -169,7 +160,7 @@ async function storedScenarios({check, scenario}) {
     const sending = page.$('wifiStepHost').textContent + page.$('wifiStatus').textContent;
     page.click('wifiSkip');
     const skipped = page.$('wifiStepHost').textContent + page.$('wifiStatus').textContent;
-    check(/Ich mache es am Gerät/.test(sending) && /WLAN-Daten werden/.test(sending) && /Übersprungen/.test(skipped) && !ENGLISH.test(sending + skipped), 'the step in every state: ' + sending + ' | ' + skipped);
+    check(/WLAN-Daten werden/.test(sending) && /Übersprungen/.test(skipped) && !ENGLISH.test(sending + skipped), 'the step in every state: ' + sending + ' | ' + skipped);
     const lone = await fpSession({fp: BOARD, identify: true, page: {lang: 'de'}});
     lone.sim.mode = 'panel';
     lone.sim.say({t: 'panel', mac: lone.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'old-board', panel: '480x480'});

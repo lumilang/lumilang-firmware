@@ -333,7 +333,7 @@ scenario('an e-paper board without touch (HW-134, HW-106): the code is typed her
   glass(page, {input: 'digits', paper: true})();
   await page.clock.advance(50);
   const words = sayings(page);
-  check(words.includes('Do you see the code on the screen? Type it:') && !words.includes(' s left') && words.includes('Nothing changes until you answer') &&
+  check(words.includes('Do you see the code on the screen? Type it:') && !words.includes(' s left') && words.includes('No hurry: the panel keeps this setup on trial') &&
         words.includes('E-paper refreshes slowly: wait up to 15 s.') && words.includes('slide switch is ON') && words.includes('24 PIN'),
         'the question, no countdown, the patience line and the cable checklist: ' + words);
   await page.clock.advance(120000);
@@ -548,7 +548,7 @@ scenario('the card of an unverified board names where its pins come from (WEB-29
   await page.clock.advance(60);
   page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
   const card = page.$('boardNote').innerHTML;
-  check(card.includes('Its settings come from the sources at <a href="https://github.com/rzeldent/') && card.includes('>github.com</a> and have not been seen'),
+  check(card.includes('Not yet seen on a screen; from <a href="https://github.com/rzeldent/') && card.includes('>github.com</a>.'),
         'a link to the source: ' + card.slice(0, 400));
 });
 
@@ -781,8 +781,8 @@ scenario('the loop: the probe’s own panel record before a lamp ask leaves the 
 scenario('the photo card says why it is asked, from what came before: nothing named yet, a lamp that showed nothing, a picture no setting fits; in both languages, optional, with Skip', async function photoReason() {
   const PHOTO = {kind: 'ask', id: 'ask.photo', question_key: 'step.ask.photo', why: 'x'};
   const STRIPES = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw stripes hold=60000'], why: 'its colours'};
-  const WORDS = {'en-US': {board: 'Identification is going well', lamp: 'backlight test showed nothing', picture: 'colours you named fit no setting', kept: 'Optional; kept to recognise boards', skip: 'Skip'},
-                 'de-DE': {board: 'Die Erkennung läuft gut', lamp: 'Hintergrundbeleuchtung zeigte nichts', picture: 'passen zu keiner Einstellung', kept: 'Freiwillig; wird gespeichert', skip: 'Überspringen'}};
+  const WORDS = {'en-US': {board: 'helps pick between similar boards', lamp: 'backlight test showed nothing', picture: 'No setting fits those colours', kept: 'Optional; kept to recognise boards', skip: 'Skip'},
+                 'de-DE': {board: 'zwischen ähnlichen Boards', lamp: 'Lichttest zeigte nichts', picture: 'Keine Einstellung passt', kept: 'Freiwillig; gespeichert', skip: 'Überspringen'}};
   const reasonOn = async (language, steps, answer, mutate) => {
     const page = await detected({identify: true, steps: probeSteps(), page: {lang: language, mutate}, svc: fpSession.service({candidates: THREE, steps})});
     if (answer) { page.click(answer); await page.clock.advance(100); }
@@ -1116,7 +1116,7 @@ scenario('"Delete this setup’s record" deletes it by its key, says so, and not
   const Q = await detected({identify: true, svc: fpSession.service({deleteFails: true})});
   Q.click('fpDelete');
   await Q.clock.advance(10);
-  check(Q.$('banner').innerHTML.includes('could not be deleted now') && JSON.parse(Q.store.get('df.identify')).every(s => s.del),
+  check(Q.$('banner').innerHTML.includes('could not be deleted') && JSON.parse(Q.store.get('df.identify')).every(session => session.del),
         'a delete the service refused is said, and kept to retry');
   const R = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(),
                       seedStore: {'df.identify': JSON.parse(Q.store.get('df.identify'))}});
@@ -1221,7 +1221,7 @@ scenario('"I can’t see anything" is a failure at the screen stage', async func
 
 scenario('a service that is down is said once and never stops the flow', async function fp9() {
   const P = await detected({identify: true, svc: fpSession.service({down: 'later'})});
-  check(P.$('fpSvc').textContent.includes('could not be reached') && P.$('fpSvc').textContent.includes('nothing is recorded'),
+  check(P.$('fpSvc').textContent.includes('unreachable') && P.$('fpSvc').textContent.includes('Try again once it answers'),
         'healthy at load, refused on identify: said once: ' + P.$('fpSvc').textContent);
   await fpAccept(P);
   const proof = await fpFinish(P, null);
@@ -1230,7 +1230,7 @@ scenario('a service that is down is said once and never stops the flow', async f
   P.click('fpDigitsGo');
   await P.clock.advance(10);
   check(P.$('fpProof').innerHTML.includes('screen works'), 'and the setup still finishes');
-  check((P.$('fpSvc').textContent.match(new RegExp('could not be reached', 'g')) || []).length === 1, 'the warning appears once');
+  check((P.$('fpSvc').textContent.match(new RegExp('unreachable', 'g')) || []).length === 1, 'the warning appears once');
 });
 
 scenario('a panel that cannot draw the check is asked about plainly', async function fp11() {
@@ -1542,7 +1542,7 @@ scenario('a finding is said in the page’s own words with its source, and Get h
   const box = page.step();
   check(page.$('cardHead').innerHTML.includes('We cannot set up this board yet.') && box.includes('Looks like: Seeed Studio XIAO ePaper driver board EE04') &&
         box.includes('href="https://wiki.seeedstudio.com/EE04_with_esphome_advanced"') && box.includes('>wiki.seeedstudio.com</a>'), 'named with its source: ' + box.slice(0, 400));
-  check(box.includes('e-paper screen this setup cannot install yet; we keep what this setup found so the board can be added.') && !inBox(page, 'fpLooking'), 'why not, and what happens next');
+  check(box.includes('e-paper screen cannot be installed yet; what was found is kept so it can be added.') && !inBox(page, 'fpLooking'), 'why not, and what happens next');
   check(page.$('slotPrimary').innerHTML.includes('id="fpAskSupport"') && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the primary slot holds the support request (WEB-70); Get help is secondary');
   page.click('fpAskHelp');
   await page.clock.advance(50);
@@ -1781,7 +1781,7 @@ scenario('a board picked after a combined first flash that needs another image t
   page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === 'm5dial').click();
   await page.clock.advance(3000);
   const hint = page.$('installHint').textContent;
-  check(/The panel software on the board is the image \S+, and this board needs \S+, so installing writes it again\./.test(hint) && page.$('installGo').textContent !== 'Use this board',
+  check(/The board holds \S+ and needs \S+, so installing writes it again\./.test(hint) && page.$('installGo').textContent !== 'Use this board',
         'the card says the install writes again: ' + page.$('installGo').textContent + ' | ' + hint);
   check(page.writes.length === writes, 'nothing is written by the pick: ' + page.writes.length + '/' + writes);
 });
@@ -1803,7 +1803,7 @@ function primaryActions(page) {
 }
 const silentBeside = options => usedBeside(Object.assign({door: SILENT_PANEL}, options));
 
-for (const [language, words] of [['en', {send: 'Send the settings of', advanced: 'Advanced', help: 'Help add this board to the database'}], ['de-DE', {send: 'Die Einstellungen von', advanced: 'Erweitert', help: 'Hilf mit, dieses Board in die Datenbank aufzunehmen'}]]) {
+for (const [language, words] of [['en', {send: 'Send the settings of', advanced: 'More', help: 'Help add this board to the database'}], ['de-DE', {send: 'Die Einstellungen von', advanced: 'Mehr', help: 'Hilf mit, dieses Board in die Datenbank aufzunehmen'}]]) {
   scenario('a board that runs the panel software and does not announce itself shows one primary action, a sentence naming the board, ' + language + ' (WEB-57)', async function oneAction() {
     const run = await silentBeside({language});
     const {page} = run, {primaries, links} = primaryActions(page);
@@ -1821,7 +1821,7 @@ for (const [language, words] of [['en', {send: 'Send the settings of', advanced:
 scenario('mutation: the board card left in the send step makes Use this board a second primary', async function oneActionMutation() {
   const run = await silentBeside({mutate: [['id="boardCard" data-view="plan"', 'id="boardCard" data-view="plan send"']]});
   const {primaries} = primaryActions(run.page);
-  check(primaries.length > 1 && primaries.includes('installGo'), 'the mutant shows two: ' + primaries.join());
+  check(primaries.length > 1 && primaries.includes('updateGo'), 'the mutant shows two: ' + primaries.join());
 });
 
 scenario('a panel image other than the one the board needs is named on the card, and Install stays', async function otherImage() {

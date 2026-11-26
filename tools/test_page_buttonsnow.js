@@ -100,7 +100,7 @@ module.exports = async function buttonsNowScenarios({check, scenario}) {
   });
 
   await scenario('the running card says the probe is measuring, with its own button, in English and German', async function words() {
-    for (const [language, hint, button] of [['en-US', 'The probe is measuring this board', 'Not this one'], ['de-DE', 'Die Probe misst dieses Board', 'Nicht diese']]) {
+    for (const [language, hint, button] of [['en-US', 'The probe is measuring; nothing is installed', 'Not this one'], ['de-DE', 'Die Probe misst; vor dem Bestehen', 'Nicht diese']]) {
       const timers = [], {page} = await openPage({latency: 100, steps: [SCAN_NINE], language, timers});
       const text = page.stepText();
       timers.forEach(clearTimeout);

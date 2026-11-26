@@ -49,6 +49,27 @@ function watched(method, url, reply) {
 }
 
 const ROOT = path.resolve(__dirname, '..');
+// @req WEB-108 - every card a published page reaches in any scenario, by what it shows; tools/test_page_budget.js judges them.
+const {parse: parseMarkup, cardSeen} = require('./cardview');
+const cardsShown = new Map();
+// CARD_LOG=file: one JSON line per distinct state of the page's elements after each clock step, for tools/page_census.js to replay in a browser.
+const cardLog = process.env.CARD_LOG, cardLanguage = process.env.CARD_LANGUAGE, cardsSeen = new Set(), UNLOGGED = new Set(['boardList', 'pickUnsupported', 'flashLog']);
+const attributesOf = element => JSON.stringify([element.hidden, !!element.disabled, element.dataset, [...element.classList._s], element.style]);
+const onPage = element => !element.parent || (element.parent.children.includes(element) && onPage(element.parent));
+function logCards(document, byId, initial, language) {
+  const state = [];
+  for (const [id, element] of byId) {
+    if ((UNLOGGED.has(id) && !(id === 'boardList' && document.getElementById('cards').dataset.card === 'select')) || !onPage(element)) continue;
+    const attributes = attributesOf(element), content = element._html ? {html: element._html} : element._text ? {text: element._text} : {};
+    if (!Object.keys(content).length && attributes === initial.get(id)) continue;
+    state.push([id, Object.assign(content, {hidden: element.hidden, disabled: !!element.disabled, dataset: element.dataset, classes: [...element.classList._s], style: element.style})]);
+  }
+  const line = JSON.stringify({language, card: document.getElementById('cards').dataset.card, state});
+  const signature = line.replace(new RegExp('\\d+', 'g'), '#');   // a percent or a byte count is not a new card
+  if (cardsSeen.has(signature)) return;
+  cardsSeen.add(signature);
+  fs.appendFileSync(cardLog, line + '\n');
+}
 // As RegExp objects, not literals: lizard (tools/complexcheck.py) reads a regex literal as division and misparses.
 const RE = {id: new RegExp('id="([\\w:-]+)"', 'g'), data: new RegExp('data-(send|copy|forget|pick|help|photo)="([^"]*)"', 'g'),  // namecheck: ok an existing name; this line only adds two data attributes
             tag: new RegExp('[.\\[ ]'), dataSel: new RegExp('^\\[data-(\\w+)\\]$'), tags: new RegExp('<[^>]*>', 'g'),
@@ -1005,13 +1026,14 @@ function fakeCrypto() {
 }
 
 function loadPage(opts = {}) {
+  if (cardLanguage) opts = Object.assign({}, opts, {lang: cardLanguage});
   const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
   const files = new Map();
   // `mutate`: [from, to] pairs applied to the generated page, for a test that shows its check can fail.
   const html = (opts.mutate || []).reduce((text, [from, to]) => { if (!text.includes(from)) throw new Error('mutation target gone: ' + from); return text.replace(from, to); },
                                           opts.html || generatePage(opts.builds, page, files, opts.env));
   const clock = makeClock();
-  const {document, El} = makeDom(clock);
+  const {document, El, byId} = makeDom(clock);   // namecheck: ok the DOM class keeps its name; this line only adds byId
 
   // The ids the page's own markup declares. Registering them up front is what
   // makes "the page asked for an element that does not exist" a thing this
@@ -1023,6 +1045,7 @@ function loadPage(opts = {}) {
     const id = (new RegExp('\\sid="([\\w:-]+)"').exec(tag[2]) || [])[1];
     if (id && declared.has(id)) readAttrs(document.getElementById(id), tag[2]);
   }
+  const markupAttributes = new Map([...byId].map(([id, element]) => [id, attributesOf(element)]));
 
   const scripts = [...html.matchAll(new RegExp('<script>([\\s\\S]*?)</script>', 'g'))].map(m => m[1]);
   const dataLine = scripts.find(s => s.includes('window.' + key));
@@ -1104,10 +1127,20 @@ function loadPage(opts = {}) {
      FakeDate, () => true, location, URLs, Blob,
      TextEncoder, TextDecoderStream, pageConsole, own(fetch));
 
+  let template = null;
+  const seeCard = () => cardSeen(template = template || parseMarkup(html), byId), language = (opts.lang || 'en').slice(0, 2);
+  const published = page === 'index.html' && !opts.mutate && !opts.html && !(opts.env || {}).debug;
+  const advance = clock.advance;
+  clock.advance = async ms => {
+    const result = await advance(ms);
+    if (cardLog) logCards(document, byId, markupAttributes, language);
+    if (published) { const seen = Object.assign(seeCard(), {language}); cardsShown.set(JSON.stringify(seen), seen); }
+    return result;
+  };
   const $ = id => document.getElementById(id);
   const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
   return {
-    clock, document, html, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
+    clock, document, html, sim, port, $, win, store, cardSeen: seeCard, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
     rom, writes, parts, chooser,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
@@ -1510,4 +1543,4 @@ function detectPage(options = {}) {
   return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
 }
 
-module.exports = {csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {cardsShown, csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};

@@ -205,7 +205,7 @@ async function phoneScenarios({check, scenario}) {
 
   await scenario('a link that cannot be made says so and can be asked again; photos from the page and the phone count at once, and Skip goes on (WEB-67)', async function failuresAndSkip() {
     const down = await opened({mintFails: true});
-    check(down.page.$('fpAskPhone').innerHTML.includes('No phone link could be made') && down.page.$('fpAskPhone').innerHTML.includes('id="fpAskMore"') && !down.page.$('fpAskPhone').innerHTML.includes('<svg'), 'a refused link: said, with Try again: ' + down.page.$('fpAskPhone').innerHTML.slice(0, 100));
+    check(down.page.$('fpAskPhone').innerHTML.includes('No phone link') && down.page.$('fpAskPhone').innerHTML.includes('id="fpAskMore"') && !down.page.$('fpAskPhone').innerHTML.includes('<svg'), 'a refused link: said, with Try again: ' + down.page.$('fpAskPhone').innerHTML.slice(0, 100));
     const known = await opened();
     known.service.photos.push({sha256: SHA('d'), width: 64, height: 64, via: 'page'}, {sha256: SHA('e'), width: 64, height: 64, via: 'phone'});
     await known.page.clock.advance(3000);
@@ -343,7 +343,7 @@ async function adaptiveScenarios({check, scenario}) {
   await scenario('I don’t know skips every question without an answer, sits last, and is never asked again (WEB-63)', async function unknownAnswer() {
     for (const question of Object.keys(QUESTIONS)) {
       const page = await askPage([askOf(question), SCAN]);
-      check(new RegExp('id="fpAskSkip"[^>]*>[^<]*</button>$').test(page.$('slotLink').innerHTML) && !page.$('fpBox').innerHTML.includes('fpAskSkip'), question + ': I don’t know is the link slot, the bar’s last control');
+      check(new RegExp('class="btn ghost" id="fpAskSkip"[^>]*>[^<]*</button>$').test(page.$('slotSecondary').innerHTML) && !page.$('fpBox').innerHTML.includes('fpAskSkip'), question + ': I don’t know is the secondary button, the bar’s last action');
       page.click('fpAskSkip');
       await page.clock.advance(16000);
       check(posts(page, '/answers').length === 0 && sentLines(page).filter(line => line.t === 'asked' && line.id === 'ask.' + question).length === 1 && page.sim.sent.some(line => line.startsWith('i2cscan ')), question + ': nothing posted, one asked line, the loop goes on');

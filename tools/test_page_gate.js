@@ -34,10 +34,10 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
   await scenario('detection on a board in download mode asks first, starts nothing, and starts once on confirm (DEC-131)', async function detection() {
     const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
     check(page.writes.length === 0 && page.writes.stray.length === 0, 'no erase or write before the answer');
-    check(/I found a board in flash mode: ESP32-S3, 8 MB of flash\. Do you want to use it\? Installing replaces what is on it\./.test(asked(page)), asked(page));
+    check(/Board in flash mode: ESP32-S3, 8 MB of flash\. Use it\? Installing replaces what is on it\./.test(asked(page)), asked(page));
     check(/Use this board/.test(asked(page)) && /Not this board \(choose another port or stop\)/.test(asked(page)), 'both controls: ' + asked(page));
     check(!/[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}/.test(page.$('banner').innerHTML), 'no MAC on it');
-    check(/settings saved on the board .* are kept/.test(asked(page)), 'the combined flash writes no settings area: ' + asked(page));
+    check(/Its saved settings are kept/.test(asked(page)), 'the combined flash writes no settings area: ' + asked(page));
     const use = page.$('flashUse');
     use.click(); use.click();
     await page.clock.advance(5000);
@@ -51,7 +51,7 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     const ours = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
     check(!/cannot be brought back/.test(asked(ours)), 'a board with the build\'s own table gets no warning: ' + asked(ours));
     const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8], table: Buffer.alloc(0)});
-    check(/Installing erases it/.test(asked(page)) && /up to about \d+ min/.test(asked(page)) && /8 MB/.test(asked(page)) && page.$('flashBackup'), 'warning and offer: ' + asked(page));
+    check(/cannot be brought back/.test(asked(page)) && /up to \d+ min/.test(asked(page)) && /8 MB/.test(asked(page)) && page.$('flashBackup'), 'warning and offer: ' + asked(page));
     page.$('flashBackup').click();
     await page.clock.advance(5000);
     check(page.writes.reads.filter(([, size]) => size === 1048576).length === 8 && page.writes.length === 0 && page.writes.stray.length === 0,
@@ -61,7 +61,7 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     await page.clock.advance(5000);
     check(page.writes.length === 1, 'the install still runs after the copy');
     const unreadable = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8], table: new Error('read needs the stub')});
-    check(/Installing erases it/.test(asked(unreadable)), 'a table that cannot be read warns as well: ' + asked(unreadable));
+    check(/cannot be brought back/.test(asked(unreadable)), 'a table that cannot be read warns as well: ' + asked(unreadable));
   });
 
   await scenario('cancel leaves the board untouched and offers another port', async function cancel() {
@@ -81,7 +81,7 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     const ticked = await detectPage({probe: {mode: 'boot-report'}, builds: FIRST, rom: manual({chip: 'ESP32-S3', flashId: FLASH_ID[8]}), env: {debug: true}});
     ticked.$('probeErase').checked = true;
     await ticked.install('probe', {chip: 'ESP32-S3'});
-    check(/settings saved on the board .* are erased/.test(asked(ticked)) && ticked.writes.length === 0, 'ticked erase-all: ' + asked(ticked));
+    check(/Its saved settings are erased/.test(asked(ticked)) && ticked.writes.length === 0, 'ticked erase-all: ' + asked(ticked));
     const merged = await connectedForProbe({chip: 'ESP32', flashId: FLASH_ID[4], partBytes: 0x10000});
     check(/are erased/.test(asked(merged)) && merged.writes.length === 0, 'a merged image from 0 covers the settings area: ' + asked(merged));
     merged.$('flashUse').click();

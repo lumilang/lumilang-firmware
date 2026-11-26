@@ -258,7 +258,7 @@ function makeFingerprint(env) {
     if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
     if (env.card() !== 'detect') return;   // the slots belong to whichever card is shown
     drawStartSlot($, env, tx, F.running, svc);
-    $('slotLink').innerHTML = button('detectTell', 'detect.tell', 'link');
+    $('slotLink').innerHTML = button('detectTell', 'detect.tell', 'btn ghost');
     if ($('fpIdentify')) $('fpIdentify').onclick = () => busyNow(env) || identify();   // no button while the probe runs or a card asks
     $('detectTell').onclick = () => openDescribe($);
   }
@@ -756,8 +756,8 @@ function makeFingerprint(env) {
         '</button></p><p>' + tx('proof.nophone') + '</p>'
       : '<p><strong>' + tx('proof.digits') + '</strong></p>') +
       '<p><input id="fpDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
-      '<button class="btn" id="fpDigitsGo">' + tx('proof.check') + '</button> ' +
-      '<button class="link" id="fpProofSkip">' + tx('proof.skip') + '</button></p>' + failButtons() +
+      button('fpDigitsGo', 'proof.check', F.proof.url ? 'btn ghost' : '') + '</p>' +
+      moreOptions(tx('card.more'), '<button class="btn ghost" id="fpProofSkip">' + tx('proof.skip') + '</button> ' + failButtons()) +
       '<p id="fpProofMsg" class="hint"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</p>';
     if (F.proof.url) $('fpScanned').onclick = () => screenDone('qr');
     $('fpProofSkip').onclick = () => screenDone('skipped');
@@ -768,8 +768,7 @@ function makeFingerprint(env) {
     };
     wireFail();
   }
-  const failButtons = () => '<p><button class="link" id="fpMirror">' + tx('proof.mirror') + '</button> ' +
-    '<button class="link" id="fpBlank">' + tx('proof.blank') + '</button></p>';
+  const failButtons = () => '<button class="btn ghost" id="fpMirror">' + tx('proof.mirror') + '</button> <button class="btn ghost" id="fpBlank">' + tx('proof.blank') + '</button>';
   function wireFail() {
     $('fpMirror').onclick = () => orient.card($('fpProof'), () => renderProof());
     $('fpBlank').onclick = () => screenFailed(t('fail.blank'));
@@ -1042,22 +1041,25 @@ function runReport({env, choice, log, loop}, extra) {
   return detailsReportText(Object.assign({page: env.page, panel: env.panelVersion, lines: log.lines(), ranked: loop.trace, answers: loop.given, named}, extra), extra.secrets);
 }
 
-// The one markup of the Wi-Fi card; Install mode hides Save, the Install button being its primary.
+// @req WEB-108 - what a card offers past its one primary and one secondary action waits behind one closed More; `label` is escaped.
+const moreOptions = (label, html) => '<details class="more"><summary>' + label + '</summary><p>' + html + '</p></details>';
+
+// The one markup of the Wi-Fi card; Install mode hides Save and Skip, the Install button being its primary and empty fields its skip.
 function wifiCardHtml(say, escapeHtml, mode) {
+  const shownInStep = mode === 'install' ? ' hidden' : '';
   return '<div class="wifi" id="wifiCard"><h3>' + escapeHtml(say('wifi.head')) + '</h3>' +
-    '<div id="wifiFields"><p><strong>' + escapeHtml(say('wifi.type')) + '</strong></p>' +
+    '<div id="wifiFields">' +
     '<label for="wifiSsid">' + escapeHtml(say('wifi.ssid')) + '</label><input id="wifiSsid" list="wifiNets" autocomplete="off" spellcheck="false">' +
     '<datalist id="wifiNets"></datalist>' +
     '<label for="wifiPass">' + escapeHtml(say('wifi.pass')) + '</label><input id="wifiPass" type="password" autocomplete="off">' +
     '<p class="hint">' + escapeHtml(say('wifi.private')) + '</p></div>' +
-    '<p><button class="btn" id="wifiSend"' + (mode === 'install' ? ' hidden' : '') + '>' + escapeHtml(say('wifi.send')) + '</button> ' +
-    '<button class="link" id="wifiSkip">' + escapeHtml(say('wifi.skip')) + '</button> ' +
-    '<button class="link" id="wifiDevice">' + escapeHtml(say('wifi.device')) + '</button> ' +
-    '<button class="link" id="wifiChange">' + escapeHtml(say('wifi.change')) + '</button></p>' +
-    '<p class="hint">' + escapeHtml(say('wifi.offline')) + '</p><p class="hint" id="wifiStatus" role="status"></p></div>';
+    '<p><button class="btn" id="wifiSend"' + shownInStep + '>' + escapeHtml(say('wifi.send')) + '</button> ' +
+    '<button class="btn" id="wifiChange">' + escapeHtml(say('wifi.change')) + '</button> ' +
+    '<button class="btn ghost" id="wifiSkip"' + shownInStep + '>' + escapeHtml(say('wifi.skip')) + '</button></p>' +
+    '<p class="hint"' + shownInStep + '>' + escapeHtml(say('wifi.offline')) + '</p><p class="hint" id="wifiStatus" role="status"></p></div>';
 }
 
-const WIFI_MESSAGE = {sending: 'wifi.state.sending', stored: 'wifi.state.stored', skipped: 'wifi.state.skipped', device: 'wifi.state.device'};
+const WIFI_MESSAGE = {sending: 'wifi.state.sending', stored: 'wifi.state.stored', skipped: 'wifi.state.skipped'};
 // What the card says of the owner's choice and of the board's own Wi-Fi flag.
 function wifiStatusHtml(card, say, escapeHtml) {
   const lines = [card.phase === 'failed' ? say('wifi.state.failed', {why: card.why}) : WIFI_MESSAGE[card.phase] ? say(WIFI_MESSAGE[card.phase]) : '',
@@ -1074,8 +1076,9 @@ function makeWifiCard(environment) {
   function drawStatus() {
     if (!$('wifiStatus')) return;
     $('wifiStatus').innerHTML = wifiStatusHtml(card, say, escapeHtml);
-    $('wifiFields').hidden = card.board === 'had' && !card.changing;
-    $('wifiChange').hidden = !(card.board === 'had' && !card.changing);
+    const folded = card.board === 'had' && !card.changing;
+    [$('wifiFields').hidden, $('wifiChange').hidden] = [folded, !folded];
+    if (card.mode !== 'install') $('wifiSend').hidden = folded;
     $('wifiNets').innerHTML = card.aps.map(name => '<option value="' + escapeHtml(name) + '">').join('');
   }
   function draw(typed) {
@@ -1087,7 +1090,6 @@ function makeWifiCard(environment) {
     $('wifiSsid').oninput = $('wifiPass').oninput = retype;
     $('wifiSend').onclick = submit;
     $('wifiSkip').onclick = () => choose('skipped');
-    $('wifiDevice').onclick = () => choose('device');
     $('wifiChange').onclick = () => { card.changing = true; drawStatus(); };
     drawStatus();
   }
@@ -1155,7 +1157,7 @@ function makeWifiCard(environment) {
   // The step: skipped when the Install card already decided, else it asks and waits for the owner.
   function step(host, done) {
     show(host, 'step');
-    if (['stored', 'skipped', 'device'].includes(card.phase)) { done(); return; }
+    if (['stored', 'skipped'].includes(card.phase)) { done(); return; }
     card.done = done;
     environment.asks(true);
     environment.send('wifi scan');
@@ -1225,10 +1227,9 @@ function confirmCardHtml(confirm, tx, escapeHtml) {
     (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + ' ' + tx('confirm.paper.check') + '</p>' : '') +
     (confirm.derived ? '<p class="hint">' + tx('confirm.derived') + '</p>' : '') +
     (confirm.msg ? '<p class="hint">' + escapeHtml(confirm.msg) + '</p>' : '') +
-    '<p>' + (touch ? '<button class="link" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button> ' : '') +   // @req WEB-82: two buttons at most, the rest are links
-    '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button> ' +
-    '<button class="' + (typed ? 'link' : 'mini') + '" id="fpSkip">' + tx('confirm.skip') + '</button> ' +
-    '<button class="link" id="fpOrient">' + tx('orient.link') + '</button></p>';
+    '<p><button class="btn ghost" id="fpNothing">' + tx('confirm.nothing') + '</button></p>' +   // @req WEB-108: one primary and one secondary, the rest behind More
+    moreOptions(tx('card.more'), (touch ? '<button class="btn ghost" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button> ' : '') +
+      '<button class="btn ghost" id="fpSkip">' + tx('confirm.skip') + '</button> <button class="btn ghost" id="fpOrient">' + tx('orient.link') + '</button>');
 }
 
 // @req WEB-91. A picture's turn as [swap, mirror x, mirror y]: the RGB driver swaps the axes first and mirrors the result, so a point lands at mirror(swap(point)).
@@ -1293,7 +1294,7 @@ function makeOrient({flow, environment, $, tx, translate, loop, redraw, failed})
     // After a revert: the countdown can run out while the shapes are read.
     late(back) {
       if (!environment.orientLine) return;
-      $('fpProof').innerHTML += '<p><button class="link" id="fpOrientLate">' + tx('orient.link') + '</button></p>';
+      $('fpProof').innerHTML += '<p><button class="btn ghost" id="fpOrientLate">' + tx('orient.link') + '</button></p>';
       $('fpOrientLate').onclick = () => orient.card($('fpProof'), back);
     },
   };
@@ -1506,9 +1507,9 @@ const TOUCH_CANNOT = ['no_driver', 'e_paper'];
 // A step no finger failed but that could not be checked (no record at all counts): the card says so and that it blocks the confirmation.
 const touchBlocked = record => !record || record.outcome === 'untestable';
 const touchCannot = record => !!record && record.outcome === 'untestable' && TOUCH_CANNOT.includes(record.cause);
-// The error card's heading and links (WEB-82: its two buttons are the card's own): another board always, a support request where the page can make one and the part has no driver.
+// The error card's heading and More (WEB-82: its two buttons are the card's own): another board always, a support request where the page can make one and the part has no driver.
 const touchSlots = (record, tx, button, askable) => ({head: tx(touchBlocked(record) ? 'touch.blocked.head' : 'touch.failed.head'),
-  link: button('fpTouchOther', 'consent.no', 'link') + (touchCannot(record) && askable ? ' ' + button('fpTouchSupport', 'notrec.support', 'link') : '')});
+  link: moreOptions(tx('card.more'), button('fpTouchOther', 'consent.no', 'btn ghost') + (touchCannot(record) && askable ? ' ' + button('fpTouchSupport', 'notrec.support', 'btn ghost') : ''))});
 // @req HW-107 - a passed test whose taps fit another orientation: said, and the person goes on.
 const touchFixedHtml = tx => '<div id="fpTouchFixed"><p>' + tx('touch.corrected.body') + '</p><div class="fpaskgrid" data-options="1"><button class="btn" id="fpTouchGo">' + tx('touch.go') + '</button></div></div>';
 // The error card: what happened in the page's words, and the ways on (never a way past).
@@ -1817,7 +1818,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   let over = false;
   const done = () => { if (over) return; over = true; if (id) lines.push({t: 'asked', id}); next(); };
   const card = (html, slots) => { hold(false); environment.waiting(true); draw('ask', '<div id="fpAsk" data-ask="' + (known || 'unknown') + '">' + html + '</div>', slots); $('fpAskSkip').onclick = done; };
-  const skip = (label, primary, ghost) => '<button class="' + (primary ? 'btn' : ghost ? 'btn ghost' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
+  const skip = (label, primary) => '<button class="' + (primary ? 'btn' : 'btn ghost') + '" id="fpAskSkip">' + tx(label) + '</button>';
   const sending = () => { environment.waiting(false); draw('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); };
   const grid = (buttons, count) => '<div class="fpaskgrid" data-options="' + count + '">' + buttons + '</div>';
   const reply = async (question, value, label) => {
@@ -1872,9 +1873,9 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
       '<p><strong>' + tx('step.ask.photo.here') + '</strong></p>' +
       '<p><input id="fpAskFile" type="file" accept="image/*" multiple aria-label="' + tx('step.ask.photo.add') + '"></p><p id="fpAskPreview"></p>' +
       (ready ? '<label class="fpok"><input type="checkbox" id="fpAskConsent" style="width:auto"> ' + escapeHtml(consent.text) + '</label>' : '') +
-      (session ? '<p><button class="btn ghost" id="fpAskPhoneOpen">' + tx('step.ask.photo.phone') + '</button></p><div id="fpAskPhone"></div>' : '') +
+      (session ? '<p><button class="mini" id="fpAskPhoneOpen">' + tx('step.ask.photo.phone') + '</button></p><div id="fpAskPhone"></div>' : '') +
       '<p class="hint" id="fpAskMessage"' + (ready ? ' hidden' : '') + '>' + tx(ready ? 'step.ask.photo.failed' : 'step.ask.photo.offline') + '</p>',
-      {primary: '<button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.continue') + '</button>', secondary: skip('step.ask.skip', false, true)});
+      {primary: '<button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.continue') + '</button>', secondary: skip('step.ask.skip')});
     const phone = session ? phoneChannel({$, environment, tx, escapeHtml, call, session, changed: sendable}) : null;
     const finish = () => { if (phone) phone.stop(); done(); };
     $('fpAskSkip').onclick = finish;
@@ -2090,7 +2091,7 @@ function questionParts(question, unsure, tx, escapeHtml, tagLength) {
   return {body: '<p><strong>' + escapeHtml(question.text) + '</strong></p>' + (question.preview ? previewHtml(question.preview, tx) : '') + choices +
     (question.details ? '<details id="fpAnswerDetails"><summary>' + tx('cards.details') + '</summary><p>' + escapeHtml(question.details) + '</p></details>' : '') +
     (unsure ? '<p class="hint">' + tx('loop.dontknow.wait') + '</p>' : ''),
-  preview: !!question.preview, slots: question.withUnknown ? {} : {link: '<button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button>'}};
+  preview: !!question.preview, slots: question.withUnknown ? {} : {link: '<button class="btn ghost" id="fpUnsure">' + tx('loop.dontknow') + '</button>'}};
 }
 
 // The service says no library board is near: never an install or the list. A finding (SRV-72) is said in the page's own sentences,
@@ -2216,7 +2217,7 @@ const probeVersion = (answer, say) => (answer && typeof answer.fw === 'string' &
 // @req WEB-35 - the card a restart shows when a probe answers hello: the current one offers Continue first, an older or unreadable one the flash.
 function probeCardHtml(answer, currentBuilds, say, tx) {
   const current = runsCurrentProbe(answer, currentBuilds), version = probeVersion(answer, say), primary = current ? 'probeContinue' : 'probeFlash';
-  const style = id => (id === primary ? 'btn' : 'link');
+  const style = id => (id === primary ? 'btn' : 'btn ghost');
   const keep = '<button class="' + style('probeContinue') + '" id="probeContinue">' + tx('probe.card.continue') + '</button>';
   const flash = '<button class="' + style('probeFlash') + '" id="probeFlash">' + tx(current ? 'probe.card.again' : 'probe.card.current') + '</button>';
   return {primary, html: current

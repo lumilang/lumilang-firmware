@@ -122,7 +122,7 @@ module.exports = async function doubleScenarios({check, scenario}) {
   });
 
   await scenario('a step that outlasts its bound ends on a message chosen by the step, releases the port and offers one retry', async function timedOut() {
-    const expected = {connect: /did not answer within 30 seconds.*Hold BOOT.*another cable or port.*close every program/, flash: /did not report its flash within 15 seconds/};
+    const expected = {connect: /did not answer within 30 seconds.*Hold BOOT.*another cable or port/, flash: /did not report its flash within 15 seconds/};
     for (const step of ['connect', 'flash']) {
       const run = await stuck(step, {seconds: 31});
       check(expected[step].test(run.banner) && run.page.$('writeAgain') && run.released.length >= 1 && run.freed.length === 0 && run.page.writes.length === 0,

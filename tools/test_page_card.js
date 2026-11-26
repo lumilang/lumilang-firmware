@@ -29,8 +29,8 @@ const hello = (build, fw) => Object.assign({}, HELLO, {build, fw});
 module.exports = async function cardScenarios({check, scenario}) {
   await scenario('a restart on a probe that is the current image shows the card; Continue writes nothing and opens a fresh session', async function equal() {
     const page = await restarted(hello(CURRENT, '0.9.0+probe'));
-    check(card(page) === 'This board already runs the current probe It has version 0.9.0+probe. You can continue with it or flash it again. Continue with this probe Flash it again', card(page));
-    check(/class="btn" id="probeContinue"/.test(page.$('banner').innerHTML) && /class="link" id="probeFlash"/.test(page.$('banner').innerHTML), 'Continue is the default');
+    check(card(page) === 'This board already runs the current probe Version 0.9.0+probe. Continue with it or flash it again. Continue with this probe Flash it again', card(page));
+    check(/class="btn" id="probeContinue"/.test(page.$('banner').innerHTML) && /class="btn ghost" id="probeFlash"/.test(page.$('banner').innerHTML), 'Continue is the default');
     const before = sessions(page), silicon = page.sim.sent.filter(line => line === 'fingerprint silicon').length;
     page.click('probeContinue');
     await page.clock.advance(20000);
@@ -43,7 +43,7 @@ module.exports = async function cardScenarios({check, scenario}) {
     const page = await restarted(hello(CURRENT, '0.9.0+probe'));
     page.click('probeFlash');
     await page.clock.advance(5000);
-    check(/I found a board in flash mode/.test(card(page)) && writtenCalls(page).length === 0, 'the question is open, nothing written: ' + writtenCalls(page));
+    check(/Board in flash mode/.test(card(page)) && writtenCalls(page).length === 0, 'the question is open, nothing written: ' + writtenCalls(page));
     page.$('flashUse').click();
     await page.clock.advance(5000);
     check(page.writes.length === 1 && page.writes.stray.length === 0, 'one write after the answer: ' + page.writes.length);
@@ -62,13 +62,13 @@ module.exports = async function cardScenarios({check, scenario}) {
 
   await scenario('a board that does not answer hello gets no card: the question comes with one line saying why', async function silent() {
     const page = await restarted(null);
-    check(!page.$('banner').innerHTML.includes('probeContinue') && /I found a board in flash mode/.test(card(page)), 'no card, the question: ' + card(page));
-    check(/did not answer as a probe, so the current probe is written\./.test(card(page)) && writtenCalls(page).length === 0, 'and why, nothing written: ' + card(page));
+    check(!page.$('banner').innerHTML.includes('probeContinue') && /Board in flash mode/.test(card(page)), 'no card, the question: ' + card(page));
+    check(/The current probe is written first\./.test(card(page)) && writtenCalls(page).length === 0, 'and why, nothing written: ' + card(page));
   });
 
   await scenario('both languages say the same cards, and no card carries a MAC or an IP address', async function german() {
     const equal = await restarted(hello(CURRENT, '0.9.0+probe'), 'de');
-    check(card(equal) === 'Auf diesem Board läuft bereits die aktuelle Probe Version 0.9.0+probe. Du kannst mit ihr weitermachen oder sie neu flashen. Mit dieser Probe weitermachen Neu flashen', card(equal));
+    check(card(equal) === 'Auf diesem Board läuft bereits die aktuelle Probe Version 0.9.0+probe. Mit ihr weitermachen oder neu flashen. Mit dieser Probe weitermachen Neu flashen', card(equal));
     const older = await restarted(hello(OLDER, '0.8.0'), 'de');
     check(card(older) === 'Die Probe auf diesem Board ist älter (0.8.0). Das Flashen der aktuellen Probe wird empfohlen. Aktuelle Probe flashen Mit dieser Probe weitermachen', card(older));
     const english = await restarted(hello(CURRENT, '0.9.0+probe'));

@@ -44,7 +44,7 @@ const CLOSED = new RegExp('<details(?![^>]*\\sopen)[^>]*>(<summary>[^]*?</summar
 // What hides a node: its own flag, the view's, a closed disclosure above it, the card the CSS shows, and the parts of the detect card.
 const activeCard = page => (page.$('cards').dataset.card === 'select' ? 'picker' : 'side');
 const HIDERS = [
-  (page, at) => (at.id ? page.$(at.id).hidden === true || !!page.$(at.id).dataset.vh : at.hidden),
+  (page, at) => (at.id ? page.$(at.id).hidden === true || !!page.$(at.id).dataset.vh || page.$(at.id).style.visibility === 'hidden' : at.hidden),
   (page, at, node) => at.tag === 'details' && at !== node && !(at.id ? page.$(at.id).open === true : at.open),
   (page, at) => (at.id === 'picker' || at.id === 'side') && at.id !== activeCard(page),
   (page, at) => at.id === 'fpCheck' && (page.$('fpCheck').dataset.state === 'todo' || !!page.$('cards').dataset.run),
