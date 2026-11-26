@@ -1,0 +1,84 @@
+// @req WEB-105 @req WEB-104 @req WEB-24 @req WEB-39 @req WEB-57 @req WEB-94
+// One setup path after the probe (tools/test_page.js runs this): the owner's detect run with Wi-Fi typed on the detect panel
+// writes the board once, the probe beside the panel and the Wi-Fi in the NVS image; after the pass `boot panel` and the settings
+// line follow, as on a board picked from the list, and the panel comes up holding the Wi-Fi. Production and Development alike, with no broker:
+// the harness has none, and every step completes over the serial port and the page's own service.
+
+'use strict';
+const {detectPage, fpSession, confirmOnGlass, HELLO} = require('./pageharness');   // namecheck: ok the harness's own exports
+const {BOARD} = require('./test_page_fp');
+const {panelDoor, inOrder, writtenWifi} = require('./test_page_probefirst');
+
+const SSID = 'Owner Net 5', PASS = 'not-a-real-pass-7K';
+const CANDIDATE = {board: 'esp32-4848s040c', line: 'L-c', why: 'bench sample', source: 'builtin'};
+const BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-dev'}, 'panel-ota-esp32s3.bin'];
+const FLASH_16_MB = {chip: 'ESP32-S3', flashId: 0x1840ef};
+
+// The detect panel opened, the channel picked, the Wi-Fi typed there, Start detection on a board with nothing on it, the candidate accepted.
+async function ownersDetectRun({dev = false, wifi = true, restart = false, mutate} = {}) {
+  let page = null;
+  const door = {up: false, cfg: 'none', wifi: false, fromNvs: () => writtenWifi(page, SSID)};
+  page = await detectPage({builds: BUILDS, rom: FLASH_16_MB, mutate,
+    probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true, steps: panelDoor(door)}, service: fpSession.service({candidates: [CANDIDATE]})});
+  await page.clock.advance(60);
+  page.$('detectOpen').click();
+  await page.clock.advance(60);
+  if (dev) { page.$('detectDev').click(); page.$('detectAgree').checked = true; page.$('detectAgree').click(); }
+  if (wifi) { page.$('wifiSsid').value = SSID; page.$('wifiPass').value = PASS; }
+  await page.install('probe');
+  page.sim.helloSilent = false;   // the probe just written answers `hello`
+  await page.clock.advance(20000);
+  if (restart) {   // Stop, then Start detection again on the held port: the probe answers, and the person keeps it
+    page.click('cardBack'); page.$('detectOpen').click();
+    await page.clock.advance(100);
+    page.click('fpIdentify');
+    await page.clock.advance(3000);
+    if (page.$('banner').innerHTML.includes('probeContinue')) page.click('probeContinue');
+    await page.clock.advance(20000);
+  }
+  const offered = page.step();
+  page.click('fpUse');
+  await page.clock.advance(20000);
+  await confirmOnGlass(page, undefined, 'wait');
+  const sent = page.sim.sent;
+  return {page, door, offered, writes: page.writes.length, parts: page.parts, sent,
+          ordered: inOrder(sent, ['boot panel', 'setup mac=']), wifiLine: sent.some(line => line.startsWith('setup ssid=')), asked: sent.includes('wifi scan')};
+}
+const problems = run => [].concat(run.writes === 1 ? [] : ['writes: ' + run.writes], run.ordered ? [] : ['no boot panel then settings: ' + run.sent.slice(-6).join(' | ')],
+  run.door.wifi && !run.wifiLine ? [] : ['the panel holds no Wi-Fi from the one write (wifi ' + run.door.wifi + ', a line ' + run.wifiLine + ')'],
+  run.door.cfg === 'stored' ? [] : ['no settings stored'], run.asked ? ['the Wi-Fi is asked again after the glass'] : [],
+  /Apply the settings/.test(run.offered) ? [] : ['the pass offers a flash: ' + run.offered.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)]);
+
+module.exports = async function onePathScenarios({check, scenario}) {
+  await scenario('the owner’s detect run, Production: Wi-Fi typed on the detect panel, one write, `boot panel`, the settings, and the panel holds the Wi-Fi (WEB-57)', async function production() {
+    const run = await ownersDetectRun();
+    check(!problems(run).length, 'one path: ' + problems(run).join('; '));
+    check(run.parts.some(part => part.startsWith('firmware/panel-esp32s3/')) && !run.parts.some(part => /-dev\//.test(part)), 'the release panel beside the probe');
+    check([...run.page.store.values(), ...run.page.session.values(), ...run.page.consoleLines].join('\n').indexOf(PASS) < 0 &&
+          !run.page.requests.some(request => String(request.body || '').includes(PASS)), 'the password reaches no log, storage or request');
+  });
+  await scenario('the owner’s detect run, Development: the probe beside the dev panel in the same one write, then the same steps (WEB-94)', async function development() {
+    const run = await ownersDetectRun({dev: true});
+    check(!problems(run).length, 'one path: ' + problems(run).join('; '));
+    check(run.parts.some(part => part.startsWith('firmware/panel-esp32s3-dev/')) && !run.parts.some(part => part.startsWith('firmware/panel-esp32s3/')), 'the dev panel, never the release one: ' + run.parts.filter(part => /panel/.test(part)));
+  });
+  await scenario('nothing typed: one write with no NVS image, and the Wi-Fi step after the glass asks as before (WEB-57)', async function skipped() {
+    const run = await ownersDetectRun({wifi: false});
+    check(run.writes === 1 && !run.door.wifi && run.asked, 'one write, no Wi-Fi, the step asks: ' + run.writes + ' ' + run.door.wifi + ' ' + run.asked);
+  });
+  await scenario('mutation: a first write without the typed Wi-Fi leaves the panel without it, and the run fails', async function mutation() {
+    const run = await ownersDetectRun({mutate: [['nvs: firstNvs(),\n        run, prefetch', 'run, prefetch']]});
+    check(problems(run).length > 0, 'the mutant is caught: ' + problems(run).join('; '));
+  });
+  await scenario('a restart of detection on the port this visit wrote still offers Apply and runs the same steps: the panel beside the probe is not forgotten (WEB-39)', async function restart() {
+    const run = await ownersDetectRun({restart: true});
+    check(!problems(run).length, 'one path after a restart: ' + problems(run).join('; '));
+  });
+};
+
+if (require.main === module) {
+  let fails = 0;
+  const check = (ok, what) => { if (!ok) fails++; console.log((ok ? '  ok    ' : '  FAIL  ') + what); };
+  const scenario = async (name, run) => { console.log(name); try { await run(); } catch (error) { fails++; console.log('  THREW ' + (error && error.stack || error)); } };
+  module.exports({check, scenario}).then(() => { console.log(fails ? fails + ' failed' : 'all passed'); process.exit(fails ? 1 : 0); });
+}

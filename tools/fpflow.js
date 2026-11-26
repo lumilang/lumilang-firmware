@@ -1138,7 +1138,9 @@ function makeWifiCard(environment) {
   // The Install path reads what is typed (nothing once the owner skipped) and, written, says so and empties the password.
   const values = () => (card.phase === 'idle' && field('wifiSsid').trim() ? {ssid: field('wifiSsid').trim(), password: field('wifiPass')} : null);
   function written() { card.phase = 'stored'; $('wifiPass').value = ''; drawStatus(); }
-  return {reset, step, values, submit, written, result, announced, heard, phase: () => card.phase};
+  // Another card of the same install: what was written stays written.
+  const keep = host => show(host, 'install');
+  return {reset, keep, step, values, submit, written, result, announced, heard, phase: () => card.phase};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
@@ -2535,7 +2537,9 @@ async function firstFlash(flasher) {
     const combinedFor = directory => (flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb, directory) : null);
     const picked = flasher.board && flash.mb ? boardFirst(flasher, chip, flash, psram, combinedFor) : {combined: combinedFor(undefined)};
     if (!('combined' in picked)) return picked;
+    const nvs = picked.combined && flasher.nvs && picked.combined.nvs && !picked.combined.nvs.refused ? picked.combined.nvs : null;   // @req WEB-57 - the Wi-Fi typed before the write rides in it
     return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!picked.combined,
+            ...(nvs ? {extra: [{data: flasher.nvs({nvs}), address: nvs.offset}], nvs: true} : {}),
             ...(flasher.board ? classMatches(flash, (flasher.board.builds || [])[0]) : {})};
   });
 }

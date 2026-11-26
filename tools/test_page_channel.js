@@ -1,6 +1,6 @@
 // @req WEB-94 @req WEB-96
-// The detection flow's channel: Production unless Dev is picked on the safety card, never remembered, and Dev writes the probe alone,
-// then the detected board's dev image in the one write after the pass; the choice stands in view, and Dev writes nothing before its consent is ticked (tools/test_page.js runs this).
+// The detection flow's channel: Production unless Dev is picked on the safety card, never remembered, and Dev writes the probe beside the
+// dev panel in one write; the choice stands in view, and Dev writes nothing before its consent is ticked (tools/test_page.js runs this).
 
 'use strict';
 const {detectPage, openDetect, fpSession, probeSteps, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
@@ -35,7 +35,8 @@ const insideDisclosure = (html, id) => {
   const before = html.slice(0, html.indexOf('id="' + id + '"'));
   return (before.match(/<details\b(?![^>]*\bopen\b)/g) || []).length > (before.match(/<\/details>/g) || []).length;
 };
-const problemsOfFirst = page => (page.parts.includes('firmware/probe-esp32s3.bin') && !page.parts.some(part => /^firmware\/(panel|first)-/.test(part)) ? [] : ['the first flash is not the probe alone: ' + page.parts]);
+const problemsOfFirst = page => (page.parts.includes('firmware/first-esp32s3-dev/probe.bin') && page.parts.includes('firmware/panel-esp32s3-dev/panel.bin') &&
+  !page.parts.some(part => RELEASE_PARTS.test(part)) && page.writes.length === 1 ? [] : ['the first flash is not the probe beside the dev panel: ' + page.parts]);
 const problemsOfPass = page => [].concat(page.sim.sent.includes('boot panel') ? ['a panel was booted beside the probe'] : [],
   page.written === 1 && page.parts.some(part => DEV_PARTS.test(part)) && !page.parts.some(part => RELEASE_PARTS.test(part)) ? [] : ['not one write of the dev image: ' + page.written + ' ' + page.parts.filter(part => /panel/.test(part))]);
 async function problemsOfNextRun(mutate) {
@@ -116,12 +117,12 @@ module.exports = async function channelScenarios({check, scenario, pick, loadSet
     check(run.sim.sent.includes('boot panel') && !run.parts.some(part => DEV_PARTS.test(part)), 'the pass boots the panel beside the probe, nothing dev is fetched: ' + run.sim.sent.slice(-4));
   });
 
-  await scenario('Dev writes the probe alone first, then the detected board\'s dev image once, and never boots a panel beside the probe (WEB-94)', async function dev() {
-    check(!problemsOfFirst(await firstFlash(true)).length, 'the probe alone: ' + problemsOfFirst(await firstFlash(true)));
+  await scenario('Dev writes the probe beside the dev panel in one write; a probe whose panel this run did not write gets the detected board\'s dev image once, and never boots a panel it does not know (WEB-94)', async function dev() {
+    check(!problemsOfFirst(await firstFlash(true)).length, 'the probe beside the dev panel: ' + problemsOfFirst(await firstFlash(true)));
     const problems = problemsOfPass(await accepted('detectDev'));
     check(!problems.length, 'the pass writes the dev image: ' + problems);
-    const mutants = [['a first flash that ignores Dev', async () => problemsOfFirst(await firstFlash(true, [['manifests.first = S.dev ? {builds: []} : await', 'manifests.first = await']]))],
-      ['a pass that boots the panel beside the probe', async () => problemsOfPass(await accepted('detectDev', undefined, [['if (S.dev && rec.devManifest && FP.passed(b.id, line)) installBoard(rec, true, null, true, true); else bootPanel(rec, line);', 'bootPanel(rec, line);']]))]];
+    const mutants = [['a first flash that ignores Dev', async () => problemsOfFirst(await firstFlash(true, [['if (!S.dev || !D.panelDev) return release;', 'return release;']]))],
+      ['a pass that boots the panel beside the probe', async () => problemsOfPass(await accepted('detectDev', undefined, [["!(S.beside && S.beside.directory.endsWith('-dev'))", 'false']]))]];
     for (const [what, run] of mutants) check((await run()).length > 0, 'mutation: ' + what + ' is caught');
   });
 
