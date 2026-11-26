@@ -91,12 +91,6 @@
   "touch.rst"
  ],
  "elecrow_crowpanel_advance_24": [
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "touch.flipped",
   "touch.rst"
  ],
  "elecrow_crowpanel_advance_43": [
@@ -127,23 +121,6 @@
   "panel.mirror_x",
   "panel.mirror_y"
  ],
- "elecrow_crowpanel_hmi_24_v2_1": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset"
- ],
- "elecrow_crowpanel_hmi_28": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "panel.backlight_active"
- ],
  "elecrow_esp32_lcd_28": [
   "panel.invert",
   "panel.rgb_order",
@@ -169,12 +146,6 @@
   "panel.offset"
  ],
  "elecrow_solo_miner_24": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
   "panel.rst",
   "touch.controller",
   "touch.addr",
@@ -433,15 +404,18 @@
   "touch.flipped",
   "touch.rst"
  ],
- "guition_jc2432w328c": [
+ "guition_jc1060p470_v2": [
   "panel.invert",
   "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
-  "panel.offset",
+  "panel.bits_per_pixel",
   "touch.addr",
   "touch.flipped"
+ ],
+ "guition_jc2432w328c": [
+  "touch.addr"
  ],
  "guition_jc8012p4a1_v2": [
   "panel.invert",
@@ -464,7 +438,6 @@
   "touch.flipped"
  ],
  "jc3248w535": [
-  "panel.invert",
   "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
@@ -629,13 +602,6 @@
   "panel.backlight_active"
  ],
  "makerfabs_esp32s3_tft_touch_parallel16": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
-  "touch.flipped",
   "touch.rst"
  ],
  "nm-epd-420": [
@@ -1067,14 +1033,7 @@
   "panel.offset"
  ],
  "wt32_sc01": [
-  "panel.invert",
-  "panel.rgb_order",
-  "panel.swap_xy",
-  "panel.mirror_x",
-  "panel.mirror_y",
-  "panel.offset",
   "touch.addr",
-  "touch.flipped",
   "touch.rst"
  ],
  "xiao_epaper_panel_75_c3": [
