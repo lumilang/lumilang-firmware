@@ -27,6 +27,7 @@
 #include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_theme.h"
 #include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
@@ -34,8 +35,10 @@
 #include "panel_outputs_esp.h"
 #include "screen_confirm.h"
 #include "board_io_orient.h"
+#include "panel_theme.h"
 #include "panel_time.h"
 #include "plug.h"
+#include "plug_view.h"
 #include "power_sleep.h"
 #include "power_store.h"
 
@@ -65,6 +68,10 @@ static bool s_handed_off;
 #define VERB_FPS        "sys.fps"
 #define VERB_SLEEP      "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
 #define VERB_INTERVAL   "sys.checkin"
+#define VERB_LOOK       "sys.look"      /* @req UI-194: the theme fields' submits, each pick as text */
+#define VERB_THEME_MODE "sys.theme_mode"
+#define VERB_DARK_FROM  "sys.dark_from"
+#define VERB_LIGHT_FROM "sys.light_from"
 #define VERB_CHANNEL        "sys.channel"          /* @req OTA-18 */
 #define VERB_CHANNEL_GO     "sys.channel_dev"
 #define VERB_CHANNEL_CANCEL "sys.channel_cancel"
@@ -130,7 +137,7 @@ static const char *light_text(void)
 #endif
 }
 
-/* @req PWR-3. The check-in intervals the sheet offers; Home Assistant may set others and the field then marks none. */
+/* @req PWR-3. The check-in intervals the sheet offers; the server may set others and the field then marks none. */
 static const struct {
     const char *label;
     uint32_t seconds;
@@ -264,12 +271,36 @@ static bool channel_event(const char *verb)
 }
 #endif
 
+/* @req UI-194. The look, and on colour glass the mode, the schedule's times while scheduled and the sun's while by the sun. */
+static void put_theme(state_writer_t *writer)
+{
+    const theme_choice_t *choice = plug_view_theme_choice();
+    bool colour = !panel_display_is_epd();
+    bool scheduled = colour && choice->mode == THEME_BY_SCHEDULE;
+    char dark[6], light[6], sun[32] = "no times from the server yet";
+    theme_minutes_write(choice->dark_from, dark);
+    theme_minutes_write(choice->light_from, light);
+    const theme_server_t *server = plug_view_theme_server();
+    if (server->sunrise != THEME_NO_MINUTE) {
+        char rise[6], set[6];
+        theme_minutes_write(server->sunrise, rise);
+        theme_minutes_write(server->sunset, set);
+        snprintf(sun, sizeof sun, "%s to %s", rise, set);
+    }
+    put_text(writer, "look", lumilang_theme_cfg()->direction);
+    put_text(writer, "theme_mode", colour ? theme_mode_name(choice->mode) : NULL);
+    put_text(writer, "dark_from", scheduled ? dark : NULL);
+    put_text(writer, "light_from", scheduled ? light : NULL);
+    put_text(writer, "sun", colour && choice->mode == THEME_BY_SUN ? sun : NULL);
+}
+
 /* The rows a board has and their values: an absent key hides its row. */
 static void put_rows(state_writer_t *writer)
 {
     put_text(writer, "navigation", navbar_mode_name(navbar_mode()));
     put_bar(writer);
     put_text(writer, "fps", fps_overlay_enabled() ? "on" : "off");   /* @req UI-33 */
+    put_theme(writer);
     board_io_orientation_t turn;
     if (panel_orient_live_capable() && panel_orient_state(&turn)) put(writer, ",\"rotation\":\"%d\"", turn.degrees);   /* @req UI-115 @req UI-18 */
     if (display_test_available(panel_display_is_epd())) put_number(writer, "display_test", 1);   /* @req UI-118 */
@@ -292,7 +323,7 @@ static void put_rows(state_writer_t *writer)
 /* Every value the sheet shows, as one state; NULL with no memory for it. */
 static char *sheet_state(void)
 {
-    enum { STATE_ROOM = 1024 };   /* every value at its longest, the SSID escaped */
+    enum { STATE_ROOM = 1152 };   /* every value at its longest, the SSID escaped */
     state_writer_t writer = { .text = malloc(STATE_ROOM), .room = STATE_ROOM };
     if (!writer.text) return NULL;
     put(&writer, "{");
@@ -386,6 +417,39 @@ static void apply_pick(void *unused)
     ui_settings_turned();   /* the field says the turn the glass is in, whatever came of the pick */
 }
 
+static theme_choice_t s_theme_pick;   /* @req UI-194: worn on the next LVGL pass, outside the field's own event */
+
+/* Loaded again rather than patched: LumiLang rebuilds the retained document on a theme, not a layer's copies of its colours. */
+static void apply_theme_pick(void *unused)
+{
+    (void) unused;
+    if (!panel_theme_pick(&s_theme_pick)) ESP_LOGE(TAG, "the theme choice is worn but flash did not keep it");   /* a refused pick is the stored choice: no write */
+    if (s_up) ui_settings_show();
+}
+
+/* @req UI-194. A pick of a theme field; a time that is not HH:MM changes nothing and the field shows the stored one again. */
+static bool theme_pick(const char *verb, const char *pick)
+{
+    theme_choice_t choice = *plug_view_theme_choice();
+    bool taken;
+    if (!strcmp(verb, VERB_LOOK)) {
+        taken = pick && strlen(pick) < sizeof choice.look;
+        if (taken) snprintf(choice.look, sizeof choice.look, "%s", pick);
+    } else if (!strcmp(verb, VERB_THEME_MODE)) {
+        taken = theme_mode_read(pick, &choice.mode);
+    } else if (!strcmp(verb, VERB_DARK_FROM)) {
+        taken = theme_minutes_read(pick, &choice.dark_from);
+    } else if (!strcmp(verb, VERB_LIGHT_FROM)) {
+        taken = theme_minutes_read(pick, &choice.light_from);
+    } else {
+        return false;
+    }
+    if (!taken) ESP_LOGW(TAG, "%s refused a pick it cannot take", verb);
+    s_theme_pick = taken ? choice : *plug_view_theme_choice();
+    lv_async_call(apply_theme_pick, NULL);
+    return true;
+}
+
 /* @req PWR-3. A pick of the sleep or check-in field: stored stamped as the panel's own, applied now, the field patched to what was stored. */
 static bool power_pick(const char *verb, const char *pick)
 {
@@ -411,7 +475,7 @@ static bool power_pick(const char *verb, const char *pick)
 
 bool ui_settings_text(const char *verb, const char *pick)
 {
-    if (verb && power_pick(verb, pick)) {
+    if (verb && (power_pick(verb, pick) || theme_pick(verb, pick))) {
         return true;
     }
     if (!verb || strcmp(verb, SETTINGS_VERB_ROTATE)) {

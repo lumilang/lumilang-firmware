@@ -7,6 +7,7 @@
  * @req DEV-9
  */
 #include "panel_gesture.h"
+#include "panel_theme.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -666,6 +667,7 @@ static void pan_service(void)
 void panel_gesture_service(void)
 {
     ui_settings_service();   /* @req OTA-18 */
+    panel_theme_service();   /* @req UI-194 */
     panel_backlight_service();   /* @req UI-120 */
 
     if (!s_started) {

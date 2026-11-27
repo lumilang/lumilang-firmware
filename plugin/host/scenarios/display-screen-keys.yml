@@ -96,6 +96,16 @@ steps:
     target: next
     expect:
       hit: set_fps
+  - name: row-look
+    do: key
+    target: next
+    expect:
+      hit: set_look
+  - name: row-light-or-dark
+    do: key
+    target: next
+    expect:
+      hit: set_mode
   - name: row-rotation
     do: key
     target: next

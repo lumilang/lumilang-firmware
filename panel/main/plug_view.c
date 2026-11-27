@@ -1,6 +1,6 @@
 /*
  * plug_view - a view as view() returned it, onto the glass: text, the
- * document already up, or a tree read as it arrived; and a server's theme.
+ * document already up, or a tree read as it arrived; and the theme, the server's and the person's.
  *
  * @req CAP-6
  */
@@ -18,6 +18,8 @@
 #include "plug_doc.h"
 #include "plug_view.h"
 #include "lumilang_theme.h"
+#include "esp_log.h"
+#include "theme_choice.h"
 
 /* A state as the render hook got it, as the renderer takes it. */
 static const char *state_in(const char *state_json)
@@ -55,6 +57,8 @@ esp_err_t lumilang_patch_view(const char *state_json, lumilang_report_t *rep)
 }
 
 /* ---------------------------------------------------------------- theme --- */
+
+static const char *TAG = "theme";
 
 typedef struct { char *at; size_t left; } out_t;
 
@@ -119,28 +123,67 @@ static int take_colors(const luminode_doc_t *d, uint16_t obj, lumilang_theme_giv
     return n;
 }
 
-typedef struct { uint32_t seed; lumilang_mode_t mode; lumilang_theme_given_t given[LUMILANG_THEME_MAX]; int n; } theme_msg_t;
+typedef struct {
+    bool has_seed;
+    uint32_t seed;
+    theme_server_t view;
+    lumilang_theme_given_t given[LUMILANG_THEME_MAX];
+    int given_count;
+} theme_message_t;
 
-/* The message's members into `m`, over the panel's own seed and mode. */
-static void read_theme(const luminode_doc_t *d, theme_msg_t *m, refusals_t *rs)
+static bool key_is(const char *key, unsigned length, const char *word)
 {
-    uint16_t root = luminode_root(d);
-    for (uint16_t k = root ? luminode_first(d, root) : 0; k; k = luminode_next(d, k)) {
-        unsigned len;
-        const char *key = luminode_key_span(d, k, &len);
-        char word[8];
-        if (!key) continue;
-        if (len == 4 && !memcmp(key, "seed", 4)) {
-            if (!hex_at(d, k, &m->seed)) refuse_key(rs, key, len, "not #rrggbb");
-        } else if (len == 4 && !memcmp(key, "mode", 4)) {
-            if (luminode_str_copy(d, k, word, sizeof word) < 0 || !lumilang_theme_mode_from(word, &m->mode))
-                refuse_key(rs, key, len, "not dark, light or night");
-        } else if (len == 6 && !memcmp(key, "colors", 6) && luminode_type(d, k) == LUMIN_OBJECT) {
-            m->n = take_colors(d, k, m->given, rs);
-        } else {
-            refuse_key(rs, key, len, "not seed, mode or colors");
-        }
+    return key && length == strlen(word) && !memcmp(key, word, length);
+}
+
+/* `"sun":{"rise":"HH:MM","set":"HH:MM"}`, both or neither. @req UI-194 */
+static bool read_sun(const luminode_doc_t *document, uint16_t sun, theme_server_t *view)
+{
+    uint16_t rise = THEME_NO_MINUTE, set = THEME_NO_MINUTE;
+    for (uint16_t member = luminode_type(document, sun) == LUMIN_OBJECT ? luminode_first(document, sun) : 0; member;
+         member = luminode_next(document, member)) {
+        unsigned length;
+        const char *key = luminode_key_span(document, member, &length);
+        char clock_text[8];
+        uint16_t *slot = key_is(key, length, "rise") ? &rise : key_is(key, length, "set") ? &set : NULL;
+        if (!slot || luminode_str_copy(document, member, clock_text, sizeof clock_text) < 0 || !theme_minutes_read(clock_text, slot))
+            return false;
     }
+    if (rise == THEME_NO_MINUTE || set == THEME_NO_MINUTE) return false;
+    view->sunrise = rise;
+    view->sunset = set;
+    return true;
+}
+
+/* One member of the message into `message`, or its refusal. */
+static void read_member(const luminode_doc_t *document, uint16_t member, theme_message_t *message, refusals_t *refusals)
+{
+    unsigned length;
+    const char *key = luminode_key_span(document, member, &length);
+    char word[8];
+    if (!key) return;
+    if (key_is(key, length, "seed")) {
+        message->has_seed = hex_at(document, member, &message->seed);
+        if (!message->has_seed) refuse_key(refusals, key, length, "not #rrggbb");
+    } else if (key_is(key, length, "mode")) {
+        message->view.has_mode = luminode_str_copy(document, member, word, sizeof word) >= 0
+                              && lumilang_theme_mode_from(word, &message->view.mode);
+        if (!message->view.has_mode) refuse_key(refusals, key, length, "not dark, light or night");
+    } else if (key_is(key, length, "colors") && luminode_type(document, member) == LUMIN_OBJECT) {
+        message->given_count = take_colors(document, member, message->given, refusals);
+    } else if (key_is(key, length, "sun")) {
+        if (!read_sun(document, member, &message->view)) refuse_key(refusals, key, length, "not {rise, set} as HH:MM");
+    } else {
+        refuse_key(refusals, key, length, "not seed, mode or colors");   /* the words lumilang-theme's checker says too */
+    }
+}
+
+/* The message's members into `message`; a key it lacks is left as the caller set it. */
+static void read_theme(const luminode_doc_t *document, theme_message_t *message, refusals_t *refusals)
+{
+    uint16_t root = luminode_root(document);
+    for (uint16_t member = root ? luminode_first(document, root) : 0; member; member = luminode_next(document, member))
+        read_member(document, member, message, refusals);
 }
 
 static void write_report(out_t *o, const lumilang_theme_walk_t *w, int nw, const refusals_t *rs,
@@ -158,12 +201,30 @@ static void write_report(out_t *o, const lumilang_theme_walk_t *w, int nw, const
     emit(o, ",\"rebuilt\":%s}", rebuilt ? "true" : "false");
 }
 
-/* The panel's own theme, as it was before a server's; a cleared message puts it back.
+/* The panel's own theme, as lumilang_theme_init() and the glass left it before anything else moved it.
  * @req UI-61 @lumilang-cap theme */
-static struct { bool have; uint32_t seed; lumilang_mode_t mode; } s_own;
+static struct { bool have; char direction[THEME_LOOK_MAX]; uint32_t seed; lumilang_mode_t mode; } s_own;
+
+/* The last server message, kept so a later switch of mode wears its seed and, where they fit, its colours (heap). */
+static struct { bool has_seed; uint32_t seed; theme_server_t view; lumilang_theme_given_t *given; int given_count; } s_server = {
+    .view = {.sunrise = THEME_NO_MINUTE, .sunset = THEME_NO_MINUTE}};
+
+/* The person's choice and the local minute, as panel_theme.c last gave them. @req UI-194 */
+static theme_choice_t s_choice = {.look = "", .mode = THEME_BY_SERVER, .dark_from = 22 * 60, .light_from = 7 * 60};
+static uint16_t s_minute = THEME_NO_MINUTE;
 
 /* E-paper is white paper and black ink: no dark, stored or served. @req UI-97 */
 static bool s_paper;
+
+static void own_capture(void)
+{
+    if (s_own.have) return;
+    const lumilang_theme_cfg_t *config = lumilang_theme_cfg();
+    s_own.have = true;
+    snprintf(s_own.direction, sizeof s_own.direction, "%s", config->direction);
+    s_own.seed = config->seed;
+    s_own.mode = config->mode;
+}
 
 void lumilang_theme_for_paper(const char *palette)
 {
@@ -173,38 +234,102 @@ void lumilang_theme_for_paper(const char *palette)
                     palette ? palette : tc->palette);
 }
 
+static lumilang_mode_t mode_now(void)
+{
+    own_capture();
+    if (s_paper) return LUMILANG_MODE_LIGHT;
+    return theme_choice_mode(&s_choice, &s_server.view, s_minute, s_own.mode, lumilang_theme_cfg()->mode);
+}
+
+typedef struct { lumilang_theme_walk_t walked[LUMILANG_THEME_MAX]; int walked_count; bool rebuilt; const char *ignored; } theme_outcome_t;
+
+/* The chosen look in the mode the choice shows now, over the server's seed and its colours where they fit; false when
+ * the derivation refused and the glass keeps what was last derived. @req UI-194 @req UI-61 */
+static bool theme_wear(theme_outcome_t *outcome)
+{
+    lumilang_mode_t mode = mode_now();
+    const lumilang_theme_cfg_t *config = lumilang_theme_cfg();
+    lumilang_display_t display = config->display;
+    char palette[sizeof config->palette];
+    snprintf(palette, sizeof palette, "%s", config->palette);
+    bool fit = theme_server_colours_fit(&s_server.view, mode);
+    uint32_t seed = s_server.has_seed ? s_server.seed : s_choice.look[0] ? LUMILANG_SEED_DEFAULT : s_own.seed;
+    const char *look = s_choice.look[0] ? s_choice.look : s_own.direction;
+
+    uint32_t old[LUMILANG_THEME_MAX], now[LUMILANG_THEME_MAX];
+    int count = lumilang_theme_count();
+    for (int i = 0; i < count; i++) old[i] = lumilang_theme_rgb_at(i);
+    if (strcmp(config->direction, look) && !lumilang_theme_set(look, seed, mode, display, palette)) {
+        ESP_LOGW(TAG, "the look %s is not one this image derives (%s), the panel's own instead", look, lumilang_theme_error());
+        if (!s_server.has_seed) seed = s_own.seed;
+        lumilang_theme_set(s_own.direction, seed, mode, display, palette);
+    }
+    outcome->walked_count = lumilang_theme_give(seed, mode, fit ? s_server.given : NULL, fit ? s_server.given_count : 0, outcome->walked);
+    for (int i = 0; i < count; i++) now[i] = lumilang_theme_rgb_at(i);
+    outcome->rebuilt = lumilang_retheme(old, now, count);
+    outcome->ignored = !fit ? lumilang_theme_mode_name(s_server.view.mode)
+                  : !s_server.given_count ? NULL
+                  : mode == LUMILANG_MODE_NIGHT ? "night"
+                  : display != LUMILANG_DISPLAY_COLOUR ? lumilang_theme_display_name(display) : NULL;
+    return outcome->walked_count >= 0;
+}
+
 bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)
 {
-    const lumilang_theme_cfg_t *cfg = lumilang_theme_cfg();
-    if (!s_own.have) {
-        s_own.have = true;
-        s_own.seed = cfg->seed;
-        s_own.mode = cfg->mode;
-    }
-    theme_msg_t m = {.seed = s_own.seed, .mode = s_own.mode};
-    refusals_t rs = {.n = 0};
+    own_capture();
+    theme_message_t message = {.view = {.sunrise = THEME_NO_MINUTE, .sunset = THEME_NO_MINUTE}};
+    refusals_t refusals = {.n = 0};
     uint64_t fp;
     size_t len;
     luminode_doc_t *d = msg ? plug_doc_unwrap(msg, &fp, &len) : NULL;
-    if (d) read_theme(d, &m, &rs);
+    if (d) read_theme(d, &message, &refusals);
     luminode_free(d);
-    const char *ignored = s_paper && m.mode != LUMILANG_MODE_LIGHT ? lumilang_theme_mode_name(m.mode) : NULL;
-    if (ignored) m.mode = LUMILANG_MODE_LIGHT;
 
-    uint32_t old[LUMILANG_THEME_MAX], now[LUMILANG_THEME_MAX];
-    lumilang_theme_walk_t walked[LUMILANG_THEME_MAX];
-    int count = lumilang_theme_count();
-    for (int i = 0; i < count; i++) old[i] = lumilang_theme_rgb_at(i);
+    size_t given_bytes = sizeof message.given[0] * (size_t) message.given_count;
+    free(s_server.given);
+    s_server.has_seed = message.has_seed;
+    s_server.seed = message.seed;
+    s_server.view = message.view;
+    s_server.given_count = 0;
+    s_server.given = given_bytes ? malloc(given_bytes) : NULL;
+    if (s_server.given) {
+        memcpy(s_server.given, message.given, given_bytes);
+        s_server.given_count = message.given_count;
+    } else if (given_bytes) {
+        refuse_key(&refusals, "colors", 6, "no memory");
+    }
+
     out_t o = {report, cap};
-    int nw = lumilang_theme_give(m.seed, m.mode, m.given, m.n, walked);
-    if (nw < 0) {
+    theme_outcome_t outcome;
+    if (!theme_wear(&outcome)) {
         emit(&o, "{\"theme\":\"%s\",\"error\":\"%s\"}", lumilang_theme_id(), lumilang_theme_error());
         return true;
     }
-    for (int i = 0; i < count; i++) now[i] = lumilang_theme_rgb_at(i);
-    if (!ignored && m.n)
-        ignored = m.mode == LUMILANG_MODE_NIGHT ? "night"
-                : cfg->display != LUMILANG_DISPLAY_COLOUR ? lumilang_theme_display_name(cfg->display) : NULL;
-    write_report(&o, walked, nw, &rs, ignored, lumilang_retheme(old, now, count));
+    write_report(&o, outcome.walked, outcome.walked_count, &refusals, outcome.ignored, outcome.rebuilt);
     return true;
+}
+
+const theme_server_t *plug_view_theme_server(void)
+{
+    return &s_server.view;
+}
+
+const theme_choice_t *plug_view_theme_choice(void)
+{
+    return &s_choice;
+}
+
+void plug_view_theme_choose(const theme_choice_t *choice)
+{
+    s_choice = *choice;
+    theme_outcome_t outcome;
+    if (!theme_wear(&outcome)) ESP_LOGW(TAG, "the chosen theme did not derive (%s)", lumilang_theme_error());
+}
+
+void plug_view_theme_minute(uint16_t minute)
+{
+    s_minute = minute;
+    if (mode_now() == lumilang_theme_cfg()->mode) return;
+    theme_outcome_t outcome;
+    if (!theme_wear(&outcome)) ESP_LOGW(TAG, "the mode switch did not derive (%s)", lumilang_theme_error());
 }

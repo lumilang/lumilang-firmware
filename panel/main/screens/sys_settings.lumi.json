@@ -378,6 +378,178 @@
           },
           {
             "type": "col",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Theme",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_look",
+                "kind": "select",
+                "class": "wide",
+                "options": [
+                  {
+                    "value": "hearth",
+                    "label": "Hearth"
+                  },
+                  {
+                    "value": "instrument",
+                    "label": "Instrument"
+                  },
+                  {
+                    "value": "lumen",
+                    "label": "Lumen"
+                  },
+                  {
+                    "value": "enamel",
+                    "label": "Enamel"
+                  },
+                  {
+                    "value": "signal",
+                    "label": "Signal"
+                  },
+                  {
+                    "value": "lantern",
+                    "label": "Lantern"
+                  }
+                ],
+                "value": {
+                  "$": "look"
+                },
+                "on": {
+                  "submit": "sys.look"
+                }
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Light or dark",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_mode",
+                "kind": "segmented",
+                "class": "wide",
+                "options": [
+                  {
+                    "value": "server",
+                    "label": "Server"
+                  },
+                  {
+                    "value": "light",
+                    "label": "Light"
+                  },
+                  {
+                    "value": "dark",
+                    "label": "Dark"
+                  },
+                  {
+                    "value": "sun",
+                    "label": "Sun"
+                  },
+                  {
+                    "value": "schedule",
+                    "label": "Times"
+                  }
+                ],
+                "value": {
+                  "$": "theme_mode"
+                },
+                "on": {
+                  "submit": "sys.theme_mode"
+                }
+              }
+            ],
+            "hidden": "{!has(theme_mode)}"
+          },
+          {
+            "type": "col",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Dark from",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_dark",
+                "class": "wide",
+                "max-length": 5,
+                "min-length": 4,
+                "value": {
+                  "$": "dark_from"
+                },
+                "on": {
+                  "submit": "sys.dark_from"
+                }
+              }
+            ],
+            "hidden": "{!has(dark_from)}"
+          },
+          {
+            "type": "col",
+            "class": "field",
+            "children": [
+              {
+                "type": "label",
+                "text": "Light from",
+                "class": "k"
+              },
+              {
+                "type": "input",
+                "id": "set_light_from",
+                "class": "wide",
+                "max-length": 5,
+                "min-length": 4,
+                "value": {
+                  "$": "light_from"
+                },
+                "on": {
+                  "submit": "sys.light_from"
+                }
+              }
+            ],
+            "hidden": "{!has(light_from)}"
+          },
+          {
+            "type": "col",
+            "class": "info",
+            "hidden": "{!has(sun)}",
+            "children": [
+              {
+                "type": "row",
+                "class": "pair",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "sun",
+                    "class": "k"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_sun",
+                    "text": "{sun}",
+                    "class": "v"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "col",
             "hidden": "{!has(rotation)}",
             "class": "field",
             "children": [

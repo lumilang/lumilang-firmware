@@ -1,0 +1,121 @@
+# @req UI-194
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-theme.yml --out /tmp/settings-theme
+#
+# The Light or dark row recolours the glass at once, with no restart; Sun keeps the mode until a server sends sun times.
+# A pick loads the sheet again, at its top, so each tap reaches its row first.
+
+scenario: settings-theme
+title: The settings sheet picks the panel's look and whether it is light or dark, and the glass recolours at once
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: pull-down
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      present: [set_look]
+      theme: hearth-dark
+
+  - name: reveal-the-mode
+    do: scroll_to
+    target: set_mode
+    expect:
+      absent: [set_dark, set_sun]
+
+  - name: pick-light
+    do: tap
+    target: set_mode
+    across: 30
+    after_ms: 500
+    expect:
+      hit: set_mode
+      theme: hearth-light
+
+  - name: shot-light
+    do: shot
+
+  - name: reveal-before-pick-sun-before-any-sun-times
+    do: scroll_to
+    target: set_mode
+
+  - name: pick-sun-before-any-sun-times
+    do: tap
+    target: set_mode
+    across: 70
+    after_ms: 500
+    expect:
+      present: [set_sun]
+      text: {set_sun: "no times from the server yet"}
+      theme: hearth-light
+
+  - name: reveal-before-pick-times
+    do: scroll_to
+    target: set_mode
+
+  - name: pick-times
+    do: tap
+    target: set_mode
+    across: 90
+    after_ms: 500
+    expect:
+      present: [set_dark, set_light_from]
+      absent: [set_sun]
+
+  - name: reveal-the-times
+    do: scroll_to
+    target: set_light_from
+
+  - name: shot-times
+    # The bench clock reads 2019 and no server answered, so the mode on the glass stays light inside the dark span.
+    do: shot
+    expect:
+      theme: hearth-light
+
+  - name: reveal-before-pick-dark
+    do: scroll_to
+    target: set_mode
+
+  - name: pick-dark
+    do: tap
+    target: set_mode
+    across: 50
+    after_ms: 500
+    expect:
+      absent: [set_dark, set_light_from]
+      theme: hearth-dark
+
+  - name: reveal-before-open-the-looks
+    do: scroll_to
+    target: set_look
+
+  - name: open-the-looks
+    do: tap
+    target: set_look
+    after_ms: 500
+
+  - name: shot-looks
+    do: shot
+
+  - name: pick-lumen
+    do: tap
+    target: sys_kb.option.2
+    after_ms: 500
+    expect:
+      theme: lumen-dark
+      text: {set_look: Lumen}
+
+  - name: shot-lumen
+    do: shot

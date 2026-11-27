@@ -1388,6 +1388,17 @@ esp_err_t panel_pref_fps_store(bool on)
     return nvs_store(PREFS_NS, "fps", put_byte, &byte);
 }
 
+/* @req UI-194 */
+bool panel_preference_theme_load(char *out, size_t room)
+{
+    return panel_nvs_text_get(PREFS_NS, "theme", out, room);
+}
+
+esp_err_t panel_preference_theme_store(const char *line)
+{
+    return nvs_store(PREFS_NS, "theme", put_text, line);
+}
+
 /* @req UI-120. The backlight level: 0 when nothing is stored, else the i32 written; the caller judges its range. */
 int panel_preference_backlight_load(void)
 {

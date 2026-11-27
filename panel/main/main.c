@@ -28,6 +28,7 @@
 #include "lumilang_icons.h"
 #include "lumilang_assets.h"
 #include "lumilang_theme.h"
+#include "panel_theme.h"
 #include "images/icons_compiled.h"
 #include "boot_screen.h"
 #include "display_options.h"
@@ -145,6 +146,7 @@ static void lumilang_hooks(void)
     lumilang_icons_set(&icons_compiled);
     panel_globals_init(NULL);
     theme_for_glass();
+    panel_theme_start();   /* @req UI-194 */
 }
 
 /* A system verb never carries a value a plugin should see; it is routed as
