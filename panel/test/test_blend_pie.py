@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The esp32s3 PIE blend kernels (panel/main/lvhook/lv_blend_pie.*) against LVGL's scalar loops, on QEMU esp32s3.
 
-    python3 panel/test/test_blend_pie.py [--full] [--no-build]
+    python3 panel/test/test_blend_pie.py [--full] [--build-dir DIR [--no-build]]
 
 panel/test/blend_pie draws each kind (fill, fill at an opacity, fill through a mask, RGB565 copy, lumilang's span) at
 every tail and kernel-step width, all 16 alignments and the edge opacities, then random cases from a fixed seed
@@ -95,16 +95,27 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--full", action="store_true", help="6000 cases instead of CI's 400, under -icount")
     ap.add_argument("--no-build", action="store_true", help="reuse --build-dir as built (its case count too)")
-    ap.add_argument("--build-dir", default=str(Path(tempfile.gettempdir()) / "blend_pie_build"))
+    # A fixed /tmp directory on a shared runner linked another checkout's stale objects (#4676: undefined lv_blend_pie_fill).
+    ap.add_argument("--build-dir", help="build here and keep it (default: a fresh directory, removed after the run)")
     a = ap.parse_args()
     if not os.environ.get("IDF_PATH"):
         sys.exit("test_blend_pie: IDF_PATH is not set")
+    if a.no_build and not a.build_dir:
+        sys.exit("test_blend_pie: --no-build reuses a --build-dir")
+    if a.build_dir:
+        test(a, a.build_dir)
+        return
+    with tempfile.TemporaryDirectory(prefix="blend_pie_build-") as fresh:
+        test(a, fresh)
+
+
+def test(a, build_dir):
     qemu = qemu_bin()
     cases = 6000 if a.full else 400
     if a.no_build:   # the count the image was built with
-        m = re.search(r"^PIE_CASES:\w+=(\d+)$", (Path(a.build_dir) / "CMakeCache.txt").read_text(), re.M)
+        m = re.search(r"^PIE_CASES:\w+=(\d+)$", (Path(build_dir) / "CMakeCache.txt").read_text(), re.M)
         cases = int(m[1]) if m else cases
-    verdict(run(qemu, flash(Path(a.build_dir), not a.no_build, cases), a.full), cases)
+    verdict(run(qemu, flash(Path(build_dir), not a.no_build, cases), a.full), cases)
 
 
 if __name__ == "__main__":
