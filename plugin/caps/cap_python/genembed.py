@@ -31,7 +31,7 @@ ADAPTERS = sorted(manifest.parent / json.loads(manifest.read_text())["python_sou
                   for manifest in HERE.parent.glob("*/capability.json")
                   if "python_source" in json.loads(manifest.read_text()))
 # The dev session's MicroPython-facing files (DEV-49), scanned only for a PANEL_DEV_PYTHON=1 build.
-DEV_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_json.c", *ADAPTERS]
+DEV_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_json.c", HERE / "python_dev_stream.c", *ADAPTERS]
 DEV = os.environ.get("PANEL_DEV_PYTHON", "") == "1"
 SCANNED = [HERE / "python_vm.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h"]
 if DEV:
@@ -48,7 +48,8 @@ def package_dir() -> Path:
     if DEV:
         includes += [*(adapter.parent / "include" for adapter in ADAPTERS),
                      HERE.parents[1] / "host" / "shim",   # esp_err.h for cap_network.h's and cap_https.h's scan only
-                     HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include"]
+                     HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
+                     HERE.parents[2] / "panel" / "components" / "json_stream" / "include", HERE.parents[2] / "panel" / "components" / "xml_stream" / "include"]
 
     def fill(work: Path):
         shutil.copy(CONFIG, work / "mpconfigport.h")

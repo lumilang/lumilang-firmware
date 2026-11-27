@@ -31,6 +31,8 @@ MP_REGISTER_ROOT_POINTER(mp_obj_t dev_verbs);
 MP_REGISTER_ROOT_POINTER(mp_obj_t dev_timers);
 
 extern const mp_obj_module_t python_dev_http_module;
+extern const mp_obj_module_t json_stream_module;
+extern const mp_obj_module_t xml_stream_module;
 static struct { uint32_t period, due; } s_timers[CAP_PYTHON_TIMERS_MAX];
 static bool s_live;   /* this file's interpreter is up: print() goes to the ring */
 
@@ -267,6 +269,8 @@ static const mp_rom_map_elem_t dev_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_document), MP_ROM_PTR(&dev_document_obj) },
     { MP_ROM_QSTR(MP_QSTR_stdin), MP_ROM_PTR(&stdin_module) },
     { MP_ROM_QSTR(MP_QSTR_http), MP_ROM_PTR(&python_dev_http_module) },
+    { MP_ROM_QSTR(MP_QSTR_json), MP_ROM_PTR(&json_stream_module) },
+    { MP_ROM_QSTR(MP_QSTR_xml), MP_ROM_PTR(&xml_stream_module) },
     { MP_ROM_QSTR(MP_QSTR_i2c), MP_ROM_PTR(&i2c_python_module) },
     { MP_ROM_QSTR(MP_QSTR_network), MP_ROM_PTR(&network_python_module) },
     { MP_ROM_QSTR(MP_QSTR_ssdp), MP_ROM_PTR(&ssdp_python_module) },
@@ -397,6 +401,7 @@ void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t
     s_live = false;
     MP_STATE_VM(dev_verbs) = MP_OBJ_NULL;
     MP_STATE_VM(dev_timers) = MP_OBJ_NULL;
+    python_dev_stream_release_all();
     mp_deinit();
     MP_STATE_THREAD(stack_top) = saved_top;
     MP_STATE_THREAD(stack_limit) = saved_limit;

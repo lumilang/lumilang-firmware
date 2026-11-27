@@ -768,6 +768,105 @@ static void case_slice(void)
     ok(out_has("SyntaxError"), "f-strings stay out (%s)", c.done_detail);
 }
 
+/* @req PLG-121 */
+static const char *STREAMS =
+    "import lumilang\n"
+    "PORT = %d\n"
+    "\n"
+    "\n"
+    "def fetch(path):\n"
+    "    return lumilang.http.request('GET', 'http://127.0.0.1:' + str(PORT) + path)\n"
+    "\n"
+    "\n"
+    "def values(stream, path, piece):\n"
+    "    response = fetch(path)\n"
+    "    found = []\n"
+    "    chunk = response.read(piece)\n"
+    "    while chunk:\n"
+    "        found = found + stream.feed(chunk)\n"
+    "        chunk = response.read(piece)\n"
+    "    response.close()\n"
+    "    stream.end()\n"
+    "    return [value for index, value, truncated in found]\n"
+    "\n"
+    "\n"
+    "body = '/Envelope/Body/'\n"
+    "print('transport', values(lumilang.xml.stream([body + 'GetTransportInfoResponse/CurrentTransportState']), '/fixture/AVTransport.GetTransportInfo.xml', 1))\n"
+    "print('volume', values(lumilang.xml.stream([body + 'GetVolumeResponse/CurrentVolume']), '/fixture/RenderingControl.GetVolume.xml', 7))\n"
+    "print('zone', values(lumilang.xml.stream([body + '^/CurrentZoneName']), '/fixture/DeviceProperties.GetZoneAttributes.xml', 13) == ['Z\\xc3\\xb6ne 1'])\n"
+    "print('fault', values(lumilang.xml.stream([body + 'Fault/detail/UPnPError/errorCode']), '/fixture/fault.SetVolume.xml', 64))\n"
+    "print('services', len(values(lumilang.xml.stream(['/root/device/serviceList/service/controlURL']), '/fixture/device_description.xml', 64)))\n"
+    "didl = values(lumilang.xml.stream([body + 'GetPositionInfoResponse/TrackMetaData'], scratch=4096), '/fixture/AVTransport.GetPositionInfo.xml', 37)[0]\n"
+    "inner = lumilang.xml.stream(['/DIDL-Lite/item/title', '/DIDL-Lite/item/creator', '/DIDL-Lite/item/res/@duration'])\n"
+    "print('didl', [value for index, value, truncated in inner.feed(didl)])\n"
+    "inner.end()\n"
+    "stream = lumilang.json.stream(['/items/^/id', '/count', '/ok'])\n"
+    "response = fetch('/big.json')\n"
+    "count = 0\n"
+    "last = None\n"
+    "tail = []\n"
+    "chunk = response.read(509)\n"
+    "size = 0\n"
+    "while chunk:\n"
+    "    size += len(chunk)\n"
+    "    for index, value, truncated in stream.feed(chunk):\n"
+    "        if index == 0:\n"
+    "            count += 1\n"
+    "            last = value\n"
+    "        else:\n"
+    "            tail.append(value)\n"
+    "    chunk = response.read(509)\n"
+    "response.close()\n"
+    "stream.end()\n"
+    "print('big', size > 2000000, count, last, tail)\n"
+    "short = lumilang.json.stream(['/a'], scratch=16)\n"
+    "print('short', short.feed('{\"a\": \"' + 'x' * 40 + '\"}'))\n"
+    "short.close()\n"
+    "for grammar, text in (('json', '{\"a\":1,}'), ('json', '[' * 17), ('xml', '<a></b>'), ('xml', '<a>&nbsp;</a>')):\n"
+    "    stream = (lumilang.json if grammar == 'json' else lumilang.xml).stream(['/a'])\n"
+    "    try:\n"
+    "        stream.feed(text)\n"
+    "        stream.end()\n"
+    "    except ValueError as error:\n"
+    "        print('refused', error)\n"
+    "cut = lumilang.json.stream(['/a'])\n"
+    "cut.feed('{\"a\":1')\n"
+    "try:\n"
+    "    cut.end()\n"
+    "except ValueError as error:\n"
+    "    print('cut', error)\n"
+    "try:\n"
+    "    cut.feed('}')\n"
+    "except ValueError as error:\n"
+    "    print('after', error)\n"
+    "held = [lumilang.xml.stream(['/a']) for n in range(4)]\n"
+    "try:\n"
+    "    lumilang.json.stream(['/a'])\n"
+    "except OSError as error:\n"
+    "    print('limit', error)\n";
+
+static void case_stream(void)
+{
+    static char source[6000];
+    snprintf(source, sizeof source, STREAMS, s_port);
+    run_script("j1", source, NULL, 1, 60000);
+    ok(!strcmp(c.done, "ok"), "the stream script ran (%s: %s)", c.done, c.done_detail);
+    ok(out_has("transport ['PLAYING']\n") && out_has("volume ['23']\n") && out_has("zone True\n") && out_has("fault ['402']\n"),
+       "recorded Sonos replies, read in 1- to 64-byte pieces of a chunked body, give their values");
+    ok(out_has("didl ['0:04:26', 'A Test Track', 'Test Artist']\n") && !out_has("services 0\n"),
+       "the DIDL-Lite escaped inside a reply parses in a second stream; a repeated element answers per element");
+    ok(out_has("big True 60000 59999 [60000, True]\n"), "a 2 MB JSON body, twice the session heap, streams to every value, typed");
+    ok(out_has("short [(0, 'xxxxxxxxxxxxxxxx', True)]\n"), "a value past the scratch is its first bytes, flagged truncated");
+    ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: the document is malformed by byte 17\n")
+           && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
+       "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
+    ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
+       "a cut document fails at end(), and the stream is closed after");
+    ok(out_has("limit json: 4 streams are open; close one\n"), "a fifth open stream is refused");
+    run_script("j2", "import lumilang\nheld = [lumilang.json.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("fresh 4\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+}
+
 /* @req NET-6 */
 static void case_network(void)
 {
@@ -1041,7 +1140,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };
 

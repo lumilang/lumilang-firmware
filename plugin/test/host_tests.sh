@@ -265,6 +265,12 @@ $CC -o "$OUT/test_json_stream" test_json_stream.c \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_json_stream
 
+# PLG-121: xml_stream.c on yxml over the recorded Sonos replies, split at every piece size.
+YXML=$(python3 ../../tools/fetchdep.py ../../panel/components/xml_stream/deps/yxml.json)
+$CC -o "$OUT/test_xml_stream" test_xml_stream.c ../../panel/components/xml_stream/xml_stream.c \
+    -I../../panel/components/xml_stream/include -I"$YXML"
+run test_xml_stream
+
 # display-fleet#922 regression: the exact bytes that walked jsonsl.c:441 one
 # past the "true" literal (a `true` value with an embedded NUL after it).
 # Must parse with no OOB (ASan/UBSan) and refuse the NUL as malformed.

@@ -48,6 +48,9 @@ MUTANTS = [
      ["http_later", "http_example"]),
 ]
 STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
+COMPONENTS = ROOT / "panel" / "components"
+FIXTURES = ROOT / "plugin" / "host" / "fixtures" / "sonos-remote"
+BIG_JSON_ITEMS = 60000
 EXAMPLE_ENVIRONMENT = dict(os.environ, EXAMPLE_DOC=str(ROOT / "docs" / "architecture" / "calling-capabilities.md"))   # its examples run as written
 
 
@@ -69,8 +72,27 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def chunked(self):
+        if self.path == "/big.json":
+            items = (b'{"id": %d, "name": "item %d"}' % (number, number) for number in range(BIG_JSON_ITEMS))
+            pieces = [b'{"items": [', *(b"," + item if number else item for number, item in enumerate(items)),
+                      b'], "count": %d, "ok": true}' % BIG_JSON_ITEMS]
+        else:
+            body = (FIXTURES / self.path[len("/fixture/"):]).read_bytes()
+            pieces = [body[start:start + 50] for start in range(0, len(body), 50)]
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json" if self.path == "/big.json" else "text/xml")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        for piece in pieces:
+            self.wfile.write(b"%x\r\n" % len(piece) + piece + b"\r\n")
+        self.wfile.write(b"0\r\n\r\n")
+        return None
+
     def do_GET(self):
         Server.seen.append((self.command, self.path, dict(self.headers)))
+        if self.path.startswith("/fixture/") or self.path == "/big.json":   # PLG-121: chunked, as a Sonos answers
+            return self.chunked()
         if self.path == "/big":
             if self.headers.get("Authorization") != f"Bearer {BEARER}" or self.headers.get("X-Probe") != "dev-48":
                 return self.reply(401, b"no")
@@ -177,13 +199,23 @@ def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: 
 def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
-                                    "python_dev_http.c", "python_dev_json.c", "python_dev_codec.c")]
+                                    "python_dev_http.c", "python_dev_json.c", "python_dev_codec.c",
+                                    "python_dev_stream.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
                    CAPS / "cap_ssdp" / "cap_ssdp_python.c", CAPS / "cap_ssdp" / "cap_ssdp.c", HOST / "fakes" / "fake_wall_clock.c",
                    CAPS / "cap_ble" / "cap_ble_python.c", CAPS / "cap_ble" / "cap_ble.c", HOST / "fakes" / "fake_cap_ble.c",
-                   HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c"]
+                   HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c",
+                   COMPONENTS / "json_stream" / "json_stream.c", COMPONENTS / "xml_stream" / "xml_stream.c"]
+
+
+def stream_includes() -> list:
+    """json_stream's and xml_stream's headers and the trees they compile in (lwjson, yxml), at their pins (REG-7)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import fetchdep
+    return [COMPONENTS / "json_stream" / "include", fetchdep.source_dir(ROOT / "lumilang/engine/deps/lwjson.json") / "lwjson/src/include",
+            COMPONENTS / "xml_stream" / "include", fetchdep.source_dir(COMPONENTS / "xml_stream/deps/yxml.json")]
 
 
 def build_render(out: Path) -> Path | None:
@@ -199,7 +231,7 @@ def build_render(out: Path) -> Path | None:
     includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
                 ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
-                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes"]
+                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", *stream_includes()]
     library = harness.build_lvgl(quiet=True)
     # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
@@ -212,7 +244,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     if not package:
         return None
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test"]
+                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", *stream_includes()]
     ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev")
 

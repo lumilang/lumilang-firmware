@@ -1,0 +1,9 @@
+{
+  "url": "https://code.blicky.net/yorhel/yxml.git",
+  "commit": "66507906673bc6159d5d620414479954c9c21c24",
+  "note": "master; one file, a byte-at-a-time XML tokenizer with entities, CDATA and attributes resolved, in a stack the caller sizes",
+  "patches": [],
+  "license": "MIT",
+  "source": "https://dev.yorhel.nl/yxml",
+  "why": "the tokenizer xml_stream picks paths out of XML with"
+}

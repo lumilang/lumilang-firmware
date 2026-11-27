@@ -87,6 +87,8 @@ void python_dev_free(void *memory);
  * or the session ends. Reports through python_dev_started/error/end. */
 void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t length);
 void python_dev_http_cancel_all(void);
+/* Closes every lumilang.json/lumilang.xml stream the script left open (python_dev_stream.c). */
+void python_dev_stream_release_all(void);
 void python_dev_vm_abort(void);          /* the interpreter stops at its next pending check */
 /* A blocking call's outcome: back to the script on DEV_OK, else the session ends here (a budget names `what`). */
 void python_dev_waited(dev_wait_t outcome, const char *what);
