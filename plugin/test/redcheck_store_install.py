@@ -18,19 +18,25 @@ TEST = [sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "test", "p
 
 # (guard, text that occurs once, what replaces it)
 MUTANTS = [
-    ("an app for another chip is not offered", "if (!built_for_chip(cJSON_GetObjectItem(item, \"targets\"))) {", "if (0) {"),
-    ("an app needing a capability this panel lacks is not offered", "if (!cap_plugins_can_install(app->caps)) {", "if (0) {"),
+    ("an app for another chip is not offered", "if (!reader->for_chip) {", "if (0) {"),
+    ("an app needing a capability this panel lacks is not offered", "if (!cap_plugins_can_install(reader->row.caps)) {", "if (0) {"),
     ("an address outside the origin is refused",
      "relative[0] == '/' || strstr(relative, \"://\") || strstr(relative, \"..\")", "0"),
-    ("a list over four entries is refused", "cJSON_GetArraySize(*apps) > APPS_MAX", "0"),
-    ("a list over 2048 bytes is refused in words", "if (status == ESP_ERR_INVALID_SIZE) {", "if (0) {"),
+    ("rows past what the screen holds are counted", "reader->beyond++;", "(void) 0;"),
+    ("a list that is not whole JSON is refused",
+     "bool whole = reader->found || (!reader->misplaced && json_stream_end(reader->json));", "bool whole = !reader->misplaced;"),
+    ("a member twice in one row refuses the list", "(path < FIELD_TARGET && (reader->seen & (1u << path)))", "0"),
+    ("a failed fetch keeps none of the rows it read", "job->app_count = 0;", "(void) 0;"),
+    ("a row split across fetch chunks is read on",
+     "return json_stream_feed(reader->json, data, length) && !reader->found && !reader->misplaced;",
+     "return json_stream_feed(reader->json, data, length) && false;"),
     ("an image that runs no app fetches nothing more", "if (!cap_plugins_can_install(NULL)) {", "if (0) {"),
-    ("the installer gets the store's sha256", "app->bytes, app->sha256,", "app->bytes, app->version,"),
-    ("the installer gets the store's byte count", "app->url, app->bytes,", "app->url, app->bytes + 1,"),
+    ("the installer gets the store's sha256", "app->file.bytes, app->file.sha256,", "app->file.bytes, app->version,"),
+    ("the installer gets the store's byte count", "app->file.url, app->file.bytes,", "app->file.url, app->file.bytes + 1,"),
     ("a tap on an unlisted app starts nothing", "    if (!is_listed_app(id)) {\n        return;", "    if (0) {\n        return;"),
     ("Remove only touches a listed app", "if (!is_listed_app(id) || s_installing[0]) {", "if (s_installing[0]) {"),
     ("one install at a time", "if (s_installing[0] || plug_working()) {", "if (0) {"),
-    ("the tap checks the entry again", "refused = app_entry(item, app);", "refused = NULL;"),
+    ("the tap checks the entry again", "reader->refused = refused;", "reader->refused = NULL;"),
 ]
 
 

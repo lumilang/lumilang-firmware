@@ -36,7 +36,7 @@ SET_RE = re.compile(r'set\((?:PANEL_SRCS|LUMILANG_ENGINE_SRCS)\s+((?:\s*"[^"]+")
 INC_RE = re.compile(r'#include\s+"([^"]+\.inc)"')
 CAP_MARKER = re.compile(r"@lumilang-cap ([a-z][a-z0-9_]*)(?: if ([A-Z][A-Z0-9_]*))?")
 MAX_RE = re.compile(r"#define CAP_CONTROL_CAPS_MAX (\d+)")
-PORT_CAPS = ("i2c", "uart")  # ctrl_caps() appends them where the board lends a port (HW-58); the room is theirs too
+PORT_CAPS = ("i2c", "uart", "bundle")  # ctrl_caps() appends them: a port where the board lends one (HW-58), bundle where the image opens one (PLG-126)
 
 
 def compiled() -> list[Path]:

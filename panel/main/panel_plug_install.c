@@ -1,5 +1,6 @@
 /* @req PLG-107 - see panel_plug_install.h. */
 #include "panel_plug_install.h"
+#include "plug_bundle.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -61,6 +62,10 @@ static bool take_piece(const void *data, size_t size, void *sink_context)
     install_job_t *job = sink_context;
     const plug_install_ports_t *ports = job->ports;
     if (job->reason[0] != '\0') {
+        return false;
+    }
+    if (!PLUG_BUNDLE_OPENS && job->received == 0 && plug_bundle_is(data, size)) {   /* GUARD: no bundle reader */
+        fail(job, PLUG_BUNDLE_OFF);
         return false;
     }
     if (size > job->bytes - job->received) {                                  /* GUARD: body longer than declared */

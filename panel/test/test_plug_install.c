@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "panel_plug_install.h"
+#include "plug_bundle.h"
 #include "pluginfs_mock.h"
 
 static int fails;
@@ -250,6 +251,25 @@ static void test_cleanup_on_failure(void)
     done();
 }
 
+/* A bundle installs where this image opens bundles; built with PLUG_BUNDLE_OPENS=0 it is refused by name, nothing kept. @req PLG-126 */
+static void test_bundle_follows_the_build_flag(void)
+{
+    fresh();
+    memcpy(body_a, LUMIBUNDLE_MAGIC, 4);
+    plug_install_request_t bundle = request();
+    char reason[160] = "";
+    bool installed = run(&bundle, reason, sizeof reason);
+    if (PLUG_BUNDLE_OPENS) {
+        CHECK(installed, "a bundle was refused where bundles open: %s", reason);
+    } else {
+        CHECK(!installed && !strcmp(reason, PLUG_BUNDLE_OFF), "a bundle was not refused by name: %s", reason);
+        check_clean("flappy", 0, "bundle off");
+        CHECK(script.fetches == 1, "the refusal came from the bytes, not before the fetch");
+    }
+    body_a[0] = 7;
+    done();
+}
+
 int main(void)
 {
     for (size_t index = 0; index < sizeof body_a; index++) {
@@ -263,6 +283,7 @@ int main(void)
     test_floor();
     test_kind_and_id();
     test_cleanup_on_failure();
+    test_bundle_follows_the_build_flag();
     printf(fails ? "test_plug_install: %d FAILED\n" : "test_plug_install: ok\n", fails);
     return fails != 0;
 }

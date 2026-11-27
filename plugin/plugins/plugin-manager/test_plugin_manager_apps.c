@@ -24,7 +24,7 @@
 static const char CATALOGUE[] =
     "{\"sets\":[{\"id\":\"home\",\"title\":\"Home screen\",\"state\":\"published\"}]}";
 
-static char s_apps[2400];
+static char s_apps[6000];
 
 /* One apps.json entry as the store writes it. */
 static void entry(char *out, size_t room, const char *id, const char *targets, const char *url, const char *sha)
@@ -193,25 +193,125 @@ static void an_address_outside_the_store_is_not_offered(void)
     }
 }
 
-static void a_list_over_the_bounds_is_refused_whole(void)
+/* `count` entries for this chip, app0 to app<count - 1>, appended to s_apps' entry list `list`. */
+static void runnable(char *list, size_t room, int count)
 {
-    char five[2000] = "", one[400];
-    for (int count = 0; count < 5; count++) {
-        char id[16];
-        snprintf(id, sizeof id, "app%d", count);
+    for (int index = 0; index < count; index++) {
+        char id[16], one[400];
+        snprintf(id, sizeof id, "app%d", index);
         entry(one, sizeof one, id, "[\"esp32s3\"]", "apps/x.json", SHA);
-        snprintf(five + strlen(five), sizeof five - strlen(five), "%s%s", count ? "," : "", one);
+        snprintf(list + strlen(list), room - strlen(list), "%s%s", list[0] ? "," : "", one);
     }
-    open_with(flappy_only);
-    apps_of(five);
-    reload();
-    hp_check(!shows("pm_get_app0") && shows("more apps than this panel shows"), "five entries are refused, not cut to four");
-    hp_check(shows("Home screen"), "and the sets are unharmed");
+}
 
-    fake_https_reply_of_size("apps.json", 2048);
+/* Twelve rows, five this panel runs: three for another chip, two needing a camera, one leaving the store, one without a sha256. */
+static void twelve_rows_five_runnable(void)
+{
+    char list[5600] = "", one[400];
+    runnable(list, sizeof list, 5);
+    const char *foreign[][3] = {
+        { "c3a", "[\"esp32c3\"]", "apps/c3a.json" }, { "c3b", "[\"esp32c3\"]", "apps/c3b.json" },
+        { "p4", "[\"esp32p4\"]", "apps/p4.json" }, { "camera1", "[\"esp32s3\"]", "apps/camera1.json" },
+        { "camera2", "[\"esp32s3\"]", "apps/camera2.json" }, { "outside", "[\"esp32s3\"]", "/outside.json" },
+    };
+    for (size_t index = 0; index < sizeof foreign / sizeof foreign[0]; index++) {
+        entry(one, sizeof one, foreign[index][0], foreign[index][1], foreign[index][2], SHA);
+        char *requires = strstr(one, "\"python ^0.1.0\"");
+        if (!strncmp(foreign[index][0], "camera", 6)) {
+            memcpy(requires, "\"camera ^1.0\"  ", 15);
+        }
+        snprintf(list + strlen(list), sizeof list - strlen(list), ",%s", one);
+    }
+    entry(one, sizeof one, "nosha", "[\"esp32s3\"]", "apps/nosha.json", "");
+    snprintf(list + strlen(list), sizeof list - strlen(list), ",%s", one);
+    apps_of(list);
+}
+
+static int listed_count(void)
+{
+    int count = 0;
+    for (const char *at = hp_doc(); (at = strstr(at, "\"id\":\"pm_get_")) != NULL; at++) {
+        count++;
+    }
+    return count;
+}
+
+static void only_the_rows_this_panel_runs_are_kept(void)
+{
+    open_with(twelve_rows_five_runnable);
+    hp_eq_int(listed_count(), 5, "five of the twelve rows are listed");
+    hp_check(shows("pm_get_app0") && shows("pm_get_app4"), "the five this panel runs");
+    hp_check(!shows("pm_get_c3a") && !shows("pm_get_camera1") && !shows("pm_get_outside") && !shows("pm_get_nosha"),
+             "and none of the seven it does not");
+    hp_check(!shows("more apps than"), "with no note: every runnable row is shown");
+    hp_check(shows("Home screen"), "and the sets beside them");
+}
+
+static void a_row_split_across_fetch_chunks_reads_the_same(void)
+{
+    size_t sizes[] = { 1, 7, 61 };
+    for (size_t index = 0; index < sizeof sizes / sizeof sizes[0]; index++) {
+        open_with(twelve_rows_five_runnable);
+        fake_https_stream_chunk_size(sizes[index]);
+        reload();
+        hp_check(listed_count() == 5, "apps.json in %u-byte pieces lists the same five rows (%d)", (unsigned) sizes[index], listed_count());
+        hp_emit("get.app2");
+        hp_settle(5000);
+        hp_tick();
+        hp_eq_str(fake_plugins_last_install(), "app2", "and a tap finds its row in the pieces");
+    }
+}
+
+static void more_runnable_rows_than_room_are_counted(void)
+{
+    static char list[5600];
+    list[0] = '\0';
+    runnable(list, sizeof list, 11);
+    open_with(flappy_only);
+    apps_of(list);
     reload();
-    hp_check(shows("over the 2048 bytes"), "a list of 2048 bytes or more is refused with the bound named");
-    hp_check(shows("Home screen"), "and the sets are unharmed");
+    hp_eq_int(listed_count(), (int) CAP_PLUGINS_MAX, "a row each up to what PluginFS can hold");
+    hp_check(shows("3 more apps than this panel shows"), "and the rest are counted, not dropped in silence");
+}
+
+static void a_malformed_list_is_refused_by_name(void)
+{
+    char one[400], list[1200];
+    entry(one, sizeof one, "flappy", "[\"esp32s3\"]", "apps/flappy.json", SHA);
+    const char *member_first = "{\"kind\":\"python\",\"id\":\"late\"}";
+    char twice[500];
+    snprintf(twice, sizeof twice, "%.*s,\"url\":\"apps/y.json\"}", (int) strlen(one) - 1, one);
+    const char *cases[][2] = {
+        { "cut short", "{\"apps\":[%s" }, { "a trailing comma", "{\"apps\":[%s,]}" },
+        { "a member before its id", NULL }, { "a member twice in one row", NULL },
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        if (index == 2) {
+            snprintf(list, sizeof list, "{\"apps\":[%s,%s]}", one, member_first);
+        } else if (index == 3) {
+            snprintf(list, sizeof list, "{\"apps\":[%s]}", twice);
+        } else {
+            snprintf(list, sizeof list, cases[index][1], one);
+        }
+        open_with(flappy_only);
+        fake_https_reply("apps.json", list);
+        reload();
+        hp_check(shows("the store's app list did not parse"), "a list %s is refused, naming the list", cases[index][0]);
+        hp_check(!shows("pm_get_flappy"), "and the row read before the fault is not offered (%s)", cases[index][0]);
+        hp_check(shows("Home screen"), "and the sets are unharmed (%s)", cases[index][0]);
+    }
+}
+
+static void a_list_cut_off_part_way_keeps_no_row(void)
+{
+    char list[900] = "";
+    runnable(list, sizeof list, 2);
+    open_with(flappy_only);
+    apps_of(list);
+    fake_https_truncate_after(strlen(s_apps) - 3);
+    reload();
+    hp_check(shows("the store did not answer"), "a body that stops part way is a failed fetch");
+    hp_check(!shows("pm_get_app0"), "and the whole rows read before it are not offered");
 }
 
 static void a_panel_that_cannot_run_python_asks_nothing_more(void)
@@ -253,6 +353,34 @@ static void one_install_at_a_time(void)
     hp_eq_int(fake_plugins_install_count(), 1, "and the installer ran once");
 }
 
+/* Flappy with its former file and, beside it, its bundle (PLG-126). */
+static void flappy_with_bundle(void)
+{
+    snprintf(s_apps, sizeof s_apps,
+             "{\"apps\":[{\"id\":\"flappy\",\"kind\":\"python\",\"version\":\"0.1.0\",\"requires\":[\"python ^0.1.0\"],"
+             "\"url\":\"apps/flappy.json\",\"bytes\":15836,\"sha256\":\"%s\",\"targets\":[\"esp32s3\"],"
+             "\"bundle\":{\"url\":\"apps/flappy.fbnd\",\"bytes\":3590,\"sha256\":\"%s\"}}]}", SHA, OTHER_SHA);
+    fake_https_reply("apps.json", s_apps);
+}
+
+/* A panel announcing `bundle` installs the bundle; one that does not installs the former file. @req PLG-126 */
+static void a_panel_that_opens_bundles_installs_the_bundle(void)
+{
+    open_with(flappy_with_bundle);
+    tap_install();
+    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/flappy.json", "without `bundle`, the former file");
+    hp_eq_int((int) fake_plugins_last_install_bytes(), 15836, "with its byte count");
+
+    open_with(flappy_with_bundle);
+    fake_plugins_announce("python,bundle");
+    fake_plugins_serve(3590, OTHER_SHA);
+    reload();
+    tap_install();
+    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/flappy.fbnd", "with `bundle`, the bundle");
+    hp_eq_int((int) fake_plugins_last_install_bytes(), 3590, "with the bundle's byte count");
+    hp_eq_str(fake_plugins_last_install_sha256(), OTHER_SHA, "and the bundle's sha256");
+}
+
 int main(void)
 {
     hp_boot();
@@ -263,9 +391,14 @@ int main(void)
     an_app_needing_what_the_panel_lacks_is_not_offered();
     a_store_that_changed_after_the_list_is_checked_again();
     an_address_outside_the_store_is_not_offered();
-    a_list_over_the_bounds_is_refused_whole();
+    only_the_rows_this_panel_runs_are_kept();
+    a_row_split_across_fetch_chunks_reads_the_same();
+    more_runnable_rows_than_room_are_counted();
+    a_malformed_list_is_refused_by_name();
+    a_list_cut_off_part_way_keeps_no_row();
     a_panel_that_cannot_run_python_asks_nothing_more();
     a_store_app_is_removed_by_a_tap();
     one_install_at_a_time();
+    a_panel_that_opens_bundles_installs_the_bundle();
     return hp_done("plugin-manager apps");
 }

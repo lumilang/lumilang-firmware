@@ -13,11 +13,11 @@ label; its handler cost is read from the stop line. Then the same image boots wi
 and refuses the push naming it. Proves (PLG-107, no broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's
 loopback (10.0.2.2) lists Flappy in the plugin manager; a tap on Install against a file whose bytes differ from apps.json's
 sha256 installs nothing; the same tap against the real file installs it, the home screen gets the tile, Flappy opens and its score
-moves; the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
+moves, from the bundle the store serves (PLG-126), unpacked once on open; the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
 Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
 measured here.
 
-@req PLG-102 @req PLG-103 @req PLG-107
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126
 """
 import argparse
 import json
@@ -120,7 +120,7 @@ class Panel:
 
 def build():
     env = dict(os.environ, PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_MQTT_OTA="1",
-               PANEL_MQTT_PLUG="1", PANEL_STORE_ORIGIN=ORIGIN)
+               PANEL_MQTT_PLUG="1", PANEL_STORE_ORIGIN=ORIGIN, PANEL_TREE_DUMP="1")   # every proof reads TREE
     subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
                     "plugin-manager", "lumilang-remote", "mqtt-link", "--name", SET], env=env, check=True)
 
@@ -214,9 +214,16 @@ def flappy_proof(panel, seconds):
 
 def install_proof(panel, seconds):
     """Flappy pushed over the broker, then opened as flappy_proof does. @req PLG-103"""
-    err = push_flappy(lambda reply: "not part of this image's linked set" in reply)
-    check(err is None, f"Flappy is pushed into the panel's plugin storage ({err or 'stored'})")
+    try:
+        refusal = push_flappy(lambda reply: "not part of this image's linked set" in reply)
+    except SystemExit as stopped:   # espsim.panel_ident() exits when the panel never named its id
+        refusal = str(stopped)
+    check(refusal is None, f"Flappy is pushed into the panel's plugin storage ({refusal or 'stored'})")
+    if refusal is not None:
+        return
+    unpacked = len(unpack_lines(panel))
     flappy_proof(panel, seconds)
+    check(len(unpack_lines(panel)) == unpacked, "the former form, pushed, opens with no unpack (PLG-126)")
 
 
 def serve_store():
@@ -229,7 +236,7 @@ def serve_store():
     server = subprocess.Popen([sys.executable, str(ROOT / "tools" / "storeserve.py"), str(STORE_DIRECTORY), str(STORE_PORT)],
                               stderr=STORE_LOG.open("w"))
     time.sleep(2)
-    return server, STORE_DIRECTORY / "q3wnp" / "apps" / "flappy.json"
+    return server, STORE_DIRECTORY / "q3wnp" / "apps" / "flappy.fbnd"
 
 
 def store_requests():
@@ -297,9 +304,41 @@ def store_proof(panel, app_file, seconds):
     print(f"  internal RAM free at the fetch (when, free, lowest): {figures}")
     check(len(figures) >= 2, "heap_int is logged at the start and end of the install")
     requests = store_requests()
-    check(sum("apps.json" in line for line in requests) >= 2 and sum("apps/flappy.json" in line for line in requests) >= 2,
-          "the store saw apps.json and the app file requested by the panel")
+    check(sum("apps.json" in line for line in requests) >= 2 and sum("apps/flappy.fbnd" in line for line in requests) >= 2,
+          "the store saw apps.json and the app's bundle requested by the panel")
     flappy_proof(panel, seconds)
+    unpacked = unpack_lines(panel)
+    print(f"  unpack: {unpacked}")
+    check(len(unpacked) == 1 and unpacked[0]["stored"] == len(real) and unpacked[0]["joined"] == len(plugc.python_app_bytes("flappy")),
+          "the bundle is unpacked once, on open, to the bytes the former form holds (PLG-126)")
+
+
+def former_proof(panel, app_file, seconds):
+    """The store row without its bundle: Flappy removed and installed again comes in its former form and opens with no unpack. @req PLG-126"""
+    listing_path = app_file.parent.parent / "apps.json"
+    listing = json.loads(listing_path.read_text())
+    for row in listing["apps"]:
+        row.pop("bundle", None)
+    listing_path.write_text(json.dumps(listing, separators=(",", ":")) + "\n")
+    widgets = open_plugin_manager(panel, listed=False)
+    for _ in range(3):   # a tap while the screen rebuilds from a fetch can land on the old screen
+        if not tap_node(panel, widgets, "pm_del_flappy"):
+            break
+        panel.drain(4)
+        widgets = panel.tree()
+        if any('"name":"pm_get_flappy"' in line for line in widgets):
+            break
+    if tap_node(panel, widgets, "pm_get_flappy"):
+        check(panel.wait(r"plugstore: install done", 180) is not None, "the former form installs from the store")
+    panel.drain(3)
+    unpacked = len(unpack_lines(panel))
+    flappy_proof(panel, seconds)
+    check(len(unpack_lines(panel)) == unpacked, "the former form opens with no unpack (PLG-126)")
+
+
+def unpack_lines(panel):
+    """Each @@UNPACK the panel printed: a stored bundle joined on open. @req PLG-126"""
+    return [json.loads(line.split("@@UNPACK ", 1)[1]) for line in panel.log if "@@UNPACK {" in line]
 
 
 def refusal_proof(flash, broker):
@@ -310,8 +349,11 @@ def refusal_proof(flash, broker):
         check(panel.wait(r"@@READY", 300) is not None, "the image boots without PSRAM")
         check(any("`python` is not announced" in line for line in panel.log), "and says `python` is not announced")
         if not broker:
-            err = push_flappy(lambda reply: "needs the capability 'python'" in reply)
-            check(err is None, f"a panel without `python` refuses Flappy naming the capability ({err or 'refused'})")
+            try:
+                refusal = push_flappy(lambda reply: "needs the capability 'python'" in reply)
+            except SystemExit as stopped:   # espsim.panel_ident() exits when the panel never named its id
+                refusal = str(stopped)
+            check(refusal is None, f"a panel without `python` refuses Flappy naming the capability ({refusal or 'refused'})")
         widgets = open_plugin_manager(panel, listed=False)
         check(any('"name":"pm_reload"' in line for line in widgets), "and its plugin manager is drawn")
         check(not any('"name":"pm_get_' in line for line in widgets), "and lists no store app")
@@ -331,27 +373,33 @@ def main():
     flash = merged()
     broker = mqtt_env_missing()
     server, app_file = serve_store()
+    try:
+        psram_proofs(flash, broker, app_file, arguments.seconds)
+        refusal_proof(flash, broker)
+    finally:
+        server.kill()   # also when a proof exits, or the next run finds the port taken
+    print(f"qemu_python: {len(fails)} failed (console in /tmp/qemu_python.log)")
+    return 1 if fails else 0
+
+
+def psram_proofs(flash, broker, app_file, seconds):
+    """Every proof on the PSRAM boot, its console kept in /tmp/qemu_python.log."""
     panel = Panel(flash)
     try:
         check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
-        store_proof(panel, app_file, arguments.seconds)
+        store_proof(panel, app_file, seconds)
+        former_proof(panel, app_file, seconds)
         if broker:
             print(f"  skip  the plugin path: {broker}")
         else:
-            install_proof(panel, arguments.seconds)
+            install_proof(panel, seconds)
         errors = [line for line in panel.log if "Guru Meditation" in line or "abort()" in line]
         check(not errors, "no panic")
     finally:
         panel.stop()
         Path("/tmp/qemu_python.log").write_text("\n".join(panel.log) + "\n")
-    try:
-        refusal_proof(flash, broker)
-    finally:
-        server.kill()
-    print(f"qemu_python: {len(fails)} failed (console in /tmp/qemu_python.log)")
-    return 1 if fails else 0
 
 
 if __name__ == "__main__":

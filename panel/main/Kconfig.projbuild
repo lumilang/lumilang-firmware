@@ -4,6 +4,11 @@ config LV_DRAW_SW_SUPPORT_RGB888 # ignore: multiple-definition
 	default n if LV_COLOR_DEPTH < 24
 
 # One flag per LVGL capability a build may drop, named by what it keeps and on in every shipped image; panel/BUILD-FLAGS.md documents each (UI-180).
+# @req PLG-126 Off, a store app is fetched in its former form and a bundle is refused by name; the size-floor profile turns it off.
+config PANEL_PLUG_BUNDLE
+	bool "Open store apps packed as bundles"
+	default y
+
 # @req MEA-20 Lab only: instruction counters in LumiLang's paint; off everywhere but the psramtrace bench (pixelbench.py check).
 config PAINT_METER
 	bool "Count the paint's row instructions (lab bench only)"

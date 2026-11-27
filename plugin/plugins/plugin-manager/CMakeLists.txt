@@ -5,7 +5,6 @@
 # cannot satisfy (PLG-4), which is a build failing instead of a panel failing.
 idf_component_register(
     SRCS "plugin_manager.c"
-    # `json` is IDF's cJSON, for parsing the catalogue. Named here rather
-    # than inherited: a plugin reaches only what its manifest declares.
-    REQUIRES plug cap_https cap_store cap_plugins
+    # json_stream reads apps.json as it arrives; cJSON (device.json) is espressif/cjson, from idf_component.yml.
+    REQUIRES plug cap_https cap_store cap_plugins json_stream
 )

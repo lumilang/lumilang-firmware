@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry, both ports and `ble` for any list length.
+"""Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry, both ports, `ble` and `bundle` for any list length.
 
     python3 panel/test/test_control_announce.py [path to a ctrl_channel.c]    build and run (default: the panel's)
 
@@ -42,17 +42,18 @@ def main():
     scratch = Path(tempfile.mkdtemp(prefix="ctrl_caps-"))
     (scratch / "cut_announce.inc").write_text(cut.group(0))
     fails = 0
-    for ble in ([], ["ble"]):
-        binary = scratch / f"test_control_announce{'_ble' if ble else ''}"
+    for ble, bundle in (([], []), (["ble"], []), ([], ["bundle"]), (["ble"], ["bundle"])):   # bundle: PLG-126
+        binary = scratch / f"test_control_announce{'_ble' if ble else ''}{'_bundle' if bundle else ''}"
         subprocess.run([harness.CC, "-Wall", "-Wextra", "-Werror", f"-I{scratch}", *(["-DWITH_BLE"] if ble else []),
-                        "-o", str(binary), str(HERE / "test_control_announce.c")], check=True)
+                        f"-DPLUG_BUNDLE_OPENS={1 if bundle else 0}", "-o", str(binary), str(HERE / "test_control_announce.c")],
+                       check=True)
         for names in lists():
             for ports, extra in (("iu", ["i2c", "uart"]), ("i", ["i2c"]), ("u", ["uart"]), ("", [])):
                 sent = json.dumps(names, separators=(",", ":"))
                 got = subprocess.run([str(binary), sent, ports], capture_output=True, text=True, check=True).stdout.strip()
-                if json.loads(got) != names + extra + ble:
+                if json.loads(got) != names + extra + ble + bundle:
                     fails += 1
-                    print(f"FAIL {len(sent)} B list, ports '{ports}', ble {bool(ble)}: announce {len(got)} B is {got[-60:]}")
+                    print(f"FAIL {len(sent)} B list, ports '{ports}', ble {bool(ble)}, bundle {bool(bundle)}: announce {len(got)} B is {got[-60:]}")
     print(f"test_control_announce: {fails} failures")
     return 1 if fails else 0
 

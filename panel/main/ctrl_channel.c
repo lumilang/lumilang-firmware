@@ -51,6 +51,7 @@
 #include "panel_env.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
+#include "plug_bundle.h"
 #include "plug.h"
 #include "sim_control.h"
 #include "store_url.h"
@@ -1188,9 +1189,10 @@ const char *ctrl_caps(void)
     static char *caps;
     static size_t room;
     const char *lumilang = lumilang_capabilities();
-    char tail[sizeof(",\"i2c\",\"uart\",\"ble\"")];
-    snprintf(tail, sizeof tail, "%s%s%s", port_lent(cap_i2c_error_name != NULL, 'i') ? ",\"i2c\"" : "",
-             port_lent(cap_uart_error_name != NULL, 'u') ? ",\"uart\"" : "", cap_ble_error_name ? ",\"ble\"" : "");
+    char tail[sizeof(",\"i2c\",\"uart\",\"ble\",\"bundle\"")];
+    snprintf(tail, sizeof tail, "%s%s%s%s", port_lent(cap_i2c_error_name != NULL, 'i') ? ",\"i2c\"" : "",
+             port_lent(cap_uart_error_name != NULL, 'u') ? ",\"uart\"" : "", cap_ble_error_name ? ",\"ble\"" : "",
+             PLUG_BUNDLE_OPENS ? ",\"bundle\"" : "");   /* PLG-126: the store offers this panel a bundle */
     size_t length = strlen(lumilang);
     if (!tail[0] || length < 2) return lumilang;
     size_t needed = length + sizeof tail;   /* the longest tail, its NUL included */

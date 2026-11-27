@@ -10,6 +10,7 @@
 /* @req OTA-3 */
 /* @req PLG-78 */
 /* @req PLG-107 */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,19 +22,17 @@
 #include "cap_https.h"
 #include "cap_plugins.h"
 #include "cap_store.h"
+#include "json_stream.h"
 #include "plug.h"
 
 static const char *TAG = "plugins";
 
-/* The catalogue is the largest thing this plugin holds and the reason it has a
- * flash budget worth stating. Bounded rather than grown: cap_https_get refuses
- * a response that does not fit instead of truncating it, because a truncated
- * JSON document parses to nonsense and nobody notices for a week. */
+/* device.json, read whole: cap_https_get refuses a response over this rather than truncating it. */
 #define CAT_MAX   2048
 #define SETS_MAX  8
 
-/* PLG-79's bounds on apps.json: what the store promises and what this panel reads. */
-#define APPS_MAX  4
+/* Store apps this screen lists: PluginFS holds no more entries than this, so a board can install no more. */
+#define APPS_MAX  ((int) CAP_PLUGINS_MAX)
 
 /* How many plugin rows this screen will draw. PluginFS itself holds at most
  * eight entries (PLUGINFS_MAX_ENTRIES, CAP_PLUGINS_MAX), so eight covers
@@ -79,15 +78,21 @@ typedef struct {
     app_row_t apps[APPS_MAX];
 } cat_t;
 
-/* An apps.json entry as the installer takes it; only the install job holds one. */
+/* The file an apps.json entry names: its own url, bytes and sha256, or its bundle's. */
 typedef struct {
-    char     id[CAP_PLUGINS_ID_LEN];
-    char     kind[12];
-    char     version[CAP_PLUGINS_VERSION_LEN];
     char     url[192];
     char     sha256[65];
-    char     caps[48];
+    bool     broken;          /* a member of the wrong type or too long for its field */
     uint32_t bytes;
+} store_file_t;
+
+/* An apps.json entry as the installer takes it; only the fetch and install jobs hold one. */
+typedef struct {
+    char         id[CAP_PLUGINS_ID_LEN];
+    char         kind[12];
+    char         version[CAP_PLUGINS_VERSION_LEN];
+    char         caps[48];
+    store_file_t file;
 } app_t;
 
 /* What an install job hands back: one sentence. */
@@ -97,12 +102,6 @@ typedef struct {
 _Static_assert(sizeof(install_result_t) != sizeof(cat_t), "tick() tells the two results apart by size");
 
 static cat_t s_ui;            /* the UI task's, written only on the UI task */
-
-/* The job's: its result and the raw document, heap for one fetch. */
-typedef struct {
-    cat_t job;
-    char  cat[CAT_MAX];
-} fetch_t;
 
 /* ------------------------------------------------------- what this board has
  *
@@ -158,19 +157,19 @@ static void rebuild(void);
 
 /* --------------------------------------------------------------- the fetch */
 
-static void parse(fetch_t *f)
+static void parse(const char *doc, cat_t *job)
 {
-    f->job.nsets = 0;
-    cJSON *j = cJSON_Parse(f->cat);
-    if (!j) {
-        snprintf(f->job.note, sizeof(f->job.note), "the catalogue did not parse");
-        f->job.phase = FAILED;
+    job->nsets = 0;
+    cJSON *root = cJSON_Parse(doc);
+    if (!root) {
+        snprintf(job->note, sizeof(job->note), "the catalogue did not parse");
+        job->phase = FAILED;
         return;
     }
-    cJSON *sets = cJSON_GetObjectItem(j, "sets");
+    cJSON *sets = cJSON_GetObjectItem(root, "sets");
     cJSON *it = NULL;
     cJSON_ArrayForEach(it, sets) {
-        if (f->job.nsets >= SETS_MAX) {
+        if (job->nsets >= SETS_MAX) {
             break;
         }
         cJSON *sid = cJSON_GetObjectItem(it, "id");
@@ -208,27 +207,27 @@ static void parse(fetch_t *f)
 #else
         (void) tgt;
 #endif
-        set_row_t *r = &f->job.sets[f->job.nsets++];
-        snprintf(r->id, sizeof(r->id), "%s", sid->valuestring);
-        snprintf(r->title, sizeof(r->title), "%s",
+        set_row_t *row = &job->sets[job->nsets++];
+        snprintf(row->id, sizeof(row->id), "%s", sid->valuestring);
+        snprintf(row->title, sizeof(row->title), "%s",
                  cJSON_IsString(ttl) ? ttl->valuestring : sid->valuestring);
     }
-    cJSON_Delete(j);
+    cJSON_Delete(root);
 
-    if (!f->job.nsets) {
-        snprintf(f->job.note, sizeof(f->job.note),
+    if (!job->nsets) {
+        snprintf(job->note, sizeof(job->note),
                  "the store lists no published set");
     } else {
         char mine[24];
         if (cap_store_set(mine, sizeof(mine))) {
-            snprintf(f->job.note, sizeof(f->job.note), "%d sets - on %.10s",
-                     f->job.nsets, mine);
+            snprintf(job->note, sizeof(job->note), "%d sets - on %.10s",
+                     job->nsets, mine);
         } else {
-            snprintf(f->job.note, sizeof(f->job.note),
-                     "%d sets - this image is uncomposed", f->job.nsets);
+            snprintf(job->note, sizeof(job->note),
+                     "%d sets - this image is uncomposed", job->nsets);
         }
     }
-    f->job.phase = READY;
+    job->phase = READY;
 }
 
 /* One sentence per thing that can go wrong, and they are different sentences
@@ -259,8 +258,9 @@ static const char *trouble(esp_err_t err)
 
 /* ------------------------------------------------------------ the store's apps
  *
- * apps.json is PLG-79's list: per app a url inside the store origin, a byte count and a sha256. The store
- * promises at most APPS_MAX entries in CAT_MAX bytes; a list over either is refused whole. @req PLG-107 */
+ * apps.json is PLG-79's list: per app a url inside the store origin, a byte count and a sha256. It is read with
+ * json_stream as it arrives, a row at a time: a row this panel cannot run costs no RAM, so the file has no bound.
+ * Hazard: a row starts at its `id` member, which PLG-79 has the store write first in every entry. @req PLG-107 */
 
 #ifdef ESP_PLATFORM
 #define CHIP CONFIG_IDF_TARGET
@@ -270,24 +270,30 @@ static const char *trouble(esp_err_t err)
 #define CHIP CHIP_TEXT(PM_HOST_CHIP)      /* a host test names a chip; without one every target passes */
 #endif
 
-/* Whether a store target name is this chip or a class of it ("esp32s3-4mb-quad" is an esp32s3). */
-static bool built_for_chip(const cJSON *targets)
-{
-#ifdef CHIP
-    size_t length = strlen(CHIP);
-    const cJSON *name = NULL;
-    cJSON_ArrayForEach(name, targets) {
-        if (cJSON_IsString(name) && !strncmp(name->valuestring, CHIP, length)
-            && (name->valuestring[length] == '\0' || name->valuestring[length] == '-')) {
-            return true;
-        }
-    }
-    return false;
-#else
-    (void) targets;
-    return true;
-#endif
-}
+/* The members of an entry this panel reads, in the order of APP_PATHS. */
+enum { FIELD_ID, FIELD_KIND, FIELD_VERSION, FIELD_URL, FIELD_BYTES, FIELD_SHA256,
+       FIELD_BUNDLE_URL, FIELD_BUNDLE_BYTES, FIELD_BUNDLE_SHA256, FIELD_TARGET, FIELD_REQUIRE };
+
+static const char *const APP_PATHS[] = {
+    "/apps/^/id", "/apps/^/kind", "/apps/^/version", "/apps/^/url", "/apps/^/bytes", "/apps/^/sha256",
+    "/apps/^/bundle/url", "/apps/^/bundle/bytes", "/apps/^/bundle/sha256", "/apps/^/targets/^", "/apps/^/requires/^",
+};
+
+/* What reading apps.json does with each row: list the runnable ones, or find one by id for a tap. */
+typedef struct {
+    json_stream_t *json;
+    char           scratch[sizeof ((store_file_t *) 0)->url + 1];   /* the widest member, and its NUL */
+    app_t          row;            /* the row being read; its `file` holds the entry's own url, bytes and sha256 */
+    store_file_t   bundle;
+    uint16_t       seen;           /* the members of this row read so far, one bit per FIELD_ */
+    bool           open, broken, for_chip, caps_unusable;
+    bool           misplaced;      /* a member before any id, or twice in one row */
+    const char    *wanted;         /* the id a tap installs, or NULL to list */
+    cat_t         *job;            /* listing: where runnable rows go */
+    int            beyond;         /* listing: runnable rows past APPS_MAX */
+    bool           found;          /* finding: the wanted row is closed, its verdict in `refused` */
+    const char    *refused;
+} apps_reader_t;
 
 /* A store string that is safe in a verb, a widget id and a JSON document: [A-Za-z0-9._+-], below `room`. */
 static bool plain_text(const char *text, size_t room)
@@ -297,160 +303,258 @@ static bool plain_text(const char *text, size_t room)
     return length > 0 && length < room && strspn(text, ALLOWED) == length;
 }
 
-/* Capability names of `requires` ("python ^0.1.0" needs python), comma-separated into `caps`; false when they do not fit. */
-static bool required_caps(const cJSON *requires, char *caps, size_t room)
+/* A JSON string member into `field`; a value of another type or too long for it marks `broken`. */
+static void take_text(char *field, size_t room, const char *text, bool is_text, bool *broken)
 {
-    size_t used = 0;
-    caps[0] = '\0';
-    const cJSON *need = NULL;
-    cJSON_ArrayForEach(need, requires) {
-        size_t length = cJSON_IsString(need) ? strcspn(need->valuestring, " ") : 0;
-        if (length == 0 || length >= 24 || used + length + 2 > room) {
-            return false;
-        }
-        used += (size_t) snprintf(caps + used, room - used, "%s%.*s", used ? "," : "", (int) length, need->valuestring);
+    size_t length = strlen(text);
+    if (!is_text || length >= room) {
+        *broken = true;
+        return;
     }
+    memcpy(field, text, length + 1);
+}
+
+/* A byte count: a JSON integer from 1 to 2^32 - 1; anything else marks `broken`. */
+static void take_count(uint32_t *count, const char *text, bool is_text, bool *broken)
+{
+    char *end = NULL;
+    unsigned long long value = !is_text && text[0] >= '1' && text[0] <= '9' ? strtoull(text, &end, 10) : 0;
+    if (end == NULL || *end != '\0' || value > UINT32_MAX) {
+        *broken = true;
+        return;
+    }
+    *count = (uint32_t) value;
+}
+
+/* Whether a store target name is this chip or a class of it ("esp32s3-4mb-quad" is an esp32s3). */
+static bool built_for_chip(const char *target)
+{
+#ifdef CHIP
+    size_t length = strlen(CHIP);
+    return !strncmp(target, CHIP, length) && (target[length] == '\0' || target[length] == '-');
+#else
+    (void) target;
     return true;
+#endif
 }
 
-static const char *text_of(const cJSON *item, const char *key)
+/* One `requires` item's capability name ("python ^0.1.0" needs python), appended to the row's comma list. */
+static void take_required(apps_reader_t *reader, const char *need, bool is_text)
 {
-    const cJSON *value = cJSON_GetObjectItem(item, key);
-    return cJSON_IsString(value) ? value->valuestring : "";
+    char *caps = reader->row.caps;
+    size_t used = strlen(caps), length = is_text ? strcspn(need, " ") : 0;
+    if (length == 0 || length >= 24 || used + length + 2 > sizeof reader->row.caps) {
+        reader->caps_unusable = true;
+        return;
+    }
+    snprintf(caps + used, sizeof reader->row.caps - used, "%s%.*s", used ? "," : "", (int) length, need);
 }
 
-/* The fields of one apps.json entry into `app`, or the sentence for an incomplete one. */
-static const char *entry_fields(const cJSON *item, app_t *app)
+/* The row's file: its `bundle` where this panel opens bundles (PLG-126), else the entry's own. */
+static void choose_file(apps_reader_t *reader)
 {
-    memset(app, 0, sizeof *app);
-    const cJSON *bytes = cJSON_GetObjectItem(item, "bytes");
-    const char *id = text_of(item, "id"), *kind = text_of(item, "kind"), *version = text_of(item, "version");
-    const char *relative = text_of(item, "url"), *sha256 = text_of(item, "sha256");
-    if (!plain_text(id, sizeof app->id) || !plain_text(kind, sizeof app->kind)
-        || (version[0] && !plain_text(version, sizeof app->version))
-        || !cJSON_IsNumber(bytes) || bytes->valuedouble < 1 || bytes->valuedouble > 4294967295.0
-        || strlen(sha256) != 64 || !relative[0]) {
+#if !defined(ESP_PLATFORM) || defined(CONFIG_PANEL_PLUG_BUNDLE)
+    if (((reader->seen >> FIELD_BUNDLE_URL) & 7u) != 0 && cap_plugins_can_install("bundle")) {
+        reader->row.file = reader->bundle;
+    }
+#endif
+}
+
+/* Whether the row has every member an install needs, each of its type and within its field. */
+static bool row_complete(const apps_reader_t *reader)
+{
+    const app_t *app = &reader->row;
+    const store_file_t *file = &app->file;
+    return !reader->broken && !file->broken && plain_text(app->id, sizeof app->id) && plain_text(app->kind, sizeof app->kind)
+           && (!app->version[0] || plain_text(app->version, sizeof app->version))
+           && file->bytes != 0 && strlen(file->sha256) == 64 && file->url[0];
+}
+
+/* The row just closed, checked the way a tap will check it: NULL with its url made absolute, or the refusal. */
+static const char *row_verdict(apps_reader_t *reader)
+{
+    choose_file(reader);
+    if (!row_complete(reader)) {
         return "the store's entry for this app is incomplete";
     }
-    snprintf(app->id, sizeof app->id, "%s", id);
-    snprintf(app->kind, sizeof app->kind, "%s", kind);
-    snprintf(app->version, sizeof app->version, "%s", version);
-    snprintf(app->sha256, sizeof app->sha256, "%s", sha256);
-    app->bytes = (uint32_t) bytes->valuedouble;
+    store_file_t *file = &reader->row.file;
+    char relative[sizeof file->url];
+    memcpy(relative, file->url, sizeof relative);
     if (relative[0] == '/' || strstr(relative, "://") || strstr(relative, "..")                 /* GUARD: inside the origin */
-        || snprintf(app->url, sizeof app->url, "%s%s", cap_store_origin(), relative) >= (int) sizeof app->url) {
+        || snprintf(file->url, sizeof file->url, "%s%s", cap_store_origin(), relative) >= (int) sizeof file->url) {
         return "the store's address for this app leaves the store";
     }
-    return NULL;
-}
-
-/* One apps.json entry, checked the way a tap will check it: NULL and `app` filled, or the sentence for the refusal. */
-static const char *app_entry(const cJSON *item, app_t *app)
-{
-    const char *refused = entry_fields(item, app);
-    if (refused != NULL) {
-        return refused;
-    }
-    if (!built_for_chip(cJSON_GetObjectItem(item, "targets"))) {                                /* GUARD: target */
+    if (!reader->for_chip) {                                                                    /* GUARD: target */
         return "this app is not built for this chip";
     }
-    if (!required_caps(cJSON_GetObjectItem(item, "requires"), app->caps, sizeof app->caps)) {
+    if (reader->caps_unusable) {
         return "the store's capability list for this app is unusable";
     }
-    if (!cap_plugins_can_install(app->caps)) {                                                  /* GUARD: capabilities */
+    if (!cap_plugins_can_install(reader->row.caps)) {                                           /* GUARD: capabilities */
         return "this panel does not announce a capability the app needs";
     }
     return NULL;
 }
 
-/* The "apps" array of an apps.json document, or the sentence for a list this panel does not take whole. */
-static const char *apps_array(const cJSON *root, const cJSON **apps)
+/* A row is whole: list it, or settle the tap's verdict if it is the wanted one. */
+static void close_row(apps_reader_t *reader)
 {
-    *apps = cJSON_GetObjectItem(root, "apps");
-    if (!cJSON_IsArray(*apps)) {
-        return "the store's app list did not parse";
+    reader->open = false;
+    const char *refused = row_verdict(reader);
+    if (reader->wanted != NULL) {
+        reader->found = !strcmp(reader->row.id, reader->wanted);
+        reader->refused = refused;
+        return;
     }
-    if (cJSON_GetArraySize(*apps) > APPS_MAX) {                                                 /* GUARD: entry bound */
-        return "the store lists more apps than this panel shows";
-    }
-    return NULL;
-}
-
-/* The apps this image can install, from apps.json text in `doc`, into `job`; `apps_note` says why none. */
-static void list_apps(const char *doc, cat_t *job)
-{
-    cJSON *root = cJSON_Parse(doc);
-    const cJSON *apps = NULL;
-    const char *refused = apps_array(root, &apps);
+    cat_t *job = reader->job;
     if (refused != NULL) {
-        snprintf(job->apps_note, sizeof job->apps_note, "%s", refused);
-    } else {
-        app_t app;
-        const cJSON *item = NULL;
-        cJSON_ArrayForEach(item, apps) {
-            if (app_entry(item, &app) == NULL) {
-                app_row_t *row = &job->apps[job->app_count++];
-                snprintf(row->id, sizeof row->id, "%s", app.id);
-                snprintf(row->version, sizeof row->version, "%s", app.version);
-                row->bytes = app.bytes;
-            }
-        }
+        return;
     }
-    cJSON_Delete(root);
+    if (job->app_count >= APPS_MAX) {                                                           /* GUARD: row bound */
+        reader->beyond++;
+        return;
+    }
+    app_row_t *listed = &job->apps[job->app_count++];
+    snprintf(listed->id, sizeof listed->id, "%s", reader->row.id);
+    snprintf(listed->version, sizeof listed->version, "%s", reader->row.version);
+    listed->bytes = reader->row.file.bytes;
 }
 
-/* apps.json into `doc` (CAT_MAX), or the sentence for why not; the over-bound answer is the capability's own refusal. */
-static const char *get_apps_document(char *doc)
+/* An id: close the row before it, then start this one unless the closed row was the wanted one. */
+static void open_row(apps_reader_t *reader)
+{
+    if (reader->open) {
+        close_row(reader);
+    }
+    if (reader->found) {
+        return;
+    }
+    memset(&reader->row, 0, sizeof reader->row);
+    memset(&reader->bundle, 0, sizeof reader->bundle);
+    reader->seen = 0;
+    reader->open = true;
+    reader->broken = false;
+    reader->caps_unusable = false;
+#ifdef CHIP
+    reader->for_chip = false;
+#else
+    reader->for_chip = true;
+#endif
+}
+
+/* One member of an entry into the row being read. */
+static void take_member(apps_reader_t *reader, size_t path, const char *text, bool is_text)
+{
+    app_t *row = &reader->row;
+    store_file_t *file = path >= FIELD_BUNDLE_URL ? &reader->bundle : &row->file;
+    switch (path) {
+    case FIELD_ID:      take_text(row->id, sizeof row->id, text, is_text, &reader->broken); break;
+    case FIELD_KIND:    take_text(row->kind, sizeof row->kind, text, is_text, &reader->broken); break;
+    case FIELD_VERSION: take_text(row->version, sizeof row->version, text, is_text, &reader->broken); break;
+    case FIELD_URL:
+    case FIELD_BUNDLE_URL:    take_text(file->url, sizeof file->url, text, is_text, &file->broken); break;
+    case FIELD_BYTES:
+    case FIELD_BUNDLE_BYTES:  take_count(&file->bytes, text, is_text, &file->broken); break;
+    case FIELD_SHA256:
+    case FIELD_BUNDLE_SHA256: take_text(file->sha256, sizeof file->sha256, text, is_text, &file->broken); break;
+    case FIELD_TARGET:  reader->for_chip = reader->for_chip || (is_text && built_for_chip(text)); break;
+    default:            take_required(reader, text, is_text); break;
+    }
+}
+
+/* json_stream's callback: an id opens a row; any other member belongs to the open one, once. */
+static void on_app_member(void *context, size_t path, const char *data, size_t length, bool truncated)
+{
+    apps_reader_t *reader = context;
+    if (reader->found || reader->misplaced) {
+        return;
+    }
+    if (path == FIELD_ID) {
+        open_row(reader);
+    }
+    if (reader->found) {
+        return;
+    }
+    if (!reader->open || (path < FIELD_TARGET && (reader->seen & (1u << path)))) {              /* GUARD: one row per id */
+        reader->misplaced = true;
+        return;
+    }
+    reader->seen |= (uint16_t) (path < FIELD_TARGET ? 1u << path : 0u);
+    reader->scratch[length] = '\0';                  /* data is scratch, which keeps a byte for this */
+    bool is_text = json_stream_value_is_string(reader->json) && !truncated && strlen(data) == length;
+    take_member(reader, path, data, is_text);
+}
+
+/* cap_https's sink: feed json_stream until the document is refused or the wanted row is found. */
+static bool feed_apps(const void *data, size_t length, void *context)
+{
+    apps_reader_t *reader = context;
+    return json_stream_feed(reader->json, data, length) && !reader->found && !reader->misplaced;
+}
+
+/* apps.json from the store through `reader`, or the sentence for why it was not read whole. */
+static const char *read_apps(apps_reader_t *reader)
 {
     char url[256];
     snprintf(url, sizeof url, "%sapps.json", cap_store_origin());
-    size_t got = 0;
-    esp_err_t status = cap_https_get(url, doc, CAT_MAX, &got);
-    if (status == ESP_ERR_INVALID_SIZE) {                                                           /* GUARD: byte bound */
-        return "the store's app list is over the 2048 bytes this panel reads";
+    reader->json = json_stream_open(APP_PATHS, sizeof APP_PATHS / sizeof APP_PATHS[0], reader->scratch,
+                                    sizeof reader->scratch - 1, on_app_member, reader);
+    if (reader->json == NULL) {
+        return "not enough memory to read the store's app list";
     }
+    esp_err_t status = cap_https_get_stream(url, feed_apps, reader);
+    bool whole = reader->found || (!reader->misplaced && json_stream_end(reader->json));       /* GUARD: whole document */
+    json_stream_close(reader->json);
+    reader->json = NULL;
     if (status != ESP_OK) {
         return trouble(status);
     }
-    doc[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
+    if (!whole) {
+        return "the store's app list did not parse";
+    }
+    if (reader->open) {
+        close_row(reader);
+    }
     return NULL;
 }
 
-/* After the sets: this image's installable apps beside them, in the job's buffer (already parsed out of). */
-static void fetch_apps(fetch_t *fetch)
+/* After the sets: this image's installable apps beside them, into `job`; `apps_note` says why none or not all. */
+static void fetch_apps(cat_t *job)
 {
     if (!cap_plugins_can_install(NULL)) {
         return;                       /* an image that runs no installable app asks nothing more */
     }
-    const char *refused = get_apps_document(fetch->cat);
-    if (refused != NULL) {
-        snprintf(fetch->job.apps_note, sizeof fetch->job.apps_note, "%s", refused);
-        ESP_LOGW(TAG, "apps.json: %s", refused);
-    } else {
-        list_apps(fetch->cat, &fetch->job);
+    apps_reader_t *reader = calloc(1, sizeof *reader);
+    const char *refused = "not enough memory to read the store's app list";
+    if (reader != NULL) {
+        reader->job = job;
+        refused = read_apps(reader);
     }
+    if (refused != NULL) {
+        job->app_count = 0;           /* rows read before the failure are not the list */
+        snprintf(job->apps_note, sizeof job->apps_note, "%s", refused);
+        ESP_LOGW(TAG, "apps.json: %s", refused);
+    } else if (reader->beyond > 0) {
+        snprintf(job->apps_note, sizeof job->apps_note, "%d more app%s than this panel shows", reader->beyond,
+                 reader->beyond == 1 ? "" : "s");
+    }
+    free(reader);
 }
 
-/* One app by id out of a fresh apps.json: the entry checked as a tap must, or the sentence for why not. */
-static const char *fetch_app(const char *id, char *doc, app_t *app)
+/* One app by id out of a fresh apps.json into `app`: the entry checked as a tap must, or the sentence for why not. */
+static const char *fetch_app(const char *id, app_t *app)
 {
-    const char *refused = get_apps_document(doc);
-    if (refused != NULL) {
-        return refused;
+    apps_reader_t *reader = calloc(1, sizeof *reader);
+    if (reader == NULL) {
+        return "no memory to ask the store";
     }
-    cJSON *root = cJSON_Parse(doc);
-    const cJSON *apps = NULL, *item = NULL;
-    refused = apps_array(root, &apps);
+    reader->wanted = id;
+    const char *refused = read_apps(reader);
     if (refused == NULL) {
-        refused = "the store no longer lists this app";
-        cJSON_ArrayForEach(item, apps) {
-            if (!strcmp(text_of(item, "id"), id)) {
-                refused = app_entry(item, app);
-                break;
-            }
-        }
+        refused = reader->found ? reader->refused : "the store no longer lists this app";
+        *app = reader->row;
     }
-    cJSON_Delete(root);
+    free(reader);
     return refused;
 }
 
@@ -459,14 +563,11 @@ static void install_job(void *context)
 {
     install_result_t result;
     snprintf(result.note, sizeof result.note, "refused: no memory to ask the store");
-    char *doc = malloc(CAT_MAX);
     app_t *app = malloc(sizeof *app);
-    if (doc != NULL && app != NULL) {
-        const char *refused = fetch_app(context, doc, app);
-        free(doc);                                  /* the TLS context of the install needs the room */
-        doc = NULL;
+    if (app != NULL) {
+        const char *refused = fetch_app(context, app);
         char why[112] = {0};
-        if (refused == NULL && cap_plugins_install(app->id, app->kind, app->url, app->bytes, app->sha256,
+        if (refused == NULL && cap_plugins_install(app->id, app->kind, app->file.url, app->file.bytes, app->file.sha256,
                                                    app->version, app->caps, why, sizeof why) != ESP_OK) {
             refused = why[0] ? why : "the installer would not say why";
         }
@@ -476,7 +577,6 @@ static void install_job(void *context)
             snprintf(result.note, sizeof result.note, "installed %.14s - its tile is on the home screen", app->id);
         }
     }
-    free(doc);
     free(app);
     plug_publish(&result, sizeof result);
 }
@@ -492,16 +592,18 @@ static void fetch_job(void *arg)
      * from one structure in one pass; this is the one addressed to a panel. */
     snprintf(url, sizeof(url), "%sdevice.json", cap_store_origin());
 
-    fetch_t *f = malloc(sizeof(*f));
-    if (!f) {
+    cat_t *job = calloc(1, sizeof(*job));
+    char *doc = malloc(CAT_MAX);
+    if (!job || !doc) {
+        free(job);
+        free(doc);
         cat_t none = { .phase = FAILED, .note = "no memory to ask the store" };
         plug_publish(&none, sizeof(none));
         return;
     }
-    memset(&f->job, 0, sizeof(f->job));
     size_t got = 0;
-    esp_err_t err = cap_https_get(url, f->cat, sizeof(f->cat), &got);
-    if (err != ESP_OK) {
+    esp_err_t status = cap_https_get(url, doc, CAT_MAX, &got);
+    if (status != ESP_OK) {
         /* Named, not swallowed - and the naming goes further than it used to.
          * "the store is unreachable" and "the store sent something too big"
          * were already different problems for whoever is standing at the
@@ -518,29 +620,30 @@ static void fetch_job(void *arg)
          * is "the store" and only the capability knows what the handshake had
          * to work with. */
         const char *why = cap_https_why();
-        snprintf(f->job.note, sizeof(f->job.note), "%s%s%.52s",
-                 trouble(err), why[0] ? " - " : "", why);
-        ESP_LOGW(TAG, "%s [%s] (%s)", f->job.note, esp_err_to_name(err), url);
+        snprintf(job->note, sizeof(job->note), "%s%s%.52s",
+                 trouble(status), why[0] ? " - " : "", why);
+        ESP_LOGW(TAG, "%s [%s] (%s)", job->note, esp_err_to_name(status), url);
         /* A failed fetch is not "the old list, plus a warning": without this,
          * FAILED publishes alongside whatever nsets/sets[] the last good
          * parse() left, and event()'s follow.N bounds check would still
          * accept a tap on a row nobody just offered. Found on a booted panel,
          * tappable and committing cap_store_follow() to a rejected catalogue
          * (~/research/verify-store-remote.md #1.4). @req PLG-20 */
-        f->job.nsets = 0;
-        f->job.phase = FAILED;
+        job->nsets = 0;
+        job->phase = FAILED;
     } else {
-        f->cat[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
-        parse(f);
-        if (f->job.phase == READY) {
-            fetch_apps(f);
-        }
+        doc[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
+        parse(doc, job);
+    }
+    free(doc);                        /* apps.json streams; device.json's buffer is not held under its TLS */
+    if (job->phase == READY) {
+        fetch_apps(job);
     }
     /* One publish, at the end. If the app left the screen while the store was
      * answering, the runtime drops this and the panel never flickers a
      * catalogue onto whatever is showing instead. */
-    plug_publish(&f->job, sizeof(f->job));
-    free(f);
+    plug_publish(job, sizeof(*job));
+    free(job);
 }
 
 static void start_fetch(void)
@@ -711,8 +814,7 @@ static void refresh_plugs(void)
 
 /* ---------------------------------------------------------------- the view */
 
-/* The board's own half of the document, appended at `n`; returns where it
- * left off. Its own function because build() crossed complexcheck.py's
+/* The board's own half of the document. Its own function because build() crossed complexcheck.py's
  * 100-line gate with it inlined, and because the two halves answer
  * different questions - what images exist, and what this board holds.
  * @req PLG-78 */

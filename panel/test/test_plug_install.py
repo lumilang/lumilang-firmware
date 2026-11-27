@@ -28,7 +28,7 @@ SOURCES = [
     HERE / "pluginfs_mock.c",
     ROOT / "panel" / "components" / "pluginfs" / "pluginfs.c",
 ]
-INCLUDES = [HERE, ROOT / "panel" / "main", ROOT / "panel" / "components" / "pluginfs" / "include"]
+INCLUDES = [HERE, ROOT / "panel" / "main", ROOT / "panel" / "components" / "pluginfs" / "include", ROOT / "lumilang" / "include"]
 
 # (what the guard does, the text that carries it, what replaces it)
 MUTATIONS = [
@@ -47,10 +47,10 @@ MUTATIONS = [
 ]
 
 
-def build(core, out):
-    cmd = [harness.CC, "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [str(s) for s in SOURCES] + [str(core)]
-    return subprocess.run(cmd, capture_output=True, text=True)
+def build(core, out, defines=()):
+    command = [harness.CC, "-Wall", "-Wextra", "-Werror", "-O1", "-g", *defines, "-o", str(out)]
+    command += [f"-I{include}" for include in INCLUDES] + [str(source) for source in SOURCES] + [str(core)]
+    return subprocess.run(command, capture_output=True, text=True)
 
 
 def main():
@@ -64,6 +64,13 @@ def main():
         if built.returncode:
             print(built.stderr)
             return 1
+        if subprocess.run([str(out)]).returncode:
+            return 1
+        built = build(CORE, out, ["-DPLUG_BUNDLE_OPENS=0"])   # the size-floor image (PLG-126)
+        if built.returncode:
+            print(built.stderr)
+            return 1
+        print("with PANEL_PLUG_BUNDLE off:")
         if subprocess.run([str(out)]).returncode:
             return 1
         if "--no-mutate" in args:

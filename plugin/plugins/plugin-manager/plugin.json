@@ -24,7 +24,11 @@
   "uses": [
     {
       "header": "cJSON.h",
-      "why": "IDF's JSON parser. A parser is neither a network nor a hardware surface - it turns bytes the plugin already has into a tree and back - so it is a library the build resolves, not a boundary the fleet needs."
+      "why": "IDF's JSON parser, for device.json, which is read whole. A parser is neither a network nor a hardware surface - it turns bytes the plugin already has into a tree - so it is a library the build resolves, not a boundary the fleet needs."
+    },
+    {
+      "header": "json_stream.h",
+      "why": "json-stream, the panel's JSON reader (PLG-59), for apps.json as it arrives: an ESP-IDF component in every panel image (panel/components/json_stream), so it is linked, not composed. It turns bytes the plugin already holds into values and reaches no network or hardware."
     },
     {
       "header": "esp_log.h",

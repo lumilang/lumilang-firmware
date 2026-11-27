@@ -534,9 +534,9 @@ def test_an_esp32p4_channel_names_its_table_and_no_other_does():
           ("esp32p4", "esp32p4") in tables and all(table == ("esp32p4" if target == "esp32p4" else None) for target, table in tables), str(tables))
 
 
-def test_apps_json_is_bounded_and_matches_the_module_bytes():
-    """PLG-79: apps.json lists the python app with the bytes and sha256 of its file, the page points to the plugin-manager
-    with no button, and verify() refuses each way the entry or the file can lie - a dropped check fails here."""
+def test_apps_json_is_bounded_and_matches_the_bundle_bytes():
+    """PLG-79, PLG-126: apps.json lists the python app with the bytes and sha256 of its former file and of its bundle, the
+    page points to the plugin-manager with no button, and verify() refuses each way an entry or a file can lie."""
     import hashlib
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch)
@@ -544,10 +544,13 @@ def test_apps_json_is_bounded_and_matches_the_module_bytes():
         hidden = out / mkstore.SLUG
         listing = json.loads((hidden / "apps.json").read_text())
         entry = next((app for app in listing["apps"] if app["id"] == "flappy"), {})
-        module = plugc.python_app_bytes("flappy")
-        check("apps.json lists flappy with its bytes and sha256",
-              entry.get("bytes") == len(module) and entry.get("sha256") == hashlib.sha256(module).hexdigest(), str(entry))
-        check("the per-app file is the module", (hidden / "apps.json").parent.joinpath(entry.get("url", "x")).read_bytes() == module)
+        former, bundle = plugc.python_app_bytes("flappy"), plugc.python_app_bundle("flappy")
+        packed = entry.get("bundle", {})
+        check("apps.json lists flappy with its former file's bytes and sha256",
+              entry.get("bytes") == len(former) and entry.get("sha256") == hashlib.sha256(former).hexdigest(), str(entry))
+        check("and its bundle's", packed.get("bytes") == len(bundle) and packed.get("sha256") == hashlib.sha256(bundle).hexdigest(), str(packed))
+        check("the per-app files are the former form and the bundle",
+              (hidden / entry.get("url", "x")).read_bytes() == former and (hidden / packed.get("url", "x")).read_bytes() == bundle)
         check("as a python row that names what it requires", entry.get("kind") == "python" and entry.get("requires"), str(entry))
         check("with targets", "esp32s3" in entry.get("targets", []), str(entry.get("targets")))
         page = (hidden / "index.html").read_text()
@@ -558,8 +561,7 @@ def test_apps_json_is_bounded_and_matches_the_module_bytes():
 
         apps_path = hidden / "apps.json"
         good = apps_path.read_text()
-        module_path = hidden / entry["url"]
-        good_module = module_path.read_bytes()
+        former_path, bundle_path = hidden / entry["url"], hidden / packed["url"]
 
         def refused(name, words):
             try:
@@ -568,20 +570,36 @@ def test_apps_json_is_bounded_and_matches_the_module_bytes():
             except mkstore.Broken as broken:
                 check(name, words in str(broken), str(broken))
             apps_path.write_text(good)
-            module_path.write_bytes(good_module)
+            former_path.write_bytes(former)
+            bundle_path.write_bytes(bundle)
 
-        apps_path.write_text(json.dumps({"apps": [dict(entry)] * (mkstore.APPS_MAX_ENTRIES + 1)}))
-        refused("more entries than a panel shows is refused", "lists")
-        apps_path.write_text(json.dumps({"apps": [dict(entry, title="x" * mkstore.APPS_MAX_BYTES)]}))
-        refused("a file over the panel's bytes is refused", "bytes and a panel")
-        module_path.write_bytes(good_module + b" ")
-        refused("a module of other length is refused", "says")
-        module_path.write_bytes(good_module[:-1] + bytes([good_module[-1] ^ 1]))
-        refused("a module of the same length and another hash is refused", "sha256")
+        def listing_with(**changes):
+            apps_path.write_text(json.dumps({"apps": [dict(entry, **changes)]}))
+
+        apps_path.write_text(json.dumps({"apps": [{"kind": entry["kind"], **entry}]}))
+        refused("an entry that does not start with its id is refused", "start with its id")
+        for path, body, what in ((former_path, former, "former file"), (bundle_path, bundle, "bundle")):
+            path.write_bytes(body + b" ")
+            refused(f"a {what} of other length is refused", "says")
+            path.write_bytes(body[:-1] + bytes([body[-1] ^ 1]))
+            refused(f"a {what} of the same length and another hash is refused", "sha256")
         apps_path.write_text(json.dumps({"apps": [{key: value for key, value in entry.items() if key != "sha256"}]}))
         refused("an entry without a sha256 is refused", "sha256")
-        apps_path.write_text(json.dumps({"apps": [dict(entry, url="../../x")]}))
+        listing_with(url="../../x")
         refused("a url leaving the store is refused", "inside the store")
+        listing_with(bundle={key: value for key, value in packed.items() if key != "sha256"})
+        refused("a bundle without its sha256 is refused (PLG-126)", "no bundle")
+        other_former = former.replace(b"flappy", b"flippy", 1)
+        former_path.write_bytes(other_former)
+        listing_with(bytes=len(other_former), sha256=hashlib.sha256(other_former).hexdigest())
+        refused("a former file that is not the app is refused (PLG-126)", "not the app's document")
+        bundle_path.write_bytes(bundle[:-1])
+        listing_with(bundle=dict(packed, bytes=len(bundle) - 1, sha256=hashlib.sha256(bundle[:-1]).hexdigest()))
+        refused("a cut bundle whose row names its bytes and sha256 is refused (PLG-126)", "does not read back")
+        other = mkstore.lumibundle.pack([mkstore.lumibundle.Entry("flappy.py", "script", b"pass\n")])
+        bundle_path.write_bytes(other)
+        listing_with(bundle=dict(packed, bytes=len(other), sha256=hashlib.sha256(other).hexdigest()))
+        refused("a whole bundle that is not the plugin's files is refused (PLG-126)", "not the plugin's")
         apps_path.unlink()
         refused("a store without apps.json is refused", "not written")
 
@@ -656,7 +674,7 @@ def main():
                test_a_python_app_is_listed_as_pushed_and_experimental,
                test_a_psram_set_names_the_image_its_target_builds,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
-               test_apps_json_is_bounded_and_matches_the_module_bytes,
+               test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
                test_the_development_channel_is_the_default_manifest):
         print(f"{fn.__name__}:")
