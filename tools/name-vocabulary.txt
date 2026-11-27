@@ -299,3 +299,4 @@ spline  # a smooth curve through points, standard graphics term
 penumbra  # the soft edge of a shadow, standard optics term
 bevel  # a sloped edge, standard graphics and joinery term
 knurl  # the fine ridges round a dial's bezel, the word the examples, UI-124 and the arc-scale bench use for a 1 px tick ring
+panelctl  # the tool's name: panel control, as labctl is lab control
