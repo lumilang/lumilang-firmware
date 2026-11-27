@@ -30,6 +30,28 @@ def build(library, name):
     return program
 
 
+HEADER = HERE.parent / "main" / "lvhook" / "color_fill_rgb565.h"
+PRELUDE = ("#include <stdbool.h>\n#include <stdint.h>\ntypedef uint8_t lv_opa_t;\n#define LV_OPA_MAX 253\n"
+           "static inline uint16_t lv_color_swap_16(uint16_t c) { return (uint16_t) (c >> 8 | c << 8); }\n")
+ESP32S3_FLAGS = ["-DCONFIG_IDF_TARGET_ESP32S3=1", "-DLV_DRAW_SW_ASM_CUSTOM=255", "-DLV_USE_DRAW_SW_ASM=255"]
+
+
+def hook_order():
+    """color_fill_rgb565.h on an S3 build refuses to compile before lv_blend_pie.h has defined its vector hook, so a
+    caller (lumilang.c) cannot lose the vectors to an include order; with the hook defined first it compiles."""
+    def compiles(flags, prelude):
+        source = prelude + f'#include "{HEADER}"\n'
+        run = subprocess.run(["cc", "-fsyntax-only", "-x", "c", "-", *flags], input=source, capture_output=True, text=True)
+        return run.returncode == 0, run.stderr
+    alone, said = compiles(ESP32S3_FLAGS, PRELUDE)
+    hooked, _ = compiles(ESP32S3_FLAGS, PRELUDE + "#define LV_DRAW_SW_COLOR_FILL_RGB565(p, w, h, s, c, o, a) false\n")
+    host, _ = compiles([], PRELUDE)
+    ok = not alone and "vector hook" in said and hooked and host
+    print(f"{'ok  ' if ok else 'FAIL'}  the shared fill on S3 needs the vector hook defined first (refused alone: {not alone}, "
+          f"compiles after it: {hooked}, host compiles: {host})")
+    return 0 if ok else 1
+
+
 def main():
     printing = "--print" in sys.argv[1:]
     paths_only = printing or "--paths" in sys.argv[1:]
@@ -40,7 +62,7 @@ def main():
     except harness.Refused as refused:
         print(f"test_lvgl_patches: could not build: {refused}", file=sys.stderr)
         return 2
-    status = 0
+    status = 0 if paths_only else hook_order()
     for program, arguments in programs:
         run = subprocess.run([str(program), *arguments], capture_output=True, text=True)
         print(run.stdout + run.stderr, end="")

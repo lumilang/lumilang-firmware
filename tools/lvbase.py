@@ -8,7 +8,8 @@
 
 `make` (in a lab) builds a worktree at SHA once and stores STORE/SHA12/: chips.json (lumilang.c.obj text/data/bss and md5
 compiled alone, and the linked panel image's sections, esp32c3-4mb and esp32s3-4mb, ccache off, each chip's lumilang.c
-compile command read from its compile_commands.json); band.json (EMPTY and every sixth corpus document, callgrind Ir
+compile command read from its compile_commands.json); band.json (EMPTY, every sixth corpus document, and SWAPPED_DOCUMENTS
+again on a byte-swapped panel, rows named `<document>#rgb565-swapped`; callgrind Ir
 inclusive of ph_build/ph_draw/ph_patch/ph_settle [host, 480x480], run twice); screens.json (the compared screens of
 --screens: Ir and RAM after build [wasm32, 480x480], run twice); ram.json (LumiLang heap + LVGL pool after build of every
 corpus document [wasm32, 480x480]); corpus.json.gz (every corpus document's picture hash and dump rows [host harness,
@@ -52,6 +53,8 @@ SET = ("launcher", "lumilang-remote", "mqtt-link")
 PHASES = ("build", "draw", "patch", "settle")
 SIZES = ("480x480", "320x240")
 CONTROLS = ("thermostat", "turntable_house_v2", "sonos_mixer")
+SWAPPED = "#rgb565-swapped"   # a band row drawn on a byte-swapped panel (HW-193): its own fills, mixes and spans
+SWAPPED_DOCUMENTS = CONTROLS + ("parking_tennis", "stone-marble", "composites", "parking_chart")
 GATE_BYTES = 256
 LEAN_RISE = 128
 STATE_DIRECTORIES = ("lumilang/render_harness/build", "plugin/host/build", "tools/wasmsim/build")
@@ -352,10 +355,10 @@ def inclusive_ir(annotated, symbol):
     return int(found.group(1).replace(",", "")) if found else None
 
 
-def callgrind_row(tree, binaries, document, state, again, scratch):
-    """Inclusive Ir of the four phases of one render; status ok only when the render reported ok."""
-    output = scratch / f"cg-{os.getpid()}-{abs(hash((str(document), again)))}.out"
-    command = [str(binaries["native"].relative_to(tree)), "--size", "480x480", *COMMON]
+def callgrind_row(tree, binaries, document, state, again, scratch, extra=()):
+    """Inclusive Ir of the four phases of one render (`extra` its further arguments); status ok only when the render reported ok."""
+    output = scratch / f"cg-{os.getpid()}-{abs(hash((str(document), again, tuple(extra))))}.out"
+    command = [str(binaries["native"].relative_to(tree)), "--size", "480x480", *COMMON, *extra]
     if state is not None:
         command += ["--state", state]
     if again:
@@ -400,13 +403,15 @@ def selected(name, only):
 
 
 def measure_band(tree, binaries, documents, patches, runs, jobs, scratch):
-    """Per document, `runs` callgrind rows of the four phases."""
-    def one(name):
+    """Per document, `runs` callgrind rows of the four phases; a SWAPPED row draws its document on a byte-swapped panel."""
+    def one(row):
+        name = row.removesuffix(SWAPPED)
+        extra = ("--color", "rgb565-swapped") if row != name else ()
         patch = patches.get(name)
         document = corpus_document(tree, name)
         state = state_text(tree, name)
         state = json.dumps(json.loads(state)) if state else None
-        return [callgrind_row(tree, binaries, document, state, patch[1] if patch else None, scratch) for _ in range(runs)]
+        return [callgrind_row(tree, binaries, document, state, patch[1] if patch else None, scratch, extra) for _ in range(runs)]
     return dict(zip(documents, parallel(one, documents, jobs)))
 
 
@@ -637,6 +642,18 @@ def merge_earlier_parts(target, manifest):
     manifest["minutes"] = {**earlier["minutes"], **manifest["minutes"]}
 
 
+def make_band(tree, binaries, corpus, only, jobs, scratch):
+    """The stored band: the sample twice (with SWAPPED_DOCUMENTS again on a byte-swapped panel), every other document once."""
+    sample, others = ([name for name in names if selected(name, only)] for names in band_documents(corpus))
+    sample += [name + SWAPPED for name in corpus
+               if selected(name, only) and Path(name).name in {f"{stem}.lumi.json" for stem in SWAPPED_DOCUMENTS}]
+    plain = [name for name in sample + others if not name.endswith(SWAPPED)]
+    patches = dict(zip(plain, parallel(lambda name: pick_patch(tree, binaries, name), plain, jobs)))
+    rows = measure_band(tree, binaries, sample, patches, 2, jobs, scratch)
+    rows.update(measure_band(tree, binaries, others, patches, 1, jobs, scratch))
+    return {"patches": patches, "rows": rows, "sample": sample}
+
+
 def measure_host_parts(tree, binaries, options, parts, stored, manifest, scratch):
     only = parse_only(options.only)
     corpus = load_module(tree, "corpus_parity").documents(tree, None)
@@ -644,11 +661,7 @@ def measure_host_parts(tree, binaries, options, parts, stored, manifest, scratch
     for part in parts:
         started = time.time()
         if part == "band":
-            sample, others = ([name for name in names if selected(name, only)] for names in band_documents(corpus))
-            patches = dict(zip(sample + others, parallel(lambda name: pick_patch(tree, binaries, name), sample + others, options.jobs)))
-            rows = measure_band(tree, binaries, sample, patches, 2, options.jobs, scratch)
-            rows.update(measure_band(tree, binaries, others, patches, 1, options.jobs, scratch))
-            stored["band"] = {"patches": patches, "rows": rows, "sample": sample}
+            stored["band"] = make_band(tree, binaries, corpus, only, options.jobs, scratch)
         elif part == "screens":
             stored["screens"] = measure_screens(tree, binaries, Path(options.screens), 2, scratch)
         elif part == "ram":
@@ -725,7 +738,8 @@ def slower_line(row):
 
 def band_lines(verdicts, changed):
     lines = [f"BAND callgrind Ir inclusive [host, 480x480], {len({verdict['doc'] for verdict in verdicts})} documents; the band sample (EMPTY, "
-             "every sixth corpus document, thermostat, turntable_house_v2, sonos_mixer) has two base runs and a row's band "
+             "every sixth corpus document, thermostat, turntable_house_v2, sonos_mixer, and seven documents again on a byte-swapped "
+             "panel, named #rgb565-swapped) has two base runs and a row's band "
              "is |run 2 - run 1|, any other document one base run and no band:"]
     for phase in PHASES:
         rows = [verdict for verdict in verdicts if verdict["phase"] == phase]

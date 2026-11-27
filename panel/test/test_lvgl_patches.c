@@ -10,6 +10,7 @@
 
 #include "lvgl.h"
 #include "lvgl_private.h"
+#include "color_fill_rgb565.h"
 
 #define W 240
 #define H 160
@@ -195,6 +196,84 @@ static void masked_opacity_words(void)
     printf("      %d of %d masked fills at an opacity differ\n", differ, cases);
     expect(differ == 0,
            "a masked fill at an opacity draws, four mask bytes at a time, the pixels one pixel a call draws (0017)");
+}
+
+/* 0033 (@req UI-95): LVGL's colour fill of both byte orders, which LumiLang's spans compile too, against the integer formula
+ * written out a pixel at a time: random areas, strides, alignments, opacities and backgrounds (flat, runs, noise). */
+static uint16_t colour_fill_pixel(uint16_t colour, uint16_t ground, lv_opa_t opacity)
+{
+    if (opacity >= LV_OPA_MAX) return colour;
+    uint32_t weight = ((uint32_t) opacity + 4) >> 3;
+    uint32_t spread = ((uint32_t) colour | (uint32_t) colour << 16) & 0x07E0F81Fu;
+    uint32_t under = ((uint32_t) ground | (uint32_t) ground << 16) & 0x07E0F81Fu;
+    uint32_t mixed = ((((spread - under) * weight) >> 5) + under) & 0x07E0F81Fu;
+    return (uint16_t) ((mixed >> 16) | mixed);
+}
+
+enum { COLOUR_FILL_STRIDE = 80, COLOUR_FILL_ROWS = 4 };
+static uint16_t colour_drawn[COLOUR_FILL_STRIDE * COLOUR_FILL_ROWS + 8], colour_wanted[COLOUR_FILL_STRIDE * COLOUR_FILL_ROWS + 8];
+
+/* The formula, written out a pixel at a time over the same area. */
+static void colour_fill_expected(int offset, int width, int rows, int stride, lv_color_t colour, lv_opa_t opacity, int swapped)
+{
+    for (int row = 0; row < rows; row++)
+        for (int column = 0; column < width; column++) {
+            uint16_t *pixel = &colour_wanted[offset + row * stride + column];
+            uint16_t result = colour_fill_pixel(lv_color_to_u16(colour), swapped ? lv_color_swap_16(*pixel) : *pixel, opacity);
+            *pixel = swapped ? lv_color_swap_16(result) : result;
+        }
+}
+
+/* One random case: whether LVGL's fill and the formula differ anywhere in the buffer. */
+static int colour_fill_trial(int swapped)
+{
+    int offset = rand() % 4, width = 1 + rand() % (rand() % 4 ? 12 : 70), rows = 1 + rand() % COLOUR_FILL_ROWS;
+    int stride = rand() % 3 ? COLOUR_FILL_STRIDE : width;   /* back to back rows too: one long run */
+    uint16_t flat = (uint16_t) rand();
+    int ground = rand() % 3;
+    for (int at = 0; at < COLOUR_FILL_STRIDE * COLOUR_FILL_ROWS + 8; at++)
+        colour_drawn[at] = colour_wanted[at] = ground == 0 ? (uint16_t) rand() : ground == 1 ? flat : (uint16_t) (flat + at / 5);
+    int pick = rand() % 6;
+    lv_opa_t opacity = pick == 0 ? 255 : pick == 1 ? (lv_opa_t) (LV_OPA_MAX - 2 + rand() % 4) : (lv_opa_t) (LV_OPA_MIN + 1 + rand() % 250);
+    lv_color_t colour = lv_color_make(rand() % 256, rand() % 256, rand() % 256);
+    lv_draw_sw_blend_fill_dsc_t fill_descriptor = { .dest_buf = colour_drawn + offset, .dest_w = width, .dest_h = rows,
+                                                    .dest_stride = stride * 2, .color = colour, .opa = opacity };
+    if (swapped) lv_draw_sw_blend_color_to_rgb565_swapped(&fill_descriptor);
+    else lv_draw_sw_blend_color_to_rgb565(&fill_descriptor);
+    colour_fill_expected(offset, width, rows, stride, colour, opacity, swapped);
+    return memcmp(colour_drawn, colour_wanted, sizeof colour_drawn) != 0;
+}
+
+/* An empty area (width or height 0 or less) or an empty span (width 0 or less) writes no pixel, in either byte order,
+ * at any opacity: the fill bounds its own rows and columns rather than trusting its callers. */
+static void colour_fill_empty(void)
+{
+    static const int32_t sizes[][2] = { { 0, 3 }, { -1, 3 }, { -2, 3 }, { 5, 0 }, { 5, -1 }, { 0, 0 } };
+    int written = 0;
+    for (unsigned size = 0; size < sizeof sizes / sizeof sizes[0]; size++)
+        for (int variant = 0; variant < 8; variant++) {
+            uint16_t pixels[64];
+            bool area = (variant & 4) != 0;   /* a span (LumiLang's) is one row by construction: only its width varies */
+            if (!area && sizes[size][0] > 0) continue;
+            for (int index = 0; index < 64; index++) pixels[index] = 0xA5A5;
+            color_fill_rgb565(pixels + 5, sizes[size][0], area ? sizes[size][1] : 1, 32, 0x1234, variant & 1 ? LV_OPA_COVER : LV_OPA_50,
+                              (variant & 2) != 0, area);
+            for (int index = 0; index < 64; index++) written += pixels[index] != 0xA5A5;
+        }
+    printf("      an empty colour fill wrote %d pixels\n", written);
+    expect(written == 0, "an empty area or span writes no pixel, both byte orders, both callers (0033)");
+}
+
+static void colour_fill_exact(void)
+{
+    for (int swapped = 0; swapped < 2; swapped++) {
+        int differ = 0, cases = 20000;
+        srand(33 + swapped);
+        for (int trial = 0; trial < cases; trial++) differ += colour_fill_trial(swapped);
+        printf("      %d of %d %s colour fills differ from the formula\n", differ, cases, swapped ? "byte-swapped" : "RGB565");
+        expect(differ == 0, swapped ? "a byte-swapped RGB565 colour fill is the integer formula, every pixel (0033)"
+                                    : "an RGB565 colour fill is the integer formula, every pixel (0033)");
+    }
 }
 
 /* The general transform's pixel of an A8 picture at source point (xu, yu) in 256ths: its four taps, 0 past the picture. */
@@ -491,6 +570,8 @@ int main(void)
     mask_short_pool();
     glyph_rows();
     masked_opacity_words();
+    colour_fill_exact();
+    colour_fill_empty();
     scaled_a8_rows();
     guarded_kinds();
 #if LUMILANG_PIXEL_METER

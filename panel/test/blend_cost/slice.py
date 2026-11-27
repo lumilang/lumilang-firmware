@@ -30,6 +30,12 @@ def definition(path, pattern, one_line=False):
     return "\n".join(lines[first:end + 1])
 
 
+def shared_fill():
+    """The RGB565 colour fill LumiLang's spans and LVGL's fills compile (panel/main/lvhook), without its includes."""
+    text = (Path(__file__).resolve().parents[2] / "main" / "lvhook" / "color_fill_rgb565.h").read_text()
+    return re.sub(r"^#(pragma once|include .*)$", "", text, flags=re.M)
+
+
 def blend_functions(engine, floor=False):
     """The blend functions' text, in an order that compiles."""
     raster, paint = engine / RASTER, engine / PAINT
@@ -44,7 +50,7 @@ def blend_functions(engine, floor=False):
     if floor:
         parts += [definition(raster, r"^static inline uint16_t rast_mix565d\("), definition(raster, r"^static inline uint16_t rast_mix565\(", True),
                   definition(raster, r"^typedef uint32_t __attribute__\(\(may_alias\)\) rast_u32_t", True),
-                  definition(raster, ALWAYS + r"bool rast_pie\("), definition(raster, r"^static void rast_span_565\("),
+                  shared_fill(), definition(raster, r"^static void rast_span_565\("),
                   definition(raster, r"^static inline uint8_t rast_mix8\(")]
     text = "\n\n".join(parts)
     # the timed calls are the function's own, not folded into the test's wrapper

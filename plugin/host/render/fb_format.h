@@ -14,6 +14,7 @@
 static inline int fb_format_from(const char *s, lv_color_format_t *out)
 {
     if (!s || !strcmp(s, "rgb565")) *out = LV_COLOR_FORMAT_NATIVE;
+    else if (!strcmp(s, "rgb565-swapped")) *out = LV_COLOR_FORMAT_RGB565_SWAPPED;   /* a swap_bytes panel (HW-193) */
     else if (!strcmp(s, "i1")) *out = LV_COLOR_FORMAT_I1;
     else if (!strcmp(s, "l8") || !strcmp(s, "epd")) *out = LV_COLOR_FORMAT_L8;
     else return 0;
@@ -25,6 +26,20 @@ static inline size_t fb_band_bytes(lv_color_format_t cf, int w, int lines)
 {
     return (size_t) lv_draw_buf_width_to_stride((uint32_t) w, cf) * (size_t) lines
            + LV_COLOR_INDEXED_PALETTE_SIZE(cf) * sizeof(lv_color32_t);
+}
+
+/* `n` RGB565 pixels as RGB(A), the 5/6 bits widened by replicating their high bits; `swapped` reads each as a
+ * byte-swapped panel does (HW-193). */
+static inline void fb_rgb565(const uint16_t *pixels, int count, uint8_t *out, int bytes, int swapped)   // namecheck: ok fb_, this file's prefix (fb_row, fb_flush)
+{
+    for (int x = 0; x < count; x++, out += bytes) {
+        uint32_t value = swapped ? (uint32_t) ((pixels[x] >> 8) | ((pixels[x] & 0xff) << 8)) : pixels[x];
+        uint32_t red = value >> 11, green = (value >> 5) & 0x3f, blue = value & 0x1f;
+        out[0] = (uint8_t) (red << 3 | red >> 2);
+        out[1] = (uint8_t) (green << 2 | green >> 4);
+        out[2] = (uint8_t) (blue << 3 | blue >> 2);
+        if (bytes == 4) out[3] = 0xff;
+    }
 }
 
 /* `n` flushed pixels as 8-bit RGB (bpp 3) or RGBA (bpp 4). RGB565's 5/6 bits are
@@ -50,23 +65,8 @@ static inline void fb_row(lv_color_format_t cf, const uint8_t *src, int n, uint8
             if (bpp == 4) o[3] = 0xff;
         }
         return;
-    default: {
-        const uint16_t *p = (const uint16_t *) src;
-        if (bpp == 4) {
-            uint32_t *q = (uint32_t *) o;
-            for (int x = 0; x < n; x++) {
-                uint32_t v = *p++, r = v >> 11, g = (v >> 5) & 0x3f, b = v & 0x1f;
-                *q++ = 0xff000000u | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
-            }
-            return;
-        }
-        for (int x = 0; x < n; x++, o += 3) {
-            uint32_t v = *p++, r = v >> 11, g = (v >> 5) & 0x3f, b = v & 0x1f;
-            o[0] = (uint8_t) (r << 3 | r >> 2);
-            o[1] = (uint8_t) (g << 2 | g >> 4);
-            o[2] = (uint8_t) (b << 3 | b >> 2);
-        }
-    }
+    default:
+        fb_rgb565((const uint16_t *) src, n, o, bpp, cf == LV_COLOR_FORMAT_RGB565_SWAPPED);
     }
 }
 

@@ -56,7 +56,7 @@ static void draw(int kind, uint16_t *buf, bool pie, int32_t x0, int32_t w, int32
     lv_blend_pie_force(pie);
     uint32_t c0 = cnt();
     if (kind == COPY) lv_draw_sw_blend_image_to_rgb565(&d);
-    else if (kind != ROW || !pie || !lv_blend_pie_row(buf + x0, w, c, opa)) lv_draw_sw_blend_color_to_rgb565(&f);
+    else if (kind != ROW || !pie || !lv_blend_pie_rows(buf + x0, w, 1, 0, c, opa)) lv_draw_sw_blend_color_to_rgb565(&f);
     s_ins[kind][pie] += cnt() - c0;
 }
 

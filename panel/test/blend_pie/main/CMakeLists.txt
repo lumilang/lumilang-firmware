@@ -3,6 +3,10 @@ if(DEFINED PIE_CASES)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PIE_CASES=${PIE_CASES})
 endif()
 idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+idf_component_get_property(lvgl_dir lvgl__lvgl COMPONENT_DIR)
+# The panel's patches first: its colour fill (0033, lvhook/color_fill_rgb565.h) is what the row hook serves.
+include("${CMAKE_CURRENT_LIST_DIR}/../../../main/lvhook/lv_patched.cmake")
+lv_patched(${lvgl_lib} ${lvgl_dir} ${python})
 # Only the loops compared, LVGL's RGB565 blend, and what it calls: the build stays a minute in CI.
 get_target_property(lvgl_srcs ${lvgl_lib} SOURCES)
 list(FILTER lvgl_srcs INCLUDE REGEX "/src/(draw/sw/blend/lv_draw_sw_blend_to_rgb565|draw/lv_draw_utils|misc/lv_color|misc/lv_color_op|misc/lv_area|misc/lv_math|stdlib/(clib|builtin)/[a-z_]+)\\.c$")

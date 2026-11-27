@@ -11,6 +11,7 @@ typedef uint8_t lv_opa_t;
 #define LV_OPA_MIX2(first, second) (((int32_t) (first) * (second)) >> 8)
 #define LV_ATTRIBUTE_FAST_MEM
 #define PIXEL_METER_SPAN(count) ((void) (count))
+static inline uint16_t lv_color_swap_16(uint16_t pixel) { return (uint16_t) (pixel >> 8 | pixel << 8); }
 
 #include "blend_floor_cut.inc"
 

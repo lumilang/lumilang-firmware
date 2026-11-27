@@ -1,0 +1,261 @@
+lvgl 9.6: one RGB565 colour fill for both byte orders, which LumiLang's spans call too
+
+The plain and the byte-swapped files each filled and mixed a colour in loops of their own, and LumiLang's polygon
+rasteriser had a third copy. lvhook/color_fill_rgb565.h is the one, which this file and LumiLang each compile:
+each file inlines it for its byte order: the colour and weight prepared once, a run of equal background pixels
+mixed once, eight words a step on a long row, and LV_DRAW_SW_COLOR_FILL_RGB565 the one hook a vector body takes.
+Not reported upstream (display-fleet: one implementation a job).
+
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+@@ -259,22 +259,6 @@
+     } while(0)
+ 
+ /**
+- * One pixel of the opacity only fill, through the cache: a repeat costs a compare, and the
+- * result is kept as the pair so the paired loop can store it in one go.
+- * A macro because -Os doesn't inline helpers, and this runs on every pixel.
+- */
+-#define RGB565_OPA_FILL_PX(dest_px)                                     \
+-    do {                                                                \
+-        uint16_t d_ = (dest_px);                                        \
+-        if(last_dest_color != d_) {                                     \
+-            uint16_t res_ = lv_color_16_16_mix(color16, d_, opa);       \
+-            last_dest_color = d_;                                       \
+-            last_res32_color = (uint32_t)res_ | ((uint32_t)res_ << 16); \
+-        }                                                               \
+-        (dest_px) = (uint16_t)last_res32_color;                         \
+-    } while(0)
+-
+-/**
+  * Fill an area with a color.
+  * Supports normal fill, fill with opacity, fill with mask, and fill with mask and opacity.
+  * dest_buf and color have native color depth. (RGB565, RGB888, XRGB8888)
+@@ -282,6 +266,10 @@
+  * @param dsc            the fill descriptor holding the destination buffer, area and
+  *                       stride, the fill color, the opacity and the optional mask
+  */
++/*LumiLang: LVGL's colour fills of both byte orders through the one RGB565 colour fill (lvhook/color_fill_rgb565.h),
++ *which LumiLang's polygon spans inline too*/
++#include "color_fill_rgb565.h"
++
+ void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc)
+ {
+     int32_t w = dsc->dest_w;
+@@ -311,79 +299,14 @@
+     uint32_t fg_prep = LV_COLOR_MIX_16_PREPARE(color16);
+     LV_UNUSED(fg_prep);
+ 
+-    /*Simple fill*/
+-    if(mask == NULL && opa >= LV_OPA_MAX) {
+-        if(LV_RESULT_INVALID == LV_DRAW_SW_COLOR_BLEND_TO_RGB565(dsc)) {
+-            uint32_t c32 = (uint32_t)color16 + ((uint32_t)color16 << 16);
+-            /* Treat the buffer as one long row when stride matches width*/
+-            if(dest_stride == w * 2) {
+-                w *= h;
+-                h = 1;
+-            }
+-
+-            for(y = 0; y < h; y++) {
+-                uint16_t * dest_end = dest_buf_u16 + w;
+-                uint16_t * dest = dest_buf_u16;
+-                if((lv_uintptr_t)dest & 0x3) *dest++ = color16;   /*align to a word*/
+-
+-                lv_draw_sw_word_t * dest_word = (lv_draw_sw_word_t *)dest;
+-                lv_draw_sw_word_t * dest_word_end = (lv_draw_sw_word_t *)((lv_uintptr_t)dest_end & ~(lv_uintptr_t)0x3);
+-                while(dest_word + 8 <= dest_word_end) {
+-                    dest_word[0].u32 = c32;
+-                    dest_word[1].u32 = c32;
+-                    dest_word[2].u32 = c32;
+-                    dest_word[3].u32 = c32;
+-                    dest_word[4].u32 = c32;
+-                    dest_word[5].u32 = c32;
+-                    dest_word[6].u32 = c32;
+-                    dest_word[7].u32 = c32;
+-                    dest_word += 8;
+-                }
+-                /*Two pixels at a time, so at most one is left over*/
+-                while(dest_word < dest_word_end) {
+-                    (dest_word++)->u32 = c32;
+-                }
+-                if((uint16_t *)dest_word < dest_end) *(uint16_t *)dest_word = color16;
+-
+-                dest_buf_u16 = drawbuf_next_row(dest_buf_u16, dest_stride);
+-            }
+-        }
+-
+-    }
+-    /*Opacity only*/
+-    else if(mask == NULL && opa < LV_OPA_MAX) {
+-        if(LV_RESULT_INVALID == LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_OPA(dsc)) {
+-            /*Flat areas are common, so cache the last background and its result: repeated
+-             *pixels then cost a compare instead of a mix. Seeded one below the first pixel so
+-             *the first compare always misses and the entry is valid from then on.*/
+-            uint16_t last_dest_color = dest_buf_u16[0] - 1;
+-            uint32_t last_res32_color = 0;
+-
+-            for(y = 0; y < h; y++) {
+-                x = 0;
+-                if((lv_uintptr_t)&dest_buf_u16[0] & 0x3) {
+-                    RGB565_OPA_FILL_PX(dest_buf_u16[0]);
+-                    x = 1;
+-                }
+-
+-                for(; x < w - 2; x += 2) {
+-                    if(dest_buf_u16[x] == dest_buf_u16[x + 1]) {
+-                        /*Both pixels are equal so use a u32 write*/
+-                        RGB565_OPA_FILL_PX(dest_buf_u16[x]);
+-                        ((lv_draw_sw_word_t *)&dest_buf_u16[x])->u32 = last_res32_color;
+-                    }
+-                    else {
+-                        RGB565_OPA_FILL_PX(dest_buf_u16[x + 0]);
+-                        RGB565_OPA_FILL_PX(dest_buf_u16[x + 1]);
+-                    }
+-                }
+-
+-                for(; x < w ; x++) {
+-                    RGB565_OPA_FILL_PX(dest_buf_u16[x]);
+-                }
+-                dest_buf_u16 = drawbuf_next_row(dest_buf_u16, dest_stride);
+-            }
++    /*Simple fill and opacity only: the one RGB565 colour fill*/
++    if(mask == NULL) {
++        /*Back to back opaque rows are one long run, as LVGL's fill took them; an opacity keeps its rows*/
++        if(opa >= LV_OPA_MAX && dest_stride == w * 2) {
++            w *= h;
++            h = 1;
+         }
++        color_fill_rgb565(dest_buf_u16, w, h, dest_stride, color16, opa, false, true);
+     }
+     /*Masked with full opacity*/
+     else if(mask && opa >= LV_OPA_MAX) {
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
+@@ -83,6 +83,9 @@
+ uint16_t lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix);
+ uint16_t lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix);
+ uint16_t lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix);
++/*LumiLang: LVGL's colour fills of both byte orders through the one RGB565 colour fill (lvhook/color_fill_rgb565.h),
++ *which LumiLang's polygon spans inline too*/
++#include "color_fill_rgb565.h"
+ 
+ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * buf, uint32_t stride);
+ 
+@@ -262,29 +265,6 @@
+     } while(0)
+ 
+ /**
+- * Mix the fill color into one destination pixel, swapping on the way in and out.
+- * A macro because -Os doesn't inline helpers, and this runs on every pixel.
+- */
+-#define RGB565_SWAPPED_MIX_PX(dest_px) \
+-    lv_color_swap_16(lv_color_16_16_mix_inlined(color16, lv_color_swap_16(dest_px), opa))
+-
+-/**
+- * One pixel of the opacity only fill, through the cache: a repeat costs a compare, and the
+- * result is kept as the pair so the paired loop can store it in one go.
+- * A macro because -Os doesn't inline helpers, and this runs on every pixel.
+- */
+-#define RGB565_SWAPPED_OPA_FILL_PX(dest_px)                              \
+-    do {                                                                 \
+-        uint16_t d_ = (dest_px);                                         \
+-        if(last_dest_color != d_) {                                      \
+-            uint16_t res_ = RGB565_SWAPPED_MIX_PX(d_);                   \
+-            last_dest_color = d_;                                        \
+-            last_res32_color = (uint32_t)res_ | ((uint32_t)res_ << 16);  \
+-        }                                                                \
+-        (dest_px) = (uint16_t)last_res32_color;                          \
+-    } while(0)
+-
+-/**
+  * Fill an area with a color.
+  * Supports normal fill, fill with opacity, fill with mask, and fill with mask and opacity.
+  * dest_buf and color have native color depth. (RGB565, RGB888, XRGB8888)
+@@ -323,80 +303,14 @@
+     uint32_t fg_prep = LV_COLOR_MIX_16_PREPARE(color16);
+     LV_UNUSED(fg_prep);
+ 
+-    /*Simple fill*/
+-    if(mask == NULL && opa >= LV_OPA_MAX) {
+-        if(LV_RESULT_INVALID == LV_DRAW_SW_COLOR_BLEND_TO_RGB565_SWAPPED(dsc)) {
+-            uint32_t c32 = (uint32_t)color16_swapped + ((uint32_t)color16_swapped << 16);
+-            /*Back to back rows are one long run, so the setup and the odd pixel are paid
+-             *once instead of once per row*/
+-            if(dest_stride == w * 2) {
+-                w *= h;
+-                h = 1;
+-            }
+-
+-            for(y = 0; y < h; y++) {
+-                uint16_t * dest_end = dest_buf_u16 + w;
+-                uint16_t * dest = dest_buf_u16;
+-                if((lv_uintptr_t)dest & 0x3) *dest++ = color16_swapped;   /*align to a word*/
+-
+-                lv_draw_sw_word_t * dest_word = (lv_draw_sw_word_t *)dest;
+-                lv_draw_sw_word_t * dest_word_end = (lv_draw_sw_word_t *)((lv_uintptr_t)dest_end & ~(lv_uintptr_t)0x3);
+-                while(dest_word + 8 <= dest_word_end) {
+-                    dest_word[0].u32 = c32;
+-                    dest_word[1].u32 = c32;
+-                    dest_word[2].u32 = c32;
+-                    dest_word[3].u32 = c32;
+-                    dest_word[4].u32 = c32;
+-                    dest_word[5].u32 = c32;
+-                    dest_word[6].u32 = c32;
+-                    dest_word[7].u32 = c32;
+-                    dest_word += 8;
+-                }
+-                /*Two pixels at a time, so at most one is left over*/
+-                while(dest_word < dest_word_end) {
+-                    (dest_word++)->u32 = c32;
+-                }
+-                if((uint16_t *)dest_word < dest_end) *(uint16_t *)dest_word = color16_swapped;
+-
+-                dest_buf_u16 = drawbuf_next_row(dest_buf_u16, dest_stride);
+-            }
+-        }
+-    }
+-    /*Opacity only*/
+-    else if(mask == NULL && opa < LV_OPA_MAX) {
+-        if(LV_RESULT_INVALID == LV_DRAW_SW_COLOR_BLEND_TO_RGB565_SWAPPED_WITH_OPA(dsc)) {
+-            /*Flat areas are common, so cache the last background and its result: repeated
+-             *pixels then cost a compare instead of a mix. Seeded one below the first pixel so
+-             *the first compare always misses and the entry is valid from then on.*/
+-            uint16_t last_dest_color = dest_buf_u16[0] - 1;
+-            uint32_t last_res32_color = 0;
+-
+-            for(y = 0; y < h; y++) {
+-                x = 0;
+-                if((lv_uintptr_t)&dest_buf_u16[0] & 0x3) {
+-                    RGB565_SWAPPED_OPA_FILL_PX(dest_buf_u16[0]);
+-                    x = 1;
+-                }
+-
+-                for(; x < w - 2; x += 2) {
+-                    if(dest_buf_u16[x] == dest_buf_u16[x + 1]) {
+-                        /*Both pixels are equal, so one compare covers the pair and the cached
+-                         *result goes out as a single word*/
+-                        RGB565_SWAPPED_OPA_FILL_PX(dest_buf_u16[x]);
+-                        ((lv_draw_sw_word_t *)&dest_buf_u16[x])->u32 = last_res32_color;
+-                    }
+-                    else {
+-                        RGB565_SWAPPED_OPA_FILL_PX(dest_buf_u16[x + 0]);
+-                        RGB565_SWAPPED_OPA_FILL_PX(dest_buf_u16[x + 1]);
+-                    }
+-                }
+-
+-                for(; x < w ; x++) {
+-                    RGB565_SWAPPED_OPA_FILL_PX(dest_buf_u16[x]);
+-                }
+-                dest_buf_u16 = drawbuf_next_row(dest_buf_u16, dest_stride);
+-            }
++    /*Simple fill and opacity only: the one RGB565 colour fill*/
++    if(mask == NULL) {
++        /*Back to back opaque rows are one long run, as LVGL's fill took them; an opacity keeps its rows*/
++        if(opa >= LV_OPA_MAX && dest_stride == w * 2) {
++            w *= h;
++            h = 1;
+         }
++        color_fill_rgb565(dest_buf_u16, w, h, dest_stride, color16, opa, true, true);
+     }
+     /*Masked with full opacity*/
+     else if(mask && opa >= LV_OPA_MAX) {

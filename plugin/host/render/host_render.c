@@ -516,7 +516,7 @@ static void usage(void)
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
-        "              [--color rgb565|i1|l8|epd|epd-bwy|epd-bwr]  (the board's colour format, rgb565;\n"
+        "              [--color rgb565|rgb565-swapped|i1|l8|epd|epd-bwy|epd-bwr]  (the board's colour format, rgb565;\n"
         "                            i1 is LVGL's threshold; epd the e-paper board's L8\n"
         "                            frame, antialiasing off, drawn FULL, themed mono light)\n"
         "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
@@ -2040,7 +2040,7 @@ static int render_cli(int argc, char **argv)
     }
     s_epd = o.color && !strncmp(o.color, "epd", 3);
     if (!epd_color_parse(o.color, &s_ink) || !fb_format_from(s_ink ? "rgb565" : o.color, &s_cf)) {
-        fprintf(stderr, "--color is rgb565, i1, l8, epd, epd-bwy or epd-bwr, not %s\n", o.color);
+        fprintf(stderr, "--color is rgb565, rgb565-swapped, i1, l8, epd, epd-bwy or epd-bwr, not %s\n", o.color);
         return 2;
     }
     if (s_epd) lumilang_theme_for_paper(s_ink);   /* main.c's theme_for_glass() */

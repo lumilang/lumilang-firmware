@@ -31,8 +31,8 @@ import harness  # noqa: E402
 KERNELS = ("raster_span", "raster_span_swapped", "lvgl_rgb565", "raster_8bit")
 # The text each plant rewrites, what it becomes, and the kernels it must turn red: +16 of 32 in each packed channel, or +127 of 255.
 PLANTS = (
-    ("p[i] = rast_mix_spread(f, p[i], m, 0);", "p[i] = rast_mix_spread(f, p[i], m, 16U * 0x200801U);", {"raster_span"}),
-    ("((p[i] >> 8) | (p[i] << 8)), m, 0);", "((p[i] >> 8) | (p[i] << 8)), m, 16U * 0x200801U);", {"raster_span_swapped"}),
+    ("((((spread - under) * weight) >> 5) + under)", "((((spread - under) * weight + 16U * 0x200801U) >> 5) + under)",
+     {"raster_span", "raster_span_swapped"}),   # the one mix of the shared fill (lvhook/color_fill_rgb565.h), both byte orders
     ("((((fg - bg) * mix5) >> 5) + bg)", "((((fg - bg) * mix5 + 0x2008010u) >> 5) + bg)", {"lvgl_rgb565"}),
     ("b * (255 - a)) / 255)", "b * (255 - a) + 127) / 255)", {"raster_8bit"}),
 )

@@ -1,4 +1,4 @@
-/* esp32s3: LVGL's RGB565 fill, mask and copy loops on the PIE vector unit (lv_blend_pie.h, kernels in
+/* esp32s3: the RGB565 colour row, LVGL's mask and copy loops on the PIE vector unit (lv_blend_pie.h, kernels in
  * lv_blend_pie.S). Heads up to a 16-byte boundary and tails stay scalar, with LVGL's own mix. @req UI-95 */
 #include <string.h>
 #include "esp_log.h"
@@ -153,37 +153,6 @@ void lv_blend_pie_force(bool on)
     s_on = on;
 }
 
-int lv_blend_pie_fill(lv_draw_sw_blend_fill_dsc_t *dsc)
-{
-    int32_t w = dsc->dest_w, h = dsc->dest_h, stride = dsc->dest_stride;
-    if (stride == w * 2) {   /* one long row, as LVGL's loop takes it */
-        w *= h;
-        h = 1;
-    }
-    if (w < PIE_MIN || !lv_blend_pie_ok()) return LV_RESULT_INVALID;
-    uint16_t c = lv_color_to_u16(dsc->color);
-    uint8_t *row = dsc->dest_buf;
-    for (int32_t y = 0; y < h; y++, row += stride) row_fill((uint16_t *) row, w, c);
-    return LV_RESULT_OK;
-}
-
-int lv_blend_pie_fill_opa(lv_draw_sw_blend_fill_dsc_t *dsc)
-{
-    int32_t w = dsc->dest_w, h = dsc->dest_h, stride = dsc->dest_stride;
-    if (w < PIE_MIN || !lv_blend_pie_ok()) return LV_RESULT_INVALID;
-    uint16_t c = lv_color_to_u16(dsc->color), k[12];
-    uint32_t m = (dsc->opa + 4u) >> 3;
-    uint8_t *row = dsc->dest_buf;
-    if (m == 0) return LV_RESULT_OK;   /* the mix keeps the background */
-    if (m == 32) {
-        for (int32_t y = 0; y < h; y++, row += stride) row_fill((uint16_t *) row, w, c);
-        return LV_RESULT_OK;
-    }
-    k_mix(k, c, m);
-    for (int32_t y = 0; y < h; y++, row += stride) row_mix((uint16_t *) row, w, c, m, k);
-    return LV_RESULT_OK;
-}
-
 int lv_blend_pie_fill_mask(lv_draw_sw_blend_fill_dsc_t *dsc)
 {
     int32_t w = dsc->dest_w, h = dsc->dest_h, stride = dsc->dest_stride;
@@ -206,16 +175,16 @@ int lv_blend_pie_copy(lv_draw_sw_blend_image_dsc_t *dsc)
     return LV_RESULT_OK;
 }
 
-bool lv_blend_pie_row(uint16_t *p, int32_t n, uint16_t c, uint8_t opa)
+bool lv_blend_pie_rows(uint16_t *pixels, int32_t width, int32_t height, int32_t stride, uint16_t colour, uint8_t opacity)
 {
-    if (n < PIE_MIN || !lv_blend_pie_ok()) return false;
-    uint32_t m = (opa + 4u) >> 3;
-    if (opa >= LV_OPA_MAX || m == 32) {
-        row_fill(p, n, c);
-    } else if (m) {
-        uint16_t k[12];
-        k_mix(k, c, m);
-        row_mix(p, n, c, m, k);
+    if (!lv_blend_pie_ok()) return false;
+    uint32_t weight = (opacity + 4u) >> 3;
+    uint16_t table[12];
+    if (opacity >= LV_OPA_MAX || weight == 32) {
+        for (; height > 0; height--, pixels = (uint16_t *) ((uint8_t *) pixels + stride)) row_fill(pixels, width, colour);
+    } else if (weight) {
+        k_mix(table, colour, weight);
+        for (; height > 0; height--, pixels = (uint16_t *) ((uint8_t *) pixels + stride)) row_mix(pixels, width, colour, weight, table);
     }
     return true;
 }
