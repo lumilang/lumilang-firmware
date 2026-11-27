@@ -59,7 +59,7 @@ def run(chip, image):
     lines = []
     try:
         for line in process.stdout:
-            if line.startswith("@@COST"):
+            if line.startswith(("@@COST", "@@VECTOR_MIN")):
                 lines.append(line.split())
             if line.startswith("@@COST done") or re.search(r"Guru Meditation|abort\(\)|panic", line):
                 break
@@ -70,7 +70,7 @@ def run(chip, image):
 
 def judge(chip, lines):
     """The failures: a case that did not run, differs from its reference, or costs past its ceiling."""
-    measured = {line[1]: (int(line[2]) / int(line[3]), int(line[4])) for line in lines if len(line) == 5}
+    measured = {line[1]: (int(line[2]) / int(line[3]), int(line[4])) for line in lines if len(line) == 5 and line[0] == "@@COST"}
     if not any(line[1:] == ["done"] for line in lines):
         return [f"{chip}: the run did not finish"]
     failures = []
@@ -84,6 +84,26 @@ def judge(chip, lines):
             failures.append(f"{chip} {name}: {bad} of {name}'s runs differ from the one-pixel-at-a-time mix")
         if cost > ceiling:
             failures.append(f"{chip} {name}: {cost:.2f} instructions a pixel is past {ceiling}")
+    if chip == "esp32s3":
+        failures += judge_cover(lines, measured)
+    return failures
+
+
+def judge_cover(lines, measured):
+    """esp32s3: the vector body equals paint_blend_covered on every case, and at PAINT_BLEND_VECTOR_MIN, the shortest row it takes, it costs fewer
+    instructions than the scalar (the threshold itself is the glass crossover, DEC-346; this holds it on the near side)."""
+    if "cover_equal" not in measured:
+        return ["esp32s3 cover_equal: not run"]
+    failures = [] if not measured["cover_equal"][1] else [f"esp32s3 cover_equal: {measured['cover_equal'][1]} cases differ from paint_blend_covered"]
+    least = next((int(line[1]) for line in lines if line[0] == "@@VECTOR_MIN"), None)
+    for name in sorted((name for name in measured if name.startswith("cover_vector_")), key=lambda name: int(name.rsplit("_", 1)[1])):
+        count = name.rsplit("_", 1)[1]
+        print(f"esp32s3 cover {count} px: vector {measured[name][0]:.2f}, scalar {measured['cover_scalar_' + count][0]:.2f} instructions a pixel")
+    vector, scalar = measured.get(f"cover_vector_{least}"), measured.get(f"cover_scalar_{least}")
+    if not vector or not scalar:
+        failures.append(f"esp32s3 cover: no cost row at PAINT_BLEND_VECTOR_MIN {least}")
+    elif vector[0] >= scalar[0]:
+        failures.append(f"esp32s3 cover: at PAINT_BLEND_VECTOR_MIN {least} px the vector body costs {vector[0]:.2f} against the scalar's {scalar[0]:.2f}")
     return failures
 
 

@@ -43,10 +43,16 @@ def blend_functions(engine, floor=False):
              definition(raster, ALWAYS + r"uint32_t rast_spread"), definition(raster, ALWAYS + r"uint16_t rast_mix_spread"),
              definition(paint, r"^typedef uint32_t __attribute__\(\(may_alias\)\) paint_word_t", True)]
     parts += [definition(paint, ALWAYS + rf"uint32_t {name}") for name in ("paint_mix_low", "paint_mix_high")]
+    parts.append(definition(paint, ALWAYS + r"void paint_row_thresholds"))
     parts.append(definition(paint, r"^__attribute__\(\(noinline\)\) static void paint_blend_four"))
     parts.append(definition(paint, ALWAYS + r"uint32_t paint_mix_two"))
     parts += [definition(paint, rf"^(__attribute__\(\(noinline\)\) )?static (int32_t|void) {name}\(") for name in
               ("paint_row_repeats_in", "paint_blend_row_memo", "paint_blend_row", "paint_blend_plain")]
+    # the covered row: LumiLang's one mix (and paint_blend, the vector body's heads and tails), and on esp32s3 the vector body that must equal it
+    parts += [definition(paint, ALWAYS + r"uint16_t paint_mix_covered"), definition(paint, ALWAYS + r"void paint_blend_covered\("),
+              "#if CONFIG_IDF_TARGET_ESP32S3", definition(paint, r"^#define PAINT_BLEND_VECTOR_MIN [1-9]", True),
+              definition(paint, r"^static void paint_blend_swapped\("), definition(paint, r"^static void paint_blend\("),
+              definition(paint, r"^static __attribute__\(\(noinline\)\) void paint_blend_placed\("), "#endif"]
     if floor:
         parts += [definition(raster, r"^static inline uint16_t rast_mix565d\("), definition(raster, r"^static inline uint16_t rast_mix565\(", True),
                   definition(raster, r"^typedef uint32_t __attribute__\(\(may_alias\)\) rast_u32_t", True),

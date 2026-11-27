@@ -6,5 +6,10 @@ function(lv_blend_pie lvgl_lib)
         target_include_directories(${lvgl_lib} PUBLIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
         target_sources(${lvgl_lib} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/lv_blend_pie.c"
                                            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/lv_blend_pie.S")
+        # LumiLang's dithered blend row and the flush's turns (panel/main/pixel_kernels): the PIE body on this chip.
+        set(kernels "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../pixel_kernels")
+        target_compile_definitions(${lvgl_lib} PUBLIC PIXEL_KERNELS_PIE=1)
+        target_include_directories(${lvgl_lib} PUBLIC "${kernels}")
+        target_sources(${lvgl_lib} PRIVATE "${kernels}/pixel_kernels.c" "${kernels}/pixel_blend_cover_pie.S")
     endif()
 endfunction()
