@@ -9,13 +9,14 @@
     pixelbench.py carry RESULTS.json OUT [--band N]  step 1's lb.py results as OUT/results.json, for rows carried from an earlier measurement
     pixelbench.py chart                              write benchmarks/pixel-ledger.md: each row against the previous one, every slower row named
     pixelbench.py check                              the counters stay off in every shipped build, and the ledger is well formed
+    pixelbench.py flushcheck TREE OUT                an empty screen's first draw at both sizes: under 1 instruction per extra flushed pixel
     pixelbench.py identical BASE.elf HEAD.elf        the two images' loaded sections hold the same bytes (the flag-off proof)
     pixelbench.py selftest                           break each rule and expect a refusal
 
 Sets (benchmarks/pixel-set.json): blend (the 7 documents the blend kernels move), three_d (turntable_house_v2, instrument_radar, voxel_house,
 kusama_house) and band (lvbase's band). Per document and size: instructions [QEMU esp32s3, ICOUNT] of build, first draw and step (the patch window
-and its settle windows), the draw split by the counters (rows made, scalar mix, kernel body, kernel head and tail, set-up, row placement), and the
-frame hash. A row also holds, when given, host callgrind Ir per phase (lvbase's band.json), LumiLang flash per chip (lvbase's chips.json) and each
+and its settle windows), the draw split by the counters (rows made, scalar mix, kernel body, kernel head and tail, set-up, row placement), the
+frame hash, and the bench's own flush work (hashing and copying what it flushes, which no board does), left out of those instructions. A row also holds, when given, host callgrind Ir per phase (lvbase's band.json), LumiLang flash per chip (lvbase's chips.json) and each
 image's flash and internal RAM (imagebudget.py measure); the heap after boot is the bench's internal free before the first document.
 The counters exist only under CONFIG_PAINT_METER, set by tools/psramtrace/bench.sdkconfig alone."""
 import argparse
@@ -84,9 +85,10 @@ def boot(image, timeout):
 
 
 def parse(text):
-    """The windows of a boot: instructions, flushes, frame and flush hashes and the counters of each."""
-    rows = {int(found[1]): {"n": int(found[1]), "kind": found[2], "idx": int(found[3]), "instructions": int(found[4]), "flushes": int(found[5])}
-            for found in re.finditer(r"^@@W (\d+) (\S+) (-?\d+) (\d+) (\d+) (-?\d+)", text, re.M)}
+    """The windows of a boot: instructions, flushes, the bench's own flush work and pixels (a bench from before it reported them has none), hashes and counters."""
+    rows = {int(found[1]): {"n": int(found[1]), "kind": found[2], "idx": int(found[3]), "instructions": int(found[4]), "flushes": int(found[5]),
+                            **({"flush_work": int(found[6]), "pixels": int(found[7])} if found[6] else {})}
+            for found in re.finditer(r"^@@W (\d+) (\S+) (-?\d+) (\d+) (\d+) -?\d+(?: (\d+) (\d+))?", text, re.M)}
     for found in re.finditer(r"^@@H (\d+) \S+ -?\d+ flush=(\w+) frame=(\w+) bytes=(\d+)", text, re.M):
         if int(found[1]) in rows:
             rows[int(found[1])].update(flush=found[2], frame=found[3])
@@ -109,8 +111,10 @@ def phases(windows):
         return dict(zip(SPLIT, sums))
     frames = [window["frame"] for window in windows if "frame" in window]
     digest = hashlib.sha256("".join(frames).encode()).hexdigest()[:16] if frames else None
-    return {"build": total({"build"}), "draw": total({"draw"}), "step": total({"patch", "settle", "patch_err"}),
-            "draw_split": split({"draw"}), "step_split": split({"patch", "settle", "patch_err"}), "frames": digest}
+    step = {"patch", "settle", "patch_err"}
+    flush_work = {name: sum(window.get("flush_work", 0) for window in windows if window["kind"] in kinds) for name, kinds in (("draw", {"draw"}), ("step", step))}
+    return {"build": total({"build"}), "draw": total({"draw"}), "step": total(step), "bench_flush_work": flush_work,
+            "draw_split": split({"draw"}), "step_split": split(step), "frames": digest}
 
 
 def documents(names):
@@ -127,6 +131,21 @@ def documents(names):
     return out
 
 
+def measure(module, document, patches, size, settle, band, out, timeout):
+    """The bench's serial text from one boot of DOCUMENT at SIZE with these patches."""
+    width, height = (int(part) for part in size.split("x"))
+    module.WORK[Path(document).name.removesuffix(".lumi.json")] = {"patch": patches}
+    namespace = argparse.Namespace(arm="A", cmin=0, w=width, h=height, dpi=150, band=band, idle=0, static=1,
+                                   settle=settle, reserve=16384, track=False)
+    _, blob = module.pair(str(document), namespace, out)
+    image = out / "flash.pair.bin"
+    shutil.copyfile(module.BUILD / "flash.bin", image)
+    with open(image, "r+b") as handle:
+        handle.seek(module.OTA1)
+        handle.write(blob)
+    return boot(image, timeout)
+
+
 def run(arguments):
     tree = Path(arguments.tree).resolve()
     module = psramtrace_of(tree)
@@ -134,10 +153,8 @@ def run(arguments):
     out.mkdir(parents=True, exist_ok=True)
     results_file = out / "results.json"
     results = json.loads(results_file.read_text()) if results_file.exists() else {}
-    flash = module.BUILD / "flash.bin"
     sets = json.loads(SETS.read_text())
     for size in arguments.size:
-        width, height = (int(part) for part in size.split("x"))
         for set_name, path in documents(arguments.set):
             stem = Path(path).name.removesuffix(".lumi.json")
             key = f"{stem}.{size}"
@@ -145,21 +162,41 @@ def run(arguments):
                 continue
             state_path = Path(tree / path).with_name(f"{stem}.state.json")
             state = json.loads(state_path.read_text()) if state_path.exists() else {}
-            module.WORK[stem] = {"patch": numeric_patches(state, sets[set_name]["steps"])}
-            namespace = argparse.Namespace(arm="A", cmin=0, w=width, h=height, dpi=150, band=arguments.band, idle=0, static=1,
-                                           settle=sets[set_name]["settle"], reserve=16384, track=False)
-            _, blob = module.pair(str(tree / path), namespace, out)
-            image = out / "flash.pair.bin"
-            shutil.copyfile(flash, image)
-            with open(image, "r+b") as handle:
-                handle.seek(module.OTA1)
-                handle.write(blob)
-            text = boot(image, arguments.timeout)
+            text = measure(module, tree / path, numeric_patches(state, sets[set_name]["steps"]), size, sets[set_name]["settle"],
+                           arguments.band, out, arguments.timeout)
             windows = parse(text)
             results[key] = {"set": set_name, "done": "@@PSRT done ok" in text, "band": arguments.band, "windows": windows,
                             "psrt": [json.loads(line) for line in re.findall(r"^@@PSRT (\{.*\})\s*$", text, re.M)]}
             print(f"{key}: {'ok' if results[key]['done'] else 'UNFINISHED'} {len(windows)} windows", flush=True)
             results_file.write_text(json.dumps(results, indent=1))
+
+
+EMPTY_DOCUMENT = {"lumilang": 1, "id": "empty", "root": {"type": "box", "width": "fill", "height": "fill"}}
+
+
+def flushcheck(arguments):
+    """An empty screen's first draw at both sizes grows by under one instruction per extra flushed pixel, and the flush work left out is reported."""
+    module = psramtrace_of(Path(arguments.tree).resolve())
+    out = Path(arguments.out)
+    out.mkdir(parents=True, exist_ok=True)
+    document = out / "empty.lumi.json"
+    document.write_text(json.dumps(EMPTY_DOCUMENT))
+    draws = {}
+    for size in SIZES:
+        draws[size] = next((window for window in parse(measure(module, document, [], size, 0, arguments.band, out, arguments.timeout))
+                            if window["kind"] == "draw" and window["flushes"]), None)
+        if not draws[size]:
+            fail(f"flushcheck: the empty document's first draw at {size} flushed nothing")
+    large, small = draws["480x480"], draws["320x240"]
+    pixels = large.get("pixels", 480 * 480) - small.get("pixels", 320 * 240)   # no figure: an older bench, whose first draw flushes the glass
+    growth = (large["instructions"] - small["instructions"]) / pixels
+    work = large.get("flush_work", 0) / large.get("pixels", 480 * 480)
+    print(f"flushcheck [QEMU esp32s3]: empty first draw 320x240 {small['instructions']:,} -> 480x480 {large['instructions']:,} instructions, "
+          f"{growth:.2f} a pixel more over {pixels:,} more pixels; bench flush work {work:.2f} a pixel, left out")
+    if growth >= 1:
+        fail(f"flushcheck: the empty first draw grows {growth:.2f} instructions a flushed pixel: the bench counts its own flush work")
+    if work < 1:
+        fail("flushcheck: the bench reports no flush work: it no longer hashes what it flushes, or no longer says so")
 
 
 def psramtrace_of(tree):
@@ -205,6 +242,7 @@ def size_totals(per, size):
     """One size's totals over its documents: the phases, the draw's and the step's counters, and how many documents."""
     keys = [key for key in per if key.endswith("." + size)]
     totals = {name: sum(per[key][name] for key in keys) for name in ("build", "draw", "step")}
+    totals["bench_flush_work"] = {phase: sum(per[key]["bench_flush_work"][phase] for key in keys) for phase in ("draw", "step")}
     for part in ("draw_split", "step_split"):
         totals[part] = {name: sum(per[key][part][name] for key in keys) for name in SPLIT}
     return {**totals, "documents": len(keys)}
@@ -377,6 +415,10 @@ def selftest(_arguments=None):
     for text, expect in (("@@W 1 draw 0 100 2 5\n@@M 1 draw 0 " + " ".join(["3"] * 32) + "\n", 100),):
         windows = parse(text)
         assert windows[0]["instructions"] == expect and windows[0]["meter"][0] == 3, "the window parser misreads a counter line"
+        assert "flush_work" not in windows[0], "an older bench's window reads as one that left its flush work out"
+    window = parse("@@W 4 draw 0 100 2 5 2073600 230400\n")[0]
+    assert (window["flush_work"], window["pixels"]) == (2073600, 230400), "the window parser drops the flush work or the pixels"
+    assert phases([window])["bench_flush_work"] == {"draw": 2073600, "step": 0}, "the draw's flush work is not summed on its own"
     print("pixelbench selftest: ok")
 
 
@@ -400,11 +442,14 @@ def main():
     command = sub.add_parser("carry")
     command.add_argument("results"), command.add_argument("out"), command.add_argument("--band", type=int, default=51)
     sub.add_parser("check")
+    command = sub.add_parser("flushcheck")
+    command.add_argument("tree"), command.add_argument("out")
+    command.add_argument("--band", type=int, default=51), command.add_argument("--timeout", type=int, default=900)
     command = sub.add_parser("identical")
     command.add_argument("base"), command.add_argument("head")
     sub.add_parser("selftest")
     arguments = parser.parse_args()
-    {"build": build, "run": run, "row": row, "chart": chart, "carry": carry, "check": check, "identical": identical, "selftest": selftest}[arguments.command](arguments)
+    {"build": build, "run": run, "row": row, "chart": chart, "carry": carry, "check": check, "flushcheck": flushcheck, "identical": identical, "selftest": selftest}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

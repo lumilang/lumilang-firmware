@@ -14,6 +14,7 @@
 #include "esp_system.h"
 #include "spi_flash_mmap.h"
 #include "lvgl.h"
+#include "src/core/lv_refr_private.h"
 #include "src/display/lv_display_private.h"
 #include "lumilang.h"
 #include "lumilang_theme.h"
@@ -65,32 +66,16 @@ static size_t pool_used(void)
     return monitor.total_size - monitor.free_size;
 }
 
-static int count_objects(lv_obj_t *object)
-{
-    int total = 1;
-    for (uint32_t index = 0; index < lv_obj_get_child_count(object); index++)
-        total += count_objects(lv_obj_get_child(object, (int32_t) index));
-    return total;
-}
-
-/* The finger an event's touch moves, read by LVGL's pointer each timer pass. */
+/* The finger an event's touch moves, fed to LumiLang each frame as the panel's loop does (LVGL links no pointer). */
 static int32_t s_touch_x, s_touch_y;
 static bool s_touch_down;
-
-static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
-{
-    (void) indev;
-    data->point.x = s_touch_x;
-    data->point.y = s_touch_y;
-    data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
-}
 
 static bool settled(void) { return !lv_anim_count_running() && !s_display->inv_p; }
 
 static void frame_step(void)
 {
     s_ms += FRAME_MS;
+    lumilang_input(s_touch_x, s_touch_y, s_touch_down, lv_tick_get());
     lv_timer_handler();
 }
 
@@ -117,7 +102,7 @@ __attribute__((noinline, noipa)) static void bench_idle(void) { frame_step(); }
 
 __attribute__((noinline, noipa)) static void bench_redraw(void)
 {
-    lv_obj_invalidate_area(lv_screen_active(), &s_box);
+    lv_inv_area(s_display, &s_box);
     lumilang_refresh_now();
 }
 
@@ -209,9 +194,6 @@ static bool display_setup(int band_lines)
     }
     lv_display_set_buffers(s_display, band, NULL, (uint32_t) band_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_band);
-    lv_indev_t *touch = lv_indev_create();
-    lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(touch, touch_read);
     idle_until_settled();
     return true;
 }
@@ -241,7 +223,6 @@ static void run_variant(void)
     lumilang_refresh_now();
     idle_until_settled();
     size_t pool0 = pool_used(), heap0 = heap_used();
-    int objects0 = count_objects(lv_screen_active());
 
     uint32_t start = counter();
     bench_build();
@@ -254,11 +235,11 @@ static void run_variant(void)
     uint64_t first_px = s_flushed_px;
     idle_until_settled();
     OUT("@@FCMP OPEN {\"variant\":\"%s\",\"err\":%d,\"nodes\":%d,\"ignored\":%d,\"doc_bytes\":%u,\"build\":%lu,\"first\":%lu,"
-        "\"first_px\":%llu,\"pool_built\":%ld,\"heap_built\":%ld,\"pool\":%ld,\"heap\":%ld,\"objects\":%d,\"int_free\":%u,"
+        "\"first_px\":%llu,\"pool_built\":%ld,\"heap_built\":%ld,\"pool\":%ld,\"heap\":%ld,\"int_free\":%u,"
         "\"int_largest\":%u}\n",
         name, (int) s_error, s_report.nodes, s_report.ignored_props, (unsigned) strlen(s_doc), (unsigned long) build,
         (unsigned long) first, (unsigned long long) first_px, (long) (pool_built - pool0), (long) (heap_built - heap0),
-        (long) (pool_used() - pool0), (long) (heap_used() - heap0), count_objects(lv_screen_active()) - objects0,
+        (long) (pool_used() - pool0), (long) (heap_used() - heap0),
         (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     if (s_error != ESP_OK) {   /* a refusal is a result: the events cannot run on a screen that never opened */
         for (int event = 0; event < events; event++) {

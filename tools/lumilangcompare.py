@@ -32,8 +32,8 @@ Every figure is labelled with the tier that produced it; the tiers are never add
                    (host_render.c --inval-script, invalscan's INVEV rows), and the final frame of each step [meas, host]
   c3 instr         retired instructions under QEMU `-icount shift=3,sleep=off` (minstret) on the real esp32c3
                    image at -Os: build (lumilang_load), first draw, an idle timer pass, a box redraw, and each event
-                   (the patch plus every 33 ms frame until nothing animates and nothing is owed), with LVGL pool,
-                   heap and objects after the build, each variant on the same empty document.        [meas, QEMU]
+                   (the patch plus every 33 ms frame until nothing animates and nothing is owed), with LVGL pool
+                   and heap after the build, each variant on the same empty document.        [meas, QEMU]
 `--tiers host` (default) needs `python3 tools/wasmsim/wasmsim.py build` once. `--tiers host,c3` also builds the bench
 image once (plugc, debug modules `tools/lumilangcompare/`, a few minutes; later runs relink only) and boots it once; one
 QEMU at a time (a lock). The bundle goes into raw flash past the QEMU table, so a new variant never rebuilds the
@@ -594,10 +594,10 @@ def qemu_tables(result, tier):
            f"{result['board']['name']}, band {data['band']['lines']} lines, image {data['image_sha']} of {result['git']['commit']}"
            f"{'+dirty' if result['git']['dirty'] else ''}\n", table(header, list(zip(*columns)))]
 
-    header = ["variant", f"pool built B [{unit}]", f"heap built B [{unit}]", f"objects [{unit}]", f"nodes [{unit}]",
+    header = ["variant", f"pool built B [{unit}]", f"heap built B [{unit}]", f"nodes [{unit}]",
               *[f"{name}: refreshes, flushed px [{unit}] / changed px [host]" for name in steps]]
     columns = [labels, column(opens, lambda row: row["pool_built"]), column(opens, lambda row: row["heap_built"]),
-               column(opens, lambda row: row["objects"]), column(opens, lambda row: row["nodes"])]
+               column(opens, lambda row: row["nodes"])]
     for number in range(len(steps)):
         cells = []
         for index, entry in enumerate(data["variants"]):
