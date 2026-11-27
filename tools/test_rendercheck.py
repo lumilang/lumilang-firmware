@@ -68,12 +68,18 @@ class Bands(unittest.TestCase):
         frame = frame_of(8, 8)
         rectangle = (2, 2, 5, 5)
         crc = rendercheck.fnv1a(rendercheck.rectangle_bytes(frame, 8, rectangle))
-        matching, differing = rendercheck.compare_bands([self.band(1, rectangle, crc)], frame, 8)
+        matching, differing, _ = rendercheck.compare_bands([self.band(1, rectangle, crc)], frame, 8)
         self.assertEqual((len(matching), len(differing)), (1, 0))
         wrong = bytearray(frame)
         wrong[(3 * 8 + 3) * 2] ^= 1   # the host's picture has one pixel the board's does not
-        matching, differing = rendercheck.compare_bands([self.band(1, rectangle, crc)], bytes(wrong), 8)
+        matching, differing, _ = rendercheck.compare_bands([self.band(1, rectangle, crc)], bytes(wrong), 8)
         self.assertEqual((len(matching), len(differing)), (0, 1))
+
+    def test_a_band_inside_panel_layers_is_apart_one_reaching_out_compared(self):
+        areas = [(0, 0, 3, 7), (4, 0, 7, 3)]
+        inside, reaching = self.band(1, (1, 1, 6, 2)), self.band(1, (2, 5, 6, 7))
+        matching, differing, panel = rendercheck.compare_bands([inside, reaching], frame_of(8, 8), 8, areas)
+        self.assertEqual(([found[1] for found in panel], [found[1] for found in differing]), ([(1, 1, 6, 2)], [(2, 5, 6, 7)]))
 
     def test_a_stream_line_is_read_only_whole(self):
         self.assertEqual(rendercheck.parse_json_line('@@BAND {"f":1,"crc":7}', "BAND"), {"f": 1, "crc": 7})
@@ -140,14 +146,23 @@ class Pictures(unittest.TestCase):
 class FakeBroker:
     """The client `follow` reads: a script of (topic, text) the board side said, and a board that answers `BAND PULL` from its own frame."""
 
-    def __init__(self, script, board_frame, width):
-        self.script, self.board_frame, self.width, self.published = list(script), board_frame, width, []
+    def __init__(self, script, board_frame, width, tree=()):
+        self.script, self.board_frame, self.width, self.published, self.tree = list(script), board_frame, width, [], None if tree is None else list(tree)
 
     def subscribe(self, topic):
         pass
 
     def publish(self, topic, payload):
         self.published.append((topic, payload))
+        up = topic.replace("/dn/ctrl", "/up/ctrl")
+        if payload == "BAND ON":
+            self.script.insert(0, (up, '@@BANDCFG {"v":1,"stream":true,"to":"reply channel"}'))
+            return
+        if payload == "TREE":
+            answer = ["@@ERR TREE: this image is built without the tree dump"] if self.tree is None else \
+                ["@@TREE_BEGIN", *("@@W " + json.dumps(row) for row in self.tree), "@@TREE_END"]
+            self.script.insert(0, (up, "\n".join(answer)))
+            return
         rectangle = tuple(int(word) for word in payload.split()[2:])
         pixels = rendercheck.rectangle_bytes(self.board_frame, self.width, rectangle)
         coded = encode_pixels(pixels, 2)
@@ -162,14 +177,16 @@ class FakeBroker:
 
 
 class Watch(unittest.TestCase):
-    def run_watch(self, board_frame, host_frame):
+    def run_watch(self, board_frame, host_frame, tree=(), theme=None, drawn=None):
         width = 8
         crc = rendercheck.fnv1a(board_frame)
         band = '@@BAND {"f":3,"x1":0,"y1":0,"x2":7,"y2":7,"crc":%d,"last":1}' % crc
-        script = [("disp/b/dn/lumilang/doc", '{"lumilang":1}'), ("disp/b/dn/lumilang/state", '{"t":1}'), ("disp/b/up/ctrl", band)]
-        broker = FakeBroker(script, board_frame, width)
+        script = [("disp/b/dn/lumilang/doc", '{"lumilang":1}'), ("disp/b/dn/lumilang/state", '{"t":1}'), *([("disp/b/up/lumilang/theme", theme)] if theme else []),
+                  ("disp/b/up/ctrl", band)]
+        broker = FakeBroker(script, board_frame, width, tree)
+        draw = lambda *arguments: (drawn.append(arguments[6:]) if drawn is not None else None, host_frame)[1]
         with tempfile.TemporaryDirectory() as work:
-            session = rendercheck.Session("b", "unused", width, 8, 150, work, draw=lambda *arguments: host_frame)
+            session = rendercheck.Session("b", "unused", width, 8, 150, work, draw=draw)
             arguments = type("Arguments", (), {"seconds": 0.6, "settle": 0.05})()
             counts = rendercheck.follow(session, broker, arguments)
             saved = sorted(path.name for path in session.out.glob("band-*/*"))
@@ -179,15 +196,45 @@ class Watch(unittest.TestCase):
     def test_a_matching_frame_pulls_and_writes_nothing(self):
         frame = frame_of(8, 8)
         counts, published, saved, _ = self.run_watch(frame, frame)
-        self.assertEqual((counts["matched"], counts["differed"], published, saved), (1, 0, [], []))
+        self.assertEqual((counts["matched"], counts["differed"], saved), (1, 0, []))
+        self.assertEqual(published, [("disp/b/dn/ctrl", "BAND ON"), ("disp/b/dn/ctrl", "TREE")], "the stream is turned on, the panel's layers asked, nothing pulled")
 
     def test_a_frame_that_differs_is_pulled_and_written(self):
         board = bytearray(frame_of(8, 8))
         board[(2 * 8 + 5) * 2] ^= 0xFF   # the board drew one pixel the host did not
         counts, published, saved, said = self.run_watch(bytes(board), frame_of(8, 8))
-        self.assertEqual((counts["differed"], published), (1, [("disp/b/dn/ctrl", "BAND PULL 0 0 7 7")]))
+        self.assertEqual((counts["differed"], published[2:]), (1, [("disp/b/dn/ctrl", "BAND PULL 0 0 7 7")]))
         self.assertEqual(saved, ["actual.png", "diff.png", "expected.png", "said.json"])
         self.assertEqual((said["differing_pixels"], said["buffer_changed_since_stream"]), (1, False))
+
+
+    def test_a_band_inside_the_fps_graph_is_apart_and_not_pulled(self):
+        board = bytearray(frame_of(8, 8))
+        board[0] ^= 0xFF
+        graph = {"layer": "sys_fps", "depth": 1, "x": 0, "y": 0, "w": 8, "h": 8, "hidden": False}
+        counts, published, saved, _ = self.run_watch(bytes(board), frame_of(8, 8), tree=[graph])
+        self.assertEqual((counts["panel_layer"], counts["differed"], published[2:], saved), (1, 0, [], []))
+
+    def test_without_the_tree_dump_the_host_lays_out_the_layers(self):
+        board = bytearray(frame_of(8, 8))
+        board[0] ^= 0xFF
+        laid_out = rendercheck.panel_layer_areas
+        rendercheck.panel_layer_areas = lambda *arguments: [(0, 0, 7, 7)]
+        try:
+            counts, published, saved, _ = self.run_watch(bytes(board), frame_of(8, 8), tree=None)
+        finally:
+            rendercheck.panel_layer_areas = laid_out
+        self.assertEqual((counts["panel_layer"], counts["differed"], saved), (1, 0, []))
+
+    def test_the_host_draws_with_the_theme_the_board_reports(self):
+        report = json.dumps({"theme": "hearth-dark", "contract": {"name": "display-fleet-panel", "version": 2},
+                             "walked": {"bg": ["#101010", "#121212"], "fg": ["#e7e7e7", "#e7e7e7"]}, "refused": {}, "rebuilt": True})
+        drawn = []
+        frame = frame_of(8, 8)
+        self.run_watch(frame, frame, theme=report, drawn=drawn)
+        theme, environment = drawn[0]
+        self.assertEqual(json.loads(theme), {"mode": "dark", "colors": {"bg": "#101010", "fg": "#e7e7e7"}})
+        self.assertEqual(environment, {"LUMILANG_THEME": "hearth-dark"})
 
 
 if __name__ == "__main__":

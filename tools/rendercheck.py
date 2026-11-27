@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """rendercheck - what a lab board drew, band by band, against the same document drawn on the host.
 
-    rendercheck.py watch BOARD [--size WxH] [--dpi N] [--render PATH] [--out DIR] [--settle S] [--seconds S]
+    rendercheck.py watch BOARD --size WxH --dpi N [--render PATH] [--out DIR] [--settle S] [--seconds S] [--doc F [--state F]] [--theme F]
 
-A lab image with display-fleet-private's render-check module (PANEL_FRAMEBENCH=.../rendercheck.c) prints one `@@BAND` line a flushed band
-(frame, rectangle, FNV-1a of its pixels). `watch` reads those on the board's up/ctrl topic and the document, state, patches and theme sent on
-its dn/lumilang topics, draws the same document and state on the host renderer at the board's size in rgb565, and once the stream has been quiet
-for --settle seconds compares every band that no later band overlaps. A band that differs is pulled (`BAND PULL`, run-length coded, over
-`dn/ctrl`) and written as expected.png, actual.png and diff.png under reports/render-check/BOARD/<time>/band-<n>/. The broker login is
-MQTT_BROKER, MQTT_USER, MQTT_PASS, MQTT_CA (mcp/mqtt.py's); the tool publishes only `BAND PULL` lines and writes nothing to a board.
-It compares what both draw at rest: a band that changed between the stream and the pull is said so, an animation in motion is not a case.
+A lab image with display-fleet-private's render-check module (PANEL_FRAMEBENCH=.../rendercheck.c) says one `@@BAND` line a flushed band
+(frame, rectangle, FNV-1a of its pixels) on the channel that sent `BAND ON`. `watch` sends `BAND ON`, reads the bands on up/ctrl, takes the
+document, state and patches sent on dn/lumilang/ (or `--doc`/`--state` files when its login cannot read them) and the theme: a dn/lumilang/theme
+message, else `--theme`; the board's report on up/lumilang/theme gives its direction and mode (it names neither its seed nor the colours it took). It draws
+them on the host renderer at the board's size in rgb565, and once the stream has been quiet for --settle seconds compares every band that no
+later band overlaps; a band wholly inside the panel's own sys_* layers (their boxes from `TREE`, or, in an image without the tree dump, the
+console strip and the FPS graph as the host lays them out) is counted apart, not compared.
+A band that differs is pulled (`BAND PULL`, run-length coded, over `dn/ctrl`) and written as expected.png, actual.png and diff.png under
+reports/render-check/BOARD/<time>/band-<n>/. The broker login is MQTT_BROKER, MQTT_USER, MQTT_PASS, MQTT_CA (mcp/mqtt.py's); the tool publishes
+only `BAND ON`, `TREE` and `BAND PULL` lines and writes nothing to a board. It compares what both draw at rest: a band that changed between the
+stream and the pull is said so, an animation in motion is not a case.
 `--render` is the host harness binary (`plugin/host/harness.py render <plugin> --size WxH --no-tree` builds it); the default is the newest one built.
 @req MEA-18
 """
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -117,30 +122,73 @@ def final_bands(bands):
     return [band for position, band in enumerate(rectangles) if not any(overlaps(band[1], later[1]) for later in rectangles[position + 1:])]
 
 
-def compare_bands(bands, frame, width):
-    """(matching, differing) over the bands that count: each differing one with the crc the host's picture gives it."""
-    matching, differing = [], []
+def uncovered(rectangle, areas):
+    """The parts of `rectangle` no rectangle of `areas` covers, as rectangles (inclusive corners)."""
+    parts = [rectangle]
+    for area_left, area_top, area_right, area_bottom in areas:
+        left = []
+        for x1, y1, x2, y2 in parts:
+            if not overlaps((x1, y1, x2, y2), (area_left, area_top, area_right, area_bottom)):
+                left.append((x1, y1, x2, y2))
+                continue
+            if y1 < area_top:
+                left.append((x1, y1, x2, area_top - 1))
+            if y2 > area_bottom:
+                left.append((x1, area_bottom + 1, x2, y2))
+            top, bottom = max(y1, area_top), min(y2, area_bottom)
+            if x1 < area_left:
+                left.append((x1, top, area_left - 1, bottom))
+            if x2 > area_right:
+                left.append((area_right + 1, top, x2, bottom))
+        parts = left
+    return parts
+
+
+def compare_bands(bands, frame, width, panel_areas=()):
+    """(matching, differing, panel) over the bands that count: each differing one with the crc the host's picture gives it; a band wholly inside
+    the panel's own layers is neither (the host does not draw them)."""
+    matching, differing, panel = [], [], []
     for found in final_bands(bands):
+        if panel_areas and not uncovered(found[1], panel_areas):
+            panel.append(found)
+            continue
         expected = fnv1a(rectangle_bytes(frame, width, found[1]))
         (matching if expected == found[2] else differing).append((*found, expected))
-    return matching, differing
+    return matching, differing, panel
 
 
 # ------------------------------------------------------------------------------------------- the host side
 
-def host_frame(binary, document, state, width, height, dpi, theme=None):
-    """The document in `state` (a dict or None) drawn by the host renderer: rgb565 bytes, tight, and the harness's stdout."""
+def host_frame(binary, document, state, width, height, dpi, theme=None, environment=None):
+    """The document in `state` (a dict or None) drawn by the host renderer: rgb565 bytes, tight. `environment` names the theme (LUMILANG_THEME...)."""
     with tempfile.TemporaryDirectory() as work:
         document_path = Path(work) / "document.lumi.json"
         document_path.write_text(document if isinstance(document, str) else json.dumps(document))
         command = [str(binary), "--size", f"{width}x{height}", "--dpi", str(dpi), "--doc", str(document_path), "--raw", f"{work}/frame", "--no-tree"]
         command += ["--state", json.dumps(state)] if state else []
         command += ["--theme-msg", theme] if theme else []
-        ran = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        ran = subprocess.run(command, capture_output=True, text=True, timeout=300, env={**os.environ, **(environment or {})})
         raw = Path(f"{work}/frame-{width}x{height}.rgb")
         if ran.returncode or not raw.exists():
             raise Refused(f"the host renderer failed ({ran.returncode}): {(ran.stdout + ran.stderr)[-400:]}")
         return rgb565_of(raw.read_bytes())
+
+
+PANEL_LAYERS = ("sys_console", "sys_fps")   # the panel's layers that draw over a document unasked: a control line, the FPS setting
+
+
+def panel_layer_areas(renderer, width, height, dpi, environment=None):
+    """Where each of PANEL_LAYERS draws at this size: the box of the pixels its document changes on an empty screen, laid out by the host."""
+    blank = {"lumilang": 1, "id": "blank", "root": {"type": "col", "width": "fill", "height": "fill"}}
+    empty = host_frame(renderer, blank, None, width, height, dpi, environment=environment)
+    areas = []
+    for name in PANEL_LAYERS:
+        drawn = host_frame(renderer, (ROOT / "panel/main/screens" / f"{name}.lumi.json").read_text(), None, width, height, dpi, environment=environment)
+        changed = [at // PIXEL_BYTES for at in range(0, len(drawn), PIXEL_BYTES) if drawn[at:at + PIXEL_BYTES] != empty[at:at + PIXEL_BYTES]]
+        if changed:
+            rows, columns = [at // width for at in changed], [at % width for at in changed]
+            areas.append((min(columns), min(rows), max(columns), max(rows)))
+    return areas
 
 
 def newest_renderer():
@@ -186,9 +234,11 @@ class Session:
     def __init__(self, board, renderer, width, height, dpi, out, draw=host_frame):
         self.board, self.renderer, self.width, self.height, self.dpi, self.draw = board, renderer, width, height, dpi, draw
         self.document, self.state, self.theme = None, {}, None
+        self.reported, self.environment, self.given_theme = None, {}, None   # the board's own theme report, and a --theme file
+        self.panel_areas, self.tree = [], None   # boxes of the panel's own sys_* layers, from the last TREE
         self.bands = []
         self.out = Path(out) / board / time.strftime("%Y%m%dT%H%M%S")
-        self.counts = {"compared": 0, "matched": 0, "differed": 0, "superseded": 0}
+        self.counts = {"compared": 0, "matched": 0, "differed": 0, "superseded": 0, "panel_layer": 0}
         self.written = 0
 
     def sent(self, kind, payload):
@@ -202,12 +252,35 @@ class Session:
         elif kind == "theme":
             self.theme = payload or None
 
+    def reported_theme(self, payload):
+        """The board's `up/lumilang/theme` report: its theme id (direction-mode[-display]) and each token colour it was given, as a theme message."""
+        try:
+            report = json.loads(payload)
+        except ValueError:
+            return
+        parts = str(report.get("theme", "")).split("-")
+        if len(parts) < 2:
+            return
+        self.environment = {"LUMILANG_THEME": f"{parts[0]}-{parts[1]}", **({"LUMILANG_THEME_DISPLAY": parts[2]} if len(parts) > 2 else {})}
+        colours = {name: pair[0] for name, pair in (report.get("walked") or {}).items() if isinstance(pair, list) and pair}
+        self.reported = json.dumps({"mode": parts[1], **({"colors": colours} if colours else {})}, separators=(",", ":"))
+
     def heard(self, line):
-        """One line of up/ctrl: a band is kept."""
+        """One line of up/ctrl: a band is kept; a TREE answer's records in the panel's own layers become the areas not compared."""
         band = parse_json_line(line, "BAND")
         if band and "crc" in band:
             self.bands.append(band)
             return
+        if line.startswith("@@TREE_BEGIN"):
+            self.tree = []
+        elif line.startswith("@@TREE_END") and self.tree is not None:
+            self.panel_areas, self.tree = self.tree, None
+        elif line.startswith("@@ERR TREE"):   # an image without the tree dump: the layers' boxes as the host lays them out
+            self.panel_areas = panel_layer_areas(self.renderer, self.width, self.height, self.dpi, self.environment)
+        elif self.tree is not None:
+            row = parse_json_line(line, "W")
+            if row and str(row.get("layer", "")).startswith("sys_") and row.get("depth", 0) > 0 and not row.get("hidden") and row.get("w", 0) > 0:
+                self.tree.append((row["x"], row["y"], row["x"] + row["w"] - 1, row["y"] + row["h"] - 1))
 
     def settled(self, pull):
         """Compare the bands heard since the last settle; `pull(rectangle)` is a callable returning (rgb565 bytes or None, why)."""
@@ -216,12 +289,14 @@ class Session:
         bands, self.bands = self.bands, []
         if self.document is None:
             raise Refused("bands were heard before any document was seen on dn/lumilang/doc: start the watch before the board is sent one")
-        frame = self.draw(self.renderer, self.document, self.state, self.width, self.height, self.dpi, self.theme)
-        matching, differing = compare_bands(bands, frame, self.width)
+        theme = self.given_theme or self.theme or self.reported
+        frame = self.draw(self.renderer, self.document, self.state, self.width, self.height, self.dpi, theme, self.environment)
+        matching, differing, panel = compare_bands(bands, frame, self.width, self.panel_areas)
         self.counts["compared"] += len(matching) + len(differing)
         self.counts["matched"] += len(matching)
         self.counts["differed"] += len(differing)
-        self.counts["superseded"] += len(bands) - len(matching) - len(differing)
+        self.counts["panel_layer"] += len(panel)
+        self.counts["superseded"] += len(bands) - len(matching) - len(differing) - len(panel)
         for found in differing:
             self.save(found, frame, pull)
         return matching, differing
@@ -280,48 +355,63 @@ def pulled_rectangle(channel, rectangle):
 
 # ------------------------------------------------------------------------------------------------ watch
 
+def route(session, topic, text):
+    """One message of the board's topics into the session; True for up/ctrl, where bands come."""
+    if topic.endswith("/up/ctrl"):
+        for line in text.splitlines():
+            session.heard(line)
+        return True
+    if topic.endswith("/up/lumilang/theme"):
+        session.reported_theme(text)
+    elif "/dn/lumilang/" in topic:
+        session.sent(topic.rsplit("/", 1)[1], text)
+    return False
+
+
+def settle(session, channel):
+    """Compare the bands heard since the last settle, pulling and saving each that differs, and say what came of it."""
+    try:
+        result = session.settled(lambda rectangle: pulled_rectangle(channel, rectangle))
+    except Refused as why:
+        print(f"rendercheck: not compared: {why}", file=sys.stderr, flush=True)
+        return
+    if result:
+        print(f"rendercheck: {len(result[0])} bands match, {len(result[1])} differ ({session.counts})", flush=True)
+        for found in result[1]:
+            print(f"  differs: frame {found[0]} {found[1]} board crc {found[2]}, host crc {found[3]} -> {session.out}", flush=True)
+
+
 def follow(session, client, arguments):
     """Read the board's topics from `client` until --seconds, comparing each settled frame; the counts."""
     prefix = f"disp/{session.board}"
-    for topic in (f"{prefix}/dn/lumilang/#", f"{prefix}/up/ctrl"):
+    for topic in (f"{prefix}/dn/lumilang/#", f"{prefix}/up/ctrl", f"{prefix}/up/lumilang/theme"):
         client.subscribe(topic)
 
-    def channel(line):
+    def channel(line, until="@@BANDEND"):
         client.publish(f"{prefix}/dn/ctrl", line)
         collected = []
         for topic, payload in client.poll(time.monotonic() + PULL_SECONDS):
             text = payload.decode("utf8", "replace")
-            if topic.endswith("/up/ctrl"):
+            if route(session, topic, text):   # a band drawn while the answer comes is still a band
                 collected += text.splitlines()
-                for heard in text.splitlines():
-                    session.heard(heard)   # a band drawn while the pull is answered is still a band
-                if "@@BANDEND" in text:
+                if any(word in text for word in ((until,) if isinstance(until, str) else until)):
                     break
-            else:
-                session.sent(topic.rsplit("/", 1)[1], text)
         return collected
 
+    channel("BAND ON", until="@@BANDCFG")   # the module streams to the channel that asked
+    tree_wanted = True   # the panel's own layers, asked again with each document
     last_heard, finish = None, time.monotonic() + arguments.seconds if arguments.seconds else None
     while finish is None or time.monotonic() < finish:
         for topic, payload in client.poll(time.monotonic() + 0.25):
-            text = payload.decode("utf8", "replace")
-            if topic.endswith("/up/ctrl"):
-                for line in text.splitlines():
-                    session.heard(line)
+            if route(session, topic, payload.decode("utf8", "replace")):
                 last_heard = time.monotonic()
-            elif "/dn/lumilang/" in topic:
-                session.sent(topic.rsplit("/", 1)[1], text)
+            tree_wanted = tree_wanted or topic.endswith("/dn/lumilang/doc")
         if last_heard and time.monotonic() - last_heard > arguments.settle:
             last_heard = None
-            try:
-                result = session.settled(lambda rectangle: pulled_rectangle(channel, rectangle))
-            except Refused as why:
-                print(f"rendercheck: not compared: {why}", file=sys.stderr, flush=True)
-                continue
-            if result:
-                print(f"rendercheck: {len(result[0])} bands match, {len(result[1])} differ ({session.counts})", flush=True)
-                for found in result[1]:
-                    print(f"  differs: frame {found[0]} {found[1]} board crc {found[2]}, host crc {found[3]} -> {session.out}", flush=True)
+            if tree_wanted:
+                channel("TREE", until=("@@TREE_END", "@@ERR TREE"))
+                tree_wanted = False
+            settle(session, channel)
     return session.counts
 
 
@@ -329,6 +419,10 @@ def watch(arguments):
     import mqtt
     width, height = (int(part) for part in arguments.size.split("x"))
     session = Session(arguments.board, Path(arguments.render) if arguments.render else newest_renderer(), width, height, arguments.dpi, arguments.out)
+    for kind, path in (("doc", arguments.doc), ("state", arguments.state)):
+        if path:
+            session.sent(kind, Path(path).read_text())
+    session.given_theme = Path(arguments.theme).read_text() if arguments.theme else None
     client = mqtt.from_env()
     client.connect()
     print(json.dumps(follow(session, client, arguments)))
@@ -346,6 +440,9 @@ def main(argv=None):
     follow.add_argument("--out", default=str(ROOT / "reports" / "render-check"))
     follow.add_argument("--settle", type=float, default=SETTLE_SECONDS, help="seconds without a band before a frame counts as settled")
     follow.add_argument("--seconds", type=float, default=0, help="stop after this long (0: until ^C)")
+    follow.add_argument("--doc", help="the document the board shows, for a login that cannot read dn/lumilang/ (a later dn/lumilang/doc replaces it)")
+    follow.add_argument("--state", help="its state as a JSON file, with --doc")
+    follow.add_argument("--theme", help="a theme message file (seed, mode, colors), over what the board reports on up/lumilang/theme")
     arguments = parser.parse_args(argv)
     try:
         return watch(arguments)
