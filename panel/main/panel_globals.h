@@ -3,7 +3,7 @@
  * zone Home Assistant gave it (HA-40), g.batt.*, from the cell power_sleep reads (UI-125), and g.sys.*, the panel's own
  * heap, chip temperature and load (UI-164). Fed only while the document on the glass declares a key; none declared
  * costs one compare per UI loop and nothing else. UI task only.
- * @req UI-89 @req HA-40 @req UI-125 @req UI-164 */
+ * @req UI-89 @req HA-40 @req UI-125 @req UI-164 @req DEV-56 */
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -18,6 +18,19 @@ bool panel_globals_service(void);
 
 /* The feed period now: 0 none, 1000 while g.time.second or a system key is declared, else to the next minute. */
 uint32_t panel_globals_period(void);
+
+/* @req DEV-56. The health line's load, PSRAM and chip temperature; `have` names the fields this board read. */
+#define PANEL_HEALTH_CPU 1u     /* cpu: percent since the same reader's previous line, apart from g.sys.cpu's */
+#define PANEL_HEALTH_PSRAM 2u   /* psram, psram_min: bytes, where PSRAM booted */
+#define PANEL_HEALTH_TEMPERATURE 4u   /* temp: whole degrees C, in an image that links the chip's sensor */
+typedef struct {
+    unsigned have;
+    int32_t  cpu, psram, psram_min, temperature;
+} panel_health_figures_t;
+
+/* Reads them now; `published`: up/health's CPU baseline, else the console's (HEALTH, the health log). A sensor no
+ * document holds is started for the reading (300 us) and stopped after it; one that does not answer is never asked again. */
+void panel_globals_health(panel_health_figures_t *figures, bool published);
 
 /* @req UI-125. A reading of the cell, as power_sleep takes it: what g.batt.* is fed from. */
 #define PANEL_BATTERY_NONE 0xFF     /* no level shown */

@@ -1,6 +1,7 @@
 /* The firmware side of global state: g.time.* fed from the panel's own clock (globals.json "time"), g.batt.* from the
  * cell power_sleep reads ("battery"), g.sys.* from the panel's own heap, chip sensor and idle time ("system").
- * @req UI-89 @req HA-40 @req UI-125 @req UI-164 */
+ * up/health reads the load, PSRAM and temperature through its own sampler (DEV-56).
+ * @req UI-89 @req HA-40 @req UI-125 @req UI-164 @req DEV-56 */
 #include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
@@ -17,12 +18,16 @@
 #if SOC_TEMP_SENSOR_SUPPORTED && defined(PANEL_SYS_TEMP)   /* the sensor's driver costs flash: linked only where the build asks */
 #define SYSTEM_TEMPERATURE 1
 #include "driver/temperature_sensor.h"
+#include "esp_timer.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "soc/sens_struct.h"
+#endif
 #endif
 #endif
 
 enum { K_YEAR, K_MONTH, K_DAY, K_WEEKDAY, K_HOUR, K_MINUTE, K_SECOND, K_VALID, K_N };
 enum { B_PRESENT, B_LEVEL, B_STATE, B_ALERT, B_EST, B_N };
-enum { S_HEAP, S_HEAP_MIN, S_PSRAM, S_BLOCK, S_TEMP, S_CPU, S_N };
+enum { S_HEAP, S_HEAP_MIN, S_PSRAM, S_BLOCK, S_TEMP, S_CPU, S_N, S_PSRAM_MIN = S_N, S_FIGURES };   /* S_PSRAM_MIN: health's, no key */
 
 #define LCD_LEVEL_MS 60000   /* an LCD's level moves at most once a minute */
 
@@ -52,10 +57,7 @@ static unsigned s_system_readable, s_system_want;   /* the g.sys keys this board
 
 #if defined(ESP_PLATFORM)
 #ifdef SYSTEM_TEMPERATURE
-static temperature_sensor_handle_t s_chip_sensor;   /* installed only while g.sys.temp is declared */
-#endif
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-static uint32_t s_idle_was, s_run_was;   /* the idle tasks' run time and the run-time clock at the last sample; 0: none */
+static temperature_sensor_handle_t s_chip_sensor;   /* installed only while g.sys.temp is declared or health reads it */
 #endif
 
 /* PSRAM only where it booted, the chip's temperature where it has a sensor, the load only where run time is counted. */
@@ -72,54 +74,78 @@ static unsigned system_readable(void)
     return readable;
 }
 
-/* The chip's sensor runs while g.sys.temp is declared (enabling it busy-waits 300 us), the load counts from a
- * first sample. */
-static void system_start(unsigned want)
+#ifdef SYSTEM_TEMPERATURE
+/* Whether the sensor's conversion finishes within 1 ms. IDF's esp32s3 read spins on tsens_ready with interrupts masked and
+ * no bound, and QEMU never sets it: polled here once, bounded, before that read is ever made. */
+static bool sensor_answers(void)
+{
+#if CONFIG_IDF_TARGET_ESP32S3
+    SENS.sar_tctrl.tsens_dump_out = 1;   /* outside IDF's rtc_spinlock: one bounded poll at start, never beside a read */
+    int64_t until = esp_timer_get_time() + 1000;
+    bool ready = false;
+    while (!(ready = SENS.sar_tctrl.tsens_ready) && esp_timer_get_time() < until) {
+    }
+    SENS.sar_tctrl.tsens_dump_out = 0;
+    return ready;
+#else
+    return true;   /* the esp32c3's and esp32p4's reads wait on nothing */
+#endif
+}
+
+static void sensor_stop(void)
+{
+    temperature_sensor_disable(s_chip_sensor);
+    temperature_sensor_uninstall(s_chip_sensor);
+    s_chip_sensor = NULL;
+}
+#endif
+
+/* The chip's sensor runs while `want` holds S_TEMP (enabling it busy-waits 300 us); returns `want` less a sensor that
+ * did not start or does not answer. */
+static unsigned system_start(unsigned want)
 {
 #ifdef SYSTEM_TEMPERATURE
     bool chip = want & (1u << S_TEMP);
     if (!chip && s_chip_sensor) {
-        temperature_sensor_disable(s_chip_sensor);
-        temperature_sensor_uninstall(s_chip_sensor);
-        s_chip_sensor = NULL;
+        sensor_stop();
     } else if (chip && !s_chip_sensor) {
         temperature_sensor_config_t range = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
         if (temperature_sensor_install(&range, &s_chip_sensor) != ESP_OK) s_chip_sensor = NULL;
         else if (temperature_sensor_enable(s_chip_sensor) != ESP_OK) {
             temperature_sensor_uninstall(s_chip_sensor);
             s_chip_sensor = NULL;
+        } else if (!sensor_answers()) {
+            sensor_stop();
         }
     }
+    return s_chip_sensor ? want : want & ~(1u << S_TEMP);
+#else
+    return want & ~(1u << S_TEMP);
 #endif
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-    if (!(want & (1u << S_CPU))) s_run_was = 0;
-#endif
-    (void) want;
 }
 
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-/* The cores' load in percent since the last sample, from their idle tasks' run time; false at the first. */
-static bool cpu_load(int32_t *percent)
+/* The idle tasks' run time summed over the cores, and the run-time clock times the cores; false where none is counted. */
+static bool cpu_counters(uint32_t *idle, uint32_t *capacity)
 {
-    uint32_t idle = 0, run = (uint32_t) portGET_RUN_TIME_COUNTER_VALUE();
-    for (BaseType_t core = 0; core < configNUMBER_OF_CORES; core++) idle += (uint32_t) ulTaskGetIdleRunTimeCounterForCore(core);
-    uint32_t hundredth = (run - s_run_was) / 100u * configNUMBER_OF_CORES, idled = idle - s_idle_was;
-    bool primed = s_run_was != 0;
-    s_idle_was = idle;
-    s_run_was = run ? run : 1;
-    if (!primed || !hundredth) return false;
-    *percent = idled / hundredth >= 100 ? 0 : 100 - (int32_t) (idled / hundredth);
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    *idle = 0;
+    for (BaseType_t core = 0; core < configNUMBER_OF_CORES; core++) *idle += (uint32_t) ulTaskGetIdleRunTimeCounterForCore(core);
+    *capacity = (uint32_t) portGET_RUN_TIME_COUNTER_VALUE() * configNUMBER_OF_CORES;
     return true;
-}
+#else
+    (void) idle, (void) capacity;
+    return false;
 #endif
+}
 
-/* One system figure; false: none this time, and the key keeps what it had. */
+/* One system figure but the load; false: none this time, and the key keeps what it had. */
 static bool system_read(unsigned key, int32_t *value)
 {
     switch (key) {
     case S_HEAP: *value = (int32_t) heap_caps_get_free_size(MALLOC_CAP_INTERNAL); return true;
     case S_HEAP_MIN: *value = (int32_t) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL); return true;
     case S_PSRAM: *value = (int32_t) heap_caps_get_free_size(MALLOC_CAP_SPIRAM); return true;
+    case S_PSRAM_MIN: *value = (int32_t) heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM); return true;
     case S_BLOCK: *value = (int32_t) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL); return true;   /* walks the heap, interrupts masked */
 #ifdef SYSTEM_TEMPERATURE
     case S_TEMP: {
@@ -129,23 +155,39 @@ static bool system_read(unsigned key, int32_t *value)
         return true;
     }
 #endif
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-    case S_CPU: return cpu_load(value);
-#endif
     default: return false;
     }
 }
 #elif defined(PANEL_GLOBALS_FIGURES)
 /* The host's figures: test_panel_globals.c, which includes this file, defines these. */
 static unsigned system_readable(void);
-static void system_start(unsigned want);
+static unsigned system_start(unsigned want);
+static bool cpu_counters(uint32_t *idle, uint32_t *capacity);
 static bool system_read(unsigned key, int32_t *value);
 #else
 /* Any other host build (the e-paper rig) reads no system figure. */
 static unsigned system_readable(void) { return 0; }
-static void system_start(unsigned want) { (void) want; }
+static unsigned system_start(unsigned want) { return want & ~(1u << S_TEMP); }
+static bool cpu_counters(uint32_t *idle, uint32_t *capacity) { (void) idle, (void) capacity; return false; }
 static bool system_read(unsigned key, int32_t *value) { (void) key; (void) value; return false; }
 #endif
+
+/* The counters at one reader's last sample: the screen's g.sys.cpu and health each keep one. @req DEV-56 */
+typedef struct { uint32_t idle, capacity; } cpu_baseline_t;
+static cpu_baseline_t s_screen_cpu, s_health_cpu[2];   /* [published]: up/health's, the console's; capacity 0: no sample yet */
+
+/* The cores' load in percent since `was`, which moves to now; false at a reader's first sample. */
+static bool cpu_load(cpu_baseline_t *was, int32_t *percent)
+{
+    uint32_t idle, capacity;
+    if (!cpu_counters(&idle, &capacity)) return false;
+    uint32_t hundredth = (capacity - was->capacity) / 100u, idled = idle - was->idle;
+    bool primed = was->capacity != 0;
+    *was = (cpu_baseline_t) { idle, capacity ? capacity : 1 };
+    if (!primed || !hundredth) return false;
+    *percent = idled / hundredth >= 100 ? 0 : 100 - (int32_t) (idled / hundredth);
+    return true;
+}
 
 static unsigned wanted_of(const char *const *keys, int count)
 {
@@ -215,7 +257,8 @@ static void feed_system(unsigned want)
 {
     for (unsigned key = 0; key < S_N; key++) {
         int32_t value;
-        if ((want & (1u << key)) && system_read(key, &value)) lumilang_value_set_number(SYSTEM_KEY[key], value);
+        if (!(want & (1u << key))) continue;
+        if (key == S_CPU ? cpu_load(&s_screen_cpu, &value) : system_read(key, &value)) lumilang_value_set_number(SYSTEM_KEY[key], value);
     }
 }
 
@@ -233,12 +276,32 @@ static void feed_and_plan(void)
     s_due = s_period ? ms + s_period : 0;
 }
 
+/* Starts what `want` needs; a sensor that would not start is unreadable for the rest of the boot, never tried again. */
+static unsigned start_or_drop(unsigned want)
+{
+    unsigned started = system_start(want);
+    s_system_readable &= ~(want & ~started);
+    return started;
+}
+
 /* The wanted set changed, before the build that reads it: the system keys are looked up here, never each tick. */
 static void on_want(void)
 {
-    s_system_want = wanted_of(SYSTEM_KEY, S_N) & s_system_readable;
-    system_start(s_system_want);
+    s_system_want = start_or_drop(wanted_of(SYSTEM_KEY, S_N) & s_system_readable);
+    if (!(s_system_want & (1u << S_CPU))) s_screen_cpu.capacity = 0;   /* declared again, it counts from a new first sample */
     feed_and_plan();
+}
+
+void panel_globals_health(panel_health_figures_t *figures, bool published)
+{
+    *figures = (panel_health_figures_t) { 0 };
+    if ((s_system_readable & (1u << S_CPU)) && cpu_load(&s_health_cpu[published], &figures->cpu)) figures->have |= PANEL_HEALTH_CPU;
+    if ((s_system_readable & (1u << S_PSRAM)) && system_read(S_PSRAM, &figures->psram) && system_read(S_PSRAM_MIN, &figures->psram_min))
+        figures->have |= PANEL_HEALTH_PSRAM;
+    bool held = s_system_want & (1u << S_TEMP);
+    if (!(s_system_readable & (1u << S_TEMP)) || !(held || start_or_drop(s_system_want | 1u << S_TEMP) & (1u << S_TEMP))) return;
+    if (system_read(S_TEMP, &figures->temperature)) figures->have |= PANEL_HEALTH_TEMPERATURE;
+    if (!held) system_start(s_system_want);
 }
 
 uint32_t panel_globals_period(void) { return s_period; }
@@ -305,5 +368,6 @@ void panel_globals_init(panel_globals_clock_t clock)
     for (int key = 0; key < S_N; key++) lumilang_value_clear(SYSTEM_KEY[key]);
     s_system_readable = system_readable();
     s_system_want = 0;
+    s_screen_cpu.capacity = 0;
     lumilang_values_on_want(on_want);   /* before the build that changed the wanted set: it reads these */
 }

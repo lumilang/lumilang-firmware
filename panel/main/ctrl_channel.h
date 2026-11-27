@@ -75,6 +75,9 @@ void ctrl_service(void);
  * wrong instrument for finding a leak. */
 bool ctrl_health(char *out, size_t n);
 
+/* The same line for a transport's periodic up/health: its cpu covers the time since the previous one (DEV-56). */
+bool ctrl_health_published(char *out, size_t size);   // namecheck: ok the ctrl_ family this file exports
+
 /* How far the glass trails a drag, as one line of JSON (panel.h's
  * panel_input_t, keys in ctrl_channel.c). True if it fitted; 320 always does.
  * Not on the health line: these are windows that move both ways, and that

@@ -40,6 +40,7 @@
 #include "panel_backlight.h"
 #include "panel_outputs_esp.h"
 #include "panel_gesture.h"
+#include "panel_globals.h"
 #include "screen_confirm.h"
 #include "board_io_backlight.h"
 #include "board_io_orient.h"
@@ -71,6 +72,7 @@
 #include "power_store.h"
 
 #ifdef ESP_PLATFORM
+#include "esp_app_desc.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #if CONFIG_SPIRAM
@@ -474,16 +476,33 @@ static void run_info(void)
            (unsigned) esp_get_free_heap_size());
 }
 
+/* HEALTH's and the health log's line: a P4 bench line with a fault, PSRAM and the whole nvs object is 973 B
+ * (test_control_health.py). @req DEV-27 @req DEV-56 */
+#define HEALTH_LINE_MAX 1024
+
+/* That line, taken once, PSRAM first, and kept: off the LVGL task's stack and out of internal .bss. LVGL task only. */
+static char *health_line(void)
+{
+    static char *line;
+    if (!line) {
+        line = heap_caps_malloc(HEALTH_LINE_MAX, MALLOC_CAP_SPIRAM);
+    }
+    if (!line) {
+        line = heap_caps_malloc(HEALTH_LINE_MAX, MALLOC_CAP_DEFAULT);
+    }
+    return line;
+}
+
 static void run_health(void)
 {
     /* The same JSON a periodic publisher sends, from the same function, so
      * a number off a broker and a number off the console cannot disagree.
      * @req DEV-14 */
-    char health_line[704];    /* as the transport's health line, so a fault fits beside the rest (@req DEV-27) */
-    if (ctrl_health(health_line, sizeof(health_line))) {
-        deferred_reply("@@HEALTH %s\n", health_line);
+    char *line = health_line();
+    if (line && ctrl_health(line, HEALTH_LINE_MAX)) {
+        deferred_reply("@@HEALTH %s\n", line);
     } else {
-        deferred_reply("@@ERR health does not fit %d characters\n", (int) sizeof(health_line));
+        deferred_reply("@@ERR health does not fit %d characters\n", line ? HEALTH_LINE_MAX : 0);
     }
 }
 
@@ -867,7 +886,6 @@ __attribute__((weak)) const char *cap_ident_state_name(void);
 __attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok the capability's own function
 __attribute__((weak)) esp_err_t cap_ident_mqtt_id(const char *username, char out[33]);   // namecheck: ok the capability's own function
 
-/* @req DEV-18 @req DEV-27. The presence state and its seconds (`off` is why a pushed document shows nothing); the longest display pass. */
 /* @req HW-93. The DSI scan-out's frames, late frames (over 30 ms) and longest gap since the last health; P4 only.
  * @req HW-182. dsi_gate: refreshes that waited for a frame end and the longest wait in us since the last health, waits that ran out since boot. */
 static void health_dsi(char *out, size_t size, size_t *at)
@@ -901,6 +919,23 @@ static void health_touch(char *out, size_t size, size_t *at)
     }
 }
 
+/* @req DEV-56. The load since this reader's previous line, PSRAM free and lowest, the die's temperature: each only where read. */
+static void health_system(char *out, size_t size, size_t *at, bool published)
+{
+    panel_health_figures_t figures;
+    panel_globals_health(&figures, published);
+    if (figures.have & PANEL_HEALTH_CPU) {
+        health_append(out, size, at, ",\"cpu\":%d", (int) figures.cpu);
+    }
+    if (figures.have & PANEL_HEALTH_PSRAM) {
+        health_append(out, size, at, ",\"psram\":%d,\"psram_min\":%d", (int) figures.psram, (int) figures.psram_min);
+    }
+    if (figures.have & PANEL_HEALTH_TEMPERATURE) {
+        health_append(out, size, at, ",\"temp\":%d", (int) figures.temperature);
+    }
+}
+
+/* @req DEV-18 @req DEV-27. The presence state and its seconds (`off` is why a pushed document shows nothing); the longest display pass. */
 static void health_append_presence(char *out, size_t size, size_t *at)
 {
     uint32_t boot_ms, recent_ms;
@@ -909,12 +944,13 @@ static void health_append_presence(char *out, size_t size, size_t *at)
                   (unsigned) panel_present_since_seconds(), (unsigned) boot_ms, (unsigned) recent_ms);
 }
 
-bool ctrl_health(char *out, size_t n)
+/* The health line; `published`: up/health's, whose cpu counts from the previous up/health. */
+static bool health_build(char *out, size_t size, bool published)
 {
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);
     int wrote = snprintf(
-        out, n,
+        out, size,
         "{\"version\":\"%s\",\"target\":\"%s\",\"ota_push\":\"%s\","
         "\"up_ms\":%lld,\"reset\":%d,"
         "\"heap\":%u,\"heap_min\":%u,\"heap_big\":%u,\"heap_int\":%u,"
@@ -930,9 +966,10 @@ bool ctrl_health(char *out, size_t n)
         (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
         (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
         (unsigned) m.free_biggest_size, (unsigned) m.frag_pct);
-    if (wrote <= 0 || (size_t) wrote + 2 > n) {
+    if (wrote <= 0 || (size_t) wrote + 2 > size) {
         return false;
     }
+    size_t room = size - 1;   /* @req DEV-12: every append below keeps the closing brace's byte free, so a full line is never cut */
 
     /* @req UI-21. Every field after the core is appended, not interpolated: a caller whose buffer is short drops the fields that do
      * not fit and still publishes a whole line, which is what keeps a retained topic readable. A failed append leaves a partial
@@ -941,18 +978,23 @@ bool ctrl_health(char *out, size_t n)
     panel_perf_read(&perf);
     size_t at = (size_t) wrote;
     /* @req HA-40 - 1 once the clock is synced: what a document's g.time.valid reads. */
-    health_append(out, n, &at, ",\"time\":%d", panel_time_state() == PANEL_TIME_SYNCED);
+    health_append(out, room, &at, ",\"time\":%d", panel_time_state() == PANEL_TIME_SYNCED);
+#ifdef ESP_PLATFORM
+    char build[13];   /* @req DEV-56: the ELF digest prefix IDF keeps (9 hex by default), which tells two images of one version apart */
+    esp_app_get_elf_sha256(build, sizeof(build));
+    health_append(out, room, &at, ",\"build\":\"%s\"", build);
+#endif
 #if PANEL_UPDATE_CHANNEL
-    health_append(out, n, &at, ",\"ch\":\"%s\"", panel_ota_channel());   /* @req OTA-18: early, so the announce's short copy holds it */
+    health_append(out, room, &at, ",\"ch\":\"%s\"", panel_ota_channel());   /* @req OTA-18: early, so the announce's short copy holds it */
 #endif
     if (panel_ota_rolled_back()[0]) {   /* @req OTA-4: the version the bootloader left behind */
-        health_append(out, n, &at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
+        health_append(out, room, &at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
     }
     if (panel_ota_key()) {
         /* @req DEV-14 - otaflash pushes only an image signed by this key. */
-        health_append(out, n, &at, ",\"ota_key\":\"%s\"", panel_ota_key());
+        health_append(out, room, &at, ",\"ota_key\":\"%s\"", panel_ota_key());
     }
-    health_append(out, n, &at,
+    health_append(out, room, &at,
                   ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,\"flushes\":%u",
                   (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,
                   (unsigned) perf.read_gap_ms, (unsigned) perf.flushes);
@@ -963,33 +1005,40 @@ bool ctrl_health(char *out, size_t n)
      * PLG-41 */
     char ov[96];
     plug_override_summary(ov, sizeof(ov));
-    health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
-    health_ppa(out, n, &at);
-    health_dsi(out, n, &at);
-    at += crash_report_health(out + at, n - at);   /* @req DEV-21 */
+    health_append(out, room, &at, ",\"plug_override\":\"%s\"", ov);
+    health_ppa(out, room, &at);
+    health_dsi(out, room, &at);
+    at += crash_report_health(out + at, room - at);   /* @req DEV-21 */
     if (cap_ident_state_name) {
-        health_append(out, n, &at, ",\"ident\":\"%s\"", cap_ident_state_name());
+        health_append(out, room, &at, ",\"ident\":\"%s\"", cap_ident_state_name());
     }
 
     char opt[8];
     bool next = panel_epd_tri(opt, sizeof opt);
     if (opt[0]) {   /* @req HW-46: the driver that runs, and the one chosen for the next boot */
-        health_append(out, n, &at, ",\"epd\":\"%s\",\"epd_next\":\"%s\"", panel_display_epd_palette() ? "tricolour-unconfirmed" : "proven",
+        health_append(out, room, &at, ",\"epd\":\"%s\",\"epd_next\":\"%s\"", panel_display_epd_palette() ? "tricolour-unconfirmed" : "proven",
                       next ? "tricolour" : "proven");
     }
 
     /* fg: the id of the app in front, appended by the rule above. @req DEV-18 */
     const plug_entry_t *fg = plug_active();
-    health_append(out, n, &at, ",\"fg\":\"%s\"", fg ? fg->id : "");
+    health_append(out, room, &at, ",\"fg\":\"%s\"", fg ? fg->id : "");
     /* @req DEV-28. The internal arena's own low-water mark (heap_min folds PSRAM in) and the LVGL pool's peak. */
-    health_append(out, n, &at, ",\"heap_int_min\":%u,\"lv_max\":%u",
+    health_append(out, room, &at, ",\"heap_int_min\":%u,\"lv_max\":%u",
                   (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
-    health_append_presence(out, n, &at);
-    health_nvs(out, n, &at);
-    health_touch(out, n, &at);   /* only after a touch: the NVS figures stay ahead of it when the buffer is short */
+    health_system(out, room, &at, published);
+    health_append_presence(out, room, &at);
+    health_nvs(out, room, &at);
+    health_touch(out, room, &at);   /* only after a touch: the NVS figures stay ahead of it when the buffer is short */
 
-    return snprintf(out + at, n - at, "}") == 1;
+    out[at++] = '}';
+    out[at] = '\0';
+    return true;
 }
+
+bool ctrl_health(char *out, size_t size) { return health_build(out, size, false); }   // namecheck: ok the ctrl_ family this file exports
+
+bool ctrl_health_published(char *out, size_t size) { return health_build(out, size, true); }   // namecheck: ok the ctrl_ family this file exports
 
 /* @req UI-90. The touch figures, recomputed and said on the console beside
  * the health line, in its buffer, when they changed. On the LVGL task, so the
@@ -1016,11 +1065,15 @@ static __attribute__((noinline)) void input_log(char *line, size_t n)
 static __attribute__((noinline)) void log_health(void)
 {
     /* The whole health line must fit: a field past the end is dropped, and this line is the one up/log carries. @req DEV-14 @req UI-21 @req DEV-18 */
-    char line[544];   /* the line, with a fault and disp_pass_ms, measured at 479 on the c3 */
-    if (ctrl_health(line, sizeof(line))) {
+    size_t room = 544;   /* the line up/log carries, with a fault and disp_pass_ms, measured at 479 on the c3 */
+    char *line = health_line();
+    if (!line) {
+        return;
+    }
+    if (ctrl_health(line, room)) {
         ESP_LOGI(TAG, "%s", line);
     }
-    input_log(line, sizeof(line));
+    input_log(line, room);
 }
 
 /* @req UI-90. Keys, ms unless named (panel.h's panel_input_t says more):

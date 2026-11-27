@@ -1280,10 +1280,10 @@ static void publish_line(const char *topic, bool (*line)(char *, size_t),
  * last sample, QoS 0 so a lost one is a gap and never a backlog. @req DEV-12 */
 static void publish_health(void)
 {
-    /* cap_control_health() returns false rather than truncating, so a buffer a few bytes short publishes nothing, and
+    /* cap_control_health_published() returns false rather than truncating, so a buffer a few bytes short publishes nothing, and
      * a late subscriber reads whatever was retained before (@req DEV-14). */
     char drop[sizeof(",\"mqtt_drop\":4294967295}")];
-    if (!s_connected || !cap_control_health(s_line, sizeof(s_line) - sizeof(drop) + 1)) {
+    if (!s_connected || !cap_control_health_published(s_line, sizeof(s_line) - sizeof(drop) + 1)) {
         return;
     }
     size_t end = strlen(s_line);

@@ -107,6 +107,10 @@ void cap_control_replies_hold(FILE *sink, bool hold);
  * @req DEV-12 */
 bool cap_control_health(char *out, size_t n);
 
+/* cap_control_health() for the transport's periodic up/health (1.20): its `cpu` covers the time since the previous call
+ * of this, apart from HEALTH and the console's health log. @req DEV-56 */
+bool cap_control_health_published(char *out, size_t size);
+
 /* Calls `watcher` on the UI task whenever the display goes active, dim or off, or the backlight level moves, so a transport
  * can publish at once; one watcher, NULL stops it (do so in stop()). Nothing on an image with no panel. @req DEV-18 @req DEV-47 */
 void cap_control_watch_present(void (*watcher)(void));

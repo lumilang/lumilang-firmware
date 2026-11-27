@@ -134,6 +134,17 @@ bool cap_control_health(char *out, size_t n)
     return out && n && ctrl_health(out, n);
 }
 
+/* Weak like ctrl_health(); a core without its own published line gives the same one. @req DEV-56 */
+__attribute__((weak)) bool ctrl_health_published(char *out, size_t size)   // namecheck: ok the core's function this default stands in for
+{
+    return ctrl_health(out, size);
+}
+
+bool cap_control_health_published(char *out, size_t size)
+{
+    return out && size && ctrl_health_published(out, size);
+}
+
 /* The display's presence changes, for a transport to say at once; weak like ctrl_health(). @req DEV-18 */
 __attribute__((weak)) void presence_watcher_set(void (*watcher)(void))
 {
