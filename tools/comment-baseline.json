@@ -462,12 +462,6 @@
    "lines": 10,
    "words": 122
   },
-  "k8s/board-logs/deployment.yml::fca7569ce8": {
-   "file": "k8s/board-logs/deployment.yml",
-   "line": 88,
-   "lines": 13,
-   "words": 123
-  },
   "k8s/ci-runners/fuzz-runner.yml::0145c396bd": {
    "file": "k8s/ci-runners/fuzz-runner.yml",
    "line": 101,
