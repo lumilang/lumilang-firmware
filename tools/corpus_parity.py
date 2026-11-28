@@ -74,15 +74,27 @@ def refusal(output):
     return [reason[0] for reason in reasons] or None
 
 
-def render(root, harness, name, size, shape, stem):
-    """One render: (picture, dump rows, the error text or None, the reasons of a records-only refusal or None)."""
+def sent_documents(root, names, into):
+    """{name: the document as the product sends it (lumilang/libdoc.py)}, resolved once for every size and side: one node
+    start per batch, a batch holding each file name once because libdoc writes a document under its own name."""
+    alike = collections.defaultdict(list)
+    for name in names:
+        alike[Path(name).name].append(name)
+    sent = {}
+    for batch_number in range(max(map(len, alike.values()), default=0)):
+        batch = [group[batch_number] for group in alike.values() if len(group) > batch_number]
+        folder = into / str(batch_number)
+        folder.mkdir(parents=True, exist_ok=True)
+        sent.update(zip(batch, libdoc.resolved_paths([root / name for name in batch], folder)))
+    return sent
+
+
+def render(root, harness, name, document, size, shape, stem):
+    """One render of `name`, sent as `document`: (picture, dump rows, the error text or None, the reasons of a records-only refusal or None)."""
     picture, dump = Path(f"{stem}.png"), Path(f"{stem}.json")
     for stale in (picture, dump):
         stale.unlink(missing_ok=True)
     state = (root / name).with_name(Path(name).name.replace(".lumi.json", ".state.json"))
-    resolved = Path(f"{stem}.d")
-    resolved.mkdir(exist_ok=True)
-    document = libdoc.resolved_path(root / name, resolved)
     command = [str(harness), "--doc", str(document), "--size", size, "--shape", shape, *FIXED, "--out", str(picture), "--dump", str(dump)]
     if state.is_file():
         command += ["--state", str(state)]
@@ -132,10 +144,10 @@ def built_by_neither(base_error, head_error):
 
 def case(job):
     """One document at one size on both sides."""
-    root, harnesses, name, size, shape, directory, keep = job
+    root, harnesses, name, document, size, shape, directory, keep = job
     stem = directory / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
-    base_picture, base_rows, base_error, _ = render(root, harnesses[0], name, size, shape, f"{stem}.base")
-    head_picture, head_rows, head_error, refused = render(root, harnesses[1], name, size, shape, f"{stem}.head")
+    base_picture, base_rows, base_error, _ = render(root, harnesses[0], name, document, size, shape, f"{stem}.base")
+    head_picture, head_rows, head_error, refused = render(root, harnesses[1], name, document, size, shape, f"{stem}.head")
     failed = "; ".join(f"{side} {error}" for side, error in zip(SIDES, (base_error, head_error)) if error)
     result = {"name": name, "size": size, "error": failed or None, "pixels": -1, "box": None, "dump": 0, "fields": {}, "neither": None,
               "refused": None}
@@ -221,7 +233,8 @@ def compare(root, harnesses, options):
     names, sizes = documents(root, options.only), options.sizes.split(",")
     if not names:
         could_not_run("no tracked document to draw")
-    jobs = [(root, harnesses, name, size, options.shape, directory, options.keep) for size in sizes for name in names]
+    sent = sent_documents(root, names, directory / "sent")
+    jobs = [(root, harnesses, name, sent[name], size, options.shape, directory, options.keep) for size in sizes for name in names]
     with concurrent.futures.ThreadPoolExecutor(max_workers=options.jobs) as pool:
         results = list(pool.map(case, jobs))
     same = []
