@@ -7,6 +7,8 @@ cibudget - hold CI to its time budget, its scope and its declared value.
 (what is over today, a ratchet), and fails when:
   - a job has no timeout-minutes, or one at or under the time budget: the timeout is the hang guard
     and sits above the budget, so a slow job is reported by `measure` and never killed for it;
+  - a step's ci_par --timeout is not 60 s under the step's own timeout (the job's when it has none): the step
+    would be killed before ci_par names the command that ran out, and its log would end without it;
   - a `run:` step is in neither the register nor the baseline (a new check must declare
     what it catches, evidence it ever did, its cost, an owner, a review date);
   - a declared check's evidence date or review has lapsed;
@@ -165,6 +167,25 @@ def timeout_findings(workflow, register):
     return bad
 
 
+PAR_TIMEOUT = re.compile(r"\bci_par\.py\b[^\n]*?--timeout[ =](\d+(?:\.\d+)?)")
+PAR_MARGIN = 60   # what ci_par needs after its own stop to print the stopped command's name and output
+
+
+def par_timeout_findings(workflow):
+    """A step's ci_par --timeout ends before the step's own timeout-minutes (the job's when it has none), by PAR_MARGIN: else the
+    step is killed first, and its log ends with no line naming the command that ran out (#3741: poolsweep under a 900 s ci_par
+    timeout in a 10 min step)."""
+    bad = []
+    for job_id, job in workflow["jobs"].items():
+        for step in ci_workflow.steps(job):
+            minutes = step.get("timeout-minutes", job.get("timeout-minutes"))
+            for match in PAR_TIMEOUT.finditer(str(step.get("run", ""))):
+                if minutes is not None and float(match[1]) > minutes * 60 - PAR_MARGIN:
+                    bad.append(f"step {job_id}/{ci_workflow.step_key(step)}: ci_par --timeout {match[1]} s is not {PAR_MARGIN} s under "
+                               f"its {minutes} min timeout: the step is killed before ci_par names what ran out")
+    return bad
+
+
 def declared_findings(reg, keys, now):
     bad, b = [], reg["budget"]
     for c in reg["checks"]:
@@ -268,7 +289,8 @@ def static_findings(wf, files, reg, base, req_text, now):
             + [f"step {k} is declared now: drop it from the baseline (`record`)" for k in sorted(set(base["undeclared"]) & declared)]
             + ratchet("unbounded step", hits, base["scope"], hits, f"reads a growing set; run the listed set ({sets}) plus what the diff touches")
             + stopgap_findings(files, base, now)
-            + shell_findings(wf))
+            + shell_findings(wf)
+            + par_timeout_findings(wf))
 
 
 def load(root):
@@ -595,6 +617,14 @@ def selftest_static():
                                                     w["jobs"]["a"]["steps"][-1].update({"if": "github.event_name == 'schedule' || x"})), "growing set"),
         ("glob via set", lambda w, r, b: (add_step(w, "g", "cat ci-set.txt lumilang/examples/*"), b["undeclared"].append("a/g")), 0),
         ("scope baseline fixed", lambda w, r, b: b["scope"].append("a/ok"), "fixed or gone"),
+        ("ci_par outlasts its step", lambda workflow, register, baseline: workflow["jobs"]["a"]["steps"][0].update(
+            {"timeout-minutes": 10, "run": "python3 tools/ci_par.py -j 1 --timeout 900 \\\n  'true'"}), "killed before ci_par"),
+        ("ci_par outlasts its job", lambda workflow, register, baseline: workflow["jobs"]["a"]["steps"][0].update(run="tools/ci_par.py --timeout=720 true"),
+         "not 60 s under its 12 min"),
+        ("ci_par at its step's timeout", lambda workflow, register, baseline: workflow["jobs"]["a"]["steps"][0].update(
+            {"timeout-minutes": 10, "run": "python3 tools/ci_par.py --timeout 600 true"}), "killed before ci_par"),
+        ("ci_par under its step", lambda workflow, register, baseline: workflow["jobs"]["a"]["steps"][0].update(
+            {"timeout-minutes": 10, "run": "python3 tools/ci_par.py --timeout 540 true"}), 0),
     ]
     for name, mut, want in cases:
         got = static_case(mut)
