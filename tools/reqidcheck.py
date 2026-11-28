@@ -171,15 +171,19 @@ def added_here(pull_base=None, root=ROOT):
     The working tree and not HEAD: an id being typed right now should fail
     before it is committed, not after it is pushed."""
     base = base_of(landing_branch(pull_base, root), root)
-    ids = new_ids(REG_ID.findall(git("diff", "-U0", base, "--", "requirements.yml", root=root)),
-                  set(ANY_ID.findall(git("show", f"{base}:requirements.yml", check=False, root=root))))
+    before = set(ANY_ID.findall(git("show", f"{base}:requirements.yml", check=False, root=root)))
+    trunk_base, from_trunk = base_of(trunk_branch(root), root), set()
+    if trunk_base != base:   # a stack that merged the trunk past its base: the trunk's ids came with that merge
+        from_trunk = set(ANY_ID.findall(git("show", f"{trunk_base}:requirements.yml", check=False, root=root))) - before
+        before |= from_trunk
+    ids = new_ids(REG_ID.findall(git("diff", "-U0", base, "--", "requirements.yml", root=root)), before)
     for line in git("diff", "--name-status", base, "--",
                     f"{PROSE}/", root=root).splitlines():
         parts = line.split("\t")
         if not parts or not parts[0] or parts[0][0] not in ("A", "R", "C"):
             continue
         m = PROSE_PATH.match(parts[-1].strip())
-        if m:
+        if m and m.group(1) not in from_trunk:
             ids.add(m.group(1))
     return ids, base
 
@@ -790,6 +794,13 @@ def pull_base_case():
         claims = {"UI-157": ["PR #1 (base)"], "UI-200": ["PR #2 (a-rival)"]}
         against_trunk = {row.split()[0] for row in faults(added_here(None, root)[0], claims)}
         against_base = {row.split()[0] for row in faults(added_here("base", root)[0], claims)}
+        git("checkout", "-q", TRUNK, root=root)   # the trunk allocates PLG-9; the stack merges the trunk, its base does not
+        commit({"requirements.yml": "  - id: REG-1\n  - id: PLG-9\n"}, "trunk moves on")
+        git("checkout", "-q", "stacked", root=root)
+        git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", "merge", "-q", "-X", "theirs", "--no-edit",
+            TRUNK, root=root, check=False)
+        commit({"requirements.yml": "  - id: REG-1\n  - id: PLG-9\n  - id: UI-157\n  - id: UI-200\n"}, "stacked takes the trunk")
+        merged = added_here("base", root)[0]
     pulls = [(1, "base", "1" * 40, TRUNK, ""), (3, "stacked", "3" * 40, "base", "")]
     return [
         ("read against main, the base's id reads as the stack's own (the case is real)",
@@ -797,6 +808,7 @@ def pull_base_case():
         ("read against its pull request's base, an id that base holds is not the stack's",
          "UI-157" not in against_base),
         ("an id the stack adds itself still collides with another pull request's", against_base == {"UI-200"}),
+        ("an id the stack took from the trunk by a merge, past its base, is not the stack's", "PLG-9" not in merged and "UI-200" in merged),
         ("the own pull request's base is found, and none for a branch with no pull request",
          own_base(("stacked", None, None), pulls) == "base" and own_base(("elsewhere", None, None), pulls) is None),
     ]
