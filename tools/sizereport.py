@@ -3,9 +3,11 @@
 
     sizereport.py report --figures DIR [--objects DIR] [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
                                                         what moved against main's figures; --comment writes the PR's one comment
-    sizereport.py publish --figures DIR [--previous FILE] [--cap FILE] --sha SHA --out FILE
+    sizereport.py publish --figures DIR [--previous FILE] [--classified-from SHA] [--cap FILE] --sha SHA --out FILE
                                                         main: the figures every pull request compares with (artifact size-figures); exit 1
-                                                        when a chip measured in this push is over its cap plus its recorded exceptions
+                                                        when a chip measured in this push is over its cap plus its recorded exceptions; a leg
+                                                        CI-9 skipped is published at SHA when --previous is the figures of --classified-from
+                                                        and its figure was current there
     sizereport.py base-run --sha SHA [--exclude-run ID] this run's main base, and the main run whose figures it compares with (waits for a base main is still building)
     sizereport.py read PR [--format human|json]         the PR's report as the comment holds it, and whether it is current
     sizereport.py selftest
@@ -442,14 +444,24 @@ def command_report(arguments):
     return 0
 
 
-def command_publish(arguments):
-    measured, _, records = load_figures(arguments.figures)
-    previous = json.loads(Path(arguments.previous).read_text()) if arguments.previous and Path(arguments.previous).is_file() else {}
-    at = {chip: arguments.sha for chip in measured}
-    for chip, sha in previous.get("at", {}).items():
-        if chip not in at:   # a leg this push left no figures for keeps its older figure at its older sha; reports do not read against it
-            at[chip] = sha
+def carried(previous, measured, skipped, sha, classified_from):
+    """({chip: sha its figure is current at}, records) of the chips this push left no figures for: a skipped one is current at sha when its
+    figure was current at the commit CI-9 classified the push from, and --previous is that commit's; any other keeps its older sha."""
+    unchanged_since = bool(classified_from) and previous.get("sha") == classified_from
+    at, records = {}, []
+    for chip, held in previous.get("at", {}).items():
+        if chip not in measured:
+            at[chip] = sha if unchanged_since and chip in skipped and held == previous["sha"] else held
             records += [row for row in previous.get("records", []) if row["chip"] == chip]
+    return at, records
+
+
+def command_publish(arguments):
+    measured, skipped, records = load_figures(arguments.figures)
+    previous = json.loads(Path(arguments.previous).read_text()) if arguments.previous and Path(arguments.previous).is_file() else {}
+    at, held = carried(previous, measured, skipped, arguments.sha, arguments.classified_from)
+    at.update({chip: arguments.sha for chip in measured})
+    records += held
     figures = {"schema": SCHEMA, "sha": arguments.sha, "at": dict(sorted(at.items())), "records": sizerecords.order(records)}
     Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
     Path(arguments.out).write_text(json.dumps(figures, indent=0))
@@ -874,16 +886,44 @@ def selftest_publish():
         def publish(lumilang_engine, exceptions=()):
             (root / "cap.json").write_text(json.dumps({**caps, "exceptions": list(exceptions)}))
             (root / "figures" / "sizes-s3.json").write_text(json.dumps({"measured": ["esp32s3"], "records": _figures("esp32s3", lumilang_engine)}))
-            arguments = argparse.Namespace(figures=str(root / "figures"), previous=None, sha=HEAD, out=str(root / "out.json"), cap=str(root / "cap.json"))
+            arguments = argparse.Namespace(figures=str(root / "figures"), previous=None, classified_from=None, sha=HEAD, out=str(root / "out.json"),
+                                           cap=str(root / "cap.json"))
             with contextlib.redirect_stdout(io.StringIO()) as printed:
                 code = command_publish(arguments)
             return code, printed.getvalue(), (root / "out.json").is_file()
         inside, over, excepted = publish(22899), publish(22949), publish(22949, [{"pr": 1, "chips": ["esp32s3"], "bytes": 9, "reason": "a boot loop"}])
     return [
+        *selftest_carry(),
         ("main inside its cap publishes and passes, printing the room", inside[0] == 0 and inside[2] and "room 41 B" in inside[1]),
         ("main over its cap fails the run with the figures, after the figures are written", over[0] == 1 and over[2]
          and "::error::size cap: esp32s3: LumiLang + LVGL code 35,509 B is 9 B over its cap of 35,500 B" in over[1]),
         ("...and passes again once a person records the exception", excepted[0] == 0 and "exceptions 9 B" in excepted[1]),
+    ]
+
+
+def selftest_carry():
+    """A leg CI-9 skipped is published at this push only when its figure was current at the commit the push was classified from."""
+    def published(sizes_file, previous_at, classified_from):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "figures").mkdir()
+            (root / "figures" / "sizes-s3.json").write_text(json.dumps(sizes_file))
+            (root / "previous.json").write_text(json.dumps({"schema": SCHEMA, "sha": BASE, "at": {"esp32s3": previous_at},
+                                                            "records": _figures("esp32s3")}))
+            arguments = argparse.Namespace(figures=str(root / "figures"), previous=str(root / "previous.json"), classified_from=classified_from,
+                                           sha=HEAD, out=str(root / "out.json"), cap=str(CAP_FILE))
+            with contextlib.redirect_stdout(io.StringIO()):
+                command_publish(arguments)
+            figures = json.loads((root / "out.json").read_text())
+            return figures["at"]["esp32s3"], any(row["chip"] == "esp32s3" for row in figures["records"])
+    skipped, failed = {"schema": 1, "skipped": "esp32s3"}, {"schema": 1}
+    return [
+        ("a skipped leg whose figure was current at the commit the push was classified from is published at this push",
+         published(skipped, BASE, BASE) == (HEAD, True)),
+        ("...not when that figure was itself carried from an older commit", published(skipped, OLDER, BASE) == (OLDER, True)),
+        ("...not when the previous figures are of another commit than the one classified from", published(skipped, BASE, OLDER) == (BASE, True)),
+        ("...nor without the commit classified from", published(skipped, BASE, None) == (BASE, True)),
+        ("a leg that failed keeps its older commit", published(failed, BASE, BASE) == (BASE, True)),
     ]
 
 
@@ -950,6 +990,7 @@ def main(argv=None):
     publish = commands.add_parser("publish")
     publish.add_argument("--figures", required=True)
     publish.add_argument("--previous")
+    publish.add_argument("--classified-from", help="the main commit CI-9 classified this push from; --previous must be its figures")
     publish.add_argument("--cap", default=str(CAP_FILE))
     publish.add_argument("--sha", required=True)
     publish.add_argument("--out", required=True)
