@@ -36,6 +36,7 @@ import functools
 import gzip
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -602,7 +603,8 @@ def measure_corpus(tree, binaries, documents, jobs, scratch, keep=None):
     parity_script = benchcache.file_digest(tree / "tools" / "corpus_parity.py") if (tree / "tools" / "corpus_parity.py").is_file() else None
 
     def render(name, size, stem):
-        picture, rows, error, refused = parity.render(tree, binaries["harness"], name, size, "rect", str(stem))
+        sent = [tree / corpus_document(tree, name)] if "document" in inspect.signature(parity.render).parameters else []   # #4805: resolved by the caller
+        picture, rows, error, refused = parity.render(tree, binaries["harness"], name, *sent, size, "rect", str(stem))
         case = {"error": error, "refused": refused, "rows": rows,
                 "pixels": picture_hash(picture) if picture.is_file() and not error else None}
         if keep and picture.is_file():
@@ -873,10 +875,16 @@ def band_verdicts(base_rows, head_rows):
 
 
 def slower_line(row):
-    where = "one base run, no band" if row["band"] is None else "OUTSIDE the band" if row["verdict"] == "higher" else "inside the band"
+    where = "one base run, no band" if row["band"] is None else "OUTSIDE the band" if row["verdict"] != "within" else "inside the band"
     band = "" if row["band"] is None else f", band {row['band']:,}"
     return (f"    {row['doc']} {row['phase']}: {row['base']:,} -> {row['head']:,} Ir ({signed(row['change'])}, "
             f"{percent(row['change'], row['base'])} of the row){band}: {where}")
+
+
+def faster_lines(verdicts, most=5):
+    """The `most` largest rows faster than base, as the slower ones are written."""
+    faster = sorted((verdict for verdict in verdicts if verdict["change"] < 0), key=lambda verdict: verdict["change"])[:most]
+    return [f"  faster rows (the {len(faster)} largest):" if faster else "  faster rows: none"] + [slower_line(row) for row in faster]
 
 
 def band_lines(verdicts, changed):
@@ -894,6 +902,7 @@ def band_lines(verdicts, changed):
     slower = sorted((verdict for verdict in verdicts if verdict["change"] > 0), key=lambda verdict: -verdict["change"])
     lines.append(f"  slower rows ({len(slower)}, every one):" if slower else "  slower rows: none")
     lines += [slower_line(row) for row in slower]
+    lines += faster_lines(verdicts)
     lines += [f"  OUTCOME CHANGED {name}: {status}" for name, status in changed]
     return lines
 
