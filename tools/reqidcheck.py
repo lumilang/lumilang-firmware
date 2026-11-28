@@ -352,15 +352,49 @@ def _ancestor(a, b):
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60) == 0
 
 
-def built_on(sha):
+UNSURE = "can't tell"   # a claim whose history this clone could not read: neither a collision nor this branch's own
+
+
+def _have_commit(sha):
+    return subprocess.call(["git", "-C", str(ROOT), "cat-file", "-e", f"{sha}^{{commit}}"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60) == 0
+
+
+def _fetch_pull(number, depth):
+    """Fetch pull request `number`'s head `depth` commits deep (a whole clone takes all); False when it cannot."""
+    deep = [f"--depth={depth}"] if deepen.is_shallow(ROOT) else []
+    return subprocess.call(["git", "-C", str(ROOT), "fetch", "-q", "--no-tags", *deep, "origin",
+                            f"+refs/pull/{number}/head:refs/remotes/origin/pull/{number}"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300) == 0
+
+
+def readable_history(sha, number=None):
+    """Whether this clone holds `sha` and a merge base with HEAD; given `number`, it fetches the pull request and
+    deepens until it does."""
+    def readable():
+        return _have_commit(sha) and bool(git("merge-base", "HEAD", sha, check=False).strip())
+    if readable() or number is None:
+        return readable()
+    for depth in (50, 1000):
+        if _fetch_pull(number, depth) and readable():
+            return True
+    return _have_commit(sha) and deepen.deepen("merge-base", "HEAD", sha)
+
+
+def built_on(sha, number=None):
     """Is that pull request on this branch's own line of history - in either
-    direction? A stack shares its commits: the branch below carries the ids of
+    direction? None when this clone cannot read enough of it to tell, which a
+    depth-1 lab cannot until it fetches the pull request. A stack shares its commits: the branch below carries the ids of
     everything above it and the branch above carries the ids of everything
     below. Either way an id is arriving through two refs, not being allocated
     twice, and whichever lands first the other is then measured against a
     trunk that already has it. Two branches that merely share an ancestor are
     NOT on one line and still collide, which is the case this check is for."""
-    return bool(sha) and (_ancestor(sha, "HEAD") or _ancestor("HEAD", sha))
+    if not sha:
+        return False
+    if not readable_history(sha, number):
+        return None
+    return _ancestor(sha, "HEAD") or _ancestor("HEAD", sha)
 
 
 def prose_blob(i):
@@ -378,14 +412,15 @@ def own_base(me, pulls):
     return next((base for number, head, sha, base, _title in pulls if mine_too(me, number, head, sha)), None)
 
 
-def elsewhere(me, pulls):
+def elsewhere(me, pulls, mine=frozenset()):
     """({id: [what claims it]}, did anything recognise this branch).
 
     Every id anyone else is adding, plus the trunk's own. This branch's own
     pull request is excluded so that a branch does not collide with itself.
     The second value says whether that exclusion actually fired: "nobody
     matched" and "I could not tell who I am" have to be distinguishable, or
-    the second one silently becomes a verdict."""
+    the second one silently becomes a verdict. A pull request whose history
+    this clone lacks is fetched only when it adds one of `mine`."""
     claims, recognised = {}, False
     for taken in ids_on(trunk_branch()):
         claims.setdefault(taken, []).append(f"{TRUNK}")
@@ -397,7 +432,12 @@ def elsewhere(me, pulls):
             asked.append((number, head, sha, base))
     with ThreadPoolExecutor(8) as pool:  # one API read per open PR not seen at this head, each waiting on the network
         added = list(pool.map(lambda pull: added_by(pull[0], pull[2], pull[3]), asked))
-    for (number, head, _sha, _base), found in zip(asked, added):
+    for (number, head, sha, _base), found in zip(asked, added):
+        if set(found) & set(mine) and not readable_history(sha):
+            line = built_on(sha, number)
+            if line:
+                continue
+            head += f", {UNSURE}: its history is not readable here" if line is None else merged_earlier(sha, me[0])
         for added_id, blob in found.items():
             if blob and blob == prose_blob(added_id):
                 # Byte-identical prose: the same allocation reached through two
@@ -492,7 +532,7 @@ def faults(mine, claims, mine_name="this branch"):
     the same code path over different inputs."""
     bad = []
     for i in sorted(mine):
-        for who in claims.get(i, []):
+        for who in (who for who in claims.get(i, []) if UNSURE not in who):
             bad.append(
                 f"{i} is added by {mine_name} and is already taken by {who}. "
                 f"An id is a name, and two entries wearing one are not a "
@@ -502,6 +542,19 @@ def faults(mine, claims, mine_name="this branch"):
                 f"next one after main's highest, and move its @req markers, "
                 f"its requirements/<id>.md and every citation with it.")
     return bad
+
+
+def merged_earlier(sha, branch):
+    """A note when the history at `sha` merged an earlier `branch`: rewritten since, so the two share no commit."""
+    subjects = git("log", "--merges", "--format=%s", "-200", sha, check=False) if branch else ""
+    if not re.search(rf"\b{re.escape(branch)}\b", subjects):
+        return ""
+    return f"; it merged an earlier {branch}, which has been rewritten since: merging {branch} into it again makes this one allocation"
+
+
+def unsure(mine, claims):
+    """This branch's ids that a pull request whose history could not be read also adds: not known to collide."""
+    return [f"{requirement_id} is also added by {who}" for requirement_id in sorted(mine) for who in claims.get(requirement_id, []) if UNSURE in who]
 
 
 def crossed(claims, mine):
@@ -529,7 +582,7 @@ def cmd_check(_args):
         me = whoami()
         pulls = open_prs()
         mine, base = added_here(own_base(me, pulls))
-        claims, recognised = elsewhere(me, pulls)
+        claims, recognised = elsewhere(me, pulls, mine)
         if unidentified(mine, me, recognised):
             raise CannotAsk(CANNOT_IDENTIFY)
     except CannotAsk as e:
@@ -548,6 +601,11 @@ def cmd_check(_args):
             for row in also:
                 print(f"  {row}")
         return 1
+    if unsure(mine, claims):
+        print("reqidcheck: could not ask — whether these are one allocation seen twice or a collision:")
+        for row in unsure(mine, claims):
+            print(f"  {row}")
+        return 2
 
     print(f"reqidcheck: ok — this tree adds "
           f"{len(mine) or 'no'} requirement id(s)"
@@ -567,7 +625,7 @@ def cmd_show(_args):
         me = whoami()
         pulls = open_prs()
         mine, base = added_here(own_base(me, pulls))
-        claims, recognised = elsewhere(me, pulls)
+        claims, recognised = elsewhere(me, pulls, mine)
     except CannotAsk as e:
         print(f"reqidcheck: could not ask — {e}")
         return 2
@@ -664,11 +722,18 @@ def stacked_base_case():
     else:
         bad += 1
         print("  FAIL  a branch stacked ON this one read as a rival")
-    if built_on("0" * 40):
-        bad += 1
-        print("  FAIL  a sha this repository does not have read as this branch's own")
+    if built_on("0" * 40) is None:
+        print("  ok    a sha this clone cannot read is can't-tell, neither this branch's own nor a collision")
     else:
-        print("  ok    a sha off this line of history is still a collision")
+        bad += 1
+        print("  FAIL  a sha this repository does not have was given a verdict")
+    claims = {"PLG-119": [f"PR #4745 (plugin-x, {UNSURE}: its history is not readable here)"], "PLG-120": ["PR #2 (rival)"]}
+    if [row.split()[0] for row in faults({"PLG-119", "PLG-120"}, claims)] == ["PLG-120"] \
+            and [row.split()[0] for row in unsure({"PLG-119", "PLG-120"}, claims)] == ["PLG-119"]:
+        print("  ok    an unreadable pull request's id is reported as can't-tell, never as a collision")
+    else:
+        bad += 1
+        print("  FAIL  an unreadable pull request's id was counted as a collision, or dropped")
     return bad
 
 
