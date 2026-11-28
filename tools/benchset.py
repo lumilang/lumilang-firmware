@@ -1473,7 +1473,7 @@ def arguments(argv=None):
 
 def main(argv=None):
     global CACHE
-    argv = benchnode.refuse_remote_lab(sys.argv[1:] if argv is None else argv, ("profile", "replay", "variants", "bench"), "benchset")
+    argv = benchnode.refuse_off_bench_node(sys.argv[1:] if argv is None else argv, ("profile", "replay", "variants", "bench"), "benchset")
     options = arguments(argv)
     if options.command in ("profile", "variants", "replay", "bench"):
         CACHE = lvbase.CACHE = benchcache.tool_cache("benchset", enabled=not options.no_cache)

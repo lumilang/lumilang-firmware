@@ -1109,7 +1109,7 @@ def arguments(argv=None):
 
 def main(argv=None):
     global CACHE
-    options = arguments(benchnode.refuse_remote_lab(sys.argv[1:] if argv is None else argv, ("make", "compare"), "lvbase"))
+    options = arguments(benchnode.refuse_off_bench_node(sys.argv[1:] if argv is None else argv, ("make", "compare"), "lvbase"))
     if options.command in ("make", "compare"):
         CACHE = benchcache.tool_cache("lvbase", enabled=not options.no_cache)
     try:

@@ -484,7 +484,7 @@ def main():
     command = sub.add_parser("identical")
     command.add_argument("base"), command.add_argument("head")
     sub.add_parser("selftest")
-    arguments = parser.parse_args(benchnode.refuse_remote_lab(sys.argv[1:], ("build", "run", "flushcheck"), "pixelbench"))
+    arguments = parser.parse_args(benchnode.refuse_off_bench_node(sys.argv[1:], ("build", "run", "flushcheck"), "pixelbench"))
     {"build": build, "run": run, "row": row, "chart": chart, "carry": carry, "check": check, "flushcheck": flushcheck, "identical": identical, "selftest": selftest}[arguments.command](arguments)
 
 
