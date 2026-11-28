@@ -33,6 +33,8 @@ import threading
 import time
 from pathlib import Path
 
+import benchnode
+
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "benchmarks" / "pixel-ledger.jsonl"
 DETAIL = ROOT / "benchmarks" / "pixel-ledger"
@@ -448,7 +450,7 @@ def main():
     command = sub.add_parser("identical")
     command.add_argument("base"), command.add_argument("head")
     sub.add_parser("selftest")
-    arguments = parser.parse_args()
+    arguments = parser.parse_args(benchnode.refuse_remote_lab(sys.argv[1:], ("build", "run", "flushcheck"), "pixelbench"))
     {"build": build, "run": run, "row": row, "chart": chart, "carry": carry, "check": check, "flushcheck": flushcheck, "identical": identical, "selftest": selftest}[arguments.command](arguments)
 
 

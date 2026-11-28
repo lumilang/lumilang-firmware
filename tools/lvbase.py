@@ -46,6 +46,8 @@ import threading
 import time
 from pathlib import Path
 
+import benchnode
+
 VERSION = 1
 PARTS = ("chips", "band", "screens", "ram", "corpus")
 CHIPS = ("esp32c3-4mb", "esp32s3-4mb")
@@ -903,8 +905,9 @@ def send(options):
     directory = Path(options.store) / options.sha[:12]
     check_baseline(directory)
     lab_command(options.lab, "push", str(directory), "/workspace/.tmp/lvbase")
-    lab_command(options.lab, "put", "/workspace/.tmp/lvbase/lvbase.py", input=Path(__file__).read_bytes())
-    print(f"lvbase: baseline {directory.name} and this lvbase.py are in {options.lab} under /workspace/.tmp/lvbase")
+    for tool in ("lvbase.py", "benchnode.py"):
+        lab_command(options.lab, "put", f"/workspace/.tmp/lvbase/{tool}", input=(Path(__file__).resolve().parent / tool).read_bytes())
+    print(f"lvbase: baseline {directory.name}, this lvbase.py and its benchnode.py are in {options.lab} under /workspace/.tmp/lvbase")
 
 
 def unpack(packed, store, name):
@@ -963,7 +966,7 @@ def arguments(argv=None):
 
 
 def main(argv=None):
-    options = arguments(argv)
+    options = arguments(benchnode.refuse_remote_lab(sys.argv[1:] if argv is None else argv, ("make", "compare"), "lvbase"))
     try:
         {"make": make, "compare": compare, "send": send, "fetch": fetch}[options.command](options)
     except Refused as why:

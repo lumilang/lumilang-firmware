@@ -32,6 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import benchnode  # noqa: E402
 import lvbase  # noqa: E402  the band's own builds, documents, patches and report lines
 
 SET_DIRECTORY = ROOT / "benchmarks" / "bench-set"
@@ -1269,6 +1270,7 @@ def arguments(argv=None):
 
 
 def main(argv=None):
+    argv = benchnode.refuse_remote_lab(sys.argv[1:] if argv is None else argv, ("profile", "replay", "variants", "bench"), "benchset")
     options = arguments(argv)
     return {"profile": command_profile, "bench": command_bench, "replay": command_replay, "select": command_select, "variants": command_variants,
             "validate": command_validate}[options.command](options)
