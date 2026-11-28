@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The two-slot update path in QEMU esp32s3 (the 16 MB A/B table), from an origin served on the lab's loopback.
 
-    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals]
+    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals|lab]
 
 One PANEL_SIM build (launcher, mqtt-link, the OpenCores NIC), unsigned, stamped as v1 to v4; NVS holds Wi-Fi
 credentials and `ota/url`, so the bench watches the origin and probation needs it to answer. Proves (OTA-4, DEC-187):
@@ -14,10 +14,12 @@ running slot stay byte for byte, so the next boot is the same image; an image ke
 that the refusals were not of everything; with that image's build number kept in NVS, the older slot booted by hand
 refuses a build numbered between the two. The signed bench's origin signs each manifest with key A (OTA-2): one
 unsigned, one signed by key B and one changed after signing are each refused before parsing and nothing downloaded,
-and the same offer signed then installs although every answer carried one ETag. Full lab only (a NIC). Exit 0 when
-every check passed.
+and the same offer signed then installs although every answer carried one ETag. Then (DEV-58) a build made as a lab
+makes one, signed with a throwaway dev key that the origin's manifest names in its dev row while a throwaway release
+key signs the manifest: it embeds the release key, installs a newer build and confirms it, and refuses a manifest the
+dev key signed. Full lab only (a NIC). Exit 0 when every check passed.
 
-@req OTA-4 @req OTA-1 @req OTA-2
+@req OTA-4 @req OTA-1 @req OTA-2 @req DEV-58
 """
 import argparse
 import http.server
@@ -38,10 +40,11 @@ from test_blend_pie import sh  # noqa: E402
 import plugc  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import mksite  # noqa: E402  - signs a manifest as CI publishes it
+import ota_signature  # noqa: E402
 
 PORT = 8071
 ORIGIN = f"http://10.0.2.2:{PORT}/"          # SLIRP's view of this pod
-SET_NAME, SIGNED_SET = "otahttps", "otasigned"
+SET_NAME, SIGNED_SET, LAB_SET = "otahttps", "otasigned", "otalab"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET_NAME / "build"
 SIGNED_BUILD = ROOT / "panel" / "sets" / "esp32s3" / SIGNED_SET / "build"
 NVS_OFFSET, NVS_SIZE = 0x9000, 0x6000
@@ -58,8 +61,9 @@ def check(ok, what):
 
 class Origin(http.server.SimpleHTTPRequestHandler):
     """The work directory, and firmware.json naming `offer`, signed with `key` (PEM) unless None; `dark` answers every
-    manifest request 503; `fault` serves it unsigned, signed by `other`, or changed after signing. One ETag per offer."""
-    offer, dark, gets, key, other, fault = None, False, {}, None, None, None
+    manifest request 503; `fault` serves it unsigned, signed by `other`, or changed after signing; `rows` are its
+    `images`. One ETag per offer."""
+    offer, dark, gets, key, other, fault, rows = None, False, {}, None, None, None, None
 
     def log_message(self, *args):
         pass
@@ -78,7 +82,8 @@ class Origin(http.server.SimpleHTTPRequestHandler):
             self.send_header("ETag", tag)
             self.end_headers()
             return
-        body = manifest_body({"version": Origin.offer[1], "url": Origin.offer[0].name, "target": "esp32s3"})
+        body = manifest_body({"version": Origin.offer[1], "url": Origin.offer[0].name, "target": "esp32s3",
+                              **({"images": Origin.rows} if Origin.rows else {})})
         self.send_response(200)
         self.send_header("ETag", tag)
         self.send_header("Content-Type", "application/json")
@@ -310,6 +315,55 @@ def refused(work, keys):
         (work / "console-signed.log").write_text("\n".join(board.log) + "\n")
 
 
+def lab_confirms(work, fresh):
+    print("8. a lab's dev-signed build embeds the manifest's release key, so it installs a newer build and confirms it", flush=True)
+    keys = {name: work / f"throwaway-lab-{name}.pem" for name in ("release", "dev")}
+    for path in keys.values():
+        if not path.exists():
+            subprocess.run(["openssl", "genrsa", "-out", str(path), "3072"], check=True, capture_output=True)
+    release, dev = (keys[name].read_text() for name in ("release", "dev"))
+    marker = work / "release.bin"
+    marker.write_bytes(b"\0" * 4096)
+    sign(marker, keys["release"])
+    Origin.key, Origin.fault = release, None
+    Origin.rows = [{"key": "release", "digest": mksite.image_key(marker.read_bytes()), "url": marker.name},
+                   {"key": "dev", "digest": ota_signature.pem_key_digest(dev), "url": marker.name}]
+    Origin.offer = (marker, "0.0.0")
+    lab_build = ROOT / "panel" / "sets" / "esp32s3" / LAB_SET
+    if fresh:
+        environment = {name: value for name, value in os.environ.items() if name != "PANEL_OTA_DEV_KEY"}
+        environment.update(PANEL_SIM="1", PANEL_PSRAM="0", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN, PANEL_OTA_KEY=dev,
+                           LAB_NAME="otalab", PANEL_OTA_MANIFEST=f"http://127.0.0.1:{PORT}/firmware.json")
+        subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link",
+                        "--name", LAB_SET], cwd=ROOT, env=environment, check=True)
+    release_der = subprocess.run(["openssl", "rsa", "-RSAPublicKey_out", "-outform", "DER", "-in", str(keys["release"])],
+                                 capture_output=True, check=True).stdout
+    check((lab_build / "plug_verify_key.der").read_bytes() == release_der, "plugc embedded the release key, not the dev key it signed with")
+    shutil.copy2(lab_build / "build" / "panel.bin", work / "lab.bin")
+    stem = (work / "lab.bin").read_bytes()[plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
+    running, _ = stamped(work / "lab.bin", work / "app-l1.bin", f"{stem}.l1", RUNNING_NUMBER, keys["dev"])
+    Origin.offer = stamped(work / "lab.bin", work / "app-l2.bin", f"{stem}.l2", RUNNING_NUMBER + 1, keys["dev"])
+    Origin.rows[1]["url"] = Origin.offer[0].name
+    flash = flash_image(work, running, lab_build / "build")
+    board = Board(flash, psram=False)
+    try:
+        check(board.running(300) == f"{stem}.l1", "the lab bench boots l1 and starts the watch")
+        check(installed(board, f"{stem}.l2", 900), "l1 verified the release-signed manifest, took its dev row and booted l2")
+        check(board.wait(KEPT, 300) is not None, "l2 confirmed itself once the origin answered")
+        print("9. the control: the same image refuses a manifest its own dev key signed", flush=True)
+        Origin.key = dev
+        Origin.offer = stamped(work / "lab.bin", work / "app-l3.bin", f"{stem}.l3", RUNNING_NUMBER + 2, keys["dev"])
+        Origin.rows[1]["url"] = Origin.offer[0].name
+        board.stop()                                 # a confirmed image checks hourly; its boot checks at once
+        board = Board(flash, psram=False)
+        check(board.running(300) == f"{stem}.l2", "l2 is still the image after a restart")
+        check(board.wait(r"manifest refused before parsing: bad signature", 900) is not None, "a dev-signed manifest is refused")
+        check(Origin.offer[0].name not in Origin.gets, "and l3 is not downloaded")
+    finally:
+        board.stop()
+        (work / "console-lab.log").write_text("\n".join(board.log) + "\n")
+
+
 def serve(work, handler):
     """The directory `work`, made when missing, served on PORT through `handler`; the running server."""
     work.mkdir(parents=True, exist_ok=True)
@@ -338,16 +392,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", default="/tmp/qemu_ota_https")
     parser.add_argument("--no-build", action="store_true", help="reuse the builds already in the set directories")
-    parser.add_argument("--only", choices=("probation", "refusals"), help="run one half")
+    parser.add_argument("--only", choices=("probation", "refusals", "lab"), help="run one part")
     args = parser.parse_args()
     work = Path(args.work)
     server = serve(work, Origin)
     try:
-        if args.only != "refusals":
+        if args.only in (None, "probation"):
             probation(work, not args.no_build)
-        if args.only != "probation":
+        if args.only in (None, "refusals"):
             Origin.offer, Origin.dark = None, False
             refused(work, signed_build(work, not args.no_build))
+        if args.only in (None, "lab"):
+            Origin.offer, Origin.dark = None, False
+            lab_confirms(work, not args.no_build)
     finally:
         server.shutdown()
     print(f"qemu ota https: {'FAILED ' + str(len(fails)) if fails else 'ok'}", flush=True)

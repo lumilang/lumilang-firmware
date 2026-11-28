@@ -11,11 +11,12 @@ Exits non-zero if the build fails, a check fails, or a mutant survives (host onl
 boot that prints no verdict within QEMU_SECONDS fails). The PSA objects are built once into a cache directory under
 the system temporary directory. No key material is stored: keys are made per run.
 
-@req PLG-108
+@req PLG-108 @req DEV-58
 """
 import concurrent.futures
 import contextlib
 import hashlib
+import http.server
 import json
 import os
 import re
@@ -32,6 +33,7 @@ for folder in ("plugin/host", "plugin", "tools"):
 
 import harness  # noqa: E402  - for CC only
 import mksite  # noqa: E402
+import ota_signature  # noqa: E402
 import mkstore  # noqa: E402
 import plugc  # noqa: E402
 import test_blend_pie  # noqa: E402  - its QEMU esp32s3 lookup and flash merge
@@ -166,7 +168,7 @@ def write_fixture(directory):
     manifests["MANIFEST_JOINED"] = body.rstrip("\n") + line(release, body.rstrip("\n"))
     text += "".join(f"#define {name} {json.dumps(value)}\n" for name, value in manifests.items())
     (directory / "fixture.h").write_text(text)
-    return release
+    return release, dev
 
 
 def check_plugc_embeds_only_with_a_signing_key(directory, pem):
@@ -178,6 +180,46 @@ def check_plugc_embeds_only_with_a_signing_key(directory, pem):
     quad = plugc.verify_key_flag(directory, plugc.signing_key(target, {plugc.SIGN_ENV: pem, plugc.PSRAM_ENV: "quad"}))
     if not (ok.startswith("-DPLUG_VERIFY_KEY_FILE=/") and unsigned == other_chip == quad == "-DPLUG_VERIFY_KEY_FILE= "):
         sys.exit(f"test_plug_verify: the key is embedded off the signed-OTA condition: {ok!r} {unsigned!r} {other_chip!r} {quad!r}")
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *arguments):
+        pass
+
+
+def release_image(pem):
+    """The last sector of an image `pem` signed: a signature block holding its key, as espsecure lays it out."""
+    block = bytearray(mksite.SIG_SECTOR)
+    block[0] = 0xE7
+    block[mksite.KEY_AT:mksite.KEY_AT + mksite.KEY_LEN] = ota_signature.key_block(ota_signature.pem_modulus(pem), 65537)
+    return bytes(block)
+
+
+def check_lab_build_embeds_the_manifest_signer(directory, release, dev):
+    """DEV-58: a lab build signed with the manifest's dev key embeds the release key, read off the site; nothing else does."""
+    directory.mkdir()
+    (directory / "release.bin").write_bytes(release_image(release))
+    rows = [{"key": "release", "digest": ota_signature.pem_key_digest(release), "url": "release.bin"},
+            {"key": "dev", "digest": ota_signature.pem_key_digest(dev), "url": "dev.bin"}]
+    body = json.dumps({"version": "0.1.2+aa.bb", "url": "release.bin", "target": "esp32s3", "images": rows}) + "\n"
+    for name, pem in (("good.json", release), ("forged.json", dev)):
+        (directory / name).write_text(body + f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(body.encode(), pem)}\n")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *arguments: Quiet(*arguments, directory=str(directory)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{server.server_address[1]}/"
+    lab = lambda name, **more: {plugc.LAB_ENV: "lab", plugc.MANIFEST_ENV: origin + name, **more}
+    try:
+        expected = Path(plugc.verify_key_flag(directory, release).split("=", 1)[1].strip()).read_bytes()
+        verdicts = {"a lab build signed with the dev row's key embeds the release key": plugc.manifest_signer(dev, lab("good.json")) == expected,
+                    "a build signed with another key embeds its own": plugc.manifest_signer(release, lab("good.json")) is None,
+                    "outside a lab nothing is fetched": plugc.manifest_signer(dev, {plugc.MANIFEST_ENV: origin + "good.json"}) is None,
+                    "a manifest the release image's key did not sign is not trusted": plugc.manifest_signer(dev, lab("forged.json")) is None,
+                    "an unreadable manifest embeds the signing key": plugc.manifest_signer(dev, lab("missing.json")) is None,
+                    "the flag writes the signer it is given": Path(plugc.verify_key_flag(directory, dev, b"signer").split("=", 1)[1].strip()).read_bytes() == b"signer"}
+    finally:
+        server.shutdown()
+    if failed := [what for what, ok in verdicts.items() if not ok]:
+        sys.exit("test_plug_verify: " + "; ".join(failed))
 
 
 def build_and_run(directory, library, includes, source, name, warnings_are_errors):
@@ -234,9 +276,10 @@ def main():
     library, includes = crypto_library()
     with tempfile.TemporaryDirectory(prefix="plug-verify-") as scratch:
         directory = Path(scratch)
-        release = write_fixture(directory)
+        release, dev = write_fixture(directory)
         with contextlib.redirect_stdout(None):   # plugc says why it ignores a key
             check_plugc_embeds_only_with_a_signing_key(directory / "embed", release)
+            check_lab_build_embeds_the_manifest_signer(directory / "signer", release, dev)
         done = build_and_run(directory, library, includes, VERIFY_SOURCE, "test_plug_verify", True)
         sys.stdout.write(done.stdout)
         sys.stderr.write(done.stderr)
