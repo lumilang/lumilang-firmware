@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parent.parent / ".githooks" / "graded-commit"
+STOPPED = 300   # seconds: a stage stopped at its limit returns before this however loaded the runner; a missed stop waits 600+
 
 
 def sh(cwd, script):
@@ -130,9 +131,9 @@ def main():
             f"the smudge check cannot fail: a hook that smudges passed it: {got}"
         print("ok    an LFS file stays a pointer in the scratch tree, and the check fails against a hook that smudges")
 
-        began = time.monotonic()
-        got = sh(repo, f'. {LIB}; bounded 1 "a stuck stage" sh -c "sleep 30 & sleep 30"')
-        assert got[0] == 124 and "a stuck stage did not finish in 1s" in got[2] and time.monotonic() - began < 10, \
+        began = time.monotonic()   # STOPPED bounds sit far under each stuck child's own sleep and far over a loaded runner
+        got = sh(repo, f'. {LIB}; bounded 1 "a stuck stage" sh -c "sleep 600 & sleep 600"')
+        assert got[0] == 124 and "a stuck stage did not finish in 1s" in got[2] and time.monotonic() - began < STOPPED, \
             f"a stage past its limit was not stopped by name: {got}"
         assert sh(repo, f'. {LIB}; bounded 5 "a quick stage" sh -c "exit 3"')[0] == 3, "a stage's own status was not kept"
         print("ok    a stage past its limit is stopped and named, one within it keeps its own status")
@@ -170,14 +171,14 @@ def stage_status(repository):
     """A stage killed by a signal before its limit is reported as that, with its status; only a stage the limit stopped
     is reported as past its limit, even when it ignored the first signal and had to be killed."""
     began = time.monotonic()
-    got = sh(repository, f". {LIB}; bounded 30 'a killed stage' sh -c 'kill -9 $$'")
+    got = sh(repository, f". {LIB}; bounded {STOPPED} 'a killed stage' sh -c 'kill -9 $$'")
     assert got[0] == 137 and "a killed stage" in got[2] and "signal 9" in got[2] and "did not finish" not in got[2] \
-        and time.monotonic() - began < 10, f"a stage killed by a signal at once was reported as past its limit: {got}"
+        and time.monotonic() - began < STOPPED, f"a stage killed by a signal at once was reported as past its limit: {got}"
     print("ok    a stage killed by a signal (an out-of-memory kill) is reported as that, not as a timeout")
 
     began = time.monotonic()
-    got = sh(repository, f". {LIB}; bounded 1 'a stubborn stage' sh -c 'trap \"\" TERM; sleep 30'")
-    assert got[0] == 124 and "a stubborn stage did not finish in 1s" in got[2] and 5 < time.monotonic() - began < 30, \
+    got = sh(repository, f". {LIB}; bounded 1 'a stubborn stage' sh -c 'trap \"\" TERM; sleep 600'")
+    assert got[0] == 124 and "a stubborn stage did not finish in 1s" in got[2] and 5 < time.monotonic() - began < STOPPED, \
         f"a stage the limit had to kill was not reported as past its limit: {got}"
     print("ok    a stage that ignores the stop and is killed at the limit is still reported as past its limit")
 
@@ -205,7 +206,7 @@ def no_prompts(sandbox, repository):
     print("ok    a stage runs with ssh in BatchMode and git told never to prompt, the user's ssh command kept")
     began = time.monotonic()
     got = sh(repository, f"PATH={hang}:$PATH; . {LIB}; bounded 1 'asking over ssh' git fetch --quiet ssh://git@example.invalid/x.git")
-    assert got[0] == 124 and "asking over ssh did not finish in 1s" in got[2] and time.monotonic() - began < 15, \
+    assert got[0] == 124 and "asking over ssh did not finish in 1s" in got[2] and time.monotonic() - began < STOPPED, \
         f"an ssh that never answers was not stopped at the limit: {got}"
     print("ok    an ssh that never answers is still stopped at the stage's limit")
 
@@ -224,7 +225,7 @@ def upload_limit(sandbox, repository):
     began = time.monotonic()
     got = sh(repository, f"PATH={sandbox / 'lfs-hang'}:$PATH; . {LIB}; LFS_UPLOAD_SECONDS=1; lfs_upload origin url < {reference_list}")
     assert got[0] == 124 and "LFS" in got[2] and "did not finish in 1s" in got[2] and "push again" in got[2] \
-        and time.monotonic() - began < 15, f"an LFS upload that never finishes was not stopped by name: {got}"
+        and time.monotonic() - began < STOPPED, f"an LFS upload that never finishes was not stopped by name: {got}"
     hook = (LIB.parent / "pre-push").read_text().splitlines()
     assert not [line for line in hook if "git lfs" in line and not line.lstrip().startswith("#")], \
         "the hook calls git lfs outside lfs_upload, which has the limit"
@@ -263,7 +264,7 @@ def pins_asked(sandbox, repository):
     began = time.monotonic()
     got = sh(repository, f'PATH={sandbox / "bin"}:$PATH; {ask}')
     assert got[0] != 0 and "asking sub's origin for its pins did not finish in 1s" in got[2] and "sub" in got[1] \
-        and time.monotonic() - began < 15, f"a hung origin let a pin through on a cached ref: {got}"
+        and time.monotonic() - began < STOPPED, f"a hung origin let a pin through on a cached ref: {got}"
     print("ok    a submodule origin past its limit refuses the push by name, not answered from a cached ref")
 
     git(repository / "sub", "remote", "set-url", "origin", str(sandbox / "gone"))

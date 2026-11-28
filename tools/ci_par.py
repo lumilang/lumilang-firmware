@@ -82,17 +82,19 @@ def streamed_case():
             self.stamps = getattr(self, "stamps", []) + [(time.monotonic(), text)]
             return super().write(text)
     import contextlib
-    buffer, start = Stamped(), time.monotonic()
+    buffer = Stamped()
     with contextlib.redirect_stdout(buffer):
-        code = run(["exit 2", "sleep 1"], 1)
+        code = run(["exit 2", "sleep 3"], 1)
     first = next((stamp for stamp, text in buffer.stamps if text.startswith("FAIL exit 2")), None)
-    return code == 1 and first is not None and first - start < 0.8 and buffer.getvalue().splitlines()[-1] == "::error::1 of 2 failed: exit 2"
+    ended = next((stamp for stamp, text in buffer.stamps if "sleep 3" in text and not text.startswith("FAIL")), None)
+    return (code == 1 and first is not None and ended is not None and first < ended   # an order, not a deadline: load-proof
+            and buffer.getvalue().splitlines()[-1] == "::error::1 of 2 failed: exit 2")
 
 
 def timeout_case():
     start = time.monotonic()
-    code, text = quiet(["hangs :: sleep 30 & wait", "after :: true"], 1, 0.5)
-    return (code == 1 and time.monotonic() - start < 10 and "stopped: still running after 0.5 s" in text
+    code, text = quiet(["hangs :: sleep 600 & wait", "after :: true"], 1, 0.5)
+    return (code == 1 and time.monotonic() - start < 300 and "stopped: still running after 0.5 s" in text
             and "PASS after" in text and text.splitlines()[-1] == "::error::1 of 2 failed: hangs")
 
 
