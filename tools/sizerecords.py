@@ -10,7 +10,7 @@ plus read-only data), flash_code, flash_rodata, lumilang (the engine, liblumilan
 executable sections alone, a total: the rest of lumilang is data), lumilang_objects_code (the code of the `lumilang` component's
 objects compiled alone, a part is an object: tools/lumilangobjects.py), firmware (the lumilang-remote plugin and main's plug glue:
 tools/firmwarecensus.py), lvgl (tools/lvglcensus.py) and lvgl_code (the same), other (flash less the three), iram_code,
-dram_static, image_bytes (tools/imagebudget.py); lvgl_unreached is the LVGL flash no caller outside LVGL reaches
+dram_static, image_bytes (tools/imagebudget.py); shader is the paint shader, a part per kind (tools/shader_census.py); lvgl_unreached is the LVGL flash no caller outside LVGL reaches
 (lvglcensus measure only). LumiLang, firmware and LVGL records with a `part` are a
 source file or an LVGL module. `object_bytes` is a part's sections at the size its objects hold them. The human table
 and the JSON are rendered from the same list, never parsed from each other.
@@ -23,7 +23,7 @@ from pathlib import Path
 
 KEYS = ("chip", "metric", "part", "base", "head", "delta", "object_bytes")
 METRICS = ("flash", "flash_code", "flash_rodata", "lumilang", "lumilang_code", "lumilang_objects_code", "firmware", "lvgl", "lvgl_code", "lvgl_unreached",
-           "other", "iram_code", "dram_static", "image_bytes")
+           "other", "iram_code", "dram_static", "image_bytes", "shader")
 CHIPS = ("esp32s3", "esp32p4", "esp32c3-4mb", "esp32s3-4mb", "esp32s3-4mb-quad", "esp32-4mb")
 SIZES = ("base", "head", "delta", "object_bytes")
 HEADINGS = {"base": "base", "head": "head", "delta": "delta", "object_bytes": "object"}

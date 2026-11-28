@@ -61,6 +61,7 @@ NO_MAIN_OBJECTS = "main has published no LumiLang objects for this image yet"
 OBJECTS = "lumilang_objects_code"   # sizerecords' metric of the code of the `lumilang` component's objects compiled alone (tools/lumilangobjects.py)
 LINKED = "linked image"
 PROXY = "LumiLang objects, not the linked image"   # a chip no image was built for: the change is the objects' alone, LVGL's taken as 0
+SHADER = "shader"   # sizerecords' metric of the paint shader per kind (tools/shader_census.py), measured alike from an image's build and the LumiLang objects
 OLD_MAIN_FIGURE = "main's figure for this image is from {sha}: its leg left none at the published commit, so a change is not read against it"
 MAIN_EVENTS = ("push", "schedule", "workflow_dispatch")
 WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's run of its base to publish; main's run takes about 8 minutes
@@ -189,9 +190,12 @@ def cap_figures(chips, records, main_records, caps, objects=()):
 
 
 def proxy_views(records, objects, main_records, by_objects):
-    """(the head's records, main's records) to compare: the LumiLang objects only for a chip no image was built for, never beside a linked chip's."""
+    """(the head's records, main's records) to compare: the LumiLang objects only for a chip no image was built for, never beside a linked chip's;
+    the shader kinds only of a chip both measured, so a side that left none reads as unmeasured, not as a fall to 0 or a rise from it."""
     head = [row for row in records if row["metric"] != OBJECTS] + [row for row in objects if row["chip"] in by_objects]
-    main = [row for row in main_records if (row["metric"] == OBJECTS) == (row["chip"] in by_objects)]
+    shaded = {row["chip"] for row in head if row["metric"] == SHADER} & {row["chip"] for row in main_records if row["metric"] == SHADER}
+    head = [row for row in head if row["metric"] != SHADER or row["chip"] in shaded]
+    main = [row for row in main_records if (row["chip"] in shaded if row["metric"] == SHADER else (row["metric"] == OBJECTS) == (row["chip"] in by_objects))]
     return head, main
 
 
@@ -299,7 +303,7 @@ def comment_body(report):
     shown, cut = dict(report), 0
     while True:
         body = _body(shown, cut)
-        parts = [row for row in shown["changes"] if "part" in row]
+        parts = [row for row in shown["changes"] if "part" in row and row["metric"] != SHADER]
         if len(body) <= COMMENT_LIMIT or not parts:
             return body
         smallest = min(parts, key=lambda row: abs(row["delta"]))
@@ -327,11 +331,29 @@ def moved_table(report):
                     + (sizerecords.bytes_text(flash[row['chip']], True) if row['chip'] in flash else "not built") + " |" for row in shown]
 
 
+def shader_table(report, budget=None):
+    """Per chip whose paint shader moved: each kind that moved and the total, main -> head against its budget (tools/shader_census.py). @req CAP-14"""
+    import shader_census
+    budget = budget or shader_census.read_budget()
+    moved = [row for row in report["changes"] if row["metric"] == SHADER]
+    if not moved:
+        return []
+    lines = ["", f"**Paint shader per kind** (object bytes of lumilang.c.obj, soft budget `benchmarks/{shader_census.BUDGET.name}`: over it warns):", "",
+             "| chip | kind | main -> head | budget |", "|---|---|---:|---:|"]
+    for row in moved:
+        kind = row.get("part")
+        limit = (budget["kinds"].get(kind, {}).get("budget", {}) if kind else budget["total"]).get(row["chip"])
+        over = f", **{row['head'] - limit:,} B over**" if limit is not None and row["head"] > limit else ""
+        lines.append(f"| {row['chip']} | {kind or '**total**'} | {row['base']:,} -> {row['head']:,} B ({row['delta']:+,} B) | "
+                     + (f"{limit:,} B{over}" if limit is not None else "none") + " |")
+    return lines
+
+
 def _body(report, cut):
     data = {**report, **({"parts_cut": cut} if cut else {})}
     totals = sum("part" not in row for row in report["changes"])
     lines = [MARKER.format(head=report["head"], base=report["base"] or "none"),
-             f"**size report** for `{report['head'][:8]}` against main `{(report['figures_at'] or 'none')[:8]}`", ""] + moved_table(report)
+             f"**size report** for `{report['head'][:8]}` against main `{(report['figures_at'] or 'none')[:8]}`", ""] + moved_table(report) + shader_table(report)
     lines += [""] + [f"- **{problem}**" for problem in report["problems"]]
     lines += ["", f"<details><summary>full report: {totals} total(s) and {len(report['changes']) - totals} part(s) moved on "
               f"{len(report['measured'])} measured image(s)</summary>", "",
@@ -865,10 +887,36 @@ def selftest_publish():
     ]
 
 
+def _shader(chip, radial):
+    return sizerecords.part_records(chip, SHADER, {"pipeline": 9000, "radial": radial})
+
+
+def selftest_shader():
+    """The paint shader's kinds main -> head against a made-up budget, for a linked chip and one judged on its LumiLang objects (CAP-14)."""
+    budget = {"total": {"esp32s3": 11500, "esp32p4": 11500}, "kinds": {"radial": {"budget": {"esp32s3": 2048, "esp32p4": 2048}}}}
+    main = {**SELF_MAIN, "records": SELF_MAIN["records"] + _shader("esp32s3", 2000) + _shader("esp32p4", 2000)}
+    linked = build_report((["esp32s3"], [], _figures("esp32s3") + _shader("esp32s3", 2300)), main, HEAD, BASE, ["esp32s3"], SELF_CAPS)
+    table = shader_table(linked, budget)
+    proxy = build_report(([], [], _shader("esp32p4", 1900)), main, HEAD, BASE, ["esp32p4"], SELF_CAPS, _objects("esp32p4", 30000))
+    unmeasured = build_report((["esp32s3"], [], _figures("esp32s3")), main, HEAD, BASE, ["esp32s3"], SELF_CAPS)
+    unpublished = build_report((["esp32s3"], [], _figures("esp32s3") + _shader("esp32s3", 2300)), SELF_MAIN, HEAD, BASE, ["esp32s3"], SELF_CAPS)
+    return [
+        ("a kind that moved shows main -> head and its budget, and says how far over it is",
+         "| esp32s3 | radial | 2,000 -> 2,300 B (+300 B) | 2,048 B, **252 B over** |" in table),
+        ("the shader total shows against the chip's total budget", "| esp32s3 | **total** | 11,000 -> 11,300 B (+300 B) | 11,500 B |" in table),
+        ("a kind that did not move is not listed", not any("pipeline" in line for line in table)),
+        ("a chip judged on its LumiLang objects compares its kinds with main's",
+         [(row["part"], row["delta"]) for row in proxy["changes"] if row["metric"] == SHADER and "part" in row] == [("radial", -100)]),
+        ("a leg that measured no shader shows no fall to 0", not any(row["metric"] == SHADER for row in unmeasured["changes"])),
+        ("a main that published no shader shows no rise from 0", not any(row["metric"] == SHADER for row in unpublished["changes"])),
+        ("the comment carries the table", "**Paint shader per kind**" in _body(linked, 0)),
+    ]
+
+
 def selftest():
     report, cases = selftest_report()
     cases += (selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
-              + selftest_proxy() + selftest_proxy_gate())
+              + selftest_proxy() + selftest_proxy_gate() + selftest_shader())
     bad = [name for name, ok in cases if not ok]
     for name in bad:
         print(f"BAD {name}")
