@@ -51,7 +51,7 @@ import json
 import re
 import sys
 
-CCACHE_FILES = ["k8s/esp32-lab/lab-template.yml", "k8s/esp32-lab/tiny-template.yml"]
+CCACHE_FILES = ["k8s/esp32-lab/ccache-tune.frag"]   # both templates splice it
 SEED_TEMPLATES = ["k8s/esp32-lab/tiny-template.yml", "k8s/esp32-lab/lab-template.yml", "k8s/esp32-lab/seed-shared.frag"]
 
 
@@ -73,7 +73,7 @@ def check_ccache_config(files=CCACHE_FILES):
         if text is None:
             out.append({"file": path, "status": "unreadable"})
             continue
-        has_content_check = "compiler_check=content" in text
+        has_content_check = re.search(r'compiler_check="?(content|%compiler% -v)', text) is not None   # mtime was the bug
         pinned_2g = bool(re.search(r"max_size[=: ]+2G\b", text))
         out.append({
             "file": path,
@@ -205,7 +205,16 @@ def _unhealthy(marker_results):
     return [r for r in marker_results if bad(r)]
 
 
+def warn_cpu_budget():
+    """A lab past its daily CPU budget is told on stderr, never failed."""
+    from labcpu import warning
+    over = warning()
+    if over:
+        print(over, file=sys.stderr)
+
+
 def cmd_check(args):
+    warn_cpu_budget()
     ccache = check_ccache_config()
     markers = check_seed_marker_gating()
     unhealthy_markers = _unhealthy(markers)
@@ -216,7 +225,7 @@ def cmd_check(args):
                            "all_healthy": all_healthy}, indent=2))
         return 0 if all_healthy else 1
 
-    print("ccache config (compiler_check=content, max_size not stuck at the old 2G pin):")
+    print("ccache config (compiler_check by content or `%compiler% -v`, max_size not stuck at the old 2G pin):")
     for c in ccache:
         print(f"  {c['file']}: {'OK' if c.get('healthy') else 'REGRESSED'}")
     print()
