@@ -8,6 +8,7 @@ static frame, and the corpus data it is chosen and validated from.
     benchset.py variants PROFILE --out FILE                                    which documents differ most under density 2 and e-paper
     benchset.py replay REF... --tree WORKTREE --items FILE --out DIRECTORY     the corpus at each ref of a list
     benchset.py validate PROFILE --pairs FILE --out FILE [--grow N]            replayed changes against the band and each tier
+    benchset.py affected BASE..HEAD [--profile FILE] [--limit 10]             the documents whose profiled functions the diff touches
 
 The sets are benchmarks/bench-set/quick.txt and benchmark.txt: one document path a line, `EMPTY` the empty document.
 `bench` measures each document in the render harness' own `--phases` stages by callgrind Ir [host, 480x480]: build,
@@ -16,8 +17,9 @@ which draws no pixel unless the document animates). On the documents that drag, 
 steps: a drag frame (`--drag-xy`), a scroll step (`--sweep`), an animation frame and an ease frame (an intro or settle
 frame that drew). An Ir count divided by 2,500,000 is a proto frame. With `--base FILE` (a file `bench --out` wrote at
 the base) it prints the band's report form: every row slower than base, in Ir and in its share of the row. MEASURING.md
-says how the sets are chosen and what a replay shows.
-@req MEA-13
+says how the sets are chosen and what a replay shows. `bench` and `profile` look every row up in tools/benchcache.py's store
+first (`--no-cache`: measure every row fresh); a `profile` of the whole corpus needs `--ready` and runs once per build.
+@req MEA-13 @req MEA-21
 """
 import argparse
 import collections
@@ -27,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -34,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import benchnode  # noqa: E402
 import lvbase  # noqa: E402  the band's own builds, documents, patches and report lines
+import benchcache  # noqa: E402
 
 SET_DIRECTORY = ROOT / "benchmarks" / "bench-set"
 TIERS = ("quick", "benchmark")
@@ -45,6 +49,12 @@ DUMPS = [f"--dump-before=ph_{phase}*" for phase in PHASES]
 
 
 RUNNING = [0]   # callgrind runs of this process now: its own share of the node's load
+CACHE = benchcache.Cache("benchset", enabled=False, quiet=True)
+SCRIPTS = (Path(__file__).resolve(), Path(lvbase.__file__).resolve())
+
+
+def tool_inputs(**inputs):
+    return dict(inputs, scripts=benchcache.tool_digest(*SCRIPTS))
 
 
 def wait_for_load(limit=LOAD_LIMIT):
@@ -126,24 +136,38 @@ def item_command(tree, binaries, item):
 
 
 def render_report(reported):
-    """What a row keeps of the render's own @@PHASES line: the nodes, the frames' counts and the heap peak [host]."""
-    report = {key: reported.get(key) for key in ("nodes", "records", "draw_px", "intro", "settle", "steady")}
+    """What a row keeps of the render's own @@PHASES line: the nodes, the frames' counts and the heap peak [host]; the frames'
+    wall times (`*_ns`) stay out, as a row holds only what a second run gives again."""
+    def counts(value):
+        return {name: figure for name, figure in value.items() if not name.endswith("_ns")} if isinstance(value, dict) else value
+    report = {key: counts(reported.get(key)) for key in ("nodes", "records", "draw_px", "intro", "settle", "steady")}
     report["heap_peak"] = max((value.get("heap_peak", 0) for value in reported.values() if isinstance(value, dict)), default=0)
     return report
 
 
 def profile_row(tree, binaries, item, scratch, functions=True):
     """One callgrind run of the phases of ITEM: totals, function profile and the render's own line."""
-    output = scratch / f"bs-{os.getpid()}-{abs(hash(json.dumps(item, sort_keys=True)))}.out"
-    try:
-        ran = lvbase.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *DUMPS, *item_command(tree, binaries, item),
-                          "--doc", str(item["document"]), "--phases", "1"], tree, timeout=1800, environment=lvbase.MEASURED)
-    except subprocess.TimeoutExpired:
-        return {"status": "timeout"}
-    reported = lvbase.phases_line(ran.stdout + ran.stderr)
-    totals, by_phase = phase_costs(output)
-    for path in part_files(output):
-        path.unlink(missing_ok=True)
+    binary = Path(item.get("binary") or binaries["native"])
+    command = [*item_command(tree, binaries, item), "--doc", str(item["document"]), "--phases", "1"]
+    def inputs():
+        return tool_inputs(binary=benchcache.file_digest(binary), command=command, dumps=DUMPS, functions=functions,
+                           environment=lvbase.MEASURED, platform=benchcache.platform_digest({"binary": binary}, "binary"),
+                           valgrind=lvbase.valgrind_version(), tier="host callgrind")
+    return CACHE.measured("phases-row", f"{item['document']}{' ' + ' '.join(item.get('args', [])) if item.get('args') else ''} phases",
+                          inputs, lambda _: phases_run(tree, command, item, scratch, functions), tree=tree, declared=[binary],
+                          traced=lambda traced: lvbase.run(command, tree, timeout=300, environment=dict(lvbase.MEASURED, **traced)))
+
+
+def phases_run(tree, command, item, scratch, functions):
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:   # one directory a run: no stale part of an earlier one is summed
+        output = Path(directory) / "callgrind.out"
+        try:
+            ran = lvbase.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *DUMPS, *command], tree, timeout=1800,
+                             environment=lvbase.MEASURED)
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout"}
+        reported = lvbase.phases_line(ran.stdout + ran.stderr)
+        totals, by_phase = phase_costs(output)
     row = {phase: totals.get(phase) for phase in PHASES}
     row["status"] = "ok" if reported and reported.get("ok") and row["build"] and row["draw"] else lvbase.outcome(ran, reported)
     if row["status"] == "ok":
@@ -174,6 +198,16 @@ def corpus_items(tree, only=(), patches=None):
 def pick_patch(tree, binaries, name):
     """The band's patch (a scalar state key whose change draws pixels), else a key the document reads that a patch of 1 or
     40 makes draw: a document without a state file gets a patch too."""
+    def inputs():
+        return tool_inputs(binary=benchcache.file_digest(binaries["native"]), document=str(lvbase.corpus_document(tree, name)),
+                           state=lvbase.state_text(tree, name), environment=benchcache.environment_digest(lvbase.ENVIRONMENT),
+                           platform=benchcache.platform_digest(binaries, "native"))
+    figures = CACHE.measured("patch-pick", f"{name} patch", inputs, lambda traced: {"status": "ok", "patch": any_drawing_patch(tree, binaries, name, traced)},
+                             tree=tree, declared=[binaries["native"]], keep=lambda figures: figures["patch"] is not None)
+    return figures["patch"]
+
+
+def any_drawing_patch(tree, binaries, name, traced):
     found = lvbase.pick_patch(tree, binaries, name)
     if found or name == "EMPTY":
         return found
@@ -187,7 +221,8 @@ def pick_patch(tree, binaries, name):
         for value in (1, 40):
             after = json.dumps(dict(base, **{key: value}))
             ran = lvbase.run([str(binaries["native"].relative_to(tree)), "--size", "480x480", *lvbase.COMMON, "--state", json.dumps(base),
-                              "--again-state", after, "--doc", str(lvbase.corpus_document(tree, name)), "--phases", "1"], tree, timeout=300)
+                              "--again-state", after, "--doc", str(lvbase.corpus_document(tree, name)), "--phases", "1"], tree, timeout=300,
+                             environment=dict(lvbase.ENVIRONMENT, **traced))
             reported = lvbase.phases_line(ran.stdout + ran.stderr)
             if reported and reported.get("settle", {}).get("px", 0) > 0:
                 return [key, after]
@@ -219,10 +254,33 @@ def read_compressed(path):
         return json.load(handle)
 
 
+def sweep_marker(tree, options):
+    """The marker of a whole-corpus profile of this build (the tracked tree and its native renderer), or None for a part of the
+    corpus; exits when --ready is missing or the build was swept already."""
+    if options.only:
+        return None
+    if not options.ready:
+        sys.exit("benchset profile: a profile of the whole corpus runs once per pull request head, before ready: pass --ready, "
+                 "or --only DOCUMENTS (`benchset.py affected` names them)")
+    store = benchcache.store_root()
+    if store is None:
+        sys.exit(f"benchset profile: no store ({benchcache.DEFAULT_STORE} or BENCH_CACHE_DIR) to record the sweep in")
+    native = tree / "tools/wasmsim/build/native/render"
+    tracked, _ = benchcache.tracked_tree(tree)
+    key = benchcache.digest_text({"tracked": tracked, "native": benchcache.file_digest(native), "figures": options.figures})
+    marker = store / "sweeps" / f"{key}.json"
+    done = benchcache.read_json(marker)
+    if done:
+        sys.exit(f"benchset profile: this build's whole corpus was profiled {done['made']} in {done['lab']} (into {done['out']}): "
+                 "a second sweep is refused")
+    return marker
+
+
 def command_profile(options):
     tree = Path(options.tree).resolve()
     scratch = tree / ".tmp" / "benchset"
     scratch.mkdir(parents=True, exist_ok=True)
+    marker = sweep_marker(tree, options)
     started = time.time()
     items = json.loads(Path(options.items).read_text()) if options.items else corpus_items(tree, lvbase.parse_only(options.only))
     items = {name: item for name, item in items.items() if lvbase.selected(name, lvbase.parse_only(options.only))}
@@ -232,6 +290,11 @@ def command_profile(options):
     write_compressed(options.out, data)
     failed = [name for name, row in rows.items() if row["status"] not in ("ok", "refused")]
     print(f"benchset: {len(rows)} documents in {data['minutes']} min, {len(failed)} failed {failed[:10]}")
+    if marker and not failed:
+        benchcache.write_once(marker, {"made": data["made"], "lab": benchcache.lab_name(), "out": str(Path(options.out).resolve())})
+        stored = coverage_path(benchcache.tracked_tree(tree)[0])
+        if stored and not options.figures:
+            benchcache.write_over(stored, coverage_of(data))
     return 1 if failed else 0
 
 
@@ -876,6 +939,127 @@ def print_validation(report):
     return 0
 
 
+# ---------------------------------------------------------------- affected: the documents a diff can move
+
+CODE_SUFFIXES = (".c", ".inc")
+# Files a render reads or is built from beyond the engine's functions: a change there may move any row.
+BUILD_INPUTS = re.compile(r"(\.h$|CMakeLists\.txt$|\.cmake$|sdkconfig|^lumilang/render_harness/build\.py$|^tools/wasmsim/|^lumilang/lib/|"
+                          r"^panel/managed_components/|^lumilang/fonts/|^lumilang/themes/)")
+DOCUMENT_SUFFIXES = (".lumi.json", ".state.json")
+
+
+def changed_lines(tree, base, head):
+    """{path: (lines changed at BASE, lines changed at HEAD)} of the diff BASE..HEAD."""
+    diff = lvbase.git(tree, "diff", "-U0", "--no-color", "--no-renames", base, head)
+    changed, path = {}, None
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            path = line.split(" b/", 1)[1]
+            changed[path] = (set(), set())
+        found = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+        if found and path:
+            for side, start, count in ((0, found[1], found[2]), (1, found[3], found[4])):
+                first, many = int(start), 1 if count is None else int(count)
+                changed[path][side].update(range(first, first + many) if many else {first})
+    return changed
+
+
+def touched_functions(text, lines):
+    """(names of the functions whose definition holds one of LINES, whether a line lies outside every function)."""
+    import loopscan
+    tokens, _ = loopscan.lex(text)
+    spans = [(name, tokens[first][2], tokens[close][2]) for name, first, _, close in loopscan.definitions(tokens)]
+    names = {name for name, first, last in spans if any(first <= line <= last for line in lines)}
+    outside = any(not any(first <= line <= last for _, first, last in spans) for line in lines)
+    return names, outside
+
+
+def code_change(tree, path, sides):
+    """(the functions a C file's changed lines fall in on either side, whether one falls outside every function)."""
+    functions, outside = set(), False
+    for reference, lines in sides:
+        shown = subprocess.run(["git", "-C", str(tree), "show", f"{reference}:{path}"], capture_output=True, text=True, check=False)
+        if shown.returncode and "does not exist" not in shown.stderr and "exists on disk, but not in" not in shown.stderr:
+            sys.exit(f"benchset affected: git show {reference}:{path} failed: {shown.stderr.strip()[:200]}")
+        text = shown.stdout if not shown.returncode else ""   # a file the diff adds or deletes has no text on that side
+        if lines and text:
+            names, beyond = touched_functions(text, lines)
+            functions |= names
+            outside |= beyond
+    return functions, outside
+
+
+def affected_documents(tree, base, head, coverage):
+    """(documents ranked by how much of their Ir the touched functions hold, why each, the reason to fall back or None)."""
+    functions, documents, unattributed = set(), {}, []
+    for path, (old, new) in changed_lines(tree, base, head).items():
+        if path.endswith(DOCUMENT_SUFFIXES):
+            documents[path.replace(".state.json", ".lumi.json")] = "the diff changes the document"
+        elif path.endswith(CODE_SUFFIXES):
+            names, outside = code_change(tree, path, ((base, old), (head, new)))
+            functions |= names
+            unattributed += [f"{path} (a change outside every function body)"] if outside else []
+        elif BUILD_INPUTS.search(path):
+            unattributed.append(path)
+    unprofiled = sorted(name for name in functions if not any(name in held for held in coverage.values()))
+    if unprofiled:
+        unattributed.append(f"functions no profiled document runs, inlined or new: {', '.join(unprofiled[:6])}")
+    shares = collections.Counter()
+    for document, held in coverage.items():
+        for name in functions & held.keys():
+            shares[document] += held[name]
+    for document, _ in shares.most_common():
+        documents.setdefault(document, "runs " + ", ".join(sorted(functions & coverage[document].keys())[:4]))
+    return documents, "; ".join(unattributed) or None
+
+
+def coverage_of(profile):
+    """{document: {function: its largest share of a phase's Ir}} of a profile's rows; callgrind's `'N` suffix of a recursion
+    level dropped."""
+    coverage = {}
+    for name, row in profile["rows"].items():
+        held = {}
+        for phase, functions in (row.get("functions") or {}).items():
+            total = phase_total(row, phase) or 1
+            for function, own in functions.items():
+                function = function.split("'")[0]
+                if own > 0:
+                    held[function] = max(held.get(function, 0.0), own / total)
+        if held:
+            coverage[name] = held
+    return coverage
+
+
+def coverage_path(git_tree):
+    """Where the coverage map of the tracked tree GIT_TREE is kept in the store, or None without a store."""
+    store = benchcache.store_root()
+    return store / "coverage" / f"{git_tree}.json" if store else None
+
+
+def command_affected(options):
+    tree = Path(options.tree).resolve()
+    base, _, head = options.range.partition("..")
+    head = head or "HEAD"
+    stored = coverage_path(lvbase.git(tree, "rev-parse", f"{base}^{{tree}}"))
+    if options.profile:
+        coverage = coverage_of(read_compressed(options.profile))
+    elif stored and stored.is_file():
+        coverage = json.loads(stored.read_text())
+    else:
+        sys.exit(f"benchset affected: no coverage map of {base} in the store ({stored}): run `benchset.py profile --ready` there, "
+                 "or pass --profile FILE")
+    documents, fall_back = affected_documents(tree, base, head, coverage)
+    if fall_back:
+        documents = {name: "the benchmark tier" for name in read_tier("benchmark")}
+    picked = list(documents)[:options.limit]
+    print(f"benchset affected {base}..{head}: {len(documents)} documents, the first {len(picked)} measured"
+          + (f"; falls back to the benchmark tier: {fall_back}" if fall_back else ""))
+    for name in picked:
+        print(f"  {name}: {documents[name]}")
+    print("--only " + ",".join(picked))
+    return 0
+
+
 # ---------------------------------------------------------------- the bench: a tier's documents in every phase
 
 def build_motion_binary(tree, twice=False):
@@ -898,13 +1082,23 @@ def motion_command(binary, tree, item, kind, gesture):
 
 def motion_total(tree, binary, item, kind, gesture, scratch):
     """(callgrind Ir inside the harness' own drag_frame / sweep_step symbol, the steps its output reports, the exit code)."""
-    output = scratch / f"bm-{os.getpid()}-{abs(hash((str(item['document']), kind, gesture)))}.out"
-    ran = lvbase.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *motion_command(binary, tree, item, kind, gesture)],
-                     tree, timeout=1800, environment=lvbase.MEASURED)
-    try:
+    command = motion_command(binary, tree, item, kind, gesture)
+    def inputs():
+        return tool_inputs(binary=benchcache.file_digest(binary), command=command, environment=lvbase.MEASURED,
+                           platform=benchcache.platform_digest({"binary": binary}, "binary"), valgrind=lvbase.valgrind_version(),
+                           tier="host callgrind tier-2")
+    figures = CACHE.measured("motion-row", f"{item['document']} {kind} {gesture}", inputs,
+                             lambda _: dict(zip(("total", "steps", "code"), motion_run(tree, command, item, kind, gesture, scratch)), status="ok"),
+                             tree=tree, declared=[binary], keep=lambda figures: figures["code"] == 0 and figures["total"] > 0,
+                             traced=lambda traced: lvbase.run(command, tree, timeout=300, environment=dict(lvbase.MEASURED, **traced)))
+    return figures["total"], figures["steps"], figures["code"]
+
+
+def motion_run(tree, command, item, kind, gesture, scratch):
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:
+        output = Path(directory) / "callgrind.out"
+        ran = lvbase.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *command], tree, timeout=1800, environment=lvbase.MEASURED)
         _, called = read_costs(output)
-    finally:
-        output.unlink(missing_ok=True)
     symbol = "drag_frame" if kind == "drag" else "sweep_step"
     found = re.search(r'^@@SWEEP \{"steps":(\d+)', ran.stdout, re.M)
     steps = DRAG_FRAMES if kind == "drag" else int(found.group(1)) if found else 0
@@ -1226,6 +1420,7 @@ def arguments(argv=None):
     profile.add_argument("--only", default="")
     profile.add_argument("--items", help="a stored items file (documents, states, patches) instead of picking patches again")
     profile.add_argument("--figures", action="store_true")
+    profile.add_argument("--ready", action="store_true", help="the one whole-corpus profile of a pull request head, before ready")
     profile.add_argument("--jobs", type=int, default=4)
     select = sub.add_parser("select", help="the tiers from a profile: a greedy weighted cover")
     select.add_argument("profile")
@@ -1266,13 +1461,23 @@ def arguments(argv=None):
     bench.add_argument("--no-variants", action="store_true", help="leave out the density 2, e-paper and round runs")
     bench.add_argument("--no-wasm", action="store_true", help="leave out the wasm32 heap figures")
     bench.add_argument("--jobs", type=int, default=4)
+    affected = sub.add_parser("affected", help="the documents whose profiled functions a diff BASE..HEAD touches")
+    affected.add_argument("range", metavar="BASE..HEAD")
+    affected.add_argument("--tree", default=str(ROOT))
+    affected.add_argument("--profile", help="a `profile` file of BASE (default: the coverage map its --ready sweep stored)")
+    affected.add_argument("--limit", type=int, default=10)
+    for command in (profile, variants, replay, bench):
+        command.add_argument("--no-cache", action="store_true", help="measure every row fresh and store nothing (benchcache.py)")
     return parser.parse_args(argv)
 
 
 def main(argv=None):
+    global CACHE
     argv = benchnode.refuse_remote_lab(sys.argv[1:] if argv is None else argv, ("profile", "replay", "variants", "bench"), "benchset")
     options = arguments(argv)
-    return {"profile": command_profile, "bench": command_bench, "replay": command_replay, "select": command_select, "variants": command_variants,
+    if options.command in ("profile", "variants", "replay", "bench"):
+        CACHE = lvbase.CACHE = benchcache.tool_cache("benchset", enabled=not options.no_cache)
+    return {"affected": command_affected, "profile": command_profile, "bench": command_bench, "replay": command_replay, "select": command_select, "variants": command_variants,
             "validate": command_validate}[options.command](options)
 
 

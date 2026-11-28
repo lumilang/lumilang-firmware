@@ -3,6 +3,7 @@
 @req MEA-13
 """
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -143,6 +144,82 @@ class Features(unittest.TestCase):
         self.assertIn("gradient-radial", found)
         self.assertIn("shadow", found)
         self.assertNotIn("gradient-conic", found)
+
+
+ENGINE = """static int paint(int x)
+{
+    return x + 1;
+}
+
+static int layout(int y)
+{
+    return y * 2;
+}
+"""
+
+
+class RowReport(unittest.TestCase):
+    def test_a_row_keeps_the_frames_counts_and_not_their_wall_times(self):
+        report = benchset.render_report({"nodes": 3, "intro": {"drew": 2, "px": 10, "med_ns": 18629, "sum_ns": 3495302},
+                                         "build": {"heap_peak": 40}})
+        self.assertEqual(report["intro"], {"drew": 2, "px": 10})
+        self.assertEqual(report["heap_peak"], 40)
+
+
+class Affected(unittest.TestCase):
+    """The documents a diff can move, from the functions its hunks fall in and a base's coverage map."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.tree = Path(self.scratch.name)
+        self.git("init", "-q")
+        (self.tree / "lumilang").mkdir()
+        (self.tree / "lumilang" / "engine.c").write_text(ENGINE)
+        (self.tree / "README.md").write_text("words\n")
+        self.commit("base")
+        self.coverage = {"a.lumi.json": {"paint": 0.4}, "b.lumi.json": {"layout": 0.2, "paint": 0.01}, "c.lumi.json": {"other": 0.5}}
+
+    def tearDown(self):
+        self.scratch.cleanup()
+
+    def git(self, *words):
+        return subprocess.run(["git", "-C", str(self.tree), "-c", "user.email=test@example.invalid", "-c", "user.name=test", *words],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def affected(self, edit):
+        base = self.git("rev-parse", "HEAD")
+        edit()
+        head = self.commit("head")
+        return benchset.affected_documents(self.tree, base, head, self.coverage)
+
+    def test_a_change_inside_one_function_names_its_documents_heaviest_first(self):
+        documents, fall_back = self.affected(lambda: (self.tree / "lumilang" / "engine.c").write_text(ENGINE.replace("x + 1", "x + 2")))
+        self.assertIsNone(fall_back)
+        self.assertEqual(list(documents), ["a.lumi.json", "b.lumi.json"])
+
+    def test_a_change_outside_every_function_falls_back_to_the_benchmark_tier(self):
+        documents, fall_back = self.affected(lambda: (self.tree / "lumilang" / "engine.c").write_text("static int table[2];\n" + ENGINE))
+        self.assertIn("outside every function body", fall_back)
+
+    def test_a_header_change_falls_back(self):
+        _, fall_back = self.affected(lambda: (self.tree / "lumilang" / "engine.h").write_text("#define X 1\n"))
+        self.assertIn("lumilang/engine.h", fall_back)
+
+    def test_a_function_no_document_runs_falls_back(self):
+        self.coverage = {"a.lumi.json": {"layout": 0.4}}
+        _, fall_back = self.affected(lambda: (self.tree / "lumilang" / "engine.c").write_text(ENGINE.replace("x + 1", "x + 2")))
+        self.assertIn("paint", fall_back)
+
+    def test_a_documentation_change_moves_nothing_and_a_document_change_names_itself(self):
+        documents, fall_back = self.affected(lambda: (self.tree / "README.md").write_text("more words\n"))
+        self.assertEqual((documents, fall_back), ({}, None))
+        documents, _ = self.affected(lambda: (self.tree / "d.state.json").write_text("{}"))
+        self.assertEqual(list(documents), ["d.lumi.json"])
 
 
 if __name__ == "__main__":

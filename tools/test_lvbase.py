@@ -121,6 +121,30 @@ class Make(unittest.TestCase):
             self.assertFalse((store / ("b" * 12)).exists())
 
 
+class Worktree(unittest.TestCase):
+    def test_a_prose_only_commit_keeps_the_path_of_the_one_before(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repository = Path(scratch) / "repository"
+            for name in ("src/a.c", "docs/a.md", "requirements/MEA-1.md"):
+                (repository / name).parent.mkdir(parents=True, exist_ok=True)
+                (repository / name).write_text("one\n")
+            git = lambda *words: lvbase.git(repository, *words)  # noqa: E731
+            git("init", "-q")
+            commits = []
+            for name in (None, "docs/a.md", "requirements/MEA-1.md", "src/a.c"):
+                if name:
+                    (repository / name).write_text(f"{name} two\n")
+                git("add", "-A")
+                git("-c", "user.email=test@example.invalid", "-c", "user.name=test", "commit", "-q", "-m", "step")
+                commits.append(git("rev-parse", "HEAD"))
+            with mock.patch.object(lvbase, "require_room"):
+                paths = [lvbase.worktree(repository, commit, Path(scratch) / "scratch")[0] for commit in commits]
+            self.assertEqual(len({paths[0], paths[1], paths[2]}), 1, "a prose-only commit moved the build's path")
+            self.assertNotEqual(paths[3], paths[0], "a source change kept the build's path")
+            self.assertEqual(lvbase.git(paths[0], "rev-parse", "HEAD"), commits[2])
+            self.assertEqual((paths[0] / "requirements/MEA-1.md").read_text(), "requirements/MEA-1.md two\n")
+
+
 class HostBuild(unittest.TestCase):
     def test_the_host_compiler_leaves_the_tree_path_out_of_file_names(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -159,9 +183,9 @@ class LabState(unittest.TestCase):
     def test_a_measured_run_sees_only_measured_whatever_its_caller_holds(self):
         seen = []
         done = subprocess.CompletedProcess([], 0, stdout="", stderr="")
-        with mock.patch.dict(os.environ, {"PADDING": "x" * 4096, "TREE_TRACE": "1"}), \
-             mock.patch.object(lvbase.subprocess, "run", side_effect=lambda *a, **k: seen.append(k.get("env")) or done):
-            lvbase.callgrind_row(Path("/t"), {"native": Path("/t/host_render")}, Path("/t/d.json"), None, None, Path("/s"))
+        with mock.patch.dict(os.environ, {"PADDING": "x" * 4096, "TREE_TRACE": "1"}), tempfile.TemporaryDirectory() as scratch, \
+             mock.patch.object(lvbase.benchcache, "run", side_effect=lambda command, directory, environment, *_: seen.append(environment) or done):
+            lvbase.callgrind_row(Path("/t"), {"native": Path("/t/host_render")}, Path("/t/d.json"), None, None, Path(scratch))
             lvbase.wasm_ram(Path("/t"), {"runner": Path("/t/wasmrun"), "wasm": Path("/t/render.wasm")}, Path("d.json"), None, None)
         self.assertEqual(seen[0], lvbase.MEASURED)   # the callgrind run; seen[1] is callgrind_annotate's, not measured
         self.assertEqual(seen[-1], lvbase.MEASURED)

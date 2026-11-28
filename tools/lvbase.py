@@ -24,7 +24,10 @@ differs; it refuses when the head's host build ran in another lab state than the
 a file read outside the tree that differs, or another MEASURED), as a worktree of a ref at the base's path does not. `--only DOCS` (a file of paths, or a comma list of path parts) limits the band, RAM and corpus to those
 documents; `--image` also links both chips' images; esp32s3-4mb is built only when esp32c3-4mb rose by more than 128 B, or
 with `--both-chips`; `--parts` picks of chips,band,screens,ram,corpus.
-@req MEA-9
+Every row (a chip's build, the host build, a band run, a screen, a document's RAM, a document's picture at one size, a patch
+pick) is looked up in tools/benchcache.py's store first and printed `from the cache: ...` when it hits; `--no-cache` measures
+every row fresh and stores nothing.
+@req MEA-9 @req MEA-21
 """
 import argparse
 import concurrent.futures
@@ -42,11 +45,15 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
-import benchnode
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import benchcache  # noqa: E402
+import benchnode  # noqa: E402
 
 VERSION = 1
 PARTS = ("chips", "band", "screens", "ram", "corpus")
@@ -76,14 +83,29 @@ MEASURED = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 MEASURED_REQUIRED = True
 
 
+# The store rows are looked up in; main() turns it on, a library caller measures fresh.
+CACHE = benchcache.Cache("lvbase", enabled=False, quiet=True)
+SCRIPTS = (Path(__file__).resolve(),)
+
+
 class Refused(Exception):
     """A baseline that must not be stored, or a comparison that cannot be made."""
 
 
 def run(command, directory, timeout=3600, environment=None):
-    """A command under nice, its output captured."""
-    return subprocess.run(["nice", "-n", "10", *command], cwd=directory, capture_output=True, text=True, timeout=timeout,
-                          env=environment or ENVIRONMENT, check=False)
+    """A command under nice, its output captured and its CPU seconds metered."""
+    return benchcache.run(["nice", "-n", "10", *command], directory, environment or ENVIRONMENT, timeout)
+
+
+def tool_inputs(**inputs):
+    """The inputs every row of these tools shares: the scripts that read its figures, and the store's own version."""
+    return dict(inputs, scripts=benchcache.tool_digest(*SCRIPTS))
+
+
+@functools.lru_cache(maxsize=None)
+def valgrind_version():
+    """valgrind's version and the digest of its own files (the callgrind tool, its preloads, callgrind_annotate)."""
+    return [benchcache.command_version(["valgrind", "--version"]), benchcache.valgrind_files()]
 
 
 def git(tree, *words):
@@ -146,10 +168,11 @@ def native_for_compiler(tree, environment):
     return native, built_by, compiler
 
 
-def build_host(tree):
-    """The tree's render harness, native host_render and render.wasm with its runner, each by the tree's own build."""
+def build_host(tree, traced=None):
+    """The tree's render harness, native host_render and render.wasm with its runner, each by the tree's own build (TRACED: the
+    environment additions of a traced build)."""
     install_packages(tree)
-    environment = host_compiler(tree)
+    environment = dict(host_compiler(tree), **(traced or {}))
     built = run([sys.executable, "lumilang/render_harness/build.py"], tree, environment=environment)
     if built.returncode:
         raise Refused(f"render harness build failed: {built.stdout[-300:]}{built.stderr[-300:]}")
@@ -162,12 +185,65 @@ def build_host(tree):
     if carries_path(native, tree):
         raise Refused(f"{native} still names {tree}: its Ir would not compare with another tree's")
     built_by.write_text(compiler)
-    binaries = {"harness": tree / "lumilang/render_harness/build/render_harness", "native": native,
-                "wasm": tree / "tools/wasmsim/build/render.wasm", "runner": tree / "tools/wasmsim/build/wasmrun"}
+    binaries = host_paths(tree)
     missing = [name for name, path in binaries.items() if not path.is_file()]
     if missing:
         raise Refused(f"the host build left no {', '.join(missing)}")
     return binaries
+
+
+def host_paths(tree):
+    return {"harness": tree / "lumilang/render_harness/build/render_harness", "native": tree / "tools/wasmsim/build/native/render",
+            "wasm": tree / "tools/wasmsim/build/render.wasm", "runner": tree / "tools/wasmsim/build/wasmrun"}
+
+
+class HostBuild(Mapping):
+    """build_host's binaries, known by digest from the store when it holds this tree's build: the build runs only when a row
+    misses and needs a binary, and must then give the stored digests."""
+
+    def __init__(self, tree):
+        self.tree, self.paths, self.built = tree, host_paths(tree), False
+        if not CACHE.enabled:
+            build_host(tree)
+            self.built, self.figures, self.state = True, None, build_state(tree)
+            return
+
+        def measure(traced):
+            # only a build from empty build directories is stored: an incremental one may keep objects of other flags
+            fresh = not any((tree / directory).exists() and any((tree / directory).iterdir()) for directory in STATE_DIRECTORIES)
+            build_host(tree, traced)
+            self.built = True
+            return {"status": "ok" if fresh else "incremental", "state": build_state(tree),
+                    "digests": {name: benchcache.file_digest(path) for name, path in self.paths.items()},
+                    "libraries": {name: sorted(benchcache.libraries(path)) for name, path in self.paths.items()}}
+        self.inputs = tool_inputs(compiler=benchcache.command_version(["cc", "--version"]),
+                                  environment=benchcache.environment_digest(host_compiler(tree)))
+        self.figures = CACHE.measured("host-build", "host build", self.inputs, measure, tree=tree, pin_tree=True)
+        self.state = self.figures["state"]
+
+    def digest(self, name):
+        return self.figures["digests"][name] if self.figures else benchcache.file_digest(self.paths[name])
+
+    def library_paths(self, name):
+        return self.figures["libraries"][name] if self.figures else sorted(benchcache.libraries(self.paths[name]))
+
+    def __getitem__(self, name):
+        if not self.built:
+            build_host(self.tree)
+            self.built = True
+            digests = {key: benchcache.file_digest(path) for key, path in self.paths.items()}
+            if digests != self.figures["digests"]:
+                family = CACHE.family_key("host-build", CACHE.full_inputs(self.inputs, self.tree, pin_tree=True))
+                CACHE.alarm(family, "host build", CACHE.lookup(family, self.tree) or {"made": "?", "lab": "?"}, {"digests": digests})
+                raise Refused("the host build's binaries differ from the digests the store held for this tree: "
+                              "the build key misses an input; measure again with --no-cache")
+        return self.paths[name]
+
+    def __iter__(self):
+        return iter(self.paths)
+
+    def __len__(self):
+        return len(self.paths)
 
 
 def build_state(tree):
@@ -242,11 +318,19 @@ def section_sizes(size_tool, path):
 
 
 def build_chip(tree, chip, image):
+    """One chip's figures, from the store when it holds this tree's build of them, with the minutes the build took (0: a hit)."""
+    started = time.time()
+    environment = dict(ENVIRONMENT, **({} if image else {"PLUGC_LUMILANG_OBJECTS": "1"}))
+    inputs = tool_inputs(chip=chip, image=image, set=list(SET), environment=benchcache.environment_digest(environment))
+    result = CACHE.measured("chip-build", f"{chip} build", inputs, lambda traced: chip_figures(tree, chip, image, dict(environment, **traced)),
+                            tree=tree, pin_tree=True)
+    return dict(result, minutes=round((time.time() - started) / 60, 1))
+
+
+def chip_figures(tree, chip, image, environment):
     """One chip's set configured afresh (a set keeps the environment it was configured in); lumilang.c.obj alone unless image."""
     set_directory = tree / "panel" / "sets" / chip / "lvbase"
     shutil.rmtree(set_directory, ignore_errors=True)
-    environment = dict(ENVIRONMENT, **({} if image else {"PLUGC_LUMILANG_OBJECTS": "1"}))
-    started = time.time()
     built = run([sys.executable, "plugin/plugc.py", "--target", chip, "build", *SET, "--name", "lvbase"], tree, environment=environment)
     if built.returncode:
         raise Refused(f"{chip} build failed: {built.stdout[-400:]}{built.stderr[-300:]}")
@@ -262,8 +346,7 @@ def build_chip(tree, chip, image):
     size_tool = re.sub(r"gcc$", "size", compiler)
     result = {"lumilang_object": object_sizes(size_tool, lumilang_object),
               "lumilang_object_md5": object_digest(re.sub(r"gcc$", "objcopy", compiler), lumilang_object),
-              "flags": compile_flags(command, tree), "compiler": run([compiler, "--version"], tree).stdout.splitlines()[0],
-              "minutes": round((time.time() - started) / 60, 1)}
+              "flags": compile_flags(command, tree), "compiler": run([compiler, "--version"], tree).stdout.splitlines()[0], "status": "ok"}
     if image:
         elf = next((path for path in set_directory.rglob("*.elf") if "bootloader" not in str(path)), None)
         if not elf:
@@ -282,11 +365,17 @@ def lowered(tree, source, key):
     if source is not None and source.is_relative_to(tree) and text == source.read_text():
         return source.relative_to(tree)
     relative = Path(".tmp") / "lvbase-docs" / key.replace("/", "__")
-    (tree / relative).parent.mkdir(parents=True, exist_ok=True)
-    (tree / relative).write_text(text)
+    target = tree / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() or target.read_text() != text:
+        # by rename: a band row of the same document on another thread may be reading the file now
+        scratch = target.with_name(f".{target.name}.{os.getpid()}.{threading.get_ident()}")
+        scratch.write_text(text)
+        os.replace(scratch, target)
     return relative
 
 
+@functools.lru_cache(maxsize=None)
 def corpus_document(tree, name):
     return lowered(tree, None if name == "EMPTY" else tree / name, "empty.lumi.json" if name == "EMPTY" else name)
 
@@ -333,6 +422,17 @@ def phases_line(output):
 
 def pick_patch(tree, binaries, name):
     """The first scalar state key whose change draws pixels: the band's patch for this document, stored with the band."""
+    document = corpus_document(tree, name)
+    def inputs():
+        return tool_inputs(binary=benchcache.binary_digest(binaries, "native"), document=str(document), state=state_text(tree, name),
+                           environment=benchcache.environment_digest(ENVIRONMENT), platform=benchcache.platform_digest(binaries, "native"))
+    figures = CACHE.measured("patch-pick", f"{name} patch", inputs, lambda traced: {"status": "ok", "patch": first_drawing_patch(tree, binaries, name, traced)},
+                             tree=tree, declared=[binary_paths(binaries)["native"]],
+                             keep=lambda figures: figures["patch"] is not None)
+    return figures["patch"]
+
+
+def first_drawing_patch(tree, binaries, name, traced):
     try:
         state = json.loads(state_text(tree, name) or "null")
     except ValueError:
@@ -345,7 +445,7 @@ def pick_patch(tree, binaries, name):
             continue
         after = json.dumps(dict(state, **{key: changed_value(value)}))
         ran = run([str(binaries["native"].relative_to(tree)), "--size", "480x480", *COMMON, "--state", json.dumps(state), "--again-state", after,
-                   "--doc", str(document), "--phases", "1"], tree, timeout=300)
+                   "--doc", str(document), "--phases", "1"], tree, timeout=300, environment=dict(ENVIRONMENT, **traced))
         found = phases_line(ran.stdout + ran.stderr)
         if found and found.get("settle", {}).get("px", 0) > 0:
             return [key, after]
@@ -357,24 +457,37 @@ def inclusive_ir(annotated, symbol):
     return int(found.group(1).replace(",", "")) if found else None
 
 
+def binary_paths(binaries):
+    """The binaries' paths without building them: a lazy build's, else the mapping itself."""
+    return binaries.paths if hasattr(binaries, "paths") else binaries
+
+
 def callgrind_row(tree, binaries, document, state, again, scratch, extra=()):
     """Inclusive Ir of the four phases of one render (`extra` its further arguments); status ok only when the render reported ok."""
-    output = scratch / f"cg-{os.getpid()}-{abs(hash((str(document), again, tuple(extra))))}.out"
-    command = [str(binaries["native"].relative_to(tree)), "--size", "480x480", *COMMON, *extra]
+    command = [str(binary_paths(binaries)["native"].relative_to(tree)), "--size", "480x480", *COMMON, *extra]
     if state is not None:
         command += ["--state", state]
     if again:
         command += ["--again-state", again]
-    try:
-        ran = run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *command, "--doc", str(document),
-                   "--phases", "1"], tree, timeout=1800, environment=MEASURED)
-    except subprocess.TimeoutExpired:
-        output.unlink(missing_ok=True)
-        return {"status": "timeout"}
-    reported = phases_line(ran.stdout + ran.stderr)
-    annotated = subprocess.run(["callgrind_annotate", "--inclusive=yes", "--threshold=100", str(output)],
-                               capture_output=True, text=True, check=False)
-    output.unlink(missing_ok=True)
+    command += ["--doc", str(document), "--phases", "1"]
+    def inputs():
+        return tool_inputs(binary=benchcache.binary_digest(binaries, "native"), command=command, environment=MEASURED,
+                           platform=benchcache.platform_digest(binaries, "native"), valgrind=valgrind_version(), tier="host callgrind")
+    return CACHE.measured("callgrind-row", f"{document}{' ' + ' '.join(extra) if extra else ''} band row", inputs,
+                          lambda _: callgrind_run(tree, binaries, command, scratch), tree=tree, declared=[binary_paths(binaries)["native"]],
+                          traced=lambda traced: run(command, tree, timeout=300, environment=dict(MEASURED, **traced)))
+
+
+def callgrind_run(tree, binaries, command, scratch):
+    binaries["native"]   # a lazy build runs now
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:   # one directory a run: no stale output of an earlier one
+        output = Path(directory) / "callgrind.out"
+        try:
+            ran = run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={output}", *command], tree, timeout=1800, environment=MEASURED)
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout"}
+        reported = phases_line(ran.stdout + ran.stderr)
+        annotated = benchcache.run(["callgrind_annotate", "--inclusive=yes", "--threshold=100", str(output)], None, ENVIRONMENT)
     if annotated.returncode:
         return {"status": f"callgrind_annotate {annotated.returncode}"}
     row = {phase: inclusive_ir(annotated.stdout, phase) for phase in PHASES}
@@ -419,13 +532,23 @@ def measure_band(tree, binaries, documents, patches, runs, jobs, scratch):
 
 def wasm_ram(tree, binaries, document, state, again):
     """LumiLang heap and LVGL pool after build and after the first draw, and the peak, from render.wasm's phases [wasm32]."""
+    paths = binary_paths(binaries)
     document = tree / document
-    command = [str(binaries["runner"]), "--dir", str(tree), "--dir", str(document.parent), "--", str(binaries["wasm"]),
+    command = [str(paths["runner"]), "--dir", str(tree), "--dir", str(document.parent), "--", str(paths["wasm"]),
                "--size", "480x480", *COMMON, "--doc", str(document), "--phases", "1"]
     if state is not None:
         command[-4:-4] = ["--state", state] + (["--again-state", again] if again else [])
+    def inputs():
+        return tool_inputs(runner=benchcache.binary_digest(binaries, "runner"), wasm=benchcache.binary_digest(binaries, "wasm"),
+                           command=[word.replace(str(tree), "<tree>") for word in command], environment=MEASURED, platform=benchcache.platform_digest(binaries, "runner"), tier="wasm32")
+    return CACHE.measured("wasm-ram", f"{document.relative_to(tree) if document.is_relative_to(tree) else document} RAM", inputs,
+                          lambda traced: wasm_run(binaries, command, tree, traced), tree=tree, declared=[paths["runner"], paths["wasm"]])
+
+
+def wasm_run(binaries, command, tree, traced):
+    binaries["wasm"]   # a lazy build runs now
     try:
-        ran = run(command, tree, timeout=600, environment=MEASURED)
+        ran = run(command, tree, timeout=600, environment=dict(MEASURED, **traced))
     except subprocess.TimeoutExpired:
         return {"status": "timeout"}
     boot = next((json.loads(line[6:])["used"] for line in ran.stdout.splitlines() if line.startswith("@@MEM ")), None)
@@ -473,19 +596,33 @@ def picture_hash(path):
 def measure_corpus(tree, binaries, documents, jobs, scratch, keep=None):
     """Every document at both sizes by the tree's corpus_parity.render: picture hash, dump rows, error, refusal."""
     parity = load_module(tree, "corpus_parity")
+    parity.subprocess = benchcache.MeteredSubprocess()
     directory = scratch / "corpus"
     directory.mkdir(parents=True, exist_ok=True)
+    parity_script = benchcache.file_digest(tree / "tools" / "corpus_parity.py") if (tree / "tools" / "corpus_parity.py").is_file() else None
 
-    def one(job):
-        name, size = job
-        stem = directory / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
+    def render(name, size, stem):
         picture, rows, error, refused = parity.render(tree, binaries["harness"], name, size, "rect", str(stem))
         case = {"error": error, "refused": refused, "rows": rows,
                 "pixels": picture_hash(picture) if picture.is_file() and not error else None}
         if keep and picture.is_file():
             shutil.copy2(picture, Path(keep) / picture.name)
         picture.unlink(missing_ok=True)
-        return case
+        return dict(case, status="ok" if not error else "error")
+
+    def one(job):
+        name, size = job
+        stem = directory / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
+        if keep:
+            return render(name, size, stem)
+        def inputs():
+            return tool_inputs(harness=benchcache.binary_digest(binaries, "harness"), name=name, size=size, shape="rect",
+                               document=benchcache.file_digest(tree / corpus_document(tree, name)), parity=parity_script,
+                               environment=benchcache.environment_digest(os.environ), platform=benchcache.platform_digest(binaries, "harness"))
+        paths = binary_paths(binaries)
+        case = CACHE.measured("corpus-picture", f"{name}@{size} picture", inputs, lambda _: render(name, size, stem), tree=tree,
+                              declared=[paths["harness"], Path(f"{stem}.d") / Path(name).name])
+        return {key: value for key, value in case.items() if key != "status"}
     jobs_list = [(name, size) for size in SIZES for name in documents]
     return {f"{name}@{size}": case for (name, size), case in zip(jobs_list, parallel(one, jobs_list, jobs))}
 
@@ -566,11 +703,15 @@ def prune(store, keep=KEEP_HEADS):
 # ---------------------------------------------------------------- make
 
 def worktree(repository, reference, scratch):
+    """A worktree at SHA, named by its tree without docs/ and requirements/: a commit that changes only those builds at the
+    path of the one before, which a build's key pins."""
     sha = git(repository, "rev-parse", f"{reference}^{{commit}}")
-    path = scratch / f"wt-{sha[:12]}"
+    path = scratch / f"wt-{benchcache.tracked_tree(repository, benchcache.BUILD_UNPINNED, commit=sha)[0][:12]}"
     if not path.is_dir():
         require_room(scratch)
         subprocess.run(["git", "-C", str(repository), "worktree", "add", "--detach", str(path), sha], capture_output=True, text=True, check=True)
+    elif git(path, "rev-parse", "HEAD") != sha:
+        subprocess.run(["git", "-C", str(path), "checkout", "-q", "--force", "--detach", sha], capture_output=True, text=True, check=True)
     return path, sha
 
 
@@ -607,8 +748,8 @@ def make(options):
             manifest["minutes"]["chips"] = round((time.time() - started) / 60, 1)
         if set(parts) - {"chips"}:
             started = time.time()
-            binaries = build_host(tree)
-            manifest["state"] = build_state(tree)
+            binaries = HostBuild(tree)
+            manifest["state"] = binaries.state
             manifest["minutes"]["host_build"] = round((time.time() - started) / 60, 1)
             measure_host_parts(tree, binaries, options, parts, stored, manifest, scratch)
         for part in parts:
@@ -877,9 +1018,9 @@ def compare_parts(tree, directory, parts, options, only, scratch, state=None):
     lines, started = [], time.time()
     if "chips" in parts:
         lines += compare_chips(tree, read_part(directory, "chips"), options)
-    binaries = build_host(tree) if set(parts) - {"chips"} else None
+    binaries = HostBuild(tree) if set(parts) - {"chips"} else None
     if binaries:
-        check_state(state, build_state(tree))
+        check_state(state, binaries.state)
     if "band" in parts:
         lines += compare_band(tree, binaries, read_part(directory, "band"), only, options.jobs, scratch)
     if "screens" in parts:
@@ -905,9 +1046,9 @@ def send(options):
     directory = Path(options.store) / options.sha[:12]
     check_baseline(directory)
     lab_command(options.lab, "push", str(directory), "/workspace/.tmp/lvbase")
-    for tool in ("lvbase.py", "benchnode.py"):
+    for tool in ("lvbase.py", "benchnode.py", "benchcache.py", "benchcache_reads.c"):
         lab_command(options.lab, "put", f"/workspace/.tmp/lvbase/{tool}", input=(Path(__file__).resolve().parent / tool).read_bytes())
-    print(f"lvbase: baseline {directory.name}, this lvbase.py and its benchnode.py are in {options.lab} under /workspace/.tmp/lvbase")
+    print(f"lvbase: baseline {directory.name}, this lvbase.py and the tools it imports are in {options.lab} under /workspace/.tmp/lvbase")
 
 
 def unpack(packed, store, name):
@@ -952,6 +1093,7 @@ def arguments(argv=None):
         command.add_argument("--jobs", type=int, default=2)
         command.add_argument("--keep-tree", action="store_true", help="leave the worktree and its build output")
         command.add_argument("--only", help="a file of document paths, or a comma list of path parts")
+        command.add_argument("--no-cache", action="store_true", help="measure every row fresh and store nothing (benchcache.py)")
         if name == "make":
             command.add_argument("--screens", help="the compared screens: NAME.lumi.json, NAME.base.json, NAME.step.json")
         else:
@@ -966,7 +1108,10 @@ def arguments(argv=None):
 
 
 def main(argv=None):
+    global CACHE
     options = arguments(benchnode.refuse_remote_lab(sys.argv[1:] if argv is None else argv, ("make", "compare"), "lvbase"))
+    if options.command in ("make", "compare"):
+        CACHE = benchcache.tool_cache("lvbase", enabled=not options.no_cache)
     try:
         {"make": make, "compare": compare, "send": send, "fetch": fetch}[options.command](options)
     except Refused as why:

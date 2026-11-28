@@ -18,11 +18,13 @@ kusama_house) and band (lvbase's band). Per document and size: instructions [QEM
 and its settle windows), the draw split by the counters (rows made, scalar mix, kernel body, kernel head and tail, set-up, row placement), the
 frame hash, and the bench's own flush work (hashing and copying what it flushes, which no board does), left out of those instructions. A row also holds, when given, host callgrind Ir per phase (lvbase's band.json), LumiLang flash per chip (lvbase's chips.json) and each
 image's flash and internal RAM (imagebudget.py measure); the heap after boot is the bench's internal free before the first document.
-The counters exist only under CONFIG_PAINT_METER, set by tools/psramtrace/bench.sdkconfig alone."""
+The counters exist only under CONFIG_PAINT_METER, set by tools/psramtrace/bench.sdkconfig alone. `run` looks each boot up in
+tools/benchcache.py's store by the booted image's bytes and QEMU's own (`--no-cache` boots every one). @req MEA-21"""
 import argparse
 import hashlib
 import json
 import re
+import resource
 import shutil
 import statistics
 import struct
@@ -36,6 +38,8 @@ from pathlib import Path
 import benchnode
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import benchcache  # noqa: E402
 LEDGER = ROOT / "benchmarks" / "pixel-ledger.jsonl"
 DETAIL = ROOT / "benchmarks" / "pixel-ledger"
 CHART = ROOT / "benchmarks" / "pixel-ledger.md"
@@ -63,9 +67,24 @@ def numeric_patches(state, steps):
     return out
 
 
+QEMU_FLAGS = ["-nographic", "-M", "esp32s3", "-m", "8M", "-icount", "shift=3,sleep=off"]
+CACHE = benchcache.Cache("pixelbench", enabled=False, quiet=True)
+
+
+def qemu_digest():
+    """QEMU's executable and the esp32s3 ROM files beside it: what a boot runs besides the image."""
+    found = shutil.which("qemu-system-xtensa")
+    if not found:
+        fail("qemu-system-xtensa is not on PATH (it is under /opt/esp/tools/qemu-xtensa/*/qemu/bin in a lab)")
+    executable = Path(found).resolve()
+    roms = sorted((executable.parent.parent / "share").rglob("esp32s3*"))
+    files = [executable, *roms, *map(Path, benchcache.libraries(executable))]
+    return benchcache.digest_text([benchcache.file_digest(path) for path in files if path.is_file()])
+
+
 def boot(image, timeout):
     """The bench's serial text from one boot of IMAGE under QEMU esp32s3 (-icount shift=3,sleep=off), until it says done or faults."""
-    process = subprocess.Popen(["qemu-system-xtensa", "-nographic", "-M", "esp32s3", "-m", "8M", "-icount", "shift=3,sleep=off", "-drive",
+    process = subprocess.Popen(["qemu-system-xtensa", *QEMU_FLAGS, "-drive",
                                 f"file={image},if=mtd,format=raw", "-serial", "mon:stdio"], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors="replace")
     lines = []
@@ -83,7 +102,22 @@ def boot(image, timeout):
             process.wait(30)
         except subprocess.TimeoutExpired:
             process.kill()
+            process.wait()
     return "".join(lines)
+
+
+def booted(image, timeout):
+    """One boot's result (done, windows, the bench's own lines), from the store when this image was booted on this QEMU before."""
+    def measure(_):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        text = boot(image, timeout)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        benchcache.add_cost(after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime)
+        return {"status": "ok" if "@@PSRT done ok" in text else "unfinished", "windows": parse(text),
+                "psrt": [json.loads(line) for line in re.findall(r"^@@PSRT (\{.*\})\s*$", text, re.M)]}
+    inputs = {"image": benchcache.file_digest(image), "qemu": qemu_digest(), "flags": QEMU_FLAGS, "tier": "QEMU esp32s3 icount",
+              "scripts": benchcache.tool_digest(Path(__file__).resolve())}
+    return CACHE.measured("qemu-boot", f"{image.name} boot", inputs, measure, declared=[image])
 
 
 def parse(text):
@@ -145,10 +179,12 @@ def measure(module, document, patches, size, settle, band, out, timeout):
     with open(image, "r+b") as handle:
         handle.seek(module.OTA1)
         handle.write(blob)
-    return boot(image, timeout)
+    return booted(image, timeout)
 
 
 def run(arguments):
+    global CACHE
+    CACHE = benchcache.tool_cache("pixelbench", enabled=not arguments.no_cache)
     tree = Path(arguments.tree).resolve()
     module = psramtrace_of(tree)
     out = Path(arguments.out)
@@ -160,16 +196,13 @@ def run(arguments):
         for set_name, path in documents(arguments.set):
             stem = Path(path).name.removesuffix(".lumi.json")
             key = f"{stem}.{size}"
-            if key in results and results[key].get("done"):
-                continue
             state_path = Path(tree / path).with_name(f"{stem}.state.json")
             state = json.loads(state_path.read_text()) if state_path.exists() else {}
-            text = measure(module, tree / path, numeric_patches(state, sets[set_name]["steps"]), size, sets[set_name]["settle"],
-                           arguments.band, out, arguments.timeout)
-            windows = parse(text)
-            results[key] = {"set": set_name, "done": "@@PSRT done ok" in text, "band": arguments.band, "windows": windows,
-                            "psrt": [json.loads(line) for line in re.findall(r"^@@PSRT (\{.*\})\s*$", text, re.M)]}
-            print(f"{key}: {'ok' if results[key]['done'] else 'UNFINISHED'} {len(windows)} windows", flush=True)
+            found = measure(module, tree / path, numeric_patches(state, sets[set_name]["steps"]), size, sets[set_name]["settle"],
+                            arguments.band, out, arguments.timeout)
+            results[key] = {"set": set_name, "done": found["status"] == "ok", "band": arguments.band, "windows": found["windows"],
+                            "psrt": found["psrt"]}
+            print(f"{key}: {'ok' if results[key]['done'] else 'UNFINISHED'} {len(found['windows'])} windows", flush=True)
             results_file.write_text(json.dumps(results, indent=1))
 
 
@@ -185,7 +218,7 @@ def flushcheck(arguments):
     document.write_text(json.dumps(EMPTY_DOCUMENT))
     draws = {}
     for size in SIZES:
-        draws[size] = next((window for window in parse(measure(module, document, [], size, 0, arguments.band, out, arguments.timeout))
+        draws[size] = next((window for window in measure(module, document, [], size, 0, arguments.band, out, arguments.timeout)["windows"]
                             if window["kind"] == "draw" and window["flushes"]), None)
         if not draws[size]:
             fail(f"flushcheck: the empty document's first draw at {size} flushed nothing")
@@ -371,7 +404,7 @@ def meter_leaks(root):
     """Files other than the bench's fragment that switch the counters on: an sdkconfig, a CMake or an environment line."""
     found = []
     for path in root.rglob("*"):
-        if not path.is_file() or any(part in path.parts for part in (".git", "node_modules", "build", "managed_components", "arms", ".claude")):
+        if not path.is_file() or any(part in path.parts for part in (".git", ".tmp", "node_modules", "build", "managed_components", "arms", ".claude")):
             continue
         if path.suffix in (".py", ".md", ".h", ".c", ".inc", ".json", ".jsonl", ".png", ".svg", ".bin", ".js", ".ts", ".html"):
             continue
@@ -434,6 +467,7 @@ def main():
     command.add_argument("--size", nargs="+", default=list(SIZES))
     command.add_argument("--band", type=int, default=51)
     command.add_argument("--timeout", type=int, default=900)
+    command.add_argument("--no-cache", action="store_true", help="boot every document and size fresh and store nothing (benchcache.py)")
     command = sub.add_parser("row")
     command.add_argument("out"), command.add_argument("--id", required=True), command.add_argument("--note", required=True)
     command.add_argument("--commit", default="")
