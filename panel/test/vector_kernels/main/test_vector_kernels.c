@@ -31,6 +31,22 @@ static inline uint32_t instructions(void)
 #endif
     return value;
 }
+/* ICOUNT counts only inside a region: past 2^32 - 1 it raises a debug exception the panic re-raises on every instruction. */
+static inline uint32_t region_open(void)
+{
+#if !defined(__riscv)
+    __asm__ volatile("movi a2, 0\n wsr.icount a2\n movi a2, 15\n wsr.icountlevel a2\n isync" ::: "a2");
+#endif
+    return instructions();
+}
+static inline uint32_t region_close(uint32_t start)
+{
+    const uint32_t used = instructions() - start;
+#if !defined(__riscv)
+    __asm__ volatile("movi a2, 0\n wsr.icountlevel a2\n isync" ::: "a2");
+#endif
+    return used;
+}
 
 enum { BLEND, REVERSE, KINDS };
 static const char *const NAME[KINDS] = { "blend_cover", "reverse" };
@@ -68,12 +84,12 @@ static void blend_case(int32_t count, int32_t head, int32_t opacity_pick)
     for (int index = 0; index < 4; index++) dither[index] = (uint8_t) (random_below(2) ? random_below(32) : (uint32_t) (index * 8 + 1));
     blend_inputs();
     uint16_t *first = &s_destination[0][offset], *second = &s_destination[1][offset];
-    uint32_t before = instructions();
+    uint32_t before = region_open();
     pixel_blend_cover(first, s_source + source_offset, s_cover + cover_offset, count, opacity, dither);
-    s_cost[BLEND][1] += instructions() - before;
-    before = instructions();
+    s_cost[BLEND][1] += region_close(before);
+    before = region_open();
     pixel_blend_cover_reference(second, s_source + source_offset, s_cover + cover_offset, count, opacity, dither);
-    s_cost[BLEND][0] += instructions() - before;
+    s_cost[BLEND][0] += region_close(before);
     s_cases[BLEND]++;
     s_pixels[BLEND] += (uint64_t) count;
     s_vector_cases[BLEND] += count >= 24 && pixel_blend_cover_congruent(first, s_source + source_offset, s_cover + cover_offset);
@@ -85,12 +101,12 @@ static void reverse_case(int32_t count, int32_t offset)
 {
     for (int32_t index = 0; index < PIXELS + 64; index++) s_destination[0][index] = (uint16_t) random_below(65536);
     memcpy(s_destination[1], s_destination[0], sizeof s_destination[0]);
-    uint32_t before = instructions();
+    uint32_t before = region_open();
     pixel_reverse_by_words(&s_destination[0][offset], (size_t) count);
-    s_cost[REVERSE][1] += instructions() - before;
-    before = instructions();
+    s_cost[REVERSE][1] += region_close(before);
+    before = region_open();
     pixel_reverse_reference(&s_destination[1][offset], (size_t) count);
-    s_cost[REVERSE][0] += instructions() - before;
+    s_cost[REVERSE][0] += region_close(before);
     s_cases[REVERSE]++;
     s_pixels[REVERSE] += (uint64_t) count;
     s_vector_cases[REVERSE] += !(count & 1) && !(offset & 1);
@@ -115,33 +131,33 @@ static void benchmark(void)
         for (int repeat = 0; repeat < 32; repeat++) {
             memcpy(s_destination[0], s_source, sizeof s_destination[0]);
             memcpy(s_destination[1], s_destination[0], sizeof s_destination[0]);
-            uint32_t before = instructions();
+            uint32_t before = region_open();
             pixel_blend_cover(s_destination[0], s_source + 8, s_cover, WIDTHS[width], 200, dither);
-            body += instructions() - before;
-            before = instructions();
+            body += region_close(before);
+            before = region_open();
             pixel_blend_cover_reference(s_destination[1], s_source + 8, s_cover, WIDTHS[width], 200, dither);
-            reference += instructions() - before;
+            reference += region_close(before);
             if (memcmp(s_destination[0], s_destination[1], sizeof s_destination[0])) s_bad[BLEND]++;
         }
         printf("@@VECTOR bench blend_cover width %d px %d instr body %llu reference %llu\n", WIDTHS[width], WIDTHS[width] * 32, (unsigned long long) body,
                (unsigned long long) reference);
     }
     for (size_t index = 0; index < 24480; index++) s_band[0][index] = s_band[1][index] = (uint16_t) random_below(65536);
-    uint32_t before = instructions();
+    uint32_t before = region_open();
     pixel_reverse_by_words(s_band[0], 24480);
-    const uint32_t body = instructions() - before;
-    before = instructions();
+    const uint32_t body = region_close(before);
+    before = region_open();
     pixel_reverse_reference(s_band[1], 24480);
-    const uint32_t reference = instructions() - before;
+    const uint32_t reference = region_close(before);
     s_bad[REVERSE] += memcmp(s_band[0], s_band[1], sizeof s_band[0]) != 0;
     for (int height = 50; height <= 51; height++)
         for (int quarter = 1; quarter <= 3; quarter += 2) {
-            before = instructions();
+            before = region_open();
             pixel_turn_quarter_by_words(s_band[0], s_turned[0], 480, height, quarter);
-            const uint32_t turn_body = instructions() - before;
-            before = instructions();
+            const uint32_t turn_body = region_close(before);
+            before = region_open();
             pixel_turn_quarter_reference(s_band[0], s_turned[1], 480, height, quarter);
-            const uint32_t turn_reference = instructions() - before;
+            const uint32_t turn_reference = region_close(before);
             s_bad[REVERSE] += memcmp(s_turned[0], s_turned[1], sizeof s_turned[0]) != 0;
             printf("@@VECTOR bench turn_quarter band 480x%d quarter %d px %d instr body %lu reference %lu\n", height, quarter, 480 * height,
                    (unsigned long) turn_body, (unsigned long) turn_reference);
@@ -151,10 +167,6 @@ static void benchmark(void)
 
 void app_main(void)
 {
-#if !defined(__riscv)
-    uint32_t zero = 0, level = 15;
-    __asm__ volatile("wsr.icount %0\n wsr.icountlevel %1\n isync" :: "a"(zero), "a"(level));
-#endif
     static const int16_t WIDTHS[] = { 1, 2, 3, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 32, 33, 47, 48, 49, 63, 64, 65, 127, 128, 129, 479, 480 };
     static const int16_t OPACITIES[] = { 0, 1, 2, 3, 4, 5, 11, 12, 13, 124, 127, 128, 250, 251, 252, 253, 254, 255 };
     int cases = 0;

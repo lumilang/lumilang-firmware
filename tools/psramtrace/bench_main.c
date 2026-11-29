@@ -27,13 +27,19 @@ volatile uint32_t psrt_sink;
 void __attribute__((noinline, used)) psrt_mark(void) { psrt_sink += 1; __asm__ volatile("" ::: "memory"); }
 void __attribute__((noinline, used)) psrt_phase(void) { psrt_sink += 2; __asm__ volatile("" ::: "memory"); }
 
-static inline void ic_zero(void)
+/* ICOUNT counts only inside a window: past 2^32 - 1 it raises a debug exception the panic re-raises on every instruction.
+ * The octal (glass) build leaves the debug counter alone and reads 0. */
+static inline void counter_arm(uint32_t level)
 {
-    uint32_t z = 0;
-    __asm__ volatile("wsr.icount %0\n isync" ::"a"(z));
+#if CONFIG_SPIRAM_MODE_QUAD
+    uint32_t zero = 0;
+    __asm__ volatile("wsr.icount %0\n wsr.icountlevel %1\n isync" ::"a"(zero), "a"(level));
+#else
+    (void) level;
+#endif
 }
 
-static inline uint32_t ic(void)
+static inline uint32_t counter(void)
 {
     uint32_t v;
     __asm__ volatile("rsr.icount %0" : "=a"(v));
@@ -181,7 +187,7 @@ static uint16_t *s_shadow;
 static int s_shadow_width, s_shadow_height;
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
-    const uint32_t entry = ic();   /* the hash and copy are the bench's, not the draw's: ICOUNT is wound back over them */
+    const uint32_t entry = counter();   /* the hash and copy are the bench's, not the draw's: ICOUNT is wound back over them */
     const int width = a->x2 - a->x1 + 1, height = a->y2 - a->y1 + 1;
     const uint32_t stride = lv_draw_buf_width_to_stride((uint32_t) width, LV_COLOR_FORMAT_RGB565);
     for (int row = 0; row < height; row++) {
@@ -191,7 +197,7 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     }
     s_bytes_flushed += (uint32_t) width * height * 2;
     s_window_pixels += (uint32_t) width * height;
-    s_flush_work += ic() - entry;
+    s_flush_work += counter() - entry;
     __asm__ volatile("wsr.icount %0\n isync" ::"a"(entry));
     s_flushes++;
     lv_display_flush_ready(d);
@@ -218,15 +224,16 @@ static void win_open(void)
     s_flush_work = s_window_pixels = 0;
     psrt_mark();
     s_t0 = esp_timer_get_time();
-    ic_zero();
+    counter_arm(15);
 }
 
 static void win_close(const char *kind, int idx, uint32_t f0)
 {
-    uint32_t c = ic();
+    uint32_t used = counter();
+    counter_arm(0);
     int64_t us = esp_timer_get_time() - s_t0;   /* wall time on glass; virtual (icount) time under QEMU */
     psrt_mark();
-    OUT("@@W %lu %s %d %lu %lu %lld %lu %lu\n", (unsigned long) s_win++, kind, idx, (unsigned long) c,
+    OUT("@@W %lu %s %d %lu %lu %lld %lu %lu\n", (unsigned long) s_win++, kind, idx, (unsigned long) used,
         (unsigned long) (s_flushes - f0), (long long) us, (unsigned long) s_flush_work, (unsigned long) s_window_pixels);
     if (s_flushes != f0) {
         uint32_t frame_hash = 2166136261u;
@@ -375,10 +382,6 @@ static void bench(const char *bundle)
 static void bench_task(void *arg)
 {
     (void) arg;
-#if CONFIG_SPIRAM_MODE_QUAD   /* the QEMU build; the octal (glass) build leaves the debug counter alone and reads 0 */
-    uint32_t lvl = 15;
-    __asm__ volatile("wsr.icountlevel %0\n isync" ::"a"(lvl));
-#endif
     if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) {
         OUT("@@PSRT {\"fatal\":\"no PSRAM came up\"}\n@@PSRT done refused\n");
         vTaskDelete(NULL);

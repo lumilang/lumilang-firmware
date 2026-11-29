@@ -12,11 +12,7 @@
 #include "pixel_kernels.h"   /* pixel_blend_cover_pie, the vector body paint_blend_placed calls */
 #endif
 
-#if defined(__riscv)
-static inline uint32_t tick(void) { uint32_t value; __asm__ volatile("csrr %0, minstret" : "=r"(value)); return value; }
-#else
-static inline uint32_t tick(void) { uint32_t value; __asm__ volatile("rsr.icount %0" : "=a"(value)); return value; }
-#endif
+#include "../../../../tools/bench_counter.h"
 
 #include "blend_cost_lumilang.inc"
 
@@ -108,12 +104,12 @@ static void cover_checks(void)
         for (int32_t phase = 0; phase < 8; phase++) {
             uint16_t *destination = target + PAD + phase;
             uint8_t *covers = cover_bytes + ((8 - (int32_t) ((-(uintptr_t) destination & 15) >> 1)) & 7);
-            uint32_t start = tick();
+            uint32_t start = region_open();
             paint_blend_placed(destination, cover_pixels + phase, covers, count, 200, 0, 0);
-            spent[1] += tick() - start;
-            start = tick();
+            spent[1] += region_close(start, "COST", "cover_vector");
+            start = region_open();
             paint_blend_covered(destination, cover_pixels + phase, -1, 0, covers, count, 200, 0, 0, NULL);
-            spent[0] += tick() - start;
+            spent[0] += region_close(start, "COST", "cover_scalar");
         }
         printf("@@COST cover_scalar_%d %llu %d 0\n@@COST cover_vector_%d %llu %d 0\n", (int) count, (unsigned long long) spent[0], (int) count * 8,
                (int) count, (unsigned long long) spent[1], (int) count * 8);
@@ -130,9 +126,9 @@ static void run_case(const bench_case_t *bench)
     for (int repeat = 0; repeat < REPEATS; repeat++) {
         memcpy(target, background, sizeof target);
         memcpy(expected, background, sizeof expected);
-        const uint32_t start = tick();
+        const uint32_t start = region_open();
         bench->run(target + PAD, source + PAD);
-        total += tick() - start;
+        total += region_close(start, "COST", bench->name);
         bench->reference(expected + PAD, source + PAD);
         bad += memcmp(target, expected, sizeof target) != 0;
     }
@@ -141,10 +137,6 @@ static void run_case(const bench_case_t *bench)
 
 void app_main(void)
 {
-#if defined(__XTENSA__)
-    uint32_t zero = 0, level = 15;
-    __asm__ volatile("wsr.icount %0\n wsr.icountlevel %1\n isync" :: "a"(zero), "a"(level));
-#endif
     for (unsigned index = 0; index < sizeof CASES / sizeof *CASES; index++) run_case(&CASES[index]);
 #if CONFIG_IDF_TARGET_ESP32S3
     cover_checks();

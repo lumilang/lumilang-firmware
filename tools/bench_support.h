@@ -1,5 +1,5 @@
 #pragma once
-/* What the QEMU benches share (tools/lumilangcompare/compare_bench.c, tools/parsebench/parse_bench.c): the retired-instruction
+/* What the QEMU benches share (tools/lumilangcompare/compare_bench.c, tools/parsebench/parse_bench.c): bench_counter.h's
  * counter, the bundle their driver wrote into raw flash, and the two wraps of the boot. A debug image, never a release one.
  * @req MEA-3 */
 #include <stdint.h>
@@ -10,26 +10,7 @@
 #include "spi_flash_mmap.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-
-/* Instructions retired: `minstret` on riscv, and on xtensa the debug ICOUNT, which CCOUNT is not (it counts cycles of QEMU's
- * clock); started once, at level 15 so every instruction counts. */
-static inline uint32_t counter(void)
-{
-    uint32_t value;
-#if CONFIG_IDF_TARGET_ARCH_RISCV
-    __asm__ volatile("csrr %0, minstret" : "=r"(value));
-#else
-    __asm__ volatile("rsr.icount %0" : "=a"(value));
-#endif
-    return value;
-}
-
-static void counter_start(void)
-{
-#if !CONFIG_IDF_TARGET_ARCH_RISCV
-    __asm__ volatile("movi a2, 0\n wsr.icount a2\n movi a2, 15\n wsr.icountlevel a2\n isync" ::: "a2");
-#endif
-}
+#include "bench_counter.h"
 
 /* The bundle at flash `offset` (a length word, then the fields), mapped and not copied: a document read into the heap would be
  * heap the bench does not own. A bench that cannot find it says so on its console (`tag` names the bench) and ends the emulator. */

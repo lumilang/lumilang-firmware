@@ -9,6 +9,7 @@
 #include "draw/sw/blend/lv_draw_sw_blend_private.h"
 #include "draw/sw/blend/lv_draw_sw_blend_to_rgb565.h"
 #include "lv_blend_pie.h"
+#include "../../../../tools/bench_counter.h"
 
 #ifndef PIE_CASES
 #define PIE_CASES 400   /* CI; test_blend_pie.py --full builds 6000 */
@@ -26,12 +27,6 @@ static uint32_t rnd(uint32_t n)
     return (s_seed >> 8) % n;
 }
 
-static inline uint32_t cnt(void)
-{
-    uint32_t v;
-    __asm__ volatile("rsr.icount %0" : "=a"(v));
-    return v;
-}
 
 enum { FILL, OPA, MASK, COPY, ROW, KINDS };
 static const char *const NAME[KINDS] = { "fill", "opa", "mask", "copy", "row" };
@@ -54,10 +49,10 @@ static void draw(int kind, uint16_t *buf, bool pie, int32_t x0, int32_t w, int32
                                        .src_color_format = LV_COLOR_FORMAT_RGB565, .opa = LV_OPA_COVER,
                                        .blend_mode = LV_BLEND_MODE_NORMAL };
     lv_blend_pie_force(pie);
-    uint32_t c0 = cnt();
+    uint32_t start = region_open();
     if (kind == COPY) lv_draw_sw_blend_image_to_rgb565(&d);
     else if (kind != ROW || !pie || !lv_blend_pie_rows(buf + x0, w, 1, 0, c, opa)) lv_draw_sw_blend_color_to_rgb565(&f);
-    s_ins[kind][pie] += cnt() - c0;
+    s_ins[kind][pie] += region_close(start, "PIE", NAME[kind]);
 }
 
 static const lv_opa_t EDGE[] = { 0, 1, 2, 3, 4, 5, 11, 12, 13, 124, 127, 128, 250, 251, 252 };
@@ -121,8 +116,6 @@ static void one(int kind, int32_t w, int32_t x0, int opa_pick)
 
 void app_main(void)
 {
-    uint32_t z = 0, lvl = 15;
-    __asm__ volatile("wsr.icount %0\n wsr.icountlevel %1\n isync" :: "a"(z), "a"(lvl));
     printf("@@PIE selfcheck %s\n", lv_blend_pie_ok() ? "ok" : "FAILED");
     /* Every kind at every tail (1..17 px) and each side of the 8/16/32/64 px kernel steps, at all 16 alignments
      * and every edge opacity; then random cases from the fixed seed up to PIE_CASES. */

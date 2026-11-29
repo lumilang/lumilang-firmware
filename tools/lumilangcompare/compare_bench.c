@@ -158,9 +158,9 @@ static void run_event(const char *variant, const char *label, const char *state)
 {
     s_flushed_px = 0;
     const uint32_t flushes_before = s_flushes;
-    uint32_t start = counter();
+    uint32_t start = region_open();
     bench_event(state);
-    uint32_t total = counter() - start;
+    uint32_t total = region_close(start, "FCMP", label);
     OUT("@@FCMP EVENT {\"variant\":\"%s\",\"event\":\"%s\",\"instr\":%lu,\"refreshes\":%d,\"frames\":%d,\"flushed_px\":%llu,\"flushes\":%u,"
         "\"per_frame\":[",
         variant, label, (unsigned long) total, s_refreshes, s_frames, (unsigned long long) s_flushed_px, (unsigned) (s_flushes - flushes_before));
@@ -224,14 +224,14 @@ static void run_variant(void)
     idle_until_settled();
     size_t pool0 = pool_used(), heap0 = heap_used();
 
-    uint32_t start = counter();
+    uint32_t start = region_open();
     bench_build();
-    uint32_t build = counter() - start;
+    uint32_t build = region_close(start, "FCMP", "build");
     size_t pool_built = pool_used(), heap_built = heap_used();
     s_flushed_px = 0;
-    start = counter();
+    start = region_open();
     bench_first();
-    uint32_t first = counter() - start;
+    uint32_t first = region_close(start, "FCMP", "first draw");
     uint64_t first_px = s_flushed_px;
     idle_until_settled();
     OUT("@@FCMP OPEN {\"variant\":\"%s\",\"err\":%d,\"nodes\":%d,\"ignored\":%d,\"doc_bytes\":%u,\"build\":%lu,\"first\":%lu,"
@@ -253,17 +253,17 @@ static void run_variant(void)
     const int idles = 5;
     s_flushed_px = 0;
     for (int iteration = 0; iteration < idles; iteration++) {
-        start = counter();
+        start = region_open();
         bench_idle();
-        idle_total += counter() - start;
+        idle_total += region_close(start, "FCMP", "idle");
     }
     uint64_t redraw_total = 0, redraw_px = 0;
     const int redraws = 3;
     for (int iteration = 0; iteration < redraws; iteration++) {
         s_flushed_px = 0;
-        start = counter();
+        start = region_open();
         bench_redraw();
-        redraw_total += counter() - start;
+        redraw_total += region_close(start, "FCMP", "redraw");
         redraw_px = s_flushed_px;
         s_ms += FRAME_MS;
     }
@@ -303,7 +303,6 @@ static void bench_task(void *parameter)
 {
     (void) parameter;
     const char *bundle = bundle_map(BUNDLE_OFFSET, "FCMP");
-    counter_start();
     bench(bundle);
     fflush(stdout);
     esp_restart();   /* QEMU runs with -no-reboot, so a finished bench ends the emulator: the driver needs no signal */

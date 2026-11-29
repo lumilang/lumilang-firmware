@@ -8,6 +8,7 @@
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "../../../../../tools/bench_counter.h"
 #include "lvgl.h"
 #include "cmp_arm.h"
 #if LVGLCMP_ARM_lumilang
@@ -32,27 +33,6 @@ static void flush_band(lv_display_t *display, const lv_area_t *area, uint8_t *px
     size_t bytes = (size_t) lv_area_get_size(area) * 2;
     for (size_t index = 0; index < bytes; index++) s_hash = (s_hash ^ px[index]) * 16777619u;
     lv_display_flush_ready(display);
-}
-
-/* Retired instructions: minstret on the esp32c3, the debug ICOUNT register on the esp32s3 (CCOUNT is not a count
- * there); exact under QEMU -icount (profiling skill). */
-static void counter_start(void)
-{
-#if !CONFIG_IDF_TARGET_ARCH_RISCV
-    uint32_t zero = 0, level = 15;
-    __asm__ volatile("wsr.icount %0\n wsr.icountlevel %1\n isync" :: "a"(zero), "a"(level));
-#endif
-}
-
-static uint32_t instructions(void)
-{
-    uint32_t value;
-#if CONFIG_IDF_TARGET_ARCH_RISCV
-    __asm__ volatile("csrr %0, minstret" : "=r"(value));
-#else
-    __asm__ volatile("rsr.icount %0" : "=a"(value));
-#endif
-    return value;
 }
 
 /* A pointer device on both arms; the LumiLang arm hands each sample to LumiLang's touch path, as the panel's read does. */
@@ -91,7 +71,6 @@ void raw_tier_screen(void);
 
 void app_main(void)
 {
-    counter_start();
     size_t boot = internal_used();
     lv_init();
     lv_tick_set_cb(tick_ms);
@@ -119,18 +98,19 @@ void app_main(void)
         lv_mem_monitor_t pool_before, pool_after;
         pool(&pool_before);
         size_t before = internal_used();
-        uint32_t at_start = instructions();
+        uint32_t start = region_open();
         arm_build();
-        uint32_t at_built = instructions();
+        const uint32_t built = region_close(start, "SCREEN", SHOTS[shot].name);
+        start = region_open();
         lv_obj_invalidate(lv_screen_active());
         s_hash = 2166136261u;
         s_odd = 0;
         arm_frame();
-        uint32_t at_drawn = instructions();
+        const uint32_t drawn = region_close(start, "SCREEN", SHOTS[shot].name);
         pool(&pool_after);
         printf("@@SCREEN {\"name\":\"%s\",\"hash\":\"%08lx\",\"odd_bands\":%d,\"build_instructions\":%lu,\"draw_instructions\":%lu,"
                "\"heap\":%d,\"pool\":%d,\"pool_peak\":%u,\"nodes\":%d}\n",
-               SHOTS[shot].name, (unsigned long) s_hash, s_odd, (unsigned long) (at_built - at_start), (unsigned long) (at_drawn - at_built),
+               SHOTS[shot].name, (unsigned long) s_hash, s_odd, (unsigned long) built, (unsigned long) drawn,
                (int) (internal_used() - before), (int) ((pool_after.total_size - pool_after.free_size) - (pool_before.total_size - pool_before.free_size)),
                (unsigned) pool_after.max_used, arm_nodes());
         arm_teardown();

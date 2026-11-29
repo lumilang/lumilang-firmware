@@ -87,9 +87,9 @@ static void run_document(const char *name)
     unsigned nodes = 0, pool = 0, chunks = 0;
     const char *why = "ok";
     for (int run = 0; run < s_repeats; run++) {
-        uint32_t start = counter();
+        uint32_t start = region_open();
         bench_stream();
-        uint32_t used = counter() - start;
+        uint32_t used = region_close(start, "PB", "the stream parse");
         if (used < best) best = used;
         if (used > worst) worst = used;
         if (s_doc) {
@@ -105,21 +105,21 @@ static void run_document(const char *name)
         } else why = s_error.why;
     }
     for (int run = 0; run < s_repeats; run++) {
-        uint32_t start = counter();
+        uint32_t start = region_open();
         bench_whole();
-        uint32_t used = counter() - start;
+        uint32_t used = region_close(start, "PB", "the whole parse");
         if (used < whole_best) whole_best = used;
         luminode_free(s_whole);
         s_whole = NULL;
     }
     for (int run = 0; run < s_repeats; run++) {
-        uint32_t start = counter();
+        uint32_t start = region_open();
         bench_fingerprint();
-        uint32_t used = counter() - start;
+        uint32_t used = region_close(start, "PB", "the fingerprint");
         if (used < lumip_best) lumip_best = used;
-        start = counter();
+        start = region_open();
         bench_loop();
-        used = counter() - start;
+        used = region_close(start, "PB", "the byte loop");
         if (used < loop_best) loop_best = used;
     }
     OUT("@@PB DOC {\"name\":\"%s\",\"len\":%u,\"why\":\"%s\",\"stream\":%lu,\"worst\":%lu,\"whole\":%lu,\"fp\":%lu,"
@@ -162,9 +162,9 @@ static uint32_t least_instructions(bool values, int variant)
 {
     uint32_t least = UINT32_MAX;
     for (int run = 0; run < s_repeats; run++) {
-        uint32_t start = counter();
+        uint32_t start = region_open();
         s_sink = lookup_pass(values, variant);
-        uint32_t used = counter() - start;
+        uint32_t used = region_close(start, "PB", "a lookup pass");
         if (used < least) least = used;
     }
     return least;
@@ -231,7 +231,6 @@ static void bench_task(void *parameter)
 {
     (void) parameter;
     const char *bundle = bundle_map(BUNDLE_OFFSET, "PB");
-    counter_start();
     bench(bundle);
     fflush(stdout);
     esp_restart();   /* QEMU runs with -no-reboot, so a finished bench ends the emulator */
