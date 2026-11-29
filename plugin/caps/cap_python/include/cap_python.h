@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #define CAP_PYTHON_SOURCE_MAX     16384u   /* a script's bytes; past it the script is refused */
+#define CAP_PYTHON_NESTING_MAX       48u   /* parse nodes one inside another; past it a source is not compiled */
 #define CAP_PYTHON_HEAP_BYTES     65536u   /* the interpreter's fixed heap, from PSRAM */
 #define CAP_PYTHON_START_BUDGET_MS  200u   /* the script's top level */
 #define CAP_PYTHON_CALL_BUDGET_MS    20u   /* one on() or every() handler */

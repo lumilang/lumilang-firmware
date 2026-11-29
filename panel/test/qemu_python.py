@@ -7,7 +7,8 @@ espsim boots only the esp32c3, which has no PSRAM and so no `python`; this build
 mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
 the plugin receiver (PANEL_MQTT_PLUG), boots it under qemu-system-xtensa with -m 8M and an SDL dummy display, and
 drives the console. Proves (PLG-102): `python` comes up from PSRAM; every() moves a label in the widget tree dump;
-an over-budget handler is stopped and the panel answers. Proves (PLG-103), in a full lab with a broker: Flappy
+an over-budget handler is stopped and the panel answers; a script nested past the bound is refused, one at the bound
+compiles, and eval() deep in a recursion raises, none panicking. Proves (PLG-103), in a full lab with a broker: Flappy
 (plugin/plugins/flappy) pushed over dn/plug gets a home-screen tile, opens on python-host, and a tap moves its score
 label; its handler cost is read from the stop line. Then the same image boots without PSRAM, announces no `python`,
 and refuses the push naming it. Proves (PLG-107, no broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's
@@ -68,6 +69,25 @@ FAULTY_TAP = {"lumilang": 1, "id": "pyfaulttap", "script": "lumilang.on('boom', 
               "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "boom"},
                        "children": [{"type": "label", "id": "count", "text": "armed"}]}}
 STOPPED = r"python: MicroPython failed its check at py/objtype\.c:1358: script stopped"
+
+
+def scripted(name, script):
+    """COUNTER's screen under another script."""
+    return COUNTER | {"id": name, "script": script}
+
+
+# 192 brackets overflowed the 16 KB interpreter stack and panicked the panel before the nesting bound (PLG-102).
+TOO_DEEP = scripted("pydeep", "x = " + "[" * 192 + "]" * 192 + "\n")
+# At the bound of 48 parse nodes: `try` with `except` and `finally` (the most stack a node takes), calls, a power chain.
+AT_BOUND = scripted("pybound", "".join(" " * level + "try:\n" for level in range(44)) + " " * 44 + "pass\n"
+                    + "".join(" " * level + "except a as b: pass\n" + " " * level + "finally: pass\n" for level in range(43, -1, -1))
+                    + "if 0:\n x = " + "len(" * 22 + "1" + ")" * 22 + "\n"
+                    + "if 0:\n x = " + "a**" * 45 + "a\n"
+                    + "lumilang.set(word='at the bound')\n")
+# eval() of 40 brackets from ever deeper recursion, until the stack left no longer holds its compile.
+DEEP_EVALUATION = scripted("pyeval", "def down(n):\n    return down(n - 1) if n else eval('[' * 40 + ']' * 40)\nn = 0\n"
+                           "try:\n    while True:\n        down(n)\n        n += 2\nexcept RuntimeError:\n"
+                           "    lumilang.set(word='eval stopped')\n")
 
 
 def check(ok, what):
@@ -168,6 +188,22 @@ def counter_proof(panel):
     panel.send("TAP 160 120")
     stopped = panel.wait(r"python: .*on\(\"spin\"\) ran past its 20 ms budget", 30)
     check(stopped is not None, "a handler past its budget is stopped and said")
+    panel.send("ALIVE")
+    check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
+
+
+def nesting_proof(panel):
+    """A script nested past the bound is refused and said, one at the bound compiles, and eval() too deep in a
+    recursion raises, none of them a panic. @req PLG-102"""
+    start = len(panel.log)
+    check(panel.push(TOO_DEEP) is not None, "a document whose script nests 192 brackets goes up")
+    refusal = r"python: the script does not compile: .*line 1 nests more than 48 levels deep"
+    check(any(re.search(refusal, line) for line in panel.log[start:]), "its script is refused, naming line and bound")
+    for document, word, what in ((AT_BOUND, "at the bound", "a script at the bound compiles and runs"),
+                                 (DEEP_EVALUATION, "eval stopped", "eval() deep in a recursion raises RuntimeError")):
+        check(panel.push(document) is not None, f"the {document['id']} document goes up")
+        panel.drain(1)
+        check(label_text(panel.tree(), "count") == word, what)
     panel.send("ALIVE")
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
 
@@ -374,9 +410,13 @@ def open_plugin_manager(panel, listed=True):
 def tap_node(panel, widgets, node_id):
     centre = node_centre(widgets, node_id)
     check(centre is not None, f"the screen has {node_id}")
-    if centre is not None:
-        panel.send(f"TAP {centre[0]} {centre[1]}")
-    return centre is not None
+    if centre is None:
+        return False
+    panel.send(f"SCROLLTO {node_id}")   # a button below the fold takes no tap; one on the glass stays where it is
+    if panel.wait(r"@@SCROLLTO \{", 10):
+        centre = node_centre(panel.tree(), node_id) or centre
+    panel.send(f"TAP {centre[0]} {centre[1]}")
+    return True
 
 
 def heap_figures(panel):
@@ -501,6 +541,7 @@ def psram_proofs(flash, broker, app_file, seconds):
         check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
+        nesting_proof(panel)
         store_proof(panel, app_file, seconds)
         former_proof(panel, app_file, seconds)
         if broker:

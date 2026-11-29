@@ -14,6 +14,7 @@
 #include "py/parse.h"
 #include "py/runtime.h"
 #include "py/smallint.h"
+#include "py/stackctrl.h"
 
 #include "python_vm.h"
 #include "python_args.h"
@@ -251,6 +252,53 @@ const mp_obj_module_t lumilang_module = {
     .globals = (mp_obj_dict_t *) &lumilang_module_globals,
 };
 MP_REGISTER_MODULE(MP_QSTR_lumilang, lumilang_module);
+
+/* ------------------------------------------------------- the compiler's stack -- */
+
+/* py/grammar.h's rule numbers, as compile.c and parse.c number them: a parse node's kind. */
+enum {
+#define DEF_RULE(rule, comp, kind, ...) RULE_##rule,   // namecheck: ok py/grammar.h expands it
+#define DEF_RULE_NC(rule, kind, ...)   // namecheck: ok py/grammar.h expands it
+#include "py/grammar.h"
+#undef DEF_RULE
+#undef DEF_RULE_NC
+    RULE_const_object,
+#define DEF_RULE(rule, comp, kind, ...)   // namecheck: ok py/grammar.h expands it
+#define DEF_RULE_NC(rule, kind, ...) RULE_##rule,   // namecheck: ok py/grammar.h expands it
+#include "py/grammar.h"
+#undef DEF_RULE
+#undef DEF_RULE_NC
+};
+
+/* mp_compile() recurses per node and per `with` item, unchecked: more than `room` of them raises here instead. */
+static void refuse_nesting_past(mp_parse_node_t node, size_t room, size_t allowed)
+{
+    if (!MP_PARSE_NODE_IS_STRUCT(node)) return;
+    const mp_parse_node_struct_t *parent = (const mp_parse_node_struct_t *) node;
+    unsigned kind = MP_PARSE_NODE_STRUCT_KIND(parent);
+    if (kind == RULE_const_object) return;   /* its `nodes` hold an object, not parse nodes */
+    size_t levels = 1;
+    if (kind == RULE_with_stmt && MP_PARSE_NODE_IS_STRUCT_KIND(parent->nodes[0], RULE_with_stmt_list))
+        levels = MP_PARSE_NODE_STRUCT_NUM_NODES((const mp_parse_node_struct_t *) parent->nodes[0]);
+    if (levels > room)
+        mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("line %u nests more than %u levels deep"),
+                          (unsigned) parent->source_line, (unsigned) allowed);
+    for (size_t index = 0; index < MP_PARSE_NODE_STRUCT_NUM_NODES(parent); index++)
+        refuse_nesting_past(parent->nodes[index], room - levels, allowed);
+}
+
+__typeof__(mp_compile) __real_mp_compile, __wrap_mp_compile;   // namecheck: ok ld's --wrap names, held to its signature
+
+/* Every mp_compile(), eval()'s and exec()'s too: the build links with -Wl,--wrap=mp_compile. @req PLG-102 */
+mp_obj_t __wrap_mp_compile(mp_parse_tree_t *parse_tree, qstr source_file, bool interactive)   // namecheck: ok ld's --wrap
+{
+    /* eval() inside a recursion has less stack left than a script's top level. */
+    size_t reserved = mp_stack_usage() + PYTHON_COMPILE_BASE_BYTES, limit = MP_STATE_THREAD(stack_limit);
+    size_t fits = reserved < limit ? (limit - reserved) / PYTHON_COMPILE_NODE_BYTES : 0;
+    size_t allowed = fits < CAP_PYTHON_NESTING_MAX ? fits : CAP_PYTHON_NESTING_MAX;
+    refuse_nesting_past(parse_tree->root, allowed, allowed);
+    return __real_mp_compile(parse_tree, source_file, interactive);   // namecheck: ok ld's --wrap
+}
 
 /* --------------------------------------------------------------- the lifetime -- */
 

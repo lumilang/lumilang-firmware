@@ -58,6 +58,9 @@ void doc_python_budget_poll(void);
 #define PYTHON_STACK_BYTES (256u * 1024u)
 #define PYTHON_STACK_MARGIN (32u * 1024u)   /* guard page, TLS and a sanitizer's larger frames below the check */
 #endif
+/* A script's top level compiles with at most 2 KB of the stack in use, so it gets the whole nesting bound. */
+_Static_assert(2048u + PYTHON_COMPILE_BASE_BYTES + CAP_PYTHON_NESTING_MAX * PYTHON_COMPILE_NODE_BYTES
+               <= PYTHON_STACK_BYTES - PYTHON_STACK_MARGIN, "the nesting bound fits the interpreter's stack");
 
 /* One handler's effects, applied after it returned; in PSRAM with the heap. */
 typedef struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } python_write_t;

@@ -9,6 +9,10 @@
 #include "cap_python.h"
 #include "py/nlr.h"
 
+/* Measured at -O2: mp_compile() takes under 900 B and 208 B a node (xtensa `try`); remeasure on a MicroPython bump. */
+#define PYTHON_COMPILE_BASE_BYTES  1024u
+#define PYTHON_COMPILE_NODE_BYTES   224u
+
 /* python_vm.c, called by cap_python.c on the interpreter's stack. */
 bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t length);
 void python_vm_stop(void);

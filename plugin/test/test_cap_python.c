@@ -1,8 +1,8 @@
 /* @req PLG-102 @req PLG-136
  *
  * The `python` capability, real interpreter and all, against a fake renderer's state: set and get,
- * every(), on(verb), emit, a budget overrun and the bounds that refuse; then a failed MicroPython
- * check, one per process (`--fault <case>`), since the second in a boot aborts. Built and run by
+ * every(), on(verb), emit, a budget overrun, the nesting bound and the bounds that refuse; then a failed
+ * MicroPython check, one per process (`--fault <case>`), since the second in a boot aborts. Built and run by
  * test_cap_python.py.
  */
 #include <assert.h>
@@ -139,6 +139,86 @@ static void test_refusals(void)
     check(strstr(cap_python_report(), "MemoryError") != NULL, "the heap bound is reported");
     check(!start("def f():\n    f()\nf()\n"), "unbounded recursion is refused");
     check(strstr(cap_python_report(), "recursion") != NULL, "the stack bound is reported");
+}
+
+/* `head`, `open` `times` over, `middle`, `close` `times` over; each `open` and `close` is one level of nesting. */
+static const char *nested(const char *head, const char *open, const char *middle, const char *close, int times)
+{
+    static char source[CAP_PYTHON_SOURCE_MAX + 1];
+    size_t used = (size_t) snprintf(source, sizeof source, "%s", head);
+    for (int level = 0; level < times; level++) used += (size_t) snprintf(source + used, sizeof source - used, "%s", open);
+    used += (size_t) snprintf(source + used, sizeof source - used, "%s", middle);
+    for (int level = 0; level < times; level++) used += (size_t) snprintf(source + used, sizeof source - used, "%s", close);
+    return source;
+}
+
+/* `times` blocks one inside another, each indented one space further. */
+static const char *nested_blocks(int times)
+{
+    static char source[CAP_PYTHON_SOURCE_MAX + 1];
+    size_t used = 0;
+    for (int level = 0; level < times; level++)
+        used += (size_t) snprintf(source + used, sizeof source - used, "%*sif 1:\n", level, "");
+    snprintf(source + used, sizeof source - used, "%*spass\n", times, "");
+    return source;
+}
+
+static void check_refused(const char *source, const char *what)
+{
+    bool refused = !start(source) && !cap_python_running() && strstr(cap_python_report(), "nests more than 48 levels deep");
+    check(refused, what);
+    if (!refused) printf("        report: %s\n", cap_python_report());
+}
+
+#define DOWN "def down(n, leaf):\n    return down(n - 1, leaf) if n else leaf()\n"
+
+/* The deepest recursion, in steps of 4, that can still call a function. */
+static int deepest_call(void)
+{
+    bool ran = start(DOWN "n = 0\ntry:\n    while True:\n        down(n, lambda: 0)\n        n += 4\n"
+                          "except RuntimeError:\n    lumilang.set(deep=n - 4)\n");
+    return ran ? atoi(literal_of("deep")) : 0;
+}
+
+/* The compiler has no stack check of its own: what nests past the bound never reaches it. The counts stay low enough
+ * for a 64-bit host's parse to fit the heap. */
+static void test_nesting(void)
+{
+    check_refused(nested("x = ", "[", "", "]", 80), "80 nested brackets are refused");
+    check(strstr(cap_python_report(), "does not compile") && strstr(cap_python_report(), "line 1 "), "and the line is named");
+    check_refused(nested("x = ", "(1,", "1", ")", 80), "nested tuples are refused");
+    check_refused(nested("x = ", "{1:", "1", "}", 80), "nested dicts are refused");
+    check_refused(nested("x = ", "len(", "1", ")", 80), "nested calls are refused");
+    check_refused(nested("a = [0]\nx = ", "a[", "0", "]", 80), "nested subscripts are refused");
+    check_refused(nested("x = ", "-", "1", "", 80), "a unary chain is refused");
+    check_refused(nested("x = ", "not ", "1", "", 80), "a not chain is refused");
+    check_refused(nested("x = ", "1**", "1", "", 80), "a power chain is refused");
+    check_refused(nested("x = ", "1 if 1 else ", "1", "", 80), "a conditional chain is refused");
+    check_refused(nested("x = ", "lambda: ", "1", "", 80), "a lambda chain is refused");
+    check_refused(nested("x = [a", " for a in []", "]", "", 80), "a comprehension's clauses are refused");
+    check_refused(nested("def f(a):\n with a", ", a", ":\n  pass\n", "", 80), "the items of one with are refused");
+    check_refused(nested_blocks(60), "nested blocks are refused");
+
+    check(start(nested("x = ", "[", "", "]", 47)), "47 brackets under an assignment, the bound, run");
+    check_refused(nested("x = ", "[", "", "]", 48), "and 48 are refused");
+    check(start(nested("x = 1", " + 1", "", "", 500)), "a long flat chain is no nesting");
+
+    check(!start("eval('[' * 80 + ']' * 80)\n"), "eval() of nested brackets is refused");
+    check(strstr(cap_python_report(), "nests more than 48 levels deep") != NULL, "eval()'s refusal names the bound");
+    check(!start("exec('x = ' + '-' * 80 + '1')\n"), "exec() of a unary chain is refused");
+    check(start("try:\n    eval('[' * 80 + ']' * 80)\nexcept RuntimeError:\n    lumilang.set(caught=1)\n"),
+          "a script may catch the refusal");
+    check(!strcmp(literal_of("caught"), "1"), "and goes on");
+    char source[256];
+    int deep = deepest_call();
+    check(deep > 0, "a script finds how deep it can call");
+    /* 8 frames short of the deepest: room to call what eval() compiled, not for 30 levels of compiling it. */
+    snprintf(source, sizeof source, DOWN "down(%d, lambda: eval('1'))\n", deep - 8);
+    check(start(source), "eval() of a flat expression runs there");
+    snprintf(source, sizeof source, DOWN "down(%d, lambda: eval('[' * 30 + ']' * 30))\n", deep - 8);
+    check(!start(source) && strstr(cap_python_report(), "levels deep") && !strstr(cap_python_report(), "than 48 "),
+          "eval() without the stack for its compile is refused there, at fewer levels");
+    printf("  deepest call %d: %s\n", deep, cap_python_report());
 }
 
 static void test_replace(void)
@@ -345,6 +425,7 @@ int main(int count, char **arguments)
     test_on_verb();
     test_budget();
     test_refusals();
+    test_nesting();
     test_replace();
     test_stops_outside_handlers();
     test_pending_abort();

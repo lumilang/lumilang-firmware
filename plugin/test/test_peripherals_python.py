@@ -53,7 +53,8 @@ def main() -> int:
                 return 1
             objects.append(str(object_file))
         binary = Path(out) / "peripherals_python"
-        linked = subprocess.run(["cc", *sanitizer_flags, "-o", str(binary), *objects, "-lm"], capture_output=True, text=True)
+        wraps = ["-Wl,--wrap=mp_compile", "-Wl,--wrap=__assert_fail"]   # as CMakeLists.txt links cap_python
+        linked = subprocess.run(["cc", *sanitizer_flags, "-o", str(binary), *objects, "-lm", *wraps], capture_output=True, text=True)
         if linked.returncode:
             print(linked.stderr, file=sys.stderr)
             return 1

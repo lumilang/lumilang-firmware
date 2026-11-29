@@ -23,6 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 CAP = ROOT / "plugin" / "caps" / "cap_python"
 
 
+COMPILE_WRAP = "-Wl,--wrap=mp_compile"   # as CMakeLists.txt links; test_cap_python_dev.py links it too
+
+
 def sanitize() -> list:
     return ["-fsanitize=undefined", "-fno-sanitize-recover=undefined"] if os.environ.get("HOST_SANITIZE", "1") != "0" else []
 
@@ -106,7 +109,7 @@ def main() -> int:
     ours = [CAP / "cap_python.c", CAP / "python_vm.c", ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
         binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
-                                  link=(*STOP_LINK, "-Wl,--wrap=scope_new"))
+                                  link=(COMPILE_WRAP, *STOP_LINK, "-Wl,--wrap=scope_new"))
         if not binary or subprocess.run([str(binary)], timeout=120).returncode:
             return 1
         flappy = Path(out) / "flappy.py"

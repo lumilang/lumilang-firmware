@@ -375,6 +375,12 @@ static void case_traceback(void)
     ok(strstr(c.error_detail, "boom") != NULL, "the error event names it (%s)", c.error_detail);
     run_script("t2", "print('x'\n", NULL, 1, 3000);
     ok(c.started == 0 && c.errors == 1 && out_has("SyntaxError"), "a compile error is said, never started");
+    char deep[2 * 80 + 1] = "";
+    memset(deep, '[', 80);
+    memset(deep + 80, ']', 80);
+    run_script("t3", deep, NULL, 1, 3000);
+    ok(c.started == 0 && c.errors == 1 && out_has("line 1 nests more than 48 levels deep"),
+       "a source nested past the bound is refused (%s)", c.error_detail);
 }
 
 static void case_sha(void)
