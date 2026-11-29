@@ -3,6 +3,8 @@
  * @req DEV-41
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main && ./test_control_lapse
+ *
+ * With -DLUMILANG_TREE_DUMP=0 it checks an image without the tree dump, which refuses TREE.
  */
 #include <pthread.h>
 #include <stdatomic.h>
@@ -12,6 +14,11 @@
 #include "control_lapse.h"
 
 #define PERIOD_MS 300000u
+#if defined(LUMILANG_TREE_DUMP) && !LUMILANG_TREE_DUMP
+#define TREE_COUNTS false
+#else
+#define TREE_COUNTS true
+#endif
 
 static int checks, fails;
 
@@ -37,7 +44,7 @@ static bool taken_by(const char *line)
 static void which_lines(void)
 {
     const char *const control[] = { "TAP 10 20", "DOWN 1 2", "MOVE 1 2", "UP", "SWIPE 1 2 3 4 200", "NEXTAPP",
-                                    "TREE", "SCROLLTO list", "SCROLL list 40", "PLUGSTART clock", "PLUGSTOP clock",
+                                    "SCROLLTO list", "SCROLL list 40", "PLUGSTART clock", "PLUGSTOP clock",
                                     "FOLLOW HOLD", "FOLLOW  hold", "OTA" };
     const char *const other[] = { "ALIVE", "INFO", "HEALTH", "MEM", "PLUGLIST", "FOLLOW", "FOLLOW RELEASE", "FOLLOW HOLDING", "FOLLOW STABLE",
                                   "FOLLOW stable", "FOLLOW DEV",
@@ -52,6 +59,7 @@ static void which_lines(void)
         snprintf(what, sizeof what, "'%s' does not", other[index]);
         expect(taken_by(other[index]), false, what);
     }
+    expect(taken_by("TREE"), TREE_COUNTS, "'TREE' takes control only where the image answers it");
 }
 
 static void the_period(void)
@@ -67,9 +75,11 @@ static void the_period(void)
     expect(control_lapse_due(&lapse, 5000 + PERIOD_MS, PERIOD_MS), true, "at the period");
     control_lapse_see(&lapse, "INFO", 5000 + PERIOD_MS - 1);
     expect(control_lapse_due(&lapse, 5000 + PERIOD_MS, PERIOD_MS), true, "a query does not extend it");
-    control_lapse_see(&lapse, "TREE", 5000 + PERIOD_MS - 1);
+    control_lapse_see(&lapse, "NEXTAPP", 5000 + PERIOD_MS - 1);
     expect(control_lapse_due(&lapse, 5000 + PERIOD_MS, PERIOD_MS), false, "a control verb restarts it");
     expect(control_lapse_due(&lapse, 5000 + 2 * PERIOD_MS - 1, PERIOD_MS), true, "...for a whole period from that verb");
+    control_lapse_see(&lapse, "TREE", 5000 + 2 * PERIOD_MS - 1);
+    expect(control_lapse_due(&lapse, 5000 + 2 * PERIOD_MS - 1, PERIOD_MS), !TREE_COUNTS, "TREE extends it only where the image answers it");
 }
 
 static void letting_go(void)

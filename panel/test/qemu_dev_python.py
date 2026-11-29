@@ -377,6 +377,12 @@ def prove_render(panel, wire):
     widgets = panel.tree()
     print("  tree:", next((line[:160] for line in widgets if "dev_label" in line), "(no dev_label)"))
     check(any("dev_label" in line and "from python" in line for line in widgets), "the rendered label is in the widget tree")
+    again = ("document = {'lumilang': 1, 'id': 'devcount', 'root': {'type': 'label', 'id': 'dev_count', 'text': 'count {count}'}}\n"
+             "lumilang.render(document, {'count': 0})\nlumilang.set(count=4)\nprint('set', lumilang.get('count'))\n"
+             "lumilang.render(document, {'count': 0})\nprint('again', lumilang.get('count'))\n")
+    _, out, _ = wire.run("s12", again)
+    check(b"set 4\n" in out and b"again 0\n" in out, f"a document rendered again reads its state, not what was set ({out!r})")
+    check(any("dev_count" in line and "count 0" in line for line in panel.tree()), "and shows it in the widget tree")
 
 
 def prove_i2c(panel, wire):

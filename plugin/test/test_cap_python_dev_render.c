@@ -110,6 +110,28 @@ static const char *screen(void)
     return out;
 }
 
+/* @req DEV-49 A second run renders the document the first left up: its state shows, not what was written to it. */
+static void rendered_again(void)
+{
+    static const char RENDER[] = "import lumilang\n"
+                                 "lumilang.render({'lumilang': 1, 'root': {'type': 'col', 'children': [\n"
+                                 "    {'type': 'label', 'id': 'count', 'text': 'count {count}'}, {'type': 'label', 'id': 'note', 'text': 'note {note}'},\n"
+                                 "    {'type': 'row', 'id': 'go', 'width': '10mm', 'height': '10mm', 'on': {'tap': {'set': {'note': 'tapped'}}}}]}},\n"
+                                 "    state={'count': 0, 'note': 'none'})\n";
+    char source[sizeof RENDER + 80];
+    snprintf(source, sizeof source, "%slumilang.set(count=4)\n", RENDER);
+    run("a1", source);
+    for (int spin = 0; spin < 20; spin++) pass();
+    rig_finger_on("go", true, 5, 5, rig_now() + 10);
+    rig_finger_on("go", false, 5, 5, rig_now() + 60);
+    for (int spin = 0; spin < 20; spin++) pass();
+    check("the first run's set and the tap's show", strstr(screen(), "[count:count 4][note:note tapped]") != NULL, screen());
+    snprintf(source, sizeof source, "%sprint('read', lumilang.get('count'), lumilang.get('note'))\n", RENDER);
+    run("a2", source);
+    check("the same document rendered again shows and reads its state alone",
+          strstr(screen(), "[count:count 0][note:note none]") != NULL && strstr(s_console, "read 0 none\n") != NULL, screen());
+}
+
 static void render_from_python(void)
 {
     lumilang_report_t report;
@@ -154,6 +176,7 @@ int main(void)
         printf("the dev session would not start\n");
         return 1;
     }
+    rendered_again();
     render_from_python();
     return tally();
 }
