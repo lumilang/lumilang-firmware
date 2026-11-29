@@ -741,11 +741,10 @@ static void on_back(void)
     redraw();
 }
 
-/* A tap on example `index` of the open topic. */
+/* A tap on example `index` of the open topic; the parser judges its memory (CAP-6): its text size is not internal RAM. */
 static void on_tried(unsigned index)
 {
     if (index >= s_count) return;
-    if (!s_items[index].no && !plug_heap_room(s_items[index].doc_bytes)) s_items[index].no = NO_MEMORY;
     if (s_items[index].no) snprintf(s_note, sizeof s_note, "%s", why_not(s_items[index].no));
     else start_try(index);
     redraw();

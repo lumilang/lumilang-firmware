@@ -31,6 +31,7 @@ bool ctrl_display(char *out, size_t room)   // namecheck: ok the ctrl_ seam name
 
 static const char DOC[] = "{\"lumilang\":1,\"id\":\"sample\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"{n}\"}}";
 static const char STATE[] = "{\"n\":\"42\"}";
+static const char *s_doc = DOC;   /* what every example's document is, and the bytes the topic files say it has */
 static char s_topics[2048], s_topic_file[2][2048], s_index[1024];
 
 static const char *const TOPIC_TITLES[TOPICS] = { "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta" };
@@ -53,7 +54,7 @@ static size_t at(const char *needle)
 static int item(char *out, size_t room, int number, const char *title, const char *doc, const char *c, int no)
 {
     return snprintf(out, room, "%s{\"id\":\"i%d\",\"title\":\"%s\",\"doc\":\"%s\",\"bytes\":%zu,\"state\":\"%s\",\"state_bytes\":%zu,"
-                    "\"c\":\"%s\"%s%s}", number ? "," : "", number, title, doc, no ? 0 : strlen(DOC), number || no ? "" : "s000000000000000",
+                    "\"c\":\"%s\"%s%s}", number ? "," : "", number, title, doc, no ? 0 : strlen(s_doc), number || no ? "" : "s000000000000000",
                     number || no ? 0 : strlen(STATE), c, no ? ",\"no\":" : "", no ? (no == 1 ? "1" : "3") : "");
 }
 
@@ -87,7 +88,7 @@ static void serve(unsigned bytes_claimed_extra, const char *glass)
     }
     snprintf(s_topics + used, sizeof s_topics - used, "]}");
     /* The harness's double holds eight rules, the latest matching one answering: the topics other than the first two share one. */
-    fake_https_reply("examples/d0", DOC);
+    fake_https_reply("examples/d0", s_doc);
     fake_https_reply("examples/t00000000000000", other);
     fake_https_reply("examples/t000000000000000", s_topic_file[0]);
     fake_https_reply("examples/t000000000000001", s_topic_file[1]);
@@ -304,14 +305,15 @@ static void failures_example(const char *broken)
 
 static void failures_end(void)
 {
-    int reads = fake_https_call_count();
     fake_heap_internal_free = PLUG_HEAP_RESERVE + 10;
     hp_emit("try.4");
     hp_settle(5000);
+    hp_tick();
     fake_heap_internal_free = SIZE_MAX;
-    hp_emit("try.4");   // the screen drawn while there was no room is drawn again, the example now known not to fit
+    int reads = fake_https_call_count();
+    hp_emit("try.4");
     hp_check(has("This panel has no memory for that example.") && has("\"t\":\"! Example 4\"") && fake_https_call_count() == reads,
-             "an example whose text does not fit the memory left is marked ! before anything is read");
+             "an example the parser has no room for on a board without PSRAM is marked !, and a tap again reads nothing");
 
     serve(0, "320x240-colour");
     relist();
@@ -325,6 +327,31 @@ static void failures_end(void)
     hp_check(plug_back(false) == PLUG_BACK_APP, "back while an example loads is the topic");
     settled();
     hp_check(has("try.0") && !hp_state_str("n"), "and the document that arrives late is dropped");
+    plug_back(false);
+}
+
+/* An 86 box (esp32s3, 8 MB PSRAM) as its health said on 2026-11-26: 54,407 B internal free, 4,734,516 B PSRAM free,
+ * tapping voxel_house, whose document is 96,500 B as the store sends it. Its tree is built in PSRAM and its text never held. */
+static void psram_board(void)
+{
+    static char big[96500 + 1];
+    size_t head = strlen(DOC) - 1;
+    memcpy(big, DOC, head);
+    memset(big + head, ' ', sizeof big - 2 - head);
+    big[sizeof big - 2] = '}';
+    s_doc = big;
+    serve(0, "320x240-colour");
+    relist();
+    into("topic.0");
+    fake_heap_spiram_free = 4734516;
+    fake_heap_internal_free = 54407;
+    into("try.0");
+    hp_check(hp_doc() && !strcmp(hp_doc(), big) && !has("no memory"),
+             "a document larger than internal RAM opens on a board with PSRAM (%s)", hp_doc() && strlen(hp_doc()) < 200 ? hp_doc() : "the example");
+    fake_heap_internal_free = SIZE_MAX;
+    fake_heap_spiram_free = 0;
+    s_doc = DOC;
+    plug_back(false);
     plug_back(false);
 }
 
@@ -361,6 +388,7 @@ int main(void)
     marks();
     no_class();
     failures();
+    psram_board();
     tile();
     return hp_done("example-browser (plugin)");
 }
