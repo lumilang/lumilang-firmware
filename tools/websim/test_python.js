@@ -1,10 +1,11 @@
 /* The virtual panel runs a document's script: panel.js announces `python`, Flappy (plugin/plugins/flappy, its
  * document with its script joined as plugc.py's python_app_bytes() joins them) plays frame by frame, and a tap
- * flaps: the emit goes upstream and the score label moves.
+ * flaps: the emit goes upstream and the score label moves. Then a script fails a MicroPython check: it alone
+ * stops, with no trap, and the next document's script runs (PLG-136).
  *
  *   node tools/websim/test_python.js [render.wasm]
  *
- * @req PLG-103
+ * @req PLG-103 @req PLG-136
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -61,6 +62,20 @@ check(sent.some((m) => m.leaf === "lumilang/emit" && JSON.parse(m.text).v === "f
 await run(60);
 const each = (performance.now() - started) / frames;
 console.log(`frames: ${frames}, ${each.toFixed(2)} ms each in this V8 (renderer and script together)`);
+
+// super() over a tuple of classes fails MicroPython v1.27's own check at py/objtype.c:1358.
+const scripted = (script) => JSON.stringify({ lumilang: 1, id: "scripted", script, root: { type: "label", id: "word", text: "{word}" } });
+const word = () => panel.tree().find((w) => w.name === "word")?.text;
+let trapped = "";
+try {
+    panel.receive("lumilang/doc", scripted("super((object,), 1).x\n"));
+    await run(2);
+    panel.receive("lumilang/doc", scripted("lumilang.set(word='after')\n"));
+    await run(2);
+} catch (error) {
+    trapped = String(error);
+}
+check(!trapped && word() === "after", `a failed MicroPython check stops its script alone: the next one runs (${trapped || JSON.stringify(word())})`);
 if (fail.length) {
     console.log(`test_python: ${fail.length} failed`);
     process.exit(1);

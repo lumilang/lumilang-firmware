@@ -1,4 +1,4 @@
-/* @req DEV-49
+/* @req DEV-49 @req PLG-136
  *
  * The dev Python session, real interpreter and all, driven the way the MCP drives it: PY* lines in, `up/py` events
  * out through a fake transport, a consumer that acks (or does not), a mock I2C bus, a fake link, a fake renderer, and
@@ -18,8 +18,10 @@
 #include "cap_i2c.h"
 #include "cap_python.h"
 #include "cap_python_dev.h"
+#include "cap_ssdp.h"
 #include "esp_log.h"
 #include "fakes.h"
+#include "py/gc.h"
 #include "python_dev.h"
 #include "python_dev_event.h"
 
@@ -1121,6 +1123,101 @@ static void case_state(void)
     ok(run_until(finished, 1000) && !strcmp(c.done, "stopped"), "PYSTOP before PYGO ends it as stopped");
 }
 
+/* Linked with --wrap (test_cap_python_dev.py): the PSRAM blocks the session's C code holds, and an armed JSON write
+ * that frees a pointer the heap never gave out, failing gc.c's own check while lumilang.render() holds its block. */
+static int s_blocks_held;
+static bool s_fail_json;
+void *__real_python_dev_alloc(size_t bytes);   // namecheck: ok the linker's --wrap names it
+void __real_python_dev_free(void *memory);
+size_t __real_python_dev_json_write(void *value, char *out, size_t room);
+
+void *__wrap_python_dev_alloc(size_t bytes)
+{
+    void *memory = __real_python_dev_alloc(bytes);
+    if (memory) __atomic_add_fetch(&s_blocks_held, 1, __ATOMIC_RELAXED);
+    return memory;
+}
+
+void __wrap_python_dev_free(void *memory)
+{
+    if (memory) __atomic_sub_fetch(&s_blocks_held, 1, __ATOMIC_RELAXED);
+    __real_python_dev_free(memory);
+}
+
+size_t __wrap_python_dev_json_write(void *value, char *out, size_t room)
+{
+    if (s_fail_json) {
+        int outside_the_heap = 0;
+        s_fail_json = false;
+        gc_free(&outside_the_heap);
+    }
+    return __real_python_dev_json_write(value, out, room);
+}
+
+/* --wrap=cap_ssdp_search: an armed search fails a check while its binding holds the region. */
+static bool s_fail_search;
+esp_err_t __real_cap_ssdp_search(const char *search_target, int timeout_ms, cap_ssdp_hit_t hit, void *user);
+esp_err_t __wrap_cap_ssdp_search(const char *search_target, int timeout_ms, cap_ssdp_hit_t hit, void *user)
+{
+    if (s_fail_search) {
+        int outside_the_heap = 0;
+        gc_free(&outside_the_heap);
+    }
+    return __real_cap_ssdp_search(search_target, timeout_ms, hit, user);
+}
+
+/* `test_cap_python_dev <port> ssdp_held`, in its own process: that check must abort, not jump past the open socket. */
+static void abort_in_held_search(void)
+{
+    s_fail_search = true;
+    printf("aborting: a failed check while the SSDP search holds its region\n");
+    fflush(stdout);
+    run_script("h9", "import lumilang\nlumilang.ssdp.search('ssdp:all', 100)\n", NULL, 1, 3000);
+    printf("  FAIL  it did not abort (%s: %s)\n", c.done, c.done_detail);
+}
+
+/* lumilang.render() and lumilang.document() free their PSRAM block when Python raises while they hold it. @req PLG-136 */
+static void case_render_blocks(void)
+{
+    s_screen[0] = '\0';
+    int before = __atomic_load_n(&s_blocks_held, __ATOMIC_RELAXED);
+    run_script("rb1", "import lumilang\n"
+                      "try:\n    lumilang.render({'type': 'label'}, state=object())\nexcept TypeError:\n    print('state refused')\n"
+                      "lumilang.render('{\"type\": [')\n"
+                      "try:\n    lumilang.document()\nexcept ValueError:\n    print('document refused')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("state refused\n") && out_has("document refused\n"),
+       "a state that is no JSON and a document that breaks both raise (%s: %s)", c.done, c.done_detail);
+    int after = __atomic_load_n(&s_blocks_held, __ATOMIC_RELAXED);
+    ok(after == before, "and both blocks are freed (%d held before, %d after)", before, after);
+    s_screen[0] = '\0';
+}
+
+/* An error whose __repr__ loops while its traceback prints: the budget still ends the run. @req PLG-136 */
+static void case_slow_report(void)
+{
+    run_script("sr1", "class Slow(Exception):\n    def __repr__(self):\n        while True:\n            pass\nraise Slow()\n",
+               NULL, 1, PYTHON_DEV_CPU_MS + 3000);
+    ok(!strcmp(c.done, "budget"), "a __repr__ that loops ends at the CPU budget (%s: %s)", c.done, c.done_detail);
+    run_script("sr2", "print('after')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("after\n"), "and the next run starts (%s: %s)", c.done, c.done_detail);
+}
+
+/* A failed MicroPython check ends the run naming file and line, frees what C code held, and the next run starts. The
+ * only one in this process: a second in one boot aborts. @req PLG-136 */
+static void case_check(void)
+{
+    int before = __atomic_load_n(&s_blocks_held, __ATOMIC_RELAXED);
+    s_fail_json = true;   /* after a search, whose region is let go: a search that kept it would abort here */
+    run_script("k1", "import lumilang\nlumilang.ssdp.search('urn:nobody:device:Nothing:1', 100)\n"
+                     "lumilang.render({'type': 'label', 'text': 'never'})\nprint('went on')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "error") && strstr(c.done_detail, "MicroPython failed its check at py/gc.c:") && !out_has("went on"),
+       "a failed check ends the run, naming file and line (%s: %s)", c.done, c.done_detail);
+    int after = __atomic_load_n(&s_blocks_held, __ATOMIC_RELAXED);
+    ok(after == before, "the PSRAM block lumilang.render() held is freed (%d held before, %d after)", before, after);
+    run_script("k2", "print('next')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("next\n"), "the next run starts (%s: %s)", c.done, c.done_detail);
+}
+
 static void case_expiry(void)
 {
     consumer_reset("e1", 1);
@@ -1142,6 +1239,7 @@ static const case_t CASES[] = {
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
     {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
+    {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
 };
 
 int main(int argc, char **argv)
@@ -1156,6 +1254,11 @@ int main(int argc, char **argv)
     ok(cap_python_up(&HOST), "the python capability is up");
     ok(cap_python_dev_up(&TRANSPORT), "the session's workers start");
     cap_python_dev_renderer(&RENDERER);
+    if (argc == 3 && !strcmp(argv[2], "ssdp_held")) {
+        cap_python_dev_arm(5);
+        abort_in_held_search();
+        return 1;
+    }
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         bool wanted = argc == 2;
         for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);

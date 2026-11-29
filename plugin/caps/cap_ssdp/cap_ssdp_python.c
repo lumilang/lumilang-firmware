@@ -7,6 +7,7 @@
 
 #include "cap_ssdp.h"
 #include "cap_ssdp_python.h"
+#include "python_vm.h"
 
 #define SSDP_PYTHON_TARGET_MAX 128
 
@@ -46,7 +47,9 @@ static mp_obj_t ssdp_search(size_t count, const mp_obj_t *arguments)
     mp_int_t timeout_ms = count > 1 ? mp_obj_get_int(arguments[1]) : 2000;
     if (timeout_ms < 100 || timeout_ms > 5000) mp_raise_ValueError(MP_ERROR_TEXT("ssdp: timeout_ms is 100..5000"));
     search_t search = { mp_obj_new_list(0, NULL), NULL };
+    python_run_hold(true);   /* found() allocates while the search holds its socket: a failed check there reboots */
     esp_err_t result = cap_ssdp_search(target, (int) timeout_ms, found, &search);
+    python_run_hold(false);
     if (search.raised) nlr_raise(MP_OBJ_FROM_PTR(search.raised));
     if (result != ESP_OK && result != ESP_ERR_NOT_FOUND) {
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("ssdp: no network, or no route for the M-SEARCH"));

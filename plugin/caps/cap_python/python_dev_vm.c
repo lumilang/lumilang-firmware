@@ -1,8 +1,7 @@
 /* The dev session's interpreter: its own heap, the worker's stack, and a `lumilang` of its own - the document's
- * get/set/emit/uptime/on/every (through the UI task), plus write, stdin, http, i2c, network and, in a set with cap_ble,
- * ble. print() and tracebacks go to
- * the output ring (MP_PLAT_PRINT_STRN, port/mpconfigport.h). Scanned and compiled only under PANEL_DEV_PYTHON=1.
- * @req DEV-49 */
+ * get/set/emit/uptime/on/every (through the UI task), plus write, stdin, http, i2c, network, ssdp and, in a set with
+ * cap_ble, ble. print() and tracebacks go to the output ring (MP_PLAT_PRINT_STRN, port/mpconfigport.h). Scanned and
+ * compiled only under PANEL_DEV_PYTHON=1. @req DEV-49 */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +66,7 @@ void python_dev_waited(dev_wait_t outcome, const char *what)
         python_dev_end(DEV_BUDGET, detail);
     }
     python_dev_vm_abort();
-    mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("the session is ending"));   /* reached only with no abort point */
+    mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("the session is ending"));   /* reached only outside a run */
 }
 
 /* ------------------------------------------------------------------------------- the document's half, re-routed -- */
@@ -154,27 +153,32 @@ static mp_obj_t dev_write(mp_obj_t data)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(dev_write_obj, dev_write);
 
+/* A PSRAM block a C frame holds while Python allocates: freed by any jump past the frame, a run's stop included. */
+typedef struct {
+    nlr_jump_callback_node_t node;
+    void *block;
+} held_block_t;
+
+static void free_held(void *data) { python_dev_free(((held_block_t *) data)->block); }
+
 /* A dict (or JSON text) as JSON in PSRAM, `bound` bytes at most; the caller frees it. */
 static char *json_of(mp_obj_t value, size_t bound, const char *what)
 {
-    char *text = python_dev_alloc(bound);
+    held_block_t held = { .block = python_dev_alloc(bound) };
+    char *text = held.block;
     if (!text) mp_raise_msg_varg(&mp_type_MemoryError, MP_ERROR_TEXT("render: no PSRAM for the %s"), what);
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        if (mp_obj_is_str(value)) {
-            size_t length = 0;
-            const char *raw = mp_obj_str_get_data(value, &length);
-            if (length + 1 > bound) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("render: the %s is over %d bytes"), what, (int) bound - 1);
-            memcpy(text, raw, length);
-            text[length] = '\0';
-        } else {
-            python_dev_json_write((void *) value, text, bound);
-        }
-        nlr_pop();
-        return text;
+    nlr_push_jump_callback(&held.node, free_held);
+    if (mp_obj_is_str(value)) {
+        size_t length = 0;
+        const char *raw = mp_obj_str_get_data(value, &length);
+        if (length + 1 > bound) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("render: the %s is over %d bytes"), what, (int) bound - 1);
+        memcpy(text, raw, length);
+        text[length] = '\0';
+    } else {
+        python_dev_json_write((void *) value, text, bound);
     }
-    python_dev_free(text);
-    nlr_jump(nlr.ret_val);
+    nlr_pop_jump_callback(false);
+    return text;
 }
 
 /* lumilang.render(doc, state=None): the document on the glass through lumilang_load(), as a pushed one; ValueError with
@@ -188,22 +192,14 @@ static mp_obj_t dev_render(size_t count, const mp_obj_t *positional, mp_map_t *n
     };
     mp_arg_val_t arguments[MP_ARRAY_SIZE(ALLOWED)];
     mp_arg_parse_all(count, positional, named, MP_ARRAY_SIZE(ALLOWED), ALLOWED, arguments);
-    char *document = json_of(arguments[ARG_doc].u_obj, CAP_PYTHON_DEV_DOC_MAX, "document");
-    char *state = NULL;
-    if (arguments[ARG_state].u_obj != mp_const_none) {
-        nlr_buf_t nlr;
-        if (nlr_push(&nlr) == 0) {
-            state = json_of(arguments[ARG_state].u_obj, CAP_PYTHON_DEV_STATE_MAX, "state");
-            nlr_pop();
-        } else {
-            python_dev_free(document);
-            nlr_jump(nlr.ret_val);
-        }
-    }
+    held_block_t document = { .block = json_of(arguments[ARG_doc].u_obj, CAP_PYTHON_DEV_DOC_MAX, "document") };
+    nlr_push_jump_callback(&document.node, free_held);
+    char *state = arguments[ARG_state].u_obj == mp_const_none ? NULL : json_of(arguments[ARG_state].u_obj, CAP_PYTHON_DEV_STATE_MAX, "state");
+    nlr_pop_jump_callback(false);
     char why[200] = "";
     bool loaded = false;
-    dev_wait_t outcome = python_dev_render(document, state, &loaded, why, sizeof why);
-    python_dev_free(document);
+    dev_wait_t outcome = python_dev_render(document.block, state, &loaded, why, sizeof why);
+    python_dev_free(document.block);
     python_dev_free(state);
     python_dev_waited(outcome, "lumilang.render()");
     if (!loaded) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("render: %s"), why);
@@ -214,25 +210,20 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(dev_render_obj, 1, dev_render);
 /* lumilang.document(): the document up, as a dict; None when the screen up is not a document's. */
 static mp_obj_t dev_document(void)
 {
-    char *text = python_dev_alloc(CAP_PYTHON_DEV_DOC_MAX);
-    if (!text) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("document: no PSRAM to read it into"));
+    held_block_t text = { .block = python_dev_alloc(CAP_PYTHON_DEV_DOC_MAX) };
+    if (!text.block) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("document: no PSRAM to read it into"));
     long length = 0;
-    dev_wait_t outcome = python_dev_document(text, CAP_PYTHON_DEV_DOC_MAX, &length);
+    dev_wait_t outcome = python_dev_document(text.block, CAP_PYTHON_DEV_DOC_MAX, &length);
     if (outcome != DEV_OK || length <= 0) {
-        python_dev_free(text);
+        python_dev_free(text.block);
         python_dev_waited(outcome, "lumilang.document()");
         if (length < 0) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("document: over %d bytes as JSON"), (int) CAP_PYTHON_DEV_DOC_MAX);
         return mp_const_none;
     }
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        mp_obj_t value = (mp_obj_t) python_dev_json_read(text, (size_t) length);
-        nlr_pop();
-        python_dev_free(text);
-        return value;
-    }
-    python_dev_free(text);
-    nlr_jump(nlr.ret_val);
+    nlr_push_jump_callback(&text.node, free_held);
+    mp_obj_t value = (mp_obj_t) python_dev_json_read(text.block, (size_t) length);
+    nlr_pop_jump_callback(true);
+    return value;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(dev_document_obj, dev_document);
 
@@ -312,17 +303,18 @@ static void raised(mp_obj_t exception, const char *phase)
 /* `fun()` with the session's abort point; false when it raised or the session ended. */
 static bool guarded(mp_obj_t fun, mp_obj_t argument)
 {
+    nlr_buf_t *outer = nlr_get_abort();   /* the run's, restored so the traceback's printing stays stoppable */
     nlr_buf_t nlr;
     nlr.ret_val = NULL;
     if (nlr_push(&nlr) == 0) {
         nlr_set_abort(&nlr);
         if (argument == MP_OBJ_NULL) mp_call_function_0(fun);
         else mp_call_function_1(fun, argument);
-        nlr_set_abort(NULL);
+        nlr_set_abort(outer);
         nlr_pop();
         return true;
     }
-    nlr_set_abort(NULL);
+    nlr_set_abort(outer);
     if (nlr.ret_val != NULL) raised(MP_OBJ_FROM_PTR(nlr.ret_val), "run");
     else python_dev_end(DEV_STOP, "stopped");   /* the reason was set first, which this does not overwrite */
     return false;
@@ -366,13 +358,23 @@ static void serve(void)
     }
 }
 
-void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t length)
+/* The run's last abort point caught a failed MicroPython check, a raise outside every handler, or a stop. @req PLG-136 */
+static void run_stopped(void *exception)
 {
-    /* The worker's stack for the stack check and the collector; the document's task gets its own back after. */
-    char *saved_top = MP_STATE_THREAD(stack_top);
-    size_t saved_limit = MP_STATE_THREAD(stack_limit);
-    mp_stack_ctrl_init();
-    mp_stack_set_limit(PYTHON_DEV_WORKER_STACK - PYTHON_DEV_STACK_MARGIN);
+    char detail[96];
+    if (!python_run_failed_check(detail, sizeof detail)) {
+        if (!exception) {
+            python_dev_end(DEV_STOP, "stopped");   /* the reason was set first, which this does not overwrite */
+            return;
+        }
+        snprintf(detail, sizeof detail, "%s raised outside a handler", mp_obj_get_type_str(MP_OBJ_FROM_PTR(exception)));
+    }
+    python_dev_error("run", detail);
+    python_dev_end(DEV_ERROR, detail);
+}
+
+static void run_script(void *heap, size_t heap_bytes, const char *source, size_t length)
+{
     python_doc_interpreter_release();
     gc_init(heap, (uint8_t *) heap + heap_bytes);
     mp_init();
@@ -397,6 +399,25 @@ void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t
     if (top != MP_OBJ_NULL) {
         python_dev_started();
         if (guarded(top, MP_OBJ_NULL)) serve();
+    }
+}
+
+void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t length)
+{
+    /* The worker's stack for the stack check and the collector; the document's task gets its own back after. */
+    char *saved_top = MP_STATE_THREAD(stack_top);
+    size_t saved_limit = MP_STATE_THREAD(stack_limit);
+    mp_stack_ctrl_init();
+    mp_stack_set_limit(PYTHON_DEV_WORKER_STACK - PYTHON_DEV_STACK_MARGIN);
+    nlr_buf_t outer;
+    if (nlr_push(&outer) == 0) {
+        python_run_enter(&outer);
+        run_script(heap, heap_bytes, source, length);
+        python_run_leave();
+        nlr_pop();
+    } else {
+        python_run_leave();
+        run_stopped(outer.ret_val);
     }
     s_live = false;
     MP_STATE_VM(dev_verbs) = MP_OBJ_NULL;

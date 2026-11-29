@@ -15,7 +15,7 @@ endif()
 idf_component_register(SRCS "cap_python.c" "python_vm.c" ${dev_sources}
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "port" "."
-                       PRIV_REQUIRES esp_timer heap freertos ${dev_requires})
+                       PRIV_REQUIRES esp_timer heap freertos spi_flash ${dev_requires})
 
 # cap_ble's adapter only where the set composes cap_ble (capability.json `chips`, `sdkconfig`): a dev image for a chip
 # with no radio, or a set without the BLE stack, carries no `lumilang.ble`. @req PLG-109
@@ -55,4 +55,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE ${third_party})
     target_include_directories(${COMPONENT_LIB} PRIVATE ${package})
     set_source_files_properties(${third_party} PROPERTIES COMPILE_OPTIONS "-w")
+    # IDF's assert passes only a base name: the mark tells cap_python.c's wrap a MicroPython file from ours. @req PLG-136
+    target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${package}/py/=micropython-py-")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=__assert_func")
 endif()

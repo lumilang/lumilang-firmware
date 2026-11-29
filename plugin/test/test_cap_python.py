@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """test_cap_python - the `python` capability on the host: MicroPython's embed package (genembed.py),
 cap_python.c and python_vm.c compiled with cc, run against test_cap_python.c's fake renderer;
-then Flappy's script (plugin/plugins/flappy) played for 600 frames.
+then Flappy's script (plugin/plugins/flappy) played for 600 frames; then each failed check in a process of
+its own (PLG-136): stopped in compile, top level or handler; aborting on a second, in a held region, with no
+run, outside MicroPython and on another task.
 
     python3 plugin/test/test_cap_python.py
 
 UBSan only: the collector scans the C stack conservatively, which ASan reports as an overflow.
-@req PLG-102
+@req PLG-102 @req PLG-136
 """
 import concurrent.futures
 import os
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +25,45 @@ CAP = ROOT / "plugin" / "caps" / "cap_python"
 
 def sanitize() -> list:
     return ["-fsanitize=undefined", "-fno-sanitize-recover=undefined"] if os.environ.get("HOST_SANITIZE", "1") != "0" else []
+
+
+# The C library's assert entry wrapped, as CMakeLists.txt wraps IDF's (PLG-136); test_cap_python_dev.py links it too.
+STOP_LINK = ["-Wl,--wrap=__assert_fail"]
+# (case, what the C library's assert names when it aborts): the three phases stop and go on, the rest abort.
+FAULTS = [("compile", None), ("top", None), ("handler", None), ("second", "micropython-py-"), ("held", "micropython-py-"),
+          ("outside", "micropython-py-"), ("other-file", "test_cap_python.c"), ("other-task", "micropython-py-")]
+
+
+def stop_flags(package: Path) -> list:
+    """CMakeLists.txt's mark on MicroPython's py/ files, which the assert wrap looks for."""
+    return [f"-fmacro-prefix-map={package}/py/=micropython-py-"]
+
+
+def aborted_in_assert(run: subprocess.CompletedProcess, named: str) -> bool:
+    """The C library's own assert, naming `named`, after every check before the "aborting:" line passed."""
+    return run.returncode == -signal.SIGABRT and "aborting:" in run.stdout and "FAIL" not in run.stdout and named in run.stderr
+
+
+def run_without_core(command: list, directory: Path) -> subprocess.CompletedProcess:
+    """An aborting case leaves no core file; one that hangs instead is a failure, not a traceback."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=60, cwd=directory,
+                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(command, None, "", "no exit within 60 s")
+
+
+def faults_hold(binary: Path) -> bool:
+    """Each FAULTS case in its own process, since one boot recovers from one failed check."""
+    good = True
+    for case, named in FAULTS:
+        run = run_without_core([str(binary), "--fault", case], binary.parent)
+        print(run.stdout, end="")
+        passed = aborted_in_assert(run, named) if named else run.returncode == 0 and run.stdout.rstrip().endswith(" 0 failed")
+        if not passed:
+            print(f"  FAIL  --fault {case}: exit {run.returncode}\n{run.stderr[-600:]}")
+            good = False
+    return good
 
 
 def third_party(package: Path) -> list:
@@ -58,15 +101,19 @@ def main() -> int:
         print(f"test_cap_python: no embed package: {made.stderr.strip()}", file=sys.stderr)
         return 1
     package = Path(made.stdout.strip())
-    flags = ["-std=gnu99", "-O1", "-g", *sanitize(), f"-I{CAP / 'port'}", f"-I{package}", f"-I{CAP / 'include'}", f"-I{CAP}"]
+    flags = ["-std=gnu99", "-O1", "-g", *sanitize(), *stop_flags(package), f"-I{CAP / 'port'}", f"-I{package}",
+             f"-I{CAP / 'include'}", f"-I{CAP}"]
     ours = [CAP / "cap_python.c", CAP / "python_vm.c", ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
-        binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python")
-        if not binary or subprocess.run([str(binary)]).returncode:
+        binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
+                                  link=(*STOP_LINK, "-Wl,--wrap=scope_new"))
+        if not binary or subprocess.run([str(binary)], timeout=120).returncode:
             return 1
         flappy = Path(out) / "flappy.py"
         flappy.write_text((ROOT / "plugin/plugins/flappy/flappy.py").read_text())
-        return subprocess.run([str(binary), str(flappy)]).returncode
+        if subprocess.run([str(binary), str(flappy)], timeout=120).returncode:
+            return 1
+        return 0 if faults_hold(binary) else 1
 
 
 if __name__ == "__main__":

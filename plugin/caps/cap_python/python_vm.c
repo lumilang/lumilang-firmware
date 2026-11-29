@@ -51,6 +51,7 @@ static void exception_text(mp_obj_t exception, char *out, size_t room)
 /* `fun` run under `budget` ms; false when it raised or ran past the budget, and the script is stopped. */
 static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
 {
+    nlr_buf_t *outer = nlr_get_abort();   /* the run's, restored so the error's printing stays stoppable */
     nlr_buf_t nlr;
     nlr.ret_val = NULL;
     if (nlr_push(&nlr) == 0) {
@@ -58,11 +59,11 @@ static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
         python_budget_begin(budget);
         s_handlers_run++;
         mp_call_function_0(fun);
-        nlr_set_abort(NULL);
+        nlr_set_abort(outer);
         nlr_pop();
         return true;
     }
-    nlr_set_abort(NULL);
+    nlr_set_abort(outer);
     if (nlr.ret_val == NULL) {
         python_say("%s ran past its %u ms budget: script stopped", what, (unsigned) budget);
     } else {

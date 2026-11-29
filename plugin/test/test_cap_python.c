@@ -1,14 +1,21 @@
-/* @req PLG-102
+/* @req PLG-102 @req PLG-136
  *
  * The `python` capability, real interpreter and all, against a fake renderer's state: set and get,
- * every(), on(verb), emit, a budget overrun and the bounds that refuse. Built and run by
+ * every(), on(verb), emit, a budget overrun and the bounds that refuse; then a failed MicroPython
+ * check, one per process (`--fault <case>`), since the second in a boot aborts. Built and run by
  * test_cap_python.py.
  */
+#include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cap_python.h"
+#include "py/gc.h"
+#include "py/runtime.h"
+#include "py/scope.h"
+#include "python_vm.h"
 
 static int failures, checks;
 static void check(int condition, const char *what)
@@ -143,6 +150,161 @@ static void test_replace(void)
     check(!cap_python_running(), "stop stops");
 }
 
+/* An error the script cannot catch, found outside every handler: each stops the script, and the panel goes on. */
+static void test_stops_outside_handlers(void)
+{
+    check(start("chain = None\n"
+                "def fill():\n"
+                "    global chain\n"
+                "    try:\n"
+                "        while True:\n"
+                "            chain = (chain,)\n"
+                "    except MemoryError:\n"
+                "        pass\n"
+                "lumilang.on('fill', fill)\n"), "a script that fills its heap starts");
+    check(cap_python_verb("fill"), "its handler fills what the top level's code left free");
+    check(!cap_python_verb("unheard"), "a tap whose verb text no longer fits the heap runs nothing");
+    check(strstr(cap_python_report(), "MemoryError raised outside a handler: script stopped") != NULL,
+          "and stops the script, said");
+    check(start("class Odd(Exception):\n"
+                "    def __repr__(self):\n"
+                "        raise ValueError('no repr')\n"
+                "def boom():\n"
+                "    raise Odd()\n"
+                "lumilang.on('boom', boom)\n"), "a script whose error's __repr__ raises starts");
+    check(!cap_python_verb("boom"), "its handler is stopped");
+    check(strstr(cap_python_report(), "ValueError raised outside a handler: script stopped") != NULL,
+          "the raise while its error is reported stops the script");
+    check(start("class Slow(Exception):\n"
+                "    def __repr__(self):\n"
+                "        while True:\n"
+                "            pass\n"
+                "def slow():\n"
+                "    raise Slow()\n"
+                "lumilang.on('slow', slow)\n"), "a script whose error's __repr__ loops starts");
+    check(!cap_python_verb("slow"), "its handler is stopped");
+    check(strstr(cap_python_report(), "ran past its budget outside a handler") != NULL,
+          "the loop while its error is reported is stopped by the budget");
+    check(start("lumilang.set(after=1)\n") && !strcmp(literal_of("after"), "1"), "the next script runs");
+}
+
+/* A budget hit at a run's final return stays pending, as this leaves it: the next run starts clean. */
+static void test_pending_abort(void)
+{
+    check(start("def go():\n"
+                "    for _ in range(3):\n"
+                "        pass\n"
+                "    lumilang.set(went=1)\n"
+                "lumilang.on('go', go)\n"), "a script with a looping handler starts");
+    mp_sched_vm_abort();
+    check(cap_python_verb("go"), "an abort the last run left pending does not stop the next");
+}
+
+/* Frees a pointer the heap never gave out, which fails gc.c's own check. */
+static void fail_check(void)
+{
+    int outside_the_heap = 0;
+    gc_free(&outside_the_heap);
+}
+
+static void fail_check_held(void)
+{
+    python_run_hold(true);
+    fail_check();
+}
+
+static void assert_outside_micropython(void) { assert(!"a check of this file's own"); }
+
+static void *fail_check_there(void *unused)
+{
+    fail_check();
+    return unused;
+}
+
+static void fail_check_on_another_task(void)
+{
+    pthread_t other;
+    if (!pthread_create(&other, NULL, fail_check_there, NULL)) pthread_join(other, NULL);
+}
+
+/* Linked with --wrap=scope_new (test_cap_python.py): the next compile runs `s_on_compile` first, inside the run. */
+static void (*s_on_compile)(void);
+scope_t *__real_scope_new(scope_kind_t kind, mp_parse_node_t node, mp_uint_t emit_options);
+scope_t *__wrap_scope_new(scope_kind_t kind, mp_parse_node_t node, mp_uint_t emit_options)
+{
+    void (*armed)(void) = s_on_compile;
+    s_on_compile = NULL;
+    if (armed) armed();
+    return __real_scope_new(kind, node, emit_options);
+}
+
+/* One MicroPython check failed in `phase` stops that script, said with file and line; the next script runs. */
+static void fail_one_check(const char *phase)
+{
+    const char *where = "py/objtype.c:1358";   /* super() over a tuple of classes reaches it (MicroPython v1.27) */
+    if (!strcmp(phase, "compile")) {
+        s_on_compile = fail_check;
+        check(!start("lumilang.set(compiled=1)\n"), "a script whose compile fails a check does not start");
+        where = "py/gc.c:";
+    } else if (!strcmp(phase, "top")) {
+        check(!start("lumilang.set(before=1)\nsuper((object,), 1).x\n"), "a top level that fails a check is stopped");
+        check(state_find("before") < 0, "the stopped top level's writes are dropped");
+    } else {
+        check(start("lumilang.on('boom', lambda: super((object,), 1).x)\n"), "a script with a faulty handler starts");
+        check(!cap_python_verb("boom"), "the handler that fails a check is stopped");
+    }
+    char said[CAP_PYTHON_REPORT_BYTES + 64];
+    snprintf(said, sizeof said, "MicroPython failed its check at %s", where);
+    check(strstr(cap_python_report(), said) != NULL && strstr(cap_python_report(), ": script stopped") != NULL,
+          "the stop names MicroPython's file and line");
+    printf("  %s: %s\n", phase, cap_python_report());
+    check(!cap_python_running(), "the script is stopped");
+    s_now = 1000;
+    check(start("def tick():\n    lumilang.set(ticks=1)\nlumilang.every(100, tick)\n"), "the next script starts");
+    cap_python_tick(1100);
+    check(!strcmp(literal_of("ticks"), "1"), "and runs its every()");
+}
+
+/* The cases that abort while a script compiles. */
+static const struct { const char *name; void (*on_compile)(void); const char *what; } ABORTS[] = {
+    {"held", fail_check_held, "a failed check while C code holds a region"},
+    {"other-file", assert_outside_micropython, "a failed assert outside MicroPython's files"},
+    {"other-task", fail_check_on_another_task, "a failed check on a task that is not the interpreter's"},
+};
+
+static void say_aborting(const char *what)
+{
+    printf("aborting: %s (%d checks, %d failed)\n", what, checks, failures);
+    fflush(stdout);
+}
+
+/* `--fault <case>`: compile, top or handler stop; second, outside (no run) and ABORTS abort. An aborting case prints
+ * its line first; test_cap_python.py expects SIGABRT after it. */
+static int run_fault_case(const char *name)
+{
+    check(cap_python_up(&HOST), "up");
+    for (size_t index = 0; index < sizeof ABORTS / sizeof ABORTS[0]; index++) {
+        if (strcmp(name, ABORTS[index].name)) continue;
+        say_aborting(ABORTS[index].what);
+        s_on_compile = ABORTS[index].on_compile;
+        start("lumilang.set(armed=1)\n");
+        printf("test_cap_python --fault %s: it did not abort\n", name);
+        return 1;
+    }
+    if (!strcmp(name, "outside")) {
+        say_aborting("a failed check with no run");
+        fail_check();
+    } else if (!strcmp(name, "second")) {
+        fail_one_check("handler");
+        say_aborting("a second failed check in this boot");
+        start("super((object,), 1).x\n");
+    } else {
+        fail_one_check(name);
+    }
+    printf("test_cap_python --fault %s: %d checks, %d failed\n", name, checks, failures);
+    return failures != 0;
+}
+
 /* A whole script from a file (Flappy's), played for `frames` frames with a tap at frame 50: it never stops. */
 static void test_play(const char *path, int frames)
 {
@@ -169,6 +331,7 @@ static void test_play(const char *path, int frames)
 
 int main(int count, char **arguments)
 {
+    if (count == 3 && !strcmp(arguments[1], "--fault")) return run_fault_case(arguments[2]);
     if (count == 2) {
         check(cap_python_up(&HOST), "up");
         test_play(arguments[1], 600);
@@ -183,6 +346,8 @@ int main(int count, char **arguments)
     test_budget();
     test_refusals();
     test_replace();
+    test_stops_outside_handlers();
+    test_pending_abort();
     printf("test_cap_python: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

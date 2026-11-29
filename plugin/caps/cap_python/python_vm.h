@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "cap_python.h"
+#include "py/nlr.h"
 
 /* python_vm.c, called by cap_python.c on the interpreter's stack. */
 bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t length);
@@ -26,3 +27,9 @@ bool python_read(const char *key, cap_python_value_t *out);
 const char *python_write(const char *key, const char *literal);   /* NULL: queued, else why not */
 const char *python_queue_emit(const char *verb, const double *value);
 uint32_t python_now_ms(void);
+
+/* cap_python.c: a run's last abort point, left on every exit, the jump's included; a held region reboots on a failed check. */
+void python_run_enter(nlr_buf_t *outer);
+void python_run_leave(void);
+void python_run_hold(bool holding);
+bool python_run_failed_check(char *text, size_t room);   /* the failed check that ended the run just left, as words */

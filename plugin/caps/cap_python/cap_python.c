@@ -33,8 +33,13 @@ void doc_python_budget_poll(void);
 #endif
 
 #ifdef ESP_PLATFORM
+#include <assert.h>
+#include "esp_attr.h"
+#include "esp_cpu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
+#include "esp_private/cache_utils.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -165,14 +170,29 @@ static struct {
     bool result;
 } s_job;
 
+/* A failed MicroPython check, a budget or a raise outside every handler lands at `outer`: the script stops, not the panel. @req PLG-136 */
 static void run_job(void)
 {
-    switch (s_job.kind) {
-    case JOB_START: s_job.result = python_vm_start(s_room->heap, sizeof s_room->heap, s_job.text, s_job.length); break;
-    case JOB_STOP:  python_vm_stop(); break;
-    case JOB_VERB:  s_job.result = python_vm_verb(s_job.text); break;
-    case JOB_TICK:  s_job.result = python_vm_tick(s_job.now_ms); break;
+    nlr_buf_t outer;
+    if (nlr_push(&outer) == 0) {
+        python_run_enter(&outer);
+        switch (s_job.kind) {
+        case JOB_START: s_job.result = python_vm_start(s_room->heap, sizeof s_room->heap, s_job.text, s_job.length); break;
+        case JOB_STOP:  python_vm_stop(); break;
+        case JOB_VERB:  s_job.result = python_vm_verb(s_job.text); break;
+        case JOB_TICK:  s_job.result = python_vm_tick(s_job.now_ms); break;
+        }
+        python_run_leave();
+        nlr_pop();
+        return;
     }
+    python_run_leave();
+    char check[64];
+    if (python_run_failed_check(check, sizeof check)) python_say("%s: script stopped", check);
+    else if (outer.ret_val) python_say("%s raised outside a handler: script stopped", mp_obj_get_type_str(MP_OBJ_FROM_PTR(outer.ret_val)));
+    else python_say("the script ran past its budget outside a handler: script stopped");
+    python_vm_stop();
+    s_job.result = false;
 }
 
 #ifdef ESP_PLATFORM
@@ -316,6 +336,112 @@ void nlr_jump_fail(void *value)
     (void) value;
     abort();
 }
+
+/* ------------------------------------------------------- a failed MicroPython check -- @req PLG-136 */
+
+/* CMakeLists.txt's -fmacro-prefix-map names MicroPython's py/ files so in __FILE__: IDF's assert passes only a base name. */
+#define MICROPYTHON_FILE_MARK "micropython-py-"
+
+static struct {
+    nlr_buf_t *outer;   /* the run's last abort point; NULL between runs */
+    void *task;         /* the task running it */
+    const char *file;   /* the failed check that ended this run, the mark cut off */
+    int line;
+    uint8_t holds;      /* C code holds what a jump past it would leak */
+    bool stopped;       /* this boot's one stop: a second failed check reboots */
+} s_run;
+
+static void *running_task(void)
+{
+#ifdef ESP_PLATFORM
+    return xTaskGetCurrentTaskHandle();
+#elif defined(__wasm__)
+    return NULL;
+#else
+    return (void *) (uintptr_t) pthread_self();
+#endif
+}
+
+void python_run_enter(nlr_buf_t *outer)
+{
+#ifdef ESP_PLATFORM
+    assert(esp_ptr_external_ram(esp_cpu_get_sp()));   /* the assert wrap stops a run only on a PSRAM stack */
+#endif
+    s_run.outer = outer;
+    s_run.task = running_task();
+    s_run.file = NULL;
+    nlr_set_abort(outer);
+    MP_STATE_VM(vm_abort) = false;   /* a budget hit at the last run's final return would stop this one at once */
+}
+
+void python_run_leave(void)
+{
+    nlr_set_abort(NULL);   /* the dev worker shares the abort point: never leave it naming a dead frame */
+    s_run.outer = NULL;
+    s_run.task = NULL;
+}
+
+void python_run_hold(bool holding)
+{
+    if (holding) s_run.holds++;
+    else s_run.holds--;
+}
+
+bool python_run_failed_check(char *text, size_t room)
+{
+    if (s_run.file) snprintf(text, room, "MicroPython failed its check at py/%s:%d", s_run.file, s_run.line);
+    return s_run.file != NULL;
+}
+
+/* Returns unless `file` is MicroPython's and this task runs the interpreter with nothing held; else ends the run.
+ * Never inlined: the IRAM wrapper below must not carry it. */
+static __attribute__((noinline)) void stop_at_failed_check(const char *file, int line)
+{
+    const char *slash = file ? strrchr(file, '/') : NULL;
+    const char *name = slash ? slash + 1 : file;
+    if (!name || strncmp(name, MICROPYTHON_FILE_MARK, strlen(MICROPYTHON_FILE_MARK)) || !s_run.outer || s_run.holds ||
+        s_run.stopped || s_run.task != running_task())
+        return;
+    s_run.stopped = true;
+    s_run.file = name + strlen(MICROPYTHON_FILE_MARK);
+    s_run.line = line;
+    nlr_set_abort(s_run.outer);
+    nlr_jump_abort();
+}
+
+/* The C library's assert entry, wrapped at link time (CMakeLists.txt, test_cap_python.py): nothing in MicroPython changes. */
+#ifdef ESP_PLATFORM
+#ifdef __XTENSA__
+#define ASSERT_CALL_BYTES 3   /* what IDF's assert.c takes off a return address */
+#else
+#define ASSERT_CALL_BYTES 4
+#endif
+__attribute__((noreturn)) void __real___assert_func(const char *file, int line, const char *function, const char *expression);   // namecheck: ok the linker's --wrap names it
+__attribute__((noreturn)) void __wrap___assert_func(const char *file, int line, const char *function, const char *expression);
+/* IRAM code asserts with the flash cache off: nothing in flash may run or be read on that path. */
+void IRAM_ATTR __wrap___assert_func(const char *file, int line, const char *function, const char *expression)
+{
+    /* The interpreter's stacks are in PSRAM, which code with the cache off never runs on. */
+    if (esp_ptr_external_ram(esp_cpu_get_sp())) stop_at_failed_check(file, line);
+    if (!spi_flash_cache_enabled() && esp_ptr_in_drom(function)) {   /* IDF would print its caller, which is this wrapper */
+        _Static_assert(sizeof s_run >= sizeof "0x00000000", "the caller's address is written over s_run");
+        char *caller = (char *) &s_run;   /* nothing reads it again; a string on a PSRAM stack would pass for flash */
+        caller[0] = '0';
+        caller[1] = 'x';
+        itoa((int) (__builtin_return_address(0) - ASSERT_CALL_BYTES), caller + 2, 16);
+        function = caller;
+    }
+    __real___assert_func(file, line, function, expression);
+}
+#elif defined(__GLIBC__) || defined(__wasm__)   /* the browser's renderer links the wrap too (harness.python_real_parts) */
+__attribute__((noreturn)) void __real___assert_fail(const char *expression, const char *file, unsigned int line, const char *function);
+__attribute__((noreturn)) void __wrap___assert_fail(const char *expression, const char *file, unsigned int line, const char *function);
+void __wrap___assert_fail(const char *expression, const char *file, unsigned int line, const char *function)
+{
+    stop_at_failed_check(file, (int) line);
+    __real___assert_fail(expression, file, line, function);
+}
+#endif
 
 /* --------------------------------------------------------------- the surface -- */
 

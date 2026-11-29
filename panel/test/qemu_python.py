@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A document's script, and a Python app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
 
-    python3 panel/test/qemu_python.py [--no-build] [--seconds 12]
+    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--faults]
 
 espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher, lumilang-remote and
 mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
@@ -14,10 +14,13 @@ and refuses the push naming it. Proves (PLG-107, no broker needed): a store serv
 loopback (10.0.2.2) lists Flappy in the plugin manager; a tap on Install against a file whose bytes differ from apps.json's
 sha256 installs nothing; the same tap against the real file installs it, the home screen gets the tile, Flappy opens and its score
 moves, from the bundle the store serves (PLG-126), unpacked once on open; the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
+`--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
+with a line naming file and line while the panel answers and the next script runs; a second in one boot reboots, its report
+naming the code that asserted; and the image's assert wrapper is in IRAM. CI's scheduled run runs it.
 Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
 measured here.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126 @req PLG-136
 """
 import argparse
 import json
@@ -56,6 +59,15 @@ COUNTER = {
     "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "spin"},
              "children": [{"type": "label", "id": "count", "text": "{word}"}]},
 }
+
+# super() over a tuple of classes fails MicroPython v1.27's own check at py/objtype.c:1358 (PLG-136).
+FAULTY_TOP = {"lumilang": 1, "id": "pyfaulttop", "script": "lumilang.set(word='before')\nsuper((object,), 1).x\n",
+              "root": {"type": "label", "id": "count", "text": "{word}"}}
+RAISING_TOP = {**FAULTY_TOP, "id": "pyraisetop", "script": "lumilang.set(word='before')\nraise ValueError('x')\n"}
+FAULTY_TAP = {"lumilang": 1, "id": "pyfaulttap", "script": "lumilang.on('boom', lambda: super((object,), 1).x)\n",
+              "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "boom"},
+                       "children": [{"type": "label", "id": "count", "text": "armed"}]}}
+STOPPED = r"python: MicroPython failed its check at py/objtype\.c:1358: script stopped"
 
 
 def check(ok, what):
@@ -158,6 +170,100 @@ def counter_proof(panel):
     check(stopped is not None, "a handler past its budget is stopped and said")
     panel.send("ALIVE")
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
+
+
+def ticking(panel):
+    """The counter's every() moving its label: the script after a stop runs."""
+    check(panel.push(COUNTER) is not None, "the next document with a script goes up")
+    panel.drain(2)
+    first = label_text(panel.tree(), "count")
+    panel.drain(2)
+    second = label_text(panel.tree(), "count")
+    check(bool(first) and bool(second) and first != second, f"and its every() moves the label: {first!r} then {second!r}")
+
+
+def free_ram(panel):
+    """Internal heap and PSRAM free, from one HEALTH answer."""
+    panel.send("HEALTH")
+    line = panel.wait(r"^@@HEALTH \{", 30)
+    fields = json.loads(line.split(" ", 1)[1]) if line else {}
+    return fields.get("heap_int"), fields.get("psram")
+
+
+def tap_awake(panel):
+    """A tap the document gets: an idle panel takes its first tap as a wake."""
+    panel.send("WAKE")
+    panel.wait(r"^@@WAKE ", 10)
+    panel.send("TAP 160 120")
+
+
+def stop_proof(panel, doc, tap):
+    """One failed check stops its script, said with file and line; the panel answers and the next script runs."""
+    start = len(panel.log)
+    check(panel.push(doc) is not None, f"{doc['id']} goes up")
+    if tap:
+        tap_awake(panel)
+    stopped = next((line for line in panel.log[start:] if re.search(STOPPED, line)), None) or panel.wait(STOPPED, 30)
+    print(f"  {doc['id']}: {stopped}")
+    check(stopped is not None, f"{doc['id']}'s failed check stops the script, naming py/objtype.c:1358")
+    panel.send("ALIVE")
+    check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
+    ticking(panel)
+
+
+def toolchain_output(tool, arguments):
+    """The esp32s3 toolchain's `tool` over this build's ELF, as text."""
+    return sh(f"xtensa-esp32s3-elf-{tool} {arguments}", capture_output=True, text=True).stdout
+
+
+def wrapper_in_iram():
+    """IRAM code asserts with the flash cache off, so the wrapper in front of IDF's assert is in IRAM. @req PLG-136"""
+    found = re.search(r"^([0-9a-f]+) T __wrap___assert_func$", toolchain_output("nm", BUILD / "panel.elf"), re.M)
+    check(bool(found) and 0x40370000 <= int(found[1], 16) < 0x403E0000,
+          f"the assert wrapper is in IRAM (at {found and found[1]})")
+
+
+def names_asserting_code(report):
+    """QEMU reports the cache off, so IDF's report holds an address: it is the check's, not the wrapper's. @req PLG-136"""
+    address = re.search(r"assert failed: (0x[0-9a-f]+) ", report or "")
+    where = toolchain_output("addr2line", f"-fi -e {BUILD / 'panel.elf'} {address[1]}") if address else ""
+    check("objtype.c:1358" in where, f"the report's address is in the code that asserted ({' '.join(where.split()) or report})")
+
+
+def fault_proofs(flash):
+    """PLG-136 on its own boots: a top level, then a handler, each stopped; a second failed check in one boot reboots."""
+    panel = Panel(flash)
+    try:
+        check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
+        if any("mqtt-link: broker from build" in line for line in panel.log):   # a lab's image: its session takes heap once
+            panel.wait(r'^@@MQTT \{"up":true', 120)
+        ticking(panel)
+        free_ram(panel)   # the first HEALTH takes its own line buffer
+        figures = []
+        for doc in (RAISING_TOP, RAISING_TOP, FAULTY_TOP):   # a script that raised twice, then the failed check
+            if doc is FAULTY_TOP:
+                stop_proof(panel, doc, tap=False)
+            else:
+                check(panel.push(doc) is not None, f"{doc['id']} goes up")
+                ticking(panel)
+            figures.append(free_ram(panel))
+        print(f"  heap_int and psram free with the counter up, after a raise, a raise, the failed check: {figures}")
+        spread = [max(abs(second - first), 1024) for first, second in zip(*figures[:2])] if None not in sum(figures, ()) else []
+        check(bool(spread) and all(abs(after - before) <= bound for before, after, bound in zip(figures[1], figures[2], spread)),
+              f"internal heap and PSRAM free after the failed check are within a normal stop's spread {spread}")
+        check(panel.push(FAULTY_TAP) is not None, "a second faulty script goes up")
+        tap_awake(panel)
+        aborted = panel.wait(r"assert failed: .*:1358 ", 30)
+        print(f"  second: {aborted}")
+        check(aborted is not None, "a second failed check in one boot reaches IDF's assert, naming the line")
+        names_asserting_code(aborted)
+        check(panel.wait(r"@@READY", 300) is not None, "and the panel reboots")
+        stop_proof(panel, FAULTY_TAP, tap=True)
+        errors = [line for line in panel.log if "Guru Meditation" in line]
+        check(not errors, "no other panic")
+    finally:
+        panel.stop()
+        Path("/tmp/qemu_python_faults.log").write_text("\n".join(panel.log) + "\n")
 
 
 def node_centre(widgets, node_id):
@@ -367,10 +473,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--seconds", type=float, default=12, help="how long Flappy is tapped")
+    parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
     arguments = parser.parse_args()
     if not arguments.no_build:
         build()
     flash = merged()
+    if arguments.faults:
+        wrapper_in_iram()
+        fault_proofs(flash)
+        print(f"qemu_python --faults: {len(fails)} failed (console in /tmp/qemu_python_faults.log)")
+        return 1 if fails else 0
     broker = mqtt_env_missing()
     server, app_file = serve_store()
     try:

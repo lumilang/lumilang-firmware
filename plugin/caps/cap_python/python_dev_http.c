@@ -307,19 +307,16 @@ static response_t *job_open(void)
             s_jobs[slot]->cancel = true;
             python_dev_unlock();
         }
+    size_t slot = 0;
+    while (slot < JOBS_MAX && s_jobs[slot]) slot++;
+    if (slot == JOBS_MAX) mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("http: 4 responses open is the bound; close() one"));
     job_t *job = python_dev_alloc(sizeof *job);
     if (!job) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("http: no PSRAM for a request"));
     memset(job, 0, sizeof *job);
-    job->refs = 1;   /* the script's, until it is handed to a Response */
+    job->refs = 1;   /* listed before the Response exists: the session's end frees it if that allocation raises */
+    s_jobs[slot] = job;
     response_t *response = mp_obj_malloc(response_t, &response_type);
     response->job = job;   /* from here the Response owns it: close() or the session's end frees it */
-    size_t slot = 0;
-    while (slot < JOBS_MAX && s_jobs[slot]) slot++;
-    if (slot == JOBS_MAX) {
-        response_close_job(response);
-        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("http: 4 responses open is the bound; close() one"));
-    }
-    s_jobs[slot] = job;
     return response;
 }
 

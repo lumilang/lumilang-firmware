@@ -6,6 +6,8 @@ over fake_cap_i2c's mock SHT3x, cap_network's adapter over fake_cap_network, cap
 radio (CAP_PYTHON_BLE, as in a set that composes it), and test_cap_python_dev.c's transport, consumer and renderer
 doubles. Bounds are compiled smaller (a stall ends in 1.5 s, not 60).
 
+A failed MicroPython check inside a held SSDP search aborts, in a process of its own (PLG-136).
+
 Then the mutation checks: each gate (arming, the sha256 check, the stdin window) broken in a copy of the source, and
 the cases that guard it must fail; a mutant that passes is a gate no test holds. The same for a Response cut short by a
 later request(), which must raise rather than end clean (#3317).
@@ -31,7 +33,8 @@ CAP = CAPS / "cap_python"
 HOST = ROOT / "plugin" / "host"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_cap_python import compile_and_link as link_python, sanitize, third_party  # noqa: E402
+from test_cap_python import (STOP_LINK, aborted_in_assert, compile_and_link as link_python, run_without_core,  # noqa: E402
+                             sanitize, stop_flags, third_party)
 
 BIG = 5 * 1024 * 1024
 BEARER = "tok-SECRET-1"
@@ -188,11 +191,14 @@ def dev_package() -> Path | None:
     return Path(made.stdout.strip())
 
 
-def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: str, defines=(), libs=()) -> Path | None:
+def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: str, defines=(), libraries=(), link=()) -> Path | None:
+    package = dev_package()
+    if not package:
+        return None
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DPANEL_DEV_PYTHON=1", "-DCAP_PYTHON_BLE=1",
-             *BOUNDS, *SSDP_TARGET, *defines,
+             *BOUNDS, *SSDP_TARGET, *defines, *stop_flags(package),
              *sanitize(), *[f"-I{include}" for include in includes]]
-    return link_python(out, ours, theirs, flags, name, link=["-pthread"], libs=[*libs, "-lcurl", "-lm"],
+    return link_python(out, ours, theirs, flags, name, link=["-pthread", *STOP_LINK, *link], libs=[*libraries, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
 
 
@@ -236,7 +242,7 @@ def build_render(out: Path) -> Path | None:
     # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
                             defines=("-DLUMILANG_RECORDS=1", "-DLUMILANG_TEST_HOOKS=1", *harness.lv_flags()),
-                            libs=(str(library), f"-Wl,-rpath,{library.parent}"))
+                            libraries=(str(library), f"-Wl,-rpath,{library.parent}"))
 
 
 def build(out: Path, swap: dict | None = None) -> Path | None:
@@ -246,7 +252,10 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
                 CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", *stream_includes()]
     ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
-    return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev")
+    # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
+    return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",
+                            link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_dev_json_write",
+                                  "-Wl,--wrap=cap_ssdp_search"])
 
 
 def line_bounds_agree() -> bool:
@@ -293,9 +302,21 @@ def server_saw_auth() -> bool:
     return True
 
 
+def held_search_aborts(binary: Path, port: str) -> bool:
+    """A failed check while the SSDP search holds its region aborts, in a process of its own. @req PLG-136"""
+    run = run_without_core([str(binary), port, "ssdp_held"], binary.parent)
+    passed = aborted_in_assert(run, "micropython-py-")
+    print(f"  {'ok  ' if passed else 'FAIL'}  a failed check in a held SSDP search aborts")
+    if not passed:
+        print(f"exit {run.returncode}\n{run.stdout[-600:]}\n{run.stderr[-600:]}")
+    return passed
+
+
 def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
+        return False
+    if not cases and not held_search_aborts(binary, port):
         return False
     if not cases or "render_real" in cases:
         (out / "render").mkdir()

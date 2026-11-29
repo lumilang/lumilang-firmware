@@ -35,7 +35,8 @@ ALLOWED = {
                                                    "partition access, and cap_https.c holds no flash call (DEV-49, dev images only)",
 }
 
-FLASH = re.compile(r"\b(nvs_\w+|esp_partition_\w+|esp_ota_\w+|spi_flash_\w+|esp_flash_\w+|esp_vfs_\w+|"
+# spi_flash_cache_enabled() only reads whether the cache is on, so it reaches no flash.
+FLASH = re.compile(r"\b(nvs_\w+|esp_partition_\w+|esp_ota_\w+|spi_flash_(?!cache_enabled\b)\w+|esp_flash_\w+|esp_vfs_\w+|"
                    r"fopen|fread|fwrite|cap_ident_\w+)\s*\(")
 CREATION = re.compile(r"\b(xTaskCreate\w*WithCaps|xTaskCreateStatic\w*|stack_alloc_caps|stack_caps)\b")
 
@@ -85,6 +86,10 @@ def selftest():
         ("a PSRAM stack in an unlisted file", findings("panel/x.c", psram), True),
         ("a flash call beside a PSRAM stack", findings("plugin/caps/cap_python/cap_python.c", psram + "void f(void) { nvs_open(0); }\n"), True),
         ("a listed PSRAM stack without flash", findings("plugin/caps/cap_python/cap_python.c", psram), False),
+        ("reading the cache's state reaches no flash",
+         findings("plugin/caps/cap_python/cap_python.c", psram + "int f(void) { return spi_flash_cache_enabled(); }\n"), False),
+        ("a spi_flash read beside a PSRAM stack",
+         findings("plugin/caps/cap_python/cap_python.c", psram + "void f(void) { spi_flash_read(0, 0, 0); }\n"), True),
         ("a string or comment is not code", findings("panel/x.c", quoted), False),
         ("a static stack is refused", findings("panel/x.c", "void s(void) { xTaskCreateStatic(a, b, c, d, e, f, g); }"), True),
     ]
