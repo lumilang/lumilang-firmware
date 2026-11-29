@@ -411,6 +411,8 @@ def report_health(panel):
     print(f"  RAM (heap, heap_int, heap_int_min) per health line: {[found.groups() for found in figures if found]}")
     errors = [line for line in panel.log if "Guru Meditation" in line or "abort()" in line or "Backtrace" in line]
     check(not errors, f"no panic ({errors[:2]})")
+    dropped = sum("RX frame dropped" in line for line in panel.log)   # the driver's words for a full ring  # @req PLG-11
+    check(not dropped, f"the emulated network card dropped no frame ({dropped} drop reports)")
 
 
 def boot_and_prove(panel, recorder):
