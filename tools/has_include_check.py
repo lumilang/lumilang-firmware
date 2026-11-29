@@ -28,14 +28,13 @@ import argparse
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-from vendorcheck import VENDOR_DIRS  # noqa: E402
+from vendorcheck import VENDOR_DIRS, judge_cases  # noqa: E402
 
 ALLOWLIST = "tools/has-include-allowlist.yml"
 SOURCES = ["*.c", "*.h", "*.inc", "*.cc", "*.cpp", "*.cxx", "*.hpp", "*.hh", "*.ipp"]
@@ -139,23 +138,7 @@ CASES = [  # (what, files, expected: "clean" | "finding" | "cannot ask")
 
 
 def run_selftest(_arguments):
-    wrong = 0
-    for what, files, want in CASES:
-        with tempfile.TemporaryDirectory(prefix="has_include_check-") as scratch:
-            root = Path(scratch)
-            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            for relative, text in files.items():
-                (root / relative).parent.mkdir(parents=True, exist_ok=True)
-                (root / relative).write_text(text)
-            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
-            try:
-                got = "finding" if findings(root) else "clean"
-            except CannotAsk:
-                got = "cannot ask"
-        wrong += got != want
-        print(f"  {'ok    ' if got == want else 'FAILED'} {want}: {what}")
-    print(f"\n{'ok' if not wrong else 'FAILED'} -- {len(CASES)} cases, {wrong} wrong")
-    return 1 if wrong else 0
+    return judge_cases(CASES, findings, "has_include_check-", CannotAsk, "cannot ask")
 
 
 def main():

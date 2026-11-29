@@ -158,24 +158,31 @@ CASES = [  # (what, files, expected: "clean" | "finding" | "unaskable")
 ]
 
 
-def cmd_selftest(_a):
-    bad = 0
-    for what, files, want in CASES:
-        with tempfile.TemporaryDirectory(prefix="vendorcheck-") as tmp:
-            root = Path(tmp)
+def judge_cases(cases, judge, prefix, refusal=Unaskable, refused="unaskable"):
+    """Each (what, {path: text or None}, want) case judged in a scratch repository staging its files: "finding"
+    when `judge(root)` returns any, "clean" when none, `refused` when it raises `refusal`. 0 when all are as wanted."""
+    wrong = 0
+    for what, files, want in cases:
+        with tempfile.TemporaryDirectory(prefix=prefix) as scratch:
+            root = Path(scratch)
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            for rel, text in files.items():
-                (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                (root / rel).write_text(text)
+            for relative, text in files.items():
+                if text is not None:
+                    (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                    (root / relative).write_text(text)
             subprocess.run(["git", "add", "-A"], cwd=root, check=True)
             try:
-                got = "finding" if findings(root) else "clean"
-            except Unaskable:
-                got = "unaskable"
-        bad += got != want
+                got = "finding" if judge(root) else "clean"
+            except refusal:
+                got = refused
+        wrong += got != want
         print(f"  {'ok    ' if got == want else 'FAILED'} {want}: {what}")
-    print(f"\n{'ok' if not bad else 'FAILED'} -- {len(CASES)} cases, {bad} wrong")
-    return 1 if bad else 0
+    print(f"\n{'ok' if not wrong else 'FAILED'} -- {len(cases)} cases, {wrong} wrong")
+    return 1 if wrong else 0
+
+
+def cmd_selftest(_a):
+    return judge_cases(CASES, findings, "vendorcheck-")
 
 
 def main():
