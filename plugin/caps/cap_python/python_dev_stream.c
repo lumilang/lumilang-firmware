@@ -91,6 +91,15 @@ static void on_xml(void *context, size_t path_index, const char *data, size_t le
     found(context, path_index, mp_obj_new_str(data, length), truncated);
 }
 
+static const char *parsed_path(bool xml, size_t index, mp_obj_t object)
+{
+    const char *path = mp_obj_str_get_str(object);
+    if (!(xml ? xml_stream_path_parses(path) : json_stream_path_parses(path))) {
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("%s: path %u does not parse: '%s'"), xml ? "xml" : "json", (unsigned) index, path);
+    }
+    return path;
+}
+
 /* stream(paths, scratch=1024): paths is a list or tuple of 1 to 32 path strs. */
 static mp_obj_t stream_open(bool xml, size_t count, const mp_obj_t *positional, mp_map_t *keywords)
 {
@@ -120,13 +129,13 @@ static mp_obj_t stream_open(bool xml, size_t count, const mp_obj_t *positional, 
     stream->xml = xml;
     stream->paths = mp_obj_new_tuple(path_count, paths);
     stream->path_text = m_new(const char *, path_count);
-    for (size_t index = 0; index < path_count; index++) stream->path_text[index] = mp_obj_str_get_str(paths[index]);
+    for (size_t index = 0; index < path_count; index++) stream->path_text[index] = parsed_path(xml, index, paths[index]);
     stream->scratch = m_new(char, (size_t) scratch);
     stream->found = mp_const_none;
     stream->fed = 0;
     void *handle = xml ? (void *) xml_stream_open(stream->path_text, path_count, stream->scratch, (size_t) scratch, on_xml, stream)
                        : (void *) json_stream_open(stream->path_text, path_count, stream->scratch, (size_t) scratch, on_json, stream);
-    if (!handle) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("%s: a path does not parse, or no memory"), name);
+    if (!handle) mp_raise_msg_varg(&mp_type_MemoryError, MP_ERROR_TEXT("%s: no memory for a stream"), name);
     s_open[slot].handle = handle;
     s_open[slot].xml = xml;
     stream->slot = slot;

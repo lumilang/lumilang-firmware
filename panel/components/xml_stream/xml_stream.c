@@ -66,6 +66,11 @@ static size_t path_segments(const char *path)
     return count - attribute > XML_STREAM_MAX_LEVELS ? 0 : count;
 }
 
+bool xml_stream_path_parses(const char *path)
+{
+    return path_segments(path) != 0;
+}
+
 xml_stream_t *xml_stream_open(const char *const paths[], size_t path_count, char *scratch, size_t scratch_room,
                               xml_stream_value_callback on_value, void *context)
 {

@@ -837,6 +837,11 @@ static const char *STREAMS =
     "        stream.end()\n"
     "    except ValueError as error:\n"
     "        print('refused', error)\n"
+    "for module, path in ((lumilang.json, '/items/'), (lumilang.xml, 'root')):\n"
+    "    try:\n"
+    "        module.stream(['/a', path])\n"
+    "    except ValueError as error:\n"
+    "        print('unparsed', error)\n"
     "cut = lumilang.json.stream(['/a'])\n"
     "cut.feed('{\"a\":1')\n"
     "try:\n"
@@ -868,6 +873,8 @@ static void case_stream(void)
     ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: the document is malformed by byte 17\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
+    ok(out_has("unparsed json: path 1 does not parse: '/items/'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
+       "a path that does not parse is named with its place in the list");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");
     ok(out_has("limit json: 4 streams are open; close one\n"), "a fifth open stream is refused");

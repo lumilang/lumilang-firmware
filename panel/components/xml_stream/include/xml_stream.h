@@ -19,6 +19,9 @@ typedef void (*xml_stream_value_callback)(void *context, size_t path_index, cons
 
 typedef struct xml_stream xml_stream_t;
 
+/* Whether xml_stream_open() takes this path: it tells a refused path apart from no memory. */
+bool xml_stream_path_parses(const char *path);
+
 /* Start tracking `paths`: one allocation, a fixed few hundred bytes. Hazard: the path strings and `scratch`
  * are the caller's and must outlive this xml_stream_t. NULL when a path does not parse, is deeper than
  * XML_STREAM_MAX_LEVELS, there are more than XML_STREAM_MAX_PATHS, or on no memory. */

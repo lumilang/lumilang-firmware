@@ -33,6 +33,9 @@ typedef void (*json_stream_value_fn)(void *ctx, size_t path_index,
 
 typedef struct json_stream json_stream_t;
 
+/* Whether json_stream_open() takes this path: it tells a refused path apart from no memory. */
+bool json_stream_path_parses(const char *path);
+
 /* Start tracking `paths` (syntax above): one allocation, a fixed few hundred bytes plus one entry per
  * path. Hazard: the path strings are read in place and `value_scratch` - the one buffer a value is copied
  * into, sized to the widest field wanted - is the caller's; both must outlive this json_stream_t. NULL when

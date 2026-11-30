@@ -95,6 +95,11 @@ static size_t count_segments(const char *path)
     }
 }
 
+bool json_stream_path_parses(const char *path)
+{
+    return count_segments(path) != 0;
+}
+
 /* The parser's position as a path depth: one segment per member name and per array on its stack. */
 static size_t position_depth(const lwjson_stream_parser_t *parser)
 {
