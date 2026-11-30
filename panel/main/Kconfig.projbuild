@@ -9,6 +9,12 @@ config PANEL_PLUG_BUNDLE
 	bool "Open store apps packed as bundles"
 	default y
 
+# @req UI-95 Off, every pixel kernel draws on its scalar reference and the image links no vector body (vector_code 0, CI-53).
+config PANEL_VECTOR_BODIES
+	bool "Draw RGB565 fills, masks, copies and LumiLang's covered rows on the chip's vector unit (esp32s3 PIE)"
+	depends on IDF_TARGET_ESP32S3
+	default y
+
 # @req MEA-20 Lab only: instruction counters in LumiLang's paint; off everywhere but the psramtrace bench (pixelbench.py check).
 config PAINT_METER
 	bool "Count the paint's row instructions (lab bench only)"
