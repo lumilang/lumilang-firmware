@@ -213,6 +213,7 @@
   "copycheck's own controls": 2,
   "espsim click aim": 1,
   "espsim rereads a widget tree the console garbled": 1,
+  "a lab move holds commands for the new lab and re-runs nothing it stopped": 50,
   "labclean prunes and trims only what it should": 1,
   "merge-prs batches PRs that merge cleanly": 2
  }
