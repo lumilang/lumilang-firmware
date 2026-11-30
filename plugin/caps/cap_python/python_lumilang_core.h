@@ -1,0 +1,19 @@
+/* The `lumilang` functions the document's interpreter (python_vm.c) and the session's (python_dev_vm.c) share, each
+ * routed by the python_route_t it started with. MicroPython-facing. */
+#pragma once
+
+#include "py/obj.h"
+
+extern const mp_obj_fun_builtin_fixed_t python_lumilang_get_obj, python_lumilang_on_obj, python_lumilang_every_obj, python_lumilang_uptime_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
+extern const mp_obj_fun_builtin_var_t python_lumilang_set_obj, python_lumilang_emit_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
+/* python_json.c: a number, a boolean or a string as JSON text; raises past CAP_PYTHON_LITERAL_MAX or on any other type. */
+void python_literal_text(mp_obj_t value, vstr_t *out);
+/* The first entries of either module's table. */
+#define PYTHON_LUMILANG_CORE_ENTRIES \
+    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_lumilang) }, \
+    { MP_ROM_QSTR(MP_QSTR_get), MP_ROM_PTR(&python_lumilang_get_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_set), MP_ROM_PTR(&python_lumilang_set_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_on), MP_ROM_PTR(&python_lumilang_on_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_every), MP_ROM_PTR(&python_lumilang_every_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_emit), MP_ROM_PTR(&python_lumilang_emit_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_uptime), MP_ROM_PTR(&python_lumilang_uptime_obj) },

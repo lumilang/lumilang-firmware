@@ -4,9 +4,10 @@
     python3 plugin/caps/cap_python/genembed.py   print the package directory, making it first if not cached
 
 The package is ports/embed's output (embed.mk) for port/mpconfigport.h, its qstrs and root pointers scanned from
-python_vm.c. PANEL_DEV_PYTHON=1 in the environment makes the dev session's package (DEV-49): its sources and each
-capability's `python_source` adapter scanned too, under -DPANEL_DEV_PYTHON=1, cached under its own key; only that
-build compiles an adapter. Cached through tools/fetchdep.py, keyed on the pin and every input here;
+python_vm.c and python_json.c. CAP_PYTHON_SESSION=1 in the environment (an image class naming it, CMakeLists.txt)
+makes the session's package (PLG-124): its sources and the adapters an app reaches scanned too (a dev session's: all), under
+-DCAP_PYTHON_SESSION=1, cached under its own key; PANEL_DEV_PYTHON=1 (DEV-49) implies it and adds -DPANEL_DEV_PYTHON=1.
+Only a session build compiles an adapter. Cached through tools/fetchdep.py, keyed on the pin and every input here;
 the firmware build (CMakeLists.txt) and the host test (plugin/test/test_cap_python.py) both read it.
 Exit 0 printed a directory, 2 could not.
 
@@ -26,16 +27,21 @@ import fetchdep  # noqa: E402
 
 PIN = HERE / "micropython.json"
 CONFIG = HERE / "port" / "mpconfigport.h"
-# A capability's MicroPython adapter (its capability.json `python_source`), compiled only into a dev image.
+# A capability's MicroPython adapter (its capability.json `python_source`), compiled only where the session is.
 ADAPTERS = sorted(manifest.parent / json.loads(manifest.read_text())["python_source"]
                   for manifest in HERE.parent.glob("*/capability.json")
                   if "python_source" in json.loads(manifest.read_text()))
-# The dev session's MicroPython-facing files (DEV-49), scanned only for a PANEL_DEV_PYTHON=1 build.
-DEV_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_json.c", HERE / "python_dev_stream.c", *ADAPTERS]
 DEV = os.environ.get("PANEL_DEV_PYTHON", "") == "1"
-SCANNED = [HERE / "python_vm.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h"]
-if DEV:
-    SCANNED += [*DEV_SOURCES, HERE / "python_dev.h", HERE / "include" / "cap_python_dev.h"]
+# A network grant reaches these two (PLG-124); the others (i2c, ble) take a dev session's grant only (DEV-49).
+APP_ADAPTERS = [adapter for adapter in ADAPTERS if adapter.parent.name in ("cap_network", "cap_ssdp")]
+# The session's MicroPython-facing files (PLG-124, DEV-49), scanned only for a session build.
+SESSION_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_stream.c",
+                   *(ADAPTERS if DEV else APP_ADAPTERS)]
+SESSION = DEV or os.environ.get("CAP_PYTHON_SESSION", "") == "1"
+SCANNED = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h",
+           HERE.parents[2] / "panel" / "components" / "json_stream" / "include" / "json_stream.h"]
+if SESSION:
+    SCANNED += [*SESSION_SOURCES, HERE / "python_dev.h", HERE / "include" / "cap_python_dev.h"]
 
 
 def package_dir() -> Path:
@@ -43,13 +49,14 @@ def package_dir() -> Path:
     digest = hashlib.sha256()
     for path in [PIN, CONFIG, Path(__file__), *SCANNED]:
         digest.update(path.read_bytes())
-    scanned = [HERE / "python_vm.c"] + (DEV_SOURCES if DEV else [])
-    includes = [HERE / "include"]
-    if DEV:
+    scanned = [HERE / "python_vm.c", HERE / "python_json.c"] + (SESSION_SOURCES if SESSION else [])
+    includes = [HERE / "include", HERE.parents[2] / "panel" / "components" / "json_stream" / "include"]
+    defines = (" -DCAP_PYTHON_SESSION=1" if SESSION else "") + (" -DPANEL_DEV_PYTHON=1" if DEV else "")
+    if SESSION:
         includes += [*(adapter.parent / "include" for adapter in ADAPTERS),
                      HERE.parents[1] / "host" / "shim",   # esp_err.h for cap_network.h's and cap_https.h's scan only
                      HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
-                     HERE.parents[2] / "panel" / "components" / "json_stream" / "include", HERE.parents[2] / "panel" / "components" / "xml_stream" / "include"]
+                     HERE.parents[2] / "panel" / "components" / "xml_stream" / "include"]
 
     def fill(work: Path):
         shutil.copy(CONFIG, work / "mpconfigport.h")
@@ -57,14 +64,14 @@ def package_dir() -> Path:
             f"MICROPYTHON_TOP = {source}\n"
             f"PACKAGE_DIR = {work}/package\n"
             f"SRC_QSTR += {' '.join(map(str, scanned))}\n"
-            f"CFLAGS += {' '.join(f'-I{include}' for include in includes)}{' -DPANEL_DEV_PYTHON=1' if DEV else ''}\n"
+            f"CFLAGS += {' '.join(f'-I{include}' for include in includes)}{defines}\n"
             "include $(MICROPYTHON_TOP)/ports/embed/embed.mk\n")
         made = subprocess.run(["make", "-s", "-C", str(work)], capture_output=True, text=True)
         if made.returncode:
             raise fetchdep.FetchError(f"embed.mk failed:\n{made.stdout}{made.stderr}")
         shutil.rmtree(work / "build-embed")
 
-    return fetchdep.cached(f"micropython-embed-{'dev-' if DEV else ''}{digest.hexdigest()[:12]}", fill) / "package"
+    return fetchdep.cached(f"micropython-embed-{'dev-' if DEV else 'session-' if SESSION else ''}{digest.hexdigest()[:12]}", fill) / "package"
 
 
 def main() -> int:

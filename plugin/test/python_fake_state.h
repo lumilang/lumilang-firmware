@@ -9,7 +9,7 @@
 
 #include "cap_python.h"
 
-#define STATE_KEYS 32
+#define STATE_KEYS 64
 static struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } s_state[STATE_KEYS];
 static int s_state_count;
 static uint32_t s_now;
@@ -36,6 +36,10 @@ static bool fake_get(const char *key, cap_python_value_t *out)
 
 static bool fake_set(const char *key, const char *literal)
 {
+    if (!strcmp(key, "unheld")) {   /* a renderer with no memory left for this key */
+        cap_python_no_memory(key);
+        return false;
+    }
     int slot = state_find(key);
     if (slot < 0) {
         if (s_state_count == STATE_KEYS) return false;

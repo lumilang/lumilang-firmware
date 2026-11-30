@@ -92,9 +92,10 @@ def unfit(out: list[str], built_with: dict[str, list[str]]) -> list[str]:
     for macros in [(), *subsets(built_with)]:
         listed = sorted(set(out) | {name for macro in macros for name in built_with[macro]})
         macro = "PANEL_PYTHON" if "PANEL_PYTHON" in macros else None
-        if len(json.dumps(listed + list(PORT_CAPS), separators=(",", ":"))) >= room(header, macro):
+        extra = list(PORT_CAPS) + (["python-net"] if macro else [])   # ctrl_caps() adds it beside python (PLG-124)
+        if len(json.dumps(listed + extra, separators=(",", ":"))) >= room(header, macro):
             under = f" under {'+'.join(macros)}" if macros else ""
-            errors.append(f"caps {listed} and {PORT_CAPS} do not fit CAP_CONTROL_CAPS_MAX {room(header, macro)}"
+            errors.append(f"caps {listed} and {extra} do not fit CAP_CONTROL_CAPS_MAX {room(header, macro)}"
                           f"{under} in {CAP_H.relative_to(ROOT)}")
     return errors
 

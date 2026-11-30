@@ -540,3 +540,6 @@ bool fake_uart_open(void);                    /* port 0's */
 uint32_t fake_uart_baud(void);                /* port 0's */
 uint32_t fake_uart_last_timeout(void);
 int fake_uart_lock_depth(void);
+
+/* fake_cap_python.c: the network grant a host last lent, copied into `digest`; false when it lent none. @req PLG-124 */
+bool fake_python_network(uint8_t digest[32]);

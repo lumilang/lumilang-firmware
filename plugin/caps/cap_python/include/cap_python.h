@@ -18,7 +18,8 @@
 #define CAP_PYTHON_WRITES_MAX        16u   /* distinct keys one handler sets */
 #define CAP_PYTHON_EMITS_MAX          8u   /* emits one handler sends */
 #define CAP_PYTHON_KEY_BYTES         32u   /* a key and its NUL */
-#define CAP_PYTHON_LITERAL_BYTES     24u   /* a value as JSON text and its NUL */
+#define CAP_PYTHON_LITERAL_BYTES     24u   /* a value as JSON text and its NUL, as a document's script sets it and get() reads */
+#define CAP_PYTHON_LITERAL_MAX       1024u /* a dev session's lumilang.set value as JSON text, its NUL apart @req PLG-120 */
 #define CAP_PYTHON_VERB_BYTES        32u
 #define CAP_PYTHON_REPORT_BYTES     192u
 
@@ -42,6 +43,9 @@ typedef struct {
     uint32_t (*now_ms)(void);
 } cap_python_host_t;
 
+/* From the host's set(), on its task: it had no memory for `key`; the script's next lumilang.set raises MemoryError naming it. */
+void cap_python_no_memory(const char *key);
+
 /* The heap and the interpreter's stack, once; false (and said why) when they cannot be had,
  * and then the panel does not announce `python`. */
 bool cap_python_up(const cap_python_host_t *host);
@@ -61,3 +65,7 @@ bool cap_python_tick(uint32_t now_ms);
 
 /* The last refusal, stop or bound met, as the log line said it; "" for none. */
 const char *cap_python_report(void);
+
+/* The network grant of a Python app (PLG-124): a script whose sha256 is `digest` runs on the session's worker with
+ * lumilang.http, lumilang.ssdp and the streams; NULL lends none and ends the app. False: this build runs no such app. */
+bool cap_python_lend_network(const uint8_t digest[32]);

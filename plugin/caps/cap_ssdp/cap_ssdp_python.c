@@ -46,6 +46,7 @@ static mp_obj_t ssdp_search(size_t count, const mp_obj_t *arguments)
         mp_raise_ValueError(MP_ERROR_TEXT("ssdp: st is 1..128 bytes on one line"));
     }
     if (timeout_ms < 100 || timeout_ms > 5000) mp_raise_ValueError(MP_ERROR_TEXT("ssdp: timeout_ms is 100..5000"));
+    python_budget_poll();   /* a stopped run starts no search: straight-line calls never reach the VM hook */
     search_t search = { mp_obj_new_list(0, NULL), NULL };
     python_run_hold(true);   /* found() allocates while the search holds its socket: a failed check there reboots */
     esp_err_t result = cap_ssdp_search(target, (int) timeout_ms, found, &search);

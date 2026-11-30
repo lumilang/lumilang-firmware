@@ -80,8 +80,8 @@ class Esp32BareTargetStaysCaught(unittest.TestCase):
             plugc.refuse_if_over(size, target_entry, "esp32", how)
 
 
-class ShadowFlagIsAlwaysExplicit(unittest.TestCase):
-    """UI-137: a reused build dir keeps a cached PANEL_SHADOW 0, so the flag is passed even when a target names none."""
+class TargetDefinesAreAlwaysExplicit(unittest.TestCase):
+    """UI-137, PLG-134: a reused build dir keeps a cached define, so each is passed even when a target names none."""
 
     def flags(self, target_entry):
         return plugc.sdk_selection(target_entry, {}, "")[1]
@@ -93,6 +93,13 @@ class ShadowFlagIsAlwaysExplicit(unittest.TestCase):
         flags = self.flags({"chip": "esp32s3", "defines": {"PANEL_SHADOW": 0}})
         self.assertIn("-DPANEL_SHADOW=0 ", flags)
         self.assertNotIn("-DPANEL_SHADOW=1", flags)
+
+    def test_only_the_targets_naming_the_session_build_it(self):
+        """PLG-134: the network-app worker is in the 8 MB-PSRAM classes alone, and every other build passes 0."""
+        session = {name for name, entry in plugc.targets().items()
+                   if "-DCAP_PYTHON_SESSION=1 " in self.flags(entry)}
+        self.assertEqual(session, {"esp32s3", "esp32s3-4mb", "esp32p4"})
+        self.assertIn("-DCAP_PYTHON_SESSION=0 ", self.flags({"chip": "esp32s3"}))
 
 
 if __name__ == "__main__":

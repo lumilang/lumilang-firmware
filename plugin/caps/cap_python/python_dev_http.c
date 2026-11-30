@@ -1,12 +1,13 @@
-/* lumilang.http for the dev session: request(method, url, headers=None, body=None, auth=None, timeout_ms=15000) ->
+/* lumilang.http for a session (dev or app): request(method, url, headers=None, body=None, auth=None, timeout_ms=15000) ->
  * Response, run on the session's http task through cap_https_request_stream(_from). Bodies pass through rings (4 KB
  * back, drained by Response.read(n); 2 KB out, filled from body.read(n)), never held whole. A job lives outside the
  * interpreter's heap; whichever of script and task lets go last frees it. Secrets are never logged or put in an
- * event. Compiled only under PANEL_DEV_PYTHON=1. @req DEV-49 */
+ * event. Compiled under CAP_PYTHON_SESSION. @req DEV-49 @req PLG-124 */
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
+#include "py/gc.h"
 #include "py/obj.h"
 #include "py/runtime.h"
 #include "py/smallint.h"
@@ -77,6 +78,7 @@ static bool on_piece(const void *data, size_t length, void *context)
     return true;
 }
 
+#if PANEL_DEV_PYTHON
 static long on_body(void *buffer, size_t room, void *context)
 {
     job_t *job = context;
@@ -93,6 +95,7 @@ static long on_body(void *buffer, size_t room, void *context)
         python_dev_sleep_ms(2);
     }
 }
+#endif
 
 static void job_body(void *context)
 {
@@ -102,8 +105,12 @@ static void job_body(void *context)
         .headers = job->header_count ? job->headers : NULL, .header_count = job->header_count,
         .body = job->body_length ? job->body : NULL, .body_length = job->body_length,
     };
+#if PANEL_DEV_PYTHON
     esp_err_t result = job->streamed ? cap_https_request_stream_from(&request, on_body, job, &job->reply, on_piece, job)
                                      : cap_https_request_stream(&request, &job->reply, on_piece, job);
+#else
+    esp_err_t result = cap_https_request_stream(&request, &job->reply, on_piece, job);   /* body_take refused a stream */
+#endif
     python_dev_lock();
     /* cap_https says ESP_OK when the sink stops it: a body cut by a later request() must not read as whole */
     job->result = job->cut_short ? ESP_FAIL : result;
@@ -180,7 +187,7 @@ static void response_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destinatio
     if (attribute == MP_QSTR_read) {
         destination[0] = MP_OBJ_FROM_PTR(&response_read_obj);
         destination[1] = self_in;
-    } else if (attribute == MP_QSTR_close) {
+    } else if (attribute == MP_QSTR_close || attribute == MP_QSTR___del__) {
         destination[0] = MP_OBJ_FROM_PTR(&response_close_obj);
         destination[1] = self_in;
     } else if (self->job && attribute == MP_QSTR_status) {
@@ -297,26 +304,37 @@ static bool headers_known(void *context)
     return known;
 }
 
+static size_t free_slot(void)
+{
+    size_t slot = 0;
+    while (slot < JOBS_MAX && s_jobs[slot]) slot++;
+    return slot;
+}
+
 /* A new job, held by a new Response in a free slot; a transfer still running is ended first (one at a time), and its
- * Response raises once what it received is read. */
+ * Response raises once what it received is read. Slots all held: a collection closes the Responses the script dropped. */
 static response_t *job_open(void)
 {
+    if (free_slot() == JOBS_MAX) gc_collect();
     for (size_t slot = 0; slot < JOBS_MAX; slot++)
         if (s_jobs[slot]) {
             python_dev_lock();
             s_jobs[slot]->cancel = true;
             python_dev_unlock();
         }
-    size_t slot = 0;
-    while (slot < JOBS_MAX && s_jobs[slot]) slot++;
-    if (slot == JOBS_MAX) mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("http: 4 responses open is the bound; close() one"));
+    response_t *response = mp_obj_malloc_with_finaliser(response_t, &response_type);   /* first: its MemoryError leaks no job */
+    response->job = NULL;   /* the finaliser reads it if no job follows */
     job_t *job = python_dev_alloc(sizeof *job);
     if (!job) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("http: no PSRAM for a request"));
     memset(job, 0, sizeof *job);
-    job->refs = 1;   /* listed before the Response exists: the session's end frees it if that allocation raises */
+    job->refs = 1;
+    response->job = job;   /* from here the Response owns it: close(), its collection or the session's end frees it */
+    size_t slot = free_slot();
+    if (slot == JOBS_MAX) {
+        response_close_job(response);
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("http: 4 responses open is the bound; close() one"));
+    }
     s_jobs[slot] = job;
-    response_t *response = mp_obj_malloc(response_t, &response_type);
-    response->job = job;   /* from here the Response owns it: close() or the session's end frees it */
     return response;
 }
 
@@ -369,6 +387,9 @@ static void body_take(job_t *job, mp_obj_t body, mp_obj_t reader[2])
 {
     if (body == mp_const_none) return;
     if (!mp_obj_is_str(body) && !mp_obj_is_type(body, &mp_type_bytes)) {
+#if !PANEL_DEV_PYTHON
+        mp_raise_TypeError(MP_ERROR_TEXT("http: an app's body is str or bytes; a streamed body is a dev session's"));
+#endif
         mp_load_method(body, MP_QSTR_read, reader);   /* AttributeError when it has none */
         job->streamed = true;
         return;
@@ -417,13 +438,14 @@ static void upload_stream(job_t *job, const mp_obj_t reader[2])
     }
 }
 
-/* Waits for the answer's headers: OSError past timeout_ms (below the per-call bound) or when the transfer failed
+/* Waits for the answer's headers: OSError past timeout_ms (up to the per-call bound) or when the transfer failed
  * before a status. */
 static void answer_wait(job_t *job, mp_int_t timeout)
 {
     uint32_t bound = timeout <= 0 ? 1u : (uint32_t) timeout;
+    if (bound > PYTHON_DEV_CALL_MS && python_app_holds()) bound = PYTHON_DEV_CALL_MS;   /* an app's ends in OSError */
     dev_wait_t known = python_dev_wait(headers_known, job, bound);
-    if (known == DEV_BUDGET && bound < PYTHON_DEV_CALL_MS)
+    if (known == DEV_BUDGET && bound <= PYTHON_DEV_CALL_MS)
         mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: no answer within timeout_ms=%d"), (int) timeout);
     python_dev_waited(known, "http.request() waiting for the answer's headers");
     python_dev_lock();
@@ -462,7 +484,7 @@ static mp_obj_t http_request(size_t count, const mp_obj_t *arguments, mp_map_t *
         { MP_QSTR_headers, MP_ARG_OBJ, {.u_obj = mp_const_none} },
         { MP_QSTR_body, MP_ARG_OBJ, {.u_obj = mp_const_none} },
         { MP_QSTR_auth, MP_ARG_OBJ, {.u_obj = mp_const_none} },
-        { MP_QSTR_timeout_ms, MP_ARG_INT, {.u_int = 15000} },
+        { MP_QSTR_timeout_ms, MP_ARG_INT, {.u_int = PYTHON_DEV_CALL_MS} },
     };
     mp_arg_val_t value[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all(count, arguments, keywords, MP_ARRAY_SIZE(allowed), allowed, value);

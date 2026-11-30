@@ -63,6 +63,23 @@ static void test_set_and_get(void)
     check(s_redraws == 1, "one redraw after a handler's sets");
 }
 
+/* lumilang.set's numbers as LumiLang compares local ones: a whole number whole, a float at "%.6g". @req PLG-120 */
+static void test_set_numbers(void)
+{
+    static const struct { const char *key, *literal; } NUMBERS[] = {
+        { "whole", "7" }, { "negative", "-3" }, { "edge", "1073741823" }, { "half", "2.5" }, { "third", "0.333333" },
+        { "round", "3" }, { "tiny", "1e-07" }, { "huge", "1.5e+12" }, { "tenth", "-0.1" }, { "million", "1e+06" },
+        { "near", "123457" },
+    };
+    check(start("lumilang.set(whole=7, negative=-3, edge=1073741823, half=2.5, third=1 / 3, round=3.0, tiny=1e-7,\n"
+                "          huge=1.5e12, tenth=-0.1, million=1e6, near=123456.7)\n"), "a script that sets numbers runs");
+    for (size_t number = 0; number < sizeof NUMBERS / sizeof NUMBERS[0]; number++) {
+        char what[96];
+        snprintf(what, sizeof what, "set(%s) wrote %s, not %s", NUMBERS[number].key, NUMBERS[number].literal, literal_of(NUMBERS[number].key));
+        check(!strcmp(literal_of(NUMBERS[number].key), NUMBERS[number].literal), what);
+    }
+}
+
 static void test_every(void)
 {
     s_now = 1000;
@@ -96,6 +113,20 @@ static void test_on_verb(void)
     check(!cap_python_verb("other"), "a verb nobody registered runs nothing");
 }
 
+/* @req UI-57 */
+static void test_no_memory(void)
+{
+    check(start("def probe():\n"
+                "    try:\n"
+                "        lumilang.set(probe=1)\n"
+                "    except MemoryError as error:\n"
+                "        lumilang.set(caught=1 if 'unheld' in str(error) else 2)\n"
+                "lumilang.set(unheld=1)\n"
+                "lumilang.on('probe', probe)\n"), "a script whose write the renderer cannot hold starts");
+    check(cap_python_verb("probe") && !strcmp(literal_of("caught"), "1"), "its next set raises MemoryError naming the key");
+    check(cap_python_verb("probe") && !strcmp(literal_of("probe"), "1"), "and the one after it is written");
+}
+
 static void test_budget(void)
 {
     check(start("def spin():\n"
@@ -114,6 +145,45 @@ static void test_budget(void)
     check(strstr(cap_python_report(), "200 ms") != NULL, "the top level's budget is named");
 }
 
+static bool refused_with(const char *source, const char *message)
+{
+    return !start(source) && strstr(cap_python_report(), message) != NULL;
+}
+
+/* @req PLG-119 */
+static void test_json(void)
+{
+    check(start("import json\nlumilang.set(n=json.loads(' 12 '), s=json.loads('\"a\"'), z=json.loads('-1073741823'))\n")
+          && !strcmp(literal_of("n"), "12") && !strcmp(literal_of("s"), "\"a\"") && !strcmp(literal_of("z"), "-1073741823"),
+          "a bare scalar is a document; a 31-bit int stays an int");
+    check(start("import json\nback = lambda text: json.loads(json.dumps(json.loads(text))) == json.loads(text)\n"
+                "lumilang.set(ok=back('[' * 16 + ']' * 16) and back('{\"a\":' * 16 + '1' + '}' * 16))\n")
+          && !strcmp(literal_of("ok"), "true"), "16 arrays or objects deep read and write back");
+    check(refused_with("import json\njson.loads('[' * 17 + ']' * 17)\n", "json: nested deeper than 16")
+          && refused_with("import json\njson.loads('{\"a\":' * 17 + '1' + '}' * 17)\n", "json: nested deeper than 16"),
+          "17 deep is refused reading");
+    check(refused_with("import json\nv = []\nfor _ in range(16):\n    v = [v]\njson.dumps(v)\n", "json: nested deeper than 16"),
+          "17 deep is refused writing");
+    check(refused_with("import json\njson.loads('[1], [2]')\n", "json: breaks at byte 5"), "a second root names its offset");
+    check(refused_with("import json\njson.loads('[1]]')\n", "json: breaks at byte 3"), "a close past the root names its offset");
+    check(refused_with("import json\njson.loads('')\n", "json: breaks at byte 0"), "empty text is refused");
+    check(refused_with("import json\njson.loads('{\"a\":1')\n", "json: breaks at byte 6"), "a cut document names its end");
+    check(start("import json\nrefused = 0\n"
+                "for text in ('tru', 'nul', 'fals', 'truex', 'nulls', 'falsey', 'True', '[tru]'):\n"
+                "    try:\n        json.loads(text)\n    except ValueError:\n        refused += 1\n"
+                "lumilang.set(refused=refused)\n") && !strcmp(literal_of("refused"), "8"),
+          "json_stream refuses a near-literal, so the scalar reader may tell true, false and null by their first byte");
+    check(start("import json\nquote, backslash = chr(34), chr(92)\n"
+                "text = 'a' + chr(10) + 'b' + chr(1) + chr(9) + chr(13) + quote + backslash\n"
+                "escaped = quote + 'a' + backslash + 'nb' + backslash + 'u0001' + backslash + 't' + backslash + 'r'\n"
+                "escaped += backslash + quote + backslash + backslash + quote\n"
+                "floats = all(json.dumps(number) == repr(number) for number in (2.5, 3.0, 1 / 3, 1e-07, 1.5e12, -0.1))\n"
+                "shapes = json.dumps([{}, [], (), {'a': (True, False, None)}]) == '[{},[],[],{\"a\":[true,false,null]}]'\n"
+                "lumilang.set(floats=floats, shapes=shapes, escaped=json.dumps(text) == escaped)\n")
+          && !strcmp(literal_of("floats"), "true") && !strcmp(literal_of("shapes"), "true") && !strcmp(literal_of("escaped"), "true"),
+          "json.dumps writes a float as repr does, empty and nested containers, and JSON's short escapes");
+}
+
 static void test_refusals(void)
 {
     size_t length = CAP_PYTHON_SOURCE_MAX + 1;
@@ -125,14 +195,20 @@ static void test_refusals(void)
     big[0] = '\n';
     check(cap_python_start(big, CAP_PYTHON_SOURCE_MAX), "a script at the bound runs");
     free(big);
+    check(start("import json\nlumilang.set(n=json.loads('[7]')[0])\n"), "json is importable in a document's script (PLG-119)");
     check(!start("import os\n"), "os is not importable");
     check(strstr(cap_python_report(), "ImportError") != NULL, "the refused import is reported");
     check(!start("open('x')\n"), "there is no open()");
+    check(refused_with("z = 1j\n", "complex values not supported"), "a complex literal does not compile");
+    check(refused_with("complex(1, 2)\n", "NameError"), "there is no complex()");
+    check(refused_with("eval('1')\n", "NameError") && refused_with("exec('x = 1')\n", "NameError"),
+          "there is no eval() or exec()");
     check(!start("def broken(:\n"), "a syntax error is refused");
     check(strstr(cap_python_report(), "does not compile") != NULL, "the syntax error is reported");
     check(!start("lumilang.set(s='a long string past the literal bound')\n"), "an oversized value is refused");
-    check(strstr(cap_python_report(), "at most 21 bytes") != NULL, "the value bound is named");
-    check(!start("lumilang.set(s='a\\nb')\n"), "a string with a control character is refused");
+    check(strstr(cap_python_report(), "at most 23 bytes as JSON text") != NULL, "the value bound is named");
+    check(start("lumilang.set(s='a\\nb\"c' + chr(1))\n") && !strcmp(literal_of("s"), "\"a\\nb\\\"c\\u0001\""),
+          "a control character and a quote are escaped as json.dumps escapes them, not refused");   /* @req PLG-120 */
     check(!start("lumilang.emit('v', float('nan'))\n"), "a non-finite emit is refused");
     check(strstr(cap_python_report(), "finite number") != NULL, "the non-finite emit is named");
     check(!start("x = [0] * 100000\n"), "a list past the heap is refused");
@@ -170,16 +246,6 @@ static void check_refused(const char *source, const char *what)
     if (!refused) printf("        report: %s\n", cap_python_report());
 }
 
-#define DOWN "def down(n, leaf):\n    return down(n - 1, leaf) if n else leaf()\n"
-
-/* The deepest recursion, in steps of 4, that can still call a function. */
-static int deepest_call(void)
-{
-    bool ran = start(DOWN "n = 0\ntry:\n    while True:\n        down(n, lambda: 0)\n        n += 4\n"
-                          "except RuntimeError:\n    lumilang.set(deep=n - 4)\n");
-    return ran ? atoi(literal_of("deep")) : 0;
-}
-
 /* The compiler has no stack check of its own: what nests past the bound never reaches it. The counts stay low enough
  * for a 64-bit host's parse to fit the heap. */
 static void test_nesting(void)
@@ -202,26 +268,9 @@ static void test_nesting(void)
     check(start(nested("x = ", "[", "", "]", 47)), "47 brackets under an assignment, the bound, run");
     check_refused(nested("x = ", "[", "", "]", 48), "and 48 are refused");
     check(start(nested("x = 1", " + 1", "", "", 500)), "a long flat chain is no nesting");
-
-    check(!start("eval('[' * 80 + ']' * 80)\n"), "eval() of nested brackets is refused");
-    check(strstr(cap_python_report(), "nests more than 48 levels deep") != NULL, "eval()'s refusal names the bound");
-    check(!start("exec('x = ' + '-' * 80 + '1')\n"), "exec() of a unary chain is refused");
-    check(start("try:\n    eval('[' * 80 + ']' * 80)\nexcept RuntimeError:\n    lumilang.set(caught=1)\n"),
-          "a script may catch the refusal");
-    check(!strcmp(literal_of("caught"), "1"), "and goes on");
-    char source[256];
-    int deep = deepest_call();
-    check(deep > 0, "a script finds how deep it can call");
-    /* 8 frames short of the deepest: room to call what eval() compiled, not for 30 levels of compiling it. */
-    snprintf(source, sizeof source, DOWN "down(%d, lambda: eval('1'))\n", deep - 8);
-    check(start(source), "eval() of a flat expression runs there");
-    snprintf(source, sizeof source, DOWN "down(%d, lambda: eval('[' * 30 + ']' * 30))\n", deep - 8);
-    check(!start(source) && strstr(cap_python_report(), "levels deep") && !strstr(cap_python_report(), "than 48 "),
-          "eval() without the stack for its compile is refused there, at fewer levels");
-    printf("  deepest call %d: %s\n", deep, cap_python_report());
 }
 
-/* A key, a string and a verb reach the screen as they stand between JSON quotes, so only such text is taken. */
+/* A key and a verb reach the screen's JSON as written and a string escaped, so only text its parser reads is taken. */
 static void test_plain_text(void)
 {
     static const char *const REFUSED[] = {
@@ -230,6 +279,7 @@ static void test_plain_text(void)
         "lumilang.set('a\\nb', 1)\n",
         "lumilang.set('a\\0b', 1)\n",
         "lumilang.set(**{'a\"b': 1})\n",
+        "lumilang.set(k='a\\0b')\n",
         "lumilang.set(str(b'\\xc8', 'utf-8'), 1)\n",
         "lumilang.set(k=str(b'\\xc8', 'utf-8'))\n",
         "lumilang.set(k=str(b'\\xe2\\x82', 'utf-8'))\n",         /* a sequence cut short */
@@ -445,10 +495,13 @@ int main(int count, char **arguments)
     check(!cap_python_ready(), "not ready before up");
     check(cap_python_up(&HOST), "up");
     test_set_and_get();
+    test_set_numbers();
     test_every();
     test_on_verb();
     test_budget();
     test_refusals();
+    test_no_memory();
+    test_json();
     test_plain_text();
     test_nesting();
     test_replace();

@@ -1,17 +1,20 @@
-/* The dev session's protocol half: the PY* lines, the `up/py` events in seq order, the source buffer, the stdin
- * ring and its window, the output ring whose PYACKs free it, the arming, the worker task that runs the
- * interpreter, and the queue a script's lumilang.set/get/emit wait in for the UI task. Compiled only under
- * PANEL_DEV_PYTHON=1 (CMakeLists.txt, test_cap_python_dev.py). Contract: docs/architecture/dev-python-session.md.
- * @req DEV-49 */
+/* The session's platform half: the worker task that runs the interpreter, and the queue a script's
+ * lumilang.set/get/emit wait in for the UI task, for a network-granted app (PLG-124) where the image class names
+ * CAP_PYTHON_SESSION (PLG-134); and under PANEL_DEV_PYTHON=1 only, the dev session's protocol: the PY* lines, the
+ * arming, the `up/py` events in seq order, the source buffer, the stdin ring and its window, the output ring whose
+ * PYACKs free it. Contract: docs/architecture/dev-python-session.md. @req DEV-49 @req PLG-124 */
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#if PANEL_DEV_PYTHON
 #include "cap_i2c.h"
 #include "cap_i2c_python.h"
+#endif
 #include "python_dev.h"
+#include "python_vm.h"
 #ifndef CAP_PYTHON_BLE
 #define CAP_PYTHON_BLE 0   /* CMakeLists.txt sets it to 1 in a set that composes cap_ble */
 #endif
@@ -30,19 +33,24 @@
 #include "freertos/task.h"
 #define DEV_HTTP_STACK (12u * 1024u)
 #define DEV_SAY(...) ESP_LOGW("devpy", __VA_ARGS__)
+#define APP_SAY(...) ESP_LOGI("pyapp", __VA_ARGS__)
 #else
+#include <malloc.h>
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
 #define DEV_HTTP_STACK (256u * 1024u)
 #define DEV_SAY(format, ...) fprintf(stderr, "devpy: " format "\n", ##__VA_ARGS__)
+#define APP_SAY(format, ...) fprintf(stderr, "pyapp: " format "\n", ##__VA_ARGS__)
 #endif
 
 #if !defined(PYTHON_DEV_TEST_BOUNDS)
 _Static_assert(PYTHON_DEV_STALL_NOTE_MS == 2000u && PYTHON_DEV_STALL_END_MS == 60000u && PYTHON_DEV_CALL_MS == 15000u &&
-               PYTHON_DEV_CPU_MS == 60000u, "an image carries the contract's bounds; only a host test scales them");
+               PYTHON_DEV_CPU_MS == 60000u && PYTHON_APP_CALL_CPU_MS == 10000u,
+               "an image carries the contract's bounds; only a host test scales them");
 #else
 uint32_t python_dev_cpu_limit = PYTHON_DEV_CPU_MS;
+size_t python_app_heap_limit = PYTHON_APP_HEAP_BYTES;
 #endif
 _Static_assert(CAP_PYTHON_DEV_STDIN_RING >= CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES,
                "the stdin ring holds a whole window");
@@ -54,47 +62,71 @@ _Static_assert(CAP_PYTHON_DEV_STDIN_RING >= CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_D
 /* ------------------------------------------------------------------------------------------- platform -- */
 
 #ifdef ESP_PLATFORM
-static SemaphoreHandle_t s_mutex, s_pump_mutex, s_wake, s_http_wake;
-static void lock_make(void)
+typedef TaskHandle_t session_task_t;
+typedef SemaphoreHandle_t session_lock_t;
+#if PANEL_DEV_PYTHON
+static SemaphoreHandle_t s_pump_mutex;
+#endif
+static bool lock_make(session_lock_t *lock)
 {
-    s_mutex = xSemaphoreCreateMutex();
-    s_pump_mutex = xSemaphoreCreateMutex();
-    s_wake = xSemaphoreCreateBinary();
-    s_http_wake = xSemaphoreCreateBinary();
+#if PANEL_DEV_PYTHON
+    if (!s_pump_mutex) s_pump_mutex = xSemaphoreCreateMutex();
+#endif
+    *lock = xSemaphoreCreateMutex();
+    return *lock != NULL;
 }
-void python_dev_lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
-void python_dev_unlock(void) { xSemaphoreGive(s_mutex); }
+static void lock_end(session_lock_t *lock) { vSemaphoreDelete(*lock); }
+static void lock_take(session_lock_t *lock) { xSemaphoreTake(*lock, portMAX_DELAY); }
+static void lock_give(session_lock_t *lock) { xSemaphoreGive(*lock); }
+#if PANEL_DEV_PYTHON
 static bool pump_try_lock(void) { return xSemaphoreTake(s_pump_mutex, 0) == pdTRUE; }
 static void pump_unlock(void) { xSemaphoreGive(s_pump_mutex); }
+#endif
 uint32_t python_dev_now_ms(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
+static int64_t now_us(void) { return esp_timer_get_time(); }
 void python_dev_sleep_ms(uint32_t milliseconds) { vTaskDelay(milliseconds < portTICK_PERIOD_MS ? 1 : pdMS_TO_TICKS(milliseconds)); }
-static void wake(SemaphoreHandle_t which) { xSemaphoreGive(which); }
-static void sleep_until_woken(SemaphoreHandle_t which) { xSemaphoreTake(which, portMAX_DELAY); }
-void *python_dev_alloc(size_t bytes)
+/* A spurious notification (a stream buffer's) only makes the waiter look again. */
+static void wake(session_task_t task) { xTaskNotifyGive(task); }
+static bool sleep_until_woken(session_task_t self)
 {
-    void *memory = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    return memory ? memory : NULL;   /* never internal RAM: a session is a PSRAM target's (PLG-102) */
+    (void) self;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    return true;
 }
+/* Never internal RAM: a session is a PSRAM target's (PLG-102). */
+void *python_dev_alloc(size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }   // namecheck: ok python_dev.h's name, used by every session file
 void python_dev_free(void *memory) { heap_caps_free(memory); }
-static bool task_make(void (*body)(void *), const char *name, uint32_t stack)
+static bool task_make(void (*body)(void *), const char *name, uint32_t stack, session_task_t *task)
 {
-    TaskHandle_t task;
     /* Below the UI task's priority, so a script never holds it; PSRAM stack. */
-    return xTaskCreatePinnedToCoreWithCaps(body, name, stack, NULL, 2, &task, tskNO_AFFINITY,
-                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+    return xTaskCreatePinnedToCoreWithCaps(body, name, stack, NULL, 2, task, tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
-#define WAKE_T SemaphoreHandle_t
+/* Only a task asleep in sleep_until_woken(): one deleted holding the lock would hold it for good. */
+static void task_end(session_task_t task) { vTaskDeleteWithCaps(task); }
+/* IDF frees a task's own stack from a short task it makes in internal RAM, and aborts when it cannot. */
+static bool task_end_affordable(void)
+{
+    return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > configMINIMAL_STACK_SIZE + sizeof(StaticTask_t);
+}
+static void task_end_self(session_task_t self)
+{
+    (void) self;
+    vTaskDeleteWithCaps(NULL);
+}
+static unsigned stack_least(session_task_t task) { return task ? (unsigned) uxTaskGetStackHighWaterMark(task) : 0; }
 #else
-static pthread_mutex_t s_mutex_host = PTHREAD_MUTEX_INITIALIZER, s_pump_host = PTHREAD_MUTEX_INITIALIZER;
-typedef struct { pthread_mutex_t mutex; pthread_cond_t cond; bool given; } host_wake_t;
-static host_wake_t s_wake_host = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false};
-static host_wake_t s_http_host = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false};
-static host_wake_t *const s_wake = &s_wake_host, *const s_http_wake = &s_http_host;
-static void lock_make(void) {}
-void python_dev_lock(void) { pthread_mutex_lock(&s_mutex_host); }
-void python_dev_unlock(void) { pthread_mutex_unlock(&s_mutex_host); }
+typedef struct { pthread_t thread; pthread_mutex_t mutex; pthread_cond_t cond; bool given, quit; void (*body)(void *); } host_task_t;
+typedef host_task_t *session_task_t;
+typedef pthread_mutex_t session_lock_t;
+static bool lock_make(session_lock_t *lock) { return !pthread_mutex_init(lock, NULL); }
+static void lock_end(session_lock_t *lock) { pthread_mutex_destroy(lock); }
+static void lock_take(session_lock_t *lock) { pthread_mutex_lock(lock); }
+static void lock_give(session_lock_t *lock) { pthread_mutex_unlock(lock); }
+#if PANEL_DEV_PYTHON
+static pthread_mutex_t s_pump_host = PTHREAD_MUTEX_INITIALIZER;
 static bool pump_try_lock(void) { return !pthread_mutex_trylock(&s_pump_host); }
 static void pump_unlock(void) { pthread_mutex_unlock(&s_pump_host); }
+#endif
 uint32_t python_dev_now_ms(void)
 {
     struct timespec now;
@@ -102,36 +134,89 @@ uint32_t python_dev_now_ms(void)
     return (uint32_t) ((uint64_t) now.tv_sec * 1000u + (uint64_t) now.tv_nsec / 1000000u);
 }
 void python_dev_sleep_ms(uint32_t milliseconds) { usleep(milliseconds * 1000u); }
-static void wake(host_wake_t *which)
+static int64_t now_us(void)
 {
-    pthread_mutex_lock(&which->mutex);
-    which->given = true;
-    pthread_cond_signal(&which->cond);
-    pthread_mutex_unlock(&which->mutex);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
-static void sleep_until_woken(host_wake_t *which)
+static void wake(session_task_t task)
 {
-    pthread_mutex_lock(&which->mutex);
-    while (!which->given) pthread_cond_wait(&which->cond, &which->mutex);
-    which->given = false;
-    pthread_mutex_unlock(&which->mutex);
+    pthread_mutex_lock(&task->mutex);
+    task->given = true;
+    pthread_cond_signal(&task->cond);
+    pthread_mutex_unlock(&task->mutex);
 }
-void *python_dev_alloc(size_t bytes) { return malloc(bytes); }
-void python_dev_free(void *memory) { free(memory); }
-static void *thread_body(void *body)
+/* False once task_end() asked the thread to return. */
+static bool sleep_until_woken(session_task_t self)
 {
-    ((void (*)(void *)) body)(NULL);
+    pthread_mutex_lock(&self->mutex);
+    while (!self->given && !self->quit) pthread_cond_wait(&self->cond, &self->mutex);
+    self->given = false;
+    bool woken = !self->quit;
+    pthread_mutex_unlock(&self->mutex);
+    return woken;
+}
+static size_t s_held_bytes;   /* python_dev_alloc's, for python_dev_held() */
+static unsigned s_held_blocks, s_host_tasks;
+void *python_dev_alloc(size_t bytes)
+{
+    void *memory = malloc(bytes);
+    if (memory) __atomic_add_fetch(&s_held_bytes, malloc_usable_size(memory), __ATOMIC_RELAXED);
+    if (memory) __atomic_add_fetch(&s_held_blocks, 1, __ATOMIC_RELAXED);
+    return memory;
+}
+void python_dev_free(void *memory)
+{
+    if (memory) __atomic_sub_fetch(&s_held_bytes, malloc_usable_size(memory), __ATOMIC_RELAXED);
+    if (memory) __atomic_sub_fetch(&s_held_blocks, 1, __ATOMIC_RELAXED);
+    free(memory);
+}
+static void *thread_body(void *task)
+{
+    host_task_t *self = task;
+    self->body(self);   /* the worker frees `self` before it returns (task_end_self) */
     return NULL;
 }
-static bool task_make(void (*body)(void *), const char *name, uint32_t stack)
+static unsigned stack_least(session_task_t task) { (void) task; return 0; }   /* a host thread's is not asked */
+static void task_gone(session_task_t task)
+{
+    pthread_cond_destroy(&task->cond);
+    pthread_mutex_destroy(&task->mutex);
+    free(task);
+    __atomic_sub_fetch(&s_host_tasks, 1, __ATOMIC_RELAXED);
+}
+static bool task_make(void (*body)(void *), const char *name, uint32_t stack, session_task_t *task)
 {
     (void) name;
+    host_task_t *made = calloc(1, sizeof *made);
+    if (!made) return false;
+    pthread_mutex_init(&made->mutex, NULL);
+    pthread_cond_init(&made->cond, NULL);
+    made->body = body;
+    __atomic_add_fetch(&s_host_tasks, 1, __ATOMIC_RELAXED);
     pthread_attr_t attributes;
-    pthread_t thread;
-    bool made = !pthread_attr_init(&attributes) && !pthread_attr_setstacksize(&attributes, stack) &&
-                !pthread_create(&thread, &attributes, thread_body, (void *) body);
-    if (made) pthread_detach(thread);
-    return made;
+    bool started = !pthread_attr_init(&attributes);
+    started = started && !pthread_attr_setstacksize(&attributes, stack) && !pthread_create(&made->thread, &attributes, thread_body, made);
+    pthread_attr_destroy(&attributes);
+    if (started) *task = made;
+    else task_gone(made);
+    return started;
+}
+static void task_end(session_task_t task)
+{
+    pthread_mutex_lock(&task->mutex);
+    task->quit = true;
+    pthread_cond_signal(&task->cond);
+    pthread_mutex_unlock(&task->mutex);
+    pthread_join(task->thread, NULL);
+    task_gone(task);
+}
+static bool task_end_affordable(void) { return true; }
+static void task_end_self(session_task_t self)
+{
+    pthread_detach(pthread_self());
+    task_gone(self);
 }
 #endif
 
@@ -140,12 +225,13 @@ static bool task_make(void (*body)(void *), const char *name, uint32_t stack)
 typedef enum { PHASE_IDLE, PHASE_UPLOAD, PHASE_RUNNING, PHASE_ENDED } phase_t;
 typedef struct { char ev[12]; char tail[CONTROL_TAIL]; uint64_t mark; bool used; uint32_t order, version; } control_t;
 typedef struct { uint32_t seq; uint64_t end; } sent_t;
-typedef struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } write_t;
-typedef struct { char verb[CAP_PYTHON_VERB_BYTES]; double value; bool valued; } emit_t;
 
-static struct {
+/* PSRAM, taken by an app or the dev transport (session_make_locked) and freed with the last run's worker unless the
+ * dev transport holds it (workers_end): an image whose panel never runs one spends only two words of internal RAM. */
+typedef struct {
+    session_lock_t lock;
     const cap_python_dev_host_t *host;
-    bool up, workers;
+    session_task_t worker, http;   /* while a run waits or runs: made by workers_make, ended by workers_end */
     bool armed;
     uint32_t armed_until;
     /* the session */
@@ -153,12 +239,14 @@ static struct {
     char sid[9];
     uint32_t source_bytes, source_got;
     uint8_t sha[32];
-    cap_i2c_grant_t grant;
+#if PANEL_DEV_PYTHON
+    cap_i2c_grant_t grant;   /* PYRUN's i2c= */
     bool granted;
+#endif
 #if CAP_PYTHON_BLE
     char ble_grant[CAP_BLE_GRANT_TEXT_MAX + 1];   /* PYRUN's ble=, "" for none */
 #endif
-    uint8_t *source, *in, *out;   /* PSRAM, taken at the first PYRUN, kept until reboot (~276 KB) */
+    uint8_t *source, *in, *out;   /* PSRAM, taken by PYRUN, freed once its run ended and every byte is acked (~276 KB) */
     /* stdin: in_got taken, in_used read, in_said the last `ack` next */
     uint64_t in_got, in_used, in_said;
     bool in_eof;
@@ -177,11 +265,12 @@ static struct {
     dev_wait_t end_why;
     char end_detail[120];
     uint32_t run_start_ms, waited_ms, yielded_ms;
-    size_t heap_free;
+    size_t heap_bytes, heap_free, heap_least;   /* the run's Python heap, sampled as it yields; the least since it started */
+    uint32_t said_ms;               /* an app's last heap line */
+    uint32_t tick_longest_us;       /* the longest UI-task pass for an app since its last heap line */
     /* the UI task's work */
-    write_t writes[PYTHON_DEV_WRITES_MAX];
-    emit_t emits[PYTHON_DEV_EMITS_MAX];
-    unsigned write_count, emit_count;
+    python_queue_t queue;   /* its literals PSRAM, taken at the first write, never freed while the UI task may read them @req PLG-120 */
+    bool applying;          /* the UI task reads the queue in place: a new write or emit waits */
     char get_key[CAP_PYTHON_KEY_BYTES];
     cap_python_value_t get_value;
     bool get_pending, get_done, get_found;
@@ -196,27 +285,42 @@ static struct {
     size_t document_room;
     long document_length;
     bool document_pending, document_taken, document_done;
+    /* a network-granted app (PLG-124): its source waiting for the worker, and the run being an app's */
+    char *app_source;   /* PSRAM, the worker's once taken */
+    size_t app_bytes;
+    bool app_go, app;
+    uint32_t call_start_ms, call_waited_ms;   /* the handler running, for an app's per-call bound */
+    char app_line[160];
+    size_t app_line_used;
     /* the one cap_https job */
     void (*http_body)(void *);
     void *http_context;
     bool http_busy;
-} s;
+    char pump_json[CAP_PYTHON_DEV_CHUNK_B64 + 128];   /* one event as pump() publishes it */
+    uint8_t out_bytes[CAP_PYTHON_DEV_CHUNK_BYTES];     /* one `out` event's bytes before base64 */
+} session_t;
+static session_t *s_session;
+#define session (*s_session)
+static unsigned s_seams;   /* UI-task callers holding s_session (session_locked): workers_end frees it only at none */
+void python_dev_lock(void) { lock_take(&session.lock); }
+void python_dev_unlock(void) { lock_give(&session.lock); }
 /* Read on every 64th branch of any script (cap_python.c's python_budget_poll): a word, no lock. */
 static volatile bool s_owns;
 
 /* ------------------------------------------------------------------------------------------- events -- */
 
+#if PANEL_DEV_PYTHON
 /* The queued event `ev` (an ack of the same `what`) when it coalesces, else a free slot; NULL when the queue is full. */
 static control_t *control_slot_locked(const char *ev, const char *tail, bool coalesce)
 {
     bool ack = !strcmp(ev, "ack");
     for (unsigned index = 0; index < CONTROL_MAX && coalesce; index++) {
-        control_t *row = &s.control[index];
+        control_t *row = &session.control[index];
         if (row->used && !strcmp(row->ev, ev) && (!ack || !strcmp(strstr(row->tail, "\"what\""), strstr(tail, "\"what\""))))
             return row;
     }
     for (unsigned index = 0; index < CONTROL_MAX; index++)
-        if (!s.control[index].used) return &s.control[index];
+        if (!session.control[index].used) return &session.control[index];
     return NULL;
 }
 
@@ -232,15 +336,15 @@ static void control_locked(const char *ev, const char *format, ...)
     va_end(arguments);
     control_t *slot = control_slot_locked(ev, tail, coalesce);
     if (!slot) {
-        s.unsent_lost++;   /* said in the next `gap`, and here */
+        session.unsent_lost++;   /* said in the next `gap`, and here */
         DEV_SAY("event queue full: %s not sent", ev);
         return;
     }
     snprintf(slot->ev, sizeof slot->ev, "%s", ev);
     memcpy(slot->tail, tail, sizeof tail);
     /* Said after the output it follows; an ack, a state or a stall is about now and waits for no output. */
-    slot->mark = coalesce || !strcmp(ev, "stalled") ? s.out_s : s.out_w;
-    if (!slot->used) slot->order = s.control_order++;
+    slot->mark = coalesce || !strcmp(ev, "stalled") ? session.out_s : session.out_w;
+    if (!slot->used) slot->order = session.control_order++;
     slot->version++;   /* a coalesced rewrite while its older text is being published is still sent */
     slot->used = true;
 }
@@ -250,7 +354,7 @@ static void say_outside(const char *sid, const char *ev, const char *tail)
 {
     char json[256];
     int length = snprintf(json, sizeof json, "{\"sid\":\"%s\",\"seq\":0,\"ev\":\"%s\"%s}", sid, ev, tail);
-    if (!s.host || !s.host->publish(json, (size_t) length)) DEV_SAY("up/py offline: %s not sent", ev);
+    if (!session.host || !session.host->publish(json, (size_t) length)) DEV_SAY("up/py offline: %s not sent", ev);
 }
 
 static control_t *next_control_locked(void)
@@ -258,9 +362,9 @@ static control_t *next_control_locked(void)
     /* The oldest one its output has gone ahead of; else the one whose output is next. */
     control_t *ready = NULL, *next = NULL;
     for (unsigned index = 0; index < CONTROL_MAX; index++) {
-        control_t *row = &s.control[index];
+        control_t *row = &session.control[index];
         if (!row->used) continue;
-        if (row->mark <= s.out_s && (!ready || (int32_t) (row->order - ready->order) < 0)) ready = row;
+        if (row->mark <= session.out_s && (!ready || (int32_t) (row->order - ready->order) < 0)) ready = row;
         if (!next || row->mark < next->mark || (row->mark == next->mark && (int32_t) (row->order - next->order) < 0)) next = row;
     }
     return ready ? ready : next;
@@ -270,33 +374,33 @@ static control_t *next_control_locked(void)
  * record is free, or ahead of a control event: a full ring always has room for whole ones. */
 static bool out_due_locked(const control_t *control)
 {
-    if (s.out_s >= s.out_w || s.sent_count >= OUT_EVENTS_MAX) return false;
-    return s.out_w - s.out_s >= CAP_PYTHON_DEV_CHUNK_BYTES || s.sent_count < OUT_EVENTS_MAX / 2u || control;
+    if (session.out_s >= session.out_w || session.sent_count >= OUT_EVENTS_MAX) return false;
+    return session.out_w - session.out_s >= CAP_PYTHON_DEV_CHUNK_BYTES || session.sent_count < OUT_EVENTS_MAX / 2u || control;
 }
 
 /* The next `out` event into `json`, up to `control`'s mark; its bytes are counted sent and recorded, provisionally:
  * out_refused_locked() puts them back if the publish is refused. Its length. */
 static size_t out_event_locked(char *json, size_t room, const control_t *control, uint32_t seq)
 {
-    static uint8_t bytes[CAP_PYTHON_DEV_CHUNK_BYTES];
-    uint64_t until = control && control->mark < s.out_w ? control->mark : s.out_w;
-    size_t take = (size_t) (until - s.out_s);
+    uint8_t *bytes = session.out_bytes;
+    uint64_t until = control && control->mark < session.out_w ? control->mark : session.out_w;
+    size_t take = (size_t) (until - session.out_s);
     if (take > CAP_PYTHON_DEV_CHUNK_BYTES) take = CAP_PYTHON_DEV_CHUNK_BYTES;
-    for (size_t index = 0; index < take; index++) bytes[index] = s.out[(s.out_s + index) % CAP_PYTHON_DEV_OUT_RING];
-    int head = snprintf(json, room, "{\"sid\":\"%s\",\"seq\":%" PRIu32 ",\"ev\":\"out\",\"b64\":\"", s.sid, seq);
+    for (size_t index = 0; index < take; index++) bytes[index] = session.out[(session.out_s + index) % CAP_PYTHON_DEV_OUT_RING];
+    int head = snprintf(json, room, "{\"sid\":\"%s\",\"seq\":%" PRIu32 ",\"ev\":\"out\",\"b64\":\"", session.sid, seq);
     size_t chars = python_dev_base64_encode(bytes, take, json + head, room - (size_t) head - 2);
     memcpy(json + head + chars, "\"}", 3);
-    s.out_s += take;
-    s.sent[s.sent_count].seq = seq;
-    s.sent[s.sent_count].end = s.out_s;
-    s.sent_count++;
+    session.out_s += take;
+    session.sent[session.sent_count].seq = seq;
+    session.sent[session.sent_count].end = session.out_s;
+    session.sent_count++;
     return (size_t) head + chars + 2;
 }
 
 static void out_refused_locked(void)
 {
-    s.sent_count--;
-    s.out_s = s.sent_count ? s.sent[s.sent_count - 1].end : s.out_a;
+    session.sent_count--;
+    session.out_s = session.sent_count ? session.sent[session.sent_count - 1].end : session.out_a;
 }
 
 /* What pump() publishes, captured under the lock, and accounted after the publish only if no PYRUN came between. */
@@ -304,11 +408,11 @@ typedef struct { control_t *control; uint32_t version, generation, lost; bool ou
 
 static void published_locked(const publish_t *what, bool sent)
 {
-    if (what->generation != s.generation) return;   /* a new session began: nothing of this one to account */
+    if (what->generation != session.generation) return;   /* a new session began: nothing of this one to account */
     if (sent) {
-        s.seq_next++;
+        session.seq_next++;
         if (what->control && what->control->version == what->version) what->control->used = false;
-        if (what->gap) s.unsent_lost -= what->lost;
+        if (what->gap) session.unsent_lost -= what->lost;
     } else if (what->out) {
         out_refused_locked();
     }
@@ -320,26 +424,26 @@ static void published_locked(const publish_t *what, bool sent)
  * running sends what is due and the UI tick (20 ms) the rest. @cost O(events sent) */
 static void pump(void)
 {
-    if (!s.host || !s.out) return;
-    static char json[CAP_PYTHON_DEV_CHUNK_B64 + 128];
+    if (!session.host) return;   /* with no ring, nothing is due but control events */
+    char *json = session.pump_json;
     if (!pump_try_lock()) return;
     for (;;) {
         python_dev_lock();
-        publish_t what = { .control = next_control_locked(), .generation = s.generation };
+        publish_t what = { .control = next_control_locked(), .generation = session.generation };
         size_t length = 0;
-        uint32_t seq = s.seq_next;
-        if (s.unsent_lost && !s.link_down) {
+        uint32_t seq = session.seq_next;   // namecheck: ok the wire field `seq` it fills
+        if (session.unsent_lost && !session.link_down) {
             what.gap = true;
-            what.lost = s.unsent_lost;
+            what.lost = session.unsent_lost;
             what.control = NULL;
-            length = (size_t) snprintf(json, sizeof json, "{\"sid\":\"%s\",\"seq\":%" PRIu32 ",\"ev\":\"gap\",\"lost_events\":%u}",
-                                       s.sid, seq, s.unsent_lost);
-        } else if (what.control && what.control->mark <= s.out_s) {
+            length = (size_t) snprintf(json, sizeof session.pump_json, "{\"sid\":\"%s\",\"seq\":%" PRIu32 ",\"ev\":\"gap\",\"lost_events\":%u}",
+                                       session.sid, seq, session.unsent_lost);
+        } else if (what.control && what.control->mark <= session.out_s) {
             what.version = what.control->version;
-            length = (size_t) snprintf(json, sizeof json, "{\"sid\":\"%s\",\"seq\":%" PRIu32 ",\"ev\":\"%s\"%s}", s.sid, seq,
+            length = (size_t) snprintf(json, sizeof session.pump_json, "{\"sid\":\"%s\",\"seq\":%" PRIu32 ",\"ev\":\"%s\"%s}", session.sid, seq,
                                        what.control->ev, what.control->tail);
         } else if (out_due_locked(what.control)) {
-            length = out_event_locked(json, sizeof json, what.control, seq);
+            length = out_event_locked(json, sizeof session.pump_json, what.control, seq);
             what.out = true;
             what.control = NULL;
         } else {
@@ -347,7 +451,7 @@ static void pump(void)
             break;
         }
         python_dev_unlock();
-        bool sent = s.host->publish(json, length);
+        bool sent = session.host->publish(json, length);
         python_dev_lock();
         published_locked(&what, sent);
         python_dev_unlock();
@@ -355,28 +459,64 @@ static void pump(void)
     }
     pump_unlock();
 }
+#else
+/* No dev host links here (DEV-49's events are a dev image's), so nothing is queued or published. @req PLG-134 */
+static void control_locked(const char *event, const char *format, ...) { (void) event, (void) format; }
+static void pump(void) {}
+#endif
 
 /* ------------------------------------------------------------------------------------------- the VM half's calls -- */
 
-static void wait_note(uint32_t began, uint32_t now) { s.waited_ms += now - began; }
+static void wait_note(uint32_t began, uint32_t now) { session.waited_ms += now - began; }
+
+/* An app's print(): to the log, a line at a time, a line past 159 bytes cut. */
+static void app_write_locked(const char *data, size_t length)
+{
+    for (size_t index = 0; index < length; index++) {
+        bool end = data[index] == '\n';
+        if (!end && session.app_line_used + 1 < sizeof session.app_line) session.app_line[session.app_line_used++] = data[index];
+        if (!end) continue;
+        session.app_line[session.app_line_used] = '\0';
+        APP_SAY("%s", session.app_line);
+        session.app_line_used = 0;
+    }
+}
+
+#if PANEL_DEV_PYTHON
+static dev_wait_t ring_write(const char *data, size_t length);
+#endif
 
 dev_wait_t python_dev_write(const char *data, size_t length)
+{
+    python_dev_lock();
+    bool app = session.app, stop = session.stop || session.ended;
+    if (app && !stop) app_write_locked(data, length);
+    python_dev_unlock();
+#if PANEL_DEV_PYTHON
+    if (!app) return ring_write(data, length);
+#endif
+    return stop ? DEV_STOP : DEV_OK;
+}
+
+#if PANEL_DEV_PYTHON
+/* The dev session's print(): into the output ring, waiting while it is full. */
+static dev_wait_t ring_write(const char *data, size_t length)
 {
     uint32_t began = python_dev_now_ms(), blocked_since = began;
     bool said = false;
     while (length) {
         python_dev_lock();
-        if (s.stop || s.ended) {
+        if (session.stop || session.ended) {
             python_dev_unlock();
             wait_note(began, python_dev_now_ms());
             return DEV_STOP;
         }
-        size_t room = CAP_PYTHON_DEV_OUT_RING - (size_t) (s.out_w - s.out_a);
+        size_t room = CAP_PYTHON_DEV_OUT_RING - (size_t) (session.out_w - session.out_a);
         size_t take = room < length ? room : length;
-        for (size_t index = 0; index < take; index++) s.out[(s.out_w + index) % CAP_PYTHON_DEV_OUT_RING] = (uint8_t) data[index];
-        s.out_w += take;
-        bool due = s.out_w - s.out_s >= CAP_PYTHON_DEV_CHUNK_BYTES || take < length;
-        uint32_t last_ack = s.last_ack_ms;
+        for (size_t index = 0; index < take; index++) session.out[(session.out_w + index) % CAP_PYTHON_DEV_OUT_RING] = (uint8_t) data[index];
+        session.out_w += take;
+        bool due = session.out_w - session.out_s >= CAP_PYTHON_DEV_CHUNK_BYTES || take < length;
+        uint32_t last_acknowledged = session.last_ack_ms;
         python_dev_unlock();
         data += take;
         length -= take;
@@ -392,7 +532,7 @@ dev_wait_t python_dev_write(const char *data, size_t length)
             said = true;
             pump();
         }
-        uint32_t quiet_since = (int32_t) (last_ack - blocked_since) > 0 ? last_ack : blocked_since;
+        uint32_t quiet_since = (int32_t) (last_acknowledged - blocked_since) > 0 ? last_acknowledged : blocked_since;
         if (now - quiet_since >= PYTHON_DEV_STALL_END_MS) {
             char detail[96];
             snprintf(detail, sizeof detail, "no PYACK for %u s while print() waited on a full %u-byte ring",
@@ -410,28 +550,35 @@ dev_wait_t python_dev_write(const char *data, size_t length)
 /* Says how far stdin is read when the sender's window opened by a chunk, or stdin ran dry. */
 static void stdin_ack_locked(bool force)
 {
-    if (s.in_used > s.in_said && (force || s.in_used - s.in_said >= CAP_PYTHON_DEV_CHUNK_BYTES || s.in_used == s.in_got)) {
-        s.in_said = s.in_used;
-        control_locked("ack", ",\"next\":%" PRIu64 ",\"what\":\"in\"", s.in_said);
+    if (session.in_used > session.in_said && (force || session.in_used - session.in_said >= CAP_PYTHON_DEV_CHUNK_BYTES || session.in_used == session.in_got)) {
+        session.in_said = session.in_used;
+        control_locked("ack", ",\"next\":%" PRIu64 ",\"what\":\"in\"", session.in_said);
     }
 }
+
+#endif
 
 dev_wait_t python_dev_stdin_read(uint8_t *out, size_t room, size_t *got)
 {
     uint32_t began = python_dev_now_ms();
     *got = 0;
+    python_dev_lock();
+    bool app = session.app;
+    python_dev_unlock();
+    if (app) return DEV_OK;   /* an app has no stdin: EOF */
+#if PANEL_DEV_PYTHON
     for (;;) {
         python_dev_lock();
-        if (s.stop || s.ended) {
+        if (session.stop || session.ended) {
             python_dev_unlock();
             wait_note(began, python_dev_now_ms());
             return DEV_STOP;
         }
-        size_t have = (size_t) (s.in_got - s.in_used);
-        if (have || s.in_eof) {
+        size_t have = (size_t) (session.in_got - session.in_used);
+        if (have || session.in_eof) {
             size_t take = have < room ? have : room;
-            for (size_t index = 0; index < take; index++) out[index] = s.in[(s.in_used + index) % CAP_PYTHON_DEV_STDIN_RING];
-            s.in_used += take;
+            for (size_t index = 0; index < take; index++) out[index] = session.in[(session.in_used + index) % CAP_PYTHON_DEV_STDIN_RING];
+            session.in_used += take;
             *got = take;
             stdin_ack_locked(false);
             python_dev_unlock();
@@ -450,6 +597,10 @@ dev_wait_t python_dev_stdin_read(uint8_t *out, size_t room, size_t *got)
         }
         python_dev_sleep_ms(2);
     }
+#else
+    (void) began, (void) out, (void) room;
+    return DEV_OK;
+#endif
 }
 
 dev_wait_t python_dev_wait(bool (*ready)(void *context), void *context, uint32_t bound_ms)
@@ -458,7 +609,7 @@ dev_wait_t python_dev_wait(bool (*ready)(void *context), void *context, uint32_t
     if (bound_ms > PYTHON_DEV_CALL_MS) bound_ms = PYTHON_DEV_CALL_MS;
     for (;;) {
         python_dev_lock();
-        bool stop = s.stop || s.ended;
+        bool stop = session.stop || session.ended;
         python_dev_unlock();
         if (stop) {
             wait_note(began, python_dev_now_ms());
@@ -479,10 +630,10 @@ dev_wait_t python_dev_wait(bool (*ready)(void *context), void *context, uint32_t
 void python_dev_end(dev_wait_t why, const char *detail)
 {
     python_dev_lock();
-    if (!s.ended) {
-        s.ended = true;
-        s.end_why = why;
-        snprintf(s.end_detail, sizeof s.end_detail, "%s", detail ? detail : "");
+    if (!session.ended) {
+        session.ended = true;
+        session.end_why = why;
+        snprintf(session.end_detail, sizeof session.end_detail, "%s", detail ? detail : "");
     }
     python_dev_unlock();
 }
@@ -492,13 +643,15 @@ void python_dev_poll(void)
 {
     uint32_t now = python_dev_now_ms();
     python_dev_lock();
-    bool stop = s.stop || s.ended;
-    uint32_t cpu = now - s.run_start_ms - s.waited_ms;
-    bool yield = now - s.yielded_ms >= 100;
+    bool stop = session.stop || session.ended;
+    bool app = session.app;
+    uint32_t cpu = app ? now - session.call_start_ms - (session.waited_ms - session.call_waited_ms) : now - session.run_start_ms - session.waited_ms;
+    bool yield = now - session.yielded_ms >= 100;
     python_dev_unlock();
-    if (!stop && cpu > PYTHON_DEV_CPU_BOUND) {
+    if (!stop && cpu > (app ? PYTHON_APP_CALL_CPU_MS : PYTHON_DEV_CPU_BOUND)) {
         char detail[64];
-        snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
+        if (app) snprintf(detail, sizeof detail, "one handler ran past %u ms of interpreter time", PYTHON_APP_CALL_CPU_MS);
+        else snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
         python_dev_end(DEV_BUDGET, detail);
         stop = true;
     }
@@ -512,16 +665,29 @@ void python_dev_poll(void)
         uint32_t began = python_dev_now_ms();
         python_dev_sleep_ms(1);
         python_dev_lock();
-        s.yielded_ms = python_dev_now_ms();
-        s.waited_ms += s.yielded_ms - began;
-        s.heap_free = heap_free;
+        session.yielded_ms = python_dev_now_ms();
+        session.waited_ms += session.yielded_ms - began;
+        session.heap_free = heap_free;
+        if (heap_free < session.heap_least) session.heap_least = heap_free;
         python_dev_unlock();
     }
+}
+
+void python_dev_call_begin(void)
+{
+    python_dev_lock();
+    session.call_start_ms = python_dev_now_ms();
+    session.call_waited_ms = session.waited_ms;
+    python_dev_unlock();
 }
 
 void python_dev_started(void)
 {
     python_dev_lock();
+    if (session.app) {
+        python_dev_unlock();
+        return;
+    }
     control_locked("started", "%s", "");
     python_dev_unlock();
     pump();
@@ -543,6 +709,11 @@ void python_dev_error(const char *phase, const char *detail)
     char safe[160];
     json_text(safe, sizeof safe, detail);
     python_dev_lock();
+    if (session.app) {
+        python_dev_unlock();
+        APP_SAY("the app's %s raised: %s", phase, safe);
+        return;
+    }
     control_locked("error", ",\"phase\":\"%s\",\"detail\":\"%s\"", phase, safe);
     python_dev_unlock();
     pump();
@@ -550,39 +721,31 @@ void python_dev_error(const char *phase, const char *detail)
 
 typedef struct { const char *key, *literal, *verb; const double *value; } queued_t;
 
-/* Takes `item` while the UI task has room for it (called holding the session's lock). */
-static bool write_put(const queued_t *item)
+/* `item` into the queue while the UI task is not applying it (called holding the session's lock). */
+static const char *write_put(const queued_t *item)
 {
-    unsigned slot = 0;
-    while (slot < s.write_count && strcmp(s.writes[slot].key, item->key)) slot++;
-    if (slot >= PYTHON_DEV_WRITES_MAX) return false;
-    snprintf(s.writes[slot].key, sizeof s.writes[slot].key, "%s", item->key);
-    snprintf(s.writes[slot].literal, sizeof s.writes[slot].literal, "%s", item->literal);
-    if (slot == s.write_count) s.write_count++;
-    return true;
+    if (session.applying) return PYTHON_QUEUE_FULL;
+    if (!session.queue.literals) session.queue.literals = python_dev_alloc(CAP_PYTHON_WRITES_MAX * session.queue.literal_room);
+    if (!session.queue.literals) return PYTHON_QUEUE_FULL;   /* no PSRAM block: the wait ends in its "did not take them" error */
+    return python_queue_write(&session.queue, item->key, item->literal);
 }
 
-static bool emit_put(const queued_t *item)
+static const char *emit_put(const queued_t *item)
 {
-    if (s.emit_count >= PYTHON_DEV_EMITS_MAX) return false;
-    emit_t *emit = &s.emits[s.emit_count++];
-    snprintf(emit->verb, sizeof emit->verb, "%s", item->verb);
-    emit->valued = item->value != NULL;
-    emit->value = item->value ? *item->value : 0.0;
-    return true;
+    return session.applying ? PYTHON_QUEUE_FULL : python_queue_emit(&session.queue, item->verb, item->value);
 }
 
 /* A blocking call's wait for room: NULL once `put` took the item, `full` after a stop or PYTHON_DEV_CALL_MS. */
-static const char *queue_until(bool (*put)(const queued_t *), const queued_t *item, const char *full)
+static const char *queue_until(const char *(*put)(const queued_t *), const queued_t *item, const char *full)
 {
     uint32_t began = python_dev_now_ms();
     for (;;) {
         python_dev_lock();
-        bool taken = put(item), stop = s.stop || s.ended;
+        const char *refused = session.stop || session.ended ? full : put(item);
         python_dev_unlock();
-        if (taken || stop || python_dev_now_ms() - began >= PYTHON_DEV_CALL_MS) {
+        if (refused != PYTHON_QUEUE_FULL || python_dev_now_ms() - began >= PYTHON_DEV_CALL_MS) {
             wait_note(began, python_dev_now_ms());
-            return taken ? NULL : full;
+            return refused == PYTHON_QUEUE_FULL ? full : refused;
         }
         python_dev_sleep_ms(5);
     }
@@ -604,7 +767,7 @@ static bool get_answered(void *unused)
 {
     (void) unused;
     python_dev_lock();
-    bool done = s.get_done;
+    bool done = session.get_done;
     python_dev_unlock();
     return done;
 }
@@ -612,15 +775,15 @@ static bool get_answered(void *unused)
 dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found)
 {
     python_dev_lock();
-    snprintf(s.get_key, sizeof s.get_key, "%s", key);
-    s.get_done = false;
-    s.get_pending = true;
+    snprintf(session.get_key, sizeof session.get_key, "%s", key);
+    session.get_done = false;
+    session.get_pending = true;
     python_dev_unlock();
     dev_wait_t waited = python_dev_wait(get_answered, NULL, PYTHON_DEV_CALL_MS);
     python_dev_lock();
-    s.get_pending = false;
-    *found = s.get_done && s.get_found;
-    if (*found) *out = s.get_value;
+    session.get_pending = false;
+    *found = session.get_done && session.get_found;
+    if (*found) *out = session.get_value;
     python_dev_unlock();
     return waited;
 }
@@ -628,10 +791,10 @@ dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found)
 bool python_dev_take_verb(char *out, size_t room)
 {
     python_dev_lock();
-    bool have = s.verb_count > 0;
+    bool have = session.verb_count > 0;
     if (have) {
-        snprintf(out, room, "%s", s.verbs[0]);
-        memmove(s.verbs[0], s.verbs[1], (size_t) (--s.verb_count) * sizeof s.verbs[0]);
+        snprintf(out, room, "%s", session.verbs[0]);
+        memmove(session.verbs[0], session.verbs[1], (size_t) (--session.verb_count) * sizeof session.verbs[0]);
     }
     python_dev_unlock();
     return have;
@@ -639,19 +802,17 @@ bool python_dev_take_verb(char *out, size_t room)
 
 /* ------------------------------------------------------------------------------------------- tasks -- */
 
-static void http_task(void *unused)
+static void http_task(void *self)
 {
-    (void) unused;
-    for (;;) {
-        sleep_until_woken(s_http_wake);
+    while (sleep_until_woken(self)) {
         python_dev_lock();
-        void (*body)(void *) = s.http_body;
-        void *context = s.http_context;
+        void (*body)(void *) = session.http_body;
+        void *context = session.http_context;
         python_dev_unlock();
         if (body) body(context);
         python_dev_lock();
-        s.http_body = NULL;
-        s.http_busy = false;
+        session.http_body = NULL;
+        session.http_busy = false;
         python_dev_unlock();
     }
 }
@@ -659,14 +820,14 @@ static void http_task(void *unused)
 bool python_dev_spawn(void (*body)(void *context), void *context)
 {
     python_dev_lock();
-    bool free_task = !s.http_busy;
+    bool free_task = !session.http_busy;
     if (free_task) {
-        s.http_busy = true;
-        s.http_body = body;
-        s.http_context = context;
+        session.http_busy = true;
+        session.http_body = body;
+        session.http_context = context;
     }
+    if (free_task) wake(session.http);
     python_dev_unlock();
-    if (free_task) wake(s_http_wake);
     return free_task;
 }
 
@@ -678,7 +839,7 @@ static bool render_answered(void *unused)
 {
     (void) unused;
     python_dev_lock();
-    bool done = s.render_done;
+    bool done = session.render_done;
     python_dev_unlock();
     return done;
 }
@@ -686,23 +847,23 @@ static bool render_answered(void *unused)
 dev_wait_t python_dev_render(const char *document, const char *state, bool *loaded, char *why, size_t room)
 {
     python_dev_lock();
-    s.render_document = document;
-    s.render_state = state;
-    s.render_why = why;
-    s.render_room = room;
-    s.render_done = s.render_loaded = false;
-    s.render_pending = true;
+    session.render_document = document;
+    session.render_state = state;
+    session.render_why = why;
+    session.render_room = room;
+    session.render_done = session.render_loaded = false;
+    session.render_pending = true;
     python_dev_unlock();
     dev_wait_t waited = python_dev_wait(render_answered, NULL, PYTHON_DEV_CALL_MS);
     for (bool taken = true; taken;) {   /* a load the UI task took is waited out: it reads the caller's text */
         python_dev_lock();
-        s.render_pending = false;
-        taken = s.render_taken;
+        session.render_pending = false;
+        taken = session.render_taken;
         python_dev_unlock();
         if (taken) python_dev_sleep_ms(2);
     }
     python_dev_lock();
-    *loaded = s.render_done && s.render_loaded;
+    *loaded = session.render_done && session.render_loaded;
     python_dev_unlock();
     return waited;
 }
@@ -711,7 +872,7 @@ static bool document_answered(void *unused)
 {
     (void) unused;
     python_dev_lock();
-    bool done = s.document_done;
+    bool done = session.document_done;
     python_dev_unlock();
     return done;
 }
@@ -719,90 +880,212 @@ static bool document_answered(void *unused)
 dev_wait_t python_dev_document(char *out, size_t room, long *length)
 {
     python_dev_lock();
-    s.document_out = out;
-    s.document_room = room;
-    s.document_done = false;
-    s.document_pending = true;
+    session.document_out = out;
+    session.document_room = room;
+    session.document_done = false;
+    session.document_pending = true;
     python_dev_unlock();
     dev_wait_t waited = python_dev_wait(document_answered, NULL, PYTHON_DEV_CALL_MS);
     for (bool taken = true; taken;) {
         python_dev_lock();
-        s.document_pending = false;
-        taken = s.document_taken;
+        session.document_pending = false;
+        taken = session.document_taken;
         python_dev_unlock();
         if (taken) python_dev_sleep_ms(2);
     }
     python_dev_lock();
-    *length = s.document_done ? s.document_length : 0;
+    *length = session.document_done ? session.document_length : 0;
     python_dev_unlock();
     return waited;
 }
 
 static const char *const RESULTS[] = {"ok", "stopped", "budget", "stalled", "error"};
 
-static void worker_task(void *unused)
+/* A new run's stop, end and queued work cleared (under the session's lock). */
+static void run_reset_locked(void)
 {
-    (void) unused;
+    session.stop = session.ended = false;
+    session.end_detail[0] = session.queue.no_memory[0] = '\0';
+    session.queue.write_count = session.queue.emit_count = session.verb_count = 0;
+    session.get_pending = false;
+}
+
+/* An app's source taken for the worker, and the run's state reset (under the session's lock); NULL for none. */
+static const char *app_take_locked(size_t *bytes)
+{
+    if (!session.app_go) return NULL;
+    const char *source = session.app_source;
+    *bytes = session.app_bytes;
+    session.app_source = NULL;
+    session.app_go = false;
+    session.worker_busy = true;
+    run_reset_locked();
+    session.app_line_used = 0;
+    return source;
+}
+
+/* One run on the worker's stack: the interpreter claimed from the document's script, the grants lent, given back. */
+static void run_claimed(const char *source, size_t source_bytes, bool app)
+{
+    size_t heap_bytes = app ? PYTHON_APP_HEAP_BOUND : PYTHON_DEV_HEAP_BYTES;
+    void *heap = python_dev_alloc(heap_bytes);
+    if (!heap) {
+        python_dev_error("run", "no PSRAM for the session's heap");
+        python_dev_end(DEV_STOP, "no heap");
+        return;
+    }
+    /* The interpreter is one per image: the document's script gives it up while the session runs. */
+    python_dev_lock();
+    session.claim = true;
+    python_dev_unlock();
+    for (bool busy = true; busy;) {
+        python_dev_lock();
+        busy = session.doc_busy;
+        python_dev_unlock();
+        if (busy) python_dev_sleep_ms(1);
+    }
+    python_dev_lock();
+    s_owns = true;
+    session.run_start_ms = session.yielded_ms = python_dev_now_ms();
+    session.waited_ms = 0;
+    session.heap_bytes = session.heap_free = session.heap_least = heap_bytes;
+    python_dev_unlock();
+#if PANEL_DEV_PYTHON
+    if (session.granted && !app) cap_i2c_python_grant(&session.grant);
+    else cap_i2c_python_grant(NULL);
+#endif
+#if CAP_PYTHON_BLE
+    cap_ble_python_grant(session.ble_grant[0] && !app ? session.ble_grant : NULL);
+#endif
+    python_dev_vm_run(heap, heap_bytes, source, source_bytes);
+    python_dev_http_cancel_all();
+#if PANEL_DEV_PYTHON
+    size_t closed = cap_i2c_python_release();
+    cap_i2c_python_grant(NULL);
+    if (closed) DEV_SAY("closed %u I2C handle(s) the script left open", (unsigned) closed);
+#endif
+#if CAP_PYTHON_BLE
+    size_t ended = cap_ble_python_release();
+    cap_ble_python_grant(NULL);
+    if (ended) DEV_SAY("ended the BLE scan or connection the script left open");
+#endif
+    python_dev_lock();
+    s_owns = false;
+    session.claim = false;
+    python_dev_unlock();
+    python_dev_free(heap);
+}
+
+#if PANEL_DEV_PYTHON
+static void buffers_free_drained_locked(void);
+#endif
+
+/* The dev run's `done` event, its cpu_ms and why it ended. */
+static void dev_done(void)
+{
+    python_dev_lock();
+    const char *result = session.ended ? RESULTS[session.end_why] : "ok";
+    char detail[100];   /* the tail's other fields take at most 51 of CONTROL_TAIL's 160: cpu_ms is never cut */
+    json_text(detail, sizeof detail, session.end_detail);
+    uint32_t cpu = python_dev_now_ms() - session.run_start_ms - session.waited_ms;
+    control_locked("done", ",\"result\":\"%s\",\"detail\":\"%s\",\"cpu_ms\":%" PRIu32, result, detail, cpu);
+    session.phase = PHASE_ENDED;
+    session.ended = true;
+    session.worker_busy = false;
+#if PANEL_DEV_PYTHON
+    buffers_free_drained_locked();
+#endif
+    python_dev_unlock();
+    pump();
+}
+
+/* A session no longer published: freed once no UI-task caller that took it before still holds it. */
+static void session_free(session_t *ending)
+{
+    while (__atomic_load_n(&s_seams, __ATOMIC_SEQ_CST)) python_dev_sleep_ms(1);
+    lock_end(&ending->lock);
+    python_dev_free(ending);
+}
+
+/* A dev run uploading or told to go keeps the worker. */
+#if PANEL_DEV_PYTHON
+#define DEV_RUN_QUEUED(own) ((own)->go || (own)->phase == PHASE_UPLOAD)
+#else
+#define DEV_RUN_QUEUED(own) false
+#endif
+
+typedef enum { WORKER_ENDS_NOW, WORKER_ENDS_LATER, WORKER_SHORT_OF_RAM, WORKER_STAYS } worker_end_t;
+
+/* Whether the worker ends now, its lock held: not while a run is queued; later while a transfer runs (it ends by its own
+ * timeout), a run's last writes wait for the UI tick or a UI-task caller may read the literals in place; not while
+ * internal RAM cannot pay for its end. */
+static worker_end_t end_of_locked(const session_t *own)
+{
+    if (own->app_go || DEV_RUN_QUEUED(own)) return WORKER_STAYS;
+    if (own->http_busy || own->queue.write_count || own->queue.emit_count || __atomic_load_n(&s_seams, __ATOMIC_SEQ_CST))
+        return WORKER_ENDS_LATER;
+    return task_end_affordable() ? WORKER_ENDS_NOW : WORKER_SHORT_OF_RAM;
+}
+
+/* What ends with the worker taken out of `own`, its lock held; `own` unpublished and returned unless the dev
+ * transport holds it. */
+static session_t *end_take_locked(session_t *own, session_task_t *http, char **literals)
+{
+    *http = own->http;
+    *literals = own->queue.literals;
+    own->worker = own->http = NULL;
+    own->queue.literals = NULL;
+    if (own->host) return NULL;
+    __atomic_store_n(&s_session, NULL, __ATOMIC_SEQ_CST);
+    return own;
+}
+
+/* The worker's last act once nothing waits to run: the http task, the literals and, unless the dev transport holds it,
+ * the session's state go with it; false (all kept) while a run is queued or internal RAM is too short to end it. */
+static bool workers_end(session_task_t self)   /* @req PLG-124 @req DEV-49 */
+{
+    session_t *own = s_session, *ending = NULL;   /* only its worker unpublishes a session */
+    session_task_t http = NULL;
+    char *literals = NULL;
+    worker_end_t end;
     for (;;) {
-        sleep_until_woken(s_wake);
+        lock_take(&own->lock);
+        end = end_of_locked(own);
+        if (end == WORKER_ENDS_NOW) ending = end_take_locked(own, &http, &literals);
+        lock_give(&own->lock);
+        if (end != WORKER_ENDS_LATER) break;
+        python_dev_sleep_ms(5);
+    }
+    if (end == WORKER_SHORT_OF_RAM) APP_SAY("internal RAM short: the worker stays up");
+    if (end != WORKER_ENDS_NOW) return false;
+    task_end(http);
+    python_dev_free(literals);
+    if (ending) session_free(ending);
+    task_end_self(self);
+    return true;
+}
+
+static void worker_task(void *self)
+{
+    while (sleep_until_woken(self)) {
         python_dev_lock();
-        bool go = s.go;
-        s.go = false;
+        size_t source_bytes = session.source_bytes;
+        const char *source = session.go ? (const char *) session.source : app_take_locked(&source_bytes);
+        bool app = !session.go && source;
+        session.go = false;
+        session.app = app;
         python_dev_unlock();
-        if (!go) continue;
-        void *heap = python_dev_alloc(PYTHON_DEV_HEAP_BYTES);
-        if (!heap) {
-            python_dev_error("run", "no PSRAM for the session's heap");
-            python_dev_end(DEV_STOP, "no heap");
-        } else {
-            /* The interpreter is one per image: the document's script gives it up while the session runs. */
+        if (source) run_claimed(source, source_bytes, app);
+        if (source && !app) dev_done();
+        if (source && app) {
+            python_dev_free((void *) source);
             python_dev_lock();
-            s.claim = true;
+            APP_SAY("the app ended: %s", session.ended ? session.end_detail : session.stop ? "it was stopped" : "its handlers are gone");
+            session.app = session.ended = false;
+            session.worker_busy = false;
             python_dev_unlock();
-            for (bool busy = true; busy;) {
-                python_dev_lock();
-                busy = s.doc_busy;
-                python_dev_unlock();
-                if (busy) python_dev_sleep_ms(1);
-            }
-            python_dev_lock();
-            s_owns = true;
-            s.run_start_ms = s.yielded_ms = python_dev_now_ms();
-            s.waited_ms = 0;
-            s.heap_free = PYTHON_DEV_HEAP_BYTES;
-            python_dev_unlock();
-            if (s.granted) cap_i2c_python_grant(&s.grant);
-            else cap_i2c_python_grant(NULL);
-#if CAP_PYTHON_BLE
-            cap_ble_python_grant(s.ble_grant[0] ? s.ble_grant : NULL);
-#endif
-            python_dev_vm_run(heap, PYTHON_DEV_HEAP_BYTES, (const char *) s.source, s.source_bytes);
-            python_dev_http_cancel_all();
-            size_t closed = cap_i2c_python_release();
-            cap_i2c_python_grant(NULL);
-            if (closed) DEV_SAY("closed %u I2C handle(s) the script left open", (unsigned) closed);
-#if CAP_PYTHON_BLE
-            size_t ended = cap_ble_python_release();
-            cap_ble_python_grant(NULL);
-            if (ended) DEV_SAY("ended the BLE scan or connection the script left open");
-#endif
-            python_dev_lock();
-            s_owns = false;
-            s.claim = false;
-            python_dev_unlock();
-            python_dev_free(heap);
         }
-        python_dev_lock();
-        const char *result = s.ended ? RESULTS[s.end_why] : "ok";
-        char detail[100];   /* the tail's other fields take at most 51 of CONTROL_TAIL's 160: cpu_ms is never cut */
-        json_text(detail, sizeof detail, s.end_detail);
-        uint32_t cpu = python_dev_now_ms() - s.run_start_ms - s.waited_ms;
-        control_locked("done", ",\"result\":\"%s\",\"detail\":\"%s\",\"cpu_ms\":%" PRIu32, result, detail, cpu);
-        s.phase = PHASE_ENDED;
-        s.ended = true;
-        s.worker_busy = false;
-        python_dev_unlock();
-        pump();
+        if (workers_end(self)) return;
     }
 }
 
@@ -810,68 +1093,197 @@ static void worker_task(void *unused)
 
 bool python_dev_owns_vm(void) { return s_owns; }
 
+/* The UI task's way in: the lock held and the caller counted in s_seams while a session is up, until
+ * session_unlocked(); false, nothing held, while none is. */
+static bool session_locked(void)
+{
+    __atomic_add_fetch(&s_seams, 1, __ATOMIC_SEQ_CST);
+    session_t *held = __atomic_load_n(&s_session, __ATOMIC_SEQ_CST);
+    if (held) lock_take(&held->lock);
+    if (held && held == __atomic_load_n(&s_session, __ATOMIC_SEQ_CST)) return true;   /* workers_end unpublishes under it */
+    if (held) lock_give(&held->lock);
+    __atomic_sub_fetch(&s_seams, 1, __ATOMIC_SEQ_CST);
+    return false;
+}
+
+static void session_unlocked(void)
+{
+    python_dev_unlock();
+    __atomic_sub_fetch(&s_seams, 1, __ATOMIC_SEQ_CST);
+}
+
 bool python_dev_doc_enter(void)
 {
-    python_dev_lock();
-    bool free_vm = !s.claim;
-    if (free_vm) s.doc_busy = true;
-    python_dev_unlock();
-    return free_vm;
+    if (!session_locked()) return true;   /* no session: the document has the interpreter */
+    bool interpreter_free = !session.claim;
+    if (interpreter_free) session.doc_busy = true;
+    session_unlocked();
+    return interpreter_free;
 }
 
 void python_dev_doc_leave(void)
 {
-    python_dev_lock();
-    s.doc_busy = false;
-    python_dev_unlock();
+    if (!session_locked()) return;
+    session.doc_busy = false;
+    session_unlocked();
 }
 
 bool python_dev_forward_verb(const char *verb)
 {
-    python_dev_lock();
-    bool queued = s_owns && s.verb_count < PYTHON_DEV_VERBS_MAX;
-    if (queued) snprintf(s.verbs[s.verb_count++], CAP_PYTHON_VERB_BYTES, "%s", verb);
-    python_dev_unlock();
+    if (!session_locked()) return false;
+    bool queued = s_owns && session.verb_count < PYTHON_DEV_VERBS_MAX;
+    if (queued) snprintf(session.verbs[session.verb_count++], CAP_PYTHON_VERB_BYTES, "%s", verb);
+    session_unlocked();
     return queued;
 }
 
+#if PANEL_DEV_PYTHON
 /* The session asked to end for `why`: before PYGO it ends here; a running one ends at its next hook or wait. */
 static void stop_locked(const char *why)
 {
-    s.stop = true;
-    if (s.phase == PHASE_UPLOAD) {
+    session.stop = true;
+    if (session.phase == PHASE_UPLOAD) {
         control_locked("done", ",\"result\":\"stopped\",\"detail\":\"%s before PYGO\"", why);
-        s.phase = PHASE_ENDED;
-    } else if (s.phase == PHASE_RUNNING && !s.ended) {
-        s.ended = true;
-        s.end_why = DEV_STOP;
-        snprintf(s.end_detail, sizeof s.end_detail, "%s", why);
+        session.phase = PHASE_ENDED;
+        if (session.worker) wake(session.worker);   /* made for this upload: it ends now */
+    } else if (session.phase == PHASE_RUNNING && !session.ended) {
+        session.ended = true;
+        session.end_why = DEV_STOP;
+        snprintf(session.end_detail, sizeof session.end_detail, "%s", why);
     }
 }
+#endif
 
-/* ------------------------------------------------------------------------------------------- the surface -- */
-
-bool cap_python_dev_up(const cap_python_dev_host_t *host)
+/* The worker and cap_https's task for a run into `into`, unless it has them; false, none kept, when PSRAM held no stack. */
+static bool workers_make(session_t *into)
 {
-    if (s.up) {
-        s.host = host;
+    if (into->worker) return true;
+    if (!task_make(worker_task, "devpy", PYTHON_DEV_WORKER_STACK, &into->worker)) return false;
+    if (task_make(http_task, "devpy-http", DEV_HTTP_STACK, &into->http)) return true;
+    task_end(into->worker);   /* never woken: asleep in its first wait */
+    into->worker = NULL;
+    return false;
+}
+
+/* A new session published as session_locked() leaves one, its tasks made first for an app; false, nothing kept,
+ * when PSRAM is short. */
+static bool session_make_locked(bool workers)
+{
+    session_t *made = python_dev_alloc(sizeof *made);
+    if (made) memset(made, 0, sizeof *made);
+    if (made) made->queue.literal_room = CAP_PYTHON_LITERAL_MAX + 1;
+    bool locked = made && lock_make(&made->lock);
+    if (locked && (!workers || workers_make(made))) {
+        __atomic_add_fetch(&s_seams, 1, __ATOMIC_SEQ_CST);
+        lock_take(&made->lock);
+        __atomic_store_n(&s_session, made, __ATOMIC_SEQ_CST);
         return true;
     }
-    lock_make();
-    s.host = host;
-    s.workers = task_make(worker_task, "devpy", PYTHON_DEV_WORKER_STACK) && task_make(http_task, "devpy-http", DEV_HTTP_STACK);
-    if (!s.workers) DEV_SAY("no PSRAM for the session's %u-byte worker stack: PY* lines are refused", PYTHON_DEV_WORKER_STACK);
-    s.up = true;
-    return s.workers;
+    if (locked) lock_end(&made->lock);
+    python_dev_free(made);
+    return false;
+}
+
+/* ------------------------------------------------------------------------------------------- an app -- @req PLG-124 */
+
+bool python_app_start(const char *source, size_t length)
+{
+    char *copy = python_dev_alloc(length + 1);
+    if (!copy) {
+        APP_SAY("no %u bytes of PSRAM for the app's source: not started", (unsigned) length + 1);
+        return false;
+    }
+    memcpy(copy, source, length);
+    copy[length] = '\0';
+    bool up = session_locked() || session_make_locked(true);
+    bool made = up && workers_make(s_session);
+    bool dev = made && session.worker_busy && !session.app;
+    if (made && !dev) {
+        if (session.worker_busy) session.stop = true;   /* the app before ends at its next hook; this one runs after it */
+        python_dev_free(session.app_source);
+        session.app_source = copy;
+        session.app_bytes = length;
+        session.app_go = true;
+        wake(session.worker);
+    }
+    if (up) session_unlocked();
+    if (!made) APP_SAY("no PSRAM for the %u-byte worker stack: the app is not started", PYTHON_DEV_WORKER_STACK);
+    if (dev) APP_SAY("a dev Python session holds the interpreter: the app is not started");
+    if (!made || dev) python_dev_free(copy);
+    return made && !dev;
+}
+
+void python_app_stop(void)
+{
+    if (!session_locked()) return;
+    python_dev_free(session.app_source);
+    session.app_source = NULL;
+    session.app_go = false;
+    if (session.app || !session.worker_busy) {   /* a running dev session keeps its queue */
+        session.stop |= session.app;
+        session.queue.write_count = session.queue.emit_count = session.verb_count = 0;   /* nothing of it lands on the next document */
+    }
+    session_unlocked();
+}
+
+bool python_app_running(void)
+{
+    if (!session_locked()) return false;
+    bool running = (session.app && !session.stop) || session.app_go || session.queue.write_count || session.queue.emit_count;
+    session_unlocked();
+    return running;
+}
+
+bool python_app_holds(void)
+{
+    if (!session_locked()) return false;
+    bool holds = session.app;
+    session_unlocked();
+    return holds;
+}
+
+#ifndef ESP_PLATFORM
+size_t python_dev_held(unsigned *tasks, char *named, size_t room)
+{
+    bool up = session_locked();
+    *tasks = __atomic_load_n(&s_host_tasks, __ATOMIC_RELAXED);
+    size_t used = (size_t) snprintf(named, room, "%u tasks", *tasks);
+    const struct { const char *name; const void *held; size_t bytes; } PARTS[] = {
+        {"session state", up ? s_session : NULL, sizeof *s_session},
+        {"literals", up ? session.queue.literals : NULL, CAP_PYTHON_WRITES_MAX * (CAP_PYTHON_LITERAL_MAX + 1)},
+        {"app source", up ? session.app_source : NULL, up ? session.app_bytes + 1 : 0},
+        {"source", up ? session.source : NULL, CAP_PYTHON_DEV_SOURCE_MAX},
+        {"stdin ring", up ? session.in : NULL, CAP_PYTHON_DEV_STDIN_RING},
+        {"output ring", up ? session.out : NULL, CAP_PYTHON_DEV_OUT_RING},
+        {"sent table", up ? session.sent : NULL, OUT_EVENTS_MAX * sizeof *session.sent},
+    };
+    for (size_t part = 0; part < sizeof PARTS / sizeof PARTS[0]; part++)
+        if (PARTS[part].held && used < room)
+            used += (size_t) snprintf(named + used, room - used, ", %s %zu B", PARTS[part].name, PARTS[part].bytes);
+    size_t bytes = __atomic_load_n(&s_held_bytes, __ATOMIC_RELAXED);
+    if (used < room) snprintf(named + used, room - used, "; %zu B in %u blocks", bytes, __atomic_load_n(&s_held_blocks, __ATOMIC_RELAXED));
+    if (up) session_unlocked();
+    return bytes;
+}
+#endif
+
+#if PANEL_DEV_PYTHON
+bool cap_python_dev_up(const cap_python_dev_host_t *host)
+{
+    bool up = session_locked() || session_make_locked(false);
+    if (up) session.host = host;
+    if (up) session_unlocked();
+    else DEV_SAY("no PSRAM for the session: PY* lines are refused");
+    return up;
 }
 
 bool cap_python_dev_arm(unsigned minutes)
 {
-    if (minutes > CAP_PYTHON_DEV_ARM_MAX_MIN || !s.up) return false;
+    if (minutes > CAP_PYTHON_DEV_ARM_MAX_MIN || !s_session) return false;
     python_dev_lock();
-    s.armed = minutes > 0;
-    s.armed_until = python_dev_now_ms() + minutes * 60000u;
-    if (!s.armed) stop_locked("devpy=0 disarmed it");
+    session.armed = minutes > 0;
+    session.armed_until = python_dev_now_ms() + minutes * 60000u;
+    if (!session.armed) stop_locked("devpy=0 disarmed it");
     python_dev_unlock();
     if (minutes) DEV_SAY("armed for %u min", minutes);
     else DEV_SAY("disarmed");
@@ -880,64 +1292,55 @@ bool cap_python_dev_arm(unsigned minutes)
 
 bool cap_python_dev_armed(void)
 {
-    if (!s.up) return false;
+    if (!s_session) return false;
     python_dev_lock();
-    bool armed = s.armed;
+    bool armed = session.armed;
     python_dev_unlock();
     return armed;
 }
 
 void cap_python_dev_link(bool up)
 {
-    if (!s.up) return;
+    if (!s_session) return;
     python_dev_lock();
-    if (!up && !s.link_down && s.phase != PHASE_IDLE) {
+    if (!up && !session.link_down && session.phase != PHASE_IDLE) {
         /* QoS 1 events between the last PYACK and the drop may never have reached the broker. */
-        s.unsent_lost += s.seq_next - 1u - s.seq_acked;
+        session.unsent_lost += session.seq_next - 1u - session.seq_acked;
     }
-    s.link_down = !up;
+    session.link_down = !up;
     python_dev_unlock();
     if (up) pump();
 }
 
 static void expire_locked(void)
 {
-    if (!s.armed || (int32_t) (python_dev_now_ms() - s.armed_until) < 0) return;
-    s.armed = false;
-    if (s.phase == PHASE_RUNNING || s.phase == PHASE_UPLOAD) DEV_SAY("devpy expired: the session is stopped");
+    if (!session.armed || (int32_t) (python_dev_now_ms() - session.armed_until) < 0) return;
+    session.armed = false;
+    if (session.phase == PHASE_RUNNING || session.phase == PHASE_UPLOAD) DEV_SAY("devpy expired: the session is stopped");
     stop_locked("devpy expired");
 }
 
-/* The renderer's own task: what a script set and emitted. */
-static void apply_scripted(const cap_python_host_t *renderer, const write_t *writes, unsigned write_count,
-                           const emit_t *emits, unsigned emit_count)
-{
-    if (!renderer) return;
-    for (unsigned index = 0; index < write_count; index++) renderer->set(writes[index].key, writes[index].literal);
-    if (write_count) renderer->redraw();
-    for (unsigned index = 0; index < emit_count; index++)
-        renderer->emit(emits[index].verb, emits[index].valued ? &emits[index].value : NULL);
-}
+#endif
 
 static void tick_render(void)
 {
     bool loaded = false;
-    if (s_renderer) loaded = s_renderer->load(s.render_document, s.render_state, s.render_why, s.render_room);
-    else snprintf(s.render_why, s.render_room, "this image's renderer lends the session no lumilang.render()");
+    if (s_renderer) loaded = s_renderer->load(session.render_document, session.render_state, session.render_why, session.render_room);
+    else snprintf(session.render_why, session.render_room, "this image's renderer lends the session no lumilang.render()");
     python_dev_lock();
-    s.render_loaded = loaded;
-    s.render_done = true;
-    s.render_taken = false;
+    session.render_loaded = loaded;
+    session.render_done = true;
+    session.render_taken = false;
     python_dev_unlock();
 }
 
 static void tick_document(void)
 {
-    long length = s_renderer ? s_renderer->document(s.document_out, s.document_room) : 0;
+    long length = s_renderer ? s_renderer->document(session.document_out, session.document_room) : 0;
     python_dev_lock();
-    s.document_length = length;
-    s.document_done = true;
-    s.document_taken = false;
+    session.document_length = length;
+    session.document_done = true;
+    session.document_taken = false;
     python_dev_unlock();
 }
 
@@ -947,40 +1350,67 @@ static void tick_get(const cap_python_host_t *renderer, const char *key)
     memset(&value, 0, sizeof value);
     bool found = renderer && renderer->get(key, &value);
     python_dev_lock();
-    s.get_value = value;
-    s.get_found = found;
-    s.get_done = true;
+    session.get_value = value;
+    session.get_found = found;
+    session.get_done = true;
     python_dev_unlock();
 }
 
-void cap_python_dev_tick(void)
+static void session_tick(void)
 {
-    if (!s.up) return;
+    if (!s_session) return;
     const cap_python_host_t *renderer = python_dev_doc_host();
     python_dev_lock();
-    expire_locked();
-    write_t writes[PYTHON_DEV_WRITES_MAX];
-    emit_t emits[PYTHON_DEV_EMITS_MAX];
-    unsigned write_count = s.write_count, emit_count = s.emit_count;
-    memcpy(writes, s.writes, write_count * sizeof writes[0]);
-    memcpy(emits, s.emits, emit_count * sizeof emits[0]);
-    s.write_count = s.emit_count = 0;
-    bool get = s.get_pending && !s.get_done;
+    if (session.app && session.heap_bytes && python_dev_now_ms() - session.said_ms >= PYTHON_APP_HEAP_SAY_MS) {
+        session.said_ms = python_dev_now_ms();
+        APP_SAY("heap %u B free, least %u B of %u; worker stack least %u B left; longest UI pass %u us", (unsigned) session.heap_free,
+                (unsigned) session.heap_least, (unsigned) session.heap_bytes, stack_least(session.worker), (unsigned) session.tick_longest_us);
+        session.tick_longest_us = 0;
+    }
+    bool applying = session.applying = session.queue.write_count || session.queue.emit_count;
+    bool get = session.get_pending && !session.get_done;
     char key[CAP_PYTHON_KEY_BYTES];
-    memcpy(key, s.get_key, sizeof key);
+    memcpy(key, session.get_key, sizeof key);
     python_dev_unlock();
-    apply_scripted(renderer, writes, write_count, emits, emit_count);
+    if (applying) {   /* in place, unlocked: write_put and emit_put wait while applying, and only then */
+        python_queue_apply(&session.queue, renderer);
+        python_dev_lock();
+        session.applying = false;
+        python_dev_unlock();
+    }
     /* lumilang.render()/document(): taken under the lock, run without it (a load stops and starts a document's script,
      * which asks this lock), and the worker waits for a taken one however long its own bound says. */
     python_dev_lock();
-    bool render = s.render_pending, document = s.document_pending;
-    s.render_pending = s.document_pending = false;
-    s.render_taken = render;
-    s.document_taken = document;
+    bool render = session.render_pending, document = session.document_pending;
+    session.render_pending = session.document_pending = false;
+    session.render_taken = render;
+    session.document_taken = document;
     python_dev_unlock();
     if (render) tick_render();
     if (document) tick_document();
     if (get) tick_get(renderer, key);
+}
+
+void python_session_tick(void)
+{
+    if (!session_locked()) return;
+    python_dev_unlock();   /* still counted in s_seams: the session outlives the tick */
+    int64_t began = now_us();
+    session_tick();
+    uint32_t spent = (uint32_t) (now_us() - began);
+    python_dev_lock();
+    if (session.app && spent > session.tick_longest_us) session.tick_longest_us = spent;
+    session_unlocked();
+}
+
+#if PANEL_DEV_PYTHON
+void cap_python_dev_tick(void)
+{
+    if (!s_session) return;
+    python_dev_lock();
+    expire_locked();
+    python_dev_unlock();
+    python_session_tick();
     pump();
 }
 
@@ -1036,7 +1466,7 @@ static void refuse(const char *sid, const char *why)
     char tail[160];
     snprintf(tail, sizeof tail, ",\"why\":\"%s\"", why);
     python_dev_lock();
-    bool ours = s.phase != PHASE_IDLE && !strcmp(sid, s.sid);
+    bool ours = session.phase != PHASE_IDLE && !strcmp(sid, session.sid);
     if (ours) control_locked("refused", "%s", tail);
     python_dev_unlock();
     if (ours) pump();
@@ -1048,14 +1478,14 @@ static void state_event(void)
     python_dev_lock();
     char tail[200];
     snprintf(tail, sizeof tail, ",\"armed\":%s,\"running\":%s,\"heap_free\":%u,\"ring_free\":%u,\"stdin_free\":%u",
-             s.armed ? "true" : "false", s.phase == PHASE_RUNNING ? "true" : "false",
-             (unsigned) (s.phase == PHASE_RUNNING ? s.heap_free : PYTHON_DEV_HEAP_BYTES),
-             (unsigned) (CAP_PYTHON_DEV_OUT_RING - (s.out_w - s.out_a)),
-             (unsigned) (CAP_PYTHON_DEV_STDIN_RING - (s.in_got - s.in_used)));
-    bool session = s.phase != PHASE_IDLE;
-    if (session) control_locked("state", "%s", tail);
+             session.armed ? "true" : "false", session.phase == PHASE_RUNNING ? "true" : "false",
+             (unsigned) (session.phase == PHASE_RUNNING ? session.heap_free : PYTHON_DEV_HEAP_BYTES),
+             (unsigned) (CAP_PYTHON_DEV_OUT_RING - (session.out_w - session.out_a)),
+             (unsigned) (CAP_PYTHON_DEV_STDIN_RING - (session.in_got - session.in_used)));
+    bool in_session = session.phase != PHASE_IDLE;
+    if (in_session) control_locked("state", "%s", tail);
     python_dev_unlock();
-    if (session) pump();
+    if (in_session) pump();
     else say_outside("", "state", tail);
 }
 
@@ -1063,11 +1493,11 @@ static void state_event(void)
 static bool stop_previous(void)
 {
     python_dev_lock();
-    if (s.worker_busy) stop_locked("a new PYRUN");
+    if (session.worker_busy) stop_locked("a new PYRUN");
     python_dev_unlock();
     for (int waited = 0; waited < 2000; waited += 2) {
         python_dev_lock();
-        bool busy = s.worker_busy;
+        bool busy = session.worker_busy;
         python_dev_unlock();
         if (!busy) return true;
         python_dev_sleep_ms(2);
@@ -1107,54 +1537,62 @@ static const char *run_refusal(unsigned long bytes, const char *sha, char *extra
     if (!CAP_PYTHON_BLE && strstr(extras, "ble=")) return ",\"why\":\"ble=: this image composes no cap_ble\"";
     if (!hex_digest(sha, digest) || bytes == 0 || !grants_of(extras, grant, granted, ble))
         return ",\"why\":\"PYRUN: a size 1..131072, a sha256 in hex, i2c=<bus>:<addr>,.. and ble=<target>/<uuid>,..\"";
-    if (!s.workers) return ",\"why\":\"no worker task: no PSRAM for its stack\"";
     return NULL;
 }
 
-/* The source and the rings, taken at the first PYRUN and kept; false (none held) when PSRAM is short. */
+static void buffers_free(void)
+{
+    python_dev_free(session.source), python_dev_free(session.in), python_dev_free(session.out), python_dev_free(session.sent);
+    session.source = session.in = session.out = NULL;
+    session.sent = NULL;
+}
+
+/* The source and the rings for a PYRUN, kept from the run before when it still holds them; false (none held) when
+ * PSRAM is short. */
 static bool buffers_take(void)
 {
-    if (s.source) return true;
-    s.source = python_dev_alloc(CAP_PYTHON_DEV_SOURCE_MAX);
-    s.in = python_dev_alloc(CAP_PYTHON_DEV_STDIN_RING);
-    s.out = python_dev_alloc(CAP_PYTHON_DEV_OUT_RING);
-    s.sent = python_dev_alloc(OUT_EVENTS_MAX * sizeof *s.sent);
-    if (s.source && s.in && s.out && s.sent) return true;
-    python_dev_free(s.source), python_dev_free(s.in), python_dev_free(s.out), python_dev_free(s.sent);
-    s.source = s.in = s.out = NULL;
-    s.sent = NULL;
+    if (session.source) return true;
+    session.source = python_dev_alloc(CAP_PYTHON_DEV_SOURCE_MAX);
+    session.in = python_dev_alloc(CAP_PYTHON_DEV_STDIN_RING);
+    session.out = python_dev_alloc(CAP_PYTHON_DEV_OUT_RING);
+    session.sent = python_dev_alloc(OUT_EVENTS_MAX * sizeof *session.sent);
+    if (session.source && session.in && session.out && session.sent) return true;
+    buffers_free();
     return false;
+}
+
+/* A run that ended, every byte it printed acked, needs them no more; the next PYRUN takes them again. @req DEV-49 */
+static void buffers_free_drained_locked(void)
+{
+    if (session.phase == PHASE_ENDED && !session.worker_busy && session.out_a == session.out_w) buffers_free();
 }
 
 static void session_begin_locked(const char *sid, unsigned long bytes, const uint8_t digest[32], const cap_i2c_grant_t *grant,
                                  bool granted, const char *ble)
 {
-    memset(s.control, 0, sizeof s.control);
-    s.generation++;   /* a publish in flight is the session before's: pump() leaves its accounting */
-    snprintf(s.sid, sizeof s.sid, "%.*s", (int) sizeof s.sid - 1, sid);   /* sid_ok() held it to 8; the precision says so to gcc */
-    s.phase = PHASE_UPLOAD;
-    s.source_bytes = (uint32_t) bytes;
-    s.source_got = 0;
-    memcpy(s.sha, digest, sizeof s.sha);
-    s.grant = granted ? *grant : (cap_i2c_grant_t) {0};
-    s.granted = granted;
+    memset(session.control, 0, sizeof session.control);
+    session.generation++;   /* a publish in flight is the session before's: pump() leaves its accounting */
+    snprintf(session.sid, sizeof session.sid, "%.*s", (int) sizeof session.sid - 1, sid);   /* sid_ok() held it to 8; the precision says so to gcc */
+    session.phase = PHASE_UPLOAD;
+    session.source_bytes = (uint32_t) bytes;
+    session.source_got = 0;
+    memcpy(session.sha, digest, sizeof session.sha);
+    session.grant = granted ? *grant : (cap_i2c_grant_t) {0};
+    session.granted = granted;
 #if CAP_PYTHON_BLE
-    snprintf(s.ble_grant, sizeof s.ble_grant, "%s", ble ? ble : "");
+    snprintf(session.ble_grant, sizeof session.ble_grant, "%s", ble ? ble : "");
 #else
     (void) ble;
 #endif
-    s.in_got = s.in_used = s.in_said = 0;
-    s.in_eof = false;
-    s.out_w = s.out_s = s.out_a = 0;
-    s.sent_count = 0;
-    s.seq_next = 1;
-    s.seq_acked = 0;
-    s.unsent_lost = 0;
-    s.last_ack_ms = python_dev_now_ms();
-    s.stop = s.ended = false;
-    s.end_detail[0] = '\0';
-    s.write_count = s.emit_count = s.verb_count = 0;
-    s.get_pending = false;
+    session.in_got = session.in_used = session.in_said = 0;
+    session.in_eof = false;
+    session.out_w = session.out_s = session.out_a = 0;
+    session.sent_count = 0;
+    session.seq_next = 1;
+    session.seq_acked = 0;
+    session.unsent_lost = 0;
+    session.last_ack_ms = python_dev_now_ms();
+    run_reset_locked();
     control_locked("ack", ",\"next\":0,\"what\":\"src\"");
 }
 
@@ -1174,14 +1612,16 @@ static void on_run(char *arguments, const char *unused)
     const char *ble = NULL;   /* points into `arguments` until session_begin_locked() copies it */
     const char *why = run_refusal(bytes, sha, arguments + used, digest, &grant, &granted, &ble);
     if (!why && !stop_previous()) why = ",\"why\":\"the previous session is still stopping\"";
+    python_dev_lock();
+    if (!why && !workers_make(s_session)) why = ",\"why\":\"no worker task: no PSRAM for its stack\"";
     if (!why && !buffers_take()) why = ",\"why\":\"no PSRAM for the session's buffers\"";
+    if (!why) session_begin_locked(session_id, bytes, digest, &grant, granted, ble);   /* its upload keeps the worker */
+    else if (session.worker) wake(session.worker);   /* an idle one looks again and ends */
+    python_dev_unlock();
     if (why) {
         say_outside(session_id, "refused", why);
         return;
     }
-    python_dev_lock();
-    session_begin_locked(session_id, bytes, digest, &grant, granted, ble);
-    python_dev_unlock();
     pump();
 }
 
@@ -1195,7 +1635,7 @@ static bool chunk_of(char *arguments, phase_t a, phase_t b, uint64_t *offset, ui
         return false;
     }
     python_dev_lock();
-    bool ours = !strcmp(sid, s.sid) && (s.phase == a || s.phase == b);
+    bool ours = !strcmp(sid, session.sid) && (session.phase == a || session.phase == b);
     python_dev_unlock();
     if (!ours) {
         refuse(sid, "no such session taking this");
@@ -1220,17 +1660,17 @@ static void on_source(char *arguments, const char *unused)
     python_dev_lock();
     /* In order: a chunk ahead of what is held is not taken (the ack says where to resume); a repeat adds only its
      * new tail. */
-    if (offset <= s.source_got && offset + (uint64_t) length > s.source_got) {
-        size_t skip = (size_t) (s.source_got - offset), take = (size_t) length - skip;
-        if (s.source_got + take > s.source_bytes) {
+    if (offset <= session.source_got && offset + (uint64_t) length > session.source_got) {
+        size_t skip = (size_t) (session.source_got - offset), take = (size_t) length - skip;
+        if (session.source_got + take > session.source_bytes) {
             python_dev_unlock();
             python_dev_error("upload", "more source than PYRUN announced");
             return;
         }
-        memcpy(s.source + s.source_got, bytes + skip, take);
-        s.source_got += (uint32_t) take;
+        memcpy(session.source + session.source_got, bytes + skip, take);
+        session.source_got += (uint32_t) take;
     }
-    control_locked("ack", ",\"next\":%" PRIu32 ",\"what\":\"src\"", s.source_got);
+    control_locked("ack", ",\"next\":%" PRIu32 ",\"what\":\"src\"", session.source_got);
     python_dev_unlock();
     pump();
 }
@@ -1244,19 +1684,23 @@ static void on_input(char *arguments, const char *unused)
     if (!chunk_of(arguments, PHASE_UPLOAD, PHASE_RUNNING, &offset, bytes, &length)) return;
     python_dev_lock();
     const char *refused = NULL;
-    if (s.in_eof) {
+    if (!session.in) {   /* the run ended since chunk_of() and gave its ring back */
+        python_dev_unlock();
+        return;
+    }
+    if (session.in_eof) {
         refused = "stdin after PYEOF";
-    } else if (offset >= s.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES) {
+    } else if (offset >= session.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES) {
         /* A chunk starting inside 4 chunks of the last ack is in the window: acks follow the script's reads, not
          * chunk edges, so a sender counting chunks from `next` may reach 450 bytes past next + 1800. The ring holds
          * that and more. */
         refused = "stdin past the window: 4 chunks beyond the last ack";
-    } else if (offset <= s.in_got && offset + (uint64_t) length > s.in_got) {
-        size_t skip = (size_t) (s.in_got - offset), take = (size_t) length - skip;
-        for (size_t index = 0; index < take; index++) s.in[(s.in_got + index) % CAP_PYTHON_DEV_STDIN_RING] = bytes[skip + index];
-        s.in_got += take;
-    } else if (offset > s.in_got) {
-        control_locked("ack", ",\"next\":%" PRIu64 ",\"what\":\"in\"", s.in_said);   /* resume from here */
+    } else if (offset <= session.in_got && offset + (uint64_t) length > session.in_got) {
+        size_t skip = (size_t) (session.in_got - offset), take = (size_t) length - skip;
+        for (size_t index = 0; index < take; index++) session.in[(session.in_got + index) % CAP_PYTHON_DEV_STDIN_RING] = bytes[skip + index];
+        session.in_got += take;
+    } else if (offset > session.in_got) {
+        control_locked("ack", ",\"next\":%" PRIu64 ",\"what\":\"in\"", session.in_said);   /* resume from here */
     }
     python_dev_unlock();
     if (refused) python_dev_error("upload", refused);
@@ -1267,30 +1711,25 @@ static void on_go(char *unused, const char *sid)
 {
     (void) unused;
     python_dev_lock();
-    bool ours = !strcmp(sid, s.sid) && s.phase == PHASE_UPLOAD;
-    bool whole = ours && s.source_got == s.source_bytes;
+    bool ours = !strcmp(sid, session.sid) && session.phase == PHASE_UPLOAD;
+    bool whole = ours && session.source_got == session.source_bytes;
     uint8_t digest[32] = {0};
-    if (whole) {
-        python_dev_sha256_t hash;
-        python_dev_sha256_begin(&hash);
-        python_dev_sha256_add(&hash, s.source, s.source_got);
-        python_dev_sha256_end(&hash, digest);
-    }
-    bool matches = whole && !memcmp(digest, s.sha, sizeof digest);
+    if (whole) python_dev_sha256(session.source, session.source_got, digest);
+    bool matches = whole && !memcmp(digest, session.sha, sizeof digest);
     if (matches) {
-        s.phase = PHASE_RUNNING;
-        s.worker_busy = true;
-        s.go = true;
+        session.phase = PHASE_RUNNING;
+        session.worker_busy = true;
+        session.go = true;
     } else if (ours) {
-        s.phase = PHASE_ENDED;
+        session.phase = PHASE_ENDED;
     }
     char detail[96];
     snprintf(detail, sizeof detail, whole ? "the source's sha256 is not PYRUN's" : "%u of %u source bytes arrived",
-             (unsigned) s.source_got, (unsigned) s.source_bytes);
+             (unsigned) session.source_got, (unsigned) session.source_bytes);
+    if (ours) wake(session.worker);   /* a refused run's tasks end too */
     python_dev_unlock();
     if (!ours) refuse(sid, "no session waiting for PYGO");
     else if (!matches) python_dev_error("upload", detail);
-    else wake(s_wake);
 }
 
 static void on_ack(char *arguments, const char *unused)
@@ -1303,18 +1742,19 @@ static void on_ack(char *arguments, const char *unused)
         return;
     }
     python_dev_lock();
-    bool ours = !strcmp(sid, s.sid) && s.phase != PHASE_IDLE;
+    bool ours = !strcmp(sid, session.sid) && session.phase != PHASE_IDLE;
     /* Only an event already sent, and never backwards. */
-    if (ours && seq < s.seq_next && seq > s.seq_acked) {
-        s.seq_acked = (uint32_t) seq;
-        s.last_ack_ms = python_dev_now_ms();
+    if (ours && seq < session.seq_next && seq > session.seq_acked) {
+        session.seq_acked = (uint32_t) seq;
+        session.last_ack_ms = python_dev_now_ms();
         unsigned freed = 0;
-        while (freed < s.sent_count && s.sent[freed].seq <= seq) freed++;
+        while (freed < session.sent_count && session.sent[freed].seq <= seq) freed++;
         if (freed) {
-            s.out_a = s.sent[freed - 1].end;
-            memmove(s.sent, s.sent + freed, (s.sent_count - freed) * sizeof s.sent[0]);
-            s.sent_count -= freed;
+            session.out_a = session.sent[freed - 1].end;
+            memmove(session.sent, session.sent + freed, (session.sent_count - freed) * sizeof session.sent[0]);
+            session.sent_count -= freed;
         }
+        buffers_free_drained_locked();
     }
     python_dev_unlock();
     if (!ours) refuse(sid, "no such session");
@@ -1339,7 +1779,7 @@ static void on_eof(char *unused, const char *sid)
 {
     (void) unused;
     python_dev_lock();
-    if (!strcmp(sid, s.sid) && (s.phase == PHASE_UPLOAD || s.phase == PHASE_RUNNING)) s.in_eof = true;
+    if (!strcmp(sid, session.sid) && (session.phase == PHASE_UPLOAD || session.phase == PHASE_RUNNING)) session.in_eof = true;
     python_dev_unlock();
 }
 
@@ -1347,7 +1787,7 @@ static void on_stop(char *unused, const char *sid)
 {
     (void) unused;
     python_dev_lock();
-    if (!strcmp(sid, s.sid)) stop_locked("PYSTOP");
+    if (!strcmp(sid, session.sid)) stop_locked("PYSTOP");
     python_dev_unlock();
     pump();
 }
@@ -1360,6 +1800,7 @@ static void on_state(char *unused, const char *sid)
 
 bool cap_python_dev_line(const char *line)
 {
+    if (!s_session) return strncmp(line, "PY", 2) == 0;   /* no session: cap_python_dev_up() said why */
     /* Each verb's handler takes the arguments and their first word; only PYARM is answered unarmed. */
     static const struct { const char *name; void (*on)(char *arguments, const char *sid); bool unarmed; } VERBS[] = {
         {"PYRUN", on_run, false}, {"PYSRC", on_source, false}, {"PYGO", on_go, false}, {"PYIN", on_input, false},
@@ -1387,3 +1828,4 @@ bool cap_python_dev_line(const char *line)
     VERBS[verb].on(arguments, sid);
     return true;
 }
+#endif

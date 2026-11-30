@@ -168,6 +168,29 @@ static void an_app_needing_what_the_panel_lacks_is_not_offered(void)
     hp_check(!shows("pm_get_camera-app"), "an app needing an unannounced capability is not offered");
 }
 
+/* A network-granted row as mkstore writes it, beside Flappy. @req PLG-124 */
+static void flappy_and_sonos(void)
+{
+    char both[900], one[400], sonos[500];
+    entry(one, sizeof one, "flappy", "[\"esp32s3\"]", "apps/flappy.json", SHA);
+    entry(sonos, sizeof sonos, "sonos-app", "[\"esp32s3\"]", "apps/sonos-app.json", SHA);
+    char *after = strstr(sonos, "\"python ^0.1.0\"") + strlen("\"python ^0.1.0\"");
+    char tail[300];
+    snprintf(tail, sizeof tail, "%s", after);
+    snprintf(after, sizeof sonos - (size_t)(after - sonos), ",\"python-net ^0.1.0\"%s", tail);
+    snprintf(both, sizeof both, "%s,%s", one, sonos);
+    apps_of(both);
+}
+
+static void a_network_app_is_offered_only_where_python_network_is_announced(void)
+{
+    open_with(flappy_and_sonos);
+    hp_check(shows("pm_get_flappy") && !shows("pm_get_sonos-app"), "a panel announcing python alone offers Flappy, not Sonos");
+    fake_plugins_announce("python,python-net");
+    reload();
+    hp_check(shows("pm_get_flappy") && shows("pm_get_sonos-app"), "announcing python-net offers both");
+}
+
 static void a_store_that_changed_after_the_list_is_checked_again(void)
 {
     open_with(flappy_only);
@@ -389,6 +412,7 @@ int main(void)
     a_file_that_differs_from_apps_json_installs_nothing();
     other_panels_apps_are_not_offered();
     an_app_needing_what_the_panel_lacks_is_not_offered();
+    a_network_app_is_offered_only_where_python_network_is_announced();
     a_store_that_changed_after_the_list_is_checked_again();
     an_address_outside_the_store_is_not_offered();
     only_the_rows_this_panel_runs_are_kept();

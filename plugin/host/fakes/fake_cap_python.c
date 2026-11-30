@@ -7,10 +7,13 @@
  *   - a script over CAP_PYTHON_SOURCE_MAX is refused, and the report names the bound;
  *   - nothing runs before cap_python_up();
  *   - any other script is refused here, and the report says this double runs none.
+ *   - cap_python_lend_network() records the grant a host lent; nothing reaches a network. @req PLG-124
  */
 #include <stdio.h>
+#include <string.h>
 
 #include "cap_python.h"
+#include "fakes.h"
 
 static bool s_up;
 static char s_report[CAP_PYTHON_REPORT_BYTES];
@@ -38,6 +41,7 @@ bool cap_python_start(const char *source, size_t length)
 void cap_python_stop(void) {}
 
 bool cap_python_running(void) { return false; }
+void cap_python_no_memory(const char *key) { (void) key; }
 
 bool cap_python_verb(const char *verb)
 {
@@ -52,3 +56,20 @@ bool cap_python_tick(uint32_t now_ms)
 }
 
 const char *cap_python_report(void) { return s_report; }
+
+static uint8_t s_network[32];
+static bool s_network_lent;
+
+bool cap_python_lend_network(const uint8_t digest[32])
+{
+    s_network_lent = digest != NULL;
+    memset(s_network, 0, sizeof s_network);
+    if (digest) memcpy(s_network, digest, sizeof s_network);
+    return true;
+}
+
+bool fake_python_network(uint8_t digest[32])
+{
+    memcpy(digest, s_network, sizeof s_network);
+    return s_network_lent;
+}

@@ -62,6 +62,22 @@ bool json_stream_feed(json_stream_t *js, const void *data, size_t len);
  * on purpose. */
 bool json_stream_end(json_stream_t *js);
 
+/* python_json.c's 16, its wrapper array, and one more so its own depth refusal comes first. */
+#define JSON_STREAM_TOKEN_LEVELS  18
+
+typedef enum {
+    JSON_STREAM_TOKEN_OBJECT, JSON_STREAM_TOKEN_ARRAY, JSON_STREAM_TOKEN_CLOSE, JSON_STREAM_TOKEN_NAME,
+    JSON_STREAM_TOKEN_STRING, JSON_STREAM_TOKEN_NUMBER, JSON_STREAM_TOKEN_TRUE, JSON_STREAM_TOKEN_FALSE,
+    JSON_STREAM_TOKEN_NULL,
+} json_stream_token_t;
+
+/* Names and strings in decoded UTF-8 pieces, `last` on the final; numbers as checked text; `data` dies on return. */
+typedef void (*json_stream_token_handler)(void *context, json_stream_token_t token, const char *data, size_t length,
+                                          bool last);
+
+/* Every token of the document instead of picked paths; fed, ended and closed as above. NULL on no memory. */
+json_stream_t *json_stream_open_tokens(json_stream_token_handler on_token, void *context);
+
 /* Inside `on_value` only: whether the value being delivered was a JSON string. */
 bool json_stream_value_is_string(const json_stream_t *js);
 

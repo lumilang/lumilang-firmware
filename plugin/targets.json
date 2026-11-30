@@ -9,6 +9,7 @@
     "`psram_modes`: the PSRAM a published image is the image for (oct, quad, hex, none); `publish: chip` marks a chip's own published image. `psram_fragments` follow sdkconfig.psram on the PSRAM tier, so a class can change its mode (HW-94).",
     "`document_heap` is the LumiLang heap one document may hold on a board of the class with no PSRAM, above LUMINODE_HEAP_RESERVE, with its tier and source (CAP-2); a board with PSRAM has its PSRAM less that reserve. check_boards holds the renderer to it.",
     "`defines` PANEL_SHADOW 0: an image whose app slot would keep under 128 KiB free with shadows (UI-137) is built without them and refuses a document stating one.",
+    "`defines` CAP_PYTHON_SESSION 1: the image carries the worker a network-granted Python app runs on and announces `python-net` (PLG-124, PLG-134); every other target builds it 0 (esp32s3-4mb-quad: 2 MB of PSRAM or none, too tight for the worker), so a store app such as Sonos is offered only there.",
     "`table` names the partition table an image needs beyond partitions.csv, as a manifest carries it: a board on another table refuses the manifest before any download (store_table_ok, OTA-11). The S3 names none.",
     "psram_plugins are plugins only a target's PSRAM tier composes into every set (plugc.py add_psram_plugins): python-host (PLG-103) brings the `python` capability (PLG-102), whose 64 KB heap and 16 KB stack are in PSRAM. A PANEL_PSRAM=0 build of the same target leaves them out."
   ],
@@ -38,6 +39,7 @@
     "esp32s3": {
       "psram_plugins": ["python-host"],
       "chip": "esp32s3",
+      "defines": {"CAP_PYTHON_SESSION": 1},
       "publish": "chip",
       "psram_modes": ["oct"],
       "flash_bytes": 16777216,
@@ -65,6 +67,7 @@
       "note": "The Waveshare ESP32-P4-WIFI6-Touch-LCD-7B: 32 MB flash mapped as 16 MB (24-bit), so flash_bytes is the 16 MB header the build writes (HW-54), 32 MB hex PSRAM, silicon rev 1.3, no radio of its own (Wi-Fi through the ESP32-C6, HW-30). Its own table, not the S3's: 6 MB slots, so a board still on partitions.csv (3 MB slots) is moved by one USB flash and refuses this image meanwhile. base_app_bytes is 0 until measured. Two draw buffers of 96 KB (HW-184).",
       "agent_io_bytes": 16384,
       "defines": {
+        "CAP_PYTHON_SESSION": 1,
         "PANEL_DRAW_BUFFER_BYTES": 196608,
         "PANEL_DRAW_BUFFERS": 2
       }
@@ -114,9 +117,7 @@
       "fragments": [
         "sdkconfig.esp32s3-4mb"
       ],
-      "defines": {
-        "PANEL_SHADOW": 0
-      }
+      "defines": {"CAP_PYTHON_SESSION": 1, "PANEL_SHADOW": 0}
     },
     "esp32s3-4mb-quad": {
       "psram_plugins": ["python-host"],

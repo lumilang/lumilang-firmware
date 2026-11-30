@@ -10,9 +10,12 @@
 #define MICROPY_ENABLE_SOURCE_LINE              (1)
 #define MICROPY_ERROR_REPORTING                 (MICROPY_ERROR_REPORTING_NORMAL)
 #define MICROPY_FLOAT_IMPL                      (MICROPY_FLOAT_IMPL_FLOAT)
+#define MICROPY_PY_BUILTINS_COMPLEX             (0)
+#define MICROPY_PY_BUILTINS_EVAL_EXEC           (0)   /* @req DEV-49: off in dev images too, or a script proven in a session fails as an app */
 #define MICROPY_PY_MATH                         (1)
 #define MICROPY_PY_BUILTINS_MIN_MAX             (1)
 #define MICROPY_PY_BUILTINS_SLICE               (1)   /* @req PLG-117: the one builtin above the minimum an app needed */
+#define MICROPY_PY_FSTRINGS                     (1)   /* @req PLG-122 */
 #define MICROPY_PY_GC                           (0)
 #define MICROPY_PY_SYS                          (0)
 #define MICROPY_PY_IO                           (0)
@@ -32,12 +35,16 @@
 #define MICROPY_VM_HOOK_LOOP                    MICROPY_VM_HOOK_POLL
 #define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
 void python_budget_poll(void);
-#if PANEL_DEV_PYTHON
+#if PANEL_DEV_PYTHON && !defined(CAP_PYTHON_SESSION)
+#define CAP_PYTHON_SESSION 1   /* a dev session runs on the app session's worker */
+#endif
+#if CAP_PYTHON_SESSION
 
-/* A dev session's print() and tracebacks go to its output ring (python_dev_vm.c, DEV-49); a document's to the log. */
+/* A session's print() and tracebacks go to the dev ring or an app's log (python_dev_vm.c); a document's to the log. */
 #include <stddef.h>
 void python_dev_print(const char *text, size_t length);
 #define MP_PLAT_PRINT_STRN(str, len) python_dev_print(str, len)
+#define MICROPY_ENABLE_FINALISER                (1)   /* a Response the script drops gives its transfer back (python_dev_http.c) */
 #endif
 
 #if defined(__xtensa__) || defined(__riscv) || defined(__wasm__)

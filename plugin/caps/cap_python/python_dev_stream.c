@@ -5,11 +5,11 @@
 #include "py/nlr.h"
 #include "py/objlist.h"
 #include "py/objstr.h"
-#include "py/parsenum.h"
 #include "py/runtime.h"
 
 #include "json_stream.h"
 #include "python_dev.h"
+#include "python_json.h"
 #include "xml_stream.h"
 
 #define STREAM_OPEN_MAX 4u      /* streams open at once in a session */
@@ -17,7 +17,7 @@
 #define STREAM_SCRATCH_MIN 16
 #define STREAM_SCRATCH_MAX 4096
 
-/* No finaliser in this port: a stream dropped unclosed is freed here when the session's VM ends. */
+/* A stream takes no finaliser: one dropped unclosed keeps its slot until the session's VM ends. */
 static struct {
     void *handle;
     bool xml;
@@ -61,18 +61,6 @@ void python_dev_stream_release_all(void)
     }
 }
 
-/* A JSON literal as its Python value: true, false, null, an int or a float. */
-static mp_obj_t json_literal(const char *data, size_t length)
-{
-    if (length == 4 && !memcmp(data, "true", 4)) return mp_const_true;
-    if (length == 5 && !memcmp(data, "false", 5)) return mp_const_false;
-    if (length == 4 && !memcmp(data, "null", 4)) return mp_const_none;
-    if (memchr(data, '.', length) || memchr(data, 'e', length) || memchr(data, 'E', length)) {
-        return mp_parse_num_float(data, length, false, NULL);
-    }
-    return mp_parse_num_integer(data, length, 10, NULL);
-}
-
 static void found(stream_object_t *stream, size_t index, mp_obj_t value, bool truncated)
 {
     mp_obj_t items[3] = { MP_OBJ_NEW_SMALL_INT(index), value, mp_obj_new_bool(truncated) };
@@ -83,7 +71,7 @@ static void on_json(void *context, size_t path_index, const char *data, size_t l
 {
     stream_object_t *stream = context;
     bool text = truncated || json_stream_value_is_string(s_open[stream->slot].handle);
-    found(stream, path_index, text ? mp_obj_new_str(data, length) : json_literal(data, length), truncated);
+    found(stream, path_index, text ? mp_obj_new_str(data, length) : (mp_obj_t) python_json_scalar(data, length), truncated);
 }
 
 static void on_xml(void *context, size_t path_index, const char *data, size_t length, bool truncated)

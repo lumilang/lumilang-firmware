@@ -262,11 +262,8 @@ static bool any_stall(void) { return c.stalled > 0; }
 
 static void sha_hex(const void *data, size_t length, char out[65])
 {
-    python_dev_sha256_t hash;
     uint8_t digest[32];
-    python_dev_sha256_begin(&hash);
-    python_dev_sha256_add(&hash, data, length);
-    python_dev_sha256_end(&hash, digest);
+    python_dev_sha256(data, length, digest);
     for (int index = 0; index < 32; index++) sprintf(out + index * 2, "%02x", digest[index]);
 }
 
@@ -318,6 +315,7 @@ static bool any_event_has(const char *text)
 /* ------------------------------------------------------------------------------- the cases -- */
 
 static int s_port;
+static int s_searches;   /* cap_ssdp_search() calls, counted by its --wrap */
 
 static void case_unarmed(void)
 {
@@ -778,8 +776,27 @@ static void case_slice(void)
     ok(!strcmp(c.done, "ok") && out_has("RINCON_ABC urn uuid b'bcd' [2, 3]\n"), "str, bytes and list slice (%s)", c.done_detail);
     run_script("sl3", "print('abc'[::-1])\n", NULL, 1, 3000);
     ok(out_has("NotImplementedError"), "a step other than 1 is refused, named (%s)", c.done_detail);
-    run_script("sl2", "x = 1\nprint(f'{x}')\n", NULL, 1, 3000);
-    ok(out_has("SyntaxError"), "f-strings stay out (%s)", c.done_detail);
+}
+
+/* @req PLG-122 */
+static void case_format_string(void)
+{
+    run_script("fs1", "x = 2.375\nname = 'Muster'\nprint(f'{name}: {x:.1f} {x * 2} {len(name)}-{name[0]}')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("Muster: 2.4 4.75 6-M\n"), "f-strings format as CPython (%s)", c.done_detail);
+    run_script("fs2", "print('%d' % 3)\n", NULL, 1, 3000);
+    ok(out_has("TypeError"), "%% formatting stays out (%s)", c.done_detail);
+}
+
+/* @req DEV-49 */
+static void case_compile_text(void)
+{
+    run_script("ev1", "for call in (lambda: eval('1'), lambda: exec('x = 1')):\n"
+                      "    try:\n"
+                      "        call()\n"
+                      "    except NameError as error:\n"
+                      "        print(error)\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("name 'eval' isn't defined\n") && out_has("name 'exec' isn't defined\n"),
+       "a session has no eval() or exec(), as no app has (%s)", c.done_detail);
 }
 
 /* @req PLG-121 */
@@ -886,6 +903,270 @@ static void case_stream(void)
     ok(out_has("limit json: 4 streams are open; close one\n"), "a fifth open stream is refused");
     run_script("j2", "import lumilang\nheld = [lumilang.json.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
     ok(!strcmp(c.done, "ok") && out_has("fresh 4\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+}
+
+/* @req PLG-119 */
+static void case_json(void)
+{
+    run_script("js1", "import json\nv = json.loads('{\"a\": [1, -2.5, true, null, {\"b\": \"\\\\u00e4\\\\ud83d\\\\ude00\"}], \"n\": 1073741824}')\n"
+               "print(v['a'][0] + 1, v['a'][1], v['a'][2], v['a'][3], v['a'][4]['b'] == '\xc3\xa4\xf0\x9f\x98\x80', isinstance(v['n'], float))\n"
+               "print(json.dumps({'k': ['x\"y\\\\', 3, None, (1, 2)]}))\nprint(json.loads(b'[\"\xc3\xa4\"]')[0] == '\xc3\xa4')\n",
+               NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("2 -2.5 True None True True\n") && out_has("{\"k\":[\"x\\\"y\\\\\",3,null,[1,2]]}\n")
+           && out_has("True\n"), "nested values, numbers and unicode both ways (%s)", c.done_detail);
+    run_script("js2", "import json\njson.loads('[1, 2,]')\n", NULL, 1, 3000);
+    ok(out_has("ValueError: json: breaks at byte 6"), "malformed text names its offset (%s)", c.done_detail);
+    run_script("js3", "import json\njson.loads('[' * 40 + ']' * 40)\n", NULL, 1, 3000);
+    ok(out_has("ValueError: json: nested deeper than 16"), "the depth bound is named (%s)", c.done_detail);
+    run_script("js4", "import json\njson.dumps({1: 2})\n", NULL, 1, 3000);
+    ok(out_has("TypeError: json: an object's keys are strings"), "a non-string key is refused (%s)", c.done_detail);
+    run_script("js5", "import json\njson.dumps(float('inf'))\n", NULL, 1, 3000);
+    ok(out_has("ValueError: json: a number is finite"), "a non-finite number is refused (%s)", c.done_detail);
+    run_script("js6", "import lumilang, json\n"
+               "for text in ('1073741823', '-1073741823', '-1073741824', '1073741824', '2147483648', '9007199254740992', 'tru', 'nulls'):\n"
+               "    stream = lumilang.json.stream(['/n'])\n"
+               "    try:\n"
+               "        streamed = stream.feed('{\"n\": ' + text + '}')[0][1]\n"
+               "        stream.end()\n"
+               "    except ValueError:\n"
+               "        print('refused', text)\n"
+               "        continue\n"
+               "    loaded = json.loads(text)\n"
+               "    print('number', text, isinstance(loaded, float), isinstance(streamed, float), loaded == streamed)\n",
+               NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("number 1073741823 False False True\n") && out_has("number -1073741823 False False True\n"),
+       "json.loads and lumilang.json.stream read +-(2^30 - 1) as an int (%s)", c.done_detail);
+    ok(out_has("number -1073741824 True True True\n") && out_has("number 1073741824 True True True\n")
+           && out_has("number 2147483648 True True True\n") && out_has("number 9007199254740992 True True True\n"),
+       "and -2^30, 2^30, 2^31 and 2^53 as the same float, as a panel does, not an OverflowError or a host-only int (%s)", c.done_detail);
+    ok(out_has("refused tru\n") && out_has("refused nulls\n"), "a near-literal is refused before the scalar reader sees it");
+}
+
+/* ------------------------------------------------------------------------------- a network-granted app -- */
+
+static void sha_of(const char *source, uint8_t digest[32])
+{
+    python_dev_sha256(source, strlen(source), digest);
+}
+
+/* The renderer's frame timer, as lumilang_python.inc runs it, until `key` reads `literal` or `ms` pass. */
+static bool frames_until(const char *key, const char *literal, uint32_t ms)
+{
+    for (uint32_t began = python_dev_now_ms(); python_dev_now_ms() - began < ms; python_dev_sleep_ms(1)) {
+        cap_python_tick(python_dev_now_ms());
+        if (!strcmp(literal_of(key), literal)) return true;
+    }
+    return false;
+}
+
+static bool app_gone(uint32_t ms)
+{
+    for (uint32_t began = python_dev_now_ms(); python_dev_now_ms() - began < ms; python_dev_sleep_ms(1))
+        if (!cap_python_running() && python_dev_doc_enter()) {
+            python_dev_doc_leave();
+            return true;
+        }
+    return false;
+}
+
+/* @req PLG-124 */
+static void app_fills_its_heap(void)
+{
+    const char *filler = "import lumilang\nhog = []\ntry:\n    while True:\n        hog.append(' ' * 4096)\n"
+                         "except MemoryError:\n    count = len(hog)\n    hog.clear()\n    lumilang.set(full=count, after=1)\n"
+                         "def overflow():\n    grown = []\n    while True:\n        grown.append(' ' * 4096)\n"
+                         "lumilang.on('tap', overflow)\n";
+    uint8_t digest[32];
+    sha_of(filler, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(filler, strlen(filler)) && frames_until("after", "1", 5000), "an app that fills its heap gets a MemoryError it can catch");
+    ok(atoi(literal_of("full")) * 4096 > (int) PYTHON_APP_HEAP_BYTES / 2, "after most of its %u-byte heap (%s blocks)",
+       PYTHON_APP_HEAP_BYTES, literal_of("full"));
+    /* the overflow runs in a handler: an uncaught MemoryError in the top level would race its own writes to the renderer */
+    ok(cap_python_verb("tap") && app_gone(5000), "and one it does not catch ends the app, not the panel");
+}
+
+/* An app's worker, http task and literals end with it; the dev transport keeps the session's state. @req PLG-124 */
+static void app_gave_back(void)
+{
+    char named[256];
+    unsigned tasks = 1;
+    for (uint32_t began = python_dev_now_ms(); tasks && python_dev_now_ms() - began < 3000; python_dev_sleep_ms(5))
+        python_dev_held(&tasks, named, sizeof named);
+    ok(!tasks && !strstr(named, "literals") && !strstr(named, "app source"), "an app's worker, http task and literals end with it (%s)", named);
+}
+
+/* @req PLG-124 */
+static void case_app(void)
+{
+    cap_python_dev_arm(0);   /* an app needs no arming: it is the store's, not a PYRUN */
+    static char source[1024];
+    snprintf(source, sizeof source,
+             "import lumilang\n"
+             "reply = lumilang.http.request('GET', 'http://127.0.0.1:%d/fixture/AVTransport.GetTransportInfo.xml')\n"
+             "stream = lumilang.xml.stream(['/Envelope/Body/GetTransportInfoResponse/CurrentTransportState'])\n"
+             "found = [value for index, value, cut in stream.feed(reply.read(1024))]\n"
+             "reply.close()\n"
+             "print('fetched', found)\n"
+             "lumilang.set(state=found[0], stdin=len(lumilang.stdin.read(4)))\n"
+             "\n"
+             "def tapped():\n"
+             "    lumilang.set(tapped=lumilang.get('wish') + 1)\n"
+             "\n"
+             "lumilang.on('tap', tapped)\n", s_port);
+    uint8_t digest[32];
+    sha_of(source, digest);
+    fake_set("wish", "4");
+    ok(cap_python_lend_network(digest), "a grant is lent");
+    ok(cap_python_start(source, strlen(source)) && cap_python_running(), "the granted script starts on the worker");
+    ok(frames_until("state", "\"PLAYING\"", 5000), "its blocking request and stream ran there, its set applied by a frame");
+    ok(!strcmp(literal_of("stdin"), "0"), "an app's stdin is empty (%s)", literal_of("stdin"));
+    ok(cap_python_verb("tap") && frames_until("tapped", "5", 3000), "a tap reaches its on() and lumilang.get() answers");
+    cap_python_stop();
+    ok(app_gone(3000), "the app ends when its document goes");
+
+    const char *other = "import lumilang\ntry:\n    lumilang.http\n    lumilang.set(reached=1)\nexcept AttributeError:\n    lumilang.set(reached=0)\n";
+    ok(cap_python_start(other, strlen(other)), "a script that is not the grant's runs as a document's");
+    ok(!strcmp(literal_of("reached"), "0"), "and has no lumilang.http (%s)", literal_of("reached"));
+    cap_python_stop();
+
+    const char *spin = "import lumilang\nlumilang.set(spun=1)\nwhile True:\n    pass\n";
+    sha_of(spin, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(spin, strlen(spin)) && frames_until("spun", "1", 3000), "a granted script that spins starts");
+    ok(app_gone(PYTHON_APP_CALL_CPU_MS + 3000), "and is ended past the per-call bound");
+
+    app_fills_its_heap();
+
+    /* A script whose compile needs a collection: its parse tree must stay a root while it is compiled (#4831). */
+    static char heavy[4000];
+    size_t used = (size_t) snprintf(heavy, sizeof heavy, "import lumilang\n");
+    for (int function = 0; used + 120 < sizeof heavy; function++)
+        used += (size_t) snprintf(heavy + used, sizeof heavy - used, "def f%d(a, b=%d):\n    return [a + b * %d, {'k': a}, (b, %d)]\n",
+                                  function, function, function, function);
+    snprintf(heavy + used, sizeof heavy - used, "lumilang.set(compiled=1)\nlumilang.on('tap', lambda: None)\n");
+    sha_of(heavy, digest);
+    bool ended = true;
+    unsigned compiled = 0;
+    for (size_t heap = 16u * 1024u; heap <= 96u * 1024u; heap += 4u * 1024u) {   /* across the edge where it compiles */
+        python_app_heap_limit = heap;
+        fake_set("compiled", "0");
+        cap_python_lend_network(digest);
+        bool started = cap_python_start(heavy, strlen(heavy));
+        if (started && frames_until("compiled", "1", 2000)) {
+            compiled++;
+            cap_python_stop();
+        }
+        ended &= started && app_gone(10000);
+    }
+    python_app_heap_limit = PYTHON_APP_HEAP_BYTES;
+    ok(ended && compiled > 0 && compiled < 21, "a compile in 16-96 KB heaps ends each app cleanly, past the edge too (%u compiled)", compiled);
+    const char *unheld = "import lumilang\nlumilang.set(unheld=1)\nlumilang.get('wish')\ntry:\n    lumilang.set(probe=1)\n"
+                         "except MemoryError as error:\n    lumilang.set(caught=1 if 'unheld' in str(error) else 2)\n"
+                         "lumilang.on('tap', lambda: None)\n";
+    sha_of(unheld, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(unheld, strlen(unheld)) && frames_until("caught", "1", 5000),
+       "a write the renderer had no memory for raises MemoryError naming it at the next set (%s)", literal_of("caught"));
+    cap_python_stop();
+    ok(app_gone(3000), "and that app ends with its document");
+    const char *after = "import lumilang\nlumilang.set(alive=1)\nlumilang.on('tap', lambda: None)\n";
+    sha_of(after, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(after, strlen(after)) && frames_until("alive", "1", 5000), "and the next app runs");
+    cap_python_stop();
+    ok(app_gone(3000), "and ends with its document");
+    ok(cap_python_lend_network(NULL) && !cap_python_running(), "the grant is taken back");
+    app_gave_back();
+}
+
+static bool app_starts(const char *source)
+{
+    uint8_t digest[32];
+    sha_of(source, digest);
+    cap_python_lend_network(digest);
+    return cap_python_start(source, strlen(source));
+}
+
+/* @req PLG-124 */
+static void app_last_writes(void)
+{
+    fake_set("last", "0");
+    ok(app_starts("import lumilang\nlumilang.set(last=1)\n"), "an app with no handler starts");
+    python_dev_sleep_ms(300);   /* no frame while it ends */
+    ok(frames_until("last", "1", 1000) && app_gone(1000), "its last write lands after it ended (%s)", literal_of("last"));
+    fake_set("gone", "0");
+    ok(app_starts("import lumilang\nlumilang.set(gone=1)\n"), "another starts");
+    python_dev_sleep_ms(300);
+    cap_python_stop();
+    ok(!frames_until("gone", "1", 200) && app_gone(1000), "and when its document goes first, its write lands nowhere");
+}
+
+/* @req PLG-124 */
+static void app_hands_over(void)
+{
+    fake_set("searching", "0");
+    fake_set("doc", "0");
+    ok(app_starts("import lumilang\nlumilang.set(searching=1)\nlumilang.ssdp.search('urn:nobody:device:Nothing:1', 500)\n"
+                  "lumilang.on('tap', lambda: None)\n") && frames_until("searching", "1", 3000), "an app searches for 500 ms");
+    const char *script = "import lumilang\nlumilang.set(doc=1)\n";
+    bool taken = cap_python_start(script, strlen(script));
+    ok(taken, "a document's script started inside the search is taken (%s)", cap_python_report());
+    ok(frames_until("doc", "1", 3000), "and runs once the app lets the interpreter go (%s)", literal_of("doc"));
+    cap_python_stop();
+}
+
+/* @req PLG-124 */
+static void app_http_edges(void)
+{
+    static char source[600];
+    snprintf(source, sizeof source,
+             "import lumilang\nfor n in range(12):\n    lumilang.http.request('GET', 'http://127.0.0.1:%d/api/config')\n"
+             "lumilang.set(dropped=12)\nlumilang.on('tap', lambda: None)\n", s_port);
+    fake_set("dropped", "0");
+    ok(app_starts(source) && frames_until("dropped", "12", 5000), "an app that never closes a Response makes 12 requests (%s)",
+       literal_of("dropped"));
+    cap_python_stop();
+    ok(app_gone(3000), "and ends with its document");
+    static const char *const TIMEOUTS[] = {"", ", timeout_ms=20000"};   /* the default, and more than a call may wait */
+    for (size_t ask = 0; ask < sizeof TIMEOUTS / sizeof TIMEOUTS[0]; ask++) {
+        snprintf(source, sizeof source,
+                 "import lumilang\ntry:\n    lumilang.http.request('GET', 'http://127.0.0.1:%d/slow'%s)\n    lumilang.set(answer=1)\n"
+                 "except OSError as error:\n    lumilang.set(answer=2 if 'no answer' in str(error) else 3)\nlumilang.on('tap', lambda: None)\n",
+                 s_port, TIMEOUTS[ask]);
+        fake_set("answer", "0");
+        ok(app_starts(source) && frames_until("answer", "2", 5000), "a request unanswered past the bound raises OSError (%s%s)",
+           literal_of("answer"), TIMEOUTS[ask]);
+        ok(cap_python_running(), "and the app runs on");
+        cap_python_stop();
+        ok(app_gone(3000), "until its document goes");
+    }
+    cap_python_lend_network(NULL);
+}
+
+/* @req PLG-116 @req PLG-124 */
+static void app_searches_no_more(void)
+{
+    fake_set("searching", "0");
+    int before = __atomic_load_n(&s_searches, __ATOMIC_RELAXED);
+    ok(app_starts("import lumilang\nlumilang.set(searching=1)\n"
+                  "lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300)\n"
+                  "lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300)\n"
+                  "lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300)\n") && frames_until("searching", "1", 3000),
+       "an app searches three times in straight-line calls");
+    for (uint32_t began = python_dev_now_ms(); python_dev_now_ms() - began < 3000; python_dev_sleep_ms(1))
+        if (__atomic_load_n(&s_searches, __ATOMIC_RELAXED) != before) break;
+    ok(cap_python_lend_network(NULL) && app_gone(3000), "its grant is taken back inside the first, and it ends");
+    int ran = __atomic_load_n(&s_searches, __ATOMIC_RELAXED) - before;
+    ok(ran == 1, "and no further search starts (%d ran)", ran);
+}
+
+static void case_app_edges(void)
+{
+    app_last_writes();
+    app_hands_over();
+    app_searches_no_more();
+    app_http_edges();
 }
 
 /* @req NET-6 */
@@ -1050,6 +1331,26 @@ static void case_ble_connect_example(void)
        "the documented connection example lists the services, reads 21.0 and prints three notifications (%s)", c.done_detail);
 }
 
+/* An emit that lands while the UI task applies the queue is applied, not dropped: the frame timer spins while the app emits. @req PLG-124 */
+static void case_app_emits(void)
+{
+    cap_python_dev_arm(0);
+    const char *source = "import lumilang\nfor step in range(3000):\n    lumilang.emit('step', step)\nlumilang.set(finished=1)\n"
+                         "lumilang.on('tap', lambda: None)\n";
+    uint8_t digest[32];
+    sha_of(source, digest);
+    fake_set("finished", "0");
+    s_emits = 0;
+    cap_python_lend_network(digest);
+    ok(cap_python_start(source, strlen(source)), "an app that emits 3000 times starts");
+    uint32_t began = python_dev_now_ms();
+    while (python_dev_now_ms() - began < 60000 && strcmp(literal_of("finished"), "1")) cap_python_tick(python_dev_now_ms());
+    for (began = python_dev_now_ms(); python_dev_now_ms() - began < 100;) cap_python_tick(python_dev_now_ms());
+    ok(s_emits == 3000, "every emit reached the renderer (%d of 3000)", s_emits);
+    cap_python_stop();
+    ok(app_gone(3000) && cap_python_lend_network(NULL), "and the app ends with its document");
+}
+
 static void case_lumilang(void)
 {
     s_state_count = 0;
@@ -1061,6 +1362,12 @@ static void case_lumilang(void)
     ok(!strcmp(c.done, "ok") && out_has("None True\n"), "get/uptime answer (%s)", c.done_detail);
     ok(!strcmp(literal_of("a"), "42") && !strcmp(literal_of("word"), "\"hi\"") && s_redraws >= 1, "set() reached the renderer on its task");
     ok(s_emits == 1 && !strcmp(s_last_emit, "ping=2"), "emit() went upstream (%s)", s_last_emit);
+    /* The document's lumilang core, so the session reads and floors as a document's script does. @req PLG-102 */
+    fake_set("big", "1073741823");
+    run_script("f2", "import lumilang\nprint(lumilang.get('big'), type(lumilang.get('big')) is int)\nlumilang.every(5, lambda: 1 / 0)\n",
+               NULL, 1, 3000);
+    ok(out_has("1073741823 True\n"), "a whole number up to 2^30 reads as an int, as a document's script reads it");
+    ok(out_has("every(5) floored to 33 ms, the frame cadence\n"), "every() under the frame floor is floored and said");
 }
 
 static void case_render(void)
@@ -1088,13 +1395,16 @@ static void case_render(void)
 
 static void case_document_exclusion(void)
 {
+    ok(cap_python_start("lumilang.set(doc=0)\n", 17), "a document's script runs, so the document's room exists");
+    cap_python_stop();
     consumer_reset("d1", 1);
     const char *source = "import lumilang\nlumilang.stdin.read(1)\nprint('read')\n";
     ok(upload("d1", source, strlen(source), NULL), "uploaded");
     line("PYGO d1");
     for (int index = 0; index < 50; index++) step();
+    ok(!cap_python_running(), "the session's interpreter is not the document's running script");
     ok(!cap_python_start("lumilang.set(doc=1)\n", 17), "a document's script is refused while a session holds the interpreter");
-    ok(strstr(cap_python_report(), "dev Python session") != NULL, "and said (%s)", cap_python_report());
+    ok(strstr(cap_python_report(), "a Python session holds") != NULL, "and said (%s)", cap_python_report());
     c.in = (const uint8_t *) "z";
     c.in_length = 1;
     c.feeding = true;
@@ -1148,7 +1458,7 @@ static int s_blocks_held;
 static bool s_fail_json;
 void *__real_python_dev_alloc(size_t bytes);   // namecheck: ok the linker's --wrap names it
 void __real_python_dev_free(void *memory);
-size_t __real_python_dev_json_write(void *value, char *out, size_t room);
+size_t __real_python_json_write(void *value, char *out, size_t room);
 
 void *__wrap_python_dev_alloc(size_t bytes)
 {
@@ -1163,21 +1473,22 @@ void __wrap_python_dev_free(void *memory)
     __real_python_dev_free(memory);
 }
 
-size_t __wrap_python_dev_json_write(void *value, char *out, size_t room)
+size_t __wrap_python_json_write(void *value, char *out, size_t room)
 {
     if (s_fail_json) {
         int outside_the_heap = 0;
         s_fail_json = false;
         gc_free(&outside_the_heap);
     }
-    return __real_python_dev_json_write(value, out, room);
+    return __real_python_json_write(value, out, room);
 }
 
-/* --wrap=cap_ssdp_search: an armed search fails a check while its binding holds the region. */
+/* --wrap=cap_ssdp_search: counts each search; an armed one fails a check while its binding holds the region. */
 static bool s_fail_search;
 esp_err_t __real_cap_ssdp_search(const char *search_target, int timeout_ms, cap_ssdp_hit_t hit, void *user);
 esp_err_t __wrap_cap_ssdp_search(const char *search_target, int timeout_ms, cap_ssdp_hit_t hit, void *user)
 {
+    __atomic_add_fetch(&s_searches, 1, __ATOMIC_RELAXED);
     if (s_fail_search) {
         int outside_the_heap = 0;
         gc_free(&outside_the_heap);
@@ -1250,15 +1561,45 @@ static void case_expiry(void)
     cap_python_dev_arm(5);
 }
 
+static size_t s_held_at_up;   /* python_dev_held() once the transport is up: the session's state alone */
+
+/* The census back to the transport's own state within `ms`, the UI task ticking; what is held, named, into `named`. */
+static bool held_back(unsigned want_tasks, size_t want_bytes, char *named, size_t room, uint32_t ms)
+{
+    unsigned tasks = 0;
+    size_t bytes = 0;
+    for (uint32_t began = python_dev_now_ms(); python_dev_now_ms() - began < ms; step()) {
+        bytes = python_dev_held(&tasks, named, room);
+        if (tasks == want_tasks && bytes == want_bytes) return true;
+    }
+    return false;
+}
+
+/* A run gives back its tasks, literals, source and rings once it ended and every event is acked. @req DEV-49 */
+static void case_release(void)
+{
+    char named[256];
+    run_script("rel1", "import lumilang\nprint('x' * 3000)\nlumilang.set(released=1)\n", NULL, 1, 3000);
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000), "only the session's state stays (%s)", named);
+    run_script("rel2", "print('again')\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && held_back(0, s_held_at_up, named, sizeof named, 3000), "and the next run takes and gives back again (%s)", named);
+    consumer_reset("rel3", 1);
+    char sha[65];
+    sha_hex("print(3)\n", 9, sha);
+    line("PYRUN rel3 9 %s", sha);
+    line("PYGO rel3");   /* no source arrived: refused */
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000) && c.upload_errors == 1, "a refused PYGO gives them back too (%s)", named);
+}
+
 typedef struct { const char *name; void (*run)(void); } case_t;
 static const case_t CASES[] = {
     {"unarmed", case_unarmed}, {"remote_arm", case_remote_arm}, {"hello", case_hello}, {"traceback", case_traceback}, {"sha", case_sha},
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
-    {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
+    {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
 };
 
 int main(int argc, char **argv)
@@ -1271,7 +1612,10 @@ int main(int argc, char **argv)
     s_events = calloc(EVENTS_MAX, sizeof *s_events);
     ok(!cap_python_dev_armed(), "unarmed at boot");
     ok(cap_python_up(&HOST), "the python capability is up");
-    ok(cap_python_dev_up(&TRANSPORT), "the session's workers start");
+    ok(cap_python_dev_up(&TRANSPORT), "the session is up");
+    unsigned tasks = 0;
+    char named[256];
+    s_held_at_up = python_dev_held(&tasks, named, sizeof named);
     cap_python_dev_renderer(&RENDERER);
     if (argc == 3 && !strcmp(argv[2], "ssdp_held")) {
         cap_python_dev_arm(5);

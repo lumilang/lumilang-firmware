@@ -2,9 +2,10 @@
  * The Python app host: a stored Python app (PLG-103) is a LumiLang document whose top-level `script` the python
  * capability runs. Lent one by the runtime's store (plug.h), this shows that document as its own view; the
  * renderer starts the script when it goes up and stops it when it goes. No app is named here, and no binding
- * is added: the script reaches only what cap_python's `lumilang` module gives every script. Experimental.
+ * is added: the script reaches only what cap_python's `lumilang` module gives every script, and the network only under
+ * the grant the app's stored bytes lead with (plugc's python_app_bytes), lent while the app is. Experimental.
  */
-/* @req PLG-103 */
+/* @req PLG-103 @req PLG-124 @req PLG-134 */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,14 @@
 #include "plug.h"
 
 static const char *TAG = "python.host";
+
+/* Linked only where the image carries the session's worker (PLG-134); NULL elsewhere, so a grant is refused. */
+__attribute__((weak)) bool cap_python_lend_network(const uint8_t digest[32]);
+
+static bool lend_network(const uint8_t digest[32])
+{
+    return cap_python_lend_network ? cap_python_lend_network(digest) : digest == NULL;
+}
 
 #define PYTHON_HOST_DOC_MAX (CAP_PYTHON_SOURCE_MAX * 4u)   /* the script and the scene it draws */
 
@@ -38,10 +47,38 @@ static bool is_python_app(const uint8_t *bytes, size_t len)
     return false;
 }
 
+typedef enum { GRANT_NONE, GRANT_LENT, GRANT_MALFORMED } grant_shape_t;
+
+static int hex_digit(uint8_t character)
+{
+    return character >= '0' && character <= '9' ? character - '0'
+         : character >= 'a' && character <= 'f' ? character - 'a' + 10 : -1;
+}
+
+/* The leading `{"hardware":{"network":"<64 lowercase hex>"},` exactly as plugc writes it, into `digest`, `*rest` at
+ * the member after it; NONE when the bytes do not lead with `"hardware"`, MALFORMED for any other shape. */
+static grant_shape_t lead_grant(const uint8_t *bytes, size_t length, uint8_t digest[32], size_t *rest)
+{
+    static const char HEAD[] = "{\"hardware\":", NETWORK[] = "{\"network\":\"", TAIL[] = "\"},\"";
+    size_t head = sizeof HEAD - 1, network = sizeof NETWORK - 1, tail = sizeof TAIL - 1;
+    if (length < head || memcmp(bytes, HEAD, head)) return GRANT_NONE;
+    if (length < head + network + 64 + tail || memcmp(bytes + head, NETWORK, network)) return GRANT_MALFORMED;
+    const uint8_t *hex = bytes + head + network;
+    for (size_t index = 0; index < 32; index++) {
+        int high = hex_digit(hex[index * 2]), low = hex_digit(hex[index * 2 + 1]);
+        if (high < 0 || low < 0) return GRANT_MALFORMED;
+        digest[index] = (uint8_t) (high << 4 | low);
+    }
+    if (memcmp(hex + 64, TAIL, tail)) return GRANT_MALFORMED;
+    *rest = head + network + 64 + tail - 1;   /* at the next member's opening quote */
+    return GRANT_LENT;
+}
+
 /* plug.h's reload(): NULL gives the lent document back; bytes are copied, so the caller keeps its own. */
 static esp_err_t reload(const uint8_t *bytes, size_t len)
 {
     if (bytes == NULL) {
+        lend_network(NULL);
         heap_caps_free(s_doc);
         s_doc = NULL;
         return ESP_OK;
@@ -56,15 +93,29 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
                  (unsigned) PYTHON_HOST_DOC_MAX);
         return ESP_ERR_INVALID_SIZE;
     }
+    uint8_t digest[32];
+    size_t rest = 0;
+    grant_shape_t shape = lead_grant(bytes, len, digest, &rest);
+    if (shape == GRANT_MALFORMED) {
+        ESP_LOGW(TAG, "a Python app's hardware grant is not the shape plugc writes: not opened");
+        return ESP_ERR_INVALID_ARG;
+    }
     /* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. */
     uint32_t caps = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
-    char *copy = heap_caps_malloc(len + 1, caps);
+    size_t head = shape == GRANT_LENT ? 1 : 0, kept = head + len - rest;   /* a grant is cut: "{" and the members after it */
+    char *copy = heap_caps_malloc(kept + 1, caps);
     if (copy == NULL) {
-        ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) len + 1);
+        ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
         return ESP_ERR_NO_MEM;
     }
-    memcpy(copy, bytes, len);
-    copy[len] = '\0';
+    if (!lend_network(shape == GRANT_LENT ? digest : NULL)) {
+        ESP_LOGW(TAG, "a Python app granted the network, and this image runs no such app: not opened");
+        heap_caps_free(copy);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    copy[0] = '{';
+    memcpy(copy + head, bytes + rest, len - rest);
+    copy[kept] = '\0';
     heap_caps_free(s_doc);
     s_doc = copy;
     return ESP_OK;

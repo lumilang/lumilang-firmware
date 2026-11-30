@@ -14,7 +14,10 @@ later request(), which must raise rather than end clean (#3317).
 
     python3 plugin/test/test_cap_python_dev.py [--no-mutants] [case ...]
 
-Needs libcurl's headers (libcurl4-openssl-dev). UBSan only. @req DEV-49
+A network-granted app (PLG-124) runs on the same worker: the `app` case (test_sonos_app.py builds the session as an
+image without PANEL_DEV_PYTHON does).
+
+Needs libcurl's headers (libcurl4-openssl-dev). UBSan only. @req DEV-49 @req PLG-124
 """
 import hashlib
 import http.server
@@ -25,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,14 +43,15 @@ from test_cap_python import (COMPILE_WRAP, STOP_LINK, aborted_in_assert, compile
 BIG = 5 * 1024 * 1024
 BEARER = "tok-SECRET-1"
 BOUNDS = ["-DPYTHON_DEV_TEST_BOUNDS=1", "-DPYTHON_DEV_STALL_NOTE_MS=300u", "-DPYTHON_DEV_STALL_END_MS=1500u",
-          "-DPYTHON_DEV_CALL_MS=800u", "-DPYTHON_DEV_CPU_MS=1500u"]
+          "-DPYTHON_DEV_CALL_MS=800u", "-DPYTHON_DEV_CPU_MS=1500u", "-DPYTHON_APP_CALL_CPU_MS=600u"]
 
 # The gates, each broken one way, and the cases that must notice.
 MUTANTS = [
     ("arming", "python_dev_session.c", "if (!cap_python_dev_armed()) {", "if (false) {", ["unarmed"]),
-    ("sha256", "python_dev_session.c", "whole && !memcmp(digest, s.sha, sizeof digest)", "whole", ["sha"]),
-    ("window", "python_dev_session.c", "offset >= s.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES",
+    ("sha256", "python_dev_session.c", "whole && !memcmp(digest, session.sha, sizeof digest)", "whole", ["sha"]),
+    ("window", "python_dev_session.c", "offset >= session.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES",
      "false", ["window"]),
+    ("grant", "cap_python.c", "return !memcmp(digest, s_network_digest, sizeof digest);", "return true;", ["app"]),
     ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
      ["http_later", "http_example"]),
 ]
@@ -92,21 +97,24 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"0\r\n\r\n")
         return None
 
+    def big(self):
+        if self.headers.get("Authorization") != f"Bearer {BEARER}" or self.headers.get("X-Probe") != "dev-48":
+            return self.reply(401, b"no")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(BIG))
+        self.end_headers()
+        pattern = bytes(big_byte(index) for index in range(256))
+        for _ in range(BIG // 256):   # 31 * 256 == 0 mod 256: every 256-byte block is the same
+            self.wfile.write(pattern)
+        return None
+
     def do_GET(self):
         Server.seen.append((self.command, self.path, dict(self.headers)))
         if self.path.startswith("/fixture/") or self.path == "/big.json":   # PLG-121: chunked, as a Sonos answers
             return self.chunked()
         if self.path == "/big":
-            if self.headers.get("Authorization") != f"Bearer {BEARER}" or self.headers.get("X-Probe") != "dev-48":
-                return self.reply(401, b"no")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(BIG))
-            self.end_headers()
-            pattern = bytes(big_byte(index) for index in range(256))
-            for _ in range(BIG // 256):   # 31 * 256 == 0 mod 256: every 256-byte block is the same
-                self.wfile.write(pattern)
-            return None
+            return self.big()
         if self.path == "/api/states":
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
         if self.path == "/api/config":
@@ -118,6 +126,9 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.wfile.write(bytes(1000))
             self.close_connection = True
             return None
+        if self.path == "/slow":   # headers past the test's 800 ms per-call bound
+            time.sleep(1.2)
+            return self.reply(200, b"late")
         if self.path == "/basic":
             ok = self.headers.get("Authorization") == "Basic dXNlcjpwdy1TRUNSRVQtMg=="   # user:pw-SECRET-2
             return self.reply(200 if ok else 401, b"basic ok" if ok else b"no")
@@ -182,8 +193,8 @@ def start_ssdp_responders() -> None:
     SSDP_TARGET[:] = ['-DCAP_SSDP_ADDR="127.0.0.1"', f"-DCAP_SSDP_PORT={listener.getsockname()[1]}"]
 
 
-def dev_package() -> Path | None:
-    env = dict(os.environ, PANEL_DEV_PYTHON="1")
+def dev_package(variable="PANEL_DEV_PYTHON") -> Path | None:
+    env = dict(os.environ, **{variable: "1"})
     made = subprocess.run([sys.executable, str(CAP / "genembed.py")], capture_output=True, text=True, env=env)
     if made.returncode:
         print(f"test_cap_python_dev: no dev embed package: {made.stderr.strip()}", file=sys.stderr)
@@ -206,7 +217,7 @@ def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: 
 def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
-                                    "python_dev_http.c", "python_dev_json.c", "python_dev_codec.c",
+                                    "python_dev_http.c", "python_json.c", "python_dev_codec.c",
                                     "python_dev_stream.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
@@ -255,8 +266,16 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
     # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",
-                            link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_dev_json_write",
+                            link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_json_write",
                                   "-Wl,--wrap=cap_ssdp_search"])
+
+
+def app_prints_to_the_log(binary: Path, port: str) -> bool:
+    """PLG-124: an app's print() is a `pyapp:` log line, not a dev event."""
+    run = subprocess.run([str(binary), port, "app"], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT)
+    held = run.returncode == 0 and "pyapp: fetched ['PLAYING']" in run.stderr
+    print(f"  {'ok  ' if held else 'FAIL'}  an app's print() goes to the log")
+    return held
 
 
 def line_bounds_agree() -> bool:
@@ -316,6 +335,8 @@ def held_search_aborts(binary: Path, port: str) -> bool:
 def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
+        return False
+    if (not cases or "app" in cases) and not app_prints_to_the_log(binary, port):
         return False
     if not cases and not held_search_aborts(binary, port):
         return False

@@ -694,7 +694,7 @@ MUTATIONS = {
              "            if (!l->held && ((adopted >> sh) & 1u || sig != l->server)) local_drop(l);\n"
              "            l->server = sig;")]),
         ("the other keys of that state still land", "the other keys of that state still land", [
-            (LUMILANG, "    if (!state_json && !s_state_owned) {", "    if (s_n_local || (!state_json && !s_state_owned)) {")]),
+            (LUMILANG, "    if (!state_json && !s_state_owned) {", "    if (s_local_count || (!state_json && !s_state_owned)) {")]),
         ("the record's own stamp is not dropped", "a state whose page is older than the record is dropped", [
             (STAMP, "        if (stamp_same(carried, rec)) continue;", "        (void) stamp_same(carried, rec);")]),
         ("counters compare modulo 2^16", "counters compare modulo 2^16", [(STAMP, "    return d && d < 0x8000u;", "    return d && a > b;")]),

@@ -33,6 +33,7 @@
     "lumilang-remote",
     "python-host",
     "flappy",
+    "sonos-app",
     "ble-agent",
     "example-browser"
   ],

@@ -95,9 +95,10 @@ def build(fragments=None, build_directory=None, sdk=None, components=()):
     fragments, build_directory, sdk = fragments or FRAGMENTS, build_directory or BUILD, sdk or SDK
     env = dict(os.environ, PLUG_SET_VERSION=SET)
     env.pop("PANEL_OTA_KEY", None)
-    if not (SETDIR / "components").is_dir():
-        subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
-                        "--name", SET], check=True, env=env)
+    sys.path.insert(0, str(ROOT / "plugin"))
+    import plugc
+    # Composed on every run: CI parks this set across checkouts, and stale links miss a capability's new requirement.
+    plugc.generate(plugc.resolve_for_target(["launcher"], "esp32s3", env), SETDIR, "esp32s3")
     digest = hashlib.sha256(b"".join((PANEL / fragment if not os.path.isabs(fragment) else Path(fragment)).read_bytes()
                                      for fragment in fragments)).hexdigest()
     stamp = sdk.with_name(sdk.name + ".sha256")

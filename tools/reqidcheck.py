@@ -401,6 +401,12 @@ def built_on(sha, number=None):
     return _ancestor(sha, "HEAD") or _ancestor("HEAD", sha)
 
 
+def shared_ids(sha, root=ROOT):
+    """Ids the history this branch shares with head `sha` holds; an unknown head shares none, so it still collides."""
+    bases = git("merge-base", "--all", "HEAD", sha, check=False, root=root).split() if sha else []   # criss-cross merges: several
+    return {found for base in bases for found in ANY_ID.findall(git("show", f"{base}:requirements.yml", check=False, root=root))}
+
+
 def prose_blob(i):
     """This tree's own blob sha for requirements/<id>.md, or None. `git
     hash-object` is the same hash the API reports for a file's contents, so
@@ -442,7 +448,10 @@ def elsewhere(me, pulls, mine=frozenset()):
             if line:
                 continue
             head += f", {UNSURE}: its history is not readable here" if line is None else merged_earlier(sha, me[0])
+        shared = shared_ids(sha)
         for added_id, blob in found.items():
+            if added_id in shared:
+                continue   # allocated in the history both heads share, then edited on either side
             if blob and blob == prose_blob(added_id):
                 # Byte-identical prose: the same allocation reached through two
                 # refs. A stack whose branches have been rebuilt looks exactly
@@ -794,6 +803,7 @@ def pull_base_case():
         claims = {"UI-157": ["PR #1 (base)"], "UI-200": ["PR #2 (a-rival)"]}
         against_trunk = {row.split()[0] for row in faults(added_here(None, root)[0], claims)}
         against_base = {row.split()[0] for row in faults(added_here("base", root)[0], claims)}
+        shared = shared_ids(git("rev-parse", "base", root=root).strip(), root)
         git("checkout", "-q", TRUNK, root=root)   # the trunk allocates PLG-9; the stack merges the trunk, its base does not
         commit({"requirements.yml": "  - id: REG-1\n  - id: PLG-9\n"}, "trunk moves on")
         git("checkout", "-q", "stacked", root=root)
@@ -808,6 +818,8 @@ def pull_base_case():
         ("read against its pull request's base, an id that base holds is not the stack's",
          "UI-157" not in against_base),
         ("an id the stack adds itself still collides with another pull request's", against_base == {"UI-200"}),
+        ("an id both heads' shared history allocated is shared, one the stack added is not, an unknown head shares none",
+         "UI-157" in shared and "UI-200" not in shared and not shared_ids("0" * 40)),
         ("an id the stack took from the trunk by a merge, past its base, is not the stack's", "PLG-9" not in merged and "UI-200" in merged),
         ("the own pull request's base is found, and none for a branch with no pull request",
          own_base(("stacked", None, None), pulls) == "base" and own_base(("elsewhere", None, None), pulls) is None),

@@ -1,4 +1,4 @@
-/* @req PLG-59: json-stream on lwjson's stream parser, its own copy (js_lwjson_*, limits sized for a 450 B heap; #3234).
+/* @req PLG-59: json-stream on lwjson's stream parser, its own copy (js_lwjson_*, path limits sized for a 450 B heap, #3234).
  * Lwjson keeps escapes raw and takes any non-delimiter run as a number: names and strings are decoded and checked here.
  * Hazard: lwjson refuses a bare root scalar, so json_stream_end() reports it unfinished. */
 #include "json_stream.h"
@@ -9,7 +9,7 @@
 
 /* Before the lwjson include. An object level takes two stack entries (itself and its member name). */
 #define LWJSON_IGNORE_USER_OPTS
-#define LWJSON_CFG_STREAM_STACK_SIZE        (2 * JSON_STREAM_MAX_LEVELS)   // namecheck: ok lwjson's own option name
+#define LWJSON_CFG_STREAM_STACK_SIZE        (2 * JSON_STREAM_TOKEN_LEVELS)   // namecheck: ok lwjson's own option name
 #define LWJSON_CFG_STREAM_KEY_MAX_LEN       1   // namecheck: ok lwjson's own option name
 #define LWJSON_CFG_STREAM_STRING_MAX_LEN    15   // namecheck: ok lwjson's own option name
 #define LWJSON_CFG_STREAM_PRIMITIVE_MAX_LEN 64
@@ -34,6 +34,7 @@ struct json_stream {
     lwjson_stream_parser_t p;
 
     json_stream_value_fn on_value;
+    json_stream_token_handler on_token;
     void                 *value_ctx;
 
     char   *scratch;
@@ -90,7 +91,7 @@ static size_t count_segments(const char *path)
             return 0;
         }
         if (!slash) {
-            return count + 1 > LWJSON_CFG_STREAM_STACK_SIZE ? 0 : count + 1;
+            return count + 1 > 2 * JSON_STREAM_MAX_LEVELS ? 0 : count + 1;
         }
         start = slash + 1;
     }
@@ -247,14 +248,9 @@ static int decode_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser,
 }
 
 /* One chunk of a member name; on its last, a path whose next segment equals
- * the whole decoded name matches one deeper. False on a bad escape. */
-static bool on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser)
+ * the whole decoded name matches one deeper. */
+static void on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser, const char *decoded, int count)
 {
-    char decoded[DECODED_CHUNK_MAX];
-    int count = decode_chunk(js, parser, decoded);
-    if (count < 0) {
-        return false;
-    }
     size_t depth = settle(js), length, arrived = (size_t) count;
     bool first = !js->key_open;
     for (size_t index = 0; index < js->path_count; index++) {
@@ -272,7 +268,6 @@ static bool on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser
     }
     js->key_open = !parser->data.str.is_last;
     js->key_length = js->key_open ? js->key_length + arrived : 0;
-    return true;
 }
 
 static size_t digit_run(const char *text, size_t length, size_t at)
@@ -326,15 +321,9 @@ static void capture(json_stream_t *js, const char *src, size_t n, bool *trunc,
 }
 
 /* A string value arrives as one or more chunks, the last flagged is_last.
- * Decide the match on the first chunk; the stack does not move across the rest.
- * False on a bad escape. */
-static bool on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser)
+ * Decide the match on the first chunk; the stack does not move across the rest. */
+static void on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser, const char *decoded, int count)
 {
-    char decoded[DECODED_CHUNK_MAX];
-    int count = decode_chunk(js, parser, decoded);
-    if (count < 0) {
-        return false;
-    }
     if (!js->str_open) {
         js->str_open = true;
         js->str_idx = match_current(js);
@@ -351,7 +340,6 @@ static bool on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *par
         }
         js->str_open = false;
     }
-    return true;
 }
 
 /* A primitive (true/false/null/number) arrives whole, its text in prim.buff. */
@@ -391,15 +379,32 @@ static size_t containers_open(const lwjson_stream_parser_t *parser)
     return open;
 }
 
-static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
+_Static_assert(LWJSON_STREAM_TYPE_FALSE == LWJSON_STREAM_TYPE_TRUE + 1 && LWJSON_STREAM_TYPE_NULL == LWJSON_STREAM_TYPE_TRUE + 2
+               && LWJSON_STREAM_TYPE_NUMBER == LWJSON_STREAM_TYPE_TRUE + 3, "emit_token: lwjson's literals run TRUE..NUMBER");
+
+static void emit_token(json_stream_t *js, const lwjson_stream_parser_t *parser, lwjson_stream_type_t type,
+                       const char *decoded, int count)
 {
-    json_stream_t *js = lwjson_stream_get_user_data(p);
-    if (js->error) {
-        return;
-    }
+    static const signed char TOKENS[] = {
+        [LWJSON_STREAM_TYPE_OBJECT] = JSON_STREAM_TOKEN_OBJECT, [LWJSON_STREAM_TYPE_OBJECT_END] = JSON_STREAM_TOKEN_CLOSE,
+        [LWJSON_STREAM_TYPE_ARRAY] = JSON_STREAM_TOKEN_ARRAY, [LWJSON_STREAM_TYPE_ARRAY_END] = JSON_STREAM_TOKEN_CLOSE,
+        [LWJSON_STREAM_TYPE_KEY] = JSON_STREAM_TOKEN_NAME, [LWJSON_STREAM_TYPE_STRING] = JSON_STREAM_TOKEN_STRING,
+        [LWJSON_STREAM_TYPE_NUMBER] = JSON_STREAM_TOKEN_NUMBER, [LWJSON_STREAM_TYPE_TRUE] = JSON_STREAM_TOKEN_TRUE,
+        [LWJSON_STREAM_TYPE_FALSE] = JSON_STREAM_TOKEN_FALSE, [LWJSON_STREAM_TYPE_NULL] = JSON_STREAM_TOKEN_NULL,
+    };
+    bool text = type == LWJSON_STREAM_TYPE_KEY || type == LWJSON_STREAM_TYPE_STRING;
+    bool literal = type >= LWJSON_STREAM_TYPE_TRUE;
+    js->on_token(js->value_ctx, (json_stream_token_t) TOKENS[type], text ? decoded : parser->data.prim.buff,
+                 text ? (size_t) count : literal ? parser->data.prim.buff_pos : 0, !text || parser->data.str.is_last);
+}
+
+/* A name or string chunk arrives decoded. */
+static void on_parsed(json_stream_t *js, const lwjson_stream_parser_t *parser, lwjson_stream_type_t type,
+                      const char *decoded, int count)
+{
     if (type == LWJSON_STREAM_TYPE_OBJECT || type == LWJSON_STREAM_TYPE_ARRAY) {
         js->started = true;
-        js->error = containers_open(p) >= JSON_STREAM_MAX_LEVELS;
+        js->error = containers_open(parser) >= (js->on_token ? JSON_STREAM_TOKEN_LEVELS : JSON_STREAM_MAX_LEVELS);
         if (!js->error) {
             on_container(js, type);
         }
@@ -407,16 +412,47 @@ static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
             on_array(js);
         }
     } else if (type == LWJSON_STREAM_TYPE_KEY) {
-        js->error = !on_key_chunk(js, p);
+        on_key_chunk(js, parser, decoded, count);
     } else if (type == LWJSON_STREAM_TYPE_STRING) {
-        js->error = !on_string_chunk(js, p);
-    } else if (type == LWJSON_STREAM_TYPE_NUMBER && !number_valid(p->data.prim.buff, p->data.prim.buff_pos)) {
+        on_string_chunk(js, parser, decoded, count);
+    } else if (type == LWJSON_STREAM_TYPE_NUMBER && !number_valid(parser->data.prim.buff, parser->data.prim.buff_pos)) {
         js->error = true;   /* lwjson takes any run of non-delimiters as a number */
     } else if (type == LWJSON_STREAM_TYPE_TRUE || type == LWJSON_STREAM_TYPE_FALSE
                || type == LWJSON_STREAM_TYPE_NULL || type == LWJSON_STREAM_TYPE_NUMBER) {
-        on_primitive(js, p, type);
+        on_primitive(js, parser, type);
     }
-    /* OBJECT_END / ARRAY_END need nothing: settle() reads the popped stack at the next event. */
+    /* OBJECT_END / ARRAY_END need no path work: settle() reads the popped stack at the next event. */
+}
+
+static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
+{
+    json_stream_t *js = lwjson_stream_get_user_data(p);
+    char decoded[DECODED_CHUNK_MAX];
+    int count = 0;
+    if (!js->error && (type == LWJSON_STREAM_TYPE_KEY || type == LWJSON_STREAM_TYPE_STRING)) {
+        count = decode_chunk(js, p, decoded);
+        js->error = count < 0;
+    }
+    if (js->error) {
+        return;
+    }
+    on_parsed(js, p, type, decoded, count);
+    if (js->on_token && !js->error) {
+        emit_token(js, p, type, decoded, count);
+    }
+}
+
+/* One allocation: the parser and `path_count` paths, filled by the caller. */
+static json_stream_t *allocate(size_t path_count, void *context)
+{
+    json_stream_t *js = calloc(1, sizeof(*js) + path_count * sizeof(query_path_t));
+    if (js) {
+        js->value_ctx = context;
+        js->str_idx = -1;
+        lwjson_stream_init(&js->p, on_event);
+        lwjson_stream_set_user_data(&js->p, js);
+    }
+    return js;
 }
 
 json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
@@ -427,7 +463,7 @@ json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
         || n_paths > (SIZE_MAX - sizeof(json_stream_t)) / sizeof(query_path_t)) {
         return NULL;
     }
-    json_stream_t *js = calloc(1, sizeof(*js) + n_paths * sizeof(query_path_t));
+    json_stream_t *js = allocate(n_paths, ctx);
     if (!js) {
         return NULL;
     }
@@ -442,12 +478,17 @@ json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
     }
     js->path_count = n_paths;
     js->on_value = on_value;
-    js->value_ctx = ctx;
     js->scratch = value_scratch;
     js->scratch_cap = value_scratch_cap;
-    js->str_idx = -1;
-    lwjson_stream_init(&js->p, on_event);
-    lwjson_stream_set_user_data(&js->p, js);
+    return js;
+}
+
+json_stream_t *json_stream_open_tokens(json_stream_token_handler on_token, void *context)
+{
+    json_stream_t *js = on_token ? allocate(0, context) : NULL;
+    if (js) {
+        js->on_token = on_token;
+    }
     return js;
 }
 

@@ -290,8 +290,12 @@
     "hardware": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The board ports and the BLE peripheral this plugin may open (PLG-104, PLG-105, PLG-110): the grant the i2c, uart and ble capabilities enforce and the store shows on install. A bus or port is an index into what the board file exposes (HW-58), never the board's own name for it.",
+      "description": "The board ports and the BLE peripheral this plugin may open (PLG-104, PLG-105, PLG-110), and the network a Python app may reach (PLG-124): the grant the i2c, uart, ble and python capabilities enforce and the store shows on install. A bus or port is an index into what the board file exposes (HW-58), never the board's own name for it.",
       "properties": {
+        "network": {
+          "const": true,
+          "description": "A Python app's script runs on a worker task with lumilang.http, lumilang.ssdp, lumilang.network and the JSON and XML streams (PLG-124). Python apps only: plugc writes it into the stored bytes, bound to the script's sha256."
+        },
         "i2c": {
           "type": "object",
           "additionalProperties": false,

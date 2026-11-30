@@ -1,5 +1,6 @@
-/* A script's interpreter and its `lumilang` module: one MicroPython runtime per document, its handlers
- * rooted in the VM state, every call guarded by a budget and an abort point. @req PLG-102 */
+/* A script's interpreter and its `lumilang` core, one at a time: the document's or a session's (python_dev_vm.c),
+ * routed by the python_route_t it started with; its handlers rooted in the VM state, every call guarded by a
+ * budget and an abort point. @req PLG-102 @req PLG-124 */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,13 +18,15 @@
 #include "py/stackctrl.h"
 
 #include "python_vm.h"
-#include "python_args.h"
+#include "python_lumilang_core.h"
 
 /* The handlers live in the VM state, so the collector finds them and mp_deinit() drops them. */
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_verbs);
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_timers);
 
-static bool s_running;
+static const python_route_t *s_route = &PYTHON_DOCUMENT_ROUTE;
+static bool s_up;        /* mp_init() ran and mp_deinit() has not */
+static bool s_running;   /* up, and no handler failed since */
 static bool s_between;   /* see python_vm_between_calls() */
 static uint32_t s_handlers_run;
 static struct { uint32_t period, due; } s_timer_times[CAP_PYTHON_TIMERS_MAX];
@@ -49,7 +52,7 @@ static void exception_text(mp_obj_t exception, char *out, size_t room)
     mp_obj_print_exception(&print, exception);
 }
 
-/* `fun` run under `budget` ms; false when it raised or ran past the budget, and the script is stopped. */
+/* `fun` run under `budget` ms; false when it raised, ran past the budget or was stopped, and the route told. */
 static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
 {
     nlr_buf_t *outer = nlr_get_abort();   /* the run's, restored so the error's printing stays stoppable */
@@ -57,7 +60,7 @@ static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
     nlr.ret_val = NULL;
     if (nlr_push(&nlr) == 0) {
         nlr_set_abort(&nlr);
-        python_budget_begin(budget);
+        s_route->begin(budget);
         s_handlers_run++;
         mp_call_function_0(fun);
         nlr_set_abort(outer);
@@ -65,18 +68,12 @@ static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
         return true;
     }
     nlr_set_abort(outer);
-    if (nlr.ret_val == NULL) {
-        python_say("%s ran past its %u ms budget: script stopped", what, (unsigned) budget);
-    } else {
-        char text[CAP_PYTHON_REPORT_BYTES - 48];
-        exception_text(MP_OBJ_FROM_PTR(nlr.ret_val), text, sizeof text);
-        python_say("%s raised, script stopped: %s", what, text);
-    }
-    python_vm_stop();
+    s_running = false;
+    s_route->failed(nlr.ret_val, what, budget);
     return false;
 }
 
-/* ---------------------------------------------------------------- the `lumilang` module -- */
+/* ---------------------------------------------------------------- the `lumilang` core -- */
 
 static mp_obj_t value_object(const cap_python_value_t *value)
 {
@@ -109,20 +106,22 @@ static size_t utf8_sequence(const byte *at, size_t left)
     return point < SHORTEST[follow] || point > 0x10FFFF || surrogate ? 0 : follow + 1;
 }
 
-/* Keys, strings and verbs stand in the screen's JSON as written, and a str here may hold any bytes. @req PLG-102 */
-static void require_screen_text(const char *text, size_t length)
+/* The screen's JSON holds a key and a verb as written and a string value escaped (PLG-120); its parser reads
+ * neither a NUL nor bytes that are not whole UTF-8, and a str here may hold any. @req PLG-102 */
+static void require_screen_text(const char *text, size_t length, bool escaped)
 {
     const byte *at = (const byte *) text;
     size_t step = 1;   /* 0 once a byte is refused, which ends the loop */
     for (size_t used = 0; used < length && step; used += step) {
         byte lead = at[used];
         if (lead >= 0x80) step = utf8_sequence(at + used, length - used);
-        else step = lead >= 0x20 && lead != '"' && lead != '\\';
+        else step = lead && (escaped || (lead >= 0x20 && lead != '"' && lead != '\\'));
     }
-    if (!step) mp_raise_ValueError(MP_ERROR_TEXT("set and emit take UTF-8 with no quote, backslash or control character"));
+    if (!step)
+        mp_raise_ValueError(MP_ERROR_TEXT("set and emit take UTF-8 with no NUL, keys and verbs no quote, backslash or control character"));
 }
 
-void python_key_text(mp_obj_t key, char *out)
+static void key_text(mp_obj_t key, char *out)
 {
     size_t length = 0;
     const char *text = mp_obj_str_get_data(key, &length);
@@ -132,69 +131,48 @@ void python_key_text(mp_obj_t key, char *out)
     out[length] = '\0';
 }
 
-void python_literal_text(mp_obj_t value, char *out)
+static void write_one(mp_obj_t key, mp_obj_t value)
 {
-    if (mp_obj_is_bool(value)) {
-        snprintf(out, CAP_PYTHON_LITERAL_BYTES, "%s", mp_obj_is_true(value) ? "true" : "false");
-    } else if (mp_obj_is_int(value)) {
-        snprintf(out, CAP_PYTHON_LITERAL_BYTES, "%ld", (long) mp_obj_get_int(value));
-    } else if (mp_obj_is_float(value)) {
-        double number = (double) mp_obj_get_float(value);
-        if (!isfinite(number)) mp_raise_ValueError(MP_ERROR_TEXT("set: a value is a finite number"));
-        snprintf(out, CAP_PYTHON_LITERAL_BYTES, "%.6g", number);
-    } else if (mp_obj_is_str(value)) {
-        size_t length = 0;
-        const char *text = mp_obj_str_get_data(value, &length);
-        if (length + 3 > CAP_PYTHON_LITERAL_BYTES)
-            mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("set: a string is at most %d bytes"),
-                              (int) CAP_PYTHON_LITERAL_BYTES - 3);
-        require_screen_text(text, length);
-        snprintf(out, CAP_PYTHON_LITERAL_BYTES, "\"%.*s\"", (int) length, text);
-    } else {
-        mp_raise_TypeError(MP_ERROR_TEXT("set: a value is a number, a boolean or a string"));
-    }
-}
-
-static void write_one(mp_obj_t key, mp_obj_t value, python_writer_t writer)
-{
-    char key_buffer[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES];
+    char key_buffer[CAP_PYTHON_KEY_BYTES];
+    key_text(key, key_buffer);
     size_t length = 0;
     const char *text = mp_obj_str_get_data(key, &length);
-    python_key_text(key, key_buffer);
-    require_screen_text(text, length);
-    python_literal_text(value, literal);
-    const char *refused = writer(key_buffer, literal);
-    if (refused) mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("set: %s"), refused);
-}
-
-mp_obj_t python_set_arguments(size_t count, const mp_obj_t *arguments, mp_map_t *keywords, python_writer_t writer)
-{
-    if (count == 2) write_one(arguments[0], arguments[1], writer);
-    else if (count != 0) mp_raise_TypeError(MP_ERROR_TEXT("set(key, value) or set(key=value, ...)"));
-    for (size_t slot = 0; slot < keywords->alloc; slot++)
-        if (mp_map_slot_is_filled(keywords, slot)) write_one(keywords->table[slot].key, keywords->table[slot].value, writer);
-    return mp_const_none;
+    require_screen_text(text, length, false);
+    if (mp_obj_is_str(value)) {
+        text = mp_obj_str_get_data(value, &length);
+        require_screen_text(text, length, true);
+    }
+    vstr_t literal;   /* on the GC heap: a 1 KB value never sits on the interpreter's stack @req PLG-120 */
+    vstr_init(&literal, 32);
+    python_literal_text(value, &literal);
+    const char *refused = s_route->write(key_buffer, vstr_null_terminated_str(&literal));
+    if (refused) mp_raise_msg_varg(strncmp(refused, PYTHON_NO_MEMORY, sizeof PYTHON_NO_MEMORY - 1) ? &mp_type_RuntimeError : &mp_type_MemoryError,
+                                   MP_ERROR_TEXT("set: %s"), refused);
 }
 
 static mp_obj_t lumilang_get(mp_obj_t key)
 {
     char key_buffer[CAP_PYTHON_KEY_BYTES];
     cap_python_value_t value;
-    python_key_text(key, key_buffer);
-    if (!python_read(key_buffer, &value)) return mp_const_none;
+    key_text(key, key_buffer);
+    if (!s_route->read(key_buffer, &value)) return mp_const_none;
     if (value.kind == CAP_PYTHON_UNREADABLE)
         mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("get: '%s' is not a number, a boolean or a string under %d bytes"),
                           key_buffer, (int) CAP_PYTHON_LITERAL_BYTES - 1);
     return value_object(&value);
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(lumilang_get_obj, lumilang_get);
+MP_DEFINE_CONST_FUN_OBJ_1(python_lumilang_get_obj, lumilang_get);
 
 /* lumilang.set("key", value) or lumilang.set(key=value, ...). */
 static mp_obj_t lumilang_set(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
 {
-    return python_set_arguments(count, arguments, keywords, python_write);
+    if (count == 2) write_one(arguments[0], arguments[1]);
+    else if (count != 0) mp_raise_TypeError(MP_ERROR_TEXT("set(key, value) or set(key=value, ...)"));
+    for (size_t slot = 0; slot < keywords->alloc; slot++)
+        if (mp_map_slot_is_filled(keywords, slot)) write_one(keywords->table[slot].key, keywords->table[slot].value);
+    return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_KW(lumilang_set_obj, 0, lumilang_set);
+MP_DEFINE_CONST_FUN_OBJ_KW(python_lumilang_set_obj, 0, lumilang_set);
 
 static mp_obj_t lumilang_on(mp_obj_t verb, mp_obj_t handler)
 {
@@ -209,7 +187,7 @@ static mp_obj_t lumilang_on(mp_obj_t verb, mp_obj_t handler)
     mp_obj_dict_store(MP_STATE_VM(lumilang_verbs), verb, handler);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(lumilang_on_obj, lumilang_on);
+MP_DEFINE_CONST_FUN_OBJ_2(python_lumilang_on_obj, lumilang_on);
 
 static mp_obj_t lumilang_every(mp_obj_t milliseconds, mp_obj_t handler)
 {
@@ -221,66 +199,74 @@ static mp_obj_t lumilang_every(mp_obj_t milliseconds, mp_obj_t handler)
         mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("every: %d timers is the bound"), (int) CAP_PYTHON_TIMERS_MAX);
     if (!mp_obj_is_callable(handler)) mp_raise_TypeError(MP_ERROR_TEXT("every: the handler is callable"));
     if (period < (mp_int_t) CAP_PYTHON_FRAME_MS) {
-        python_say("every(%ld) floored to %u ms, the frame cadence", (long) period, CAP_PYTHON_FRAME_MS);
+        char floored[64];
+        snprintf(floored, sizeof floored, "every(%ld) floored to %u ms, the frame cadence", (long) period, CAP_PYTHON_FRAME_MS);
+        s_route->say(floored);
         period = CAP_PYTHON_FRAME_MS;
     }
     s_timer_times[count].period = (uint32_t) period;
-    s_timer_times[count].due = python_now_ms() + (uint32_t) period;
+    s_timer_times[count].due = s_route->now_ms() + (uint32_t) period;
     mp_obj_list_append(MP_STATE_VM(lumilang_timers), handler);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(lumilang_every_obj, lumilang_every);
+MP_DEFINE_CONST_FUN_OBJ_2(python_lumilang_every_obj, lumilang_every);
 
-bool python_emit_arguments(size_t count, const mp_obj_t *arguments, char *verb_buffer, double *value)
+/* emit(verb, value=None). */
+static mp_obj_t lumilang_emit(size_t count, const mp_obj_t *arguments)
 {
     size_t length = 0;
     const char *verb = mp_obj_str_get_data(arguments[0], &length);
     if (length == 0 || length >= CAP_PYTHON_VERB_BYTES)
         mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("emit: a verb is 1 to %d bytes"), (int) CAP_PYTHON_VERB_BYTES - 1);
-    require_screen_text(verb, length);
+    require_screen_text(verb, length, false);
+    char verb_buffer[CAP_PYTHON_VERB_BYTES];
     memcpy(verb_buffer, verb, length);
     verb_buffer[length] = '\0';
-    *value = 0.0;
+    double value = 0.0;
     bool valued = count > 1 && arguments[1] != mp_const_none;
-    if (valued) *value = (double) mp_obj_get_float(arguments[1]);
-    if (valued && !isfinite(*value)) mp_raise_ValueError(MP_ERROR_TEXT("emit: a value is a finite number"));
-    return valued;
-}
-
-static mp_obj_t lumilang_emit(size_t count, const mp_obj_t *arguments)
-{
-    char verb_buffer[CAP_PYTHON_VERB_BYTES];
-    double value;
-    bool valued = python_emit_arguments(count, arguments, verb_buffer, &value);
-    const char *refused = python_queue_emit(verb_buffer, valued ? &value : NULL);
+    if (valued) value = (double) mp_obj_get_float(arguments[1]);
+    if (valued && !isfinite(value)) mp_raise_ValueError(MP_ERROR_TEXT("emit: a value is a finite number"));
+    const char *refused = s_route->emit(verb_buffer, valued ? &value : NULL);
     if (refused) mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("emit: %s"), refused);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(lumilang_emit_obj, 1, 2, lumilang_emit);
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(python_lumilang_emit_obj, 1, 2, lumilang_emit);
 
 /* Milliseconds since boot, wrapped to a small int: it wraps every 12.4 days. */
 static mp_obj_t lumilang_uptime(void)
 {
-    return MP_OBJ_NEW_SMALL_INT((mp_int_t) (python_now_ms() & 0x3FFFFFFFu));
+    return MP_OBJ_NEW_SMALL_INT((mp_int_t) (s_route->now_ms() & 0x3FFFFFFFu));
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(lumilang_uptime_obj, lumilang_uptime);
+MP_DEFINE_CONST_FUN_OBJ_0(python_lumilang_uptime_obj, lumilang_uptime);
 
 static const mp_rom_map_elem_t lumilang_module_globals_table[] = {
-    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_lumilang) },
-    { MP_ROM_QSTR(MP_QSTR_get), MP_ROM_PTR(&lumilang_get_obj) },
-    { MP_ROM_QSTR(MP_QSTR_set), MP_ROM_PTR(&lumilang_set_obj) },
-    { MP_ROM_QSTR(MP_QSTR_on), MP_ROM_PTR(&lumilang_on_obj) },
-    { MP_ROM_QSTR(MP_QSTR_every), MP_ROM_PTR(&lumilang_every_obj) },
-    { MP_ROM_QSTR(MP_QSTR_emit), MP_ROM_PTR(&lumilang_emit_obj) },
-    { MP_ROM_QSTR(MP_QSTR_uptime), MP_ROM_PTR(&lumilang_uptime_obj) },
+    PYTHON_LUMILANG_CORE_ENTRIES
 };
 static MP_DEFINE_CONST_DICT(lumilang_module_globals, lumilang_module_globals_table);
 
-const mp_obj_module_t lumilang_module = {
+static const mp_obj_module_t lumilang_module = {
     .base = { &mp_type_module },
     .globals = (mp_obj_dict_t *) &lumilang_module_globals,
 };
-MP_REGISTER_MODULE(MP_QSTR_lumilang, lumilang_module);
+
+/* ---------------------------------------------------------------- the document's route -- */
+
+static void document_failed(void *exception, const char *what, uint32_t budget_ms)
+{
+    char text[CAP_PYTHON_REPORT_BYTES - 48] = "";
+    if (exception) exception_text(MP_OBJ_FROM_PTR(exception), text, sizeof text);
+    if (!what) python_say("the script does not compile: %s", text);
+    else if (!exception) python_say("%s ran past its %u ms budget: script stopped", what, (unsigned) budget_ms);
+    else python_say("%s raised, script stopped: %s", what, text);
+    python_vm_stop();
+}
+
+static void document_say(const char *text) { python_say("%s", text); }
+
+const python_route_t PYTHON_DOCUMENT_ROUTE = {
+    python_read, python_write, python_document_emit, python_now_ms, python_budget_begin, document_failed, document_say,
+    &lumilang_module,
+};
 
 /* ------------------------------------------------------- the compiler's stack -- */
 
@@ -318,10 +304,10 @@ static void refuse_nesting_past(mp_parse_node_t node, size_t room, size_t allowe
 
 __typeof__(mp_compile) __real_mp_compile, __wrap_mp_compile;   // namecheck: ok ld's --wrap names, held to its signature
 
-/* Every mp_compile(), eval()'s and exec()'s too: the build links with -Wl,--wrap=mp_compile. @req PLG-102 */
+/* Every mp_compile(): the build links with -Wl,--wrap=mp_compile. @req PLG-102 */
 mp_obj_t __wrap_mp_compile(mp_parse_tree_t *parse_tree, qstr source_file, bool interactive)   // namecheck: ok ld's --wrap
 {
-    /* eval() inside a recursion has less stack left than a script's top level. */
+    /* A compile with less stack left than a script's top level gets fewer levels. */
     size_t reserved = mp_stack_usage() + PYTHON_COMPILE_BASE_BYTES, limit = MP_STATE_THREAD(stack_limit);
     size_t fits = reserved < limit ? (limit - reserved) / PYTHON_COMPILE_NODE_BYTES : 0;
     size_t allowed = fits < CAP_PYTHON_NESTING_MAX ? fits : CAP_PYTHON_NESTING_MAX;
@@ -358,36 +344,47 @@ bool python_vm_has_timers(void)
     return count > 0;
 }
 
-bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t length)
+bool python_vm_serving(void)   // namecheck: ok python_vm.c's prefix
+{
+    return python_vm_has_timers() || (s_running && mp_obj_dict_len(MP_STATE_VM(lumilang_verbs)) > 0);
+}
+
+bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t length, const python_route_t *route,   // namecheck: ok python_vm.c's prefix
+                     void (*compiled)(void))
 {
     python_vm_stop();
+    s_route = route;
     gc_init(heap, (uint8_t *) heap + heap_bytes);
     mp_init();
     MP_STATE_VM(lumilang_verbs) = mp_obj_new_dict(0);
     MP_STATE_VM(lumilang_timers) = mp_obj_new_list(0, NULL);
-    mp_store_global(MP_QSTR_lumilang, MP_OBJ_FROM_PTR(&lumilang_module));
-    s_running = true;
+    /* `import lumilang` and the bare name both find this route's module. */
+    mp_obj_t module = MP_OBJ_FROM_PTR(route->module);
+    mp_obj_dict_store(MP_OBJ_FROM_PTR(&MP_STATE_VM(mp_loaded_modules_dict)), MP_OBJ_NEW_QSTR(MP_QSTR_lumilang), module);
+    mp_store_global(MP_QSTR_lumilang, module);
+    s_up = s_running = true;
 
+    mp_obj_t top = MP_OBJ_NULL;
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
         mp_lexer_t *lexer = mp_lexer_new_from_str_len(MP_QSTR_script, source, length, 0);
         qstr name = lexer->source_name;
         mp_parse_tree_t tree = mp_parse(lexer, MP_PARSE_FILE_INPUT);
-        mp_obj_t top = mp_compile(&tree, name, false);
+        top = mp_compile(&tree, name, false);
         nlr_pop();
-        return call_guarded(top, CAP_PYTHON_START_BUDGET_MS, "the script's top level");
+    } else {
+        s_running = false;
+        route->failed(nlr.ret_val, NULL, 0);
+        return false;
     }
-    char text[CAP_PYTHON_REPORT_BYTES - 48];
-    exception_text(MP_OBJ_FROM_PTR(nlr.ret_val), text, sizeof text);
-    python_say("the script does not compile: %s", text);
-    python_vm_stop();
-    return false;
+    if (compiled) compiled();
+    return call_guarded(top, CAP_PYTHON_START_BUDGET_MS, "the script's top level");
 }
 
 void python_vm_stop(void)
 {
-    if (!s_running) return;
-    s_running = false;
+    if (!s_up) return;
+    s_up = s_running = false;
     MP_STATE_VM(lumilang_verbs) = MP_OBJ_NULL;
     MP_STATE_VM(lumilang_timers) = MP_OBJ_NULL;
     mp_deinit();
@@ -405,22 +402,22 @@ bool python_vm_verb(const char *verb)
     return call_guarded(handler->value, CAP_PYTHON_CALL_BUDGET_MS, what);
 }
 
-/* @cost O(timers) per frame; timers <= CAP_PYTHON_TIMERS_MAX */
+/* @cost O(timers) per tick; timers <= CAP_PYTHON_TIMERS_MAX */
 bool python_vm_tick(uint32_t now_ms)
 {
     size_t count = 0;
     mp_obj_t *handlers = NULL;
     if (!s_running) return false;
-    collect_between();
     mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
     for (size_t timer = 0; timer < count && s_running; timer++) {
         if ((int32_t) (now_ms - s_timer_times[timer].due) < 0) continue;
         uint32_t period = s_timer_times[timer].period;
-        /* A late frame is not made up: the next one is a period from now. */
+        /* A late tick is not made up: the next one is a period from now. */
         s_timer_times[timer].due = now_ms - s_timer_times[timer].due >= period ? now_ms + period
                                                                                : s_timer_times[timer].due + period;
         char what[24];
         snprintf(what, sizeof what, "every(%u)", (unsigned) period);
+        collect_between();
         mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
         if (!call_guarded(handlers[timer], CAP_PYTHON_CALL_BUDGET_MS, what)) return false;
         if (s_running) mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);

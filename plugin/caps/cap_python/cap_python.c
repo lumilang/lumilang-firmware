@@ -13,13 +13,15 @@
 
 #include "cap_python.h"
 #include "python_vm.h"
-#if PANEL_DEV_PYTHON
+#if CAP_PYTHON_SESSION
 
-/* A dev session (python_dev_session.c, DEV-49) borrows the one interpreter: the entries below are renamed here and
- * wrapped at the end of this file, so an image without PANEL_DEV_PYTHON compiles exactly what it did. */
+/* A session (python_dev_session.c: a network-granted app, PLG-124, or a dev session, DEV-49) borrows the one
+ * interpreter: the entries below are renamed here and wrapped at the end of this file, so a build without the session
+ * (a host test, render.wasm) compiles exactly what it did. */
 #include "python_dev.h"
 #define cap_python_start doc_python_start
 #define cap_python_stop doc_python_stop
+#define cap_python_running doc_python_running
 #define cap_python_verb doc_python_verb
 #define cap_python_tick doc_python_tick
 #define python_budget_poll doc_python_budget_poll
@@ -27,6 +29,7 @@
 const char *doc_python_report(void);
 bool doc_python_start(const char *source, size_t length);
 void doc_python_stop(void);
+bool doc_python_running(void);
 bool doc_python_verb(const char *verb);
 bool doc_python_tick(uint32_t now_ms);
 void doc_python_budget_poll(void);
@@ -62,13 +65,10 @@ void doc_python_budget_poll(void);
 _Static_assert(2048u + PYTHON_COMPILE_BASE_BYTES + CAP_PYTHON_NESTING_MAX * PYTHON_COMPILE_NODE_BYTES
                <= PYTHON_STACK_BYTES - PYTHON_STACK_MARGIN, "the nesting bound fits the interpreter's stack");
 
-/* One handler's effects, applied after it returned; in PSRAM with the heap. */
-typedef struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } python_write_t;
-typedef struct { char verb[CAP_PYTHON_VERB_BYTES]; double value; bool valued; } python_emit_t;
+/* The heap and one handler's effects, applied after it returned; in PSRAM. */
 typedef struct {
-    python_write_t writes[CAP_PYTHON_WRITES_MAX];
-    python_emit_t emits[CAP_PYTHON_EMITS_MAX];
-    unsigned write_count, emit_count;
+    python_queue_t queue;
+    char literals[CAP_PYTHON_WRITES_MAX][CAP_PYTHON_LITERAL_BYTES];
     uint32_t timed_calls, longest_us;   /* the running script's handler calls and what they cost */
     uint64_t interpreter_us, renderer_us;
     char report[CAP_PYTHON_REPORT_BYTES];
@@ -119,12 +119,63 @@ void python_say(const char *format, ...)
 
 uint32_t python_now_ms(void) { return s_host->now_ms(); }
 
+/* ------------------------------------------------------- the queue both interpreters write into -- */
+
+const char PYTHON_QUEUE_FULL[] = "16 distinct keys per handler is the bound";
+
+const char *python_queue_literal(const python_queue_t *queue, unsigned slot) { return queue->literals + slot * queue->literal_room; }
+
+const char *python_queue_write(python_queue_t *queue, const char *key, const char *literal)
+{
+    static char refused[CAP_PYTHON_KEY_BYTES + 48];   /* one interpreter writes at a time */
+    if (queue->no_memory[0]) {
+        snprintf(refused, sizeof refused, PYTHON_NO_MEMORY " in the document for '%s'", queue->no_memory);
+        queue->no_memory[0] = '\0';
+        return refused;
+    }
+    unsigned write = 0;
+    while (write < queue->write_count && strcmp(queue->writes[write].key, key)) write++;
+    if (write == CAP_PYTHON_WRITES_MAX) return PYTHON_QUEUE_FULL;
+    if (strlen(literal) >= queue->literal_room) {
+        snprintf(refused, sizeof refused, "a script sets a value of at most %u bytes as JSON text", (unsigned) queue->literal_room - 1);
+        return refused;
+    }
+    snprintf(queue->writes[write].key, CAP_PYTHON_KEY_BYTES, "%s", key);
+    memcpy(queue->literals + write * queue->literal_room, literal, strlen(literal) + 1);
+    if (write == queue->write_count) queue->write_count++;
+    return NULL;
+}
+
+const char *python_queue_emit(python_queue_t *queue, const char *verb, const double *value)
+{
+    if (queue->emit_count == CAP_PYTHON_EMITS_MAX) return PYTHON_QUEUE_FULL;
+    python_emit_t *emit = &queue->emits[queue->emit_count++];
+    snprintf(emit->verb, sizeof emit->verb, "%s", verb);
+    emit->valued = value != NULL;
+    emit->value = value ? *value : 0.0;
+    return NULL;
+}
+
+void python_queue_apply(python_queue_t *queue, const cap_python_host_t *host)
+{
+    unsigned writes = host ? queue->write_count : 0, emits = host ? queue->emit_count : 0;
+    queue->write_count = queue->emit_count = 0;   /* before the host runs: what it sets off queues afresh */
+    for (unsigned write = 0; write < writes; write++) host->set(queue->writes[write].key, python_queue_literal(queue, write));
+    python_no_memory_take(queue->no_memory);
+    if (writes) host->redraw();
+    for (unsigned emit = 0; emit < emits; emit++)
+        host->emit(queue->emits[emit].verb, queue->emits[emit].valued ? &queue->emits[emit].value : NULL);
+}
+
+/* ------------------------------------------------------- the document's route -- */
+
 /* A key this handler set reads as set. */
 bool python_read(const char *key, cap_python_value_t *out)
 {
-    for (unsigned write = s_room->write_count; write-- > 0;) {
-        if (strcmp(s_room->writes[write].key, key)) continue;
-        const char *literal = s_room->writes[write].literal;
+    const python_queue_t *queue = &s_room->queue;
+    for (unsigned write = queue->write_count; write-- > 0;) {
+        if (strcmp(queue->writes[write].key, key)) continue;
+        const char *literal = python_queue_literal(queue, write);
         memset(out, 0, sizeof *out);
         if (literal[0] == '"') {
             out->kind = CAP_PYTHON_TEXT;
@@ -141,25 +192,23 @@ bool python_read(const char *key, cap_python_value_t *out)
     return s_host->get(key, out);
 }
 
-const char *python_write(const char *key, const char *literal)
+static char s_no_memory[CAP_PYTHON_KEY_BYTES];   /* the renderer's task only */
+
+void cap_python_no_memory(const char *key) { snprintf(s_no_memory, sizeof s_no_memory, "%s", key); }
+
+bool python_no_memory_take(char key[CAP_PYTHON_KEY_BYTES])
 {
-    unsigned write = 0;
-    while (write < s_room->write_count && strcmp(s_room->writes[write].key, key)) write++;
-    if (write == CAP_PYTHON_WRITES_MAX) return "16 distinct keys per handler is the bound";
-    snprintf(s_room->writes[write].key, CAP_PYTHON_KEY_BYTES, "%s", key);
-    snprintf(s_room->writes[write].literal, CAP_PYTHON_LITERAL_BYTES, "%s", literal);
-    if (write == s_room->write_count) s_room->write_count++;
-    return NULL;
+    if (!s_no_memory[0]) return false;
+    memcpy(key, s_no_memory, CAP_PYTHON_KEY_BYTES);
+    s_no_memory[0] = '\0';
+    return true;
 }
 
-const char *python_queue_emit(const char *verb, const double *value)
+const char *python_write(const char *key, const char *literal) { return python_queue_write(&s_room->queue, key, literal); }
+
+const char *python_document_emit(const char *verb, const double *value)
 {
-    if (s_room->emit_count == CAP_PYTHON_EMITS_MAX) return "8 emits per handler is the bound";
-    python_emit_t *emit = &s_room->emits[s_room->emit_count++];
-    snprintf(emit->verb, sizeof emit->verb, "%s", verb);
-    emit->valued = value != NULL;
-    emit->value = value ? *value : 0.0;
-    return NULL;
+    return python_queue_emit(&s_room->queue, verb, value) ? "8 emits per handler is the bound" : NULL;
 }
 
 /* ------------------------------------------------------- the interpreter's stack -- */
@@ -180,7 +229,7 @@ static void run_job(void)
     if (nlr_push(&outer) == 0) {
         python_run_enter(&outer);
         switch (s_job.kind) {
-        case JOB_START: s_job.result = python_vm_start(s_room->heap, sizeof s_room->heap, s_job.text, s_job.length); break;
+        case JOB_START: s_job.result = python_vm_start(s_room->heap, sizeof s_room->heap, s_job.text, s_job.length, &PYTHON_DOCUMENT_ROUTE, NULL); break;
         case JOB_STOP:  python_vm_stop(); break;
         case JOB_VERB:  s_job.result = python_vm_verb(s_job.text); break;
         case JOB_TICK:  s_job.result = python_vm_tick(s_job.now_ms); break;
@@ -474,17 +523,7 @@ bool cap_python_running(void) { return s_room && python_vm_running(); }
 const char *cap_python_report(void) { return s_room ? s_room->report : ""; }
 
 /* What the handler just run asked for, on the caller's task; dropped when it failed. */
-static void apply(bool ran)
-{
-    unsigned writes = s_room->write_count, emits = s_room->emit_count;
-    s_room->write_count = s_room->emit_count = 0;
-    if (!ran) return;
-    for (unsigned write = 0; write < writes; write++)
-        s_host->set(s_room->writes[write].key, s_room->writes[write].literal);
-    if (writes) s_host->redraw();
-    for (unsigned emit = 0; emit < emits; emit++)
-        s_host->emit(s_room->emits[emit].verb, s_room->emits[emit].valued ? &s_room->emits[emit].value : NULL);
-}
+static void apply(bool ran) { python_queue_apply(&s_room->queue, ran ? s_host : NULL); }
 
 /* dispatch() and apply(), timed when a handler ran: what a frame pays the interpreter, then the renderer. */
 static void run_and_apply(bool tick)
@@ -505,7 +544,9 @@ static void run_and_apply(bool tick)
 bool cap_python_start(const char *source, size_t length)
 {
     if (!s_host || (!s_room && !make_room())) return false;
-    s_room->report[0] = '\0';
+    s_room->report[0] = s_room->queue.no_memory[0] = '\0';
+    s_room->queue.literals = s_room->literals[0];
+    s_room->queue.literal_room = sizeof s_room->literals[0];
     if (length > CAP_PYTHON_SOURCE_MAX) {
         cap_python_stop();
         python_say("a script of %u bytes is refused: %u is the bound", (unsigned) length, CAP_PYTHON_SOURCE_MAX);
@@ -551,11 +592,12 @@ bool cap_python_tick(uint32_t now_ms)
     run_and_apply(true);
     return s_job.result;
 }
-#if PANEL_DEV_PYTHON
+#if CAP_PYTHON_SESSION
 
-/* ------------------------------------------------------------- the dev session's seams -- @req DEV-49 */
+/* ------------------------------------------------------------- the session's seams -- @req DEV-49 @req PLG-124 */
 #undef cap_python_start
 #undef cap_python_stop
+#undef cap_python_running
 #undef cap_python_verb
 #undef cap_python_tick
 #undef python_budget_poll
@@ -567,19 +609,78 @@ static const char *s_dev_refusal = "";
 
 const char *cap_python_report(void) { return s_dev_refusal[0] ? s_dev_refusal : doc_python_report(); }
 
-/* A document's script while a dev session holds the interpreter: refused, and said. */
+static uint8_t s_network_digest[32];
+static bool s_network_lent;
+
+bool cap_python_lend_network(const uint8_t digest[32])
+{
+    s_network_lent = digest != NULL;
+    if (digest) memcpy(s_network_digest, digest, sizeof s_network_digest);
+    else python_app_stop();
+    return true;
+}
+
+/* The lent grant's script, byte for byte: a server document's script, or any other, is not it. */
+static bool network_granted(const char *source, size_t length)
+{
+    if (!s_network_lent) return false;
+    uint8_t digest[32];
+    python_dev_sha256(source, length, digest);
+    return !memcmp(digest, s_network_digest, sizeof digest);
+}
+
+/* A document's script copied while a stopped app still has the interpreter; the first frame after it lets go starts it. */
+static char *s_doc_waiting;
+static size_t s_doc_waiting_bytes;
+
+static void doc_waiting_drop(void)
+{
+    python_dev_free(s_doc_waiting);
+    s_doc_waiting = NULL;
+}
+
+/* A document's script not run, said in the log and by cap_python_report(). */
+static bool refuse(const char *why)
+{
+    s_dev_refusal = why;
+#ifdef ESP_PLATFORM
+    ESP_LOGW("python", "%s", why);
+#else
+    fprintf(stderr, "python: %s\n", why);
+#endif
+    return false;
+}
+
+static bool doc_wait(const char *source, size_t length)
+{
+    s_doc_waiting = python_dev_alloc(length + 1);
+    if (!s_doc_waiting) return refuse("no PSRAM to hold the document's script until the app ends: it is not run");
+    memcpy(s_doc_waiting, source, length);
+    s_doc_waiting[length] = '\0';
+    s_doc_waiting_bytes = length;
+    return true;
+}
+
+/* False while the app still holds the interpreter. */
+static bool doc_waiting_start(void)
+{
+    if (python_app_holds() || !python_dev_doc_enter()) return false;
+    doc_python_start(s_doc_waiting, s_doc_waiting_bytes);
+    python_dev_doc_leave();
+    doc_waiting_drop();
+    return true;
+}
+
+/* The lent grant's script runs on the session's worker; a document's script waits for a stopped app, and while a dev
+ * session holds the interpreter it is refused, and said. */
 bool cap_python_start(const char *source, size_t length)
 {
-    if (!python_dev_doc_enter()) {
-        s_dev_refusal = "a dev Python session holds the interpreter: the document's script is not run";
-#ifdef ESP_PLATFORM
-        ESP_LOGW("python", "%s", s_dev_refusal);
-#else
-        fprintf(stderr, "python: %s\n", s_dev_refusal);
-#endif
-        return false;
-    }
+    python_app_stop();
+    doc_waiting_drop();
     s_dev_refusal = "";
+    if (length <= CAP_PYTHON_SOURCE_MAX && network_granted(source, length)) return python_app_start(source, length);
+    if (python_app_holds()) return doc_wait(source, length);
+    if (!python_dev_doc_enter()) return refuse("a Python session holds the interpreter: the document's script is not run");
     bool started = doc_python_start(source, length);
     python_dev_doc_leave();
     return started;
@@ -587,6 +688,8 @@ bool cap_python_start(const char *source, size_t length)
 
 void cap_python_stop(void)
 {
+    python_app_stop();
+    doc_waiting_drop();
     if (!python_dev_doc_enter()) return;   /* the session stopped it when it took the interpreter */
     doc_python_stop();
     python_dev_doc_leave();
@@ -601,8 +704,17 @@ bool cap_python_verb(const char *verb)
     return ran;
 }
 
+/* The interpreter is one, so the document runs only while no session owns it. */
+bool cap_python_running(void) { return python_app_running() || s_doc_waiting || (!python_dev_owns_vm() && doc_python_running()); }
+
+/* The frame timer: an app's sets applied here while it runs. */
 bool cap_python_tick(uint32_t now_ms)
 {
+    if (python_app_running()) {
+        python_session_tick();
+        return true;
+    }
+    if (s_doc_waiting && !doc_waiting_start()) return true;
     if (!python_dev_doc_enter()) return false;
     bool timers = doc_python_tick(now_ms);
     python_dev_doc_leave();
@@ -615,13 +727,13 @@ void python_budget_poll(void)
     else doc_python_budget_poll();
 }
 
-/* On the dev worker, with no document call running (python_dev_doc_enter refuses them now). */
+/* On the session worker, with no document call running (python_dev_doc_enter refuses them now). */
 void python_doc_interpreter_release(void)
 {
     if (!python_vm_running()) return;
     python_vm_stop();
     if (s_room) {
-        snprintf(s_room->report, sizeof s_room->report, "the document's script stopped: a dev Python session took the interpreter");
+        snprintf(s_room->report, sizeof s_room->report, "the document's script stopped: a Python session took the interpreter");
         log_report(true);
     }
 }

@@ -76,12 +76,9 @@ static void run(const char *sid, const char *source)
     s_done[0] = '\0';
     s_src_next = s_last_seq = 0;
     size_t length = strlen(source);
-    python_dev_sha256_t hash;
     uint8_t digest[32];
     char hex[65];
-    python_dev_sha256_begin(&hash);
-    python_dev_sha256_add(&hash, source, length);
-    python_dev_sha256_end(&hash, digest);
+    python_dev_sha256(source, length, digest);
     for (int index = 0; index < 32; index++) sprintf(hex + index * 2, "%02x", digest[index]);
     say("PYRUN %s %zu %s", sid, length, hex);
     for (size_t at = 0; at < length; at += CAP_PYTHON_DEV_CHUNK_BYTES) {
@@ -168,6 +165,111 @@ static void render_from_python(void)
     check("and the screen is still the one before it", strstr(screen(), "[py:from python]") != NULL, screen());
 }
 
+#define LABEL_DRAWN 255   /* LUMILANG_TEXT_MAX - 1 (lumilang_internal.h): what a label draws of a value */
+
+/* @req PLG-120 */
+static void long_values(void)
+{
+    run("r3", "import lumilang\n"
+              "lumilang.render({'lumilang': 1, 'root': {'type': 'col', 'children': [{'type': 'label', 'id': 'track', 'text': '{track}'},\n"
+              "              {'type': 'label', 'id': 'long', 'text': '{long}'}, {'type': 'label', 'id': 'lines', 'text': '{lines}'}]}},\n"
+              "             state={'track': 'short', 'long': 'short', 'lines': 'short'})\n"
+              "lumilang.set(track='Muster ' + 'A' * 180 + ' \"quoted\" back\\\\slash', long='B' * 600, lines='one' + chr(9) + 'two' + chr(1))\n"
+              "try:\n    lumilang.set(track='C' * 1100)\nexcept ValueError as e:\n    print('refused:', e)\n");
+    for (int spin = 0; spin < 20; spin++) pass();
+    char expected[300] = "[track:Muster ";
+    memset(expected + strlen(expected), 'A', 180);
+    strcat(expected, " \"quoted\" back\\slash]");
+    check("a 210-byte value with quotes and a backslash reaches its label whole", strstr(screen(), expected) != NULL, screen());
+    char drawn[300] = "[long:";
+    memset(drawn + strlen(drawn), 'B', LABEL_DRAWN);
+    strcat(drawn, "]");
+    check("a 600-byte value is held, and drawn up to LumiLang's 255-byte text bound", strstr(screen(), drawn) != NULL, screen());
+    check("a tab, written as JSON's short escape, and another control character reach the label as set",
+          strstr(screen(), "[lines:one\ttwo\x01]") != NULL, screen());
+    check("a value over 1024 bytes of JSON text is a ValueError, and the one before stays",
+          strstr(s_console, "refused: set: a string is at most 1024 bytes as JSON text, escapes included\n") != NULL
+              && strstr(screen(), expected) != NULL, s_console);
+}
+
+/* The Sonos room chip: a ternary over values the script sets later, none of them declared by the document. @req PLG-125 */
+static void late_values(void)
+{
+    run("r4", "import lumilang\n"
+              "lumilang.render({'lumilang': 1, 'root': {'type': 'col', 'children': [\n"
+              "    {'type': 'label', 'id': 'chip', 'text': '{sel == 1 ? r1 : (sel == 2 ? r2 : r3)}'},\n"
+              "    {'type': 'label', 'id': 'artist', 'text': '{artist}'}]}})\n"
+              "lumilang.set(ok=1, n=0, sel=1, artist='')\n"
+              "named = {'n': 2, 'sel': 1}\n"
+              "for slot in range(3):\n    named[f'r{slot + 1}'] = ['Muster', 'Testzimmer', ''][slot]\n"
+              "lumilang.set(**named)\n"
+              "lumilang.set(artist='Muster ist still')\n");
+    for (int spin = 0; spin < 20; spin++) pass();
+    check("a ternary over values set after it was first read shows the room", strstr(screen(), "[chip:Muster]") != NULL, screen());
+}
+
+/* @req UI-57 Sonos's writes in its own order: 18 keys at start, the rooms, then the player's every second; the room
+ * went blank on glass (#4745). */
+static void many_keys(void)
+{
+    run("r5", "import lumilang\n"
+              "lumilang.render({'lumilang': 1, 'root': {'type': 'col', 'children': [\n"
+              "    {'type': 'label', 'id': 'chip', 'text': '{sel == 1 ? r1 : (sel == 2 ? r2 : (sel == 3 ? r3 : r4))}'}]}})\n"
+              "lumilang.set(ok=1, n=0, sel=1, picker=0, vdrag=0, play=0, idle=1, switching=1, status='s', track='t',\n"
+              "          artist='', album='', note='', vol=0, pos=0, cov=0, has_art=0, art='')\n"
+              "lumilang.set(n=3, sel=3, r1='Fiktiv', r2='Muster', r3='Muster', r4='', r5='', r6='')\n"
+              "for second in range(4):\n"
+              "    lumilang.set(ok=1, switching=0, note='', idle=1, play=0, vol=62, status='Bereit', cov=second, pos=0,\n"
+              "              elapsed='0:00', length='0:00', track='Nichts', artist='Muster ist still', album='a')\n");
+    for (int spin = 0; spin < 20; spin++) pass();
+    check("Sonos's 26 written keys in its order: the room still shows", strstr(screen(), "[chip:Muster]") != NULL, screen());
+}
+
+/* @req UI-57 A script adds 64 keys to its document at most: the next raises MemoryError, and keys it already wrote still take
+ * writes. */
+static void script_bound(void)
+{
+    run("r6", "import lumilang\n"
+              "lumilang.render({'lumilang': 1, 'root': {'type': 'col', 'children': [\n"
+              "    {'type': 'label', 'id': 'last', 'text': '{k0}'}, {'type': 'label', 'id': 'top', 'text': '{k63}'}]}})\n"
+              "written = 0\n"
+              "try:\n"
+              "    for index in range(100):\n"
+              "        lumilang.set(**{'k' + str(index): index})\n"
+              "        lumilang.get('k0')\n"
+              "        written = index\n"
+              "except MemoryError:\n"
+              "    lumilang.set(k0=written)\n");
+    for (int spin = 0; spin < 40; spin++) pass();
+    check("a script's 65th key raises MemoryError; the 64 it wrote stay and still take writes",
+          strstr(screen(), "[last:64]") != NULL && strstr(screen(), "[top:63]") != NULL, screen());
+}
+
+/* @req PLG-124 A tap's `set` and the script's answer to the same key: the answer shows on the next frame, not when the
+ * tap's value would settle (Sonos's room tap sets status "Wechsle", its refresh writes the room's). */
+static void tap_then_answer(void)
+{
+    run("r7", "import lumilang\n"
+              "lumilang.render({'lumilang': 1, 'root': {'type': 'col', 'children': [\n"
+              "    {'type': 'row', 'id': 'go', 'width': '10mm', 'height': '10mm',\n"
+              "     'on': {'tap': {'set': {'status': 'Wechsle'}, 'emit': 'room'}}},\n"
+              "    {'type': 'label', 'id': 'status', 'text': '{status}'}]}}, state={'status': 'start'})\n"
+              "lumilang.set(status='Bereit')\n"
+              "lumilang.on('room', lambda: lumilang.set(status='Spielt'))\n");
+    for (int spin = 0; spin < 20; spin++) pass();
+    check("the script's first value is up", strstr(screen(), "[status:Bereit]") != NULL, screen());
+    rig_finger_on("go", true, 5, 5, rig_now() + 10);
+    rig_finger_on("go", false, 5, 5, rig_now() + 60);
+    uint32_t lifted = rig_now();
+    for (int spin = 0; spin < 800 && !strstr(screen(), "[status:Spielt]"); spin++) pass();   /* screen() runs 5 ms of frames */
+    uint32_t shown = rig_now() - lifted;
+    printf("  the script's answer showed after %u ms of frames\n", (unsigned) shown);
+    check("the script's answer replaces the tap's value at once, long before 3 s of settling",
+          strstr(screen(), "[status:Spielt]") != NULL && shown < 1000, screen());
+    say("PYSTOP %s", s_sid);
+    for (int spin = 0; spin < 50 && !s_done[0]; spin++) pass();
+}
+
 int main(void)
 {
     world();
@@ -178,5 +280,10 @@ int main(void)
     }
     rendered_again();
     render_from_python();
+    long_values();
+    late_values();
+    many_keys();
+    script_bound();
+    tap_then_answer();
     return tally();
 }

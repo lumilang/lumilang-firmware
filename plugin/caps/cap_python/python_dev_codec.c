@@ -1,9 +1,35 @@
-/* Base64 and SHA-256 for the dev session's wire: platform-free, so the host test runs the same bytes the panel does.
- * SHA-256 is FIPS 180-4, written out rather than borrowed from mbedTLS so a host build needs nothing. @req DEV-49 */
+/* Base64 and SHA-256 for the dev session's wire and an app's Basic credentials: the image's mbedtls and PSA on a board,
+ * written out on the host so a host test needs no crypto library. @req DEV-49 @req PLG-124 */
 #include <string.h>
 
 #include "python_dev.h"
 
+#ifdef ESP_PLATFORM
+#include "mbedtls/base64.h"
+#include "psa/crypto.h"
+
+size_t python_dev_base64_encode(const uint8_t *in, size_t length, char *out, size_t room)
+{
+    size_t written = 0;
+    if (room) out[0] = '\0';   /* mbedtls writes nothing for no bytes */
+    return mbedtls_base64_encode((unsigned char *) out, room, &written, in, length) ? 0 : written;
+}
+
+/* As strict as the host's, but mbedtls skips whitespace, which a chunk (one sscanf word) never holds. */
+long python_dev_base64_decode(const char *in, uint8_t *out, size_t room)
+{
+    size_t written = 0;
+    return mbedtls_base64_decode(out, room, &written, (const unsigned char *) in, strlen(in)) ? -1 : (long) written;
+}
+
+/* The image's own SHA-256 (PSA, hardware where the chip has it); psa_crypto_init() runs at boot. */
+void python_dev_sha256(const void *data, size_t length, uint8_t digest[32])
+{
+    size_t written = 0;
+    if (psa_hash_compute(PSA_ALG_SHA_256, data, length, digest, 32, &written) != PSA_SUCCESS || written != 32)
+        memset(digest, 0, 32);   /* matches no grant: a failed hash opens nothing */
+}
+#else
 static const char ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 size_t python_dev_base64_encode(const uint8_t *in, size_t length, char *out, size_t room)
@@ -62,6 +88,8 @@ long python_dev_base64_decode(const char *in, uint8_t *out, size_t room)
     return (long) at;
 }
 
+typedef struct { uint32_t state[8]; uint64_t bytes; uint8_t block[64]; size_t used; } sha256_t;
+
 static const uint32_t K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
     0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
@@ -74,7 +102,7 @@ static const uint32_t K[64] = {
 
 static uint32_t rotate(uint32_t value, unsigned by) { return value >> by | value << (32 - by); }
 
-static void compress(python_dev_sha256_t *hash, const uint8_t *block)
+static void compress(sha256_t *hash, const uint8_t *block)
 {
     uint32_t w[64], s[8];
     for (int index = 0; index < 16; index++)
@@ -96,15 +124,7 @@ static void compress(python_dev_sha256_t *hash, const uint8_t *block)
     for (int index = 0; index < 8; index++) hash->state[index] += s[index];
 }
 
-void python_dev_sha256_begin(python_dev_sha256_t *hash)
-{
-    static const uint32_t INITIAL[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    memcpy(hash->state, INITIAL, sizeof INITIAL);
-    hash->bytes = 0;
-    hash->used = 0;
-}
-
-void python_dev_sha256_add(python_dev_sha256_t *hash, const void *data, size_t length)
+static void sha256_add(sha256_t *hash, const void *data, size_t length)
 {
     const uint8_t *bytes = data;
     hash->bytes += length;
@@ -121,14 +141,17 @@ void python_dev_sha256_add(python_dev_sha256_t *hash, const void *data, size_t l
     }
 }
 
-void python_dev_sha256_end(python_dev_sha256_t *hash, uint8_t digest[32])
+void python_dev_sha256(const void *data, size_t length, uint8_t digest[32])
 {
-    uint64_t bits = hash->bytes * 8;
-    uint8_t pad = 0x80, zero = 0, length[8];
-    python_dev_sha256_add(hash, &pad, 1);
-    while (hash->used != 56) python_dev_sha256_add(hash, &zero, 1);
-    for (int index = 0; index < 8; index++) length[index] = (uint8_t) (bits >> (56 - 8 * index));
-    python_dev_sha256_add(hash, length, 8);
+    sha256_t hash = { .state = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19} };
+    sha256_add(&hash, data, length);
+    uint64_t bits = hash.bytes * 8;
+    uint8_t pad = 0x80, zero = 0, size[8];
+    sha256_add(&hash, &pad, 1);
+    while (hash.used != 56) sha256_add(&hash, &zero, 1);
+    for (int index = 0; index < 8; index++) size[index] = (uint8_t) (bits >> (56 - 8 * index));
+    sha256_add(&hash, size, 8);
     for (int index = 0; index < 8; index++)
-        for (int part = 0; part < 4; part++) digest[index * 4 + part] = (uint8_t) (hash->state[index] >> (24 - 8 * part));
+        for (int part = 0; part < 4; part++) digest[index * 4 + part] = (uint8_t) (hash.state[index] >> (24 - 8 * part));
 }
+#endif

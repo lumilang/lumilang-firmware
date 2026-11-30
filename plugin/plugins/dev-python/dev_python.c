@@ -22,7 +22,7 @@ static esp_err_t init(void)
     for (size_t index = 0; index < sizeof VERBS / sizeof VERBS[0]; index++)
         if (!cap_control_register(VERBS[index], handle)) return ESP_ERR_INVALID_STATE;   /* cap_control said why */
     if (!cap_python_dev_up(&TRANSPORT)) {
-        printf("@@ERR dev-python: no PSRAM for the session's workers\n");
+        printf("@@ERR dev-python: no PSRAM for the session\n");
         return ESP_ERR_NO_MEM;
     }
     plug_every(TICK_MS);

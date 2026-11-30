@@ -7,11 +7,12 @@ Builds launcher and mqtt-link for esp32s3 with PANEL_DEV_PYTHON=1, PANEL_SIM=1, 
 NIC, dialling a recording broker that is this process (10.0.2.2 from the guest), and drives the wire contract of
 docs/architecture/dev-python-session.md over disp/<id>/dn/ctrl and disp/<id>/up/py: unarmed refusal, PYARM and the
 console's devpy=, PYRUN/PYSRC/PYGO with the source window, PYIN/PYEOF into lumilang.stdin, out events PYACKed with no
-gap, a traceback, an output larger than the 128 KB ring, lumilang.http GET and a streamed POST against a server on the
-lab's loopback, PYSTOP of a running loop, PYSTATE, lumilang.render()/lumilang.document() read back from the widget
-tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab runs it.
+gap, json.loads and lumilang.json.stream at the edge of the target's 31-bit small int, a traceback, an output larger
+than the 128 KB ring, lumilang.http GET and a streamed POST against a server on the lab's loopback, PYSTOP of a running
+loop, PYSTATE, lumilang.render()/lumilang.document() read back from the widget tree, and lumilang.i2c's refusal without a
+grant (this board has no plugin bus to grant). No pixels: a tinylab runs it.
 
-@req DEV-49
+@req DEV-49 @req PLG-119 @req PLG-121
 """
 import argparse
 import base64
@@ -286,6 +287,25 @@ def prove_source_and_input(wire):
     check(no_gap(sequence_numbers), f"seq runs from 1 with no gap ({sequence_numbers[:5]}..{sequence_numbers[-3:]})")
 
 
+def prove_json_numbers(wire):
+    """PLG-119, PLG-121: the target's 31-bit small int, which the host test cannot reach, read alike by json.loads and
+    lumilang.json.stream; the source and the output cross the wire as the image's mbedtls base64."""
+    numbers = {"1073741823": False, "-1073741823": False, "-1073741824": True, "1073741824": True, "2147483648": True,
+               "9007199254740992": True}
+    source = ("import json\n"
+              f"for text in {tuple(numbers)}:\n"
+              "    stream = lumilang.json.stream(['/n'])\n"
+              "    streamed = stream.feed('{\"n\": ' + text + '}')[0][1]\n"
+              "    stream.end()\n"
+              "    loaded = json.loads(text)\n"
+              "    print('number', text, isinstance(loaded, float), isinstance(streamed, float), loaded == streamed)\n")
+    log, out, _ = wire.run("sj", source)
+    print(f"  sj out: {out!r}")
+    check(all(f"number {text} {floats} {floats} True\n".encode() in out for text, floats in numbers.items()),
+          "both readers keep +-(2^30 - 1) an int and read -2^30, 2^30, 2^31 and 2^53 as the same float")
+    check(is_event(first(log, "done"), "done", result="ok"), f"and the session ends done ok ({first(log, 'done')})")
+
+
 def prove_errors(wire):
     log, out, _ = wire.run("s2", "print('before')\nraise ValueError('on purpose')\n")
     print(f"  s2 out: {out!r} done: {first(log, 'done')}")
@@ -398,6 +418,7 @@ def prove_i2c(panel, wire):
 def proofs(panel, wire):
     prove_arming(panel, wire)
     prove_source_and_input(wire)
+    prove_json_numbers(wire)
     prove_errors(wire)
     prove_big_output(wire)
     prove_http(wire)

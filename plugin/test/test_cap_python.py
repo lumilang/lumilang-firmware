@@ -21,6 +21,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CAP = ROOT / "plugin" / "caps" / "cap_python"
+JSON_STREAM = ROOT / "panel" / "components" / "json_stream"
+
+
+def lwjson_include() -> Path:
+    """json_stream.c's lwjson tree, at its pin (REG-7)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import fetchdep
+    return fetchdep.source_dir(ROOT / "lumilang/engine/deps/lwjson.json") / "lwjson/src/include"
 
 
 COMPILE_WRAP = "-Wl,--wrap=mp_compile"   # as CMakeLists.txt links; test_cap_python_dev.py links it too
@@ -110,8 +118,9 @@ def main() -> int:
     package = Path(made.stdout.strip())
     address = ADDRESS_SANITIZER if sanitize() else []
     flags = ["-std=gnu99", "-O1", "-g", *sanitize(), *address, *stop_flags(package), f"-I{CAP / 'port'}", f"-I{package}",
-             f"-I{CAP / 'include'}", f"-I{CAP}"]
-    ours = [CAP / "cap_python.c", CAP / "python_vm.c", ROOT / "plugin/test/test_cap_python.c"]
+             f"-I{CAP / 'include'}", f"-I{CAP}", f"-I{JSON_STREAM / 'include'}", f"-I{lwjson_include()}"]
+    ours = [CAP / "cap_python.c", CAP / "python_vm.c", CAP / "python_json.c", JSON_STREAM / "json_stream.c",
+            ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
         binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
                                   link=(*address, COMPILE_WRAP, *STOP_LINK, "-Wl,--wrap=scope_new"))

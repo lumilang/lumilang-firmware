@@ -1,6 +1,7 @@
-/* The dev session's halves, inside cap_python: python_dev_session.c (the protocol, the rings, the worker, the
- * platform) and python_dev_vm.c / python_dev_http.c (MicroPython-facing; genembed.py scans them only under
- * PANEL_DEV_PYTHON=1). Nothing here exists in an image without it. @req DEV-49 */
+/* The session's halves, inside cap_python: python_dev_session.c (the worker, the platform and, under PANEL_DEV_PYTHON,
+ * the dev protocol and its rings) and python_dev_vm.c / python_dev_http.c (MicroPython-facing). Compiled under
+ * CAP_PYTHON_SESSION, an image whose class names it (PLG-134), for a network-granted app (PLG-124), and under
+ * PANEL_DEV_PYTHON, which implies it. @req DEV-49 @req PLG-124 */
 #pragma once
 
 #include <stdbool.h>
@@ -27,8 +28,11 @@
 /* Wall time less waits: on a loaded host runner a case whose point is not the budget widens it (megabytes). */
 extern uint32_t python_dev_cpu_limit;
 #define PYTHON_DEV_CPU_BOUND python_dev_cpu_limit
+extern size_t python_app_heap_limit;   /* a case runs an app in a smaller heap */
+#define PYTHON_APP_HEAP_BOUND python_app_heap_limit
 #else
 #define PYTHON_DEV_CPU_BOUND PYTHON_DEV_CPU_MS
+#define PYTHON_APP_HEAP_BOUND PYTHON_APP_HEAP_BYTES
 #endif
 #ifdef ESP_PLATFORM
 #define PYTHON_DEV_WORKER_STACK (32u * 1024u)   /* PSRAM */
@@ -38,13 +42,18 @@ extern uint32_t python_dev_cpu_limit;
 #define PYTHON_DEV_STACK_MARGIN (64u * 1024u)   /* a sanitizer's larger frames */
 #endif
 #define PYTHON_DEV_HEAP_BYTES (1024u * 1024u)   /* the session's own heap, PSRAM, taken at PYGO and freed at its end */
+#ifndef PYTHON_APP_HEAP_BYTES
+#define PYTHON_APP_HEAP_BYTES (128u * 1024u)    /* a granted app's heap, PSRAM: Sonos's peak (32-48 KB on the host) x2 */
+#endif
 #define PYTHON_DEV_HTTP_RING 4096u              /* a response body between cap_https's task and Response.read() */
 #define PYTHON_DEV_UPLOAD_RING 2048u            /* a streamed request body between the script and cap_https */
 #define PYTHON_DEV_READ_MAX 1024u               /* Response.read(n) and stdin.read(n) hand at most this */
-#define PYTHON_DEV_WRITES_MAX 16u               /* lumilang.set keys waiting for the UI task */
-#define PYTHON_DEV_EMITS_MAX 8u
 #define PYTHON_DEV_VERBS_MAX 8u                 /* on(verb) taps waiting for the worker */
 #define PYTHON_DEV_I2C_OWNER "dev-python"
+#define PYTHON_APP_HEAP_SAY_MS 30000u           /* an app's heap and stack line in the log */
+#ifndef PYTHON_APP_CALL_CPU_MS
+#define PYTHON_APP_CALL_CPU_MS 10000u           /* an app's top level or one handler, waits excluded; lumilang.ssdp's 5 s counts */
+#endif
 
 typedef enum { DEV_OK, DEV_STOP, DEV_BUDGET, DEV_STALLED, DEV_ERROR } dev_wait_t;   /* DEV_ERROR: the script raised */
 
@@ -61,6 +70,7 @@ void python_dev_end(dev_wait_t why, const char *detail);
 /* The VM hook: CPU budget, PYSTOP, expiry; yields a tick now and then so the idle task runs. */
 void python_dev_poll(void);
 void python_dev_started(void);
+void python_dev_call_begin(void);        /* a top level or handler begins: an app's per-call bound restarts */
 void python_dev_error(const char *phase, const char *detail);
 uint32_t python_dev_now_ms(void);
 void python_dev_sleep_ms(uint32_t milliseconds);
@@ -94,6 +104,20 @@ void python_dev_vm_abort(void);          /* the interpreter stops at its next pe
 void python_dev_waited(dev_wait_t outcome, const char *what);
 size_t python_dev_vm_heap_free(void);   /* the session ended: every request still streaming is told to stop */
 
+/* ---------------------------------------------------------------- an app, for cap_python.c -- @req PLG-124 */
+
+/* `source` copied and run on the worker once the run before it ends; false (said) with no PSRAM or under a dev session. */
+bool python_app_start(const char *source, size_t length);
+void python_app_stop(void);              /* the app ends at its next hook or wait; nothing it queued is applied */
+bool python_app_running(void);           /* started or waiting to and not told to stop, or its last writes not yet applied */
+bool python_app_holds(void);             /* the worker's app run, stopped or not, has not given the interpreter back */
+void python_session_tick(void);          /* the UI task: what the worker's script set, emitted, rendered or asked */
+#ifndef ESP_PLATFORM
+/* A host test's census: python_dev_alloc's bytes not yet freed (returned), the session's live tasks, and what it
+ * holds, named, into `named`. */
+size_t python_dev_held(unsigned *tasks, char *named, size_t room);
+#endif
+
 /* ---------------------------------------------------------------- the seams cap_python.c keeps -- */
 
 bool python_dev_owns_vm(void);           /* the dev worker holds the interpreter */
@@ -104,19 +128,8 @@ void python_dev_print(const char *text, size_t length);   /* MP_PLAT_PRINT_STRN 
 const cap_python_host_t *python_dev_doc_host(void);       /* cap_python.c's renderer, for get/set/emit */
 void python_doc_interpreter_release(void);        /* cap_python.c: the document's script stopped for the session */
 
-/* ---------------------------------------------------------------- python_dev_json.c -- */
-
-/* `value` (dict, list, str, int, float, bool, None) as compact JSON into `out`; its length. Raises ValueError for
- * another type, a depth past 32, a non-finite number or `room` exceeded. */
-size_t python_dev_json_write(void *value, char *out, size_t room);
-/* JSON text as dicts, lists, str, int, float, bool and None; raises ValueError naming the offset that broke. */
-void *python_dev_json_read(const char *text, size_t length);
-
 /* ---------------------------------------------------------------- python_dev_codec.c -- */
 
 size_t python_dev_base64_encode(const uint8_t *in, size_t length, char *out, size_t room);   /* chars, NUL added */
 long python_dev_base64_decode(const char *in, uint8_t *out, size_t room);                   /* bytes, -1 refused */
-typedef struct { uint32_t state[8]; uint64_t bytes; uint8_t block[64]; size_t used; } python_dev_sha256_t;
-void python_dev_sha256_begin(python_dev_sha256_t *hash);
-void python_dev_sha256_add(python_dev_sha256_t *hash, const void *data, size_t length);
-void python_dev_sha256_end(python_dev_sha256_t *hash, uint8_t digest[32]);
+void python_dev_sha256(const void *data, size_t length, uint8_t digest[32]);

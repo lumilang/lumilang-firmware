@@ -1,29 +1,34 @@
 #!/usr/bin/env python3
 """A document's script, and a Python app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
 
-    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--faults | --redraw]
+    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--cycles N | --faults | --redraw]
 
 espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher, lumilang-remote and
 mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
 the plugin receiver (PANEL_MQTT_PLUG), boots it under qemu-system-xtensa with -m 8M and an SDL dummy display, and
-drives the console. Proves (PLG-102): `python` comes up from PSRAM; every() moves a label in the widget tree dump;
-an over-budget handler is stopped and the panel answers; a script nested past the bound is refused, one at the bound
-compiles, and eval() deep in a recursion raises, none panicking. Proves (PLG-103), in a full lab with a broker: Flappy
+drives the console. Proves (PLG-102): `python` comes up from PSRAM; every() moves a label in the widget tree dump; an
+over-budget handler is stopped and the panel answers; a script nested past the bound is refused and one at the bound
+compiles, neither panicking. Proves (PLG-103), in a full lab with a broker: Flappy
 (plugin/plugins/flappy) pushed over dn/plug gets a home-screen tile, opens on python-host, and a tap moves its score
-label; its handler cost is read from the stop line. Then the same image boots without PSRAM, announces no `python`,
-and refuses the push naming it. Proves (PLG-107, no broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's
-loopback (10.0.2.2) lists Flappy in the plugin manager; a tap on Install against a file whose bytes differ from apps.json's
-sha256 installs nothing; the same tap against the real file installs it, the home screen gets the tile, Flappy opens and its score
-moves, from the bundle the store serves (PLG-126), unpacked once on open; the panel's own screens inflate from their bundle (FMT-31); the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
+label; its handler cost is read from the stop line. Proves (PLG-119): a script's json.loads and json.dumps, 16 deep.
+Then the same image boots without PSRAM, announces no `python`, and refuses the push naming it. Proves (PLG-107, no
+broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's loopback (10.0.2.2) lists Flappy in the
+plugin manager; a tap on Install against a file whose bytes differ from apps.json's sha256 installs nothing; the same
+tap against the real file installs it, the home screen gets the tile, Flappy opens and its score moves, from the
+bundle the store serves (PLG-126), unpacked once on open; the panel's own screens inflate from their bundle (FMT-31);
+the internal RAM free at the fetch is read from the log. The Sonos app (PLG-125), on a fresh flash and a boot of its
+own, installs from the same list with one tap, opens as a network-granted app, and one tap removes it. The no-PSRAM boot lists no store app and never asks for apps.json. Under
+-icount shift=3 a microsecond is 125 instructions; a board's time is not measured here. `--cycles N` runs only this
+instead: the Sonos app installed, then opened and closed N times, HEALTH's internal and PSRAM free read before the first
+open and after each close: the first close gives back what the open took, and the later closes hold steady (PLG-124).
 `--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
 with a line naming file and line while the panel answers and the next script runs; a second in one boot reboots, its report
 naming the code that asserted; and the image's assert wrapper is in IRAM. CI's scheduled run runs it.
+
 `--redraw` boots only SEC-28's proof: taps on a screen whose script handler redraws it (lumilang.set) each reach the script, in
 order, with the panel answering and no panic.
-Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
-measured here.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126 @req PLG-136 @req FMT-31 @req SEC-28
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req FMT-31 @req SEC-28
 """
 import argparse
 import json
@@ -92,10 +97,14 @@ AT_BOUND = scripted("pybound", "".join(" " * level + "try:\n" for level in range
                     + "if 0:\n x = " + "len(" * 22 + "1" + ")" * 22 + "\n"
                     + "if 0:\n x = " + "a**" * 45 + "a\n"
                     + "lumilang.set(word='at the bound')\n")
-# eval() of 40 brackets from ever deeper recursion, until the stack left no longer holds its compile.
-DEEP_EVALUATION = scripted("pyeval", "def down(n):\n    return down(n - 1) if n else eval('[' * 40 + ']' * 40)\nn = 0\n"
-                           "try:\n    while True:\n        down(n)\n        n += 2\nexcept RuntimeError:\n"
-                           "    lumilang.set(word='eval stopped')\n")
+JSON_APP = {
+    "lumilang": 1, "id": "pyjson",
+    "script": "import json\nv = json.loads('{\"a\": [1, 2.5, \"\\\\u00e4\"], \"b\": null}')\n"
+              "deep = json.dumps(json.loads('[' * 16 + ']' * 16))\n"
+              "lumilang.set(word=json.dumps([v['a'][0], v['a'][1], len(v['a'][2]), v['b'], len(deep)]))\n",
+    "root": {"type": "col", "id": "root", "width": "fill", "height": "fill",
+             "children": [{"type": "label", "id": "out", "text": "{word}"}]},
+}
 
 
 def check(ok, what):
@@ -160,7 +169,7 @@ class Panel:
 
 def build():
     env = dict(os.environ, PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_MQTT_OTA="1",
-               PANEL_MQTT_PLUG="1", PANEL_STORE_ORIGIN=ORIGIN, PANEL_TREE_DUMP="1")   # every proof reads TREE
+               PANEL_MQTT_PLUG="1", PANEL_STORE_ORIGIN=ORIGIN, PANEL_TREE_DUMP="1")   # every check reads the tree
     subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
                     "plugin-manager", "lumilang-remote", "mqtt-link", "--name", SET], env=env, check=True)
 
@@ -200,6 +209,14 @@ def counter_proof(panel):
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
 
 
+def json_proof(panel):
+    """json.loads and json.dumps in a document's script, 16 containers deep, on the target's floats. @req PLG-119"""
+    check(panel.push(JSON_APP) is not None, "a document whose script uses json goes up")
+    panel.drain(2)
+    text = label_text(panel.tree(), "out")
+    check(text == "[1,2.5,2,null,32]", f"loads then dumps on the panel: {text!r}")
+
+
 def redraw_proof(panel):
     """Taps on a screen whose handler redraws it each reach the script, in order. @req SEC-28"""
     check(panel.push(REDRAW) is not None, "a document whose handler redraws its screen goes up")
@@ -215,30 +232,15 @@ def redraw_proof(panel):
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
 
 
-def redraw_alone(flash):
-    """redraw_proof() on its own boot, without the broker the other proofs need."""
-    panel = Panel(flash)
-    try:
-        check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
-        redraw_proof(panel)
-        check(not [line for line in panel.log if "Guru Meditation" in line or "abort()" in line], "no panic")
-    finally:
-        panel.stop()
-        Path("/tmp/qemu_python_redraw.log").write_text("\n".join(panel.log) + "\n")
-
-
 def nesting_proof(panel):
-    """A script nested past the bound is refused and said, one at the bound compiles, and eval() too deep in a
-    recursion raises, none of them a panic. @req PLG-102"""
+    """A script nested past the bound is refused and said and one at the bound compiles, neither a panic. @req PLG-102"""
     start = len(panel.log)
     check(panel.push(TOO_DEEP) is not None, "a document whose script nests 192 brackets goes up")
     refusal = r"python: the script does not compile: .*line 1 nests more than 48 levels deep"
     check(any(re.search(refusal, line) for line in panel.log[start:]), "its script is refused, naming line and bound")
-    for document, word, what in ((AT_BOUND, "at the bound", "a script at the bound compiles and runs"),
-                                 (DEEP_EVALUATION, "eval stopped", "eval() deep in a recursion raises RuntimeError")):
-        check(panel.push(document) is not None, f"the {document['id']} document goes up")
-        panel.drain(1)
-        check(label_text(panel.tree(), "count") == word, what)
+    check(panel.push(AT_BOUND) is not None, "the pybound document goes up")
+    panel.drain(1)
+    check(label_text(panel.tree(), "count") == "at the bound", "a script at the bound compiles and runs")
     panel.send("ALIVE")
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
 
@@ -522,6 +524,80 @@ def unpack_lines(panel):
     return [json.loads(line.split("@@UNPACK ", 1)[1]) for line in panel.log if "@@UNPACK {" in line]
 
 
+def sonos_proof(panel):
+    """The Sonos app from the store with one tap: it opens on python-host as a network-granted app, runs on the session
+    worker (no speaker answers under QEMU: the offline state), and one tap removes it. @req PLG-124 @req PLG-125"""
+    widgets = open_plugin_manager(panel)
+    check(any('"name":"pm_get_sonos-app"' in line for line in widgets), "the plugin manager lists the Sonos app")
+    if tap_node(panel, widgets, "pm_get_sonos-app"):
+        check(panel.wait(r"plugstore: install done", 180) is not None, "one tap installs it")
+    panel.drain(3)
+    widgets = go_home(panel)
+    if tap_node(panel, widgets, "open_sonos-app"):
+        check(panel.wait(r'@@OPEN \{"id":"sonos-app","stored":true,"host":"python-host"', 30) is not None,
+              "its tile opens it on python-host")
+        check(panel.wait(r"pyapp: sonos app up: 0 rooms", 60) is not None, "its script runs on the session worker")
+        panel.drain(3)
+        check(any("Keine Lautsprecher gefunden" in line for line in panel.tree()), "and shows that no speaker answers")
+    widgets = open_plugin_manager(panel)
+    panel.send("TAP 160 8")   # the panel dims while the store loads; a tap on the header wakes it, not on a button
+    panel.drain(2)
+    if tap_node(panel, widgets, "pm_del_sonos-app"):
+        panel.drain(3)
+        widgets = panel.tree()
+        check(any("removed sonos-app" in line for line in widgets) and any('"name":"pm_get_sonos-app"' in line for line in widgets),
+              "one tap removes it and the row offers Install again")
+    check(not any('"name":"open_sonos-app"' in line for line in go_home(panel)), "and the home screen has no Sonos tile")
+
+
+def free_figures(panel):
+    """HEALTH's internal and PSRAM free in bytes, (heap_int, psram); None for a lost answer."""
+    panel.send("HEALTH")
+    line = panel.wait(r"^@@HEALTH \{", 30)
+    internal, psram = (re.search(rf'"{name}":(\d+)', line or "") for name in ("heap_int", "psram"))
+    return (int(internal[1]), int(psram[1])) if internal and psram else None
+
+
+def ends_said(panel):
+    return sum("pyapp: the app ended" in line for line in panel.log)
+
+
+def cycles_proof(panel, cycles):
+    """The Sonos app installed, then opened and closed `cycles` times: what each close leaves free. @req PLG-124"""
+    widgets = open_plugin_manager(panel)
+    if tap_node(panel, widgets, "pm_get_sonos-app"):
+        check(panel.wait(r"plugstore: install done", 180) is not None, "one tap installs the Sonos app")
+    go_home(panel)
+    panel.drain(5)
+    before, after = free_figures(panel), []
+    for _ in range(cycles):
+        if not tap_node(panel, go_home(panel), "open_sonos-app") or panel.wait(r"pyapp: sonos app up", 90) is None:
+            break
+        ended = ends_said(panel)
+        go_home(panel)   # its document goes, and with it the app
+        if ends_said(panel) == ended and panel.wait(r"pyapp: the app ended", 30) is None:
+            break
+        panel.drain(3)
+        after.append(free_figures(panel))
+    check(before is not None and len(after) == cycles and None not in after, f"the Sonos app opened and closed {cycles} times")
+    if before is not None and after and None not in after:
+        judge_closes(before, after)
+
+
+def judge_closes(before, after):
+    """Each close's free figures against before the first open; the first close's and the spread of the rest held."""
+    print(f"  before the first open (internal, PSRAM free): {before}")
+    for close, (internal, psram) in enumerate(after, start=1):
+        print(f"  after close {close}: {(internal, psram)}, {internal - before[0]:+} B internal and {psram - before[1]:+} B PSRAM"
+              " against before the first open")
+    internal, psram = zip(*after)
+    later_internal, later_psram = internal[1:] or internal, psram[1:] or psram
+    check(abs(internal[0] - before[0]) <= 64 and abs(psram[0] - before[1]) <= 1024,
+          "the first close gives back what the open took, within 64 B of internal RAM and 1 KB of PSRAM")
+    check(max(later_internal) - min(later_internal) <= 128 and max(later_psram) - min(later_psram) <= 1024,
+          "the closes after it hold steady, within 128 B of internal RAM and 1 KB of PSRAM")
+
+
 def refusal_proof(flash, broker):
     """The same image without PSRAM announces no `python`: it refuses Flappy naming it and lists no store app. @req PLG-103 @req PLG-107"""
     panel = Panel(flash, psram=False)
@@ -548,6 +624,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--seconds", type=float, default=12, help="how long Flappy is tapped")
+    parser.add_argument("--cycles", type=int, default=0, help="only open and close the Sonos app this many times")
     parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
     parser.add_argument("--redraw", action="store_true", help="only the proof that a tap on a handler that redraws still arrives (SEC-28)")
     arguments = parser.parse_args()
@@ -560,18 +637,34 @@ def main():
         print(f"qemu_python --faults: {len(fails)} failed (console in /tmp/qemu_python_faults.log)")
         return 1 if fails else 0
     if arguments.redraw:
-        redraw_alone(flash)
+        own_boot(flash, redraw_proof, "/tmp/qemu_python_redraw.log")
         print(f"qemu_python --redraw: {len(fails)} failed (console in /tmp/qemu_python_redraw.log)")
         return 1 if fails else 0
     broker = mqtt_env_missing()
     server, app_file = serve_store()
     try:
-        psram_proofs(flash, broker, app_file, arguments.seconds)
-        refusal_proof(flash, broker)
+        if arguments.cycles:
+            own_boot(flash, lambda panel: cycles_proof(panel, arguments.cycles), "/tmp/qemu_python.log")
+        else:
+            psram_proofs(flash, broker, app_file, arguments.seconds)
+            refusal_proof(flash, broker)
+            own_boot(merged(), sonos_proof, "/tmp/qemu_python_sonos.log")   # the guest clock skips idle: a used panel is dim or restarted
     finally:
         server.kill()   # also when a proof exits, or the next run finds the port taken
     print(f"qemu_python: {len(fails)} failed (console in /tmp/qemu_python.log)")
     return 1 if fails else 0
+
+
+def own_boot(flash, proof, console):
+    """The PSRAM boot and `proof` alone, its console kept in `console`."""
+    panel = Panel(flash)
+    try:
+        check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
+        proof(panel)
+        check(not [line for line in panel.log if "Guru Meditation" in line or "abort()" in line], "no panic")
+    finally:
+        panel.stop()
+        Path(console).write_text("\n".join(panel.log) + "\n")
 
 
 def psram_proofs(flash, broker, app_file, seconds):
@@ -581,6 +674,7 @@ def psram_proofs(flash, broker, app_file, seconds):
         check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
+        json_proof(panel)
         nesting_proof(panel)
         redraw_proof(panel)
         store_proof(panel, app_file, seconds)

@@ -41,6 +41,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -506,16 +507,75 @@ def test_a_python_app_is_listed_as_pushed_and_experimental():
         check("plugc refuses to compose it", "python app" in str(refusal), str(refusal))
 
 
+def sonos_stored_and_lead():
+    """The Sonos app's stored bytes, and the grant lead they must start with: its script's sha256. @req PLG-124"""
+    stored = plugc.python_app_bytes("sonos-app")
+    script = (plugc.python_apps()["sonos-app"]["dir"] / "sonos_app.py").read_text()
+    return stored, b'{"hardware":{"network":"' + hashlib.sha256(script.encode()).hexdigest().encode() + b'"},"'
+
+
+def test_the_sonos_app_is_listed_with_its_network_grant():
+    """PLG-124, PLG-125: the Sonos app is listed beside Flappy as a pushed python app; its stored bytes lead with the
+    network grant, bound to its script's sha256, in the one shape python-host lends; its card names the grant; any other
+    hardware key on a python app is refused at build time; apps.json carries it for the plugin-manager to install."""
+    stored, lead = sonos_stored_and_lead()
+    check("its bytes lead with the grant, the script's sha256", stored.startswith(lead), stored[:96].decode())
+    check("flappy's carry none", b'"hardware"' not in plugc.python_app_bytes("flappy"))
+    apps = plugc.python_apps()
+    original = plugc.python_apps
+    plugc.python_apps = lambda: {**apps, "sonos-app": dict(apps["sonos-app"], hardware={"network": True, "i2c": {"bus": 0, "addresses": ["0x29"]}})}
+    try:
+        plugc.python_app_bytes("sonos-app")
+        check("a python app asking for more than the network is refused", False, "it was joined")
+    except plugc.Refused as refusal:
+        check("a python app asking for more than the network is refused, naming it", "i2c" in str(refusal), str(refusal))
+    finally:
+        plugc.python_apps = original
+    with tempfile.TemporaryDirectory() as scratch:
+        out = Path(scratch)
+        catalogue = mkstore.build(out)
+        listing = json.loads((out / mkstore.SLUG / "apps.json").read_text())
+    row = next((row for row in catalogue["plugins"] if row["id"] == "sonos-app"), {})
+    check("it is listed as a pushed python app", row.get("state") == "listed" and row.get("install") == "pushed", str(row.get("state")))
+    check("its card names the network grant", "network" in (row.get("hardware") or "")
+          and "network" in mkstore.plugin_card(row), str(row.get("hardware")))
+    entry = next((app for app in listing["apps"] if app["id"] == "sonos-app"), {})
+    check("apps.json offers it with its bytes", entry.get("bytes") == len(stored)
+          and entry.get("sha256") == hashlib.sha256(stored).hexdigest(), str(entry))
+    flappy = next((app for app in listing["apps"] if app["id"] == "flappy"), {})
+    check("it requires python-net beside python, so a panel without the worker never offers it",
+          entry.get("requires") == ["python ^0.1.0", "python-net ^0.1.0"], str(entry.get("requires")))
+    check("flappy requires python alone, so older panels keep installing it",
+          flappy.get("requires") == ["python ^0.1.0"], str(flappy.get("requires")))
+    check("it runs only where the image class carries the worker (PLG-134), flappy on the quad class too",
+          entry.get("targets") == ["esp32p4", "esp32s3", "esp32s3-4mb"] and "esp32s3-4mb-quad" in flappy.get("targets", []),
+          f"{entry.get('targets')} / {flappy.get('targets')}")
+
+
+def test_python_host_reads_the_lead_plugc_writes():
+    """PLG-124: python-host's parser (HEAD, NETWORK, a 64-hex digest, TAIL) matches the lead plugc writes byte for byte;
+    a test string written by hand once agreed with a parser plugc never fed."""
+    stored, lead = sonos_stored_and_lead()
+    host = (mkstore.ROOT / "plugin" / "plugins" / "python-host" / "python_host.c").read_text()
+    shape = re.search(r'HEAD\[\] = "(.*?)", NETWORK\[\] = "(.*?)", TAIL\[\] = "(.*?)";', host)
+    expected = shape and (shape[1] + shape[2]).replace('\\"', '"').encode() + b"0" * 64 + shape[3].replace('\\"', '"').encode()
+    written = stored[:len(lead)] if stored.startswith(lead) else b""
+    check("python-host reads the lead exactly as plugc writes it",
+          bool(expected) and len(written) == len(expected) and written[:23] == expected[:23] and written[-4:] == expected[-4:],
+          f"{expected!r} vs {written!r}")
+
+
 def test_a_psram_set_names_the_image_its_target_builds():
     """PLG-103: a PSRAM set's id and version are those of the image its target builds (python-host composed in),
-    and it lists Flappy; a no-PSRAM set resolves exactly as before and lists no app."""
+    and it lists Flappy and the Sonos app; a no-PSRAM set resolves exactly as before and lists no app."""
     store = json.loads(mkstore.STORE.read_text())
     for row in store["sets"]:
         entry = mkstore.set_entry(row, {}, {})
         plain = plugc.set_id(plugc.resolve(row["plugins"]), row["target"])
         psram = plugc.target(row["target"]).get("psram_bytes", 0) > 0
         if psram:
-            check(f"{row['name']} ({row['target']}) lists flappy", entry.get("apps") == ["flappy"], str(entry.get("apps")))
+            check(f"{row['name']} ({row['target']}) lists flappy and sonos-app", entry.get("apps") == ["flappy", "sonos-app"],
+                  str(entry.get("apps")))
             check(f"{row['name']} names the image python-host is composed into", entry.get("set_id") != plain
                   and "python-host" in " ".join(entry["resolved"]["plugins"]), str(entry.get("set_id")))
         else:
@@ -524,6 +584,19 @@ def test_a_psram_set_names_the_image_its_target_builds():
 
 
 # @req OTA-1
+def test_the_android_app_preinstalls_only_apps_it_can_open():
+    """PLG-103: the APK carries no network app, whose session worker the Android build lacks (PLG-124)."""
+    sys.path.insert(0, str(ROOT / "android"))
+    import mkapk
+    with tempfile.TemporaryDirectory() as scratch:
+        mkapk.BUILD = Path(scratch)
+        carried = mkapk.seed_apps_source(plugc.resolve(["python-host"]), "seed").read_text()
+    seeded = sorted(re.findall(r'^    \{"([a-z0-9-]+)", ', carried, re.MULTILINE))
+    openable = sorted(pid for pid, app in plugc.python_apps().items() if not plugc.network_granted(app))
+    check("the APK preinstalls the apps it can open, no network app among them", "flappy" in seeded and seeded == openable,
+          f"preinstalled {seeded}")
+
+
 def test_an_esp32p4_channel_names_its_table_and_no_other_does():
     """OTA-11: a set channel for the P4 names the P4's table, so a P4 on the S3's table refuses it before any download;
     every other target's names none, as every channel did before."""
@@ -672,7 +745,10 @@ def main():
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
+               test_the_sonos_app_is_listed_with_its_network_grant,
+               test_python_host_reads_the_lead_plugc_writes,
                test_a_psram_set_names_the_image_its_target_builds,
+               test_the_android_app_preinstalls_only_apps_it_can_open,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
