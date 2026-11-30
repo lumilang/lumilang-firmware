@@ -9,6 +9,7 @@
 #include "draw/sw/blend/lv_draw_sw_blend_private.h"
 #include "draw/sw/blend/lv_draw_sw_blend_to_rgb565.h"
 #include "lv_blend_pie.h"
+#include "color_fill_rgb565.h"
 #include "../../../../tools/bench_counter.h"
 
 #ifndef PIE_CASES
@@ -26,7 +27,6 @@ static uint32_t rnd(uint32_t n)
     s_seed = s_seed * 1664525u + 1013904223u;
     return (s_seed >> 8) % n;
 }
-
 
 enum { FILL, OPA, MASK, COPY, ROW, KINDS };
 static const char *const NAME[KINDS] = { "fill", "opa", "mask", "copy", "row" };
@@ -51,7 +51,7 @@ static void draw(int kind, uint16_t *buf, bool pie, int32_t x0, int32_t w, int32
     lv_blend_pie_force(pie);
     uint32_t start = region_open();
     if (kind == COPY) lv_draw_sw_blend_image_to_rgb565(&d);
-    else if (kind != ROW || !pie || !lv_blend_pie_rows(buf + x0, w, 1, 0, c, opa)) lv_draw_sw_blend_color_to_rgb565(&f);
+    else if (kind != ROW || !pie || !lv_blend_pie_on() || !lv_blend_pie_rows(buf + x0, w, 1, 0, c, opa)) lv_draw_sw_blend_color_to_rgb565(&f);
     s_ins[kind][pie] += region_close(start, "PIE", NAME[kind]);
 }
 
@@ -126,7 +126,15 @@ void app_main(void)
         for (int i = 0; i < (int) (sizeof W / sizeof W[0]); i++, n++)
             one(k, W[i], (i * 7 + k * 3) % 16, EDGE[(i + k) % (int) sizeof EDGE]);
     for (; n < PIE_CASES; n++) one(-1, 0, 0, -1);
+    /* An empty area reaches the vector hook before color_fill_rgb565()'s empty test: lv_blend_pie_rows() bounds its rows. */
     uint32_t bad = 0;
+    for (int empty = 0; empty < 4; empty++) {
+        for (int pixel = 0; pixel < PX; pixel++) s_a[pixel] = 0xA5A5;
+        lv_blend_pie_force(true);
+        color_fill_rgb565(s_a + 8, 32, -(empty & 1), 128, 0x1234, empty & 2 ? LV_OPA_COVER : LV_OPA_50, false, true);
+        for (int pixel = 0; pixel < PX; pixel++) bad += s_a[pixel] != 0xA5A5;
+    }
+    printf("@@PIE empty areas wrote %lu pixels\n", (unsigned long) bad);
     for (int k = 0; k < KINDS; k++) {
         bad += s_bad[k];
         printf("@@PIE %s cases %lu bad %lu px %llu instr pie %llu scalar %llu\n", NAME[k], (unsigned long) s_n[k],

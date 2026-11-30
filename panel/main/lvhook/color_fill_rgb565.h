@@ -88,8 +88,8 @@ static inline __attribute__((always_inline)) void color_fill_rgb565(uint16_t *pi
                                                                     bool swapped, bool area)
 {
     if (!area) height = 1;   /* a span is one row, whatever was passed; its rows below bound an empty one */
-    else if (width <= 0 || height <= 0) return;   /* an empty area writes nothing (colour_fill_empty) */
-    if (!swapped && LV_DRAW_SW_COLOR_FILL_RGB565(pixels, width, height, stride, colour, opacity, area)) return;
+    if (!swapped && LV_DRAW_SW_COLOR_FILL_RGB565(pixels, width, height, stride, colour, opacity, area)) return;   /* 16 px and more */
+    if (area && (width <= 0 || height <= 0)) return;   /* an empty area writes nothing (colour_fill_empty) */
     if (stride == width * 2) {   /* back-to-back rows are one run; the hook above saw the rows LVGL's hooks saw */
         width *= height;
         height = 1;

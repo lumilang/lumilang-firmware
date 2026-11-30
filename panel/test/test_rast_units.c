@@ -1,4 +1,5 @@
 /* UI-181: two draw units drawing at once draw the pictures each draws alone, and a draw leaves no scratch held.
+ * UI-93: a span writer gives every pixel format it writes the size LVGL's buffers hold it in.
  *
  *     python3 panel/test/test_rast_units.py
  */
@@ -12,6 +13,7 @@
 #include "lumilang_records_rig.h"
 
 void lumilang_raster_debug(lv_layer_t *layer, int32_t side, int variant);   /* LUMILANG_TEST_HOOKS */
+int32_t lumilang_raster_format_debug(lv_color_format_t format);   /* LUMILANG_TEST_HOOKS */
 
 #define ROUNDS 300
 #define SIDES 3
@@ -55,9 +57,25 @@ static void *unit_run(void *arg)
     return NULL;
 }
 
+/* UI-93: whether a span writer sizes a pixel of some format otherwise than LVGL's buffers do, or writes none itself. */
+static int formats_sized_unlike(void)
+{
+    int written = 0, sized_unlike = 0;
+    for (int format = 0; format < 256; format++) {   /* a draw buffer's header holds its format in 8 bits */
+        int32_t bytes = lumilang_raster_format_debug((lv_color_format_t) format);
+        written += bytes != 0;
+        if (bytes && bytes != lv_color_format_get_size((lv_color_format_t) format)) {
+            printf("FAIL format 0x%02x: a span writes %d B a pixel, LVGL holds %d B\n", format, (int) bytes, lv_color_format_get_size((lv_color_format_t) format));
+            sized_unlike++;
+        }
+    }
+    printf("%s %d formats a span writes itself, %d of them sized unlike LVGL\n", sized_unlike || !written ? "FAIL" : "PASS", written, sized_unlike);
+    return sized_unlike || !written;
+}
+
 int main(void)
 {
-    printf("UI-181 - two draw units draw what one draws\n\n");
+    printf("UI-181 - two draw units draw what one draws; UI-93 - a span sizes a pixel as LVGL does\n\n");
     rig_boot(240, 240);
     int fails = 0;
     static const int32_t SIDE[SIDES] = { 24, 64, 128 };
@@ -90,6 +108,7 @@ int main(void)
     size_t left = mallinfo2().uordblks - held;
     printf("%s a draw of 128 px leaves %zu B held\n", left ? "FAIL" : "PASS", left);
     fails += left != 0;
-    printf("\nUI-181: %d failure(s)\n", fails);
+    fails += formats_sized_unlike();
+    printf("\nUI-181, UI-93: %d failure(s)\n", fails);
     return fails ? 1 : 0;
 }

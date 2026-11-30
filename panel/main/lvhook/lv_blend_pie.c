@@ -13,7 +13,7 @@ void pie565_mask16(uint16_t *d, uint32_t n16, const uint8_t *m, const uint16_t *
 
 #define PIE_MIN 16   /* a shorter row stays scalar: its head, tail and call cost what the vectors save */
 
-static int8_t s_on = -1;   /* not checked yet */
+int8_t lv_blend_pie_state = -1;   /* not checked yet; lv_blend_pie.h reads it inline */
 
 /* LVGL's RGB565 mix (LV_COLOR_MIX_16_TO_16_PREPARED) at m = (opa + 4) >> 3. */
 static inline uint16_t mix(uint16_t fg, uint16_t bg, uint32_t m)
@@ -144,19 +144,19 @@ static __attribute__((noinline, cold)) bool check(void)
 
 bool lv_blend_pie_ok(void)
 {
-    if (s_on < 0) s_on = check();
-    return s_on > 0;
+    if (lv_blend_pie_state < 0) lv_blend_pie_state = check();
+    return lv_blend_pie_state > 0;
 }
 
 void lv_blend_pie_force(bool on)
 {
-    s_on = on;
+    lv_blend_pie_state = on;
 }
 
 int lv_blend_pie_fill_mask(lv_draw_sw_blend_fill_dsc_t *dsc)
 {
     int32_t w = dsc->dest_w, h = dsc->dest_h, stride = dsc->dest_stride;
-    if (w < PIE_MIN || !lv_blend_pie_ok()) return LV_RESULT_INVALID;
+    if (w < PIE_MIN || !lv_blend_pie_on()) return LV_RESULT_INVALID;
     uint16_t c = lv_color_to_u16(dsc->color), k[14];
     const uint8_t *mk = dsc->mask_buf;
     uint8_t *row = dsc->dest_buf;
@@ -168,7 +168,7 @@ int lv_blend_pie_fill_mask(lv_draw_sw_blend_fill_dsc_t *dsc)
 int lv_blend_pie_copy(lv_draw_sw_blend_image_dsc_t *dsc)
 {
     int32_t w = dsc->dest_w, h = dsc->dest_h;
-    if (w < PIE_MIN || !lv_blend_pie_ok()) return LV_RESULT_INVALID;
+    if (w < PIE_MIN || !lv_blend_pie_on()) return LV_RESULT_INVALID;
     uint8_t *d = dsc->dest_buf;
     const uint8_t *s = dsc->src_buf;
     for (int32_t y = 0; y < h; y++, d += dsc->dest_stride, s += dsc->src_stride) row_copy((uint16_t *) d, (const uint16_t *) s, w);
@@ -177,7 +177,6 @@ int lv_blend_pie_copy(lv_draw_sw_blend_image_dsc_t *dsc)
 
 bool lv_blend_pie_rows(uint16_t *pixels, int32_t width, int32_t height, int32_t stride, uint16_t colour, uint8_t opacity)
 {
-    if (!lv_blend_pie_ok()) return false;
     uint32_t weight = (opacity + 4u) >> 3;
     uint16_t table[12];
     if (opacity >= LV_OPA_MAX || weight == 32) {
