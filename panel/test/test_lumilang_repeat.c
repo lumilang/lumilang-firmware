@@ -575,6 +575,45 @@ static void a_patch_that_brings_the_wrong_kind_is_counted_too(void)
     else passed();
 }
 
+/* `lamp_0`'s instance is on and `lamp_1`'s off. */
+static const char *DOC_REPEAT_WHILE =
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":2,\"binding\":{\"on\":{\"$\":\"levels\"}},\"children\":["
+      "{\"type\":\"box\",\"id\":\"lamp\",\"width\":40,\"height\":40,"
+       "\"while\":[{\"state\":\"{on}\",\"background-color\":\"danger\"}]}]}]}}";
+#define LAMPS_STATE "{\"levels\":[1,0]}"
+
+/* The pixel at the centre of the shown record `id`; 0 when none is shown. */
+static uint16_t centre_pixel(const char *id)
+{
+    lumilang_dump_record_t row;
+    return rig_record(id, &row) ? rig_pixel((row.area.x1 + row.area.x2) / 2, (row.area.y1 + row.area.y2) / 2) : 0;
+}
+
+static void lamps_differ(const char *what)
+{
+    start(what);
+    if (!shown("lamp_0") || !shown("lamp_1")) broke("the lamps are not shown");
+    else if (centre_pixel("lamp_0") == centre_pixel("lamp_1")) broke("both lamps are %04x", centre_pixel("lamp_0"));
+    else passed();
+}
+
+/* A read in the screen before's document finds no such binding, or leaves its memory: only ASan sees that, in fuzz_doc. */
+static void a_while_reads_its_repeat_binding_in_its_own_document(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_OTHER, "{}", &report);
+    rig_load(DOC_REPEAT_WHILE, LAMPS_STATE, &report);
+    lamps_differ("a `while` naming a repeat binding holds from the build, after another screen");
+
+    world();
+    rig_load(DOC_OTHER, "{}", &report);
+    rig_sheet_load(DOC_REPEAT_WHILE, LAMPS_STATE, &report);
+    rig_run(rig_now() + 5);
+    lamps_differ("and in a sheet over another screen");
+}
+
 int main(void)
 {
     printf("UI-51 - a `repeat` node expands its children N times in place\n\n");
@@ -595,6 +634,7 @@ int main(void)
     a_state_value_of_another_kind_is_counted_where_it_is_read();
     a_state_value_of_another_kind_reads_the_default_of_its_place();
     a_patch_that_brings_the_wrong_kind_is_counted_too();
+    a_while_reads_its_repeat_binding_in_its_own_document();
 
     printf("\nUI-51: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
