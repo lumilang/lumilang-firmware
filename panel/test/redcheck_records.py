@@ -1563,17 +1563,17 @@ MUTATIONS = {
             (FOCUS, '    return tree_layers_back();   /* @req UI-111 */',
              '    return false;   /* @req UI-111 */')]),
         ("a touch panel's back does the same", "a touch panel's back does the same", [
-            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
-             '    return lumilang_keyboard_back();')]),
+            (FOCUS, '    bool took = lumilang_keyboard_back() || tree_layers_back();',
+             '    bool took = lumilang_keyboard_back();')]),
         ("a layer dismissed by its own button is not back's: the app's back", "a layer dismissed by its own button is not back's", [
             (TREE_VALUES, '    *asked = lumiv_is_str(dismiss) && lumiv_vocab(dismiss) == LUMIVV_TAP_OUTSIDE;',
              '    *asked = lumiv_is_str(dismiss);')]),
         ("a touch panel's back closes the keyboard first", "a touch panel's back closes the keyboard first", [
-            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
-             '    return tree_layers_back();')]),
+            (FOCUS, '    bool took = lumilang_keyboard_back() || tree_layers_back();',
+             '    bool took = tree_layers_back();')]),
         ("and with nothing up, back is the app's", "and with nothing up, back is the app's", [
-            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
-             '    return lumilang_keyboard_back() || tree_layers_back() || true;')]),
+            (FOCUS, '    bool took = lumilang_keyboard_back() || tree_layers_back();',
+             '    bool took = lumilang_keyboard_back() || tree_layers_back() || true;')]),
         ('five steps in 1.3 s, none for the release', 'five steps in 1.3 s, none for the release', [
             (ACTION, '#define LUMILANG_REPEAT_MS  200u',
              '#define LUMILANG_REPEAT_MS  100u')]),

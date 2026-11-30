@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A document's script, and a Python app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
 
-    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--faults]
+    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--faults | --redraw]
 
 espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher, lumilang-remote and
 mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
@@ -18,10 +18,12 @@ moves, from the bundle the store serves (PLG-126), unpacked once on open; the pa
 `--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
 with a line naming file and line while the panel answers and the next script runs; a second in one boot reboots, its report
 naming the code that asserted; and the image's assert wrapper is in IRAM. CI's scheduled run runs it.
+`--redraw` boots only SEC-28's proof: taps on a screen whose script handler redraws it (lumilang.set) each reach the script, in
+order, with the panel answering and no panic.
 Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
 measured here.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126 @req PLG-136 @req FMT-31
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126 @req PLG-136 @req FMT-31 @req SEC-28
 """
 import argparse
 import json
@@ -60,6 +62,12 @@ COUNTER = {
     "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "spin"},
              "children": [{"type": "label", "id": "count", "text": "{word}"}]},
 }
+
+# A tap whose handler redraws the screen at once (SEC-28): the event reaches the script after the input call returns.
+REDRAW = {"lumilang": 1, "id": "pyredraw",
+          "script": "n = 0\ndef bump():\n    global n\n    n += 1\n    lumilang.set(word='bumped ' + str(n))\nlumilang.on('bump', bump)\n",
+          "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "bump"},
+                   "children": [{"type": "label", "id": "count", "text": "{word}"}]}}
 
 # super() over a tuple of classes fails MicroPython v1.27's own check at py/objtype.c:1358 (PLG-136).
 FAULTY_TOP = {"lumilang": 1, "id": "pyfaulttop", "script": "lumilang.set(word='before')\nsuper((object,), 1).x\n",
@@ -190,6 +198,33 @@ def counter_proof(panel):
     check(stopped is not None, "a handler past its budget is stopped and said")
     panel.send("ALIVE")
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
+
+
+def redraw_proof(panel):
+    """Taps on a screen whose handler redraws it each reach the script, in order. @req SEC-28"""
+    check(panel.push(REDRAW) is not None, "a document whose handler redraws its screen goes up")
+    panel.drain(2)
+    tap_awake(panel)
+    for tap in range(1, 6):
+        if tap > 1:
+            panel.send("TAP 160 120")
+        panel.drain(2)
+        shown = label_text(panel.tree(), "count")
+        check(shown == f"bumped {tap}", f"tap {tap} reached the handler, which redrew the screen: {shown!r}")
+    panel.send("ALIVE")
+    check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
+
+
+def redraw_alone(flash):
+    """redraw_proof() on its own boot, without the broker the other proofs need."""
+    panel = Panel(flash)
+    try:
+        check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
+        redraw_proof(panel)
+        check(not [line for line in panel.log if "Guru Meditation" in line or "abort()" in line], "no panic")
+    finally:
+        panel.stop()
+        Path("/tmp/qemu_python_redraw.log").write_text("\n".join(panel.log) + "\n")
 
 
 def nesting_proof(panel):
@@ -514,6 +549,7 @@ def main():
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--seconds", type=float, default=12, help="how long Flappy is tapped")
     parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
+    parser.add_argument("--redraw", action="store_true", help="only the proof that a tap on a handler that redraws still arrives (SEC-28)")
     arguments = parser.parse_args()
     if not arguments.no_build:
         build()
@@ -522,6 +558,10 @@ def main():
         wrapper_in_iram()
         fault_proofs(flash)
         print(f"qemu_python --faults: {len(fails)} failed (console in /tmp/qemu_python_faults.log)")
+        return 1 if fails else 0
+    if arguments.redraw:
+        redraw_alone(flash)
+        print(f"qemu_python --redraw: {len(fails)} failed (console in /tmp/qemu_python_redraw.log)")
         return 1 if fails else 0
     broker = mqtt_env_missing()
     server, app_file = serve_store()
@@ -542,6 +582,7 @@ def psram_proofs(flash, broker, app_file, seconds):
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
         nesting_proof(panel)
+        redraw_proof(panel)
         store_proof(panel, app_file, seconds)
         former_proof(panel, app_file, seconds)
         if broker:

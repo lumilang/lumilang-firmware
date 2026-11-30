@@ -22,7 +22,6 @@ forward: render_tree_doc
 forward: s3_build
 forward: shapes_cache_stale
 forward: shapes_snap_forget
-forward: shapes_state
 forward: shapes_track
 forward: truthy
 forward: value_number
