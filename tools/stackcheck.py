@@ -29,6 +29,8 @@ SKIPPED = re.compile(r"(^|/)(test|tests|host|managed_components|sets|build[^/]*)
 
 # file -> why its PSRAM-stack task never reaches flash. A new line needs a reader's agreement.
 ALLOWED = {
+    "panel/main/panel_input.c": "the touch sampler; tools/stackbound.json's `touch` is a psram task, so CI's stackbound check "
+                                "fails when its call graph reaches flash or the cache-off entry (DEV-54)",
     "plugin/caps/cap_python/cap_python.c": "runs the interpreter and host callbacks into plugin state; no file, NVS or partition access",
     "plugin/caps/cap_python/python_dev_session.c": "the dev session's worker (the interpreter) and its http task "
                                                    "(cap_https_request_stream, esp_http_client and TLS); no file, NVS or "

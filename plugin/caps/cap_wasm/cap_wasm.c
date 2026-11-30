@@ -81,6 +81,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 #include "wasm_export.h"
 
@@ -182,26 +183,67 @@ static SemaphoreHandle_t s_job, s_done, s_lock;
 static void (*s_fn)(void *);
 static void *s_arg;
 static bool s_up;
+static bool s_worker_up;    /* under s_lock: a worker thread exists */
+static unsigned s_modules;  /* open modules, counted on the worker; with none after a job, the worker ends */
+
+/* The plug runtime's stack watch, when the image links it (a cap does not depend on plug). @req DEV-54 */
+extern void plug_stack_watch(const char *label, void *task, uint32_t size) __attribute__((weak));
+extern void plug_stack_unwatch(void *task) __attribute__((weak));
 
 static void *worker(void *unused)
 {
     (void) unused;
+    void *self = xTaskGetCurrentTaskHandle();
+    if (plug_stack_watch) {
+        plug_stack_watch("wasm", self, WORKER_STACK);
+    }
     for (;;) {
         xSemaphoreTake(s_job, portMAX_DELAY);
         s_fn(s_arg);
+        if (s_modules == 0) {
+            break;
+        }
         xSemaphoreGive(s_done);
     }
+    if (plug_stack_unwatch) {
+        plug_stack_unwatch(self);
+    }
+    s_worker_up = false;
+    xSemaphoreGive(s_done);   /* last: nothing of this thread is touched after it */
     return NULL;
 }
 
-static void on_worker(void (*fn)(void *), void *arg)
+/* Under s_lock. @req DEV-54: the worker exists only while a module is open, or a call is on its way to it. */
+static bool worker_start(void)
+{
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, WORKER_STACK);
+    pthread_t tid;
+    int err = pthread_create(&tid, &attr, worker, NULL);
+    pthread_attr_destroy(&attr);
+    if (err != 0) {
+        ESP_LOGE(TAG, "no worker thread (%d)", err);
+        return false;
+    }
+    pthread_detach(tid);
+    s_worker_up = true;
+    return true;
+}
+
+/* False when no worker could start: the job did not run. */
+static bool on_worker(void (*job)(void *), void *context)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    s_fn = fn;
-    s_arg = arg;
-    xSemaphoreGive(s_job);
-    xSemaphoreTake(s_done, portMAX_DELAY);
+    bool ran = s_worker_up || worker_start();
+    if (ran) {
+        s_fn = job;
+        s_arg = context;
+        xSemaphoreGive(s_job);
+        xSemaphoreTake(s_done, portMAX_DELAY);
+    }
     xSemaphoreGive(s_lock);
+    return ran;
 }
 
 /* ---- the allocator ---------------------------------------------------- */
@@ -548,21 +590,8 @@ esp_err_t cap_wasm_up(void)
         return ESP_FAIL;
     }
 
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, WORKER_STACK);
-    pthread_t tid;
-    int err = pthread_create(&tid, &attr, worker, NULL);
-    pthread_attr_destroy(&attr);
-    if (err != 0) {
-        ESP_LOGE(TAG, "no worker thread (%d)", err);
-        wasm_runtime_destroy();
-        return ESP_ERR_NO_MEM;
-    }
-    pthread_detach(tid);
-
     s_up = true;
-    ESP_LOGI(TAG, "runtime up (interpreter, system allocator, one worker)");
+    ESP_LOGI(TAG, "runtime up (interpreter, system allocator, a worker while a module is open)");
     return ESP_OK;
 }
 
@@ -795,6 +824,7 @@ static void do_open(void *arg)
     t3 = mark();
     report_open(j->len, &t0, &t1, &t2, &t3);
     j->out = app;
+    s_modules++;
 }
 
 cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
@@ -1184,6 +1214,7 @@ bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
 static void do_close(void *arg)
 {
     cap_wasm_app_t *app = arg;
+    s_modules--;   /* counted on the worker, which ends after this job when it reaches 0 */
     /* The ordinary path to the same release fault() uses: a resource a
      * well-behaved module already released itself is already untracked and
      * this finds nothing; one it forgot, or never got the chance to (the

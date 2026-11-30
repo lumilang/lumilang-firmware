@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board_io_i2c.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lumilang.h"
@@ -607,5 +608,12 @@ void panel_input_start(esp_lcd_touch_handle_t touch, i2c_master_bus_handle_t bus
      * is what preempts a redraw, and the core split is what keeps the
      * sampler off the one that is busy rendering. Its stack is
      * TOUCH_STACK, bounded above; it reports nothing and never allocates. */
+#if CONFIG_SPIRAM && CONFIG_IDF_TARGET_ESP32S3
+    /* In PSRAM, internal as the fallback: stackbound.json's psram `touch` proves it on the esp32s3 build. @req DEV-54 */
+    if (xTaskCreatePinnedToCoreWithCaps(touch_task, "touch", TOUCH_STACK, NULL, 6, &s_touch_task, 1,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        return;
+    }
+#endif
     xTaskCreatePinnedToCore(touch_task, "touch", TOUCH_STACK, NULL, 6, &s_touch_task, 1);
 }

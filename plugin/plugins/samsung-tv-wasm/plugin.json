@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "TV channel",
   "kind": "app",
+  "control_stack": 12288,
   "component": "samsung_tv_wasm",
   "symbol": "samsung_tv_wasm_api",
   "icon": "",

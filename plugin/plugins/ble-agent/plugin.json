@@ -4,6 +4,7 @@
   "version": "0.3.0",
   "title": "BLE agent",
   "kind": "library",
+  "control_stack": 12288,
   "component": "ble_agent",
   "symbol": "ble_agent_api",
   "summary": "Experimental. Answers BLESCAN and BLECONN on the control channel: a BLE scan of 1 to 30 s, passive unless the line asks for active (which transmits scan requests), and one connection to a peripheral the OPEN line's grant names (discovery, read, write, subscribe, notifications by cursor), every answer one JSON line. Composed only into a set that names it.",

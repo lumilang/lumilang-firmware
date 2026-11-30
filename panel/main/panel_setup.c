@@ -15,6 +15,8 @@
 #endif
 #if defined(ESP_PLATFORM) && SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_select.h"
+#include "driver/uart_select.h"
 #include "esp_private/esp_gpio_reserve.h"
 #include "esp_rom_gpio.h"
 #include "soc/uart_pins.h"
@@ -51,6 +53,9 @@
 #include "esp_psram.h"
 #endif
 #include "store_url.h"
+#include "plug.h"
+
+extern void plug_stack_watch(const char *label, void *task, uint32_t size) __attribute__((weak));
 
 /* cap_keep ships with the capability; weak so an image without it links. */
 __attribute__((weak)) esp_err_t cap_keep_get(const char *plugin, const char *key,
@@ -1586,15 +1591,15 @@ bool panel_setup_feed(const char *line)
     return true;
 }
 
-static int read_uart(uint8_t *ch)
+static int read_uart(uint8_t *bytes, size_t count, TickType_t wait)
 {
-    return uart_read_bytes(SETUP_UART, ch, 1, portMAX_DELAY);
+    return uart_read_bytes(SETUP_UART, bytes, count, wait);
 }
 
 #ifdef SETUP_NATIVE_USB
-static int read_usb(uint8_t *ch)
+static int read_usb(uint8_t *bytes, size_t count, TickType_t wait)
 {
-    return usb_serial_jtag_read_bytes(ch, 1, portMAX_DELAY);
+    return usb_serial_jtag_read_bytes(bytes, count, wait);
 }
 #endif
 
@@ -1606,39 +1611,106 @@ void panel_setup_console_seen(bool *u0, bool *usj)
     *usj = s_typed_usj;
 }
 
+/* One console's line in the making; static so one task's stack holds a line for neither (DEV-21's `restore` bound). */
+typedef struct {
+    int (*read)(uint8_t *bytes, size_t count, TickType_t wait);
+    volatile bool *typed;
+    char line[SETUP_LINE_MAX];
+    size_t length;
+    bool too_long;
+} console_t;
+
+#ifdef SETUP_NATIVE_USB
+#define CONSOLES 2   /* UART0 and the chip's own USB */
+#else
+#define CONSOLES 1
+#endif
+static console_t s_console[CONSOLES];
+static size_t s_consoles;
+static TaskHandle_t s_console_task;
+
+static void console_feed(console_t *console, uint8_t byte)
+{
+    if (byte == '\r') {
+        return;
+    }
+    if (byte == '\n' && console->too_long) {
+        xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
+        line_refused();
+        xSemaphoreGive(s_dispatch_lock);
+        console->length = 0;
+        console->too_long = false;
+    } else if (byte == '\n') {
+        console->line[console->length] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
+        if (bfp_line_looks_typed(console->line)) {   /* @req HW-34: con.u0 / con.usj */
+            *console->typed = true;
+        }
+        xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
+        dispatch(console->line);
+        xSemaphoreGive(s_dispatch_lock);
+        console->length = 0;
+    } else if (console->length < sizeof(console->line) - 1) {
+        console->line[console->length++] = (char) byte;
+    } else {
+        console->too_long = true;
+    }
+}
+
+#ifdef SETUP_NATIVE_USB
+static void wake_on_uart(uart_port_t port, uart_select_notif_t what, BaseType_t *woken)
+{
+    (void) port;
+    if (what == UART_SELECT_READ_NOTIF && s_console_task) {
+        vTaskNotifyGiveFromISR(s_console_task, woken);
+    }
+}
+
+static void wake_on_usb(usj_select_notif_t what, int *woken)
+{
+    BaseType_t higher = pdFALSE;
+    if (what == USJ_SELECT_READ_NOTIF && s_console_task) {
+        vTaskNotifyGiveFromISR(s_console_task, &higher);
+    }
+    *woken |= higher;
+}
+#endif
+
+/* Both consoles on one task: one blocks in its read, two are woken by either driver's receive interrupt. @req DEV-54 */
 static void setup_task(void *arg)
 {
-    int (*read_byte)(uint8_t *) = (int (*)(uint8_t *)) arg;
-    char line[SETUP_LINE_MAX];
-    size_t len = 0;
-    bool too_long = false;
-
+    (void) arg;
+    TickType_t wait = s_consoles == 1 ? portMAX_DELAY : 0;
     for (;;) {
-        uint8_t ch;
-        if (read_byte(&ch) != 1 || ch == '\r') {
-            continue;
-        }
-        if (ch == '\n' && too_long) {
-            xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
-            line_refused();
-            xSemaphoreGive(s_dispatch_lock);
-            len = 0;
-            too_long = false;
-        } else if (ch == '\n') {
-            line[len] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
-            if (bfp_line_looks_typed(line)) {   /* @req HW-34: con.u0 / con.usj */
-                *(read_byte == read_uart ? &s_typed_u0 : &s_typed_usj) = true;
+        bool got = false;
+        for (size_t index = 0; index < s_consoles; index++) {
+            uint8_t bytes[32];
+            int got_now = s_console[index].read(bytes, sizeof(bytes), wait);
+            for (int at = 0; at < got_now; at++) {
+                console_feed(&s_console[index], bytes[at]);
             }
-            xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
-            dispatch(line);
-            xSemaphoreGive(s_dispatch_lock);
-            len = 0;
-        } else if (len < sizeof(line) - 1) {
-            line[len++] = (char) ch;
-        } else {
-            too_long = true;
+            got |= got_now > 0;
+        }
+        if (!got && wait == 0) {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));   /* the timeout only covers a lost wake */
         }
     }
+}
+
+/* The one console task, once the consoles are known. */
+static void console_start(void)
+{
+    if (!s_consoles || xTaskCreate(setup_task, "panel_setup", 6144, NULL, 4, &s_console_task) != pdPASS) {
+        return;
+    }
+    if (plug_stack_watch) {   /* weak: a host test links this file without the plug runtime */
+        plug_stack_watch("setup", s_console_task, 6144);
+    }
+#ifdef SETUP_NATIVE_USB
+    if (s_consoles == 2) {
+        uart_set_select_notif_callback(SETUP_UART, wake_on_uart);
+        usb_serial_jtag_set_select_notif_callback(wake_on_usb);
+    }
+#endif
 }
 
 void panel_setup_start(const panel_config_t *config)
@@ -1662,7 +1734,7 @@ void panel_setup_start(const panel_config_t *config)
 #endif
     /* 6144: tools/stackbound.json's `restore` holds `setup restore` to it with 25% spare (DEV-21). */
     if (uart_console && uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) == ESP_OK) {
-        xTaskCreate(setup_task, "panel_setup", 6144, (void *) read_uart, 4, NULL);
+        s_console[s_consoles++] = (console_t) {.read = read_uart, .typed = &s_typed_u0};
     } else if (uart_console) {
         ESP_LOGW(TAG, "console uart install failed");
     }
@@ -1670,11 +1742,12 @@ void panel_setup_start(const panel_config_t *config)
     /* The default 256-byte ring drops the middle of a burst without a sound. @req HW-147 */
     usb_serial_jtag_driver_config_t usb = {.tx_buffer_size = 256, .rx_buffer_size = 2 * SETUP_LINE_MAX};
     if (usb_serial_jtag_is_driver_installed() || usb_serial_jtag_driver_install(&usb) == ESP_OK) {
-        xTaskCreate(setup_task, "panel_setup_usb", 6144, (void *) read_usb, 4, NULL);
+        s_console[s_consoles++] = (console_t) {.read = read_usb, .typed = &s_typed_usj};
     } else {
         ESP_LOGW(TAG, "native USB input unavailable - setup lines must come over UART0");
     }
 #endif
+    console_start();
 }
 
 #define UNSET_PERIOD_MS 5000

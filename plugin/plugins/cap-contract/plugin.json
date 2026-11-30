@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Capability contract",
   "kind": "library",
+  "control_stack": 12288,
   "component": "cap_contract",
   "symbol": "cap_contract_api",
   "summary": "Runs the capability contract against the real capabilities, on the device, so the host harness's doubles can be held to the same answers.",

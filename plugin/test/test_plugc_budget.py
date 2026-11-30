@@ -102,5 +102,41 @@ class TargetDefinesAreAlwaysExplicit(unittest.TestCase):
         self.assertIn("-DCAP_PYTHON_SESSION=0 ", self.flags({"chip": "esp32s3"}))
 
 
+
+class ControlStack(unittest.TestCase):
+    """@req DEV-54: mqtt-link's task is sized from the set's declared verbs, and a verb without a declaration is refused."""
+
+    def plugin(self, root, pid, source, **declared):
+        folder = Path(root) / pid
+        folder.mkdir()
+        (folder / f"{pid}.c").write_text(source)
+        return {"id": pid, "dir": folder, **declared}
+
+    def test_measured_chip_and_quiet_set_get_the_floor(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            quiet = self.plugin(root, "quiet", "/* cap_control_register() is only named here */\nint x;\n")
+            self.assertEqual(plugc.control_stack([quiet], "esp32s3"), 6144)
+            self.assertEqual(plugc.control_stack([quiet], "esp32c3"), 12288)
+
+    def test_a_declared_verb_raises_it(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            deep = self.plugin(root, "deep", 'void f(void) { cap_control_register("X", 0); }\n', control_stack=12288)
+            self.assertEqual(plugc.control_stack([deep], "esp32s3"), 12288)
+
+    def test_an_undeclared_verb_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            bare = self.plugin(root, "bare", 'void f(void) { cap_control_register ("X", 0); }\n')
+            with self.assertRaises(plugc.Refused):
+                plugc.control_stack([bare], "esp32s3")
+
+    def test_every_plugin_in_the_tree_declares_what_it_registers(self):
+        import json
+        for manifest in sorted((ROOT / "plugin" / "plugins").glob("*/plugin.json")):
+            plugin = {**json.loads(manifest.read_text()), "dir": manifest.parent}
+            plugc.control_stack([plugin], "esp32s3")
+
 if __name__ == "__main__":
     unittest.main()

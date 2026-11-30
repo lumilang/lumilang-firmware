@@ -283,6 +283,11 @@
       }
     },
 
+    "control_stack": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Bytes of stack the deepest control verb this plugin registers (cap_control_register) needs on the transport's task (DEV-54). Required of every plugin that registers a verb: mqtt-link's task is sized to the largest in the set, and plugc refuses a verb-registering plugin that does not say."
+    },
     "runtime_bounds": {
       "type": "string",
       "description": "What bounds this plugin while it runs (BIZ-10). Under PLG-1 the honest answer is almost always \"nothing\", and it is stated rather than inferred."

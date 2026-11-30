@@ -5,7 +5,9 @@
   "tasks": {
     "touch": {
       "stack": 4096,
-      "root": "panel_input.c:touch_task"
+      "root": "panel_input.c:touch_task",
+      "psram": true,
+      "why": "the touch sampler; its stack is in PSRAM (DEV-35, DEV-54), so its call graph reaching flash fails here"
     },
     "report": {
       "stack": 12288,

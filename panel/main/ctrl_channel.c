@@ -53,6 +53,9 @@
 #include "panel_plug_mqtt.h"
 #include "plug_bundle.h"
 #include "plug.h"
+#ifdef ESP_PLATFORM
+#include "esp_task.h"
+#endif
 #include "sim_control.h"
 #include "store_url.h"
 
@@ -538,10 +541,28 @@ static void run_mem(void)
 }
 
 /* health_log_cb() (the esp_timer task) only sets the flag; the log runs here, on the LVGL task. */
+/* IDF's own tasks, watched once they exist (lwIP's only after the network stack starts). @req DEV-54 */
+static void watch_system_stacks(void)
+{
+#ifdef ESP_PLATFORM
+    static bool timer, tcpip;
+    TaskHandle_t task;
+    if (!timer && (task = xTaskGetHandle("esp_timer"))) {
+        plug_stack_watch("timer", task, ESP_TASK_TIMER_STACK);
+        timer = true;
+    }
+    if (!tcpip && ((task = xTaskGetHandle("tcpip")) || (task = xTaskGetHandle("tiT")))) {   /* IDF 6 renamed lwIP's task */
+        plug_stack_watch("tcpip", task, ESP_TASK_TCPIP_STACK);
+        tcpip = true;
+    }
+#endif
+}
+
 static void log_health_if_due(void)
 {
     if (s_health_log_due) {
         s_health_log_due = false;
+        watch_system_stacks();
         log_health();
     }
 }
@@ -1081,11 +1102,12 @@ static __attribute__((noinline)) void log_health(void)
  *   lat50 lat95 latmax latn   touch sample to glass, last latn moves
  *   st_read st_write st_wait st_draw   stage means: to read, to written,
  *                       to refresh start, to last transfer done
- *   poll50 poll95 read50 read95   sample and read gaps, 30 s (48 = 48+)
+ *   poll50 poll95 read50 read95   sample and read gaps, 30 s
  *   mv_s wr_s           drag moves and writes per second of drag
  *   drefr dshown        refreshes during drags; those drawing a new value
  *   cost50 cost95       us per drag write
- *   stk_touch stk_ui    stack bytes never used: touch task, LVGL task */
+ *   stk_touch stk_ui    stack bytes free: touch, LVGL
+ *   stk                 [used, size] per watched stack (@req DEV-54) */
 bool ctrl_input(char *out, size_t n)
 {
     panel_input_t in;
@@ -1095,13 +1117,22 @@ bool ctrl_input(char *out, size_t n)
         "\"st_read\":%u,\"st_write\":%u,\"st_wait\":%u,\"st_draw\":%u,"
         "\"poll50\":%u,\"poll95\":%u,\"read50\":%u,\"read95\":%u,"
         "\"mv_s\":%u,\"wr_s\":%u,\"drefr\":%u,\"dshown\":%u,"
-        "\"cost50\":%u,\"cost95\":%u,\"stk_touch\":%u,\"stk_ui\":%u}",
+        "\"cost50\":%u,\"cost95\":%u,\"stk_touch\":%u,\"stk_ui\":%u,",
         in.lat_p50, in.lat_p95, in.lat_max, in.lat_n,
         in.st_read, in.st_write, in.st_wait, in.st_draw,
         in.poll_p50, in.poll_p95, in.read_p50, in.read_p95,
         in.moves_s, in.writes_s, in.drag_refr, in.drag_shown,
         in.cost_p50, in.cost_p95, in.stk_touch, in.stk_ui);
-    return w > 0 && (size_t) w < n;
+    if (w <= 0 || (size_t) w >= n || !plug_stack_json(out + w, n - (size_t) w)) {
+        return false;
+    }
+    w += (int) strlen(out + w);
+    if ((size_t) w + 1 >= n) {
+        return false;
+    }
+    out[w] = '}';
+    out[w + 1] = '\0';
+    return true;
 }
 
 /* @req DEV-32 @req DEV-51: the board's climate sensor and an attached light sensor, one object */

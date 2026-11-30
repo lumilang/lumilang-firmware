@@ -353,6 +353,11 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t)
 }
 
 /* The name the task was created with; "main" for the thread that is no task. */
+TaskHandle_t xTaskGetCurrentTaskHandle(void)
+{
+    return (TaskHandle_t) s_self;
+}
+
 const char *pcTaskGetName(TaskHandle_t t)
 {
     const slot_t *of = t ? (const slot_t *) t : s_self;

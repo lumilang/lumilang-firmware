@@ -28,6 +28,7 @@
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "plug.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -66,7 +67,8 @@ static const char *TAG = "ota";
 
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
-static TaskHandle_t s_watch;        /* runs a manual check too, once it exists */
+static bool s_watch;                /* the watch runs, and runs a manual check too */
+static void watch_kick(void);
 static volatile bool s_person_check, s_wake_check, s_check_now, s_forget_etag;   /* set before s_watch is notified */
 
 /* Measured use 5,476 B at most in QEMU; kept at 8 KB because mbedTLS depth varies by chain, PSRAM and IDF. */
@@ -907,7 +909,7 @@ bool panel_ota_wake_check(void)
 {
     if (!s_watch || !panel_wifi_is_connected()) return false;
     s_wake_check = true;
-    xTaskNotifyGive(s_watch);
+    watch_kick();
     return true;
 }
 
@@ -916,10 +918,10 @@ void panel_ota_channel_changed(void)
     s_forget_etag = true;
     if (!s_watch) return;
     s_check_now = true;
-    xTaskNotifyGive(s_watch);
+    watch_kick();
 }
 
-/* A notification is a person's check, a sleeping panel's own at a wake, or both: one take clears both. */
+/* A kick is a person's check, a sleeping panel's own at a wake, or both: one job clears both. */
 static void run_asked(ota_rhythm_t *rhythm)
 {
     if (s_person_check) {
@@ -935,44 +937,75 @@ static void run_asked(ota_rhythm_t *rhythm)
 }
 
 /* The watch: a check a minute after the network first came up, then hourly at this boot's own phase, installed
- * unasked when it differs; probation undoes a bad image, and an unreachable page is logged on entry and exit only. */
-static void watch_task(void *arg)
+ * unasked when it differs; probation undoes a bad image, and an unreachable page is logged on entry and exit only.
+ * A timer and a job on the plug worker, so no task holds a stack between checks. @req DEV-54 */
+static esp_timer_handle_t s_watch_timer, s_watch_retry;
+static ota_rhythm_t s_rhythm;
+static bool s_watch_started;
+static volatile bool s_due;
+
+static void watch_job(void *unused);
+
+/* A refused submit is a job already queued or running; the retry covers a flag it read too early. */
+static void watch_kick(void)
 {
-    ota_rhythm_t rhythm;
-    ota_rhythm_begin(&rhythm, esp_random());
-    uint32_t wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
-    UBaseType_t least = (UBaseType_t) -1;
-
-    /* Verifies the image the bootloader left behind, signature included: far more stack than an event task has. @req OTA-22 */
-    refusal_load();
-    rolled_back_note();
-    ESP_LOGI(TAG, "running %s, checking for a newer one in a minute, then hourly%s",
-             panel_ota_running_version(),
-             held() ? " - holding: a hand build is not replaced by the store"
-                    : "");
-
-    for (;;) {
-        /* A person's check runs mid-wait and leaves the schedule alone; a followed channel ends the wait. */
-        TickType_t due = xTaskGetTickCount() + pdMS_TO_TICKS(1000) * wait_seconds;
-        for (TickType_t now; !s_check_now && (int32_t) (due - (now = xTaskGetTickCount())) > 0;) {
-            if (ulTaskNotifyTake(pdTRUE, due - now)) {
-                run_asked(&rhythm);
-            }
-        }
-        s_check_now = false;
-        wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
-        if (!power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
-            ota_check_t outcome = watch_pass(&rhythm);
-            wait_seconds = ota_rhythm_next(&rhythm, outcome, panel_ota_unconfirmed());
-            if (outcome != OTA_CHECK_SKIPPED) ESP_LOGI(TAG, "next manifest check in %u s", (unsigned) wait_seconds);
-        }
-        /* Said each time it shrinks, so a board's log shows its real stack margin. */
-        UBaseType_t left = uxTaskGetStackHighWaterMark(NULL);
-        if (left < least) {
-            least = left;
-            ESP_LOGI(TAG, "watch stack: %u of %u bytes never used", (unsigned) left, (unsigned) OTA_STACK);
-        }
+    if (!plug_submit_firmware(watch_job, NULL)) {
+        esp_timer_stop(s_watch_retry);
+        esp_timer_start_once(s_watch_retry, 1000 * 1000);
     }
+}
+
+static void watch_due(void *unused)
+{
+    (void) unused;
+    s_due = true;
+    watch_kick();
+}
+
+static void watch_retry(void *unused)
+{
+    (void) unused;
+    watch_kick();
+}
+
+static void watch_arm(uint32_t seconds)
+{
+    esp_timer_stop(s_watch_timer);
+    esp_timer_start_once(s_watch_timer, (uint64_t) seconds * 1000 * 1000);
+}
+
+static void watch_job(void *unused)
+{
+    (void) unused;
+    if (!s_watch_started) {
+        s_watch_started = true;
+        ota_rhythm_begin(&s_rhythm, esp_random());
+        /* Verifies the image the bootloader left behind, signature included: far more stack than an event task has. @req OTA-22 */
+        refusal_load();
+        rolled_back_note();
+        ESP_LOGI(TAG, "running %s, checking for a newer one in a minute, then hourly%s",
+                 panel_ota_running_version(),
+                 held() ? " - holding: a hand build is not replaced by the store" : "");
+        watch_arm(OTA_RHYTHM_BOOT_SECONDS);
+        return;
+    }
+    /* A person's check runs mid-wait and leaves the schedule alone; a followed channel ends the wait. */
+    run_asked(&s_rhythm);
+    if (s_check_now) {
+        s_check_now = false;
+        s_due = true;
+    }
+    if (!s_due) {
+        return;
+    }
+    s_due = false;
+    uint32_t wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
+    if (!power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
+        ota_check_t outcome = watch_pass(&s_rhythm);
+        wait_seconds = ota_rhythm_next(&s_rhythm, outcome, panel_ota_unconfirmed());
+        if (outcome != OTA_CHECK_SKIPPED) ESP_LOGI(TAG, "next manifest check in %u s", (unsigned) wait_seconds);
+    }
+    watch_arm(wait_seconds);
 }
 
 void panel_ota_watch_start(panel_ota_cb_t progress)
@@ -980,7 +1013,13 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
     if (!s_cb) {
         s_cb = progress;
     }
-    xTaskCreate(watch_task, "ota_watch", OTA_STACK, NULL, 3, &s_watch);
+    const esp_timer_create_args_t due = {.callback = watch_due, .name = "ota_due"};
+    const esp_timer_create_args_t retry = {.callback = watch_retry, .name = "ota_retry"};
+    if (s_watch || esp_timer_create(&due, &s_watch_timer) != ESP_OK || esp_timer_create(&retry, &s_watch_retry) != ESP_OK) {
+        return;
+    }
+    s_watch = true;
+    watch_kick();
 }
 
 /* A check for the claim this caller holds: the watch task runs it, or a task of its own when there is no watch. */
@@ -989,7 +1028,7 @@ static void start_claimed(panel_ota_cb_t progress)
     s_cb = progress;
     if (s_watch) {
         s_person_check = true;
-        xTaskNotifyGive(s_watch);
+        watch_kick();
         return;
     }
     /* No watch yet (the bench never starts one): a task of its own, as before. */

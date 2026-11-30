@@ -709,6 +709,28 @@ def path_to(g, root, short):
     return []
 
 
+# What a PSRAM-stack task may never reach (DEV-35): IDF asserts in the cache-off entry when the caller's stack is external.
+FLASH_REACH = re.compile(r"(spi_flash_disable_interrupts_caches_and_other_cpu|(esp_flash|spi_flash)_(write|erase)\w*|"
+                         r"nvs_\w+|esp_partition_(write|erase)\w*|esp_ota_\w+)$")
+
+
+def flash_path(graph, root):
+    """The shortest call path from `root` to a flash write, erase or cache-off entry, or []. @req DEV-35"""
+    previous, todo = {root: None}, [root]
+    for function in todo:
+        if FLASH_REACH.match(graph.short(function).split(":")[-1]):
+            out = []
+            while function is not None:
+                out.append(graph.short(function))
+                function = previous[function]
+            return out[::-1]
+        for callee in sorted(graph.frame(function)[1]):
+            if callee not in previous:
+                previous[callee] = function
+                todo.append(callee)
+    return []
+
+
 def check(build, elf, objdump, cfg, show=None):
     g = graph(build, elf, objdump, cfg)
     if g is None:
@@ -739,6 +761,11 @@ def check(build, elf, objdump, cfg, show=None):
         if show:
             for fn in path:
                 print(f"        {g.frame(fn)[0]:6d}  {g.short(fn)}")
+        if task.get("psram"):
+            via = flash_path(g, g.resolve(task["root"]))
+            bad += bool(via)
+            print(f"FAIL  {name}: a PSRAM stack reaches flash: " + " -> ".join(via) if via
+                  else f"ok    {name}: a PSRAM stack, and nothing it calls reaches flash or turns the cache off")
     bad += check_levels(g, cfg, show)
     return 1 if bad else 0
 
@@ -863,6 +890,10 @@ def selftest():
         ("an unresolved indirect call fails", {**base, "indirect": {}}, 1),
         ("a callee with no frame and no bound fails", {**base, "bound": {}}, 1),
         ("a dynamic frame fails", {**base, "tasks": {"t": {"stack": 1000, "root": "dyn"}}}, 1),
+        ("a PSRAM task that reaches no flash passes", {**base, "tasks": {"t": {"stack": 1000, "root": "a.c:task", "psram": True}}}, 0),
+        ("a PSRAM task whose indirect call can reach NVS fails",
+         {**base, "tasks": {"t": {"stack": 1000, "root": "a.c:task", "psram": True}}, "indirect": {"mid": ["a.c:cb", "nvs_commit"]},
+          "bound": {"memcpy": {"bytes": 32, "why": "ROM"}, "nvs_commit": {"bytes": 64, "why": "fixture"}}}, 1),
         ("a chain step that is not a call fails",
          {**base, "tasks": {"t": {"stack": 5000, "chain": ["leaf"], "root": "mid"}}}, 1),
     ]

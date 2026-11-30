@@ -15,6 +15,11 @@ foreach(var MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS MQTT_LINK_CN MQTT_LINK_BUI
     endif()
 endforeach()
 
+# The task's stack for the set's control verbs, from plugc (DEV-54); a build without it keeps 12,288.
+if(MQTT_LINK_VERB_STACK)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MQTT_LINK_VERB_STACK=${MQTT_LINK_VERB_STACK})
+endif()
+
 # The channel's line length used to be plugc's per-target SIM_LINE_MAX - the
 # bench console's figure, sized for sim_control.c's whole-LumiLang-document
 # verbs (PANEL_SIM-only, never linked into a hardware image). That put a

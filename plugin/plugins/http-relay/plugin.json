@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "title": "HTTP request relay",
   "kind": "library",
+  "control_stack": 12288,
   "component": "http_relay",
   "symbol": "http_relay_api",
   "summary": "Answers HREQ on the control channel: makes the HTTP request an agent asks for and streams the answer back in numbered frames. Development pushes only.",

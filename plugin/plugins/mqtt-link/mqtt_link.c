@@ -1175,11 +1175,42 @@ static void run_command(const char *line)
     pump_replies();
 }
 
+#ifndef MQTT_LINK_VERB_STACK
+#define MQTT_LINK_VERB_STACK 12288
+#endif
+
+static void *s_watched;          /* the client task up/input reports; unwatched before the client goes */
+static bool s_watch_off;         /* set from unwatch to the next client, so no event re-watches a dying task */
+
+/* The client task's stack: the set's verbs on a plaintext broker, 12 KB for TLS. @req DEV-54 */
+static uint32_t link_stack(void)
+{
+    return strncmp(s_uri, "mqtts://", 8) == 0 ? 12288 : MQTT_LINK_VERB_STACK;
+}
+
+static void unwatch_link(void)
+{
+    s_watch_off = true;
+    if (s_watched) {
+        plug_stack_unwatch(s_watched);
+        s_watched = NULL;
+    }
+}
+
+/* On the client task: its stack goes on up/input, once per client. */
+static void watch_link(void)
+{
+    if (!s_watch_off && !s_watched) {
+        s_watched = plug_stack_watch_self("link", link_stack());
+    }
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
     (void) base;
     esp_mqtt_event_handle_t e = data;
+    watch_link();
     s_on_client_task = true;
     reply_from(id);
 
@@ -1553,11 +1584,9 @@ static esp_err_t start_client(void)
             .disable_clean_session = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE,   /* @req PWR-2 */
         },
         .task = {
-            /* Measured the hard way once already, in sim_control.c: the
-             * network verbs call into lwIP on whichever stack runs them, and
-             * 6 KB - which is this client's default - overflowed on the first
-             * TCPOPEN. The verbs now run here, so the number moves here. */
-            .stack_size = 12288,
+            /* The verbs run here: 6 KB overflowed on net-agent's first TCPOPEN, so a set declaring such verbs gets
+             * more, and a TLS handshake (unmeasured on this task) keeps 12 KB. @req DEV-54 */
+            .stack_size = link_stack(),
         },
         .buffer = {
             /* Both derived above, not esp-mqtt's 1,024-byte default. */
@@ -1571,6 +1600,7 @@ static esp_err_t start_client(void)
         return tls;
     }
 
+    s_watch_off = false;
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
         drop_identity();
@@ -1583,6 +1613,7 @@ static esp_err_t start_client(void)
          * which would otherwise hold a half-registered client no caller can
          * reach (stop() is the only thing that destroys one, and a client
          * that never started is not what a person retries). */
+        unwatch_link();
         esp_mqtt_client_destroy(s_client);
         s_client = NULL;
         drop_identity();
@@ -1594,6 +1625,7 @@ static esp_err_t start_client(void)
          * the client was started from tick(). */
         plug_every(MQTT_LINK_KICK_MS);
     } else {
+        unwatch_link();
         esp_mqtt_client_destroy(s_client);
         s_client = NULL;
         drop_identity();
@@ -1963,6 +1995,7 @@ static void stop(void)
             esp_mqtt_client_subscribe(c, s_dn, 0);   /* clears the stale fragment offset client_call()'s enqueue leaves */
             esp_mqtt_client_publish(c, s_status, MQTT_LINK_WILL, 0, 0, 1);
         }
+        unwatch_link();
         esp_mqtt_client_destroy(c);
     }
     ca_drop();

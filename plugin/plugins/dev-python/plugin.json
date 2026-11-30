@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Dev Python session",
   "kind": "library",
+  "control_stack": 12288,
   "component": "dev_python",
   "symbol": "dev_python_api",
   "summary": "Experimental, dev images only. Carries the dev Python session's PY* verbs (docs/architecture/dev-python-session.md) from down/ctrl to cap_python and its events to up/py. Answers nothing until it is armed: the setup-line key devpy=<minutes>, locally or over dn/setup/line, or PYARM <minutes> over dn/ctrl.",

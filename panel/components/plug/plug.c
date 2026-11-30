@@ -1155,16 +1155,16 @@ static slot_t *s_running;
 
 static slot_t *slots(void)
 {
-    if (s_slot || g_plug_count == 0) {
+    if (s_slot) {
         return s_slot;
     }
-    s_slot = calloc(g_plug_count, sizeof(*s_slot));
+    s_slot = calloc(g_plug_count + 1, sizeof(*s_slot));   /* the last is the firmware's */
     if (!s_slot) {
         ESP_LOGE(TAG, "no memory for the concurrency table; no plugin in this "
                       "image can submit work");
         return NULL;
     }
-    s_slots = g_plug_count;
+    s_slots = g_plug_count + 1;
     for (size_t i = 0; i < s_slots; i++) {
         s_slot[i].front = &s_slot[i].a;
         s_slot[i].back  = &s_slot[i].b;
@@ -1179,6 +1179,66 @@ static slot_t *slot_of(const plug_entry_t *p)
     }
     size_t i = (size_t) (p - g_plug_set);
     return i < s_slots ? &s_slot[i] : NULL;
+}
+
+/* ------------------------------------------------------- the stack watch */
+
+static struct {
+    const char *label;
+    void       *task;
+    uint32_t    size;
+} s_stacks[PLUG_STACK_WATCHES];
+
+void plug_stack_watch(const char *label, void *task, uint32_t size)
+{
+    portENTER_CRITICAL(&s_mux);
+    for (size_t slot = 0; slot < PLUG_STACK_WATCHES; slot++) {
+        if (!s_stacks[slot].task || s_stacks[slot].task == task) {
+            s_stacks[slot].label = label;
+            s_stacks[slot].task = task;
+            s_stacks[slot].size = size;
+            break;
+        }
+    }
+    portEXIT_CRITICAL(&s_mux);
+}
+
+void plug_stack_unwatch(void *task)
+{
+    portENTER_CRITICAL(&s_mux);
+    for (size_t slot = 0; slot < PLUG_STACK_WATCHES; slot++) {
+        if (s_stacks[slot].task == task) {
+            s_stacks[slot].task = NULL;
+        }
+    }
+    portEXIT_CRITICAL(&s_mux);
+}
+
+void *plug_stack_watch_self(const char *label, uint32_t size)
+{
+    void *self = xTaskGetCurrentTaskHandle();
+    plug_stack_watch(label, self, size);
+    return self;
+}
+
+bool plug_stack_json(char *out, size_t size)
+{
+    size_t written = (size_t) snprintf(out, size, "\"stk\":{");
+    /* Read under the lock: an unwatch on the task's way out cannot leave a handle that is being freed. */
+    portENTER_CRITICAL(&s_mux);
+    for (size_t slot = 0; slot < PLUG_STACK_WATCHES && written < size; slot++) {
+        if (s_stacks[slot].task) {
+            uint32_t left = (uint32_t) uxTaskGetStackHighWaterMark((TaskHandle_t) s_stacks[slot].task);
+            uint32_t used = s_stacks[slot].size > left ? s_stacks[slot].size - left : 0;
+            written += (size_t) snprintf(out + written, size - written, "%s\"%s\":[%lu,%lu]", out[written - 1] == '{' ? "" : ",", s_stacks[slot].label,
+                                   (unsigned long) used, (unsigned long) s_stacks[slot].size);
+        }
+    }
+    portEXIT_CRITICAL(&s_mux);
+    if (written < size) {
+        written += (size_t) snprintf(out + written, size - written, "}");
+    }
+    return written < size;
 }
 
 /* --------------------------------------------------------------- the pool */
@@ -1228,31 +1288,41 @@ static bool pool_up(void)
             s_worker = NULL;
             return false;
         }
+        plug_stack_watch("plug", s_worker, PLUG_WORKER_STACK);
         printf("@@POOL {\"workers\":1,\"stack\":%d}\n", PLUG_WORKER_STACK);
         fflush(stdout);
     }
     return true;
 }
 
-bool plug_submit(plug_work_fn fn, void *arg)
+static bool submit_to(slot_t *slot, plug_work_fn work, void *context)
 {
-    slot_t *s = slot_of(current_entry());
-    if (!fn || !s || s->fn) {
+    if (!work || !slot || slot->fn) {
         return false;               /* already has one: this is the bound */
     }
     if (!pool_up()) {
         return false;
     }
-    s->fn = fn;
-    s->arg = arg;
-    s->cancelled = false;
-    size_t idx = (size_t) (s - s_slot);
-    if (xQueueSend(s_jobq, &idx, 0) != pdTRUE) {
-        s->fn = NULL;
-        s->arg = NULL;
+    slot->fn = work;
+    slot->arg = context;
+    slot->cancelled = false;
+    size_t index = (size_t) (slot - s_slot);
+    if (xQueueSend(s_jobq, &index, 0) != pdTRUE) {
+        slot->fn = NULL;
+        slot->arg = NULL;
         return false;
     }
     return true;
+}
+
+bool plug_submit(plug_work_fn fn, void *arg)
+{
+    return submit_to(slot_of(current_entry()), fn, arg);
+}
+
+bool plug_submit_firmware(plug_work_fn work, void *context)
+{
+    return submit_to(slots() ? &s_slot[g_plug_count] : NULL, work, context);
 }
 
 bool plug_working(void)

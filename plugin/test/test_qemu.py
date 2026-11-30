@@ -151,13 +151,18 @@ CASES = {
         "widgets": ["home_title", "open_calculator-wasm"],
         "absent": ["calc_readout"],
         "pixels": [(4, 4, "#181008")],
-        "then": {
+        "then": [{
             "clicks": ["open_calculator-wasm", "k2", "kadd", "k3", "keq"],
             "serial": [r'@@WASMOPEN'],
             "widgets": ["calc_readout"],
             "absent": ["home_title"],
             "texts": {"calc_readout": "5"},
-        },
+            "stacks": ["wasm", "timer"],   # @req DEV-54: the worker's stack, after a sum, within DEV-21's margin
+        }, {
+            "send": "NEXTAPP",
+            "widgets": [],
+            "stacks_gone": ["wasm"],       # @req DEV-54: leaving the calculator closes its module, and the worker ends
+        }],
     },
     # The first WASM-hosted plugin that reads a capability. `time` reaches
     # the module as three imports published by the capability itself
@@ -668,7 +673,36 @@ def _check_then(name, then, fails, tag="next"):
     # them for a loop that then does nothing.
     if then.get("texts"):
         _assert_texts(fails, name, f"after {label}, ", then["texts"])
+    if then.get("stacks") or then.get("stacks_gone"):
+        _assert_stacks(fails, name, label, then.get("stacks", []), then.get("stacks_gone", []))
     espsim(f"shot {SHOTS / ('plug-' + name + '-' + tag + '.png')}")
+
+
+STACK_LINE = re.compile(r'input \(UI-90.*?(\{.*"stk":\{[^{}]*\}\})')
+
+
+def _assert_stacks(fails, name, label, need, gone, wait=75):
+    """@req DEV-54: the newest up/input line names every `need` stack within DEV-21's margin (tools/stackmargin.py) and no
+    `gone` one. The line is printed when it changes and the health log runs every 30 s, so this waits for it."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import stackmargin
+    deadline, last = time.time() + wait, None
+    while time.time() < deadline:
+        lines = STACK_LINE.findall(serial())
+        last = json.loads(lines[-1])["stk"] if lines else None
+        if last is not None and all(task in last for task in need) and not any(task in last for task in gone):
+            break
+        time.sleep(5)
+    if last is None:
+        fails.append(f"{name}: after {label}, no up/input line with stk in {wait} s")
+        return
+    for task in gone:
+        if task in last:
+            fails.append(f"{name}: after {label}, the {task} stack is still held: {last[task]}")
+    lines, ok = stackmargin.verdict({task: tuple(mark) for task, mark in last.items()}, need)
+    if not ok:
+        fails.append(f"{name}: after {label}: " + "; ".join(x for x in lines if x.startswith("FAIL")))
+    print(f"  {name} stacks after {label}: " + "; ".join(lines))
 
 
 def _check_thens(name, then, fails):

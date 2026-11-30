@@ -47,7 +47,7 @@ import csource  # noqa: E402  - see tools/csource.py
 NON_LVGL_ENTRY_POINTS = {
     ("panel/main/panel_input.c", "touch_task"): "touch input FreeRTOS task",
     ("panel/main/panel_setup.c", "setup_task"): "first-boot setup FreeRTOS task",
-    ("panel/main/panel_ota.c", "watch_task"): "OTA manifest watcher FreeRTOS task",
+    ("panel/main/panel_ota.c", "watch_job"): "OTA manifest watcher, a job on the plug worker",
     ("panel/main/panel_ota.c", "ota_task"): "OTA apply FreeRTOS task",
     ("panel/main/panel_mqtt_log.c", "pub_task"): "MQTT log publisher FreeRTOS task",
     ("panel/main/panel_wifi.c", "scan_task"): "Wi-Fi scan FreeRTOS task",

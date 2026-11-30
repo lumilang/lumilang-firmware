@@ -678,6 +678,18 @@ esp_err_t plug_start(const plug_entry_t *p);
  * Called on the UI task, from init(), view(), event(), stop() or tick(). */
 typedef void (*plug_work_fn)(void *arg);
 bool plug_submit(plug_work_fn fn, void *arg);
+/* The firmware's own job (the update check) on the same worker, in a slot past the plugins'. @req DEV-54 */
+bool plug_submit_firmware(plug_work_fn work, void *context);
+
+/* A task whose stack up/input reports as `stk.<label>: [used, size]`; at most PLUG_STACK_WATCHES, a label kept as given
+ * (a literal). Unwatch before the task ends: the handle is read until then. @req DEV-54 */
+#define PLUG_STACK_WATCHES 8
+void plug_stack_watch(const char *label, void *task, uint32_t size);
+void plug_stack_unwatch(void *task);
+/* The calling task, watched under `label`; its handle, for plug_stack_unwatch(). */
+void *plug_stack_watch_self(const char *label, uint32_t size);
+/* `"stk":{...}` into out, or false when it does not fit (nothing watched writes `"stk":{}`). */
+bool plug_stack_json(char *out, size_t size);
 
 /* Whether this plugin has a job queued or running. The answer plug_submit()
  * would give, without submitting anything. */

@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "title": "Network agent",
   "kind": "library",
+  "control_stack": 12288,
   "component": "net_agent",
   "symbol": "net_agent_api",
   "summary": "Answers the control channel's network verbs, so an MCP server can act on the network through this device.",

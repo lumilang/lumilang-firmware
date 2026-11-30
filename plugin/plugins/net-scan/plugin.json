@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Network scan",
   "kind": "library",
+  "control_stack": 12288,
   "component": "net_scan",
   "symbol": "net_scan_api",
   "summary": "Scope-bound discovery, reachability and port probing from inside the customer's network, with every action and every refusal written to an append-only audit stream.",

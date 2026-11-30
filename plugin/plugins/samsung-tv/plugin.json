@@ -4,6 +4,7 @@
   "version": "0.3.0",
   "title": "Samsung TV",
   "kind": "app",
+  "control_stack": 6144,
   "component": "samsung_tv",
   "symbol": "samsung_tv_api",
   "summary": "Remote for a Samsung Tizen TV: keys over the token-paired channel with the TV's certificate pinned at pairing, apps and volume read-back over plain HTTP, and a Wake-on-LAN packet to switch it on.",

@@ -18,6 +18,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "wasm_export.h"
 
 esp_log_level_t host_log_level = ESP_LOG_WARN;
@@ -46,6 +47,7 @@ size_t heap_caps_get_allocated_size(void *block)
 
 size_t esp_get_free_heap_size(void) { return 0; }
 int64_t esp_timer_get_time(void) { return 0; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return NULL; }   /* the worker names itself to the stack watch, absent here */
 
 struct host_sem { sem_t count; };   // namecheck: ok freertos/semphr.h's type in the host shim
 
