@@ -7,10 +7,12 @@
 The corpus is bundles of three examples, a signed one with a picture, and mutations of two of them: every truncation
 up to the trailer and at a stride past it, every byte of the header, index and names flipped two ways, each flip
 also with its digest written again (so the structure checks are reached, not only the digest), and flipped data
-bytes (a stored entry that is not its sha256, a compressed one that no longer decodes). The C reader's verdict on each
-file, opening and then reading every entry, must be the Python reader's (tools/lumilangpack/lumibundle.py), and the
-sanitizers must stay quiet. @req FMT-14 @req SEC-2 @req SEC-21
+bytes (an entry that is not its sha256). The C reader's verdict on each file, opening and then reading every entry,
+must be the Python reader's (tools/lumilangpack/lumibundle.py), and the sanitizers must stay quiet. A changed stored byte
+must be refused before the inflater runs, and a wrong decoded length after it. Every tracked corpus document, raw
+deflated, and every store app's bundle must decode in C to the bytes packed. @req FMT-14 @req SEC-2 @req SEC-21
 """
+import argparse
 import hashlib
 import json
 import subprocess
@@ -19,11 +21,13 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-for where in ("plugin/host", "tools/lumilangpack"):
+for where in ("plugin", "plugin/host", "tools/lumilangpack", "tools"):
     sys.path.insert(0, str(ROOT / where))
+import corpus_parity  # noqa: E402  - the tracked corpus documents
 import lumilangpack  # noqa: E402
 import harness  # noqa: E402  - its CC
-from lumibundle import HEADER, BundleError, Entry, decode, pack, parse  # noqa: E402
+import plugc  # noqa: E402
+from lumibundle import HEADER, MAX_ENTRIES, BundleError, Entry, decode, pack, parse  # noqa: E402
 
 HERE = ROOT / "panel" / "test"
 
@@ -73,6 +77,39 @@ def corpus(tmp: Path) -> dict[str, bytes]:
     return files
 
 
+def round_trips() -> dict[str, dict[str, str]]:
+    """Bundle bytes -> {entry name: sha256 of the bytes packed}: the corpus deflated, then every store app."""
+    texts = [(ROOT / name).read_bytes() for name in corpus_parity.documents(ROOT, None)]
+    cases = {}
+    for start in range(0, len(texts), MAX_ENTRIES):
+        entries = [Entry(f"doc/{start + at}", "document", text, "deflate") for at, text in enumerate(texts[start:start + MAX_ENTRIES])]
+        cases[pack(entries)] = {entry.name: hashlib.sha256(entry.data).hexdigest() for entry in entries}
+    for pid in plugc.python_apps():
+        cases[plugc.python_app_bundle(pid)] = {name: hashlib.sha256(data).hexdigest() for _, name, data in plugc.python_app_files(pid)}
+    return cases
+
+
+def round_trip_failures(binary: Path, scratch: Path) -> list[str]:
+    """A line per entry the C reader did not decode to the bytes packed."""
+    cases, paths, bad = round_trips(), [], []
+    for number, bundle in enumerate(cases):
+        paths.append(scratch / f"round{number}.fbnd")
+        paths[-1].write_bytes(bundle)
+    made = subprocess.run([str(binary), "--digest", *map(str, paths)], capture_output=True, text=True)
+    if made.returncode:
+        return [f"round trip: the reader exited {made.returncode}\n{made.stderr[-2000:]}"]
+    got = {Path(line.split(" ")[0]).name: dict(read.split("=", 1) for read in line.split(" ")[1:]) for line in made.stdout.splitlines() if " open=" in line}
+    for path, want in zip(paths, cases.values()):
+        decoded = got.get(path.name, {})
+        bad += [f"{path.name} {name}: decoded to {decoded.get(name)}" for name, digest in want.items() if decoded.get(name) != digest]
+    deflated = sum(entry.codec == "deflate" for bundle in cases for entry in parse(bundle)[1])
+    print(f"round trip: {sum(map(len, cases.values()))} entries of the corpus and {len(plugc.python_apps())} store app(s), "
+          f"{deflated} deflated, in {len(cases)} bundles")
+    if not deflated:
+        bad.append("round trip: no entry was deflated")
+    return bad
+
+
 def expected(data: bytes, zlib_ok: bool) -> str:
     try:
         _, entries = parse(data)
@@ -120,7 +157,7 @@ def run(tmp: Path) -> int:
     zlib_ok = lines[0] == "zlib yes"
     if not zlib_ok:
         print("SKIPPED: deflate entries were not decoded (no libz.so.1 on this host); their verdict is `codec`")
-    bad = mismatches(files, lines, zlib_ok)
+    bad = mismatches(files, lines, zlib_ok) + (round_trip_failures(binary, tmp) if zlib_ok else [])
     for line in bad[:40]:
         print(line)
     if r.returncode and not bad:
@@ -131,7 +168,9 @@ def run(tmp: Path) -> int:
 
 
 def main() -> int:
-    if "--keep" in sys.argv:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--keep", action="store_true", help="keep the corpus and the binary, and say where")
+    if parser.parse_args().keep:
         tmp = Path(tempfile.mkdtemp(prefix="lumibundle-"))
         print(f"kept at {tmp}")
         return run(tmp)

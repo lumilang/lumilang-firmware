@@ -14,14 +14,14 @@ label; its handler cost is read from the stop line. Then the same image boots wi
 and refuses the push naming it. Proves (PLG-107, no broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's
 loopback (10.0.2.2) lists Flappy in the plugin manager; a tap on Install against a file whose bytes differ from apps.json's
 sha256 installs nothing; the same tap against the real file installs it, the home screen gets the tile, Flappy opens and its score
-moves, from the bundle the store serves (PLG-126), unpacked once on open; the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
+moves, from the bundle the store serves (PLG-126), unpacked once on open; the panel's own screens inflate from their bundle (FMT-31); the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
 `--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
 with a line naming file and line while the panel answers and the next script runs; a second in one boot reboots, its report
 naming the code that asserted; and the image's assert wrapper is in IRAM. CI's scheduled run runs it.
 Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
 measured here.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126 @req PLG-136
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-126 @req PLG-136 @req FMT-31
 """
 import argparse
 import json
@@ -550,6 +550,8 @@ def psram_proofs(flash, broker, app_file, seconds):
             install_proof(panel, seconds)
         errors = [line for line in panel.log if "Guru Meditation" in line or "abort()" in line]
         check(not errors, "no panic")
+        check(any('"name":"sys_gesture_handle"' in line for line in panel.log), "the gesture layer inflates from the screen bundle (FMT-31)")
+        check(not any("document did not load" in line for line in panel.log), "every screen the run opened loaded (FMT-31)")
     finally:
         panel.stop()
         Path("/tmp/qemu_python.log").write_text("\n".join(panel.log) + "\n")

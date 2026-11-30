@@ -3,10 +3,11 @@
     [header 48][index count*56][names][data, each entry 4-aligned][signature block?][sha256 32]
 
 Little-endian. The index is sorted by name, bytewise and strictly, so a reader finds an entry by binary search and a
-duplicate name cannot be written. Each entry carries the sha256 of its decoded bytes, and the trailer is the sha256
-of the header, index and names, so it commits to every entry through the index (a tree, as git's): the bundle's id,
-what a signature signs when the header's flag says so, and unchanged by an entry that moves but keeps its bytes.
-lumilang/engine/lumibundle.c is the reader; it checks every length and offset this module writes. @req FMT-14
+duplicate name cannot be written. Each entry carries the sha256 of its bytes as stored, so a reader checks them
+before they reach its decoder, and the trailer is the sha256 of the header, index and names, so it commits to every
+entry through the index (a tree, as git's): the bundle's id, what a signature signs when the header's flag says so,
+and unchanged by an entry that moves but keeps its bytes. lumilang/engine/lumibundle.c is the reader; it checks every
+length and offset this module writes. @req FMT-14 @req SEC-21
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ ALIGN = 4
 ROLES = {"manifest": 1, "document": 2, "state": 3, "bindings": 4, "image": 5, "theme": 6, "notes": 7,
          "index": 8, "fragment": 9,   # 8, 9: a split document's doc/index and its pieces (DESIGN.md E)
          "script": 10}                # a Python app's script (PLG-126)
-CODECS = {"none": 0, "deflate": 1}   # deflate is zlib-wrapped: ROM tinfl and zlib's uncompress() both read it
+CODECS = {"none": 0, "deflate": 1}   # raw deflate, no zlib wrapper: the entry's sha256 checks what adler32 would
 ROLE_NAMES = {v: k for k, v in ROLES.items()}
 CODEC_NAMES = {v: k for k, v in CODECS.items()}
 
@@ -50,11 +51,6 @@ class Entry:
     role: str
     data: bytes          # decoded bytes
     codec: str = "none"
-    stored: bytes = b""  # as written; set by pack()
-
-    @property
-    def sha256(self) -> str:
-        return hashlib.sha256(self.data).hexdigest()
 
 
 def check_name(name: str) -> None:
@@ -68,7 +64,8 @@ def encode(data: bytes, codec: str) -> bytes:
     if codec == "none":
         return data
     if codec == "deflate":
-        return zlib.compress(data, 9)
+        packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+        return packer.compress(data) + packer.flush()
     raise BundleError("bundle-codec", f"unknown codec '{codec}'")
 
 
@@ -82,7 +79,7 @@ def pack(entries: list[Entry], signature: tuple[int, bytes] | None = None) -> by
         if a.name == b.name:
             raise BundleError("bundle-duplicate", f"two entries named '{a.name}'")
     names, data, index = bytearray(), bytearray(), []
-    stored_at: dict[tuple[str, str], int] = {}   # one copy of identical bytes in one codec
+    stored_at: dict[bytes, int] = {}   # one copy of identical stored bytes
     for e in ordered:
         check_name(e.name)
         if e.role not in ROLES:
@@ -90,15 +87,15 @@ def pack(entries: list[Entry], signature: tuple[int, bytes] | None = None) -> by
         body = encode(e.data, e.codec)
         if e.codec != "none" and len(body) >= len(e.data):   # a codec that does not pay is not used
             e, body = Entry(e.name, e.role, e.data, "none"), e.data
-        key = (e.sha256, e.codec)
-        if key not in stored_at:
+        digest = hashlib.sha256(body).digest()
+        if digest not in stored_at:
             data.extend(b"\0" * (-len(data) % ALIGN))
-            stored_at[key] = len(data)
+            stored_at[digest] = len(data)
             data.extend(body)
         name_off = len(names)
         names.extend(e.name.encode())
         index.append(ENTRY.pack(name_off, len(e.name.encode()), ROLES[e.role], CODECS[e.codec],
-                                stored_at[key], len(body), len(e.data), 0, bytes.fromhex(e.sha256)))
+                                stored_at[digest], len(body), len(e.data), 0, digest))
     index_off = HEADER.size
     names_off = index_off + ENTRY.size * len(index)
     data_off = names_off + len(names)
@@ -126,7 +123,7 @@ class Read:
     codec: str
     stored: int
     raw: int
-    sha256: str
+    sha256: str   # of body
     body: bytes   # as stored
 
 
@@ -187,13 +184,19 @@ def parse(bundle: bytes) -> tuple[dict, list[Read]]:
 
 
 def decode(e: Read) -> bytes:
-    """An entry's bytes, checked against its length and sha256, or BundleError (lumibundle_read())."""
+    """An entry's bytes: stored ones checked against its sha256 before inflating, decoded ones against its length; or
+    BundleError (lumibundle_read())."""
+    if hashlib.sha256(e.body).hexdigest() != e.sha256:
+        raise BundleError("bundle-corrupt", f"'{e.name}' is not its sha256")
+    if e.codec == "none":
+        return e.body
+    stream = zlib.decompressobj(-15)
     try:
-        data = e.body if e.codec == "none" else zlib.decompress(e.body)
+        data = stream.decompress(e.body, e.raw + 1)   # never more than one byte past the length the index says
     except zlib.error as err:
         raise BundleError("bundle-corrupt", f"'{e.name}': {err}") from None
-    if len(data) != e.raw or hashlib.sha256(data).hexdigest() != e.sha256:
-        raise BundleError("bundle-corrupt", f"'{e.name}' does not decode to its sha256")
+    if len(data) != e.raw or not stream.eof:
+        raise BundleError("bundle-corrupt", f"'{e.name}' does not decode to the {e.raw} bytes its index says")
     return data
 
 

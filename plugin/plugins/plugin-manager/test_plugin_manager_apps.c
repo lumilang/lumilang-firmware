@@ -359,7 +359,7 @@ static void flappy_with_bundle(void)
     snprintf(s_apps, sizeof s_apps,
              "{\"apps\":[{\"id\":\"flappy\",\"kind\":\"python\",\"version\":\"0.1.0\",\"requires\":[\"python ^0.1.0\"],"
              "\"url\":\"apps/flappy.json\",\"bytes\":15836,\"sha256\":\"%s\",\"targets\":[\"esp32s3\"],"
-             "\"bundle\":{\"url\":\"apps/flappy.fbnd\",\"bytes\":3590,\"sha256\":\"%s\"}}]}", SHA, OTHER_SHA);
+             "\"bundle\":{\"url\":\"apps/flappy.fbnd\",\"bytes\":3568,\"sha256\":\"%s\"}}]}", SHA, OTHER_SHA);
     fake_https_reply("apps.json", s_apps);
 }
 
@@ -373,11 +373,11 @@ static void a_panel_that_opens_bundles_installs_the_bundle(void)
 
     open_with(flappy_with_bundle);
     fake_plugins_announce("python,bundle");
-    fake_plugins_serve(3590, OTHER_SHA);
+    fake_plugins_serve(3568, OTHER_SHA);
     reload();
     tap_install();
     hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/flappy.fbnd", "with `bundle`, the bundle");
-    hp_eq_int((int) fake_plugins_last_install_bytes(), 3590, "with the bundle's byte count");
+    hp_eq_int((int) fake_plugins_last_install_bytes(), 3568, "with the bundle's byte count");
     hp_eq_str(fake_plugins_last_install_sha256(), OTHER_SHA, "and the bundle's sha256");
 }
 

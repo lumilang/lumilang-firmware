@@ -21,16 +21,15 @@ import hashlib
 import json
 import sys
 import time
-import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lumibundle import BundleError, Entry, pack, read  # noqa: E402
+from lumibundle import BundleError, Entry, encode, pack, read  # noqa: E402
 import lumilangsplit  # noqa: E402
 
 DOCUMENT, BINDINGS, MANIFEST = "main.lumi.json", "bindings.json", "bundle.json"
 LVGL_MAGIC = 0x19
-MIN_DEFLATE = 256      # below this a zlib header and the decoder's set-up cost more than they save
+MIN_DEFLATE = 256      # below this the decoder's set-up costs more than deflate saves
 # A picture deflated needs a decoded copy in RAM; one stored is blitted from the mapped bundle with none. So a picture
 # is deflated only where PSRAM holds the copy and deflate at least halves it (DESIGN.md B.3).
 IMAGE_DEFLATE_MAX_RATIO = 0.5
@@ -78,7 +77,7 @@ def codec_for(role: str, data: bytes, choice: str, device: str = "psram") -> str
     if not CLASSES[device]["deflate"] or len(data) < MIN_DEFLATE:
         return "none"
     if role == "image":
-        return "deflate" if len(zlib.compress(data, 9)) <= IMAGE_DEFLATE_MAX_RATIO * len(data) else "none"
+        return "deflate" if len(encode(data, "deflate")) <= IMAGE_DEFLATE_MAX_RATIO * len(data) else "none"
     return "deflate"
 
 
@@ -174,7 +173,7 @@ def measure(path: str) -> dict:
     images = [d for e, d in got if e.role == "image"]
     document = next(d for e, d in got if e.role == "document")
     row.update(images=len(images), image_bytes=sum(map(len, images)), doc_min_bytes=len(document),
-               image_deflate_bytes=sum(len(zlib.compress(d, 9)) for d in images))
+               image_deflate_bytes=sum(len(encode(picture, "deflate")) for picture in images))
     hs = _heatshrink(document)
     if hs is not None:
         row["doc_heatshrink_w11_l4"] = hs
