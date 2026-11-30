@@ -76,7 +76,9 @@ before but pass (a step within its baselines prints one line, its tables and sav
 module listed dead or refused, an image within 64 KiB of its slot, differing framebuffers, a broken tool), so a red
 baseline neither fails its job nor stops or reddens another. Nothing needs recording. The flash gate meanwhile is
 `tools/prgate.py`'s `measured flash` row, read from the pull request's size report, main at its base to its head, and never from
-a baseline file or a job log. LumiLang plus LVGL code (the executable sections, a sum per chip, so an LVGL saving pays for LumiLang growth) may not rise on
+a baseline file. A pull request into another branch is compared with the commit of that branch CI merged it onto, from the report
+CI wrote with that commit as its head (that branch's pull request comment, else the job log), and fails when there is none (CI-52).
+LumiLang plus LVGL code (the executable sections, a sum per chip, so an LVGL saving pays for LumiLang growth) may not rise on
 any chip without the `flash-go` label and a `Cause:` line, nor past the cap frozen in `benchmarks/flash-cap.json` on any chip
 (the owner's ceiling of 2026-11-20, CI-53: the label does not lift it; `critical-fix` with a `Critical:` line passes over it, listed for
 the owner; main's run fails when its sum exceeds the cap plus the exceptions a person recorded); the firmware's own flash (flash

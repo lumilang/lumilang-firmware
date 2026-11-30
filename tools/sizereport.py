@@ -12,6 +12,9 @@
     sizereport.py read PR [--format human|json]         the PR's report as the comment holds it, and whether it is current
     sizereport.py selftest
 
+A pull request into a branch other than main is compared with that branch by `tools/prgate.py` (against_base), from two of
+these reports: its own, and the one CI wrote with the base commit as its head, read from a comment or a job log (report_in_log).
+
 The comment starts `<!-- size-report head=<PR head> base=<main sha> -->`, then a fenced JSON block
 {"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "cap", "changes", "problems"}, all inside one collapsed <details> after a short visible table of what moved. Only what
 moved is listed: a chip in `measured` with no entry in `changes` did not change; a chip CI did not measure is in
@@ -23,7 +26,7 @@ cap of benchmarks/flash-cap.json (CI-53); its `exceptions` are {"pr", "chips", "
 person after a critical fix. The rule on those sums: a raise on any chip needs the `flash-go` label, a `Cause:` line in the PR body and room under the
 cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A chip no image was built for (a pull request that changes only
 lumilang/, CI-23) is judged on the code of its LumiLang objects, under --objects: main's sum plus the objects' change against main's published ones, LVGL's change
-taken as 0, and the `cap` row says so in `basis`. Per-part entries never fail. Until the per-file baselines go
+taken as 0, and the `cap` row says so in `basis`. A `cap` row also holds the head's `flash` and `lumilang_objects_code` totals, for against_base. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
 """
 import argparse
@@ -171,6 +174,7 @@ def cap_figures(chips, records, main_records, caps, objects=()):
     heads, mains = chip_sums(records), chip_sums(main_records)
     built, before = object_totals(objects), object_totals(main_records)
     data, data_main = data_figures(records), data_figures(main_records)
+    flashes, own_objects = totals_of(records, ("flash",)), object_totals(records)
     predates = totals_of(main_records, DATA)
     found, missing = [], {}
     for chip in chips:
@@ -184,10 +188,11 @@ def cap_figures(chips, records, main_records, caps, objects=()):
         elif chip not in heads and not proxy:
             missing[chip] = NO_FIGURES
         elif proxy:
-            found.append({"chip": chip, "main": mains[chip], "head": mains[chip] + built[chip] - before[chip], "cap": caps[chip], "basis": PROXY})
+            found.append({"chip": chip, "main": mains[chip], "head": mains[chip] + built[chip] - before[chip], "cap": caps[chip], OBJECTS: built[chip], "basis": PROXY})
         else:
             found.append({"chip": chip, "main": mains[chip], "head": heads[chip], "cap": caps[chip], "data_main": sum(data_main.get(chip, (0, 0))),
-                          "lumilang_data": data.get(chip, (0, 0))[0], "lvgl_data": data.get(chip, (0, 0))[1]})
+                          "lumilang_data": data.get(chip, (0, 0))[0], "lvgl_data": data.get(chip, (0, 0))[1],
+                          "flash": flashes.get(chip, {}).get("flash"), OBJECTS: own_objects.get(chip)})
     return found, missing
 
 
@@ -217,6 +222,59 @@ def build_report(figures, main, head, base, expected=sizerecords.CHIPS, caps=Non
             "changes": changes(head_view, main_view, set(judged)), "notes": [], "problems": []}
 
 
+def head_total(report, row, metric):
+    """The head's total of `metric` ("flash" or OBJECTS) on the chip of cap row `row`: the row's own, else, in a report written before the row held it,
+    the head of its change against main; None when neither says."""
+    if row.get(metric) is not None:
+        return row[metric]
+    return next((moved["head"] for moved in report["changes"] if moved["chip"] == row["chip"] and moved["metric"] == metric and "part" not in moved), None)
+
+
+def row_against_base(report, row, base_report, base_row):
+    """(the cap row of `row`'s head against `base_row`'s head, the change of its firmware flash), or (None, why there is no comparison). A chip judged on
+    its LumiLang objects is compared on those, and its firmware flash, which no image says, counts as unmoved, as against main."""
+    proxy = "basis" in row
+    if "basis" in base_row and not proxy:
+        return None, "the base's run built no image of it: it judged the chip on its LumiLang objects"
+    metric = OBJECTS if proxy else "flash"
+    now, was = head_total(report, row, metric), head_total(base_report, base_row, metric)
+    if now is None or was is None:
+        return None, f"{'this report' if now is None else 'the base report'} holds no {metric} total of it"
+    if proxy:
+        return ({**row, "main": base_row["head"], "head": base_row["head"] + now - was}, 0), None
+    library, base_library = (side["head"] + side["lumilang_data"] + side["lvgl_data"] for side in (row, base_row))
+    compared = {**row, "main": base_row["head"], "data_main": base_row["lumilang_data"] + base_row["lvgl_data"]}
+    return (compared, (now - library) - (was - base_library)), None
+
+
+def against_base(report, base_report):
+    """(`report` with its cap rows read against the head `base_report` measured instead of main, {chip: its firmware flash change}, [why a chip has no
+    comparison]). Both are a pull request's size report; the base's is of the commit `report` was merged onto. A row's `main` is then the base's figure.
+    @req CI-52"""
+    base_rows = {row["chip"]: row for row in base_report.get("cap", [])}
+    rows, firmware, missing = [], {}, []
+    for row in report.get("cap", []):
+        chip = row["chip"]
+        if chip in base_rows:
+            found, why = row_against_base(report, row, base_report, base_rows[chip])
+        else:
+            found, why = None, f"no figure in the base's report: {base_report['not_measured'].get(chip, NO_FIGURES)}"
+        if found:
+            rows.append(found[0])
+            firmware[chip] = found[1]
+        else:
+            missing.append(f"{chip}: {why}")
+    return {**report, "cap": rows}, firmware, missing
+
+
+def report_in_log(lines):
+    """The report the `size report` job printed (command_report), from the lines of its log without their timestamps, or None."""
+    for index, line in enumerate(lines):
+        if MARKER_LINE.match(line):
+            return parse_comment("\n".join(lines[index:]))
+    return None
+
+
 def _chip_order(chip):
     return (sizerecords.CHIPS.index(chip) if chip in sizerecords.CHIPS else len(sizerecords.CHIPS), chip)
 
@@ -235,7 +293,7 @@ def cap_rows(report):
             for row in report.get("cap", [])]
 
 
-def cap_check(rows, labels, body):
+def cap_check(rows, labels, body, base_name="main"):
     """The ceiling over cap_rows: (problems, loud). No raise on any chip needs nothing, whatever the room. A raise needs the owner's
     go, a `Cause:` line and room under the cap on every chip; `critical-fix` with a `Critical:` line stands in for all three, said loudly."""
     raised = [row["chip"] for row in rows if row["change"] > 0]
@@ -251,27 +309,28 @@ def cap_check(rows, labels, body):
     missing = [what for what, ok in ((f"the `{GO_LABEL}` label", GO_LABEL in names),
                                      ("a `Cause:` line in the body that says what space is freed", body_lines(body, "cause"))) if not ok]
     problems = [f"LumiLang + LVGL code is raised on {', '.join(raised)}: it needs " + " and ".join(missing)] if missing else []
-    return problems + [f"{row['chip']}: {row['after']:,} B after the change (main {row['main']:,} B, {row['change']:+,} B) is {-row['room_after']:,} B "
+    return problems + [f"{row['chip']}: {row['after']:,} B after the change ({base_name} {row['main']:,} B, {row['change']:+,} B) is {-row['room_after']:,} B "
                        f"over the cap of {row['cap']:,} B: free the space first, `{GO_LABEL}` does not lift the cap" for row in over], []
 
 
-def data_lines(rows):
+def data_lines(rows, base_name="main"):
     """A line per chip for the data the cap leaves out, so what it grows by stays visible though nothing holds it."""
     return [f"{row['chip']}: data, not capped: {sizerecords.bytes_text(row['lumilang_data'] + row['lvgl_data'])} (LumiLang {sizerecords.bytes_text(row['lumilang_data'])} + LVGL "
-            f"{sizerecords.bytes_text(row['lvgl_data'])}; main {sizerecords.bytes_text(row['data_main'])}, "
+            f"{sizerecords.bytes_text(row['lvgl_data'])}; {base_name} {sizerecords.bytes_text(row['data_main'])}, "
             f"{sizerecords.bytes_text(row['lumilang_data'] + row['lvgl_data'] - row['data_main'], True)})" for row in rows if row["lumilang_data"] + row["lvgl_data"] or row["data_main"]]
 
 
-def cap_text(rows):
+def cap_text(rows, base_name="main"):
     """The rows as a markdown table, in bytes, and under it the data the cap leaves out: what the comment and prgate's row both print. A `basis` column appears when a chip is not the linked image."""
     proxy = any("basis" in row for row in rows)
-    heads = ("chip", "main", "change", "after", "cap", "room before", "room after") + (("basis",) if proxy else ())
+    heads = ("chip", base_name, "change", "after", "cap", "room before", "room after") + (("basis",) if proxy else ())
     lines = ["| " + " | ".join(heads) + " |", "|---|" + "---:|" * 6 + "---|" * proxy]
     for row in rows:
         cells = [sizerecords.bytes_text(row["main"]), sizerecords.bytes_text(row["change"], row["change"] != 0), sizerecords.bytes_text(row["after"]),
                  sizerecords.bytes_text(row["cap"])] + [sizerecords.bytes_text(row[key], row[key] < 0) for key in ("room_before", "room_after")]
         lines.append(f"| {row['chip']} | " + " | ".join(cells + [row.get("basis", LINKED)] * proxy) + " |")
-    return "\n".join(lines + [""] * bool(data_lines(rows)) + [f"- {line}" for line in data_lines(rows)])
+    data = data_lines(rows, base_name)
+    return "\n".join(lines + [""] * bool(data) + [f"- {line}" for line in data])
 
 
 def gate(report, labels, body):
@@ -617,7 +676,7 @@ def selftest_report():
         ("a leg with no figures says so", report["not_measured"]["esp32-4mb"] == NO_FIGURES),
         ("a part delta never fails", not gate(unmoved, [], "")[0]),
         ("a 24-bit image 20,000 B above the 16-bit one is a note: no change row, no problem", _full_colour_is_a_level(_self_head(), SELF_MAIN)),
-    ] + selftest_report_cap(report) + selftest_base()
+    ] + selftest_report_cap(report) + selftest_base() + selftest_against_base() + selftest_log()
 
 
 def selftest_report_cap(report):
@@ -648,6 +707,75 @@ def selftest_base():
          and not [line for line in gate(none, [], "")[0] if "base" in line]),
         ("a chip whose main figure is from an older push is not compared, and says so", _older_chip(head, SELF_MAIN)),
     ]
+
+
+FEATURE, OTHER_MAIN = "d" * 40, "e" * 40
+
+
+def _feature_figures(engine, flash=0, objects=30000):
+    """An esp32s3 leg whose LumiLang engine part is `engine` B, with `flash` B of flash beside what the engine adds and LumiLang objects of `objects` B."""
+    records = _figures("esp32s3", lumilang_engine=engine, lumilang_data=700) + _objects("esp32s3", objects)
+    for row in records:
+        if row["metric"] == "flash":
+            row["head"] += flash
+    return records
+
+
+def _report_against(records, main_records, head, base, main_sha, objects=()):
+    """The report of a leg with `records` (none when lumilang/ alone changed: `objects` then) against main's `main_records` published at `main_sha`."""
+    built = (["esp32s3"], [], records) if records else ([], ["esp32s3"], [])
+    return build_report(built, {"sha": main_sha, "at": {"esp32s3": main_sha}, "records": main_records}, head, base, ["esp32s3"], {"esp32s3": 40000}, objects)
+
+
+def _older_rows(report):
+    """`report` as one written before its cap rows held the head's flash and LumiLang objects totals."""
+    return {**report, "cap": [{key: value for key, value in row.items() if key not in ("flash", OBJECTS)} for row in report["cap"]]}
+
+
+def selftest_against_base():
+    """A pull request into a branch, through two reports against two different mains, must read as its head read directly against the branch. @req CI-52"""
+    first_main, later_main = _feature_figures(22000), _feature_figures(22100, flash=5000)
+    branch, head = _feature_figures(23000, flash=900, objects=31000), _feature_figures(23030, flash=1300, objects=31050)
+    base_report = _report_against(branch, first_main, FEATURE, OLDER, OLDER)
+    report = _report_against(head, later_main, HEAD, FEATURE, OTHER_MAIN)
+    direct = _report_against(head, branch, HEAD, FEATURE, FEATURE)
+    moved = {row["metric"]: row["delta"] for row in direct["changes"] if "part" not in row}
+    wanted = ({key: direct["cap"][0][key] for key in ("main", "head", "data_main")}, moved["flash"] - moved["lumilang"])
+
+    def read(found):
+        compared, firmware, missing = found
+        return ({key: compared["cap"][0][key] for key in ("main", "head", "data_main")}, firmware["esp32s3"]) if not missing else missing
+
+    proxy = _report_against([], later_main, HEAD, FEATURE, OTHER_MAIN, _objects("esp32s3", 31200))
+    on_objects = against_base(proxy, base_report)
+    unbuilt = {**base_report, "cap": [], "not_measured": {"esp32s3": SKIPPED}}
+    unmoved = _older_rows(_report_against(later_main, later_main, HEAD, FEATURE, OTHER_MAIN))
+    return [
+        ("two reports against two mains give the head's figures against the base's, as a direct comparison does: +30 B code, +400 B firmware flash",
+         read(against_base(report, base_report)) == wanted and wanted[0]["head"] - wanted[0]["main"] == 30 and wanted[1] == 400),
+        ("...and so do reports written before their rows held the head's totals", read(against_base(_older_rows(report), _older_rows(base_report))) == wanted),
+        ("main's own comparison reads +930 B of code for the same head, so the base is what is compared", report["cap"][0]["head"] - report["cap"][0]["main"] == 930),
+        ("a lumilang/-only head is the base's code plus the change of its objects: +200 B, no firmware flash", not on_objects[2]
+         and on_objects[0]["cap"][0]["head"] - on_objects[0]["cap"][0]["main"] == 200 and on_objects[1] == {"esp32s3": 0}),
+        ("a chip the base's run did not build has no comparison, and its reason is the base's",
+         against_base(report, unbuilt)[2] == [f"esp32s3: no figure in the base's report: {SKIPPED}"]),
+        ("a linked head is not read against a base judged on its LumiLang objects", "built no image" in against_base(report, proxy)[2][0]),
+        ("an older report whose flash did not move against its main holds no flash total: no comparison", "no flash total" in against_base(unmoved, base_report)[2][0]),
+    ]
+
+
+def selftest_log():
+    """prgate may read a base's report from the `size report` job's log: what command_report prints must parse back."""
+    printed, summary = io.StringIO(), os.environ.pop("GITHUB_STEP_SUMMARY", None)
+    try:
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(printed):
+            main(["report", "--figures", directory, "--head", HEAD, "--base", BASE])
+    finally:
+        if summary is not None:
+            os.environ["GITHUB_STEP_SUMMARY"] = summary
+    found = report_in_log(["Run python3 tools/sizereport.py report"] + printed.getvalue().splitlines())
+    return [("the report a `size report` job prints is read back from its log", bool(found) and (found["head"], found["base"]) == (HEAD, BASE)),
+            ("a log without one gives None", report_in_log(["Run python3 tools/sizereport.py selftest"]) is None)]
 
 
 def _full_colour_is_a_level(head, main):
@@ -798,7 +926,7 @@ def selftest_proxy():
         loaded = object_totals(load_objects(directory))
     return [
         ("the figure is main's sum plus the objects' change, and says it is the proxy",
-         report["cap"] == [{"chip": "esp32s3", "main": 35459, "head": 35469, "cap": 35500, "basis": PROXY}]
+         report["cap"] == [{"chip": "esp32s3", "main": 35459, "head": 35469, "cap": 35500, OBJECTS: 30010, "basis": PROXY}]
          and report["measured"] == ["esp32s3"] and "esp32s3" not in report["not_measured"]),
         ("a linked figure wins over the objects of the same chip, and no object row is listed", "basis" not in both["cap"][0]
          and not any(row["metric"] == OBJECTS for row in both["changes"])),
