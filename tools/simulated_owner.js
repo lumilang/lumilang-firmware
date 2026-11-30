@@ -32,7 +32,7 @@ const DRIVE_VERBS = ['lamp', 'draw', 'rail', 'step', 'touchrst', 'expander', 'xp
 const PROBE_VERBS = FREE_VERBS.concat(DRIVE_VERBS);
 const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer', 'askInches', 'askPhoto', 'askTouch', 'askSkip'];
 const DRAW_OPTIONS = {bars: ['rgbw', 'bgrw', 'inverted', 'inverted_bgr', 'garbled', 'dark'], corner: ['tl', 'tr', 'bl', 'br', 'none', 'dark'],
-  corners: ['both', 'cut', 'dark'], stripes: ['ok', 'garbled', 'dark']};
+  corners: ['both', 'cut', 'dark'], stripes: ['ok', 'garbled', 'dark'], letter: ['ok', 'mirror_x', 'unknown']};   // of the F the page asks only a mirror (WEB-106)
 // What a person names of a full-screen fill (HW-136) by the flags that differ: index is invert * 2 + bgr.
 const FILL_SEEN = {blue: ['blue', 'red', 'yellow', 'cyan'], red: ['red', 'blue', 'cyan', 'yellow'], green: ['green', 'green', 'magenta', 'magenta'], white: ['white', 'white', 'black', 'black']};
 for (const fill of Object.keys(FILL_SEEN)) DRAW_OPTIONS[fill] = ['black', 'white', 'grey', 'red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'other'];
@@ -84,7 +84,7 @@ function lampLit(lines, truth) {
   const held = heldPins(lamp).some(pin => pin.gpio === truth.backlight && pin.level === truth.level);
   return truth.backlight !== null && (white ? mapLights(map, truth) || held : held);   // @req SRV-114: an uninitialised panel under a lit backlight shows flat white
 }
-const UNLIT_PANEL = {corner: 'none', corners: 'cut'};   // what a flat white screen answers where garbled is no option
+const UNLIT_PANEL = {corner: 'none', corners: 'cut', letter: 'unknown'};   // what a flat white screen answers where garbled is no option
 const flag = (fields, key) => fields[key] === '1';
 const FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y'];
 // What a person sees of `draw <pattern>` with this map on this glass: the flags that differ between map and truth show.
@@ -95,12 +95,13 @@ function cornerSeen(differs) {
 }
 function drawSeen(pattern, lines, truth) {
   const map = stagedMap(lines);
-  if (!mapLights(map, truth)) return FILL_SEEN[pattern] ? 'black' : 'dark';
+  if (!mapLights(map, truth)) return FILL_SEEN[pattern] ? 'black' : pattern === 'letter' ? 'unknown' : 'dark';
   if (!panelUp(map, truth)) return FILL_SEEN[pattern] ? 'white' : (UNLIT_PANEL[pattern] || 'garbled');   // lit backlight over an uninitialised panel: flat white, never a picture
   const differs = key => flag(map, key) !== flag(truth.fields, key);
   if (FILL_SEEN[pattern]) return FILL_SEEN[pattern][(differs('invert') ? 2 : 0) + (differs('bgr') ? 1 : 0)];
   if (pattern === 'bars') return barsSeen(differs);
   if (pattern === 'corner') return cornerSeen(differs);
+  if (pattern === 'letter') return ['swap_xy', 'mirror_x', 'mirror_y'].filter(differs).length % 2 ? 'mirror_x' : 'ok';   // a turn goes away when the screen is turned
   return pattern === 'corners' ? 'both' : 'ok';
 }
 // The installed line works on this glass: the panel comes up, its lamp is lit and no flag differs.
@@ -331,6 +332,7 @@ function selfTest() {
   check(drawSeen('bars', withMap(), truth) === 'rgbw' && drawSeen('bars', withMap().map(line => line.replace('bgr=1', 'bgr=0')), truth) === 'bgrw', 'the bars show the colour order flag that differs');
   check(drawSeen('bars', withMap().map(line => line.replace('invert=0', 'invert=1')), truth) === 'inverted' && drawSeen('corner', withMap().map(line => line.replace('mirror_x=1', 'mirror_x=0')), truth) === 'tr', 'inverted, and a mirrored corner');
   check(['blue', 'red', 'green', 'white'].map(fill => drawSeen(fill, withMap().map(line => line.replace('bgr=1', 'bgr=0')), truth)).join() === 'red,blue,green,white', 'the fills show a colour order that differs');
+  check(drawSeen('letter', withMap(), truth) === 'ok' && drawSeen('letter', withMap().map(line => line.replace('mirror_x=1', 'mirror_x=0')), truth) === 'mirror_x', 'the F reads normally on the right map and mirrored on a mirrored one');
   const touching = makeTruth(Object.assign({}, DESK, {line: DESK.line + ' trst=33 tsda=1 tscl=2'}));
   check(touchMatches('touchrst rst=33 pair=1/2', touching) && !touchMatches('touchrst rst=21 pair=1/2', touching) && !touchMatches('touchrst', touching), 'a touch step matches when every pin it names is the truth\'s');
   check(lacks(makeTruth(Object.assign({}, DESK, {stated: {}})), 'lamp') === 'truth file lacks backlight' && lacks(truth, 'lamp') === '', 'an unstated backlight is said, never guessed');
