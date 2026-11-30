@@ -92,23 +92,28 @@ def source_dir(pin):
     return cached(*_read_pin(Path(pin).resolve()))
 
 
+def cache_root():
+    """$FETCHDEP_CACHE, else ~/.cache/fetchdep."""
+    return Path(os.environ.get("FETCHDEP_CACHE", Path.home() / ".cache" / "fetchdep"))
+
+
 def cached(key, fill):
     """$FETCHDEP_CACHE/<key>, made once by `fill(<empty directory>)`; a failed fill leaves nothing."""
-    dest = Path(os.environ.get("FETCHDEP_CACHE", Path.home() / ".cache" / "fetchdep")) / key
-    if dest.is_dir():
-        return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix=f".{key}-", dir=dest.parent))
+    destination = cache_root() / key
+    if destination.is_dir():
+        return destination
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=f".{key}-", dir=destination.parent))
     try:
-        fill(tmp)
+        fill(scratch)
         try:
-            tmp.rename(dest)
+            scratch.rename(destination)
         except OSError:
-            if not dest.is_dir():   # not a concurrent fetch finishing first
+            if not destination.is_dir():   # not a concurrent fetch finishing first
                 raise
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return dest
+        shutil.rmtree(scratch, ignore_errors=True)
+    return destination
 
 
 def _checkout(url, commit, patches, tmp):

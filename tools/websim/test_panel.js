@@ -253,9 +253,10 @@ check(JSON.parse(et.take("announce")[0].text).display.color === "mono" && levels
     `an e-paper board's panel announces mono and draws only black and white (${levels && [...levels].slice(0, 4)})`);
 /* UI-97: the e-paper board is white paper whatever a server's theme says, and reports the dark it ignored. */
 const paper = (f) => !!f && Buffer.from(f.rgb).filter((v, i) => i % 3 === 0 && v === 255).length * 2 > f.w * f.h;
+const wasPaper = paper(ef);   // a frame views the module's memory, which the next call may grow and detach
 et.send("lumilang/theme", JSON.stringify({ seed: "#03a9f4", mode: "dark" }));
 const darkFrame = await epd.frame(33);   // null: nothing to redraw, the paper stayed
-check(paper(ef) && (darkFrame === null || paper(darkFrame)) && JSON.parse(et.take("lumilang/theme")[0]?.text ?? "{}").ignored === "dark",
+check(wasPaper && (darkFrame === null || paper(darkFrame)) && JSON.parse(et.take("lumilang/theme")[0]?.text ?? "{}").ignored === "dark",
     "and is white paper, also under a dark theme, which it reports ignored");
 /* UI-96: a grey the document draws reaches the glass as ink or paper, cut where the board's frame packer cuts. */
 et.send("lumilang/doc", JSON.stringify({ lumilang: 1, id: "greys", root: { type: "row", id: "greys", width: "fill", height: "fill", children: [
