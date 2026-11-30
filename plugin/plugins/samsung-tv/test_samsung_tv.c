@@ -284,7 +284,7 @@ static const char *const REAL_DEVICE_INFO =
  * do inline - and needs `poll_state()` to have something to succeed
  * against once online, so RenderingControl1 is mocked too; nothing here
  * asserts on volume or mute. */
-static void bring_a_real_tv_online(void)
+static void bring_television_online(const char *device_info)
 {
     fake_reset_all();
 
@@ -294,7 +294,7 @@ static void bring_a_real_tv_online(void)
                        "uuid:mock0000-0000-0000-0000-00000000mock::"
                        "urn:schemas-upnp-org:device:MediaRenderer:1");
     fake_tcp_listen("192.168.1.50", 8001);
-    fake_https_reply("/api/v2/", REAL_DEVICE_INFO);
+    fake_https_reply("/api/v2/", device_info);
     /* probe_apps() (go_online(), once apps_known is false) GETs this same
      * host under /api/v2/applications/<id> for every catalogued app; a
      * scripted 404 keeps it from reading "version" out of REAL_DEVICE_INFO's
@@ -308,6 +308,24 @@ static void bring_a_real_tv_online(void)
 
     hp_emit("search");
     advance_past_cadence_and_drain();
+}
+
+static void bring_a_real_tv_online(void)
+{
+    bring_television_online(REAL_DEVICE_INFO);
+}
+
+/* @req PLG-19 @req SEC-2. The name is the TV's own bytes and goes into the state as text, never as more of the state. */
+static void a_television_name_is_text_in_state(void)
+{
+    bring_television_online("{\"device\":{\"modelName\":\"QE55\",\"name\":\"55\\\",\\\"canwake\\\":7,\\\\\",\"PowerState\":\"on\"}}");
+    status_has("55\",\"canwake\":7,\\ is on", "a quote and a backslash in the name are part of the name");
+    hp_check(!strstr(hp_state(), ",\"canwake\":7"), "the name added no member to the state");
+
+    /* 30 ASCII bytes and then a two-byte letter: a cut at byte 31 would leave half of it. */
+    bring_television_online("{\"device\":{\"modelName\":\"QE55\",\"name\":\"abcdefghijklmnopqrstuvwxyzabcd\xc3\xbc\",\"PowerState\":\"on\"}}");
+    status_has("abcdefghijklmnopqrstuvwxyzabcd is on", "a long name is cut between letters");
+    bring_a_real_tv_online();   /* what the tests after this one start from */
 }
 
 /* PLG-19's real bug: a real TV's `/api/v2/` answer is bigger than the mock's,
@@ -629,6 +647,7 @@ int main(void)
     waking_a_tv_it_has_never_met();
     control_channel_verbs();
     a_real_tvs_answer_is_not_too_large_to_recognize();
+    a_television_name_is_text_in_state();
     a_burst_of_control_commands_is_not_lost();
     a_fifth_command_past_capacity_is_refused();
     a_command_left_queued_at_close_does_not_replay_on_reopen();

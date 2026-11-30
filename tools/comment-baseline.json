@@ -2508,12 +2508,6 @@
    "lines": 53,
    "words": 562
   },
-  "plugin/host/platform/fake_httpd.c::6eac66b3a6": {
-   "file": "plugin/host/platform/fake_httpd.c",
-   "line": 1,
-   "lines": 41,
-   "words": 356
-  },
   "plugin/host/platform/fake_nvs.c::ad960f67d2": {
    "file": "plugin/host/platform/fake_nvs.c",
    "line": 1,
@@ -2759,12 +2753,6 @@
    "line": 2,
    "lines": 16,
    "words": 126
-  },
-  "plugin/host/shim/esp_http_server.h::4043ffd344": {
-   "file": "plugin/host/shim/esp_http_server.h",
-   "line": 2,
-   "lines": 17,
-   "words": 142
   },
   "plugin/host/shim/esp_https_ota.h::4124d09c3f": {
    "file": "plugin/host/shim/esp_https_ota.h",

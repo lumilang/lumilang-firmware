@@ -2,19 +2,8 @@
 /* @req PLG-30
  * @req PLAB-16
  *
- * The provisioning portal's one page.
- *
- * Copied from components/esp_http_server/include/esp_http_server.h - the
- * seven calls and two structs panel_wifi.c's captive page uses.
- *
- * The double binds no socket, and that is deliberate rather than a shortcut:
- * a host harness that opened port 80 would be a test that fails when
- * something else on the machine already has it, and PLAB-16's rule about not
- * touching the machine's own network applies to listening as much as to
- * joining. A scenario delivers a request to a registered handler directly, so
- * "somebody typed a network name into the page and pressed Connect" is a
- * state a test can stand in - and what the double records is what the handler
- * wrote back, not what a browser would have seen.
+ * The provisioning portal's one page: the six calls and two structs panel_wifi.c uses, copied from
+ * components/esp_http_server/include/esp_http_server.h. The double binds no socket (PLAB-16).
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -54,4 +43,3 @@ esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *type);
 esp_err_t httpd_resp_send(httpd_req_t *r, const char *buf, ssize_t buf_len);
 esp_err_t httpd_resp_send_500(httpd_req_t *r);
 int       httpd_req_recv(httpd_req_t *r, char *buf, size_t buf_len);
-esp_err_t httpd_query_key_value(const char *qry, const char *key, char *val, size_t val_size);

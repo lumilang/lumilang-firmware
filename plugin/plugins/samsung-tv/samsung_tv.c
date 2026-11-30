@@ -552,6 +552,9 @@ static bool tv_info(const char *ip)
     size_t name_len = strlen(name);
     if (name_len >= sizeof(s_tv.name)) {
         name_len = sizeof(s_tv.name) - 1;
+        while (name_len && (name[name_len] & 0xc0) == 0x80) {
+            name_len--;   /* between letters: half a UTF-8 letter refuses the whole state */
+        }
     }
     memcpy(s_tv.name, name, name_len);
     s_tv.name[name_len] = '\0';
@@ -1104,17 +1107,29 @@ static const char *which_page(void)
     return tv_keys_start;
 }
 
+/* `text` at state + used as the inside of a JSON string, for at most twice its length; the TV's name is in it. */
+static int put_string_inside(char *state, int used, const char *text)
+{
+    for (; *text; text++) {
+        if (*text == '"' || *text == '\\') {
+            state[used++] = '\\';
+        }
+        state[used++] = (unsigned char) *text < 0x20 ? ' ' : *text;
+    }
+    return used;
+}
+
 /* The state text is heap for the one refresh that parses it. */
 static void send_state(const tv_t *t, const char *status, const char *pairwhy, const char *why,
                        const char *pw, const char *sw)
 {
     char *state = malloc(STATE_MAX);
     if (!state) return;
-    int n = snprintf(state, STATE_MAX,
-                     "{\"status\":\"%s\",\"pairing\":%d,"
+    int used = put_string_inside(state, snprintf(state, STATE_MAX, "{\"status\":\""), status);
+    used += snprintf(state + used, STATE_MAX - (size_t) used,
+                     "\",\"pairing\":%d,"
                      "\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\","
                      "\"pw\":\"%s\",\"sw\":\"%s\"",
-                     status,
                      t->pair == PAIR_WAITING ? 1 : 0,
                      pairwhy, t->has_mac ? 1 : 0, why, pw, sw);
     /* Installed apps take the slots in catalogue order, so the first row is
@@ -1122,15 +1137,15 @@ static void send_state(const tv_t *t, const char *status, const char *pairwhy, c
     int slot = 1;
     for (size_t i = 0; i < N_APPS && slot <= N_SLOTS; i++) {
         if (!(t->installed & (1u << i))) continue;
-        n += snprintf(state + n, STATE_MAX - (size_t) n,
-                      ",\"app%d\":\"%s\",\"a%d\":1", slot, APPS[i].label, slot);
+        used += snprintf(state + used, STATE_MAX - (size_t) used,
+                         ",\"app%d\":\"%s\",\"a%d\":1", slot, APPS[i].label, slot);
         slot++;
     }
     for (; slot <= N_SLOTS; slot++) {
-        n += snprintf(state + n, STATE_MAX - (size_t) n,
-                      ",\"app%d\":\"\",\"a%d\":0", slot, slot);
+        used += snprintf(state + used, STATE_MAX - (size_t) used,
+                         ",\"app%d\":\"\",\"a%d\":0", slot, slot);
     }
-    snprintf(state + n, STATE_MAX - (size_t) n, "}");
+    snprintf(state + used, STATE_MAX - (size_t) used, "}");
     plug_refresh(state);
     free(state);
 }
@@ -1143,6 +1158,7 @@ static void redraw(void)
      * answering the number moves down into the note with its age (PLG-16:
      * never present a stale value as live). */
     char status[128];
+    _Static_assert(2 * sizeof(status) + 16 < STATE_MAX, "put_string_inside() writes up to twice the status");
     if (t.phase == PH_ONLINE) {
         snprintf(status, sizeof(status), t.muted ? "%s - muted (%d)" : "%s - vol %d",
                  t.note, t.volume);

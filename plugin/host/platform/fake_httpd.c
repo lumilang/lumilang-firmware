@@ -2,42 +2,13 @@
  * @req PLAB-16
  * @req PROV-1
  *
- * The `esp_http_server` binding's double: the provisioning page, with no
- * socket under it.
+ * The `esp_http_server` binding's double: the provisioning page, with no socket under it (PLAB-16 leaves the host's
+ * network alone). A body goes straight to the handler, so it proves nothing of header parsing or a dropped connection.
  *
  * @mirrors components/esp_http_server/include/esp_http_server.h
- *   refuse  a request for a path the OS registered  -> ESP_ERR_NOT_FOUND from
- *           no handler for                             fake_httpd_request(),
- *                                                      never a 404 body the OS
- *                                                      did not write
- *   refuse  httpd_req_recv() on a request with no   -> 0, which is the "n <= 0"
- *           body                                       branch post_save() takes
- *   refuse  httpd_query_key_value() for a key that  -> ESP_ERR_NOT_FOUND, and
- *           is not in the query                        the caller's buffer is
- *                                                      left as it was
- *   accept  httpd_start()                           -> ESP_OK and a handle,
- *                                                      bound to nothing
- *
- * The refusals matter because post_save() is the one place on the whole panel
- * where a stranger's bytes become NVS. It reads the body, pulls two keys out
- * of it, percent-decodes them in place and stores them - and every one of
- * those steps has a failure the real server produces and a happy path nobody
- * would otherwise test: an empty body, a body with no `ssid`, a `%` at the end
- * of the buffer. Left as a value the caller's buffer already held, an absent
- * key would read as whatever was on the stack.
- *
- * No socket is opened, and that is a rule rather than a shortcut. PLAB-16
- * says the host's own network is never touched, and binding port 80 is
- * touching it: the test would fail on a machine where something else already
- * had the port, and pass or fail for reasons that have nothing to do with the
- * panel.
- *
- * What this cannot see: everything between a browser and the handler. Header
- * parsing, chunked bodies, a request larger than the server's buffer, a
- * connection that closes mid-write, and the captive-portal behaviour of any
- * actual phone. This double delivers a body straight to a handler, so what it
- * proves is what the handler does with bytes - not that those bytes are the
- * bytes a browser would have sent.
+ *   refuse  a path with no handler  -> ESP_ERR_NOT_FOUND, never a 404 body
+ *   refuse  a request with no body  -> httpd_req_recv() 0
+ *   accept  httpd_start()           -> ESP_OK, bound to nothing
  */
 #include <stdio.h>
 #include <string.h>
@@ -59,6 +30,7 @@ static char s_reply[REPLY_MAX];
 static char s_type[64];
 static char s_body[BODY_MAX];
 static int  s_body_left;
+static int  s_piece;   /* most bytes one httpd_req_recv() gives, 0 all there are */
 
 esp_err_t httpd_start(httpd_handle_t *handle, const httpd_config_t *config)
 {
@@ -124,39 +96,12 @@ int httpd_req_recv(httpd_req_t *r, char *buf, size_t buf_len)
         return 0;
     }
     int n = s_body_left < (int) buf_len ? s_body_left : (int) buf_len;
-    memcpy(buf, s_body, (size_t) n);
-    s_body_left = 0;
+    if (s_piece && n > s_piece) {
+        n = s_piece;
+    }
+    memcpy(buf, s_body + strlen(s_body) - s_body_left, (size_t) n);
+    s_body_left -= n;
     return n;
-}
-
-esp_err_t httpd_query_key_value(const char *qry, const char *key, char *val,
-                                size_t val_size)
-{
-    if (!qry || !key || !val || val_size == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    size_t klen = strlen(key);
-    for (const char *p = qry; p && *p; ) {
-        if (!strncmp(p, key, klen) && p[klen] == '=') {
-            const char *v = p + klen + 1;
-            const char *end = strchr(v, '&');
-            size_t n = end ? (size_t) (end - v) : strlen(v);
-            if (n >= val_size) {
-                return ESP_ERR_INVALID_SIZE;
-            }
-            memcpy(val, v, n);
-            val[n] = '\0';
-            return ESP_OK;
-        }
-        p = strchr(p, '&');
-        if (p) {
-            p++;
-        }
-    }
-    /* The caller's buffer is left exactly as it was. A double that blanked it
-     * would hide a caller that ignores the return value - which is the bug
-     * this refusal exists to expose. */
-    return ESP_ERR_NOT_FOUND;
 }
 
 /* --------------------------------------------------- what a scenario drives */
@@ -168,6 +113,7 @@ void fake_httpd_reset(void)
     s_start_err = ESP_OK;
     s_reply[0] = s_type[0] = s_body[0] = '\0';
     s_body_left = 0;
+    s_piece = 0;
 }
 
 esp_err_t fake_httpd_request(const char *uri, int method, const char *body)
@@ -193,3 +139,4 @@ const char *fake_httpd_reply(void)      { return s_reply; }
 const char *fake_httpd_reply_type(void) { return s_type; }
 bool        fake_httpd_running(void)    { return s_running; }
 void        fake_httpd_fail_start(esp_err_t err) { s_start_err = err; }
+void        fake_httpd_receive_in_pieces(int bytes) { s_piece = bytes; }

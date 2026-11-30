@@ -9,6 +9,25 @@ int hex_nibble(char character)
     return character >= 'a' && character <= 'f' ? character - 'a' + 10 : -1;
 }
 
+bool percent_decode(char *text)
+{
+    char *out = text;
+    for (; *text; text++) {
+        if (*text != '%') {
+            *out++ = *text;
+            continue;
+        }
+        int high = hex_nibble(text[1]), low = high < 0 ? -1 : hex_nibble(text[2]);
+        if (low < 0 || (high | low) == 0) {
+            return false;
+        }
+        *out++ = (char) (high << 4 | low);
+        text += 2;
+    }
+    *out = '\0';
+    return true;
+}
+
 bool hex_decode(const char *hex, size_t hex_length, uint8_t *out, size_t out_length)
 {
     if (hex_length != out_length * 2) {

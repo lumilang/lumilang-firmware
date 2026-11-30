@@ -35,6 +35,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
+#include "hex_text.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "power_sleep.h"
@@ -43,6 +44,8 @@ static const char *TAG = "wifi";
 
 #define NS         "wifi"
 #define RETRY_MAX  6
+#define SSID_BYTES 32
+#define PASS_BYTES 64
 
 static panel_wifi_cb_t s_cb;
 static bool            s_connected;
@@ -247,7 +250,7 @@ void panel_wifi_ssid(char *out, size_t n) { strlcpy(out, s_ssid, n); }
 /* ----------------------------------------------------------- the one page */
 
 static const char PAGE[] =
-    "<!doctype html><meta name=viewport content='width=device-width'>"
+    "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
     "<style>body{font:16px system-ui;margin:2rem;max-width:22rem}"
     "input{width:100%;padding:.6rem;margin:.3rem 0 1rem;font-size:1rem}"
     "button{padding:.7rem 1.2rem;font-size:1rem}</style>"
@@ -262,48 +265,51 @@ static esp_err_t get_root(httpd_req_t *r)
     return httpd_resp_send(r, PAGE, HTTPD_RESP_USE_STRLEN);
 }
 
-/* Form bodies arrive percent-encoded with + for space. Decoding in place is
- * safe because every escape is longer than what it becomes. */
-static void form_decode(char *s)
+/* @req PROV-1 @req SEC-2. The form's two values, decoded in place; false when one cannot be stored as it was sent. */
+static bool form_read(char *body, const char **ssid, const char **pass)
 {
-    char *w = s;
-    for (char *p = s; *p; p++) {
-        if (*p == '+') {
-            *w++ = ' ';
-        } else if (*p == '%' && p[1] && p[2]) {
-            int hi = p[1], lo = p[2];
-            hi = (hi <= '9') ? hi - '0' : (hi | 32) - 'a' + 10;
-            lo = (lo <= '9') ? lo - '0' : (lo | 32) - 'a' + 10;
-            *w++ = (char) (hi * 16 + lo);
-            p += 2;
-        } else {
-            *w++ = *p;
+    char *name = NULL, *key = NULL, *field;
+    while ((field = strsep(&body, "&")) != NULL) {
+        for (char *plus = field; (plus = strchr(plus, '+')) != NULL;) {
+            *plus = ' ';   /* before the escapes: %2B stays a plus */
+        }
+        if (!strncmp(field, "ssid=", 5)) {
+            name = field + 5;
+        } else if (!strncmp(field, "pass=", 5)) {
+            key = field + 5;
         }
     }
-    *w = 0;
+    if (!name || !percent_decode(name) || !name[0] || strlen(name) > SSID_BYTES) {
+        return false;
+    }
+    if (key && (!percent_decode(key) || strlen(key) > PASS_BYTES)) {
+        return false;
+    }
+    *ssid = name;
+    *pass = key ? key : "";
+    return true;
 }
 
 static esp_err_t post_save(httpd_req_t *r)
 {
-    char body[256] = "";
-    int n = httpd_req_recv(r, body, sizeof(body) - 1);
-    if (n <= 0) {
-        return httpd_resp_send_500(r);
+    char body[sizeof "ssid=&pass=" + 3 * (SSID_BYTES + PASS_BYTES)];   /* every byte escaped */
+    size_t received = 0, expected = r->content_len < sizeof body ? r->content_len : 0;
+    while (received < expected) {
+        int piece = httpd_req_recv(r, body + received, expected - received);
+        if (piece <= 0) {
+            return httpd_resp_send_500(r);
+        }
+        received += (size_t) piece;
     }
-    body[n] = 0;
+    body[received] = '\0';
 
-    char ssid[64] = "", pass[80] = "";
-    httpd_query_key_value(body, "ssid", ssid, sizeof(ssid));
-    httpd_query_key_value(body, "pass", pass, sizeof(pass));
-    form_decode(ssid);
-    form_decode(pass);
-    if (!ssid[0]) {
-        httpd_resp_set_type(r, "text/html");
-        return httpd_resp_send(r, "<p>A network name is needed. <a href=/>Back</a>",
-                               HTTPD_RESP_USE_STRLEN);
+    const char *ssid, *pass;
+    httpd_resp_set_type(r, "text/html");
+    if (!form_read(body, &ssid, &pass)) {
+        return httpd_resp_send(r, "<p>The panel needs a network name of up to 32 bytes and a password of up to 64. "
+                                  "<a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
     }
     panel_wifi_store(ssid, pass);
-    httpd_resp_set_type(r, "text/html");
     httpd_resp_send(r, "<p>Saved. The panel is restarting and will join that "
                        "network.", HTTPD_RESP_USE_STRLEN);
     /* Restarting is the honest way to change mode: tearing down an AP with a
@@ -540,8 +546,9 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
 
     esp_netif_create_default_wifi_sta();
     wifi_config_t cfg = {0};
-    strlcpy((char *) cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
-    strlcpy((char *) cfg.sta.password, pass, sizeof(cfg.sta.password));
+    /* No terminator at full length: a 32-byte name and a 64-digit key fill the driver's fields. */
+    memcpy(cfg.sta.ssid, ssid, strnlen(ssid, sizeof(cfg.sta.ssid)));
+    memcpy(cfg.sta.password, pass, strnlen(pass, sizeof(cfg.sta.password)));
     strlcpy(s_ssid, ssid, sizeof(s_ssid));
     uint8_t channel;
     s_hinted = power_join_hint(cfg.sta.bssid, &channel);   /* @req PWR-2: no scan on a wake that knows its access point */

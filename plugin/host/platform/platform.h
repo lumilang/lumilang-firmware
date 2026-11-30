@@ -142,6 +142,8 @@ const char *fake_httpd_reply(void);
 const char *fake_httpd_reply_type(void);
 bool        fake_httpd_running(void);
 void        fake_httpd_fail_start(esp_err_t err);
+/* Each httpd_req_recv() gives at most `bytes`, as a body split over packets does; 0 gives it whole. */
+void        fake_httpd_receive_in_pieces(int bytes);
 
 /* -------------------------------------------- esp_https_ota / esp_app_desc */
 

@@ -232,25 +232,6 @@ static int list_of(char *v, int *out, int max)
 
 /* ---- %XX escapes: `wifi` and `setup`'s ssid=/pass= --------------------- */
 
-static bool percent_decode(char *s)
-{
-    char *out = s;
-    for (; *s; s++) {
-        if (*s != '%') {
-            *out++ = *s;
-            continue;
-        }
-        int high = hex_nibble(s[1]), low = high < 0 ? -1 : hex_nibble(s[2]);
-        if (low < 0 || (high | low) == 0) {
-            return false;
-        }
-        *out++ = (char) (high << 4 | low);
-        s += 2;
-    }
-    *out = '\0';
-    return true;
-}
-
 /* `ssid` as one word the `wifi` verb takes back: bytes outside [A-Za-z0-9._-]
  * as %XX, so a page echoes it without a second escaping of its own. */
 static void ssid_word(char *out, size_t n, const char *ssid)

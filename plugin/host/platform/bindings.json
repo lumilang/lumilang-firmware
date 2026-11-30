@@ -91,7 +91,6 @@
         "components/esp_http_server/include/esp_http_server.h"
       ],
       "exposes": [
-        "httpd_query_key_value",
         "httpd_register_uri_handler",
         "httpd_req_recv",
         "httpd_resp_send",
