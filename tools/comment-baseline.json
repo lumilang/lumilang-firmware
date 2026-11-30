@@ -260,21 +260,15 @@
   },
   "android/native/android_os.c::6fc34bbfe5": {
    "file": "android/native/android_os.c",
-   "line": 208,
+   "line": 176,
    "lines": 7,
    "words": 101
   },
   "android/native/android_os.c::93982cc672": {
    "file": "android/native/android_os.c",
-   "line": 296,
+   "line": 278,
    "lines": 14,
    "words": 111
-  },
-  "android/native/android_os.c::a626b2a97d": {
-   "file": "android/native/android_os.c",
-   "line": 1,
-   "lines": 37,
-   "words": 349
   },
   "android/native/android_selftest.c::8e659f1403": {
    "file": "android/native/android_selftest.c",
