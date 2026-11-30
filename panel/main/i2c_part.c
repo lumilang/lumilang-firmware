@@ -1,4 +1,4 @@
-/* @req HW-172. The touch pair's lease and a part's 16-bit registers, for power_monitor_esp.c and light_sensor_esp.c. */
+/* @req HW-172. The touch pair's lease and a part's 16-bit registers, for the `part=` drivers' ESP halves. */
 #include "i2c_part.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM

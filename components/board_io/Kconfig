@@ -79,3 +79,9 @@ menu "board_io display drivers"
         default y
 
 endmenu
+
+# @req DEV-44. On in the probe; off in the panel unless a board class carries a board whose file declares the sensor
+# (panel/sdkconfig.defaults, then sdkconfig.defaults.esp32p4), which tools/test_boards.py holds.
+config BOARD_IO_MOTION
+    bool "BMI270 motion sensor (wake on motion)"
+    default y

@@ -121,3 +121,6 @@ uint32_t panel_quiet_ms(void);
 
 /* A board key went down: wakes the panel like a touch; false when it was off, so the key does nothing. @req HW-33 */
 bool panel_idle_key(void);
+
+/* The motion sensor the UI task asks on every pass (wake_poll_motion()). @req DEV-44 */
+void panel_motion_set(wake_motion_poll_t moved);

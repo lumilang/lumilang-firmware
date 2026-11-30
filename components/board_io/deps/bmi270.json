@@ -1,0 +1,9 @@
+{
+  "url": "https://github.com/boschsensortec/BMI270_SensorAPI.git",
+  "commit": "41129fcfe39c583ee5462d79195741945d51c1fe",
+  "note": "master, 2025-06-18; only the 328-byte array of bmi270_maximum_fifo.c is taken, no Bosch code is compiled",
+  "patches": [],
+  "license": "BSD-3-Clause",
+  "source": "https://github.com/boschsensortec/BMI270_SensorAPI",
+  "why": "the configuration a BMI270 must be given before it reports acceleration"
+}

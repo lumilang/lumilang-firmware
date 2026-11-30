@@ -2,6 +2,7 @@
 #include <stdlib.h>
 
 #include "../main/panel_config.c"
+#include "board_io_motion.h"
 #include "platform.h"
 #include "config_host.h"
 
@@ -56,10 +57,19 @@ int main(void)
     panel_config_report(&config);
 
     store_board("m5stack-tab5");
-    check(panel_config_load(&config) == ESP_OK && !strcmp(config.parts, "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"),
-          "a Tab5 with no part stored gets the board file's clock and INA226");
+    check(panel_config_load(&config) == ESP_OK && !strcmp(config.parts, "bmi270:touch:0x68:-,rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"),
+          "a Tab5 with no part stored gets the board file's motion sensor, clock and INA226");
+    const char *board_file = panel_config_board_parts("m5stack-tab5");
+    store_board("m5stack-tab5");
+    fake_nvs_put_str(NS, "part", "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2");   /* @req DEV-44: what the page writes */
+    check(panel_config_load(&config) == ESP_OK && board_io_motion_parts(config.parts, board_file) == board_file,
+          "a Tab5 whose stored line names no motion sensor takes the board file's");
     store_board("m5stack-tab5");
     fake_nvs_put_str(NS, "part", "");
-    check(panel_config_load(&config) == ESP_OK && !config.parts[0], "a stored empty part is none, not the board file's");
+    check(panel_config_load(&config) == ESP_OK && !config.parts[0] && !board_io_motion_parts(config.parts, board_file),
+          "a stored empty part is none, not the board file's");
+    store_board("nm-epd-420");
+    check(panel_config_load(&config) == ESP_OK && !board_io_motion_parts(config.parts, panel_config_board_parts(config.id)),
+          "a board that declares no motion sensor has none to open");
     return s_failures ? 1 : 0;
 }

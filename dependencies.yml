@@ -606,6 +606,7 @@ dependencies:
         reason: "framebuf is not built at ROM level MINIMUM"}
   pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}
   pin https://github.com/mpaland/printf.git: {match: {keyword: mpaland printf}}
+  pin https://github.com/boschsensortec/BMI270_SensorAPI.git: {match: {keyword: BMI270}}
   pin https://github.com/DaveGamble/cJSON.git:
     match: {cpe: "cpe:2.3:a:davegamble:cjson", keyword: cjson}
     advisories:

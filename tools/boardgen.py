@@ -143,27 +143,30 @@ def outputs_text(board):
 
 
 PART_CHARGING = {"positive": 1, "negative": -1}
-PART_CLOCKS = ("rx8130", "pcf85063", "pcf8563")
+PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", "bmi270")
+# @req DEV-44: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole; board_keys.h
+# alone carries them to the panel.
+PARTS_ONLY_IN_FIRMWARE = ("bmi270",)
 
 
 def part_values(board, entry):
     """A `driver` peripheral's values after its interrupt: an INA226's shunt in micro-ohms, charging sign and cells in series (the
-    sign may be unknown, then 0 and the panel reports no current); a clock's none. A value missing is an error, never a guess."""
-    if entry["driver"] in PART_CLOCKS:
+    sign may be unknown, then 0 and the panel reports no current); the other chips' none. A value missing is an error, never a guess."""
+    if entry["driver"] in PARTS_WITHOUT_VALUES:
         return []
     values = [entry.get("shunt_micro_ohms"), PART_CHARGING.get(entry.get("charging"), 0), entry.get("cells")]
     if entry["driver"] != "ina226" or not all(isinstance(value, int) for value in values):
         raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}; known are ina226 with shunt_micro_ohms "
-                         f"and cells, and the clocks {', '.join(PART_CLOCKS)}")
+                         f"and cells, and {', '.join(PARTS_WITHOUT_VALUES)}")
     return values
 
 
-def parts_text(board):
-    """@req HW-172 @req PWR-8 @req DEV-43: the `peripherals` a board file gives a `driver` as `part=`'s text, "" for none; the twins
-    and the panel hold the ranges."""
+def parts_text(board, in_firmware=False):
+    """@req HW-172 @req PWR-8 @req DEV-43 @req DEV-44: the `peripherals` a board file gives a `driver` as `part=`'s text, "" for none:
+    for a setup line, or `in_firmware` for board_keys.h; the twins and the panel hold the ranges."""
     items = []
     for entry in board.get("peripherals") or []:
-        if not isinstance(entry, dict) or not entry.get("driver"):
+        if not isinstance(entry, dict) or not entry.get("driver") or (entry["driver"] in PARTS_ONLY_IN_FIRMWARE and not in_firmware):
             continue
         interrupt = entry.get("int")
         items.append(":".join(str(value) for value in [entry["driver"], entry.get("bus"), str(entry.get("addr")).strip("\"").lower(),
@@ -300,7 +303,7 @@ def hold_header(docs):
         power_enable_text(board)
         outputs_text(board)
         wake_text(board)
-        parts_text(board)
+        parts_text(board, in_firmware=True)
         hold_lists(board)
         expander_pull_up(board.get("io_expander") or {})
         sdio_pins(board)
@@ -676,7 +679,7 @@ def keys_header(docs):
     lines += ["    {0, {%s}}," % ", ".join(["-1"] * KEY_SLOTS), "};", ""]
     lines += ["typedef struct { const char *board; const char *parts; } board_parts_t;", "",
               "static const board_parts_t BOARD_PARTS[] = {"]
-    lines += ["    {%s, %s}," % (c_str(board["id"]), c_str(text)) for board in docs if (text := parts_text(board))]
+    lines += ["    {%s, %s}," % (c_str(board["id"]), c_str(text)) for board in docs if (text := parts_text(board, in_firmware=True))]
     lines += ["    {0, 0},", "};", ""]
     lines += ["typedef struct { const char *board; int pclk_hz, pclk_min_hz; } board_clock_t;", "",
               "static const board_clock_t BOARD_CLOCKS[] = {"]

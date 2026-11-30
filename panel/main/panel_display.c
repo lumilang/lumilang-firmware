@@ -1247,6 +1247,7 @@ static void apply_board_holds(const panel_config_t *config)
     }
     panel_env_start(config->id);   /* @req DEV-32: the board's own sensor, if its file declares one */
     light_sensor_open(config->parts, config->touch_sda, config->touch_scl);   /* @req DEV-51: a light sensor the line attaches */
+    motion_sensor_open(config);   /* @req DEV-44 */
     panel_ports_start(config->id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }
 

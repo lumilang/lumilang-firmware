@@ -627,14 +627,12 @@ static int field_word(char *out, size_t size, const panel_config_t *config, cons
     }
 }
 
-/* @req HW-72. The setup line that would store `config`: its fields only, never mac=, Wi-Fi or share=. */
-int panel_setup_line(const panel_config_t *config, char *out, size_t size)
+/* Never inlined: in one frame with the blank struct these locals lie past Xtensa's short stack offsets (+120 B). */
+static __attribute__((noinline)) int words_write(char *out, size_t size, const panel_config_t *config, const panel_config_t *blank)
 {
-    panel_config_t blank;
-    setup_defaults(&blank);
     size_t used = 0;
     for (size_t field_index = 0; field_index < NFIELDS && used < size; field_index++) {
-        int wrote = field_word(out + used, size - used, config, &blank, &FIELDS[field_index]);
+        int wrote = field_word(out + used, size - used, config, blank, &FIELDS[field_index]);
         if (wrote < 0 || (size_t) wrote >= size - used) {
             return -1;
         }
@@ -645,6 +643,14 @@ int panel_setup_line(const panel_config_t *config, char *out, size_t size)
     }
     memmove(out, out + 1, used);   /* the leading space */
     return (int) used - 1;
+}
+
+/* @req HW-72. The setup line that would store `config`: its fields only, never mac=, Wi-Fi or share=. */
+int panel_setup_line(const panel_config_t *config, char *out, size_t size)
+{
+    panel_config_t blank;
+    setup_defaults(&blank);
+    return words_write(out, size, config, &blank);
 }
 
 static int field_refused(const char *what, const char *key)

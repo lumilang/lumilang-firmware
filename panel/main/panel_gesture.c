@@ -25,6 +25,7 @@
 #include "panel.h"
 #include "panel_backlight.h"
 #include "plug.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "gesture";
 
@@ -564,6 +565,15 @@ void presence_watcher_set(void (*watcher)(void))
     s_presence_watcher = watcher;
 }
 
+#if CONFIG_BOARD_IO_MOTION
+static wake_motion_poll_t s_motion_poll;
+
+void panel_motion_set(wake_motion_poll_t moved)
+{
+    s_motion_poll = moved;
+}
+#endif
+
 void panel_gesture_notify(void)
 {
     if (s_presence_watcher) {
@@ -677,7 +687,10 @@ void panel_gesture_service(void)
     display_test_service(&s_w, now_ms());   /* @req UI-118: before the timeout, which it holds off */
     display_options_service();   /* @req UI-119: after the test's, a pass behind an overlay it closed */
 
-    /* The timeout, before anything is drawn or acted on. @req UI-13 */
+    /* The motion sensor, then the timeout, before anything is drawn or acted on. @req DEV-44 @req UI-13 */
+#if CONFIG_BOARD_IO_MOTION
+    wake_poll_motion(&s_w, s_motion_poll, now_ms());
+#endif
     panel_present_t now = wake_tick(&s_w, now_ms());
     if (now != s_applied) {
         panel_present_t was = s_applied;

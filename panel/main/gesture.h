@@ -418,7 +418,7 @@ typedef struct {
     bool     eating;
 } wake_t;
 
-/* A wake source fired (touch, key, the control channel, and later presence or motion) with the action its board declares:
+/* A wake source fired (touch, key, the control channel, motion, and later presence) with the action its board declares:
  * the action it takes now, IGNORE when the display was on. The one rule for what a wake does while awake. @req PWR-9 */
 wake_action_t wake_source_event(wake_t *machine, wake_class_t source_class, wake_action_t declared, uint32_t ms);
 
@@ -459,6 +459,13 @@ uint32_t wake_since_seconds(const wake_t *machine, uint32_t ms);
 /* The remote wake: only an off panel is woken, by the key's path and never as a touch, so nothing under it is
  * pressed; an active or dim panel is left alone, its timer too. True when it woke one. */
 bool wake_remote(wake_t *machine, uint32_t ms);
+
+/* A motion sensor's question: `resting` while the screen is dim or off; true when the panel moved. */
+typedef bool (*wake_motion_poll_t)(bool resting, uint32_t ms);
+
+/* One pass of the motion sensor, if there is one (`moved` not NULL): motion lights a dim or dark panel and restarts the idle
+ * timer, and is no touch. @req DEV-44 */
+void wake_poll_motion(wake_t *machine, wake_motion_poll_t moved, uint32_t ms);
 
 #define GKEY_DEBOUNCE_MS 30   /* a level must hold this long before it counts */
 #define GKEY_LONG_MS     600  /* held this long, the key fires its long event while still down */

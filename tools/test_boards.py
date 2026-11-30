@@ -408,6 +408,23 @@ def check_parts_text():
     board = mksite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
     check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
+    check_motion_sensor_images()
+
+
+def check_motion_sensor_images():
+    """A motion sensor reaches no composed line, and every board that declares one builds an image that keeps its driver. @req DEV-44"""
+    declared = []
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        if boardgen.is_inert(board) or "bmi270:" not in boardgen.parts_text(board, in_firmware=True):
+            continue
+        declared.append(board["id"])
+        check("bmi270" not in boardgen.parts_text(board), f"{path.name}: a composed line must not name bmi270 yet")
+        image = (board.get("mcu") or {}).get("image_class")
+        fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
+        check(any("CONFIG_BOARD_IO_MOTION=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
+              f"{path.name}: declares a motion sensor, but image class {image} does not set CONFIG_BOARD_IO_MOTION=y")
+    check("m5stack-tab5" in declared, f"the Tab5 declares its BMI270: {declared}")
 
 
 def check_backlight_pwm():
@@ -867,7 +884,7 @@ def check_keys_line():
     check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}},' in header and "m5dial" not in header,
           f"board_keys.h: nm-epd-420 carries its two keys, an encoder board none: {header}")
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("m5stack-tab5.yml", "m5dial.yml")])
-    check('{"m5stack-tab5", "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"},' in header and '{"m5dial", "' not in header,
+    check('{"m5stack-tab5", "bmi270:touch:0x68:-,rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"},' in header and '{"m5dial", "' not in header,
           f"board_keys.h: the Tab5 carries its part= text for a configuration stored without one, a board with no part none: {header}")
     check_clock_rows()
 

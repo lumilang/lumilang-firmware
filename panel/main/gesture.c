@@ -551,6 +551,13 @@ bool wake_remote(wake_t *machine, uint32_t ms)
     return wake_source_event(machine, WAKE_CLASS_CONTROL, WAKE_ACTION_DISPLAY_ON, ms) == WAKE_ACTION_DISPLAY_ON;
 }
 
+void wake_poll_motion(wake_t *machine, wake_motion_poll_t moved, uint32_t ms)
+{
+    if (moved && moved(machine->state != PANEL_PRESENT_ACTIVE, ms)) {
+        wake_source_event(machine, WAKE_CLASS_MOTION, WAKE_ACTION_DISPLAY_ON, ms);
+    }
+}
+
 void gkey_init(gkey_t *k, uint32_t ms)
 {
     *k = (gkey_t) {.edge_ms = ms};

@@ -529,15 +529,14 @@ static bool board_keys_of(const char *id, int keys[6])
     return false;
 }
 
-/* @req HW-172. The board file's `part=` text for `id` into `parts`; untouched for a board that states none. */
-static void board_parts_of(const char *id, char *parts, size_t size)
+const char *panel_config_board_parts(const char *id)
 {
     for (const board_parts_t *row = BOARD_PARTS; row->board; row++) {
         if (!strcmp(row->board, id)) {
-            strlcpy(parts, row->parts, size);
-            return;
+            return row->parts;
         }
     }
+    return "";
 }
 
 static bool keys_stored(const config_source_t *source)
@@ -719,7 +718,7 @@ static inline __attribute__((always_inline)) esp_err_t read_fields(const config_
     }
     /* @req HW-172 @req PWR-8. With no `part` (set up before the line carried it) the board file's, as the keys. */
     if (!text_stored(source, "part")) {
-        board_parts_of(out->id, out->parts, sizeof out->parts);
+        strlcpy(out->parts, panel_config_board_parts(out->id), sizeof out->parts);
     }
     check_texts(out);
     out->from_nvs = true;

@@ -71,6 +71,18 @@ static void test_light_sensor(void)
     check(count == 3 && entries[2].chip == BOARD_IO_PART_VEML7700, "a light sensor beside a power monitor and a clock");
 }
 
+static void test_motion_sensor(void)
+{
+    board_io_part_t entries[BOARD_IO_PART_MAX];
+    int count = board_io_part_parse("bmi270:touch:0x68:-", entries);
+    check(count == 1 && entries[0].chip == BOARD_IO_PART_BMI270 && entries[0].address == 0x68 && entries[0].interrupt == -1,
+          "a BMI270 on the touch bus reads whole, with no values");   /* @req DEV-44 */
+    static const char longest[] = "ina226:touch:0x41:48:9999999:-1:8,pcf85063:touch:0x51:48,veml7700:touch:0x10:48,bmi270:touch:0x68:48";
+    _Static_assert(sizeof longest == BOARD_IO_PART_TEXT, "the text is sized to the longest value of one chip per purpose");
+    count = board_io_part_parse(longest, entries);
+    check(count == 4 && entries[3].chip == BOARD_IO_PART_BMI270, "one chip of each purpose reads whole at the longest");
+}
+
 static void test_ranges(void)
 {
     board_io_part_t entries[BOARD_IO_PART_MAX];
@@ -138,6 +150,8 @@ static void test_refused(void)
         "veml7700:touch:0x10:-,veml7700:touch:0x11:-",                   /* two light sensors */
         "veml7700:touch:0x32:-,rx8130:touch:0x32:-",                     /* at the clock's address */
         "VEML7700:touch:0x10:-",
+        "bmi270:touch:0x68:-:1",               /* a motion sensor takes no values */
+        "bmi270:touch:0x68:-,bmi270:touch:0x69:-",                       /* two motion sensors */
     };
     for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
         expect_refused(REFUSED[index]);
@@ -149,6 +163,7 @@ int main(void)
     test_accepted();
     test_clocks();
     test_light_sensor();
+    test_motion_sensor();
     test_ranges();
     test_refused();
     printf("%d checks, %d failed\n", checks, failures);

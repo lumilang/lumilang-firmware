@@ -126,7 +126,7 @@ def check_switches(directory):
     """HW-97: a switch per row, a row per switch, a QSPI row under the bus switch, and a switch off drops the driver."""
     switches, rows = lcdgolden.kconfig_switches(), lcdgolden.table_rows()
     row_switches = {switch for switch, _, _, _ in rows}
-    other = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI"}
+    other = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION"}
     check(set(switches) == row_switches | other,
           f"Kconfig switches {sorted(set(switches) ^ (row_switches | other))} have no row, or a row no switch")
     kconfig = (COMPONENT / "Kconfig").read_text()
@@ -136,6 +136,7 @@ def check_switches(directory):
     check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
     check("# CONFIG_BOARD_IO_TOUCH_SPI is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the SPI touch drivers off by default")
     check("CONFIG_BOARD_IO_TOUCH_SPI=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries every SPI touch driver")
+    check("# CONFIG_BOARD_IO_MOTION is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the motion sensor driver off by default")   # @req DEV-44
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")
