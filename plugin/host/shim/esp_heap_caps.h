@@ -55,6 +55,10 @@ static inline size_t heap_caps_get_total_size(uint32_t caps)
 
 static inline void heap_caps_free(void *p) { free(p); }
 
+/* Declared only: a test that compiles a source calling them defines them. */
+void *heap_caps_aligned_alloc(size_t alignment, size_t size, uint32_t caps);   // namecheck: ok ESP-IDF's name
+size_t heap_caps_get_allocated_size(void *block);
+
 static inline size_t heap_caps_get_largest_free_block(uint32_t caps)
 {
     return heap_caps_get_free_size(caps);

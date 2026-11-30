@@ -20,6 +20,7 @@ each target's own `fuzz_*_seeds/` directory, because each one is a distinct,
 meaningful case worth reading by name rather than a mechanical derivative of
 another file.
 """
+import argparse
 import shutil
 from pathlib import Path
 
@@ -92,13 +93,22 @@ def real_docs(root, patterns):
     return out
 
 
+def argument_parser(description, default_runs):
+    """A driver's options: a budget (--time or --runs) and --corpus-dir; it may add its own."""
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
+    limits = parser.add_mutually_exclusive_group()
+    limits.add_argument("--time", type=int, help="wall-clock seconds")
+    limits.add_argument("--runs", type=int, default=default_runs, help=f"iterations (default {default_runs})")
+    parser.add_argument("--corpus-dir", type=Path, help="durable corpus directory")
+    return parser
+
+
+def budget(arguments):
+    """libFuzzer's flags for the budget argument_parser() read."""
+    return [f"-max_total_time={arguments.time}" if arguments.time is not None else f"-runs={arguments.runs}"]
+
+
 def run_options(arguments, default_runs):
     """libFuzzer's budget from `--time` or `--runs`, and `--corpus-dir`'s directory or None."""
-    if "--time" in arguments:
-        budget = [f"-max_total_time={int(arguments[arguments.index('--time') + 1])}"]
-    elif "--runs" in arguments:
-        budget = [f"-runs={int(arguments[arguments.index('--runs') + 1])}"]
-    else:
-        budget = [f"-runs={default_runs}"]
-    corpus = Path(arguments[arguments.index("--corpus-dir") + 1]) if "--corpus-dir" in arguments else None
-    return budget, corpus
+    options = argument_parser(None, default_runs).parse_known_args(arguments)[0]
+    return budget(options), options.corpus_dir

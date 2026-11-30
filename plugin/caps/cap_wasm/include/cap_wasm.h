@@ -163,16 +163,8 @@ typedef struct {
  * not a limit anything still enforces. @req PLG-62 */
 #define CAP_WASM_MAX_HOSTS 64
 
-/* Publish the import table. Call once, before opening anything.
- * cap_wasm_host() allocates its own copy, sized to `n`, and this - not a
- * static array - is what "must outlive the runtime" now means:
- * wasm_export.h's own words are that once registered "the array is owned by
- * the library" and "must be used forever", not copied, so the allocation is
- * released only once superseded by a later one that registered
- * successfully. Registering twice replaces the first table rather than
- * adding to it, because two tables would make "what can a module reach" a
- * question with two answers - in practice this runs once: one composed
- * image registers one table. */
+/* Publish the import table, before opening anything. A later call replaces it, never adds to it: two tables would
+ * give "what can a module reach" two answers, so a name only the earlier one carried stops linking. @req PLG-62 */
 esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n);
 
 /* ------------------------------------------------------------------ opening */

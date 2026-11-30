@@ -7,7 +7,7 @@ run, outside MicroPython and on another task.
 
     python3 plugin/test/test_cap_python.py
 
-UBSan only: the collector scans the C stack conservatively, which ASan reports as an overflow.
+Under ASan and UBSan; HOST_SANITIZE=0 turns both off.
 @req PLG-102 @req PLG-136
 """
 import concurrent.futures
@@ -28,6 +28,10 @@ COMPILE_WRAP = "-Wl,--wrap=mp_compile"   # as CMakeLists.txt links; test_cap_pyt
 
 def sanitize() -> list:
     return ["-fsanitize=undefined", "-fno-sanitize-recover=undefined"] if os.environ.get("HOST_SANITIZE", "1") != "0" else []
+
+
+# This test's ASan, as MicroPython's own CI builds it: locals stay on the real stack, where its collector looks.
+ADDRESS_SANITIZER = ["-fsanitize=address", "--param", "asan-use-after-return=0", "-DMP_ASAN=1"]
 
 
 # The C library's assert entry wrapped, as CMakeLists.txt wraps IDF's (PLG-136); test_cap_python_dev.py links it too.
@@ -104,12 +108,13 @@ def main() -> int:
         print(f"test_cap_python: no embed package: {made.stderr.strip()}", file=sys.stderr)
         return 1
     package = Path(made.stdout.strip())
-    flags = ["-std=gnu99", "-O1", "-g", *sanitize(), *stop_flags(package), f"-I{CAP / 'port'}", f"-I{package}",
+    address = ADDRESS_SANITIZER if sanitize() else []
+    flags = ["-std=gnu99", "-O1", "-g", *sanitize(), *address, *stop_flags(package), f"-I{CAP / 'port'}", f"-I{package}",
              f"-I{CAP / 'include'}", f"-I{CAP}"]
     ours = [CAP / "cap_python.c", CAP / "python_vm.c", ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
         binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
-                                  link=(COMPILE_WRAP, *STOP_LINK, "-Wl,--wrap=scope_new"))
+                                  link=(*address, COMPILE_WRAP, *STOP_LINK, "-Wl,--wrap=scope_new"))
         if not binary or subprocess.run([str(binary)], timeout=120).returncode:
             return 1
         flappy = Path(out) / "flappy.py"

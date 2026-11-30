@@ -14,7 +14,7 @@ later request(), which must raise rather than end clean (#3317).
 
     python3 plugin/test/test_cap_python_dev.py [--no-mutants] [case ...]
 
-Needs libcurl's headers (libcurl4-openssl-dev). UBSan only, as test_cap_python.py. @req DEV-49
+Needs libcurl's headers (libcurl4-openssl-dev). UBSan only. @req DEV-49
 """
 import hashlib
 import http.server

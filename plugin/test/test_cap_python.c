@@ -1,9 +1,9 @@
 /* @req PLG-102 @req PLG-136
  *
  * The `python` capability, real interpreter and all, against a fake renderer's state: set and get,
- * every(), on(verb), emit, a budget overrun, the nesting bound and the bounds that refuse; then a failed
- * MicroPython check, one per process (`--fault <case>`), since the second in a boot aborts. Built and run by
- * test_cap_python.py.
+ * every(), on(verb), emit, a budget overrun, the nesting bound, text the screen could not read and the bounds
+ * that refuse; then a failed MicroPython check, one per process (`--fault <case>`), since the second in a boot
+ * aborts. Built and run by test_cap_python.py.
  */
 #include <assert.h>
 #include <pthread.h>
@@ -221,6 +221,37 @@ static void test_nesting(void)
     printf("  deepest call %d: %s\n", deep, cap_python_report());
 }
 
+/* A key, a string and a verb reach the screen as they stand between JSON quotes, so only such text is taken. */
+static void test_plain_text(void)
+{
+    static const char *const REFUSED[] = {
+        "lumilang.set('a\"b', 1)\n",
+        "lumilang.set('a\\\\b', 1)\n",
+        "lumilang.set('a\\nb', 1)\n",
+        "lumilang.set('a\\0b', 1)\n",
+        "lumilang.set(**{'a\"b': 1})\n",
+        "lumilang.set(str(b'\\xc8', 'utf-8'), 1)\n",
+        "lumilang.set(k=str(b'\\xc8', 'utf-8'))\n",
+        "lumilang.set(k=str(b'\\xe2\\x82', 'utf-8'))\n",         /* a sequence cut short */
+        "lumilang.set(k=str(b'\\xc0\\xaf', 'utf-8'))\n",         /* a longer spelling than needed */
+        "lumilang.set(k=str(b'\\xe0\\x80\\xaf', 'utf-8'))\n",
+        "lumilang.set(k=str(b'\\xed\\xa0\\x80', 'utf-8'))\n",    /* a surrogate */
+        "lumilang.set(k=str(b'\\xf4\\x90\\x80\\x80', 'utf-8'))\n",   /* past U+10FFFF */
+        "lumilang.set(k=str(b'\\x80', 'utf-8'))\n",
+        "lumilang.emit('a\"b')\n",
+        "lumilang.emit('a\\nb')\n",
+        "lumilang.emit(str(b'\\xc8', 'utf-8'), 1)\n",
+    };
+    int keys = s_state_count, emits = s_emit_count;
+    for (size_t script = 0; script < sizeof REFUSED / sizeof REFUSED[0]; script++)
+        check(!start(REFUSED[script]) && strstr(cap_python_report(), "ValueError"), REFUSED[script]);
+    check(s_state_count == keys && s_emit_count == emits, "and none of them writes or emits");
+    check(start("lumilang.set('t\xc3\xa9', '\xc2\xb0\xe2\x82\xac\xf0\x9f\x98\x80')\n"
+                "lumilang.emit('\xc3\xa9')\n"), "whole UTF-8 past ASCII is taken");
+    check(!strcmp(literal_of("t\xc3\xa9"), "\"\xc2\xb0\xe2\x82\xac\xf0\x9f\x98\x80\""), "and written as it is");
+    check(!strcmp(s_last_emit, "\xc3\xa9"), "and emitted as it is");
+}
+
 static void test_replace(void)
 {
     check(start("lumilang.on('a', lambda: lumilang.set(first=1))\n"), "a first script starts");
@@ -233,17 +264,10 @@ static void test_replace(void)
 /* An error the script cannot catch, found outside every handler: each stops the script, and the panel goes on. */
 static void test_stops_outside_handlers(void)
 {
-    check(start("chain = None\n"
-                "def fill():\n"
-                "    global chain\n"
-                "    try:\n"
-                "        while True:\n"
-                "            chain = (chain,)\n"
-                "    except MemoryError:\n"
-                "        pass\n"
-                "lumilang.on('fill', fill)\n"), "a script that fills its heap starts");
-    check(cap_python_verb("fill"), "its handler fills what the top level's code left free");
-    check(!cap_python_verb("unheard"), "a tap whose verb text no longer fits the heap runs nothing");
+    static char verb[CAP_PYTHON_HEAP_BYTES + 1];
+    memset(verb, 'v', sizeof verb - 1);
+    check(start("lumilang.on('quiet', lambda: 0)\n"), "a script with a handler starts");
+    check(!cap_python_verb(verb), "a tap whose verb text does not fit the heap runs nothing");
     check(strstr(cap_python_report(), "MemoryError raised outside a handler: script stopped") != NULL,
           "and stops the script, said");
     check(start("class Odd(Exception):\n"
@@ -425,6 +449,7 @@ int main(int count, char **arguments)
     test_on_verb();
     test_budget();
     test_refusals();
+    test_plain_text();
     test_nesting();
     test_replace();
     test_stops_outside_handlers();

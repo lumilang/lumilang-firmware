@@ -2,10 +2,10 @@
 # @req PLG-62
 """
 cap_wasm_host()'s table against the real WAMR interpreter, three times in
-one process at three different sizes - the free-and-replace path nothing
-else exercises, because every other real-tier test calls cap_wasm_host()
-exactly once per process. plugin/test/wasm_dynamic_hosts.c is the driver;
-this builds it (real cap_wasm, unfaked) and runs it.
+one process at three different sizes - the replacing path nothing else
+exercises, because every other real-tier test calls cap_wasm_host() exactly
+once per process. plugin/test/wasm_dynamic_hosts.c is the driver; this
+builds it with the device's own cap_wasm.c, not the host tier's mirror.
 
     python3 plugin/test/test_cap_wasm_dynamic_hosts.py
 """

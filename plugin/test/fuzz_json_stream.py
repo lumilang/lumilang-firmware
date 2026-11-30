@@ -8,7 +8,6 @@ Also `python3 tools/fuzzcheck.py json_stream`. Seeds: fuzz_json_stream_seeds/
 (the display-fleet#922 input) and the JSONTestSuite corpus at
 panel/test/deps/jsontestsuite.json's pin. Needs clang with libFuzzer.
 """
-import argparse
 import shutil
 import subprocess
 import sys
@@ -58,15 +57,9 @@ def build_and_run(work_directory, budget, corpus_directory=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    budget = parser.add_mutually_exclusive_group()
-    budget.add_argument("--time", type=int, help="wall-clock seconds")
-    budget.add_argument("--runs", type=int, default=3_000_000, help="iterations (default 3000000)")
-    parser.add_argument("--corpus-dir", type=Path, help="durable corpus directory")
-    arguments = parser.parse_args()
-    limit = f"-max_total_time={arguments.time}" if arguments.time is not None else f"-runs={arguments.runs}"
+    arguments = fuzz_seed.argument_parser(__doc__, default_runs=3_000_000).parse_args()
     with tempfile.TemporaryDirectory(prefix="fuzz-json-stream-") as work_directory:
-        return build_and_run(Path(work_directory), [limit], arguments.corpus_dir)
+        return build_and_run(Path(work_directory), fuzz_seed.budget(arguments), arguments.corpus_dir)
 
 
 if __name__ == "__main__":

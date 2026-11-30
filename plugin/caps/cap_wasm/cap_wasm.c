@@ -291,20 +291,8 @@ static void acct_free(mem_alloc_usage_t usage, void *p)
 
 /* ---- imports ---------------------------------------------------------- */
 
-/* The host functions a module may call, in WAMR's shape. wasm_export.h is
- * explicit that once wasm_runtime_register_natives() succeeds "the array is
- * owned by the library" and "must be used forever" - not copied - so this
- * cannot be a stack or per-call local. It used to be static, sized to a
- * fixed CAP_WASM_MAX_HOSTS ceiling every image paid whether or not a plugin
- * came near it; cap_wasm_host() now allocates it, sized to exactly what
- * *this* call asks for (n + 1), and only cap_wasm_host() ever assigns it.
- *
- * There are two trampolines and not one per import, because the caller's
- * function travels in NativeSymbol's `attachment` and comes back out of
- * wasm_runtime_get_function_attachment(). That is what lets this file publish
- * an import surface it knows nothing about: cap_wasm has never heard of
- * plug_refresh, and does not need to. */
-static NativeSymbol *s_natives;      /* this plugin's own table, heap-owned */
+/* WAMR reads a registered table itself, never a copy: it lives on the heap until it is unregistered. */
+static NativeSymbol *s_natives;
 
 /* The verb being delivered, for the length of one call into a module.
  *
@@ -511,19 +499,20 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
     size_t total = n + 1;
     /* "env" is the module name clang gives an undeclared import, so a module
      * writes `extern void plug_refresh(const char *);` and nothing else. */
-    if (!wasm_runtime_register_natives("env", fresh, (uint32_t) total)) {
+    /* The worker reads the registered tables while it loads a module: they change only while it runs no job. */
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool registered = wasm_runtime_register_natives("env", fresh, (uint32_t) total);
+    if (registered) {
+        wasm_runtime_unregister_natives("env", s_natives);
+        free(s_natives);
+        s_natives = fresh;
+    }
+    xSemaphoreGive(s_lock);
+    if (!registered) {
         ESP_LOGE(TAG, "the runtime refused the import table");
         free(fresh);
         return ESP_FAIL;
     }
-    /* Registered: WAMR now owns `fresh` and will use it for as long as "env"
-     * stays registered - wasm_export.h's own words are "the array can be
-     * used forever". Only now, with a new table safely in place, is the
-     * previous one - already superseded, per this file's own "registering
-     * twice replaces" rule below - freed. In practice this never runs twice:
-     * one composed image registers one table, once. */
-    free(s_natives);
-    s_natives = fresh;
     ESP_LOGI(TAG, "%u host imports published (%u asked for, plus cap_wasm_text)",
              (unsigned) total, (unsigned) n);
     return ESP_OK;

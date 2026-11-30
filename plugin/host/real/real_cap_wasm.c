@@ -284,8 +284,8 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
         free(fresh);
         return ESP_FAIL;
     }
-    /* Registered: see cap_wasm.c's own comment for why the previous
-     * allocation, if any, is only freed now. */
+    /* As cap_wasm.c: WAMR keeps each registered table, so the earlier one is unregistered before it is freed. */
+    wasm_runtime_unregister_natives("env", s_natives);
     free(s_natives);
     s_natives = fresh;
     return ESP_OK;

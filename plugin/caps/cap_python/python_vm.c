@@ -94,6 +94,34 @@ static mp_obj_t value_object(const cap_python_value_t *value)
     }
 }
 
+/* The bytes of the UTF-8 sequence at `at`; 0 for one cut short, overlong, a surrogate or past U+10FFFF. */
+static size_t utf8_sequence(const byte *at, size_t left)
+{
+    static const uint32_t SHORTEST[] = { 0, 0x80, 0x800, 0x10000 };
+    size_t follow = at[0] >= 0xF0 ? 3 : at[0] >= 0xE0 ? 2 : 1;
+    if (at[0] < 0xC2 || at[0] > 0xF4 || left <= follow) return 0;
+    uint32_t point = at[0] & (0x3F >> follow);
+    for (size_t taken = 1; taken <= follow; taken++) {
+        if ((at[taken] & 0xC0) != 0x80) return 0;
+        point = point << 6 | (at[taken] & 0x3F);
+    }
+    bool surrogate = point >= 0xD800 && point <= 0xDFFF;
+    return point < SHORTEST[follow] || point > 0x10FFFF || surrogate ? 0 : follow + 1;
+}
+
+/* Keys, strings and verbs stand in the screen's JSON as written, and a str here may hold any bytes. @req PLG-102 */
+static void require_screen_text(const char *text, size_t length)
+{
+    const byte *at = (const byte *) text;
+    size_t step = 1;   /* 0 once a byte is refused, which ends the loop */
+    for (size_t used = 0; used < length && step; used += step) {
+        byte lead = at[used];
+        if (lead >= 0x80) step = utf8_sequence(at + used, length - used);
+        else step = lead >= 0x20 && lead != '"' && lead != '\\';
+    }
+    if (!step) mp_raise_ValueError(MP_ERROR_TEXT("set and emit take UTF-8 with no quote, backslash or control character"));
+}
+
 void python_key_text(mp_obj_t key, char *out)
 {
     size_t length = 0;
@@ -117,13 +145,10 @@ void python_literal_text(mp_obj_t value, char *out)
     } else if (mp_obj_is_str(value)) {
         size_t length = 0;
         const char *text = mp_obj_str_get_data(value, &length);
-        bool plain = true;   /* the literal is JSON text as written: no escape, no control byte */
-        for (size_t index = 0; index < length && plain; index++)
-            plain = (unsigned char) text[index] >= 0x20 && text[index] != '"' && text[index] != '\\';
-        if (length + 3 > CAP_PYTHON_LITERAL_BYTES || !plain)
-            mp_raise_msg_varg(&mp_type_ValueError,
-                              MP_ERROR_TEXT("set: a string is at most %d bytes, with no quote, backslash or control character"),
+        if (length + 3 > CAP_PYTHON_LITERAL_BYTES)
+            mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("set: a string is at most %d bytes"),
                               (int) CAP_PYTHON_LITERAL_BYTES - 3);
+        require_screen_text(text, length);
         snprintf(out, CAP_PYTHON_LITERAL_BYTES, "\"%.*s\"", (int) length, text);
     } else {
         mp_raise_TypeError(MP_ERROR_TEXT("set: a value is a number, a boolean or a string"));
@@ -133,7 +158,10 @@ void python_literal_text(mp_obj_t value, char *out)
 static void write_one(mp_obj_t key, mp_obj_t value, python_writer_t writer)
 {
     char key_buffer[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES];
+    size_t length = 0;
+    const char *text = mp_obj_str_get_data(key, &length);
     python_key_text(key, key_buffer);
+    require_screen_text(text, length);
     python_literal_text(value, literal);
     const char *refused = writer(key_buffer, literal);
     if (refused) mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("set: %s"), refused);
@@ -209,6 +237,7 @@ bool python_emit_arguments(size_t count, const mp_obj_t *arguments, char *verb_b
     const char *verb = mp_obj_str_get_data(arguments[0], &length);
     if (length == 0 || length >= CAP_PYTHON_VERB_BYTES)
         mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("emit: a verb is 1 to %d bytes"), (int) CAP_PYTHON_VERB_BYTES - 1);
+    require_screen_text(verb, length);
     memcpy(verb_buffer, verb, length);
     verb_buffer[length] = '\0';
     *value = 0.0;

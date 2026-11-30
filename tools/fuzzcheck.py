@@ -26,6 +26,9 @@ their own checks rather than a file someone has to know to look for:
     json_stream     plugin/test/fuzz_json_stream.py     panel/components/json_stream/ -
                     the streaming JSON query reader; named only, never in the
                     default set (fuzz.yml's `targets` input runs it)
+    python          plugin/test/fuzz_python.py          a document's script through
+                    MicroPython's compiler and VM and cap_python's `lumilang` module;
+                    named only, 64-bit here (`fuzz_python.py` alone builds 32-bit)
     ssdp_reply, player_reply, ble_report, setup_line, wifi_form
                     plugin/test/fuzz_outside_text.py   the readers of text from
                     outside the panel - named only; CI replays them in seconds
@@ -80,6 +83,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "test"))
 sys.path.insert(0, str(ROOT / "lumilang" / "fuzz"))
 import fuzz_lumilang          # noqa: E402
 import fuzz_json_stream    # noqa: E402
+import fuzz_python         # noqa: E402
 import fuzz_luminode          # noqa: E402
 import fuzz_outside_text   # noqa: E402
 import fuzz_samsung_proto  # noqa: E402
@@ -90,7 +94,7 @@ TARGETS = ("luminode", "samsung_proto", "ws_wire")
 LUMILANG_TARGETS = tuple(f"lumilang_{t}" for t in fuzz_lumilang.TARGETS)
 # Named only: both fuzz runners are busy from about 02:37 to 06:06 UTC already.
 TEXT_TARGETS = tuple(fuzz_outside_text.TARGETS)
-NAMED_TARGETS = ("json_stream",) + TEXT_TARGETS + LUMILANG_TARGETS
+NAMED_TARGETS = ("json_stream", "python") + TEXT_TARGETS + LUMILANG_TARGETS
 DEFAULT_RUNS = 3_000_000
 
 
@@ -120,6 +124,9 @@ def where():
     print("-- json_stream --")
     print(f"src     {', '.join(str(source) for source in fuzz_json_stream.SOURCES)}")
 
+    print("-- python --")
+    print(f"src     MicroPython's embed package at {fuzz_python.ROOT / 'plugin' / 'caps' / 'cap_python' / 'micropython.json'}")
+
     print("-- ws_wire --")
     print(f"clang   {fuzz_ws_wire.clang()}")
     for s in fuzz_ws_wire.SOURCES:
@@ -138,6 +145,8 @@ def run_one(name, budget, corpus_root=None):
             exit_code = fuzz_ws_wire.build_and_run(tmp, budget, corpus_dir)
         elif name == "json_stream":
             exit_code = fuzz_json_stream.build_and_run(tmp, budget, corpus_dir)
+        elif name == "python":
+            exit_code = fuzz_python.build_and_run(tmp, budget, corpus_dir, bits=64)
         elif name in TEXT_TARGETS:
             exit_code = fuzz_outside_text.build_and_run(tmp, budget, corpus_dir, name)
         elif name in LUMILANG_TARGETS:

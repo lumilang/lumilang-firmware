@@ -2028,23 +2028,11 @@
    "lines": 13,
    "words": 147
   },
-  "plugin/caps/cap_wasm/cap_wasm.c::f066d8c003": {
-   "file": "plugin/caps/cap_wasm/cap_wasm.c",
-   "line": 294,
-   "lines": 13,
-   "words": 147
-  },
   "plugin/caps/cap_wasm/cap_wasm_async.c::02df09d12c": {
    "file": "plugin/caps/cap_wasm/cap_wasm_async.c",
    "line": 1,
    "lines": 36,
    "words": 342
-  },
-  "plugin/caps/cap_wasm/include/cap_wasm.h::10155ac00d": {
-   "file": "plugin/caps/cap_wasm/include/cap_wasm.h",
-   "line": 166,
-   "lines": 10,
-   "words": 118
   },
   "plugin/caps/cap_wasm/include/cap_wasm.h::1930bd2085": {
    "file": "plugin/caps/cap_wasm/include/cap_wasm.h",
@@ -3935,12 +3923,6 @@
    "line": 715,
    "lines": 13,
    "words": 113
-  },
-  "plugin/test/wasm_dynamic_hosts.c::8367592aad": {
-   "file": "plugin/test/wasm_dynamic_hosts.c",
-   "line": 1,
-   "lines": 23,
-   "words": 180
   },
   "plugin/test/wasm_pushed_lifecycle.c::65c1b2c0f3": {
    "file": "plugin/test/wasm_pushed_lifecycle.c",
