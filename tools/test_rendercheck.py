@@ -116,7 +116,7 @@ class Pulls(unittest.TestCase):
             asked.append(line)
             x1, y1, x2, y2 = (int(word) for word in line.split()[2:])
             if y2 > y1:
-                return ['@@BANDEND {"v":1,"err":"the coded answer is over 32768 B: pull less of it"}']
+                return ['@@BANDEND {"v":1,"err":"the coded answer is over 8192 B: pull less of it"}']   # the cap without PSRAM
             return self.answer(wide[(y1 * 8 + x1) * 2:(y1 * 8 + x2 + 1) * 2])
 
         pixels, why = rendercheck.pulled_rectangle(channel, (0, 0, 7, 1))

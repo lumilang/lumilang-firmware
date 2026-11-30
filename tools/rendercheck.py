@@ -39,7 +39,7 @@ FNV_PRIME = 16777619
 PIXEL_BYTES = 2   # rgb565, the format of every LCD board (fb_format.h)
 SETTLE_SECONDS = 1.0
 PULL_SECONDS = 30
-SPLIT_REFUSALS = ("over 524288 B raw", "over 32768 B")   # the module's size cap: pull the halves
+SPLIT_REFUSAL = "pull less of it"   # how the module ends a refusal over a size cap: pull the halves
 
 
 class Refused(Exception):
@@ -346,7 +346,7 @@ def pulled_rectangle(channel, rectangle):
         return None, "no @@BANDEND"
     if "err" not in ends[-1]:
         return decoded_answer(lines, ends[-1])
-    if not any(text in ends[-1]["err"] for text in SPLIT_REFUSALS) or rectangle[:2] == rectangle[2:]:
+    if SPLIT_REFUSAL not in ends[-1]["err"] or rectangle[:2] == rectangle[2:]:
         return None, ends[-1]["err"]
     parts = [pulled_rectangle(channel, half) for half in halves(rectangle)]
     failed = [part for part in parts if part[0] is None]
