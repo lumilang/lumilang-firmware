@@ -678,7 +678,7 @@ int main(int argc, char **argv)
      * coordinate; in gesture mode back is a stroke, which is gesture.c's own
      * suite (panel/test/test_gesture.c) and not this tier's question. */
     const char *nav = str(run, "nav", "gesture");
-    fake_nvs_put_str("prefs", "nav", nav);   /* panel_config.c's PREFS_NS */
+    fake_nvs_put_str("prefs", "nav", nav);   /* panel.h's PREFS_NS */
 
     cJSON *wifi = cJSON_GetObjectItem(run, "wifi");
     if (wifi) {

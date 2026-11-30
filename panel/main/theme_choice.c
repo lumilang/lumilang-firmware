@@ -10,11 +10,6 @@
 static const char *const MODE_NAMES[] = {"server", "light", "dark", "sun", "schedule"};
 #define MODE_COUNT ((int) (sizeof MODE_NAMES / sizeof MODE_NAMES[0]))
 
-theme_choice_t theme_choice_default(void)
-{
-    return (theme_choice_t) {.look = "", .mode = THEME_BY_SERVER, .dark_from = 22 * 60, .light_from = 7 * 60};
-}
-
 /* Whether `minute` lies in [from, to), the span running past midnight when `from` is the later; an empty span holds none. */
 static bool within(uint16_t minute, uint16_t from, uint16_t to)
 {
@@ -24,27 +19,13 @@ static bool within(uint16_t minute, uint16_t from, uint16_t to)
 lumilang_mode_t theme_choice_mode(const theme_choice_t *choice, const theme_server_t *server, uint16_t minute,
                                lumilang_mode_t own, lumilang_mode_t current)
 {
-    bool clock = minute < DAY_MINUTES;
-    switch (choice->mode) {
-    case THEME_LIGHT:
-        return LUMILANG_MODE_LIGHT;
-    case THEME_DARK:
-        return LUMILANG_MODE_DARK;
-    case THEME_BY_SUN:
-        if (!clock || server->sunrise >= DAY_MINUTES || server->sunset >= DAY_MINUTES) return current;
-        return within(minute, server->sunrise, server->sunset) ? LUMILANG_MODE_LIGHT : LUMILANG_MODE_DARK;
-    case THEME_BY_SCHEDULE:
-        if (!clock) return current;
-        return within(minute, choice->dark_from, choice->light_from) ? LUMILANG_MODE_DARK : LUMILANG_MODE_LIGHT;
-    case THEME_BY_SERVER:
-    default:
-        return server->has_mode ? server->mode : own;
-    }
-}
-
-bool theme_server_colours_fit(const theme_server_t *server, lumilang_mode_t shown)
-{
-    return !server->has_mode || server->mode == shown;
+    if (choice->mode == THEME_LIGHT) return LUMILANG_MODE_LIGHT;
+    if (choice->mode == THEME_DARK) return LUMILANG_MODE_DARK;
+    if (choice->mode != THEME_BY_SUN && choice->mode != THEME_BY_SCHEDULE) return server->has_mode ? server->mode : own;
+    bool by_sun = choice->mode == THEME_BY_SUN;
+    uint16_t from = by_sun ? server->sunrise : choice->dark_from, to = by_sun ? server->sunset : choice->light_from;
+    if (minute >= DAY_MINUTES || from >= DAY_MINUTES || to >= DAY_MINUTES) return current;
+    return within(minute, from, to) == by_sun ? LUMILANG_MODE_LIGHT : LUMILANG_MODE_DARK;   /* the sun's span is light, the schedule's dark */
 }
 
 bool theme_minutes_read(const char *text, uint16_t *minutes)
@@ -61,12 +42,6 @@ bool theme_minutes_read(const char *text, uint16_t *minutes)
     if (hours > 23 || minute_part > 59) return false;
     *minutes = (uint16_t) (hours * 60 + minute_part);
     return true;
-}
-
-void theme_minutes_write(uint16_t minutes, char out[6])
-{
-    if (minutes >= DAY_MINUTES) minutes = 0;
-    snprintf(out, 6, "%02u:%02u", (unsigned) (minutes / 60), (unsigned) (minutes % 60));
 }
 
 const char *theme_mode_name(theme_mode_t mode)
@@ -111,8 +86,6 @@ bool theme_choice_read(const char *text, theme_choice_t *choice)
 
 void theme_choice_write(const theme_choice_t *choice, char *out, size_t room)
 {
-    char dark[6], light[6];
-    theme_minutes_write(choice->dark_from, dark);
-    theme_minutes_write(choice->light_from, light);
-    snprintf(out, room, "%s,%s,%s,%s", choice->look, theme_mode_name(choice->mode), dark, light);
+    snprintf(out, room, "%s,%s," THEME_CLOCK_FORMAT "," THEME_CLOCK_FORMAT, choice->look, theme_mode_name(choice->mode),
+             THEME_CLOCK(choice->dark_from), THEME_CLOCK(choice->light_from));
 }

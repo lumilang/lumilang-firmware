@@ -204,13 +204,14 @@ static void write_report(out_t *o, const lumilang_theme_walk_t *w, int nw, const
 /* The panel's own theme, as lumilang_theme_init() and the glass left it before anything else moved it.
  * @req UI-61 @lumilang-cap theme */
 static struct { bool have; char direction[THEME_LOOK_MAX]; uint32_t seed; lumilang_mode_t mode; } s_own;
+_Static_assert(THEME_LOOK_MAX == sizeof lumilang_theme_cfg()->direction, "a look is copied whole into and out of the config");
 
 /* The last server message, kept so a later switch of mode wears its seed and, where they fit, its colours (heap). */
 static struct { bool has_seed; uint32_t seed; theme_server_t view; lumilang_theme_given_t *given; int given_count; } s_server = {
     .view = {.sunrise = THEME_NO_MINUTE, .sunset = THEME_NO_MINUTE}};
 
 /* The person's choice and the local minute, as panel_theme.c last gave them. @req UI-194 */
-static theme_choice_t s_choice = {.look = "", .mode = THEME_BY_SERVER, .dark_from = 22 * 60, .light_from = 7 * 60};
+static theme_choice_t s_choice = THEME_CHOICE_DEFAULT;
 static uint16_t s_minute = THEME_NO_MINUTE;
 
 /* E-paper is white paper and black ink: no dark, stored or served. @req UI-97 */
@@ -221,7 +222,7 @@ static void own_capture(void)
     if (s_own.have) return;
     const lumilang_theme_cfg_t *config = lumilang_theme_cfg();
     s_own.have = true;
-    snprintf(s_own.direction, sizeof s_own.direction, "%s", config->direction);
+    memcpy(s_own.direction, config->direction, sizeof s_own.direction);
     s_own.seed = config->seed;
     s_own.mode = config->mode;
 }
@@ -250,8 +251,8 @@ static bool theme_wear(theme_outcome_t *outcome)
     lumilang_mode_t mode = mode_now();
     const lumilang_theme_cfg_t *config = lumilang_theme_cfg();
     lumilang_display_t display = config->display;
-    char palette[sizeof config->palette];
-    snprintf(palette, sizeof palette, "%s", config->palette);
+    char palette[sizeof config->palette];   /* lumilang_theme_set() rewrites the config it would read this from */
+    memcpy(palette, config->palette, sizeof palette);
     bool fit = theme_server_colours_fit(&s_server.view, mode);
     uint32_t seed = s_server.has_seed ? s_server.seed : s_choice.look[0] ? LUMILANG_SEED_DEFAULT : s_own.seed;
     const char *look = s_choice.look[0] ? s_choice.look : s_own.direction;
@@ -259,11 +260,8 @@ static bool theme_wear(theme_outcome_t *outcome)
     uint32_t old[LUMILANG_THEME_MAX], now[LUMILANG_THEME_MAX];
     int count = lumilang_theme_count();
     for (int i = 0; i < count; i++) old[i] = lumilang_theme_rgb_at(i);
-    if (strcmp(config->direction, look) && !lumilang_theme_set(look, seed, mode, display, palette)) {
-        ESP_LOGW(TAG, "the look %s is not one this image derives (%s), the panel's own instead", look, lumilang_theme_error());
-        if (!s_server.has_seed) seed = s_own.seed;
-        lumilang_theme_set(s_own.direction, seed, mode, display, palette);
-    }
+    if (strcmp(config->direction, look) && !lumilang_theme_set(look, seed, mode, display, palette))
+        ESP_LOGW(TAG, "%s: %s", look, lumilang_theme_error());   /* the glass keeps the look it wears */
     outcome->walked_count = lumilang_theme_give(seed, mode, fit ? s_server.given : NULL, fit ? s_server.given_count : 0, outcome->walked);
     for (int i = 0; i < count; i++) now[i] = lumilang_theme_rgb_at(i);
     outcome->rebuilt = lumilang_retheme(old, now, count);
@@ -271,12 +269,12 @@ static bool theme_wear(theme_outcome_t *outcome)
                   : !s_server.given_count ? NULL
                   : mode == LUMILANG_MODE_NIGHT ? "night"
                   : display != LUMILANG_DISPLAY_COLOUR ? lumilang_theme_display_name(display) : NULL;
+    if (outcome->walked_count < 0) ESP_LOGW(TAG, "%s: %s", look, lumilang_theme_error());
     return outcome->walked_count >= 0;
 }
 
 bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)
 {
-    own_capture();
     theme_message_t message = {.view = {.sunrise = THEME_NO_MINUTE, .sunset = THEME_NO_MINUTE}};
     refusals_t refusals = {.n = 0};
     uint64_t fp;
@@ -323,13 +321,12 @@ void plug_view_theme_choose(const theme_choice_t *choice)
 {
     s_choice = *choice;
     theme_outcome_t outcome;
-    if (!theme_wear(&outcome)) ESP_LOGW(TAG, "the chosen theme did not derive (%s)", lumilang_theme_error());
+    theme_wear(&outcome);
 }
 
 void plug_view_theme_minute(uint16_t minute)
 {
     s_minute = minute;
-    if (mode_now() == lumilang_theme_cfg()->mode) return;
     theme_outcome_t outcome;
-    if (!theme_wear(&outcome)) ESP_LOGW(TAG, "the mode switch did not derive (%s)", lumilang_theme_error());
+    if (mode_now() != lumilang_theme_cfg()->mode) theme_wear(&outcome);
 }

@@ -1218,9 +1218,8 @@ void panel_nvs_count_set(const char *space, const char *key, uint32_t value)
  * "panelcfg" whole, erase-all first, every time a board is re-measured, and a
  * navigation preference stored beside the pin numbers would be lost with them.
  * A person who chose the button bar because they cannot land a swipe should
- * not find it gone after a re-flash. "prefs" is written one key at a time and
- * nobody erases it. */
-#define PREFS_NS "prefs"
+ * not find it gone after a re-flash. PREFS_NS (panel.h) is written one key at a
+ * time and nobody erases it. */
 
 void panel_pref_nav_load(char *out, size_t n)
 {
@@ -1389,11 +1388,6 @@ esp_err_t panel_pref_fps_store(bool on)
 }
 
 /* @req UI-194 */
-bool panel_preference_theme_load(char *out, size_t room)
-{
-    return panel_nvs_text_get(PREFS_NS, "theme", out, room);
-}
-
 esp_err_t panel_preference_theme_store(const char *line)
 {
     return nvs_store(PREFS_NS, "theme", put_text, line);

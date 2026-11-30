@@ -275,23 +275,17 @@ static bool channel_event(const char *verb)
 static void put_theme(state_writer_t *writer)
 {
     const theme_choice_t *choice = plug_view_theme_choice();
-    bool colour = !panel_display_is_epd();
-    bool scheduled = colour && choice->mode == THEME_BY_SCHEDULE;
-    char dark[6], light[6], sun[32] = "no times from the server yet";
-    theme_minutes_write(choice->dark_from, dark);
-    theme_minutes_write(choice->light_from, light);
     const theme_server_t *server = plug_view_theme_server();
-    if (server->sunrise != THEME_NO_MINUTE) {
-        char rise[6], set[6];
-        theme_minutes_write(server->sunrise, rise);
-        theme_minutes_write(server->sunset, set);
-        snprintf(sun, sizeof sun, "%s to %s", rise, set);
-    }
     put_text(writer, "look", lumilang_theme_cfg()->direction);
-    put_text(writer, "theme_mode", colour ? theme_mode_name(choice->mode) : NULL);
-    put_text(writer, "dark_from", scheduled ? dark : NULL);
-    put_text(writer, "light_from", scheduled ? light : NULL);
-    put_text(writer, "sun", colour && choice->mode == THEME_BY_SUN ? sun : NULL);
+    if (panel_display_is_epd()) return;
+    put_text(writer, "theme_mode", theme_mode_name(choice->mode));
+    if (choice->mode == THEME_BY_SCHEDULE)
+        put(writer, ",\"dark_from\":\"" THEME_CLOCK_FORMAT "\",\"light_from\":\"" THEME_CLOCK_FORMAT "\"", THEME_CLOCK(choice->dark_from),
+            THEME_CLOCK(choice->light_from));
+    else if (choice->mode == THEME_BY_SUN && server->sunrise == THEME_NO_MINUTE)
+        put_text(writer, "sun", "no times from the server yet");
+    else if (choice->mode == THEME_BY_SUN)
+        put(writer, ",\"sun\":\"" THEME_CLOCK_FORMAT " to " THEME_CLOCK_FORMAT "\"", THEME_CLOCK(server->sunrise), THEME_CLOCK(server->sunset));
 }
 
 /* The rows a board has and their values: an absent key hides its row. */
@@ -423,7 +417,7 @@ static theme_choice_t s_theme_pick;   /* @req UI-194: worn on the next LVGL pass
 static void apply_theme_pick(void *unused)
 {
     (void) unused;
-    if (!panel_theme_pick(&s_theme_pick)) ESP_LOGE(TAG, "the theme choice is worn but flash did not keep it");   /* a refused pick is the stored choice: no write */
+    if (!panel_theme_pick(&s_theme_pick)) ESP_LOGE(TAG, "theme choice not stored");   /* a refused pick is the stored choice: no write */
     if (s_up) ui_settings_show();
 }
 
@@ -431,21 +425,18 @@ static void apply_theme_pick(void *unused)
 static bool theme_pick(const char *verb, const char *pick)
 {
     theme_choice_t choice = *plug_view_theme_choice();
-    bool taken;
     if (!strcmp(verb, VERB_LOOK)) {
-        taken = pick && strlen(pick) < sizeof choice.look;
-        if (taken) snprintf(choice.look, sizeof choice.look, "%s", pick);
+        if (pick && strlen(pick) < sizeof choice.look) strcpy(choice.look, pick);
     } else if (!strcmp(verb, VERB_THEME_MODE)) {
-        taken = theme_mode_read(pick, &choice.mode);
+        theme_mode_read(pick, &choice.mode);
     } else if (!strcmp(verb, VERB_DARK_FROM)) {
-        taken = theme_minutes_read(pick, &choice.dark_from);
+        theme_minutes_read(pick, &choice.dark_from);
     } else if (!strcmp(verb, VERB_LIGHT_FROM)) {
-        taken = theme_minutes_read(pick, &choice.light_from);
+        theme_minutes_read(pick, &choice.light_from);
     } else {
         return false;
     }
-    if (!taken) ESP_LOGW(TAG, "%s refused a pick it cannot take", verb);
-    s_theme_pick = taken ? choice : *plug_view_theme_choice();
+    s_theme_pick = choice;
     lv_async_call(apply_theme_pick, NULL);
     return true;
 }
