@@ -65,10 +65,11 @@ static MP_DEFINE_CONST_FUN_OBJ_1(i2c_scan_obj, i2c_scan);   // namecheck: ok Mic
 /* lumilang.i2c.write(handle, address, data) */
 static mp_obj_t i2c_write(mp_obj_t handle, mp_obj_t address, mp_obj_t data)
 {
-    mp_buffer_info_t out;
+    int32_t own_handle = handle_of(handle);
+    uint8_t device_address = address_of(address);
+    mp_buffer_info_t out;   /* taken after every __int__: no pointer into a script object is held while one runs */
     mp_get_buffer_raise(data, &out, MP_BUFFER_READ);
-    return answer(cap_i2c_write(handle_of(handle), address_of(address), out.buf, out.len,
-                                SCRIPT_TIMEOUT_MS));
+    return answer(cap_i2c_write(own_handle, device_address, out.buf, out.len, SCRIPT_TIMEOUT_MS));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(i2c_write_obj, i2c_write);   // namecheck: ok MicroPython's macro
 
@@ -97,11 +98,13 @@ static MP_DEFINE_CONST_FUN_OBJ_3(i2c_read_obj, i2c_read);   // namecheck: ok Mic
 static mp_obj_t i2c_write_read(size_t count, const mp_obj_t *arguments)
 {
     (void) count;
-    mp_buffer_info_t out;
-    uint8_t bytes[CAP_I2C_TRANSFER_MAX + 1];
+    int32_t own_handle = handle_of(arguments[0]);
+    uint8_t device_address = address_of(arguments[1]);
+    size_t wanted = length_of(arguments[3]);
+    mp_buffer_info_t out;   /* after every __int__, as in i2c_write() */
     mp_get_buffer_raise(arguments[2], &out, MP_BUFFER_READ);
-    return reply(cap_i2c_write_read(handle_of(arguments[0]), address_of(arguments[1]), out.buf,
-                                    out.len, bytes, length_of(arguments[3]), SCRIPT_TIMEOUT_MS), bytes);
+    uint8_t bytes[CAP_I2C_TRANSFER_MAX + 1];
+    return reply(cap_i2c_write_read(own_handle, device_address, out.buf, out.len, bytes, wanted, SCRIPT_TIMEOUT_MS), bytes);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(i2c_write_read_obj, 4, 4, i2c_write_read);   // namecheck: ok MicroPython's macro
 

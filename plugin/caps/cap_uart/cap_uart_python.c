@@ -1,7 +1,7 @@
-/* `lumilang.uart` for a MicroPython script: an adapter onto cap_uart.h and nothing else. cap_python compiles it (this
- * capability.json's `python_source`) and lists uart_python_module in the `lumilang` module. A script runs on the
- * renderer's task, so nothing here waits: write passes the FIFO what fits, read takes what the ring holds. Every call
- * answers a count or a negative CAP_UART_ERR_*. @req PLG-105 */
+/* `lumilang.uart` for a MicroPython script: an adapter onto cap_uart.h and nothing else. No image compiles it yet:
+ * cap_python lists no uart_python_module. A script runs on the renderer's task, so nothing here waits: write passes
+ * the FIFO what fits, read takes what the ring holds. Every call answers a count or a negative CAP_UART_ERR_*.
+ * @req PLG-105 */
 #include <string.h>
 
 #include "py/obj.h"
@@ -52,9 +52,10 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(uart_open_obj, 1, 4, uart_open);   //
 /* lumilang.uart.write(handle, data): how many bytes the FIFO took. */
 static mp_obj_t uart_write(mp_obj_t handle, mp_obj_t data)
 {
-    mp_buffer_info_t out;
+    int32_t own_handle = handle_of(handle);
+    mp_buffer_info_t out;   /* taken after the handle's __int__: no pointer into a script object is held while it runs */
     mp_get_buffer_raise(data, &out, MP_BUFFER_READ);
-    return answer(cap_uart_write(handle_of(handle), out.buf, out.len, 0));
+    return answer(cap_uart_write(own_handle, out.buf, out.len, 0));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(uart_write_obj, uart_write);   // namecheck: ok MicroPython's macro
 

@@ -755,6 +755,12 @@ static void case_i2c(void)
     ok(out_has("denied -3"), "an address outside the grant is DENIED");
     run_script("q3", "import lumilang\nh = lumilang.i2c.open()\nprint('hex', lumilang.i2c.write(h, 0x44, b'\\x24\\x00'))\n", "i2c=0:0x44,0x45", 1, 3000);
     ok(out_has("hex 2\n"), "a grant of 0x-prefixed addresses, as the MCP sends it, opens the sensor (%s)", c.done_detail);
+    const char *replaces =
+        "import lumilang\nclass Data(bytes):\n    pass\ndata = Data(b'\\x24')\n"
+        "class Address:\n    def __int__(self):\n        super(Data, data).__init__(b'\\x24\\x00')\n        return 0x44\n"
+        "print('replaced', lumilang.i2c.write(lumilang.i2c.open(), Address(), data))\n";
+    run_script("q4", replaces, "i2c=0:44", 1, 3000);
+    ok(out_has("replaced 2\n"), "write() takes its data's bytes after its address's __int__ (%s)", c.done_detail);
     run_script("q2", "import lumilang\nprint(lumilang.i2c.open())\n", NULL, 1, 3000);
     ok(out_has("-3\n"), "no grant in PYRUN: open() is DENIED");
     cap_i2c_grant_t again = {"dev-python", 0, 1, {0x44}};

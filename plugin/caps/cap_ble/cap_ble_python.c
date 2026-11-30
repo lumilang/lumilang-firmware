@@ -395,10 +395,11 @@ static MP_DEFINE_CONST_FUN_OBJ_2(ble_read_value_obj, ble_read_value);   // namec
 static mp_obj_t ble_write_value(size_t count, const mp_obj_t *arguments)
 {
     int32_t link = (int32_t) mp_obj_get_int(arguments[0]);
-    mp_buffer_info_t data;
-    mp_get_buffer_raise(arguments[2], &data, MP_BUFFER_READ);
+    uint16_t handle = handle_of(arguments[1]);
     bool response = count < 4 || mp_obj_is_true(arguments[3]);
-    return operation_answer(link, cap_ble_value_write(link, handle_of(arguments[1]), data.buf, data.len, response, SCRIPT_OWNER),
+    mp_buffer_info_t data;   /* taken after every __int__ and __bool__: no pointer into a script object is held while one runs */
+    mp_get_buffer_raise(arguments[2], &data, MP_BUFFER_READ);
+    return operation_answer(link, cap_ble_value_write(link, handle, data.buf, data.len, response, SCRIPT_OWNER),
                             "ble.write_value()");
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ble_write_value_obj, 3, 4, ble_write_value);   // namecheck: ok MicroPython's macro

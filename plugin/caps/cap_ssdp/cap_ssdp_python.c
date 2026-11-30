@@ -38,13 +38,13 @@ static bool found(const char *location, const char *unique_service_name, void *d
 /* lumilang.ssdp.search(st, timeout_ms=2000): [(location, usn), ...], one per responder. */
 static mp_obj_t ssdp_search(size_t count, const mp_obj_t *arguments)
 {
+    mp_int_t timeout_ms = count > 1 ? mp_obj_get_int(arguments[1]) : 2000;
     size_t target_length;
-    const char *target = mp_obj_str_get_data(arguments[0], &target_length);
+    const char *target = mp_obj_str_get_data(arguments[0], &target_length);   /* after timeout_ms's __int__, script code */
     if (target_length == 0 || target_length > SSDP_PYTHON_TARGET_MAX || memchr(target, '\r', target_length)
         || memchr(target, '\n', target_length)) {
         mp_raise_ValueError(MP_ERROR_TEXT("ssdp: st is 1..128 bytes on one line"));
     }
-    mp_int_t timeout_ms = count > 1 ? mp_obj_get_int(arguments[1]) : 2000;
     if (timeout_ms < 100 || timeout_ms > 5000) mp_raise_ValueError(MP_ERROR_TEXT("ssdp: timeout_ms is 100..5000"));
     search_t search = { mp_obj_new_list(0, NULL), NULL };
     python_run_hold(true);   /* found() allocates while the search holds its socket: a failed check there reboots */
