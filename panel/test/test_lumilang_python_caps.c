@@ -1,30 +1,64 @@
 /*
- * The python capability is announced by lumilang_capabilities() once it is up, and not before.
+ * The python capability is announced by lumilang_capabilities() once it is up, and not before; and a script's key the
+ * renderer refuses or evicts is named in no log line.
  * @req PLG-102
  *
  *     python3 panel/test/test_lumilang_python_caps.py
  */
-#include <stdio.h>
-#include <string.h>
+#include <unistd.h>
 
-#include "lumilang.h"
+#include "cap_python.h"
+#include "lumilang_records_rig.h"
+
+#define cap_python_up double_up   /* the double's, so the test keeps the host the engine lends */
 #include "../../plugin/host/fakes/fake_cap_python.c"   /* the capability's double: ready after cap_python_up() */
+#undef cap_python_up
 
-static int fails;
+static const cap_python_host_t *s_lent;
+static char got[256];
 
-static void check(const char *what, bool ok)
+bool cap_python_up(const cap_python_host_t *host)
 {
-    printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
-    fails += !ok;
+    s_lent = host;
+    return double_up(host);
 }
 
 static bool announced(void) { return strstr(lumilang_capabilities(), "\"python\"") != NULL; }
 
-int main(void)
+static void announced_once_it_is_up(void)
 {
-    check("python is not announced before it is up", !announced());
-    check("it comes up", lumilang_python_up());
-    check("and is announced once it is", announced());
-    printf("%d failed\n", fails);
-    return fails ? 1 : 0;
+    expect("python is not announced before it is up", !announced());
+    expect("it comes up", lumilang_python_up());
+    expect("and is announced once it is", announced());
 }
+
+/* A script's key may be made from what it read, and the log leaves the panel. @req UI-57 */
+static void a_scripts_key_is_named_in_no_log_line(void)
+{
+    static char logged[2048];
+    lumilang_report_t report;
+    world();
+    rig_load("{\"lumilang\":1,\"id\":\"k\",\"root\":{\"type\":\"label\",\"text\":\"x\"}}", "{}", &report);
+    FILE *captured = tmpfile();
+    int console = dup(2);
+    fflush(stderr);
+    dup2(fileno(captured), 2);
+    s_lent->set("secret-and-longer-than-thirty-one-bytes", "1");
+    char key[16];
+    for (int written = 0; written < 17; written++) {   /* past the 16 the table holds */
+        snprintf(key, sizeof key, "secret-%d", written);
+        s_lent->set(key, "1");
+    }
+    fflush(stderr);
+    dup2(console, 2);
+    close(console);
+    rewind(captured);
+    logged[fread(logged, 1, sizeof logged - 1, captured)] = '\0';
+    fclose(captured);
+    snprintf(got, sizeof got, "%.250s", logged);
+    expect("a key too long and a key giving way are still said",
+           strstr(logged, "not written") != NULL && strstr(logged, "gives way") != NULL);
+    expect("neither line names the key", strstr(logged, "secret") == NULL);
+}
+
+RUN_ALL(announced_once_it_is_up, a_scripts_key_is_named_in_no_log_line)
