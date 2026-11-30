@@ -1008,6 +1008,32 @@ static void two_layers_showing_one_picture_fetch_it_each(void)
     else passed();
 }
 
+/* longer than every other link here: a slot left at a reused address is swapped for this one and must still grow the heap */
+#define DOC_LONG_LINK "{\"lumilang\":1,\"root\":{\"type\":\"image\",\"src\":\"https://example.invalid/closed-layer.png\",\"width\":40,\"height\":40}}"
+
+/* @req UI-162 @req PLG-95 */
+static void a_closed_layer_frees_its_link_slot(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    lumilang_layer_load("low", DOC_CORNER, NULL, &report);   /* warm up: what a first load allocates stays */
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    size_t before = held_now().heap;
+    esp_err_t drawn = lumilang_layer_load("low", DOC_LONG_LINK, NULL, &report);
+    rig_run(rig_now() + 5);
+    int wanted = pictures_wanted();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    size_t after = held_now().heap;   /* closed, the host is asked for no slot, freed or not: only the heap tells */
+    start("a closed layer's link picture leaves no slot allocated");
+    if (drawn != ESP_OK || wanted != 1 || after > before)
+        broke("load %s, %d slot(s) asked for with it up (want 1), C heap %zu B before and %zu B closed.", esp_err_to_name(drawn),
+              wanted, before, after);
+    else passed();
+}
+
 #define DOC_HIDDEN_PICTURE \
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[" \
     "{\"type\":\"image\",\"id\":\"first\",\"src\":\"https://example.invalid/a.png\",\"width\":40,\"height\":40}," \
@@ -1247,6 +1273,7 @@ int main(void)
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
+    a_closed_layer_frees_its_link_slot();
     a_hidden_parts_link_picture_takes_no_slot_until_it_shows();
     a_layer_that_covers_the_glass_hides_what_lies_beneath();
     a_layer_stays_up_when_the_screen_is_swapped();
