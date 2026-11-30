@@ -41,6 +41,18 @@ void __wrap_lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *dsc, const
     __real_lv_draw_rect(layer, dsc, coords);
 }
 
+/* A plain box LumiLang fills itself, without lv_draw_rect(): kept as the wrap keeps one (LUMILANG_TEST_HOOKS). */
+void lumilang_box_drawn_debug(const lv_area_t *box, lv_color_t colour, lv_opa_t opacity)
+{
+    if (s_rects < RECTS_KEPT) {
+        s_rect[s_rects] = *box;
+        s_fill[s_rects] = opacity > LV_OPA_MIN ? lv_color_to_u32(colour) & 0xffffffu : 0;
+        s_opacity[s_rects] = opacity;
+        s_border[s_rects] = 0;
+    }
+    s_rects++;
+}
+
 /* Whether `a` and `b` share a pixel; whether `inner` lies within `outer`. */
 static bool overlaps(const lv_area_t *a, const lv_area_t *b) { return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2; }
 

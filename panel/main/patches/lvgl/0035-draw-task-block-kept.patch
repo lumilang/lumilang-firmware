@@ -1,0 +1,110 @@
+lvgl 9.6: a draw task's block is kept for the next task instead of freed
+
+Every primitive a frame draws is a draw task: lv_draw_add_task() took a zeroed block of the pool for it and
+lv_draw_cleanup_task() gave it back, a search and a merge of the pool's free lists for each rectangle, label and image.
+The block of the last task cleaned up is now kept, the larger of two, and the next task that fits takes it and zeroes
+what it uses. Only without an OS (LV_OS_NONE: one thread adds and cleans up every task, so the block needs no lock);
+with an OS every task takes a block of the pool as before. Static RAM: the block's pointer and its descriptor's room.
+Kept past a layer's buffer, the block splits the pool's free space, and a layer that no longer fits is not drawn: it
+goes back to the pool when a band has drained, so between bands the pool is as LVGL leaves it, and before a layer is
+created, so a layer finds the room LVGL would give it. Pixels are unchanged. Not reported upstream (display-fleet#4441).
+
+--- a/src/draw/lv_draw.c
++++ b/src/draw/lv_draw.c
+@@ -29,6 +29,14 @@
+  **********************/
+ static bool is_independent(lv_layer_t * layer, lv_draw_task_t * t_check, uint8_t draw_unit_id);
+ static inline size_t get_draw_dsc_size(lv_draw_task_type_t type);
++
++#if LV_USE_OS == LV_OS_NONE
++/*LumiLang: the block of the last task cleaned up and its descriptor's room, kept for the next task. Without an OS
++ *one thread adds and cleans up every task, so neither needs a lock; with an OS each task takes a pool block*/
++static lv_draw_task_t * task_block_kept;
++static size_t task_block_kept_room;
++static void task_block_release(void);
++#endif
+ static lv_draw_task_t * get_first_available_task(lv_layer_t * layer);
+ 
+ #if LV_LOG_LEVEL <= LV_LOG_LEVEL_INFO
+@@ -68,6 +76,9 @@
+         lv_free(cur_unit);
+     }
+     _draw_info.unit_head = NULL;
++#if LV_USE_OS == LV_OS_NONE
++    task_block_release();   /*LumiLang: the pool goes with LVGL*/
++#endif
+ #if LV_USE_OS
+     lv_thread_sync_delete(&_draw_info.sync);
+ #endif
+@@ -95,7 +106,17 @@
+     LV_PROFILER_DRAW_BEGIN;
+     size_t dsc_size = get_draw_dsc_size(type);
+     LV_ASSERT_FORMAT_MSG(dsc_size > 0, "Draw task size is 0 for type %d", type);
+-    lv_draw_task_t * new_task = lv_malloc_zeroed(LV_ALIGN_UP(sizeof(lv_draw_task_t), 8) + dsc_size);
++    size_t task_size = LV_ALIGN_UP(sizeof(lv_draw_task_t), 8) + dsc_size;
++    lv_draw_task_t * new_task = NULL;
++#if LV_USE_OS == LV_OS_NONE
++    /*LumiLang: the block the last cleaned-up task left, where this one fits it, instead of a block of the pool each*/
++    if(task_block_kept && task_block_kept_room >= dsc_size) {
++        new_task = task_block_kept;
++        task_block_kept = NULL;
++        lv_memzero(new_task, task_size);
++    }
++#endif
++    if(new_task == NULL) new_task = lv_malloc_zeroed(task_size);
+     LV_ASSERT_MALLOC(new_task);
+     new_task->area = *coords;
+     new_task->_real_area = *coords;
+@@ -268,6 +289,10 @@
+         }
+         t = t_next;
+     }
++#if LV_USE_OS == LV_OS_NONE
++    /*LumiLang: a drained band gives the kept block back, so between bands the pool is as LVGL leaves it*/
++    if(remove_task && !layer->parent && layer->all_tasks_added && !layer->draw_task_head) task_block_release();
++#endif
+ 
+     bool task_dispatched = false;
+ 
+@@ -450,6 +475,9 @@
+     LV_CHECK_ARG(area != NULL, return NULL);
+ 
+     LV_PROFILER_DRAW_BEGIN;
++#if LV_USE_OS == LV_OS_NONE
++    task_block_release();   /*LumiLang: kept past an earlier layer's buffer, it would split the room for this one*/
++#endif
+     lv_layer_t * new_layer = lv_malloc_zeroed(sizeof(lv_layer_t));
+     LV_ASSERT_MALLOC(new_layer);
+     if(new_layer == NULL) {
+@@ -807,10 +835,31 @@
+         draw_label_dsc->text = NULL;
+     }
+ 
++#if LV_USE_OS == LV_OS_NONE
++    /*LumiLang: the block is kept for the next task, the larger of two where one is held already*/
++    size_t room = get_draw_dsc_size(t->type);
++    if(task_block_kept && task_block_kept_room >= room) {
++        lv_free(t);
++    }
++    else {
++        lv_free(task_block_kept);
++        task_block_kept = t;
++        task_block_kept_room = room;
++    }
++#else
+     lv_free(t);
++#endif
+     LV_PROFILER_DRAW_END;
+ }
+ 
++#if LV_USE_OS == LV_OS_NONE
++static void task_block_release(void)
++{
++    lv_free(task_block_kept);
++    task_block_kept = NULL;
++}
++#endif
++
+ static lv_draw_task_t * get_first_available_task(lv_layer_t * layer)
+ {
+     LV_PROFILER_DRAW_BEGIN;
