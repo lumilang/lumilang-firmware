@@ -2,7 +2,7 @@
  *
  * The module this serves is not written for a browser and is not changed to
  * run in one. It is the same wasm32-wasip1 command `wasmsim.py check` renders
- * 125 screens with under WAMR, and the whole design of this file follows from
+ * its corpus with on node, and the whole design of this file follows from
  * that: the panel's renderer keeps its `main(argc, argv)`, keeps `fopen`ing
  * the document and keeps `fwrite`ing a PNG, and the browser supplies the
  * fifteen imports that make those work. Nothing is reimplemented in

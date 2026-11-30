@@ -5,9 +5,9 @@
     poolsweep.py record ROWS [--head SHA]                                            benchmarks/pool-floor.json from the rows of `run`
     poolsweep.py check  [--rows N]                                                   the recorded tightest rows, measured again
 
-The instrument is tools/wasmsim's render.wasm (pointers are four bytes, as on the boards) driven by wasmrun: the pool
-figure is LVGL's own high water (`@@MEM max_used`) over the load, the build and the first draw of one document, drawn
-whole-frame, the example's own state. The corpus is lumilang/examples, lumilang/*.lumi.json and plugin/plugins; the panel's
+The instrument is tools/wasmsim's render.wasm (pointers are four bytes, as on the boards) run by node
+(tools/wasmsim/wasmrun.mjs): the pool figure is LVGL's own high water (`@@MEM max_used`) over the load, the build and
+the first draw of one document, drawn whole-frame, the example's own state. The corpus is lumilang/examples, lumilang/*.lumi.json and plugin/plugins; the panel's
 own layers (panel/main/screens/sys_*) are measured the same way and become the allowance a document's peak is given.
 A screen is a board's panel as tools/fleetboards.py states it (size, density, round or not, mono).
 
@@ -80,7 +80,7 @@ def state_text(document, state):
 
 def module():
     import wasmsim
-    return wasmsim.build_module(), wasmsim.build_runner(), wasmsim.BUILD
+    return wasmsim.build_module(), wasmsim.NODE_RUNNER, wasmsim.BUILD
 
 
 def measure(tools, document, panel, state, scratch):
@@ -146,8 +146,8 @@ def record(arguments):
 
 def verdict(recorded, measured):
     """`ok`: as recorded. `low`: the draw is under its record, so the floor holds more than it needs. FAIL: over it, or not drawn.
-    Only a rise is a fault: this check runs on main alone (235 s, past a pull request's four minutes), so a saving that no pull
-    request could measure must not turn main red. @req CI-52
+    Only a rise is a fault: a pull request that does not run this check could not measure its saving, which must not turn main
+    red. @req CI-52
     """
     if measured is None or measured > recorded:
         return "FAIL"
@@ -155,11 +155,7 @@ def verdict(recorded, measured):
 
 
 def check(arguments):
-    """The recorded tightest rows of each screen, measured again: a draw above its record says the floor is too low.
-    The rows are independent, so they are measured --jobs at a time (one after another they took the whole 10-minute
-    step on a busy runner); the monochrome screens, whose rows are the slow ones (440 s and 211 s of the 780 s the nine rows take one at a time in a tinylab,
-    against 0 to 45 s for the colour rows), start first, and they are printed in the recorded order.
-    """
+    """The recorded tightest rows of each screen, measured again, --jobs at a time: a draw above its record says the floor is too low."""
     recorded, tools, bad, low = json.loads(RECORD.read_text()), module(), 0, 0
     panels, scratch = screens(), Path(tempfile.mkdtemp(prefix="poolcheck-"))
     rows = [(name, peak, document, state) for name, entry in recorded["screens"].items() for peak, document, state in entry["tightest"][:arguments.rows]]
@@ -170,9 +166,8 @@ def check(arguments):
         folder.mkdir()
         return measure(tools, libdoc.resolved_path(path, folder), panels[name], (path.parent / state) if state else None, scratch)
 
-    first = sorted(range(len(rows)), key=lambda index: (not rows[index][0].endswith("m"), -rows[index][1]))   # a mono screen's name ends in m
     with concurrent.futures.ThreadPoolExecutor(arguments.jobs) as pool:
-        done = dict(zip(first, pool.map(again, first)))
+        done = list(pool.map(again, range(len(rows))))
     for index, (name, peak, document, _state) in enumerate(rows):
         row = done[index]
         have = row["peak"] if row else None

@@ -3,7 +3,7 @@
  * `tools/wasmsim/wasmsim.py check` answers "does the renderer draw the same
  * screens when a pointer is four bytes". This answers the question that comes
  * after it: does it draw the same screens when the fifteen WASI calls
- * underneath it are the ones in tools/websim/wasi.js rather than WAMR's. That
+ * underneath it are the ones in tools/websim/wasi.js rather than node's own. That
  * is the only thing the web simulator adds to the chain, so it is the only
  * thing this has to check - and it checks it over every render the check
  * already made, rather than one.
