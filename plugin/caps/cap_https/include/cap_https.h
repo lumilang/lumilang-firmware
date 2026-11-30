@@ -102,19 +102,9 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
  * only the sink knows which one happened. */
 typedef bool (*cap_https_sink_t)(const void *data, size_t len, void *ctx);
 
-/* GET `url`, handing the body to `sink` as it arrives. Same gate, same
- * timeout budgets, same distinguishable failure codes as cap_https_get() -
- * everything about this capability's own contract is unchanged; only the
- * destination for the body is different. There is no `ESP_ERR_INVALID_SIZE`
- * here, because there is no buffer to overflow: a response of any size is
- * accepted, a piece at a time - except on android, whose JNI fallback caps
- * a streamed body at CAP_HTTPS_STREAM_FALLBACK_CAP
- * (android/native/android_cap_https.c, which says why).
- *
- * `ESP_FAIL` still means the exchange broke after the headers, and since
- * issue #488 that includes a peer that closed cleanly part way through the
- * body: the sink keeps whatever arrived, and the call still fails, because
- * bytes delivered is not the claim a caller needs. */
+/* GET `url` into `sink` as the body arrives: cap_https_get()'s gate, budgets and codes, but no size is too large.
+ * ESP_FAIL: the exchange broke after the headers, a body closed early included (issue #488), though the sink keeps
+ * what arrived. */
 esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx);
 
 /* POST, streamed the same way. Same arguments as cap_https_post() apart from

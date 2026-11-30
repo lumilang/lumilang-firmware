@@ -444,6 +444,14 @@ void __wrap___assert_fail(const char *expression, const char *file, unsigned int
     stop_at_failed_check(file, (int) line);
     __real___assert_fail(expression, file, line, function);
 }
+#elif defined(__BIONIC__)   /* android/mkapk.py links the wrap */
+__attribute__((noreturn)) void __real___assert2(const char *file, int line, const char *function, const char *expression);   // namecheck: ok the linker's --wrap names it
+__attribute__((noreturn)) void __wrap___assert2(const char *file, int line, const char *function, const char *expression);
+void __wrap___assert2(const char *file, int line, const char *function, const char *expression)
+{
+    stop_at_failed_check(file, line);
+    __real___assert2(file, line, function, expression);
+}
 #endif
 
 /* --------------------------------------------------------------- the surface -- */
