@@ -480,6 +480,15 @@ static void ppa_lost_end_predicate(void)
     CHECK(!board_io_ppa_may_lose_end(64, 16) && !board_io_ppa_may_lose_end(1, 1), "one unit is never cut, so never flagged");
     CHECK(!board_io_ppa_may_lose_end(128, 32) && !board_io_ppa_may_lose_end(64, 48), "whole units leave a full block");
     CHECK(board_io_ppa_may_lose_end(65, 40), "a one-pixel leftover column of 65 across is flagged");
+    CHECK(board_io_ppa_may_lose_end(7, 352), "the 7 px column cut from the 135x358 area, lost 73 times in 100, is flagged");
+    CHECK(!board_io_ppa_may_lose_end(7, 48) && !board_io_ppa_may_lose_end(71, 352), "48 rows of it ended, and so did 71 across");
+}
+
+/* @req HW-93. The shapes a Tab5 (P4 rev 1.3, IDF v6.1.1, 90 degrees) lost, written apart from the predicate under test. */
+static bool measured_lost(int width, int height)
+{
+    int last_rows = height % 16 ? height % 16 : 16;
+    return (width == 6 || width == 7) && height > 48 && width * last_rows >= 96;
 }
 
 static bool blocks_overlap(board_io_block_t one, board_io_block_t other)
@@ -492,6 +501,9 @@ static const char *block_fault(board_io_block_t block, int width, int height)
 {
     if (block.width < 1 || block.height < 1 || block.x < 0 || block.y < 0 || block.x + block.width > width || block.y + block.height > height) {
         return "a block is empty or leaves the area";
+    }
+    if (measured_lost(block.width, block.height)) {
+        return "a block has a shape a Tab5 lost";
     }
     return board_io_ppa_may_lose_end(block.width, block.height) ? "a block may lose its end" : NULL;
 }
@@ -533,7 +545,7 @@ static void blocks_tile_every_size(void)
     }
     static const struct {
         int width, height, count;
-    } SHAPES[] = {{720, 18, 2}, {7, 1242, 2}, {68, 55, 2}, {70, 64, 2}, {641, 18, 3}, {5, 40, 3}, {5, 80, 0}, {720, 1, 0}};
+    } SHAPES[] = {{720, 18, 2}, {7, 1242, 0}, {135, 358, 3}, {68, 55, 2}, {70, 64, 2}, {641, 18, 3}, {5, 40, 3}, {5, 80, 0}, {720, 1, 0}};
     for (size_t shape = 0; shape < sizeof SHAPES / sizeof SHAPES[0]; shape++) {
         board_io_block_t blocks[BOARD_IO_PPA_BLOCKS_MAX];
         int count = board_io_ppa_blocks(SHAPES[shape].width, SHAPES[shape].height, blocks);
@@ -595,7 +607,7 @@ static bool blocks_land_as_the_cpu_copies(int width, int height, int degrees)
 /* @req HW-93. Pixel for pixel, at every rotation: all small sizes, and the Tab5's flagged shapes and band. */
 static void blocks_land_the_cpu_copy(void)
 {
-    static const int SHAPES[][2] = {{720, 18}, {720, 22}, {641, 18}, {7, 1242}, {68, 55}, {70, 64}, {130, 17}, {68, 17}, {38, 1280}};
+    static const int SHAPES[][2] = {{720, 18}, {720, 22}, {641, 18}, {7, 1242}, {135, 358}, {68, 55}, {70, 64}, {130, 17}, {68, 17}, {38, 1280}};
     for (int turn = 0; turn < 4; turn++) {
         for (int width = 1; width <= 80; width++) {
             for (int height = 1; height <= 40; height++) {

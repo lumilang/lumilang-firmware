@@ -65,7 +65,7 @@ const char *board_io_rotation_why(const char *bus, const char *choice, const cha
 /* The choices that route to themselves, comma-joined with "auto" first, into `out`; empty where nothing turns. */
 void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *out, size_t size);
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): true where a quarter-turned RGB565 PPA job landing width x height is cut into 2D-DMA units (64 pixels by 16 rows) and the last holds no more than the FIFO, 1536 bits, so its end event can be lost -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): true where a quarter-turned RGB565 PPA job landing width x height can lose its end event: the last of its 2D-DMA units (64 pixels by 16 rows) holds no more than the FIFO, 1536 bits, or it is 7 pixels wide over 48 rows -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 bool board_io_ppa_may_lose_end(int landed_width, int landed_height);
 
 /* @req HW-93. A part of a landed area, in the area's own pixels. */

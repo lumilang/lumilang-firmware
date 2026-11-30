@@ -173,8 +173,9 @@ void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *
     }
 }
 
-/* WORKAROUND(esp-idf#19096): IDF's test since v6.1.1 (strictly under the FIFO) and the equal case one lost job had, and the blocks that avoid both -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
+/* WORKAROUND(esp-idf#19096): IDF's test since v6.1.1 (strictly under the FIFO), the equal case one lost job had, the narrow columns a Tab5 lost, and the blocks that avoid all three -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 enum { UNIT_PIXELS = 64, UNIT_ROWS = 16, FIFO_PIXELS = 12 * 128 / 16 };
+enum { LOST_COLUMN_WIDTH = 7, LOST_COLUMN_SAFE_ROWS = 48 };   /* the 6 px column a Tab5 lost too is under the FIFO rule */
 
 static int unit_left(int length, int unit)
 {
@@ -183,8 +184,9 @@ static int unit_left(int length, int unit)
 
 bool board_io_ppa_may_lose_end(int landed_width, int landed_height)
 {
+    bool narrow_column = landed_width == LOST_COLUMN_WIDTH && landed_height > LOST_COLUMN_SAFE_ROWS;
     bool several_units = landed_width > UNIT_PIXELS || landed_height > UNIT_ROWS;
-    return several_units && unit_left(landed_width, UNIT_PIXELS) * unit_left(landed_height, UNIT_ROWS) <= FIFO_PIXELS;
+    return narrow_column || (several_units && unit_left(landed_width, UNIT_PIXELS) * unit_left(landed_height, UNIT_ROWS) <= FIFO_PIXELS);
 }
 
 /* An axis as whole units and their leftover; `rebalanced` turns the last unit and a short leftover into two parts of half a unit
