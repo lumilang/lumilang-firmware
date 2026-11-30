@@ -902,27 +902,95 @@ static bool rooms_lead(char key[8], int32_t *into)
     return false;
 }
 
-/* @req HA-2 */
-static void a_layer_patch_keeps_its_lists_lead_item(void)
+/* `document` up in the overlay over the app, its list "rooms" scrolled 420 px. */
+static void overlay_scrolled(const char *document)
 {
     lumilang_report_t report;
-    char before[8] = "", after[8] = "";
-    int32_t into_before = 0, into_after = 0;
     world();
     rig_load(DOC_TAPPED("app"), NULL, &report);
-    lumilang_overlay_load("dev3", DOC_ROOMS, rooms_state(NULL), &report);
+    lumilang_overlay_load("dev3", document, rooms_state(NULL), &report);
     rig_run(rig_now() + 5);
     void *list = lumilang_tree_scroller_debug("rooms", 5);
     if (list) lumilang_tree_scroll_debug(list, 420, NULL);
     rig_run(rig_now() + 5);
-    bool led = rooms_lead(before, &into_before);
+}
+
+/* The overlay's rooms scrolled; true: a room past the first leads them, named in `key`. */
+static bool rooms_scrolled(char key[8], int32_t *into)
+{
+    overlay_scrolled(DOC_ROOMS);
+    return rooms_lead(key, into) && strcmp(key, "r0");
+}
+
+/* @req HA-2 */
+static void a_layer_patch_keeps_its_lists_lead_item(void)
+{
+    char before[8] = "", after[8] = "";
+    int32_t into_before = 0, into_after = 0;
+    bool led = rooms_scrolled(before, &into_before);
     esp_err_t patched = lumilang_overlay_patch(rooms_state("new"));
     rig_run(rig_now() + 5);
     bool leads = rooms_lead(after, &into_after);
     start("a layer's scrolled list keeps the item that led it when a patch inserts one before it");
-    if (!led || !strcmp(before, "r0") || patched != ESP_OK || !leads || strcmp(after, before) || into_after != into_before)
+    if (!led || patched != ESP_OK || !leads || strcmp(after, before) || into_after != into_before)
         broke("scrolled to %s, %d px into it; patch %s; then %s, %d px into it.", led ? before : "(none)", (int) into_before,
               esp_err_to_name(patched), leads ? after : "(none)", (int) into_after);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+}
+
+/* @req HA-2 */
+static void a_layer_loaded_again_keeps_its_place_until_it_is_closed(void)
+{
+    lumilang_report_t report;
+    char before[8] = "", again[8] = "", reopened[8] = "";
+    int32_t into_before = 0, into_again = 0, into_reopened = 0;
+    bool led = rooms_scrolled(before, &into_before);
+    esp_err_t loaded = lumilang_overlay_load("dev3", DOC_ROOMS, rooms_state("new"), &report);
+    rig_run(rig_now() + 5);
+    bool leads = rooms_lead(again, &into_again);
+    lumilang_overlay_close();
+    esp_err_t opened = lumilang_overlay_load("dev3", DOC_ROOMS, rooms_state(NULL), &report);
+    rig_run(rig_now() + 5);
+    bool shows = rooms_lead(reopened, &into_reopened);
+    start("a layer loaded again keeps the item that led its list, and one closed first starts at its top");
+    if (!led || loaded != ESP_OK || !leads || strcmp(again, before) || into_again != into_before
+        || opened != ESP_OK || !shows || strcmp(reopened, "r0") || into_reopened)
+        broke("scrolled to %s, %d px into it; loaded again (%s) %s, %d px; closed and opened (%s) %s, %d px.", led ? before : "(none)",
+              (int) into_before, esp_err_to_name(loaded), leads ? again : "(none)", (int) into_again, esp_err_to_name(opened),
+              shows ? reopened : "(none)", (int) into_reopened);
+    else passed();
+    lumilang_overlay_close();
+    rig_run(rig_now() + 5);
+}
+
+/* The rooms under a document layer of its own, which a layer's records never hold: showing it takes a build. */
+#define DOC_ASKED_ROOMS "{\"lumilang\":1,\"layers\":[{\"id\":\"ask\",\"hidden\":\"{!has(ask)}\",\"root\":{\"type\":\"label\",\"text\":\"?\"}}]," \
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[{\"type\":\"col\",\"id\":\"rooms\",\"width\":\"fill\"," \
+    "\"height\":\"fill\",\"scroll\":\"y\",\"gap\":0,\"each\":{\"$\":\"rooms\",\"limit\":60}," \
+    "\"children\":[{\"type\":\"button\",\"width\":\"fill\",\"height\":\"12mm\",\"text\":\"{.key}\"}]}]}}"
+
+/* Where room `key`'s row starts on the glass; INT32_MIN with none. */
+static int32_t room_top(const char *key)
+{
+    lumilang_dump_record_t row;
+    for (int index = 0; lumilang_dump_row(true, index, &row); index++)
+        if (row.text && !strcmp(row.text, key)) return row.area.y1;
+    return INT32_MIN;
+}
+
+/* @req HA-2 */
+static void a_layer_built_again_by_a_patch_keeps_its_place(void)
+{
+    overlay_scrolled(DOC_ASKED_ROOMS);
+    int32_t before = room_top("r10");
+    esp_err_t patched = lumilang_overlay_patch("{\"ask\":1}");
+    rig_run(rig_now() + 5);
+    int32_t after = room_top("r10");
+    start("a layer built again by a patch keeps its list where it was scrolled");
+    if (before == INT32_MIN || patched != ESP_OK || after != before)
+        broke("row r10 at %d; patch %s; then at %d.", (int) before, esp_err_to_name(patched), (int) after);
     else passed();
     lumilang_overlay_close();
     rig_run(rig_now() + 5);
@@ -1270,6 +1338,8 @@ int main(void)
     a_layer_patch_moves_only_the_keys_it_names();
     a_layer_patch_reads_its_looks_in_its_own_state();
     a_layer_patch_keeps_its_lists_lead_item();
+    a_layer_loaded_again_keeps_its_place_until_it_is_closed();
+    a_layer_built_again_by_a_patch_keeps_its_place();
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();

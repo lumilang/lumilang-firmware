@@ -1,12 +1,14 @@
 # @req UI-194
+# @req HA-2
 #
 #     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-theme.yml --out /tmp/settings-theme
 #
 # The Light or dark row recolours the glass at once, with no restart; Sun keeps the mode until a server sends sun times.
-# A pick loads the sheet again, at its top, so each tap reaches its row first.
+# A pick builds its page again where it was scrolled: no step brings a row back before the next tap (`unmoved`).
+# A rotation and a Display options flag build their pages again the same way.
 
 scenario: settings-theme
-title: The settings sheet picks the panel's look and whether it is light or dark, and the glass recolours at once
+title: A look, light or dark, rotation or display option pick keeps its settings page where it was scrolled
 
 panel:
   size: 320x240
@@ -29,82 +31,20 @@ steps:
       present: [set_look]
       theme: hearth-dark
 
-  - name: reveal-the-mode
-    do: scroll_to
-    target: set_mode
+  - name: drag-to-the-theme
+    do: drag
+    x: 160
+    y: 210
+    dy: -208
     expect:
       absent: [set_dark, set_sun]
-
-  - name: pick-light
-    do: tap
-    target: set_mode
-    across: 30
-    after_ms: 500
-    expect:
-      hit: set_mode
-      theme: hearth-light
-
-  - name: shot-light
-    do: shot
-
-  - name: reveal-before-pick-sun-before-any-sun-times
-    do: scroll_to
-    target: set_mode
-
-  - name: pick-sun-before-any-sun-times
-    do: tap
-    target: set_mode
-    across: 70
-    after_ms: 500
-    expect:
-      present: [set_sun]
-      text: {set_sun: "no times from the server yet"}
-      theme: hearth-light
-
-  - name: reveal-before-pick-times
-    do: scroll_to
-    target: set_mode
-
-  - name: pick-times
-    do: tap
-    target: set_mode
-    across: 90
-    after_ms: 500
-    expect:
-      present: [set_dark, set_light_from]
-      absent: [set_sun]
-
-  - name: reveal-the-times
-    do: scroll_to
-    target: set_light_from
-
-  - name: shot-times
-    # The bench clock reads 2019 and no server answered, so the mode on the glass stays light inside the dark span.
-    do: shot
-    expect:
-      theme: hearth-light
-
-  - name: reveal-before-pick-dark
-    do: scroll_to
-    target: set_mode
-
-  - name: pick-dark
-    do: tap
-    target: set_mode
-    across: 50
-    after_ms: 500
-    expect:
-      absent: [set_dark, set_light_from]
-      theme: hearth-dark
-
-  - name: reveal-before-open-the-looks
-    do: scroll_to
-    target: set_look
 
   - name: open-the-looks
     do: tap
     target: set_look
     after_ms: 500
+    expect:
+      unmoved: {set_look: drag-to-the-theme}
 
   - name: shot-looks
     do: shot
@@ -116,6 +56,105 @@ steps:
     expect:
       theme: lumen-dark
       text: {set_look: Lumen}
+      unmoved: {set_look: drag-to-the-theme}
 
   - name: shot-lumen
     do: shot
+
+  - name: pick-light
+    do: tap
+    target: set_mode
+    across: 30
+    after_ms: 500
+    expect:
+      hit: set_mode
+      theme: lumen-light
+      unmoved: {set_mode: drag-to-the-theme}
+
+  - name: shot-light
+    do: shot
+
+  - name: pick-sun-before-any-sun-times
+    do: tap
+    target: set_mode
+    across: 70
+    after_ms: 500
+    expect:
+      present: [set_sun]
+      text: {set_sun: "no times from the server yet"}
+      theme: lumen-light
+      unmoved: {set_mode: drag-to-the-theme}
+
+  - name: pick-times
+    do: tap
+    target: set_mode
+    across: 90
+    after_ms: 500
+    expect:
+      present: [set_dark, set_light_from]
+      absent: [set_sun]
+      unmoved: {set_mode: drag-to-the-theme}
+
+  - name: reveal-the-times
+    do: scroll_to
+    target: set_light_from
+
+  - name: shot-times
+    # The bench clock reads 2019 and no server answered, so the mode on the glass stays light inside the dark span.
+    do: shot
+    expect:
+      theme: lumen-light
+
+  - name: pick-dark
+    do: tap
+    target: set_mode
+    across: 50
+    after_ms: 500
+    expect:
+      absent: [set_dark, set_light_from]
+      theme: lumen-dark
+      unmoved: {set_mode: shot-times}
+
+  - name: shot-dark
+    do: shot
+
+  - name: reach-the-rotation
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-180
+    do: tap
+    target: set_rot
+    across: 62
+    after_ms: 500
+    expect:
+      rotation: 180
+      unmoved: {set_rot: reach-the-rotation}
+
+  - name: keep-180
+    # The glass confirms (the bench's own answer, HW-106), which builds the sheet once more.
+    do: console
+    line: screen skip
+    after_ms: 500
+    expect:
+      rotation: 180
+      unmoved: {set_rot: reach-the-rotation}
+
+  - name: reach-the-display-row
+    do: scroll_to
+    target: set_display
+
+  - name: open-the-display-options
+    do: tap
+    target: set_display
+
+  - name: reach-a-flag
+    do: scroll_to
+    target: display_swap_bytes
+
+  - name: pick-the-flag
+    do: tap
+    target: display_swap_bytes
+    after_ms: 500
+    expect:
+      unmoved: {display_swap_bytes: reach-a-flag}

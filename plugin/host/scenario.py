@@ -247,7 +247,7 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes", "flushes_at_least",
                 "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level", "announces_brightness", "light_drive",
-                "document_room", "above_bar", "channel"}
+                "document_room", "above_bar", "channel", "unmoved"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state", "serves"}
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
@@ -565,11 +565,22 @@ def cleared(step, want):
     return bad
 
 
+def unmoved(name, seen, want, boxes):
+    """@req HA-2: each node named has the box (x, y, w, h) it had at the earlier step named, so nothing scrolled it."""
+    boxes[name] = {widget["name"]: tuple(widget[side] for side in ("x", "y", "w", "h")) for widget in seen if widget["name"]}
+    bad = []
+    for node, since in (want.get("unmoved") or {}).items():
+        before, now = boxes.get(since, {}).get(node), boxes[name].get(node)
+        if before is None or now != before:
+            bad.append(f"{node!r} moved since {since}: its box (x, y, w, h) was {before}, is {now}")
+    return bad
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
-    bad = []
     seen = visible(step["widgets"])
+    bad = unmoved(step["name"], seen, want, ctx.setdefault("boxes", {}))
     names = {w["name"] for w in seen if w["name"]}
     on_screen = [w for w in seen if w["layer"] == "screen"]
 

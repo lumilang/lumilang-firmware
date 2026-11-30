@@ -4,6 +4,7 @@
 #     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-channel.yml --out /tmp/settings-channel
 #
 # `serves: {<channel>: same | other-app}` makes that channel's manifest name this image, or another application's.
+# `unmoved: {set_title: open-the-sheet}`: an ask or a note is at the sheet's top, so the sheet is shown from there.
 
 scenario: settings-channel
 title: A switch of update channel is stored only once the channel names an image for this panel
@@ -38,8 +39,7 @@ steps:
       resident: [set_channel]
 
   - name: reach-the-row
-    # Nothing stored: the manifest compiled in as the default is the development one. Every redraw of the sheet
-    # leaves it at its top, so the row is reached again before each tap.
+    # Nothing stored: the manifest compiled in as the default is the development one.
     do: scroll_to
     target: set_channel
     expect:
@@ -58,6 +58,7 @@ steps:
       dispatched: [sys.channel]
       present: [set_channeln]
       text: {set_channeln: nothing published for this panel}
+      unmoved: {set_title: open-the-sheet}
       channel: ""
       ota: {installs: 0, restarts: 0}
 
@@ -73,6 +74,7 @@ steps:
     serves: {stable: same}
     after_ms: 3000
     expect:
+      unmoved: {set_channel: reach-the-row-again}
       dispatched: [sys.channel]
       absent: [set_channeln, set_channelc]
       channel: stable
@@ -88,6 +90,7 @@ steps:
     do: tap
     target: set_channel
     expect:
+      unmoved: {set_title: open-the-sheet}
       dispatched: [sys.channel]
       resident: [set_channelc, set_channelb, set_channel_go, set_channel_no]
       text:
@@ -106,6 +109,7 @@ steps:
     do: tap
     target: set_channel_no
     expect:
+      unmoved: {set_title: open-the-sheet}
       dispatched: [sys.channel_cancel]
       absent: [set_channelc, set_channelb, set_channel_go]
       channel: stable
@@ -140,6 +144,7 @@ steps:
       absent: [set_channelc]
       present: [set_channeln]
       text: {set_channeln: nothing published for this panel}
+      unmoved: {set_title: open-the-sheet}
       channel: stable
       ota: {installs: 0, restarts: 0}
 

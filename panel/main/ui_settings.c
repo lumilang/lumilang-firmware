@@ -48,13 +48,7 @@ static const char *const LAYER = "sys_settings";
 static bool s_light = true;
 static bool s_up;   /* the layer holds the sheet: a refused load leaves it false */
 
-/* Set when this sheet handed the whole screen to one of the panel's own
- * screens - today only the provisioning one. The set is still the active
- * plugin as far as plug.c is concerned, so without this the runtime believes
- * the home app is on the glass and answers a back gesture with "already home"
- * while a completely different screen is showing. That is the specific kind of
- * lie DEV-9 is about: not a blank panel, but a panel saying something true of
- * a state it is no longer in. */
+/* The sheet handed the screen to the Wi-Fi screen: unset, a back gesture there answers "already home" (DEV-9). */
 static bool s_handed_off;
 
 /* Only the panel's own verbs, and they are all prefixed: `sys.` reaches main.c
@@ -246,9 +240,17 @@ static void put_channel(state_writer_t *writer)
     }
 }
 
+/* @req OTA-18. The ask and the note sit at the sheet's top: where one opens, closes or speaks, the sheet starts there. */
+static void show_channel(bool asked)
+{
+    if (asked || s_channel_asking || s_channel_say[0]) lumilang_layer_close(LAYER);   /* a load over a layer that is up keeps its scroll */
+    ui_settings_show();
+}
+
 /* @req OTA-18. A tap on the row, a confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is said at the top. */
 static bool channel_event(const char *verb)
 {
+    bool asked = s_channel_asking != ASK_NONE;
     s_channel_say = "";
     if (!strcmp(verb, VERB_CHANNEL)) {
         const char *channel = panel_ota_channel();
@@ -266,7 +268,7 @@ static bool channel_event(const char *verb)
         return false;
     }
     if (!s_channel_say) s_channel_say = "";
-    ui_settings_show();
+    show_channel(asked);
     return true;
 }
 #endif
@@ -582,7 +584,7 @@ void ui_settings_service(void)
     seen = panel_ota_channel_serial();
     if (ended && ui_settings_visible()) {
         s_channel_say = panel_ota_channel_note();
-        ui_settings_show();
+        show_channel(false);
     }
 #endif
 }
