@@ -218,7 +218,7 @@ def slug():
     return m.group(1)
 
 
-class _CredentialStaysHome(urllib.request.HTTPRedirectHandler):
+class CredentialStaysHome(urllib.request.HTTPRedirectHandler):
     """A redirect off api.github.com (a job's log is on blob storage) carries no token there."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):   # namecheck: ok urllib's override signature
@@ -253,7 +253,7 @@ def api(path, text=False, kept=False):
                  "Accept": "application/vnd.github+json",
                  "User-Agent": "reqidcheck"})
     try:
-        with urllib.request.build_opener(_CredentialStaysHome).open(request, timeout=60) as response:
+        with urllib.request.build_opener(CredentialStaysHome).open(request, timeout=60) as response:
             body = response.read().decode()
             return body if text else json.loads(body)
     except (urllib.error.URLError, OSError, ValueError) as error:
