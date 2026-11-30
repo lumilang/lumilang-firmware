@@ -1861,6 +1861,38 @@ static void the_glass_list_drops_held_areas_and_joins_full(void)
     rig_run(rig_now() + 5);
 }
 
+/* A 3D scene whose camera angle, a face's corner and a box's class read state, a level past -3..3 among its ramps'. */
+#define SCENE_DOC(SHADOW) \
+    "{\"lumilang\":1,\"classes\":{\"wall0\":{\"fill-color\":\"#404040\"},\"wall1\":{\"fill-color\":\"#c0c0c0\"}," \
+    "\"sign\":{\"background-color\":\"#ffffff\"" SHADOW "}},\"root\":{\"type\":\"shapes\",\"width\":200,\"height\":200," \
+    "\"camera\":{\"angle\":\"{yaw}\",\"scale\":[8,8],\"levels\":[-9]},\"children\":[" \
+    "{\"type\":\"cuboid\",\"class\":\"wall\",\"position\":[0,0,0],\"size\":[4,4,4]}," \
+    "{\"type\":\"face\",\"class\":\"wall\",\"points\":[[0,0,0],[2,0,0],[2,2,\"{rise}\"]]}," \
+    "{\"type\":\"box\",\"class\":\"{rise > 0 ? 'sign' : 'wall0'}\",\"position\":[0,0,6],\"width\":20,\"height\":10}]}}"
+
+/* The keys a scene's reads kept and its box's shadow go with it, and its level past the range is counted. @req UI-104 @req SEC-22 */
+static void a_replaced_scene_gives_back_its_group(void)
+{
+    lumilang_report_t report;
+    cmp_heap_t heap;
+    long held[2];
+    unsigned counted = lumilang_guard().camera_held;
+    for (int shadowed = 0; shadowed < 2; shadowed++) {
+        world();
+        render(shadowed ? SCENE_DOC(",\"shadow-blur\":4,\"shadow-color\":\"#000000\"") : SCENE_DOC(""), "{\"yaw\":30,\"rise\":1}", &report);
+        render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &report);
+        world();
+        cmp_heap_read(&heap);
+        held[shadowed] = (long) heap.live;
+    }
+    start("a replaced scene, one with a shadowed box too, holds no byte of its group");
+    if (held[1] != held[0]) broke("%ld B more after the second scene", held[1] - held[0]);
+    else passed();
+    start("a ramp level past -3..3 is held there and counted");
+    if (lumilang_guard().camera_held - counted != 2) broke("%u counted for two scenes", lumilang_guard().camera_held - counted);
+    else passed();
+}
+
 int main(void)
 {
     printf("UI-59 - a `shapes` group, one record, repainted per child\n\n");
@@ -1908,6 +1940,7 @@ int main(void)
     a_repeat_whose_points_read_is_a_record();
     a_repeat_that_reads_is_a_template();
     a_repeat_instance_holds_little();
+    a_replaced_scene_gives_back_its_group();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
