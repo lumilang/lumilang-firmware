@@ -791,11 +791,15 @@ static cam_t *cam_of(uint32_t slot, bool make)
     return make ? free_one : NULL;
 }
 
-/* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
 /* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported. */
 static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 {
-    plug_image_abandon(d->buf);
+    if (d->len && d->buf == d->lent) {   /* the frame on the glass, written over in part: neither picture */
+        plug_image_put(d->slot, d->buf, 0);   /* so the renderer drops it */
+        if (c) c->etag[0] = '\0';
+    } else {
+        plug_image_abandon(d->buf);
+    }
     if (d->barred) {
         s_cam_log.barred++;
         char json[96];
@@ -810,11 +814,12 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
 }
 
+/* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
 static void cam_took(const cam_done_t *d)
 {
     cam_t *c = cam_of(d->slot, false);
     int64_t soonest = now_ms() + (c && c->changed ? CAM_CHANGE_GAP_MS : CAM_GAP_MS);
-    if (d->lent && d->lent != d->buf) plug_image_abandon(d->lent);   /* lent and not needed: given back */
+    if (d->lent != d->buf) plug_image_abandon(d->lent);   /* lent and not needed: given back */
     if (c) c->done_ms = now_ms();
     if (c && c->due_ms < soonest) c->due_ms = soonest;
     bool whole = d->err == ESP_OK && d->status == 200 && !d->refused && d->buf && (int64_t) d->len == d->expect;
@@ -822,8 +827,12 @@ static void cam_took(const cam_done_t *d)
         cam_missed(d, c, soonest);
         return;
     }
-    if (plug_image_put(d->slot, d->buf, d->len)) memcpy(c->etag, d->etag, sizeof c->etag);
-    else refuse("image", "header", d->len);
+    if (plug_image_put(d->slot, d->buf, d->len)) {
+        memcpy(c->etag, d->etag, sizeof c->etag);
+        return;
+    }
+    if (d->buf == d->lent) c->etag[0] = '\0';   /* the frame it was written into is gone */
+    refuse("image", "header", d->len);
 }
 
 static uint32_t cam_hash(const char *s)
@@ -900,12 +909,19 @@ static void cam_report(int64_t now, bool over, size_t wanted)
     s_cam_log.report_ms = now;
 }
 
+/* The result of a fetch, if one waits: its buffers are the renderer's again. */
+static void camera_collect(void)
+{
+    size_t size;
+    const cam_done_t *done = plug_take(&size);
+    if (done && size == sizeof *done) cam_took(done);
+}
+
 /* The next slot due, fetched on the worker. */
 static void cam_tick(void)
 {
-    size_t n;
-    const cam_done_t *d = plug_take(&n);
-    if (d && n == sizeof *d) cam_took(d);
+    bool idle = !plug_working();   /* hazard: asked before the take, so no result is published between them and lost */
+    camera_collect();
     int64_t now = now_ms();
     size_t wanted = cam_forget();
     bool over = false;
@@ -915,7 +931,7 @@ static void cam_tick(void)
         if (!c) over = true;
         else {
             cam_note_link(c, w.src, now);
-            if (now >= c->due_ms && !plug_working()) cam_submit(c, &w, now);
+            if (idle && now >= c->due_ms && !plug_working()) cam_submit(c, &w, now);
         }
     }
     cam_report(now, over, wanted);
@@ -1149,6 +1165,7 @@ static esp_err_t init(void)
 
 static void stop(void)
 {
+    camera_collect();    /* a result left untaken is dropped with the buffers it holds */
     s_dirty = true;   /* the next open paints with state again */
 }
 

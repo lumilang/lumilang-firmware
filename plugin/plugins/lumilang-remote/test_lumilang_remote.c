@@ -230,11 +230,17 @@ static bool s_put_refuses;
 static uint8_t *s_lent;          /* the frame on the glass, lent when set */
 static size_t s_lent_len;
 static int s_lent_back;          /* times it came back through put or abandon */
+static int s_loans, s_most_loans;   /* fetches holding it now, and the most at once */
+static bool s_worker_ends_next;  /* the worker, on its own core, ends its job inside the next want() */
 
 static size_t s_slots_n = 1;     /* linked images on the glass: s_slot, s_slot + 1, ... */
 
 static bool t_want(size_t i, plug_image_want_t *out)
 {
+    if (s_worker_ends_next) {
+        s_worker_ends_next = false;
+        hp_pump();
+    }
     if (i >= s_slots_n || !s_slot) return false;
     *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = 480, .h = 320, .full = true };
     return true;
@@ -243,11 +249,13 @@ static void *t_begin(size_t n) { return n <= s_room ? malloc(n) : NULL; }
 static void *t_lend(uint32_t slot, size_t *n)
 {
     *n = s_lent_len;
-    return slot == s_slot ? s_lent : NULL;
+    uint8_t *frame = slot == s_slot ? s_lent : NULL;
+    if (frame && ++s_loans > s_most_loans) s_most_loans = s_loans;
+    return frame;
 }
 static void t_abandon(void *img)
 {
-    if (img && img == s_lent) s_lent_back++;
+    if (img && img == s_lent) { s_lent_back++; s_loans--; }
     else free(img);
 }
 static bool t_put(uint32_t slot, void *img, size_t n)
@@ -322,6 +330,48 @@ static void link_addresses(void)
     hp_eq_int(fake_https_call_count(), calls + 2, "a name that does not resolve is not fetched");
     s_slot = 0;
     fetch_round(20000);
+}
+
+/* The frame on the glass, lent to the one fetch: a link that breaks off part way leaves neither picture, so it is
+ * dropped and asked for whole; a fetch that ends in the middle of a tick is read before the next starts; and a result
+ * not read when the app leaves gives its frame back. @req PLG-95 */
+static void lent_frames_come_back(void)
+{
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"cut\"");
+    fake_https_truncate_after(100);
+    int puts = s_puts;
+    fetch_round(60000);
+    hp_eq_int(s_puts, puts + 1, "a frame written over in part is given back to the renderer to drop");
+    hp_eq_int((long) s_put_len, 0, "as no frame");
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"whole\"");
+    fetch_round(60000);
+    hp_check(!fake_https_last_header() || !*fake_https_last_header(), "and asked for again whole, with no If-None-Match");
+    fake_https_etag("\"other\"");
+    s_put_refuses = true;
+    fetch_round(60000);
+    s_put_refuses = false;
+    fetch_round(60000);
+    hp_check(!fake_https_last_header() || !*fake_https_last_header(), "as is one the renderer drops once written in place");
+
+    hp_advance_ms(60000);
+    hp_tick();                      /* submitted; the worker has not run it */
+    for (int tick = 0; tick < 200; tick++) hp_tick();   /* past the pace with the fetch still out */
+    s_most_loans = s_loans;
+    s_worker_ends_next = true;
+    hp_tick();
+    hp_eq_int(s_most_loans, 1, "a fetch ending mid-tick is read before its frame is lent again");
+    hp_settle(1000);
+    hp_tick();
+    hp_eq_int(s_loans, 0, "and every loan comes back");
+
+    hp_advance_ms(60000);
+    hp_tick();
+    hp_pump();                      /* the fetch ends; no tick reads it */
+    plug_active()->api->stop();
+    hp_eq_int(s_loans, 0, "a result not read when the app leaves gives its frame back");
+    hp_tick();
 }
 
 /* A camera link is fetched on the worker at the whole glass's pace; an
@@ -402,6 +452,7 @@ static void camera_frames(void)
     hp_eq_int(s_lent_back, 1, "and is given back through put");
     fetch_round(5000);
     hp_eq_int(s_lent_back, 2, "a 304 gives the lent frame back unused");
+    lent_frames_come_back();
     s_room = SIZE_MAX;
     free(s_lent);
     s_lent = NULL;
