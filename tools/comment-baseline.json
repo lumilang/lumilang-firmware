@@ -234,12 +234,6 @@
    "lines": 22,
    "words": 234
   },
-  ".github/workflows/fuzz.yml::87eda30f22": {
-   "file": ".github/workflows/fuzz.yml",
-   "line": 88,
-   "lines": 20,
-   "words": 231
-  },
   "android/native/android_cap_https.c::5ac60b79dc": {
    "file": "android/native/android_cap_https.c",
    "line": 1,
@@ -467,12 +461,6 @@
    "line": 101,
    "lines": 13,
    "words": 136
-  },
-  "k8s/ci-runners/fuzz-runner.yml::ee4a201072": {
-   "file": "k8s/ci-runners/fuzz-runner.yml",
-   "line": 71,
-   "lines": 26,
-   "words": 206
   },
   "k8s/ci-runners/ubuntu-runner.yml::13ace869f4": {
    "file": "k8s/ci-runners/ubuntu-runner.yml",
