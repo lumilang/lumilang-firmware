@@ -16,7 +16,7 @@ A pull request into a branch other than main is compared with that branch by `to
 these reports: its own, and the one CI wrote with the base commit as its head, read from a comment or a job log (report_in_log).
 
 The comment starts `<!-- size-report head=<PR head> base=<main sha> -->`, then a fenced JSON block
-{"schema": 1, "head", "base", "figures_at", "measured", "not_measured", "cap", "changes", "problems"}, all inside one collapsed <details> after a short visible table of what moved. Only what
+{"schema": 1, "head", "base", "figures_at", "base_branch", "measured", "not_measured", "cap", "changes", "problems"}, all inside one collapsed <details> after a short visible table of what moved. Only what
 moved is listed: a chip in `measured` with no entry in `changes` did not change; a chip CI did not measure is in
 `not_measured` with the reason. `base` is the main commit CI merged the head onto; `figures_at` the main commit whose
 published figures it was compared with (a pull request waits up to WAIT_SECONDS for main's run of `base` to publish; they differ
@@ -45,6 +45,7 @@ import sizerecords  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = 1
+CI_LOGIN = "github-actions"   # CI's account: no other account's comment is a size report
 MARKER = "<!-- size-report head={head} base={base} -->"
 MARKER_LINE = re.compile(r"^<!-- size-report head=([0-9a-f]{40}) base=(\S+) -->")
 JSON_BLOCK = re.compile(r"^```json\n(.*?)\n```$", re.M | re.S)
@@ -439,10 +440,18 @@ def parse_comment(body):
     return report if report.get("schema") == SCHEMA and report.get("head") == found.group(1) else None
 
 
-def newest_report(bodies):
-    """The newest size report among comment bodies, oldest first, or None."""
-    for body in reversed(list(bodies)):
-        report = parse_comment(body)
+def posted_by_ci(comment):
+    """True for a comment of CI's account, as GraphQL names it (`author`) or REST (`user`)."""
+    author = comment.get("author")
+    if author is not None:
+        return (author.get("__typename"), author.get("login")) == ("Bot", CI_LOGIN)
+    return (comment.get("user") or {}).get("login") == f"{CI_LOGIN}[bot]"
+
+
+def newest_report(comments):
+    """The newest size report among CI's comments, given oldest first, or None."""
+    for comment in reversed(list(comments)):
+        report = parse_comment(comment.get("body")) if posted_by_ci(comment) else None
         if report:
             return report
     return None
@@ -452,7 +461,7 @@ def ours(api, path):
     found, page = [], 1
     while True:
         batch = api(f"{path}?per_page=100&page={page}") or []
-        found += [comment for comment in batch if MARKER_LINE.match(comment.get("body") or "")]
+        found += [comment for comment in batch if posted_by_ci(comment) and MARKER_LINE.match(comment.get("body") or "")]
         if len(batch) < 100:
             return sorted(found, key=lambda comment: comment["id"])
         page += 1
@@ -488,6 +497,7 @@ def command_report(arguments):
         api, repository = rest_client()
         pull = api(f"repos/{repository}/pulls/{arguments.pr}")
         labels, body = [label["name"] for label in pull.get("labels", [])], pull.get("body") or ""
+    report["base_branch"] = os.environ.get("GITHUB_BASE_REF") or None   # of the run's event: a later retarget does not rerun CI
     report["problems"], loud = gate(report, labels, body)
     report["full_colour"] = load_full_colour(arguments.figures)
     report["notes"] = base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
@@ -600,7 +610,7 @@ def command_read(arguments):
     api, repository = rest_client()
     pull = api(f"repos/{repository}/pulls/{arguments.pr}")
     found = ours(api, f"repos/{repository}/issues/{arguments.pr}/comments")
-    report = newest_report(comment["body"] for comment in found)
+    report = newest_report(found)
     state = {"pr": arguments.pr, "pr_head": pull["head"]["sha"], "current": bool(report) and report["head"] == pull["head"]["sha"],
              "report": report}
     if arguments.format == "json":
@@ -634,6 +644,11 @@ def _objects(chip, code):
     return sizerecords.part_records(chip, OBJECTS, {"lumilang.c.obj": code - 17000, "luminode.c.obj": 17000})
 
 
+def _posted(number, body, login=f"{CI_LOGIN}[bot]"):
+    """A comment as REST lists it."""
+    return {"id": number, "user": {"login": login}, "body": body}
+
+
 class FakeApi:
     def __init__(self, comments=()):
         self.comments, self.writes = [dict(comment) for comment in comments], []
@@ -643,7 +658,7 @@ class FakeApi:
             return list(self.comments)
         self.writes.append((method, path))
         if method == "POST":
-            self.comments.append({"id": 100 + len(self.comments), "body": data["body"]})
+            self.comments.append(_posted(100 + len(self.comments), data["body"]))
         if method == "PATCH":
             next(comment for comment in self.comments if path.endswith(f"/{comment['id']}"))["body"] = data["body"]
         if method == "DELETE":
@@ -766,15 +781,17 @@ def selftest_against_base():
 
 def selftest_log():
     """prgate may read a base's report from the `size report` job's log: what command_report prints must parse back."""
-    printed, summary = io.StringIO(), os.environ.pop("GITHUB_STEP_SUMMARY", None)
+    printed, saved = io.StringIO(), {name: os.environ.pop(name, None) for name in ("GITHUB_STEP_SUMMARY", "GITHUB_BASE_REF")}
+    os.environ["GITHUB_BASE_REF"] = "app-host-2"
     try:
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(printed):
             main(["report", "--figures", directory, "--head", HEAD, "--base", BASE])
     finally:
-        if summary is not None:
-            os.environ["GITHUB_STEP_SUMMARY"] = summary
+        del os.environ["GITHUB_BASE_REF"]
+        os.environ.update({name: value for name, value in saved.items() if value is not None})
     found = report_in_log(["Run python3 tools/sizereport.py report"] + printed.getvalue().splitlines())
     return [("the report a `size report` job prints is read back from its log", bool(found) and (found["head"], found["base"]) == (HEAD, BASE)),
+            ("...and names the base branch of its run", bool(found) and found["base_branch"] == "app-host-2"),
             ("a log without one gives None", report_in_log(["Run python3 tools/sizereport.py selftest"]) is None)]
 
 
@@ -979,14 +996,24 @@ def selftest_wait():
 def selftest_comment(report):
     """The comment's cases: its round trip and the one comment per pull request."""
     body = comment_body(report)
-    fake = FakeApi([{"id": 5, "body": "unrelated"}])
+    later = body.replace(HEAD, "d" * 40)
+    fake = FakeApi([_posted(5, "unrelated")])
     write_comment(fake, "o/r", 7, body)
-    write_comment(fake, "o/r", 7, body.replace(HEAD, "d" * 40))
-    raced = FakeApi([{"id": 9, "body": body}, {"id": 11, "body": body}])
+    write_comment(fake, "o/r", 7, later)
+    raced = FakeApi([_posted(9, body), _posted(11, body)])
     write_comment(raced, "o/r", 7, body)
+    beside = FakeApi([_posted(3, body, "someone")])
+    write_comment(beside, "o/r", 7, later)
+    queried = {"author": {"__typename": "Bot", "login": CI_LOGIN}, "body": body}
+    others = [_posted(1, later, "someone"), _posted(2, later, CI_LOGIN), {"author": {"__typename": "User", "login": CI_LOGIN}, "body": later},
+              {"author": None, "body": later}]
     return [
         ("the comment round-trips", parse_comment(body) == report),
-        ("the newest comment of several is read", newest_report(["x", body, body.replace(HEAD, "d" * 40)])["head"] == "d" * 40),
+        ("the newest comment of several is read", newest_report([_posted(1, "x"), _posted(2, body), _posted(3, later)])["head"] == "d" * 40),
+        ("only CI's comments are size reports, in GraphQL's shape as in REST's", newest_report([queried, *others])["head"] == HEAD
+         and newest_report(others) is None),
+        ("CI posts its own comment and leaves another account's alone", [method for method, _ in beside.writes] == ["POST", "PATCH"]
+         and beside.comments[0]["body"] == body),
         ("one comment per PR, edited in place", [method for method, _ in fake.writes] == ["POST", "PATCH", "PATCH"]
          and len([comment for comment in fake.comments if MARKER_LINE.match(comment["body"])]) == 1 and "d" * 40 in fake.comments[-1]["body"]),
         ("a raced duplicate is deleted, the oldest kept", raced.writes == [("DELETE", "repos/o/r/issues/comments/11"),
