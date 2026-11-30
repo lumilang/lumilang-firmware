@@ -23,9 +23,9 @@
 #include "cap_https.h"
 #include "cap_tcp.h"
 #include "cap_time.h"
-#include "cJSON.h"
 #include "cap_mqtt.h"
 #include "esp_timer.h"
+#include "json_pick.h"
 #include "plug.h"
 
 
@@ -1073,21 +1073,22 @@ static void event_text(const char *verb, const char *from, const char *text, boo
 /* The zone Home Assistant publishes; the panel's own clock does the rest (HA-40). MQTT task. @req HA-40 */
 static void on_time(const char *leaf, char *msg, size_t n)
 {
-    (void) leaf; (void) n;
+    (void) leaf;
     s_heard = true;
-    cJSON *j = msg ? cJSON_Parse(msg) : NULL;
-    const cJSON *posix = cJSON_GetObjectItem(j, "posix");
-    if (!cJSON_IsString(posix) || cap_time_zone(posix->valuestring) != ESP_OK) refuse("time", "zone", n);
-    cJSON_Delete(j);
+    static const char *const paths[] = {"/posix"};
+    json_pick_t *zone = msg ? json_pick_read(paths, 1, msg, strnlen(msg, n)) : NULL;
+    const char *rule = json_pick_first(zone, 0, JSON_STREAM_STRING);
+    if (!rule || cap_time_zone(rule) != ESP_OK) refuse("time", "zone", n);
+    json_pick_close(zone);
     free(msg);
 }
 
 /* 16 lowercase hex digits, as Home Assistant writes a hash. */
-static bool hex64(const cJSON *item, uint64_t *out)
+static bool hex64(const char *text, uint64_t *out)
 {
-    if (!cJSON_IsString(item) || strlen(item->valuestring) != 16) return false;
+    if (!text || strlen(text) != 16) return false;
     uint64_t value = 0;
-    for (const char *character = item->valuestring; *character; character++) {
+    for (const char *character = text; *character; character++) {
         int digit = *character >= '0' && *character <= '9' ? *character - '0' : *character >= 'a' && *character <= 'f' ? *character - 'a' + 10 : -1;
         if (digit < 0) return false;
         value = value << 4 | (uint64_t) digit;
@@ -1099,15 +1100,18 @@ static bool hex64(const cJSON *item, uint64_t *out)
 /* `{"r","doc","state"}`, retained. A sleeper that finds its record's two hashes has nothing to fetch. MQTT task. */
 static void on_rev(const char *leaf, char *message, size_t bytes)
 {
-    (void) leaf; (void) bytes;
+    (void) leaf;
     s_heard = true;
-    cJSON *json = message ? cJSON_Parse(message) : NULL;
-    const cJSON *counter = cJSON_GetObjectItem(json, "r");
+    static const char *const paths[] = {"/r", "/doc", "/state"};
+    json_pick_t *rev = message ? json_pick_read(paths, 3, message, strnlen(message, bytes)) : NULL;
+    const char *counter = json_pick_first(rev, 0, JSON_STREAM_NUMBER);
+    double count = counter ? strtod(counter, NULL) : -1;
     uint64_t document = 0, state = 0;
-    bool same = hex64(cJSON_GetObjectItem(json, "doc"), &document) && hex64(cJSON_GetObjectItem(json, "state"), &state) &&
+    bool same = hex64(json_pick_first(rev, 1, JSON_STREAM_STRING), &document) &&
+                hex64(json_pick_first(rev, 2, JSON_STREAM_STRING), &state) &&
                 document == s_known_document && state == s_known_state;
-    if (cJSON_IsNumber(counter) && counter->valuedouble >= 0 && counter->valuedouble < 4294967295.0) s_rev_counter = (uint32_t) counter->valuedouble;
-    cJSON_Delete(json);
+    if (count >= 0 && count < 4294967295.0) s_rev_counter = (uint32_t) count;
+    json_pick_close(rev);
     free(message);
     s_rev_verdict = same ? REV_SAME : REV_DIFFERENT;
 }

@@ -22,8 +22,8 @@ The oracle is cJSON on this tree's own documents, so the suite grows when the
 tree does, and this is now the ONLY lumilang host test that links cJSON -
 lumilang.c reads its document through luminode, so test_lumilang_dev3.py no
 longer needs it. CI runs this in `os-e2e`, which is the
-job that already fetches cJSON at the version panel/main/idf_component.yml
-pins, as the one step there that still links it.
+job that already fetches cJSON at the host tests' pin
+(plugin/plugins/samsung-proto/deps/cjson.json), as the one step there that still links it.
 """
 import subprocess
 import sys
@@ -79,9 +79,8 @@ def cjson():
     sys.exit(
         f"cJSON is not where harness.py resolves it ({c}).\n"
         "This test compares against cJSON, so it cannot be built without it.\n"
-        "Either compose a plugin set in this lab (which fetches\n"
-        "espressif/cjson into panel/managed_components/), or point $CJSON_DIR\n"
-        "at a checkout of DaveGamble/cJSON."
+        "Point $CJSON_DIR at a checkout of DaveGamble/cJSON at the tag\n"
+        "plugin/plugins/samsung-proto/deps/cjson.json pins (the firmware has none, PLG-133)."
     )
 
 

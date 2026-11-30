@@ -341,6 +341,34 @@ static void when_the_store_is_empty(void)
              "store that could not be reached");
 }
 
+/* A catalogue read member by member, as cJSON read it: the first of a name twice, an entry that is no set skipped,
+ * a `sets` that is no array listing nothing, and bytes after the JSON not read. @req PLG-133 */
+static void catalogue_says(const char *body, const char *want, const char *why)
+{
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", body);
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    note_has(want, why);
+}
+
+static void when_the_catalogue_is_odd(void)
+{
+    catalogue_says("{\"sets\":[{\"id\":\"a\",\"id\":7,\"state\":\"published\"},\"b\",[],"
+                   "{\"id\":\"c\",\"state\":\"draft\",\"state\":\"published\"}]}", "1 sets",
+                   "the first id of a set named twice counts, a draft named published second stays a draft");
+    catalogue_says("{\"sets\":{\"x\":{\"id\":\"a\",\"state\":\"published\"}}}", "no published set",
+                   "a sets object is no list of sets");
+    catalogue_says("{\"sets\":[{\"id\":\"a\",\"state\":\"published\"}]}\njunk", "1 sets",
+                   "bytes after the catalogue are not read");
+    catalogue_says("{\"sets\":[{\"id\":\"a\",\"state\":\"published\"}],}", "did not parse",
+                   "a trailing comma does not parse");
+}
+
 static void when_a_set_is_a_zero_length_body(void)
 {
     fake_reset_all();
@@ -866,6 +894,7 @@ int main(void)
     when_a_fetch_fails_after_a_good_one();
     when_reload_is_tapped_before_the_new_fetch_lands();
     when_a_set_is_a_zero_length_body();
+    when_the_catalogue_is_odd();
     when_the_image_has_no_store();
     a_fixture_from_disk();
 

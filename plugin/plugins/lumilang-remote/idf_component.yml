@@ -1,3 +1,0 @@
-# cJSON, for the zone message on dn/config/time (HA-40): a managed component since ESP-IDF 6.0.
-dependencies:
-  espressif/cjson: "^1.7.19"

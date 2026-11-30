@@ -18,10 +18,10 @@
 #include "esp_log.h"
 #include "sdkconfig.h"
 
-#include "cJSON.h"
 #include "cap_https.h"
 #include "cap_plugins.h"
 #include "cap_store.h"
+#include "json_pick.h"
 #include "json_stream.h"
 #include "plug.h"
 
@@ -157,30 +157,31 @@ static void rebuild(void);
 
 /* --------------------------------------------------------------- the fetch */
 
+/* device.json's members this reads; a member named twice is its first (PLG-133). */
+static const char *const CATALOGUE_PATHS[] = {"/sets", "/sets/^", "/sets/^/id", "/sets/^/title", "/sets/^/state", "/sets/^/target"};
+enum { CATALOGUE_SETS, CATALOGUE_SET, SET_ID, SET_TITLE, SET_STATE, SET_TARGET, CATALOGUE_PATH_COUNT };
+
 static void parse(const char *doc, cat_t *job)
 {
     job->nsets = 0;
-    cJSON *root = cJSON_Parse(doc);
-    if (!root) {
+    json_pick_t *catalogue = json_pick_read(CATALOGUE_PATHS, CATALOGUE_PATH_COUNT, doc, strlen(doc));
+    if (!catalogue) {
         snprintf(job->note, sizeof(job->note), "the catalogue did not parse");
         job->phase = FAILED;
         return;
     }
-    cJSON *sets = cJSON_GetObjectItem(root, "sets");
-    cJSON *it = NULL;
-    cJSON_ArrayForEach(it, sets) {
-        if (job->nsets >= SETS_MAX) {
-            break;
+    for (size_t index = 0; index < json_pick_count(catalogue) && job->nsets < SETS_MAX; index++) {
+        if (json_pick_path(catalogue, index) != CATALOGUE_SET) {
+            continue;
         }
-        cJSON *sid = cJSON_GetObjectItem(it, "id");
-        cJSON *ttl = cJSON_GetObjectItem(it, "title");
-        cJSON *st  = cJSON_GetObjectItem(it, "state");
-        cJSON *tgt = cJSON_GetObjectItem(it, "target");
+        const char *set_id = json_pick_within(catalogue, index, SET_ID, JSON_STREAM_STRING);
+        const char *title = json_pick_within(catalogue, index, SET_TITLE, JSON_STREAM_STRING);
+        const char *state = json_pick_within(catalogue, index, SET_STATE, JSON_STREAM_STRING);
+        const char *target = json_pick_within(catalogue, index, SET_TARGET, JSON_STREAM_STRING);
         /* Only what a panel can actually follow. A set the store lists as
          * unpublished has no channel and no image; offering it would be
          * offering a button that cannot work. */
-        if (!cJSON_IsString(sid) ||
-            !(cJSON_IsString(st) && !strcmp(st->valuestring, "published"))) {
+        if (!set_id || !(state && !strcmp(state, "published"))) {
             continue;
         }
         /* And only what this board could run. A set is composed for one chip
@@ -200,19 +201,17 @@ static void parse(const char *doc, cat_t *job)
          * real toolchain; the host tier has no chip to be wrong for, so a
          * target-labelled entry is never refused there. */
 #ifdef ESP_PLATFORM
-        if (cJSON_IsString(tgt) && *tgt->valuestring &&
-            strcmp(tgt->valuestring, CONFIG_IDF_TARGET) != 0) {
+        if (target && *target && strcmp(target, CONFIG_IDF_TARGET) != 0) {
             continue;
         }
 #else
-        (void) tgt;
+        (void) target;
 #endif
         set_row_t *row = &job->sets[job->nsets++];
-        snprintf(row->id, sizeof(row->id), "%s", sid->valuestring);
-        snprintf(row->title, sizeof(row->title), "%s",
-                 cJSON_IsString(ttl) ? ttl->valuestring : sid->valuestring);
+        snprintf(row->id, sizeof(row->id), "%s", set_id);
+        snprintf(row->title, sizeof(row->title), "%s", title ? title : set_id);
     }
-    cJSON_Delete(root);
+    json_pick_close(catalogue);
 
     if (!job->nsets) {
         snprintf(job->note, sizeof(job->note),

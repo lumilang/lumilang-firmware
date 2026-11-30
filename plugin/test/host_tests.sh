@@ -265,6 +265,16 @@ $CC -o "$OUT/test_json_stream" test_json_stream.c \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_json_stream
 
+# @req PLG-133: json_pick, and the firmware's readers built on it - the update manifest and the push headers.
+JSON_PICK=(../../panel/components/json_stream/json_stream.c ../../panel/components/json_stream/json_pick.c
+           -I../../panel/components/json_stream/include -I"$LWJSON_INC")
+$CC -o "$OUT/test_json_pick" test_json_pick.c "${JSON_PICK[@]}"
+run test_json_pick
+$CC -o "$OUT/test_push_header" ../../panel/test/test_push_header.c ../../panel/main/push_header.c \
+    ../../panel/main/panel_ota_mqtt.c ../../panel/main/plug_request.c ../../panel/main/store_url.c "${JSON_PICK[@]}" \
+    -I../../panel/main -I../../panel/components/pluginfs/include
+run test_push_header
+
 # PLG-121: xml_stream.c on yxml over the recorded Sonos replies, split at every piece size.
 YXML=$(python3 ../../tools/fetchdep.py ../../panel/components/xml_stream/deps/yxml.json)
 $CC -o "$OUT/test_xml_stream" test_xml_stream.c ../../panel/components/xml_stream/xml_stream.c \
@@ -391,20 +401,14 @@ run test_samsung_proto
 
 CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
 
-# @req OTA-17: which image of the dev manifest a chip takes.
+# @req OTA-17: which image of the dev manifest a chip takes, and which bodies are no manifest (PLG-133).
 $CC -o "$OUT/test_ota_manifest" ../../panel/test/test_ota_manifest.c ../../panel/main/ota_manifest.c \
-    ../../panel/main/store_url.c "$CJSON/cJSON.c" -I../../panel/main -I"$CJSON"
+    ../../panel/main/store_url.c "${JSON_PICK[@]}" -I../../panel/main
 run test_ota_manifest
 
 # @req OTA-3: the unattended check's rhythm, against a fake clock and a fake page.
 $CC -o "$OUT/test_ota_rhythm" ../../panel/test/test_ota_rhythm.c ../../panel/main/ota_rhythm.c -I../../panel/main
 run test_ota_rhythm
-
-# @req DEV-21: cJSON at the nesting limit the panel image compiles it with.
-CJSON_LIMIT=$(sed -n 's/^CONFIG_CJSON_NESTING_LIMIT=\([0-9][0-9]*\)$/\1/p' ../../panel/sdkconfig.defaults)
-[ -n "$CJSON_LIMIT" ] || { echo "CONFIG_CJSON_NESTING_LIMIT not found in panel/sdkconfig.defaults"; exit 1; }
-$CC -o "$OUT/test_cjson_depth" -DCJSON_NESTING_LIMIT="$CJSON_LIMIT" test_cjson_depth.c "$CJSON/cJSON.c" -I"$CJSON"
-run test_cjson_depth
 
 # @req NET-5: http-relay's wire (the frame encoder and the HREQ parser) against the shared vectors, then the same test
 # against copies of the source with one deliberate break each, which must fail it.

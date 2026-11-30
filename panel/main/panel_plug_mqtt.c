@@ -23,7 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -31,42 +30,18 @@
 #include "panel_mqtt_core.h"
 #include "panel_ota_mqtt.h"
 #include "plug.h"
-#include "plug_request.h"       /* plug_request_id_ok() - one rule, both directions */
 #include "plug_requires.h"
 #include "ctrl_channel.h"     /* ctrl_caps(): what this panel announces */
 #include "panel_plug_install.h"
 #include "panel_plugfs.h"
 #include "pluginfs.h"
+#include "push_header.h"
 
 static const char *TAG = "plugmqtt";
 
-/* A begin header ("id", "size", "sha256", "version"), optionally extended
- * with "requires" (an array of plugin id strings - @req PLG-47) and "set"
- * (an array of sibling {id,size,sha256,version} members admitted together
- * with this one, same @req), or an end verb.
- *
- * PLUGINFS_MAX_ENTRIES (8) bounds both arrays - PLUG_MQTT_SET_MAX below,
- * the same ceiling pluginfs_write_begin_set() itself enforces, since a set
- * can never hold more members than PluginFS could ever admit. Worst case:
- * 7 "requires" ids (~19 bytes each quoted-with-comma) plus 7 "set" members
- * (~150 bytes each: a 15-character id, a 64-character sha256, a
- * 15-character version, a size, and the surrounding punctuation - the same
- * per-field arithmetic the original 160-byte single-header estimate below
- * used) is roughly 1050 + 133 bytes, plus the primary member's own ~160 and
- * object/key overhead - call it 1400 worst case; 2048 leaves the same kind
- * of margin the original 192-over-~160 single-begin estimate did. A plain
- * begin/end with neither field (every message before PLG-47, and most
- * after it) is nowhere near this bound - the original ~160-byte estimate
- * for those is unchanged. */
+/* A begin header with 7 `requires` and 7 `set` members is about 1400 bytes; a longer one is refused unread. */
 #define HEADER_MAX 2048
 
-/* PLUGINFS_MAX_ENTRIES - 1: a set's own primary member always occupies one
- * slot, so at most this many more (siblings in "set", or names in
- * "requires") can ever matter - pluginfs_write_begin_set() would refuse a
- * larger set anyway. One shared ceiling, not two magic numbers that could
- * drift apart. */
-#define PLUG_MQTT_SET_MAX      (PLUGINFS_MAX_ENTRIES - 1)
-#define PLUG_MQTT_REQUIRES_MAX (PLUGINFS_MAX_ENTRIES - 1)
 
 enum { ST_NONE = 0, ST_BEGIN, ST_DATA, ST_END, ST_REMOVE };
 
@@ -131,131 +106,6 @@ static void drop_active(void)
     }
 }
 
-/* Validates a begin header's "id"/"size"/"sha256"/"version" fields.
- * On success, returns NULL with id_out, size_out, want and version all
- * filled (version falls back to "1" if the header names none); on
- * refusal, returns why, touching none of the outputs. */
-static const char *parse_begin_header(const cJSON *j, const char **id_out,
-                                       uint32_t *size_out, uint8_t want[32],
-                                       char *version, size_t version_len)
-{
-    const cJSON *jid   = cJSON_GetObjectItem(j, "id");
-    const cJSON *jsize = cJSON_GetObjectItem(j, "size");
-    const cJSON *jsha  = cJSON_GetObjectItem(j, "sha256");
-    const cJSON *jver  = cJSON_GetObjectItem(j, "version");
-
-    if (!plug_request_id_ok(cJSON_IsString(jid) ? jid->valuestring : NULL)) {
-        /* Charset as well as length, since @req PLG-78: this id is not only
-         * stored, it is now rendered. A screen that lists what this board
-         * holds splices it into a LumiLang document and into its own state JSON
-         * with a bare %s, and ctrl_channel.c has been escaping it for
-         * @@PLUGLIST since PLG-49 precisely because nothing validated it here.
-         * One `"` in a begin header was enough to make that whole document
-         * unparseable - not the row, the document. Refused at the receiver
-         * rather than escaped at each of the places that read it, because an
-         * id that cannot be written down is not an id, and this is the one
-         * place one enters the device. plug_request.c owns the rule; both
-         * directions of the same subject now answer it the same way. */
-        return "the header names no plugin id, or one too long or too strange "
-               "to store (A-Z a-z 0-9 . _ - only)";
-    }
-    if (!cJSON_IsNumber(jsize) || jsize->valuedouble <= 0) {
-        return "the header names no size";
-    }
-    if (!cJSON_IsString(jsha) || !panel_ota_mqtt_hex32(jsha->valuestring, want)) {
-        return "the header names no sha256, or not 64 hex characters of one";
-    }
-    *id_out = jid->valuestring;
-    *size_out = (uint32_t) jsize->valuedouble;
-    snprintf(version, version_len, "%s", cJSON_IsString(jver) ? jver->valuestring : "1");
-    return NULL;
-}
-
-/* The first capability the begin header's optional "caps" (an array of names) lists and this panel's
- * announce lacks, into `missing`; false when there is one, or "caps" is not an array of short names.
- * @req PLG-103 */
-static bool caps_announced(const cJSON *header, char *missing, size_t room)
-{
-    const cJSON *wanted = cJSON_GetObjectItem(header, "caps");
-    const char *announced = ctrl_caps();
-    if (wanted == NULL) return true;
-    if (!cJSON_IsArray(wanted)) {
-        snprintf(missing, room, "(caps is not an array)");
-        return false;
-    }
-    const cJSON *cap;
-    cJSON_ArrayForEach(cap, wanted) {
-        if (!cJSON_IsString(cap) || !plug_install_cap_announced(announced, cap->valuestring)) {
-            snprintf(missing, room, "%s", cJSON_IsString(cap) ? cap->valuestring : "(not a name)");
-            return false;
-        }
-    }
-    return true;
-}
-
-/* Reads the begin header's optional "requires" (an array of plugin id
- * strings) and "set" (an array of sibling {id,size,sha256,version} members
- * to admit together with this one) - @req PLG-47. Both default to empty
- * (*n_req = 0, *n_set = 0). Returns NULL and fills the out arrays on
- * success; on a bad shape, returns why. Reuses parse_begin_header() for
- * each "set" element - a sibling member's shape is exactly a begin header's
- * own four core fields, so this does not restate that validation. */
-static const char *parse_extras(const cJSON *j,
-                                 char reqs[][PLUGINFS_PLUGIN_ID_LEN], int *n_req,
-                                 char set_ids[][PLUGINFS_PLUGIN_ID_LEN],
-                                 uint32_t set_sizes[], uint8_t set_sha[][32],
-                                 char set_versions[][PLUGINFS_VERSION_LEN], int *n_set)
-{
-    *n_req = 0;
-    *n_set = 0;
-
-    const cJSON *jreq = cJSON_GetObjectItem(j, "requires");
-    if (jreq != NULL) {
-        if (!cJSON_IsArray(jreq)) {
-            return "\"requires\" is not an array";
-        }
-        const cJSON *item = NULL;
-        cJSON_ArrayForEach(item, jreq) {
-            if (*n_req >= PLUG_MQTT_REQUIRES_MAX) {
-                return "\"requires\" names more plugins than a single push can declare";
-            }
-            if (!cJSON_IsString(item) || item->valuestring[0] == '\0'
-                || strlen(item->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
-                return "\"requires\" names something that is not a plugin id";
-            }
-            snprintf(reqs[*n_req], PLUGINFS_PLUGIN_ID_LEN, "%s", item->valuestring);
-            (*n_req)++;
-        }
-    }
-
-    const cJSON *jset = cJSON_GetObjectItem(j, "set");
-    if (jset != NULL) {
-        if (!cJSON_IsArray(jset)) {
-            return "\"set\" is not an array";
-        }
-        const cJSON *item = NULL;
-        cJSON_ArrayForEach(item, jset) {
-            if (*n_set >= PLUG_MQTT_SET_MAX) {
-                return "\"set\" names more sibling members than a single push can admit at once";
-            }
-            const char *mid = NULL;
-            uint32_t msize = 0;
-            uint8_t mwant[32];
-            char mver[PLUGINFS_VERSION_LEN];
-            const char *why = parse_begin_header(item, &mid, &msize, mwant, mver, sizeof(mver));
-            if (why) {
-                return why;
-            }
-            snprintf(set_ids[*n_set], PLUGINFS_PLUGIN_ID_LEN, "%s", mid);
-            set_sizes[*n_set] = msize;
-            memcpy(set_sha[*n_set], mwant, 32);
-            snprintf(set_versions[*n_set], PLUGINFS_VERSION_LEN, "%s", mver);
-            (*n_set)++;
-        }
-    }
-    return NULL;
-}
-
 /* The plug_requires_in_image_fn this file wires in: "present in the running
  * image's linked set" is plug_find() != NULL for a real board. Kept as its
  * own named function (not an inline lambda - C has none) so it reads at the
@@ -265,26 +115,25 @@ static bool in_running_image(const char *plugin_id)
     return plug_find(plugin_id) != NULL;
 }
 
-/* Parses "requires"/"set" and checks every requires entry, before any reservation, saying why on refusal. @req PLG-47 */
-static bool parse_and_check_requires(const cJSON *j, const char *id,
-                                      char reqs[][PLUGINFS_PLUGIN_ID_LEN], int *n_req,
-                                      char set_ids[][PLUGINFS_PLUGIN_ID_LEN],
-                                      uint32_t set_sizes[], uint8_t set_sha[][32],
-                                      char set_versions[][PLUGINFS_VERSION_LEN], int *n_set)
+/* Whether every `requires` entry is present, installed or in this push, saying why not. @req PLG-47 */
+static bool requires_present(const push_plugin_t *plugin)
 {
-    const char *why = parse_extras(j, reqs, n_req, set_ids, set_sizes, set_sha, set_versions, n_set);
-    if (why) {
-        say("refused: %s", why);
-        return false;
-    }
-    int bad = plug_requires_first_unsatisfied(panel_plugfs_fs(), in_running_image, reqs, *n_req, id, set_ids, *n_set);
+    int bad = plug_requires_first_unsatisfied(panel_plugfs_fs(), in_running_image, plugin->required_ids,
+                                              plugin->required_count, plugin->id, plugin->member_ids,
+                                              plugin->member_count);
     if (bad >= 0) {
         say("refused: requires '%s', which is not present in this "
             "image's linked set, not already installed on this "
-            "device, and not part of this same push", reqs[bad]);
+            "device, and not part of this same push", plugin->required_ids[bad]);
         return false;
     }
     return true;
+}
+
+/* plug_install_cap_announced() in push_header_caps()'s shape. @req PLG-103 */
+static bool cap_announced(const char *name, const void *announced)
+{
+    return plug_install_cap_announced(announced, name);
 }
 
 /* The three-way "which pluginfs call opens this session" decision @req
@@ -296,48 +145,48 @@ static bool parse_and_check_requires(const cJSON *j, const char *id,
  * gate). Says why itself on refusal (the two shapes need different
  * messages - a set's own admission failure names the member count, a
  * single session's failure does not) and returns false; on success returns
- * true with `*out_wh` set, exactly as if the caller had made the pluginfs
+ * true with `*handle` set, exactly as if the caller had made the pluginfs
  * call directly. */
-static bool open_write_session(const char *id, const char *filename, uint32_t size,
-                                const char *version, const uint8_t want[32], int n_set,
-                                const char set_ids[][PLUGINFS_PLUGIN_ID_LEN],
-                                const uint32_t set_sizes[], const uint8_t set_sha[][32],
-                                const char set_versions[][PLUGINFS_VERSION_LEN],
-                                pluginfs_write_handle_t **out_wh)
+static bool open_write_session(const push_plugin_t *plugin, const char *filename, pluginfs_write_handle_t **handle)
 {
     pluginfs_t *fs = panel_plugfs_fs();
     pluginfs_err_t rc;
-    if (n_set > 0) {
+    const char *id = plugin->id;
+    const uint8_t *want = plugin->want;
+    int member_count = plugin->member_count;
+    if (member_count > 0) {
         /* Resolving requires named more than one plugin to install as a
          * unit - place the whole set atomically before any member (this
          * one included) may stream a byte. @req PLG-47 */
-        pluginfs_set_member_t members[1 + PLUG_MQTT_SET_MAX];
-        char siblings_filenames[PLUG_MQTT_SET_MAX][PLUGINFS_FILENAME_LEN];
-        members[0] = (pluginfs_set_member_t){ id, filename, size, version, want };
-        for (int i = 0; i < n_set; i++) {
-            int fn = snprintf(siblings_filenames[i], sizeof(siblings_filenames[i]), "%s.wasm", set_ids[i]);
-            if (fn < 0 || (size_t) fn >= sizeof(siblings_filenames[i])) {
-                say("refused: set member '%s' has an id too long for a file name", set_ids[i]);
+        pluginfs_set_member_t members[1 + PUSH_HEADER_LIST_MAX];
+        char siblings_filenames[PUSH_HEADER_LIST_MAX][PLUGINFS_FILENAME_LEN];
+        members[0] = (pluginfs_set_member_t){ id, filename, plugin->size, plugin->version, want };
+        for (int member = 0; member < member_count; member++) {
+            const char *member_id = plugin->member_ids[member];
+            int written = snprintf(siblings_filenames[member], sizeof(siblings_filenames[member]), "%s.wasm", member_id);
+            if (written < 0 || (size_t) written >= sizeof(siblings_filenames[member])) {
+                say("refused: set member '%s' has an id too long for a file name", member_id);
                 return false;
             }
-            members[1 + i] = (pluginfs_set_member_t){
-                set_ids[i], siblings_filenames[i], set_sizes[i], set_versions[i], set_sha[i],
+            members[1 + member] = (pluginfs_set_member_t){
+                member_id, siblings_filenames[member], plugin->member_sizes[member], plugin->member_versions[member],
+                plugin->member_digests[member],
             };
         }
-        rc = pluginfs_write_begin_set(fs, members, (size_t)(1 + n_set), NULL, NULL);
+        rc = pluginfs_write_begin_set(fs, members, (size_t)(1 + member_count), NULL, NULL);
         if (rc != PLUGINFS_OK) {
             say("refused: the %d-member set (including '%s') would not all "
-                "fit even after defrag (%s)", 1 + n_set, id, panel_plugfs_error_name(rc));
+                "fit even after defrag (%s)", 1 + member_count, id, panel_plugfs_error_name(rc));
             return false;
         }
-        rc = pluginfs_write_resume(fs, id, want, out_wh);
+        rc = pluginfs_write_resume(fs, id, want, handle);
     } else if (pluginfs_find_reserved(fs, id) != NULL) {
         /* A sibling reservation from an earlier set-admission begin -
          * resume it rather than reserving fresh space a second time, which
          * would leave two dirty entries for the same id. @req PLG-47 */
-        rc = pluginfs_write_resume(fs, id, want, out_wh);
+        rc = pluginfs_write_resume(fs, id, want, handle);
     } else {
-        rc = pluginfs_write_begin(fs, id, filename, size, version, want, NULL, NULL, out_wh);
+        rc = pluginfs_write_begin(fs, id, filename, plugin->size, plugin->version, want, NULL, NULL, handle);
     }
     if (rc != PLUGINFS_OK) {
         say("refused: pluginfs would not open a write session for '%s' (%s)",
@@ -379,65 +228,44 @@ static void do_begin(const char *json)
         say("superseded: the previous push went quiet");
     }
 
-    cJSON *j = cJSON_Parse(json);
-    if (!j) {
+    push_header_t header;
+    if (!push_header_read(&header, json, strlen(json))) {
         say("refused: the header is not JSON");
         return;
     }
-
-    const char *id = NULL;
-    uint32_t size = 0;
-    uint8_t want[32];
-    char version[PLUGINFS_VERSION_LEN];
-    const char *why = parse_begin_header(j, &id, &size, want, version, sizeof(version));
+    push_plugin_t plugin;
+    const char *why = push_header_plugin(&header, &plugin);
+    char missing[24];
+    /* A python app (PLG-103) is a document; anything else is a module. */
+    bool document = header.kind && !strcmp(header.kind, "python");
+    bool announced = !why && push_header_caps(&header, cap_announced, ctrl_caps(), missing, sizeof missing);
+    push_header_close(&header);
     if (why) {
         say("refused: %s", why);
-        cJSON_Delete(j);
         return;
     }
-    /* @req PLG-47 - "requires"/"set" are both optional; a begin with
-     * neither is exactly today's PLG-46 shape, refused or accepted exactly
-     * as before. */
-    char     reqs[PLUG_MQTT_REQUIRES_MAX][PLUGINFS_PLUGIN_ID_LEN];
-    int      n_req = 0;
-    char     set_ids[PLUG_MQTT_SET_MAX][PLUGINFS_PLUGIN_ID_LEN];
-    uint32_t set_sizes[PLUG_MQTT_SET_MAX];
-    uint8_t  set_sha[PLUG_MQTT_SET_MAX][32];
-    char     set_versions[PLUG_MQTT_SET_MAX][PLUGINFS_VERSION_LEN];
-    int      n_set = 0;
-    if (!parse_and_check_requires(j, id, reqs, &n_req, set_ids, set_sizes, set_sha, set_versions, &n_set)) {
-        cJSON_Delete(j);
+    if (!requires_present(&plugin)) {
         return;
     }
-
-    char missing[24];
-    if (!caps_announced(j, missing, sizeof missing)) {
-        say("refused: '%s' needs the capability '%s', which this panel does not announce", id, missing);
-        cJSON_Delete(j);
+    if (!announced) {
+        say("refused: '%s' needs the capability '%s', which this panel does not announce", plugin.id, missing);
         return;
     }
-
-    /* A python app (PLG-103) is a document; anything else is a module. */
-    const cJSON *kind = cJSON_GetObjectItem(j, "kind");
-    bool document = cJSON_IsString(kind) && !strcmp(kind->valuestring, "python");
     char filename[PLUGINFS_FILENAME_LEN];
-    snprintf(filename, sizeof(filename), document ? "%s.json" : "%s.wasm", id);
+    snprintf(filename, sizeof(filename), document ? "%s.json" : "%s.wasm", plugin.id);
 
-    pluginfs_write_handle_t *wh = NULL;
-    if (!open_write_session(id, filename, size, version, want, n_set, set_ids,
-                             set_sizes, set_sha, set_versions, &wh)) {
-        cJSON_Delete(j);
+    pluginfs_write_handle_t *handle = NULL;
+    if (!open_write_session(&plugin, filename, &handle)) {
         return;
     }
 
-    snprintf(s.plugin_id, sizeof(s.plugin_id), "%s", id);
+    snprintf(s.plugin_id, sizeof(s.plugin_id), "%s", plugin.id);
     s.touched_us = now;
     s.complained_us = 0;
     mqtt_core_chunk_reset(&s.chunk);
 
     say("begin: %u bytes -> pluginfs '%s', version %s",
-        (unsigned) size, s.plugin_id, version);
-    cJSON_Delete(j);
+        (unsigned) plugin.size, s.plugin_id, plugin.version);
 }
 
 static void do_data(const char *d, int n, int off, int total)
@@ -552,21 +380,19 @@ static void do_remove(const char *json)
         return;
     }
 
-    cJSON *j = cJSON_Parse(json);
-    if (!j) {
+    push_header_t body;
+    if (!push_header_read(&body, json, strlen(json))) {
         say("refused: the remove body is not JSON");
         return;
     }
-    const cJSON *jid = cJSON_GetObjectItem(j, "id");
-    if (!cJSON_IsString(jid) || jid->valuestring[0] == '\0'
-        || strlen(jid->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
+    char id[PLUGINFS_PLUGIN_ID_LEN];
+    bool named = body.id && body.id[0] && strlen(body.id) < PLUGINFS_PLUGIN_ID_LEN;
+    snprintf(id, sizeof(id), "%s", named ? body.id : "");
+    push_header_close(&body);
+    if (!named) {
         say("refused: the remove body names no plugin id, or one too long to store");
-        cJSON_Delete(j);
         return;
     }
-    char id[PLUGINFS_PLUGIN_ID_LEN];
-    snprintf(id, sizeof(id), "%s", jid->valuestring);
-    cJSON_Delete(j);
 
     char why[120];
     if (!panel_plugfs_remove_locked(id, why, sizeof(why))) {

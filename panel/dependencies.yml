@@ -144,10 +144,6 @@ components:
     source: https://github.com/espressif/idf-extra-components
     why: the QEMU virtual RGB panel
     ships: false   # linked only under PANEL_SIM (panel/main/CMakeLists.txt)
-  espressif/cjson:
-    license: MIT
-    source: https://github.com/espressif/idf-extra-components
-    why: JSON for config, the plugin manager and the Samsung protocol
   espressif/mqtt:
     license: Apache-2.0
     source: https://github.com/espressif/esp-mqtt

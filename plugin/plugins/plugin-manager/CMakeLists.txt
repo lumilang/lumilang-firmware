@@ -5,6 +5,6 @@
 # cannot satisfy (PLG-4), which is a build failing instead of a panel failing.
 idf_component_register(
     SRCS "plugin_manager.c"
-    # json_stream reads apps.json as it arrives; cJSON (device.json) is espressif/cjson, from idf_component.yml.
+    # json_stream reads apps.json as it arrives and device.json whole (json_pick.h, PLG-133).
     REQUIRES plug cap_https cap_store cap_plugins json_stream
 )

@@ -4,7 +4,7 @@ include(${HERE}/../../../tools/fetchdep.cmake)
 fetchdep(${HERE}/../../../lumilang/engine/deps/lwjson.json)
 
 idf_component_register(
-    SRCS "json_stream.c"
+    SRCS "json_stream.c" "json_pick.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${lwjson_SOURCE_DIR}/lwjson/src/include"
 )

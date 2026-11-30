@@ -105,8 +105,8 @@
    109
   ],
   "panel/main/panel_ota_mqtt.c::do_begin": [
-   23,
-   127
+   17,
+   107
   ],
   "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
    17,
@@ -189,8 +189,8 @@
    60
   ],
   "plugin/host/scenario.py::grade": [
-   60,
-   105
+   53,
+   96
   ],
   "plugin/host/scenario.py::run": [
    39,
@@ -353,8 +353,8 @@
    99
   ],
   "probe/main/logic.c::pl_map_drivable": [
-   18,
-   55
+   17,
+   46
   ],
   "probe/main/pinchar.c::probe_pins_characterise": [
    33,
@@ -430,7 +430,7 @@
   ],
   "tools/otaflash.py::main": [
    67,
-   398
+   397
   ],
   "tools/otaflash.py::set_verdict": [
    20,
@@ -486,7 +486,7 @@
   ],
   "tools/test_page.js::(anonymous)": [
    6,
-   616
+   604
   ],
   "tools/test_reqtrace.py::test_split_and_prove": [
    22,
@@ -513,6 +513,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 28478,
+ "measured": 30485,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

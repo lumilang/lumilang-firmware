@@ -3,8 +3,8 @@
   "commit": "c859b25da02955fef659d658b8f324b5cde87be3",
   "license": "MIT",
   "source": "https://github.com/DaveGamble/cJSON/releases/tag/v1.7.19",
-  "note": "v1.7.19, the version idf_component.yml's espressif/cjson ^1.7.19 resolves to; host tests only, the firmware gets cJSON from the component manager",
+  "note": "v1.7.19; host tests and lvglcmp's older arms only, the firmware reads JSON with json_stream (PLG-133)",
   "patches": [],
-  "why": "cJSON for host tests, at the version the firmware component resolves to",
+  "why": "cJSON for host tests: the oracle and harness readers that are never in an image",
   "ships": false
 }

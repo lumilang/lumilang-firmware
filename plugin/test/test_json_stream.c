@@ -456,6 +456,44 @@ static void test_open_refusals(void)
     json_stream_close(js);
 }
 
+/* What kind each value was, for the options case below. */
+typedef struct { json_stream_t *stream; char kinds[16]; size_t count; } option_record_t;
+
+static void on_option(void *context, size_t path_index, const char *data, size_t length, bool truncated)
+{
+    option_record_t *record = context;
+    (void) path_index; (void) truncated;
+    static const char letters[] = "lnsoa";   /* literal, number, string, object, array */
+    if (record->count < sizeof record->kinds - 1) {
+        record->kinds[record->count++] = letters[json_stream_value_kind(record->stream)];
+    }
+    json_stream_kind_t kind = json_stream_value_kind(record->stream);
+    CHECK(kind < JSON_STREAM_OBJECT || (length == 1 && data[0] == (kind == JSON_STREAM_OBJECT ? '{' : '[')));
+}
+
+/* @req PLG-133: containers are told as they open only when asked, and bytes after a document are ignored only when asked. */
+static void test_options(void)
+{
+    static const char doc[] = "{\"a\":{\"b\":[1,\"x\",null,{},[]]}} sig 0123";
+    const char *paths[] = {"/a", "/a/b", "/a/b/^"};
+    for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
+        char scratch[8];
+        option_record_t record = {0};
+        record.stream = json_stream_open(paths, 3, scratch, sizeof scratch, on_option, &record);
+        json_stream_options(record.stream, JSON_STREAM_CONTAINERS | JSON_STREAM_FIRST_DOCUMENT);
+        feed_chunked(record.stream, doc, chunk_size);
+        CHECK(json_stream_end(record.stream));
+        CHECK(!strcmp(record.kinds, "oansloa"));
+        json_stream_close(record.stream);
+    }
+    char scratch[8];
+    option_record_t record = {0};
+    record.stream = json_stream_open(paths, 3, scratch, sizeof scratch, on_option, &record);
+    CHECK(!json_stream_feed(record.stream, doc, sizeof doc - 1));
+    CHECK(!strcmp(record.kinds, "nsl"));
+    json_stream_close(record.stream);
+}
+
 int main(void)
 {
     test_boundary_split_every_offset();
@@ -470,6 +508,7 @@ int main(void)
     test_escapes_decoded_at_every_split();
     test_escaped_names_matched_at_every_split();
     test_lwjson_leniency_refused();
+    test_options();
 
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

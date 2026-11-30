@@ -89,7 +89,7 @@ def prepare(env):
     if not (ROOT / "node_modules" / ".bin" / "lumilangcheck").exists():
         subprocess.run([str(ROOT / "tools" / "npm_ci.sh")], cwd=ROOT, env=env, check=True)
     if "CJSON_DIR" not in env:
-        pin = re.search(r"espressif/cjson:\s*\"[~^]*([0-9.]+)", (ROOT / "panel" / "main" / "idf_component.yml").read_text()).group(1)
+        pin = re.search(r"releases/tag/v([0-9.]+)\"", (ROOT / "plugin" / "plugins" / "samsung-proto" / "deps" / "cjson.json").read_text()).group(1)
         env["CJSON_DIR"] = str(where() / "cjson")
         if not (where() / "cjson").exists():
             subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", f"v{pin}", "https://github.com/DaveGamble/cJSON.git",

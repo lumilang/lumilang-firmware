@@ -537,6 +537,15 @@ static void time_zone(void)
     pass();
     hp_check(strstr(last(), "\"what\":\"time\",\"why\":\"zone\"") != NULL, "a zone message with no rule is refused (was: %s)", last());
     hp_eq_str(fake_captime_zone(), "CET-1CEST,M3.5.0,M10.5.0/3", "and the zone stays");
+    static const char *const refused[] = {"{\"posix\":\"UTC0\"", "{\"posix\":7}", "{\"posix\":\"UTC0\",}", "\"UTC0\""};
+    for (size_t index = 0; index < sizeof refused / sizeof *refused; index++) {
+        fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", refused[index]);
+        pass();
+        hp_eq_str(fake_captime_zone(), "CET-1CEST,M3.5.0,M10.5.0/3", "a zone message cut short, mistyped or malformed is refused");
+    }
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"posix\":\"EST5\",\"posix\":\"UTC0\"} and more");
+    pass();
+    hp_eq_str(fake_captime_zone(), "EST5", "a rule named twice is its first, and bytes after the message are not read");   /* @req PLG-133 */
 }
 
 /* The placeholder is the setup screen: one layout, its words following the

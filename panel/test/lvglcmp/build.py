@@ -235,9 +235,9 @@ def ensure_cjson():
               Path(os.environ.get("CJSON_DIR", "/nonexistent"))):
         if (c / "cJSON.c").exists():
             return c, "already here"
-    m = re.search(r"espressif/cjson:\s*\"?\^?([0-9.]+)",
-                  (ROOT / "panel" / "main" / "idf_component.yml").read_text())
-    tag = "v" + m.group(1) if m else "v1.7.19"
+    match = re.search(r"releases/tag/v([0-9.]+)\"",   # the host tests' pin: the firmware has no cJSON (PLG-133)
+                  (ROOT / "plugin" / "plugins" / "samsung-proto" / "deps" / "cjson.json").read_text())
+    tag = "v" + match.group(1) if match else "v1.7.19"
     cache = Path(os.environ.get("LVGLCMP_CACHE", "/tmp/lvglcmp-cjson"))
     d = cache / f"cJSON-{tag.lstrip('v')}"
     if not (d / "cJSON.c").exists():

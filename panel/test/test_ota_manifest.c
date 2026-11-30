@@ -1,10 +1,11 @@
-/* @req OTA-17 @req OTA-18
+/* @req OTA-17 @req OTA-18 @req PLG-133
  *
- * Which image a chip takes from the dev manifest: a two-chip manifest, and one of today's shape; and whether a channel's
- * manifest holds an image for this panel's own key, the question a switch asks before it stores the channel.
+ * Which image a chip takes from the dev manifest: a two-chip manifest, and one of today's shape; whether a channel's
+ * manifest holds an image for this panel's own key, the question a switch asks before it stores the channel; and the
+ * manifests read as before json_stream replaced cJSON: refused when malformed, cut short or cut at the panel's read,
+ * the signature line after the JSON ignored, a member named twice read once, an `images` object naming no image.
  *
- *     cc -Wall -Wextra -Werror -o test_ota_manifest test_ota_manifest.c ../main/ota_manifest.c ../main/store_url.c \
- *        "$CJSON/cJSON.c" -I../main -I"$CJSON"
+ *     bash plugin/test/host_tests.sh cc
  */
 #include <stdio.h>
 #include <string.h>
@@ -23,17 +24,16 @@ static void ok(int cond, const char *what)
     }
 }
 
-/* The url the chip would fetch, "none" when the manifest offers it nothing; `target` is what the log would name. */
+/* The url the chip would fetch, "none" when the manifest offers it nothing, "refused" when it is not read at all;
+ * `target` is what the log would name. */
 static const char *url_for(const char *text, const char *chip, char *target_copy)
 {
     static char url[64];
-    cJSON *manifest = cJSON_Parse(text);
-    const char *target = NULL;
-    const cJSON *offer = ota_manifest_offer(manifest, chip, &target);
-    const char *found = offer ? cJSON_GetStringValue(cJSON_GetObjectItem(offer, "url")) : NULL;
-    snprintf(url, sizeof url, "%s", found ? found : "none");
-    snprintf(target_copy, 32, "%s", target ? target : "-");
-    cJSON_Delete(manifest);
+    ota_manifest_t *manifest = ota_manifest_read(text, strlen(text), chip);
+    const char *found = manifest && manifest->offered ? manifest->url : NULL;
+    snprintf(url, sizeof url, "%s", !manifest ? "refused" : found ? found : "none");
+    snprintf(target_copy, 32, "%s", manifest && manifest->target ? manifest->target : "-");
+    ota_manifest_close(manifest);
     return url;
 }
 
@@ -46,21 +46,12 @@ static const char *url_for(const char *text, const char *chip, char *target_copy
 static const char *image_for_key(const char *text, const char *chip, const char *key)
 {
     static char url[64];
-    cJSON *manifest = cJSON_Parse(text);
-    const char *target = NULL;
-    const cJSON *offer = ota_manifest_offer(manifest, chip, &target);
-    const char *digests[4], *urls[4];
-    int count = 0;
-    const cJSON *entry;
-    cJSON_ArrayForEach(entry, cJSON_GetObjectItem(offer, "images")) {
-        if (count < 4) {
-            digests[count] = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "digest"));
-            urls[count++] = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "url"));
-        }
-    }
-    const char *picked = offer ? store_pick_url(key, count, digests, urls, "fallback.bin") : NULL;
+    ota_manifest_t *manifest = ota_manifest_read(text, strlen(text), chip);
+    const char *picked = manifest && manifest->offered
+                             ? store_pick_url(key, manifest->image_count, manifest->digests, manifest->urls, "fallback.bin")
+                             : NULL;
     snprintf(url, sizeof url, "%s", picked ? picked : "none");
-    cJSON_Delete(manifest);
+    ota_manifest_close(manifest);
     return url;
 }
 
@@ -68,8 +59,10 @@ static const char *image_for_key(const char *text, const char *chip, const char 
               "{\"key\":\"release\",\"digest\":\"aaaa\",\"url\":\"rel.bin\"},{\"key\":\"dev\",\"digest\":\"bbbb\",\"url\":\"dev.bin\"}]}"
 #define DEV_TWIN_ONLY "{\"version\":\"0.1.3+aa.bb\",\"url\":\"dev.bin\",\"target\":\"esp32s3\",\"images\":[" \
                       "{\"key\":\"dev\",\"digest\":\"bbbb\",\"url\":\"dev.bin\"}]}"
+/* What mksite writes with the key set: one JSON line, then the signature line (OTA-2). */
+#define SIGNED TODAY "\nsig 0123456789abcdef\n"
 
-int main(void)
+static void chip_and_key(void)
 {
     char target[32];
     ok(!strcmp(image_for_key(TWINS, "esp32s3", "aaaa"), "rel.bin"), "a release panel takes the release twin of a channel");
@@ -85,6 +78,86 @@ int main(void)
     ok(!strcmp(url_for(NO_TARGET, "esp32p4", target), "old.bin") && !strcmp(target, "-"), "a manifest naming no chip is let through");
     ok(!strcmp(url_for(TWO_CHIPS, NULL, target), "s3.bin"), "no chip to compare is not a reason to refuse");
     ok(!strcmp(url_for("{\"chips\":[],\"url\":\"x.bin\"}", "esp32p4", target), "x.bin"), "a chips value that is no object is ignored");
+    ok(!strcmp(url_for("{\"chips\":{\"esp32p4\":\"p4.bin\"},\"url\":\"x.bin\"}", "esp32p4", target), "x.bin"),
+       "nor is a chip entry that is no object");
+    ok(!strcmp(url_for("{\"chips\":{\"esp32p4\":{}},\"url\":\"x.bin\"}", "esp32p4", target), "none")
+       && !strcmp(target, "esp32p4"), "an empty chip entry is the chip's, and offers no url");
+}
+
+/* Each way a body fails to be a manifest is refused before anything in it is used. */
+static void refusals(void)
+{
+    char target[32];
+    ok(!strcmp(url_for("", "esp32s3", target), "refused"), "an empty body is refused");
+    ok(!strcmp(url_for("<html>404</html>", "esp32s3", target), "refused"), "a page that is not JSON is refused");
+    ok(!strcmp(url_for("{\"url\":\"s3.bin\",}", "esp32s3", target), "refused"), "a trailing comma is refused");
+    ok(!strcmp(url_for("{\"url\":\"s3\\q.bin\"}", "esp32s3", target), "refused"), "a bad escape is refused");
+    ok(!strcmp(url_for("\"s3.bin\"", "esp32s3", target), "refused"), "a bare string is refused");
+    int every_prefix_refused = 1;
+    for (size_t cut = 0; cut < strlen(TWO_CHIPS); cut++) {
+        char prefix[sizeof TWO_CHIPS];
+        memcpy(prefix, TWO_CHIPS, cut);
+        prefix[cut] = '\0';
+        every_prefix_refused &= !strcmp(url_for(prefix, "esp32p4", target), "refused");
+    }
+    ok(every_prefix_refused, "a manifest cut short at any byte is refused, as one cut at the panel's 2047-byte read is");
+    char deep[64], deeper[64];
+    snprintf(deep, sizeof deep, "{\"a\":%.15s%.15s,\"url\":\"s3.bin\"}", "[[[[[[[[[[[[[[[", "]]]]]]]]]]]]]]]");
+    snprintf(deeper, sizeof deeper, "{\"a\":%.16s%.16s,\"url\":\"s3.bin\"}", "[[[[[[[[[[[[[[[[", "]]]]]]]]]]]]]]]]");
+    ok(!strcmp(url_for(deep, "esp32s3", target), "s3.bin"), "16 nested levels are read");
+    ok(!strcmp(url_for(deeper, "esp32s3", target), "refused"), "and 17 are refused");
+    ok(!strcmp(url_for(SIGNED, "esp32s3", target), "s3.bin"), "a panel that holds no key reads past nothing after the JSON");
+    static const char with_zero[] = "{\"url\":\"s3\0.bin\"}";
+    ota_manifest_t *cut = ota_manifest_read(with_zero, sizeof with_zero - 1, "esp32s3");
+    ok(cut == NULL, "the body is read to its NUL, so a NUL inside a string leaves the manifest unfinished");
+    ota_manifest_close(cut);
+    ota_manifest_t *manifest = ota_manifest_read(TODAY, 12, "esp32s3");
+    ok(manifest == NULL, "and no further than the length it is given");
+    ota_manifest_close(manifest);
+}
+
+/* What cJSON_GetObjectItem() found, json_pick finds: the first of a member named twice, and every type checked. */
+static void members(void)
+{
+    char target[32];
+    ok(!strcmp(url_for("{\"url\":\"a.bin\",\"url\":\"b.bin\"}", "esp32s3", target), "a.bin"), "a url named twice is its first");
+    ok(!strcmp(url_for("{\"url\":7,\"url\":\"b.bin\"}", "esp32s3", target), "none"), "a first url that is no string is none");
+    ok(!strcmp(url_for("{\"chips\":{\"esp32p4\":{\"url\":\"a.bin\"},\"esp32p4\":{\"url\":\"b.bin\"}}}", "esp32p4", target),
+               "a.bin"), "a chip named twice is its first entry");
+    ok(!strcmp(url_for("{\"chips\":{},\"chips\":{\"esp32p4\":{\"url\":\"b.bin\"}},\"url\":\"x.bin\"}", "esp32p4", target),
+               "x.bin"), "a second chips object is not read");
+    ok(!strcmp(url_for("{\"target\":\"esp32p4\",\"target\":\"esp32s3\",\"url\":\"x.bin\"}", "esp32p4", target), "x.bin"),
+       "a target named twice is its first");
+    ok(!strcmp(url_for("{\"URL\":\"x.bin\"}", "esp32s3", target), "none"), "a member's name is matched by case");
+    ota_manifest_t *manifest = ota_manifest_read("{\"app\":\"panel\",\"table\":\"chain-4mb\",\"version\":1}", 64, "esp32s3");
+    ok(manifest && !strcmp(manifest->app, "panel") && !strcmp(manifest->table, "chain-4mb") && !manifest->version,
+       "app and table are read, a version that is no string is none");
+    ota_manifest_close(manifest);
+}
+
+static void images(void)
+{
+    ok(!strcmp(image_for_key("{\"images\":[\"x\",{\"digest\":\"aaaa\",\"url\":\"a.bin\"}]}", NULL, "aaaa"), "a.bin"),
+       "an entry that is no object is skipped");
+    ok(!strcmp(image_for_key("{\"images\":[{},{},{},{},{\"digest\":\"aaaa\",\"url\":\"a.bin\"}]}", NULL, "aaaa"), "none"),
+       "only the first four entries are read");
+    ok(!strcmp(image_for_key("{\"images\":[{\"digest\":\"aaaa\",\"digest\":\"bbbb\",\"url\":\"a.bin\"}]}", NULL, "bbbb"),
+               "none"), "an entry's digest named twice is its first");
+    ok(!strcmp(image_for_key("{\"images\":{\"r\":{\"digest\":\"aaaa\",\"url\":\"a.bin\"}}}", NULL, "aaaa"), "none"),
+       "an images object names no image to a keyed panel");
+    ok(!strcmp(image_for_key("{\"images\":{\"r\":{\"digest\":\"aaaa\",\"url\":\"a.bin\"}}}", NULL, NULL), "fallback.bin"),
+       "and leaves a panel with no key the manifest's url");
+    ok(!strcmp(image_for_key("{\"images\":\"x\"}", NULL, "aaaa"), "fallback.bin"), "an images string names nothing");
+    ok(!strcmp(image_for_key("{\"images\":[{\"digest\":\"aaaa\",\"url\":\"a.bin\"}],\"images\":[]}", NULL, "aaaa"), "a.bin"),
+       "a second images array is not read");
+}
+
+int main(void)
+{
+    chip_and_key();
+    refusals();
+    members();
+    images();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

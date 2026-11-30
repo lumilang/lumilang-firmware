@@ -170,7 +170,6 @@ bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *o
 #include <stdio.h>
 #include <string.h>
 
-#include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_app_format.h"
 #include "esp_log.h"
@@ -186,6 +185,7 @@ bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *o
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "panel_wdog.h"
+#include "push_header.h"
 #include "store_url.h"
 
 static const char *TAG = "otaflash";
@@ -680,36 +680,16 @@ static void do_begin(const char *json)
         return;
     }
 
-    cJSON *j = cJSON_Parse(json);
-    if (!j) {
+    push_header_t header;
+    if (!push_header_read(&header, json, strlen(json))) {
         panel_ota_release();
         say("refused: the header is not JSON");
         return;
     }
 
-    const char *why = NULL;
     uint32_t size = 0;
     uint8_t want[32];
-    const cJSON *jsize = cJSON_GetObjectItem(j, "size");
-    const cJSON *jsha = cJSON_GetObjectItem(j, "sha256");
-    const cJSON *jtgt = cJSON_GetObjectItem(j, "target");
-    const cJSON *jver = cJSON_GetObjectItem(j, "version");
-
-    if (!cJSON_IsNumber(jsize) || jsize->valuedouble <= 0) {
-        why = "the header names no size";
-    } else if (!cJSON_IsString(jsha) || !panel_ota_mqtt_hex32(jsha->valuestring, want)) {
-        why = "the header names no sha256, or not 64 hex characters of one";
-    } else if (cJSON_IsString(jtgt)
-               && !store_target_ok(jtgt->valuestring, PANEL_TARGET)) {
-        /* The same predicate, and the same argument, as a manifest naming
-         * another chip: an image for the wrong target writes and boots and
-         * then falls back without this device ever running it or saying
-         * why. store_url.c owns this question; this is a second caller, not
-         * a second copy. */
-        why = "the header names another chip's target";
-    } else {
-        size = (uint32_t) jsize->valuedouble;
-    }
+    const char *why = push_header_firmware(&header, PANEL_TARGET, &size, want);
 
     const esp_partition_t *part = why ? NULL
                                       : esp_ota_get_next_update_partition(NULL);
@@ -721,7 +701,7 @@ static void do_begin(const char *json)
         why = "the image does not fit the update partition";
     }
     if (why) {
-        cJSON_Delete(j);
+        push_header_close(&header);
         panel_ota_release();
         say("refused: %s", why);
         return;
@@ -730,7 +710,7 @@ static void do_begin(const char *json)
     ota_screen_begin();   /* blocks this (esp-mqtt's) task up to 3 s while the UI task clears. @req OTA-14 */
     esp_err_t e = esp_ota_begin(part, size, &s.h);
     if (e != ESP_OK) {
-        cJSON_Delete(j);
+        push_header_close(&header);
         ota_screen_failed("the update partition would not open");
         panel_ota_release();
         if (e == ESP_ERR_OTA_ROLLBACK_INVALID_STATE) {
@@ -763,8 +743,8 @@ static void do_begin(const char *json)
     psa_hash_setup(&s.sha, PSA_ALG_SHA_256);
 
     say("begin: %u bytes -> %s, version %s", (unsigned) size, part->label,
-        cJSON_IsString(jver) ? jver->valuestring : "(unnamed)");
-    cJSON_Delete(j);
+        header.version ? header.version : "(unnamed)");
+    push_header_close(&header);
 }
 
 static void do_data(const char *d, int n, int off, int total)

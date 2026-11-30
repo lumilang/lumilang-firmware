@@ -531,16 +531,6 @@
       "bytes": 192,
       "why": "VALUE_DEPTH_MAX (lumilang_value.inc) levels of a value's parentheses, call arguments, pick middles and quoted templates' braces: deeper is refused before it recurses. Binary operators are one loop over a small stack, a pick's last branch a loop. The program's scratch is on the heap. Before a cap each '(' recursed through every precedence level, up to ~100 deep in a 200-character expression (#1534)."
     },
-    "cJSON.c:parse_value": {
-      "depth": 16,
-      "bytes": 96,
-      "why": "CONFIG_CJSON_NESTING_LIMIT (panel/sdkconfig.defaults) levels of a JSON document cJSON parses on the LVGL task (OTA header, plugin push, store manifest, catalogue, a TV's events): deeper is refused before it recurses. 80 B a level, parse_object and parse_array inlined. The component's default was 1000, 80 KB."
-    },
-    "cJSON_Delete": {
-      "depth": 16,
-      "bytes": 48,
-      "why": "frees what parse_value built, one level per nesting level, so the same CONFIG_CJSON_NESTING_LIMIT: 32 B a level."
-    },
     "lumilang.c:tree_draw": {
       "depth": 14,
       "bytes": 320,

@@ -52,7 +52,8 @@ struct json_stream {
     uint16_t high_unit;      /* the high surrogate waiting for its low one */
     uint8_t  escape_step;    /* 0 none, 1 after a backslash, 2-5 in a \u with step - 2 digits read */
     bool     want_low;       /* a high surrogate was read; a low one must follow */
-    bool     value_string;   /* what json_stream_value_is_string() answers */
+    uint8_t  value_kind;     /* the json_stream_kind_t json_stream_value_kind() answers */
+    uint8_t  options;        /* JSON_STREAM_* */
     bool     after_comma;    /* lwjson takes `,}` and `,]`; JSON does not */
 
     bool    started;
@@ -345,7 +346,7 @@ static bool on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *par
     }
     if (parser->data.str.is_last) {
         if (js->str_idx >= 0 && js->on_value) {
-            js->value_string = true;
+            js->value_kind = JSON_STREAM_STRING;
             js->on_value(js->value_ctx, (size_t) js->str_idx, js->scratch, js->str_len, js->str_trunc);
         }
         js->str_open = false;
@@ -354,17 +355,30 @@ static bool on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *par
 }
 
 /* A primitive (true/false/null/number) arrives whole, its text in prim.buff. */
-static void on_primitive(json_stream_t *js, const lwjson_stream_parser_t *p)
+static void on_primitive(json_stream_t *js, const lwjson_stream_parser_t *parser, lwjson_stream_type_t type)
 {
-    int idx = match_current(js);
-    if (idx < 0 || !js->on_value) {
+    int path_index = match_current(js);
+    if (path_index < 0 || !js->on_value) {
         return;
     }
-    size_t len = 0;
-    bool trunc = false;
-    capture(js, p->data.prim.buff, p->data.prim.buff_pos, &trunc, &len);
-    js->value_string = false;
-    js->on_value(js->value_ctx, (size_t) idx, js->scratch, len, trunc);
+    size_t length = 0;
+    bool truncated = false;
+    capture(js, parser->data.prim.buff, parser->data.prim.buff_pos, &truncated, &length);
+    js->value_kind = type == LWJSON_STREAM_TYPE_NUMBER ? JSON_STREAM_NUMBER : JSON_STREAM_LITERAL;
+    js->on_value(js->value_ctx, (size_t) path_index, js->scratch, length, truncated);
+}
+
+/* An object or array opening where a path ends, under JSON_STREAM_CONTAINERS; lwjson calls before it pushes. */
+static void on_container(json_stream_t *js, lwjson_stream_type_t type)
+{
+    int path_index = match_current(js);
+    if (path_index < 0 || !js->on_value || !(js->options & JSON_STREAM_CONTAINERS)) {
+        return;
+    }
+    bool object = type == LWJSON_STREAM_TYPE_OBJECT;
+    js->value_kind = object ? JSON_STREAM_OBJECT : JSON_STREAM_ARRAY;
+    js->scratch[0] = object ? '{' : '[';
+    js->on_value(js->value_ctx, (size_t) path_index, js->scratch, 1, false);
 }
 
 /* Containers open on the stack now, before this one is pushed. */
@@ -386,6 +400,9 @@ static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
     if (type == LWJSON_STREAM_TYPE_OBJECT || type == LWJSON_STREAM_TYPE_ARRAY) {
         js->started = true;
         js->error = containers_open(p) >= JSON_STREAM_MAX_LEVELS;
+        if (!js->error) {
+            on_container(js, type);
+        }
         if (type == LWJSON_STREAM_TYPE_ARRAY) {
             on_array(js);
         }
@@ -397,7 +414,7 @@ static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
         js->error = true;   /* lwjson takes any run of non-delimiters as a number */
     } else if (type == LWJSON_STREAM_TYPE_TRUE || type == LWJSON_STREAM_TYPE_FALSE
                || type == LWJSON_STREAM_TYPE_NULL || type == LWJSON_STREAM_TYPE_NUMBER) {
-        on_primitive(js, p);
+        on_primitive(js, p, type);
     }
     /* OBJECT_END / ARRAY_END need nothing: settle() reads the popped stack at the next event. */
 }
@@ -434,37 +451,39 @@ json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
     return js;
 }
 
-bool json_stream_feed(json_stream_t *js, const void *data, size_t len)
+/* One byte through lwjson: false when it refuses the document. */
+static bool feed_byte(json_stream_t *js, char byte)
+{
+    if (js->p.parse_state != LWJSON_STREAM_STATE_PARSING_STRING && !prv_is_space_char_ext(byte)) {
+        if (js->after_comma && (byte == '}' || byte == ']')) {
+            return false;
+        }
+        js->after_comma = byte == ',';
+    }
+    lwjsonr_t result = lwjson_stream_parse(&js->p, byte);
+    if (js->error) {
+        return false;   /* too deep, or an escape or a number on_event() refused */
+    }
+    if (result == lwjsonSTREAMINPROG) {
+        js->done = false;   /* content after a completed document */
+    } else if (result == lwjsonSTREAMDONE) {
+        js->started = true;
+        js->done = true;
+    }
+    return result == lwjsonSTREAMINPROG || result == lwjsonSTREAMWAITFIRSTCHAR || result == lwjsonSTREAMDONE;
+}
+
+bool json_stream_feed(json_stream_t *js, const void *data, size_t length)
 {
     if (!js || js->error) {
         return false;
     }
-    const char *b = data;
-    for (size_t i = 0; i < len; i++) {
-        if (js->p.parse_state != LWJSON_STREAM_STATE_PARSING_STRING && !prv_is_space_char_ext(b[i])) {
-            if (js->after_comma && (b[i] == '}' || b[i] == ']')) {
-                js->error = true;
-                return false;
-            }
-            js->after_comma = b[i] == ',';
+    const char *bytes = data;
+    for (size_t at = 0; at < length && !(js->done && (js->options & JSON_STREAM_FIRST_DOCUMENT)); at++) {
+        if (!feed_byte(js, bytes[at])) {
+            js->error = true;
+            return false;
         }
-        lwjsonr_t r = lwjson_stream_parse(&js->p, b[i]);
-        if (js->error) {
-            return false;   /* too deep, or an escape or a number on_event() refused */
-        }
-        if (r == lwjsonSTREAMINPROG || r == lwjsonSTREAMWAITFIRSTCHAR) {
-            if (r == lwjsonSTREAMINPROG) {
-                js->done = false;   /* content after a completed document */
-            }
-            continue;
-        }
-        if (r == lwjsonSTREAMDONE) {
-            js->started = true;
-            js->done = true;
-            continue;
-        }
-        js->error = true;
-        return false;
     }
     return true;
 }
@@ -482,7 +501,19 @@ bool json_stream_end(json_stream_t *js)
 
 bool json_stream_value_is_string(const json_stream_t *js)
 {
-    return js && js->value_string;
+    return js && js->value_kind == JSON_STREAM_STRING;
+}
+
+json_stream_kind_t json_stream_value_kind(const json_stream_t *js)
+{
+    return js ? (json_stream_kind_t) js->value_kind : JSON_STREAM_LITERAL;
+}
+
+void json_stream_options(json_stream_t *js, unsigned options)
+{
+    if (js) {
+        js->options |= (uint8_t) options;
+    }
 }
 
 bool json_stream_error(const json_stream_t *js)

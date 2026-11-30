@@ -20,7 +20,6 @@
 #include <inttypes.h>
 #include <string.h>
 
-#include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -257,23 +256,6 @@ const char *panel_ota_key(void)
 #else
     return NULL;
 #endif
-}
-
-/* The url of the manifest's image for this panel's key, NULL if it names none. */
-static const char *manifest_pick(const cJSON *j, const char *fallback)
-{
-    const char *d[4], *u[4];
-    int n = 0;
-    const cJSON *e;
-    cJSON_ArrayForEach(e, cJSON_GetObjectItem(j, "images")) {
-        if (n == 4) {
-            break;
-        }
-        d[n] = cJSON_GetStringValue(cJSON_GetObjectItem(e, "digest"));
-        u[n] = cJSON_GetStringValue(cJSON_GetObjectItem(e, "url"));
-        n++;
-    }
-    return store_pick_url(panel_ota_key(), n, d, u, fallback);
 }
 
 const char *panel_ota_running_version(void)
@@ -523,13 +505,9 @@ static const char *running_table(void)
 }
 
 /* Whether a parsed manifest names an image for this device; fills `version` and `bin` when it does. */
-static bool manifest_accept(const char *url, const cJSON *j, char *version, size_t vn,
-                            char *bin, size_t bn)
+static bool manifest_accept(const char *url, const ota_manifest_t *manifest, char *version,
+                            size_t version_size, char *bin, size_t bin_size)
 {
-    const char *target = NULL;
-    const cJSON *offer = ota_manifest_offer(j, PANEL_TARGET, &target);
-    cJSON *version_item = cJSON_GetObjectItem(offer, "version");
-    cJSON *url_item = cJSON_GetObjectItem(offer, "url");
     /* Which application this image is. The store publishes a
      * channel per composed set, all of them one directory apart in
      * one catalogue, so "followed the wrong channel" is a mistake
@@ -538,30 +516,26 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
      * and is not what anybody meant by installing a plugin. A
      * manifest that names no application is accepted: that is
      * every manifest published before this field existed. */
-    cJSON *app = cJSON_GetObjectItem(j, "app");
     const esp_app_desc_t *me = esp_app_get_description();
-    if (cJSON_IsString(app)
-        && !store_app_ok(app->valuestring,
-                         me ? me->project_name : NULL)) {
+    if (manifest->app && !store_app_ok(manifest->app, me ? me->project_name : NULL)) {
         ESP_LOGW(TAG, "%s publishes '%s' and this device runs "
                       "'%s' - not installing it. Following a "
                       "channel does not mean becoming a different "
                       "application.",
-                 url, app->valuestring,
-                 me ? me->project_name : "?");
-    } else if (!offer) {
+                 url, manifest->app, me ? me->project_name : "?");
+    } else if (!manifest->offered) {
         /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
         ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_TARGET ? PANEL_TARGET : "?",
-                 target ? target : "?");
-    } else if (!store_table_ok(cJSON_GetStringValue(cJSON_GetObjectItem(offer, "table")), target,
-                               running_table())) {
+                 manifest->target ? manifest->target : "?");
+    } else if (!store_table_ok(manifest->table, manifest->target, running_table())) {
         /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
         ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
-    } else if (cJSON_IsString(version_item) && cJSON_IsString(url_item)) {
-        const char *pick = manifest_pick(offer, url_item->valuestring);
+    } else if (manifest->version && manifest->url) {
+        const char *pick = store_pick_url(panel_ota_key(), manifest->image_count, manifest->digests, manifest->urls,
+                                          manifest->url);
         if (pick) {
-            strlcpy(version, version_item->valuestring, vn);
-            resolve(url, pick, bin, bn);
+            strlcpy(version, manifest->version, version_size);
+            resolve(url, pick, bin, bin_size);
             return true;
         }
         const char *key = panel_ota_key();
@@ -594,7 +568,7 @@ static int read_body(esp_http_client_handle_t c, char *buf, int cap)
     return got;
 }
 
-/* @req OTA-2 - before a byte reaches cJSON; an image that embeds no key (the host tier too) checks no manifest, as it
+/* @req OTA-2 - before a byte reaches the parser; an image that embeds no key (the host tier too) checks no manifest, as it
  * checks no image. On success the signature line is cut off. */
 static bool manifest_trusted(char *body, int *length)
 {
@@ -648,12 +622,12 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
         char *body = reply == OTA_REPLY_READ ? malloc(MANIFEST_MAX) : NULL;
         int got = body ? read_body(c, body, MANIFEST_MAX) : 0;
         if (got > 0 && manifest_trusted(body, &got)) {
-            cJSON *j = cJSON_Parse(body);
-            if (j) {
+            ota_manifest_t *manifest = ota_manifest_read(body, (size_t) got, PANEL_TARGET);
+            if (manifest) {
                 s_origin_answered = true;   /* @req OTA-4: what probation waits for */
-                verdict = manifest_accept(url, j, version, version_size, bin, bin_size) ? MANIFEST_FOUND
-                                                                                        : MANIFEST_NOTHING;
-                cJSON_Delete(j);
+                verdict = manifest_accept(url, manifest, version, version_size, bin, bin_size) ? MANIFEST_FOUND
+                                                                                               : MANIFEST_NOTHING;
+                ota_manifest_close(manifest);
             }
         } else if (reply == OTA_REPLY_UNCHANGED) {
             verdict = MANIFEST_UNCHANGED;

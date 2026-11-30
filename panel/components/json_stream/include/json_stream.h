@@ -17,7 +17,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* Arrays and objects deep a document may nest before it is refused: the panel's cJSON ceiling (DEV-21). */
+/* Arrays and objects deep a document may nest before it is refused (DEV-21). */
 #define JSON_STREAM_MAX_LEVELS  16
 
 /* One resolved value. `path_index` indexes the `paths[]` given to
@@ -64,6 +64,26 @@ bool json_stream_end(json_stream_t *js);
 
 /* Inside `on_value` only: whether the value being delivered was a JSON string. */
 bool json_stream_value_is_string(const json_stream_t *js);
+
+/* What a delivered value is. */
+typedef enum {
+    JSON_STREAM_LITERAL,   /* true, false or null */
+    JSON_STREAM_NUMBER,
+    JSON_STREAM_STRING,
+    JSON_STREAM_OBJECT,
+    JSON_STREAM_ARRAY,
+} json_stream_kind_t;
+
+/* Inside `on_value` only: what the value being delivered is. */
+json_stream_kind_t json_stream_value_kind(const json_stream_t *js);
+
+/* A path that ends at an object or array is told `{` or `[` (one byte) as it opens. */
+#define JSON_STREAM_CONTAINERS     1u
+/* Bytes after the first whole document are ignored, never read as a second one or refused. */
+#define JSON_STREAM_FIRST_DOCUMENT 2u
+
+/* Turn on JSON_STREAM_* options, before the first feed. A stream opened without them reads as it always did. */
+void json_stream_options(json_stream_t *js, unsigned options);
 
 /* True once json_stream_feed() has refused the document, or
  * json_stream_end() found it unfinished. Latched: stays true for the rest

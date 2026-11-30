@@ -49,8 +49,8 @@
       "why": "esp_timer_get_time() for a monotonic millisecond clock that paces camera fetches (PLG-95). It reads a counter and changes nothing."
     },
     {
-      "header": "cJSON.h",
-      "why": "IDF's JSON parser, for the two-member zone message on dn/config/time (HA-40). A parser is a library the build resolves, not a boundary."
+      "header": "json_pick.h",
+      "why": "json-stream's member reader (PLG-59, PLG-133), for the zone message on dn/config/time (HA-40) and the revision on dn/lumilang/rev: an ESP-IDF component in every panel image (panel/components/json_stream), so it is linked, not composed."
     }
   ]
 }
