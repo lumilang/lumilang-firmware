@@ -41,6 +41,7 @@ ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilan
                                                                      "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
 GLOBAL, TREE_LOOKS = ENGINE / "lumilang_global.inc", ENGINE / "lumilang_tree_looks.inc"
 TREE_SCROLL = ENGINE / "lumilang_tree_input_scroll.inc"
+TREE = ENGINE / "lumilang_tree.inc"
 TREE_BOUND, TREE_TOGGLE = ENGINE / "lumilang_tree_values_bound.inc", ENGINE / "lumilang_tree_toggle.inc"
 TREE_SHAPES, VALUE_USE = ENGINE / "lumilang_tree_shapes.inc", ENGINE / "lumilang_value_use.inc"
 PANEL_GLOBALS, PANEL_TIME = (ROOT / "panel" / "main" / name for name in ("panel_globals.c", "panel_time.h"))
@@ -393,8 +394,8 @@ MUTATIONS = {
             (DRAG, "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], s_drag.v[k], held);",
              "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], held ? drag_snap(&s_drag.axis[k], s_drag.v[k]) : s_drag.v[k], held);")]),
         ("on.drag reports the snapped value", "on.drag reports the snapped value once", [
-            (DRAG, "        double v = drag_snap(&s_drag.axis[k], s_drag.v[k]);\n        if (v == s_drag.emitted[k])",
-             "        double v = s_drag.v[k];\n        if (v == s_drag.emitted[k])")]),
+            (DRAG, "        float v = drag_snap(&s_drag.axis[k], s_drag.v[k]);\n        if (v == s_drag.emitted[k])",
+             "        float v = s_drag.v[k];\n        if (v == s_drag.emitted[k])")]),
         ("not again within 250 ms", "and not again within 250 ms", [
             (DRAG, "if (now - s_drag.emitted_ms < 250) return;", "if (now - s_drag.emitted_ms < 10) return;")]),
         ("again after 250 ms when the snapped value moved", "and again after it, when the snapped value moved", [
@@ -428,6 +429,33 @@ MUTATIONS = {
         ("a cancel puts the flag back", "and puts the key and the flag back", [
             (DRAG, "        drag_report(verb, s_drag.key[k], s_drag.v0[k]);\n    }\n    drag_flag(false);",
              "        drag_report(verb, s_drag.key[k], s_drag.v0[k]);\n    }")]),
+        ("a lift taps", "its lift reports the tap", [
+            (TREE_INPUT, "else if (!tree_sheet(pressed)) tree_fire(c, pressed, LUMIK_TAP);", "else (void) 0;")]),
+        ("a pressed node looks pressed", "the button looks pressed from touch-down", [
+            (TREE_INPUT, "tree_pressed((int16_t) (scroller > hit && s_tree.n[scroller].kind == TK_BUTTON ? scroller : hit));",
+             "(void) scroller;")]),
+        ("a finger slid off still taps", "and the lift off the button still taps", [
+            (TREE_INPUT, "if (!pressed || s_tree.dragging) return;", "if (!pressed || s_tree.dragging || s_pointer.at.x > 400) return;")]),
+        ("a hold comes at 400 ms", "it comes once, at 400 ms", [(TREE, "#define TREE_HOLD_MS 400 ", "#define TREE_HOLD_MS 500 ")]),
+        ("a hold ends the press", "and the lift after it reports nothing", [
+            (TREE_INPUT, "        s_pointer.lost = true;   /* lumilang_input_cancel()", "        (void) 0;   /* lumilang_input_cancel()"),
+            (TREE_INPUT, "|| s_tree.held || s_press_claimed", "|| s_press_claimed")]),
+        ("a run's lift reports nothing", "and its lift reports nothing", [
+            (TREE_INPUT, "|| s_press_claimed || s_repeat.steps) return;", "|| s_press_claimed) return;")]),
+        ("only a button runs", "a box's on.repeat never runs", [
+            (TREE_INPUT, "s_tree_run.runs = pressed->kind == TK_BUTTON && ", "s_tree_run.runs = ")]),
+        ("an e-paper runs slower", "an e-paper's run steps at 600 ms", [
+            (ACTION, "? 3 * LUMILANG_REPEAT_MS : LUMILANG_REPEAT_MS;", "? LUMILANG_REPEAT_MS : LUMILANG_REPEAT_MS;")]),
+        ("a scroll takes the tap", "and reports no tap and no hold", [
+            (TREE_INPUT, "if (!pressed || s_tree.dragging) return;", "if (!pressed) return;")]),
+        ("a drag takes the tap", "a drag under the button takes a press", [
+            (TREE_INPUT, "|| s_press_claimed || s_repeat.steps) return;", "|| s_repeat.steps) return;"),
+            (TREE_INPUT, "&& !s_press_claimed && lv_tick_get()", "&& lv_tick_get()")]),
+        ("a taken press is not lifted as a tap", "the host taking the press", [
+            (LUMILANG, "pointer_send(s_pointer.lost ? LV_EVENT_PRESS_LOST : LV_EVENT_RELEASED);", "pointer_send(LV_EVENT_RELEASED);")]),
+        ("disabling takes the press", "disabling the button takes it", [
+            (TREE_INPUT, "|| (pressed->state & TST_DISABLED) || s_tree.held", "|| s_tree.held"),
+            (TREE_INPUT, "&& !(pressed->state & TST_DISABLED) && !s_tree.held", "&& !s_tree.held")]),
         ("a cross-axis first travel is the scroll's", "a first travel across the axis gives the press to the scroll", [
             (DRAG, "    if (verdict == DRAG_YIELD) drag_yield();\n    else if (verdict == DRAG_TAKE) drag_claim();",
              "    if (verdict == DRAG_YIELD) drag_claim();\n    else if (verdict == DRAG_TAKE) drag_claim();")]),

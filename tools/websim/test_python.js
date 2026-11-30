@@ -1,11 +1,12 @@
 /* The virtual panel runs a document's script: panel.js announces `python`, Flappy (plugin/plugins/flappy, its
  * document with its script joined as plugc.py's python_app_bytes() joins them) plays frame by frame, and a tap
- * flaps: the emit goes upstream and the score label moves. Then a script fails a MicroPython check: it alone
- * stops, with no trap, and the next document's script runs (PLG-136).
+ * flaps: the emit goes upstream and the score label moves. Then a script follows a `pressed` key, as SPEC "Hold to
+ * act" writes it: one verb when the finger lands, one when it lifts or the control's page is left. Last, a script
+ * fails a MicroPython check: it alone stops, with no trap, and the next document's script runs (PLG-136).
  *
  *   node tools/websim/test_python.js [render.wasm]
  *
- * @req PLG-103 @req PLG-136
+ * @req PLG-103 @req UI-196 @req PLG-136
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -62,6 +63,39 @@ check(sent.some((m) => m.leaf === "lumilang/emit" && JSON.parse(m.text).v === "f
 await run(60);
 const each = (performance.now() - started) / frames;
 console.log(`frames: ${frames}, ${each.toFixed(2)} ms each in this V8 (renderer and script together)`);
+
+/* The control is the top 80 px of the screen; the finger slides off it before the first lift. */
+const intercom = { lumilang: 1, id: "intercom", root: { type: "col", width: "fill", height: "fill", children: [
+    { type: "col", hidden: "{page != 0}", width: "fill", height: "hug", children: [
+        { type: "col", id: "talk", width: "fill", height: 80, drag: { pressed: "talking" },
+            children: [{ type: "label", text: "Hold to talk" }] }] }] },
+script: [
+    "import lumilang",
+    "talking = False",
+    "def follow():",
+    "    global talking",
+    "    held = lumilang.get('talking') == 1",
+    "    if held != talking:",
+    "        talking = held",
+    "        lumilang.emit('talk.start' if held else 'talk.stop')",
+    "lumilang.every(50, follow)",
+].join("\n") };
+panel.receive("lumilang/doc", JSON.stringify(intercom));
+await run(10);
+const talkVerbs = () => sent.filter((m) => m.leaf === "lumilang/emit").map((m) => JSON.parse(m.text).v).filter((v) => v.startsWith("talk.")).join(" ");
+const finger = async (x, y, down) => { panel.touch(x, y, down); await run(30); };
+await finger(160, 40, true);
+check(talkVerbs() === "talk.start", `a finger held 1 s says start once (${talkVerbs()})`);
+await finger(160, 200, true);
+check(talkVerbs() === "talk.start", `and nothing more when it slides off the control (${talkVerbs()})`);
+await finger(160, 200, false);
+check(talkVerbs() === "talk.start talk.stop", `the lift says stop (${talkVerbs()})`);
+await finger(160, 40, true);
+panel.receive("lumilang/patch", JSON.stringify({ page: 1 }));
+await run(10);
+check(talkVerbs() === "talk.start talk.stop talk.start talk.stop", `leaving the control's page says stop with the finger still down (${talkVerbs()})`);
+await finger(160, 40, false);
+check(talkVerbs() === "talk.start talk.stop talk.start talk.stop", `and the lift after it says nothing (${talkVerbs()})`);
 
 // super() over a tuple of classes fails MicroPython v1.27's own check at py/objtype.c:1358.
 const scripted = (script) => JSON.stringify({ lumilang: 1, id: "scripted", script, root: { type: "label", id: "word", text: "{word}" } });
