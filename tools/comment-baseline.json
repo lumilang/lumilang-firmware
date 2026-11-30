@@ -3474,17 +3474,17 @@
    "lines": 9,
    "words": 104
   },
+  "plugin/plugins/sonos-remote/sonos_remote.c::619e4a7b2e": {
+   "file": "plugin/plugins/sonos-remote/sonos_remote.c",
+   "line": 1,
+   "lines": 48,
+   "words": 520
+  },
   "plugin/plugins/sonos-remote/sonos_remote.c::87a4300b15": {
    "file": "plugin/plugins/sonos-remote/sonos_remote.c",
    "line": 616,
    "lines": 21,
    "words": 263
-  },
-  "plugin/plugins/sonos-remote/sonos_remote.c::8d9f5e72d3": {
-   "file": "plugin/plugins/sonos-remote/sonos_remote.c",
-   "line": 1,
-   "lines": 48,
-   "words": 520
   },
   "plugin/plugins/sonos-remote/sonos_remote.c::a1a45a952a": {
    "file": "plugin/plugins/sonos-remote/sonos_remote.c",
@@ -3821,12 +3821,6 @@
    "line": 1,
    "lines": 18,
    "words": 191
-  },
-  "plugin/test/test_sonos_parse.c::2a35e98f00": {
-   "file": "plugin/test/test_sonos_parse.c",
-   "line": 1,
-   "lines": 33,
-   "words": 268
   },
   "plugin/test/test_ssdp_send_fail.c::26b4c31b20": {
    "file": "plugin/test/test_ssdp_send_fail.c",

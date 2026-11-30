@@ -55,6 +55,6 @@ void sonos_art_line(bool over_budget, size_t budget,
                     const unsigned char *img, size_t len,
                     char *out, size_t cap);
 
-/* Copy that cuts on a character boundary. A room name is "Guest room" and a
- * cut through the middle of the ä is two bytes of nonsense on the screen. */
+/* Copy that cuts on a character boundary. A room name may carry an ä, and a
+ * cut through the middle of it is two bytes of nonsense on the screen. */
 void sonos_ucpy(char *out, size_t cap, const char *s);

@@ -9,7 +9,7 @@
  * — Its search target is ZonePlayer:1, and a playing speaker drops a quarter
  *   of its SSDP replies, so discovery is several short rounds, not one long.
  * — The room is <roomName>/GetZoneAttributes, not friendlyName, which reads
- *   "192.168.1.77 — SYMFONISK ..." on the panel.
+ *   "<address> — SYMFONISK ..." on the panel.
  * — A grouped member's transport state is its coordinator's. It says so with
  *   a TrackURI of "x-rincon:<uuid>" and empty metadata; the coordinator is
  *   found through the zone group topology and asked instead. Volume stays

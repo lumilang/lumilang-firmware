@@ -21,6 +21,12 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REF=${SONOS_REF:-/root/ref/sonos}
+RECORDING="$ROOT/plugin/host/fixtures/sonos-remote"
+# One DIDL field of the recorded GetPositionInfo reply.
+recorded() { sed -n "s/.*&lt;$1&gt;\([^&]*\)&lt;.*/\1/p" "$RECORDING/AVTransport.GetPositionInfo.xml"; }
+RECORDED_TITLE=$(recorded dc:title)
+RECORDED_ARTIST=$(recorded dc:creator)
+[ -n "$RECORDED_TITLE" ] && [ -n "$RECORDED_ARTIST" ] || { echo "  FAIL no title or artist in $RECORDING"; exit 1; }
 SET=sonos
 LOG=/tmp/sonos-loop
 export SIM_PROJECT="$ROOT/panel"
@@ -81,7 +87,7 @@ check "no reboot from an empty segment" "$(boots)" "1"
 
 echo "== the mock arrives, two zones"
 python3 "$REF/mock_sonos.py" --ip 10.0.2.2 --ssdp-drop 0 --offline-art \
-    --zones Testzimmer:1400,Keller:1401 >"$LOG/mock.log" 2>&1 &
+    --zones Testzimmer:1400,Zweitzimmer:1401 >"$LOG/mock.log" 2>&1 &
 SRV=$!
 sleep 2
 # A mock that could not take port 1400 leaves an *older* one answering, and
@@ -131,8 +137,8 @@ NOTE=$(wait_text sonos_note "Previous: ok" 8)
 has "previous is acknowledged" "$NOTE" "Previous: ok"
 
 echo "== grouped under another zone"
-# Keller moves two tracks on, then Testzimmer joins its group. What the panel
-# shows must be Keller's track, from Keller's transport, while the volume is
+# Zweitzimmer moves two tracks on, then Testzimmer joins its group. What the panel
+# shows must be Zweitzimmer's track, from its transport, while the volume is
 # still Testzimmer's own.
 python3 - <<'PY' >>"$LOG/mock.log" 2>&1
 import http.client
@@ -151,16 +157,16 @@ print(soap(1400, "AVTransport", "SetAVTransportURI",
            "<CurrentURI>x-rincon:RINCON_MOCK00000000000201400</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>"))
 PY
 sleep 6
-grep -q "\[Keller\] GetPositionInfo" "$LOG/mock.log" && ok "the coordinator was asked for the track" \
-                                                     || bad "Keller was never asked"
+grep -q "\[Zweitzimmer\] GetPositionInfo" "$LOG/mock.log" && ok "the coordinator was asked for the track" \
+                                                          || bad "Zweitzimmer was never asked"
 TITLE3=$(espsim text sonos_track 2>/dev/null | tail -1)
 [ "$TITLE3" != "$TITLE2" ] && ok "the coordinator's track is shown: $TITLE3" \
                            || bad "still showing the member's own track"
 check "the volume stayed local" "$(espsim text sonos_vol_txt 2>/dev/null | tail -1)" "27"
 espsim click btn_next >/dev/null 2>&1
 sleep 3
-grep -q "\[Keller\] Next" "$LOG/mock.log" && ok "transport commands go to the coordinator" \
-                                          || bad "Next did not go to Keller"
+grep -q "\[Zweitzimmer\] Next" "$LOG/mock.log" && ok "transport commands go to the coordinator" \
+                                               || bad "Next did not go to Zweitzimmer"
 
 echo "== the speaker goes away"
 stop_server
@@ -179,14 +185,14 @@ echo "== the captures: a speaker made of fixtures"
 # fetched twice.
 espsim restart >/dev/null 2>&1
 espsim wait-boot --timeout 120 >/dev/null 2>&1 || { bad "did not boot again"; exit 1; }
-python3 plugin/test/sonos_fixtures.py --ref "$REF" --ip 10.0.2.2 --mode fixtures \
+python3 plugin/test/sonos_fixtures.py --ip 10.0.2.2 --mode fixtures \
     >"$LOG/fixtures.log" 2>&1 &
 SRV=$!
 sleep 1
 espsim click open_sonos-remote >/dev/null 2>&1
-TITLE=$(wait_text sonos_track "The Land of Unicorns" 20)
-check "the captured DIDL is read: title" "$TITLE" "The Land of Unicorns"
-has "the captured DIDL is read: artist" "$(espsim text sonos_artist 2>/dev/null | tail -1)" "Gloryhammer"
+TITLE=$(wait_text sonos_track "$RECORDED_TITLE" 20)
+check "the captured DIDL is read: title" "$TITLE" "$RECORDED_TITLE"
+has "the captured DIDL is read: artist" "$(espsim text sonos_artist 2>/dev/null | tail -1)" "$RECORDED_ARTIST"
 grep -q "\[get\] /xml/device_description.xml" "$LOG/fixtures.log" \
     && ok "the 9.6 KB description was fetched" || bad "no description fetched"
 grep -q "GetZoneAttributes -> capture" "$LOG/fixtures.log" \
@@ -200,16 +206,16 @@ espsim click btn_play >/dev/null 2>&1
 NOTE=$(wait_text sonos_note "refused" 8)
 has "the captured 402 fault is named" "$NOTE" "invalid argument (UPnP 402)"
 has "the fault is reported structured" "$(espsim logs -n 400 2>/dev/null)" '"what":"action refused by the speaker","change":"Pause","code":402'
-check "the title survived the fault" "$(espsim text sonos_track 2>/dev/null | tail -1)" "The Land of Unicorns"
+check "the title survived the fault" "$(espsim text sonos_track 2>/dev/null | tail -1)" "$RECORDED_TITLE"
 
 echo "== every answer a fault"
 stop_server
-python3 plugin/test/sonos_fixtures.py --ref "$REF" --ip 10.0.2.2 --mode fault \
+python3 plugin/test/sonos_fixtures.py --ip 10.0.2.2 --mode fault \
     >"$LOG/fault.log" 2>&1 &
 SRV=$!
 NOTE=$(wait_text sonos_note "position refused" 12)
 has "a polling fault is said" "$NOTE" "position refused (UPnP 402)"
-check "the last good title stays" "$(espsim text sonos_track 2>/dev/null | tail -1)" "The Land of Unicorns"
+check "the last good title stays" "$(espsim text sonos_track 2>/dev/null | tail -1)" "$RECORDED_TITLE"
 check "no reboot from a speaker that refuses everything" "$(boots)" "1"
 
 echo
