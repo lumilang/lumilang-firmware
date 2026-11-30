@@ -401,6 +401,45 @@ def check_ppa_recovery(directory):
         check(ran is not None and ran.returncode != 0, f"ppa recovery mutant not caught: {what}")
 
 
+DSI_TEST = COMPONENT / "test" / "test_board_io_dsi.c"
+# What board_io_dsi.c includes from ESP-IDF, each written as one include of dsi_stub/fake_dsi_idf.h.
+DSI_IDF_HEADERS = ["soc/soc_caps.h", "driver/ppa.h", "freertos/FreeRTOS.h", "freertos/semphr.h", "freertos/task.h"] + [
+    f"{name}.h" for name in ("esp_attr", "esp_cache", "esp_check", "esp_err", "esp_lcd_ek79007", "esp_lcd_ili9881c", "esp_lcd_jd9165",
+                             "esp_lcd_jd9365", "esp_lcd_mipi_dsi", "esp_lcd_panel_io", "esp_lcd_panel_ops", "esp_lcd_st7121",
+                             "esp_lcd_st7123", "esp_lcd_st7701", "esp_lcd_st7703", "esp_ldo_regulator", "esp_log", "esp_rom_sys",
+                             "esp_timer", "nvs", "ppa_priv")]
+
+
+def dsi_copy_run(directory, name, source):
+    """test_board_io_dsi.c built with `source` as the DSI backend; (the finished run, the compiler's complaint)."""
+    headers = Path(directory) / "dsi_headers"
+    for header in DSI_IDF_HEADERS:
+        (headers / header).parent.mkdir(parents=True, exist_ok=True)
+        (headers / header).write_text('#include "fake_dsi_idf.h"\n')
+    program = Path(directory) / name
+    built = subprocess.run(["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", f"-I{headers}",
+                            f"-I{COMPONENT / 'test' / 'dsi_stub'}", f"-I{COMPONENT / 'include'}", f"-I{COMPONENT}", "-o", str(program),
+                            str(DSI_TEST), str(source), str(COMPONENT / "board_io_orient.c"), str(COMPONENT / "board_io_ppa_recovery.c"),
+                            str(COMPONENT / "board_io_frame_gate.c")], capture_output=True, text=True)
+    if built.returncode:
+        return None, built.stderr
+    return subprocess.run([str(program)], capture_output=True, text=True, timeout=120), ""
+
+
+def check_dsi_copy(directory):
+    """HW-93, HW-95: every draw of the DSI copy hook reports done once, with its pixels, while the PPA loses, delays and refuses jobs."""
+    run, complaint = dsi_copy_run(directory, "dsi_copy", COMPONENT / "board_io_dsi.c")
+    check(run is not None and run.returncode == 0, f"test_board_io_dsi: {run.stdout.strip() if run else complaint.strip()[:3000]}")
+    for what, old, new in (("a draw does not wait for the area before it", "xSemaphoreTake(s_area_free, portMAX_DELAY);", ""),
+                           ("the timeout reads the next draw's source", "const uint16_t *source = (const uint16_t *) hook->src_data + s_area.offset;",
+                            "const uint16_t *source = (const uint16_t *) hook->src_data + s_block_offset;"),
+                           ("strips have no timeout", "        job_watch();\n        part_ended();   /* the held one */",
+                            "        part_ended();   /* the held one */"),
+                           ("the hung job is not dropped before the next area", "if (!s_turner || !ppa_reset()) {", "if (!s_turner || !(1 || ppa_reset())) {")):
+        ran, complaint = dsi_copy_run(directory, "mutant_dsi_copy", mutated(directory, "board_io_dsi.c", old, new))
+        check(ran is not None and ran.returncode != 0, f"dsi copy mutant not caught: {what} {complaint.strip()[:600]}")
+
+
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
@@ -809,6 +848,7 @@ def main():
         check_charge_parser(directory)
         check_frame_gate(directory)
         check_ppa_recovery(directory)
+        check_dsi_copy(directory)
         check_new_board_files()
         check_new_board_refusals()
         check_tab5_revisions(program)

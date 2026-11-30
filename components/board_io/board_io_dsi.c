@@ -226,15 +226,23 @@ static void *s_copied_context;
 static int s_turn_degrees;
 /* NULL once the PPA refused an area: the CPU copies from then on, as a refusal would recur every flush. */
 static ppa_client_handle_t s_turner;
-static bool (*s_copy_end)(esp_lcd_panel_handle_t panel);   /* the driver's; it calls copy_done() */
 static volatile int s_parts_left;   /* PPA transactions of this copy still running */
 /* @req HW-95. Squeezing in strips of 16 logical lines (columns at 0 and 180, rows at 90 and 270): where each starts on
  * the glass's columns, unturned, and its scale. */
 static const uint16_t *s_strip_starts;
 static const uint8_t *s_strip_sixteenths;
-static int s_source_x, s_source_width;   /* the logical lines of the next copy; width 0: no squeeze */
-static int s_block_stride, s_block_offset;   /* the next copy's pixels, when LVGL's columns are its lines; stride 0: none */
+static int s_source_x, s_source_width;   /* the logical lines of the next draw; width 0: no squeeze */
+static int s_block_stride, s_block_offset;   /* the next draw's pixels, when LVGL's columns are its lines; stride 0: none */
 static bool s_strips_refused;            /* the PPA refused a run once: the CPU squeezes from then on */
+/* @req HW-93. The copy and its fallbacks read this alone: the setters above already describe the next draw while a job runs. */
+static struct {
+    esp_lcd_panel_handle_t panel;
+    esp_lcd_draw_bitmap_hook_data_t hook;
+    int degrees, stride, offset, source_x, source_width;   /* source_width 0: blocks, else strips */
+} s_area;
+/* Given while no area is open: draw_bitmap does not wait for the copy before it, so the hook does. */
+static StaticSemaphore_t s_area_free_storage;
+static SemaphoreHandle_t s_area_free;
 
 /* @req HW-93. The scan-out's frame-to-frame gap, kept by the DMA re-arm interrupt, which runs with the cache off (CONFIG_LCD_DSI_ISR_CACHE_SAFE,
  * display-fleet#2737): a flash write that stalls the re-arm shows as a long gap. */
@@ -432,9 +440,6 @@ enum { JOB_IDLE, JOB_RUNNING, JOB_TIMED_OUT };
 static volatile int s_job;
 static esp_timer_handle_t s_job_timer;
 static int64_t s_job_start_us;
-static esp_lcd_draw_bitmap_hook_data_t s_job_hook;   /* the area the timeout copies, valid while s_job is JOB_RUNNING */
-static esp_lcd_panel_handle_t s_job_panel;
-static int s_job_degrees;
 static int64_t s_job_deadline_us;
 static bool s_job_second_look;
 /* @req HW-93. WORKAROUND(esp-idf#19096): the PPA's retry state -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
@@ -462,8 +467,21 @@ static bool job_claim(int from, int to)
     return __atomic_compare_exchange_n(&s_job, &from, to, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
+/* The area is on the glass: the driver reports its draw done, then the next copy may start. */
+static bool area_done(void)
+{
+    bool yield = s_area.hook.on_hook_end(s_area.panel);
+    BaseType_t woken = pdFALSE;
+    if (xPortInIsrContext()) {
+        xSemaphoreGiveFromISR(s_area_free, &woken);
+    } else {
+        xSemaphoreGive(s_area_free);
+    }
+    return yield || woken == pdTRUE;
+}
+
 /* One part of the copy ended, from the PPA's ISR or the task's held part: the last ends the copy, unless the timeout took it. */
-static bool part_ended(esp_lcd_panel_handle_t panel)
+static bool part_ended(void)
 {
     if (__atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL) > 0) {
         return false;
@@ -479,25 +497,28 @@ static bool part_ended(esp_lcd_panel_handle_t panel)
         board_io_ppa_recovery_ended(&s_recovery);
         latency_note((uint32_t) (s_last_end_us - s_job_start_us));
     }
-    return s_copy_end(panel);
+    return area_done();
 }
 
-static bool turn_done(ppa_client_handle_t client, ppa_event_data_t *event, void *panel)
+static bool turn_done(ppa_client_handle_t client, ppa_event_data_t *event, void *unused)
 {
     (void) client;
     (void) event;
-    return part_ended(panel);
+    (void) unused;
+    return part_ended();
 }
 
 /* WORKAROUND(esp-idf#19096): a P4 job turned 90/270 can lose its 2D-DMA end event (IDF's test is fixed since v6.1.1, one equal-FIFO job was still lost); the blocks, the job timeout and ppa_dead below guard it -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 
 /* The landed area's pixels from LVGL's buffer, glass row by glass row; only the lines written go back to PSRAM. @req HW-93 */
-static void copy_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
+static void copy_by_cpu(void)
 {
-    const uint16_t *source = (const uint16_t *) hook->src_data + s_block_offset;
+    const esp_lcd_draw_bitmap_hook_data_t *hook = &s_area.hook;
+    int degrees = s_area.degrees;
+    const uint16_t *source = (const uint16_t *) hook->src_data + s_area.offset;
     uint16_t *frame = hook->dst_data;
     int landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
-    int stride = s_block_stride ? s_block_stride : (degrees % 180 ? landed_height : landed_width);
+    int stride = s_area.stride ? s_area.stride : (degrees % 180 ? landed_height : landed_width);
     bool whole_rows = landed_width * 4 >= hook->dst_x_size * 3;
     for (int y = 0; y < landed_height; y++) {
         uint16_t *glass = frame + (size_t) (hook->dst_y_start + y) * hook->dst_x_size + hook->dst_x_start;
@@ -546,6 +567,8 @@ static void channels_say(void)
     }
 }
 
+static void area_by_cpu(void);
+
 /* @req HW-93. WORKAROUND(esp-idf#19096): the PPA did not end an area in time: the CPU copies it, and the next copy resets the PPA path -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void job_timeout(void *unused)
 {
@@ -567,13 +590,13 @@ static void job_timeout(void *unused)
     s_crumb.stage = STAGE_TIMED_OUT;
     channels_say();
     s_ppa_timeouts++;
-    int width = s_job_hook.dst_x_end - s_job_hook.dst_x_start, height = s_job_hook.dst_y_end - s_job_hook.dst_y_start;
+    int width = s_area.hook.dst_x_end - s_area.hook.dst_x_start, height = s_area.hook.dst_y_end - s_area.hook.dst_y_start;
     ESP_LOGE(TAG, "ppa job timed out after %d ms, box %d,%d-%d,%d, ppa_may_lose_end %d, latency max %u us: the CPU copies it and the PPA path is reset before the next area",
-             (int) ((now - s_job_start_us) / 1000), s_job_hook.dst_x_start, s_job_hook.dst_y_start, s_job_hook.dst_x_end,
-             s_job_hook.dst_y_end, board_io_ppa_may_lose_end(width, height), (unsigned) s_latency_max_us);
+             (int) ((now - s_job_start_us) / 1000), s_area.hook.dst_x_start, s_area.hook.dst_y_start, s_area.hook.dst_x_end,
+             s_area.hook.dst_y_end, board_io_ppa_may_lose_end(width, height), (unsigned) s_latency_max_us);
     __atomic_store_n(&s_parts_left, 0, __ATOMIC_RELEASE);
-    copy_by_cpu(&s_job_hook, s_job_degrees);
-    s_copy_end(s_job_panel);
+    area_by_cpu();
+    area_done();
 }
 
 void board_io_dsi_ppa_stats(board_io_ppa_stats_t *out)
@@ -700,13 +723,15 @@ static int strip_glass_x(const esp_lcd_draw_bitmap_hook_data_t *hook, int start,
 
 /* @req HW-95. One strip squeezed (nearest line) and turned on the CPU, where the PPA refused. A line is a source column
  * at 0 and 180 and a source row at 90 and 270; the landed rows are the other axis. */
-static void strip_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int strip, int degrees)
+static void strip_by_cpu(int strip)
 {
+    const esp_lcd_draw_bitmap_hook_data_t *hook = &s_area.hook;
+    int degrees = s_area.degrees;
     const uint16_t *source = hook->src_data;
     uint16_t *frame = hook->dst_data;
     bool quarter = degrees % 180;
     int rows = hook->dst_y_end - hook->dst_y_start;
-    int in_x = strip * 16 - s_source_x, in_width = s_source_x + s_source_width - strip * 16;
+    int in_x = strip * 16 - s_area.source_x, in_width = s_area.source_x + s_area.source_width - strip * 16;
     in_width = in_width > 16 ? 16 : in_width;
     int start = s_strip_starts[strip], out = s_strip_starts[strip + 1] - start;
     for (int line = 0; line < rows; line++) {
@@ -715,9 +740,30 @@ static void strip_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int strip,
             int from = in_x + (2 * column + 1) * in_width / (2 * out);
             int glass_x = degrees == 90 || degrees == 180 ? hook->dst_x_size - 1 - start - column : start + column;
             frame[(size_t) frame_row * hook->dst_x_size + glass_x] =
-                quarter ? source[(size_t) from * rows + line] : source[(size_t) line * s_source_width + from];
+                quarter ? source[(size_t) from * rows + line] : source[(size_t) line * s_area.source_width + from];
         }
     }
+}
+
+static void strips_written_back(void)
+{
+    const esp_lcd_draw_bitmap_hook_data_t *hook = &s_area.hook;
+    uint16_t *frame = hook->dst_data;
+    esp_cache_msync(frame + (size_t) hook->dst_y_start * hook->dst_x_size, (size_t) (hook->dst_y_end - hook->dst_y_start) * hook->dst_x_size * 2,
+                    ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+}
+
+/* The whole open area on the CPU, as blocks or strips. */
+static void area_by_cpu(void)
+{
+    if (!s_area.source_width) {
+        copy_by_cpu();
+        return;
+    }
+    for (int strip = (s_area.source_x + 15) / 16; strip * 16 < s_area.source_x + s_area.source_width; strip++) {
+        strip_by_cpu(strip);
+    }
+    strips_written_back();
 }
 
 /* The PPA's output: the framebuffer, written from column `x` and row `y`. */
@@ -742,7 +788,7 @@ static int run_end(int strip, int last)
 {
     int end = strip;
     while (end < last && s_strip_sixteenths[end + 1] == s_strip_sixteenths[strip] &&
-           s_source_x + s_source_width - (end + 1) * 16 >= 16) {
+           s_area.source_x + s_area.source_width - (end + 1) * 16 >= 16) {
         end++;
     }
     return end;
@@ -766,14 +812,15 @@ static const char *driver_copies(const char *what, esp_err_t result)
 
 /* @req HW-95. The PPA's job for strips `strip`..`end` (`in_width` lines of the source): scaled along the source's columns at
  * 0 and 180 and along its rows at 90 and 270, where the landed rows are the source's other axis. */
-static ppa_srm_oper_config_t strip_run(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int strip,
-                                       int end, int in_width, int degrees)
+static ppa_srm_oper_config_t strip_run(int strip, int end, int in_width)
 {
+    const esp_lcd_draw_bitmap_hook_data_t *hook = &s_area.hook;
+    int degrees = s_area.degrees;
     bool quarter = degrees % 180;
-    int rows = hook->dst_y_end - hook->dst_y_start, in_x = strip * 16 - s_source_x;
+    int rows = hook->dst_y_end - hook->dst_y_start, in_x = strip * 16 - s_area.source_x;
     float scale = s_strip_sixteenths[strip] / 16.0f;
     return (ppa_srm_oper_config_t) {
-        .in = {.buffer = hook->src_data, .pic_w = quarter ? rows : s_source_width, .pic_h = quarter ? s_source_width : rows,
+        .in = {.buffer = hook->src_data, .pic_w = quarter ? rows : s_area.source_width, .pic_h = quarter ? s_area.source_width : rows,
                .block_w = quarter ? rows : in_width, .block_h = quarter ? in_width : rows,
                .block_offset_x = quarter ? 0 : in_x, .block_offset_y = quarter ? in_x : 0,
                .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
@@ -782,11 +829,10 @@ static ppa_srm_oper_config_t strip_run(esp_lcd_panel_handle_t panel, const esp_l
         .scale_x = quarter ? 1.0f : scale,
         .scale_y = quarter ? scale : 1.0f,
         .mode = PPA_TRANS_MODE_NON_BLOCKING,
-        .user_data = panel,
     };
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): strip runs get no job timeout, so a guarded quarter turn stays off the PPA -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): strip runs are not cut into blocks that end, so a guarded quarter turn stays off the PPA -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static bool strips_take_ppa(int degrees)
 {
     bool usable = s_turner && !s_strips_refused && !ppa_paused(), guarded = s_options.guard && degrees % 180;
@@ -802,52 +848,8 @@ static bool area_takes_ppa(bool guarded)
     return usable && !guarded;
 }
 
-/* @req HW-95. The logical area in strips: each run of whole strips at one scale is scaled onto its columns and turned
- * by the PPA in one transaction (scaled along the source's rows at 90 and 270), the copy done when the last reports. A run the PPA refuses, and every later
- * one, goes to the CPU strip by strip. */
-static void strips_copy(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
-{
-    int first = s_source_x / 16, last = (s_source_x + s_source_width - 1) / 16;
-    int rows = hook->dst_y_end - hook->dst_y_start;
-    __atomic_store_n(&s_parts_left, 1, __ATOMIC_RELEASE);   /* held until every run is queued */
-    bool cpu_touched = false;
-    for (int strip = first; strip <= last;) {
-        int in_x = strip * 16 - s_source_x;
-        int end = run_end(strip, last);
-        int in_width = s_source_x + s_source_width - strip * 16;
-        in_width = in_width > (end - strip + 1) * 16 ? (end - strip + 1) * 16 : in_width;
-        if (in_x < 0 || in_width <= 0) {
-            strip = end + 1;   /* off the strip grid: nothing to copy */
-            continue;
-        }
-        if (strips_take_ppa(degrees)) {
-            ppa_srm_oper_config_t squeeze = strip_run(panel, hook, strip, end, in_width, degrees);
-            __atomic_add_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
-            esp_err_t result = ppa_do_scale_rotate_mirror(s_turner, &squeeze);
-            if (result == ESP_OK) {
-                strip = end + 1;
-                continue;
-            }
-            __atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
-            s_strips_refused = ppa_refused("strips", result, true) || s_strips_refused;
-        }
-        for (; strip <= end; strip++) {
-            strip_by_cpu(hook, strip, degrees);
-        }
-        cpu_touched = true;
-    }
-    if (cpu_touched) {
-        uint16_t *frame = hook->dst_data;
-        esp_cache_msync(frame + (size_t) hook->dst_y_start * hook->dst_x_size, (size_t) rows * hook->dst_x_size * 2,
-                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
-    }
-    if (__atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL) == 0) {   /* the held one: every run is done */
-        hook->on_hook_end(panel);
-    }
-}
-
-/* @req HW-93. The job about to be submitted is watched: its area for the timeout, its start for the latency, the RTC breadcrumb. */
-static void job_arm(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
+/* @req HW-93. The area about to be submitted: its start for the latency, the RTC breadcrumb. job_watch() follows its last submit. */
+static void job_arm(void)
 {
     if (s_options.pace) {   /* leave the scan-out its bursts between two jobs */
         int64_t wait = PACE_US - (esp_timer_get_time() - s_last_end_us);
@@ -856,40 +858,110 @@ static void job_arm(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook
         }
     }
     esp_timer_stop(s_job_timer);   /* an expiry already queued is told apart by its age */
-    s_job_hook = *hook;
-    s_job_panel = panel;
-    s_job_degrees = degrees;
     s_job_start_us = esp_timer_get_time();
     s_job_deadline_us = s_job_start_us + JOB_TIMEOUT_US;
     s_job_second_look = false;
     s_crumb.stage = STAGE_IN_FLIGHT;
     s_crumb.submitted++;
-    s_crumb.box[0] = hook->dst_x_start, s_crumb.box[1] = hook->dst_y_start, s_crumb.box[2] = hook->dst_x_end, s_crumb.box[3] = hook->dst_y_end;
+    s_crumb.box[0] = s_area.hook.dst_x_start, s_crumb.box[1] = s_area.hook.dst_y_start;
+    s_crumb.box[2] = s_area.hook.dst_x_end, s_crumb.box[3] = s_area.hook.dst_y_end;
     __atomic_store_n(&s_job, JOB_RUNNING, __ATOMIC_RELEASE);
+}
+
+/* The timeout starts once every job is queued, so it cannot hand the area back while jobs are still being added. */
+static void job_watch(void)
+{
+    if (s_lose_ends > 0) {   /* PPADEV lose=N */
+        s_lose_ends--;
+        end_event_lose();
+    }
     if (s_options.timeout) {
         esp_timer_start_once(s_job_timer, JOB_TIMEOUT_US);
     }
 }
 
+/* Nothing was queued after all: the armed area is no job. */
+static void job_disarm(void)
+{
+    esp_timer_stop(s_job_timer);
+    __atomic_store_n(&s_job, JOB_IDLE, __ATOMIC_RELEASE);
+    s_crumb.submitted--;
+    s_crumb.stage = s_crumb.ended ? STAGE_ENDED : STAGE_READY;
+}
+
+/* @req HW-95. The logical area in strips: each run of whole strips at one scale is scaled onto its columns and turned
+ * by the PPA in one transaction (scaled along the source's rows at 90 and 270), all under one job timeout, the copy done when the
+ * last reports. A run the PPA refuses, and every later one, goes to the CPU strip by strip. */
+static void strips_copy(void)
+{
+    int first = s_area.source_x / 16, last = (s_area.source_x + s_area.source_width - 1) / 16;
+    __atomic_store_n(&s_parts_left, 1, __ATOMIC_RELEASE);   /* held until every run is queued */
+    bool cpu_touched = false, armed = false;
+    int queued = 0;
+    for (int strip = first; strip <= last;) {
+        int in_x = strip * 16 - s_area.source_x;
+        int end = run_end(strip, last);
+        int in_width = s_area.source_x + s_area.source_width - strip * 16;
+        in_width = in_width > (end - strip + 1) * 16 ? (end - strip + 1) * 16 : in_width;
+        if (in_x < 0 || in_width <= 0) {
+            strip = end + 1;   /* off the strip grid: nothing to copy */
+            continue;
+        }
+        if (strips_take_ppa(s_area.degrees)) {
+            if (!armed) {
+                job_arm();
+                armed = true;
+            }
+            ppa_srm_oper_config_t squeeze = strip_run(strip, end, in_width);
+            __atomic_add_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
+            esp_err_t result = ppa_do_scale_rotate_mirror(s_turner, &squeeze);
+            if (result == ESP_OK) {
+                queued++;
+                strip = end + 1;
+                continue;
+            }
+            __atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
+            s_strips_refused = ppa_refused("strips", result, true) || s_strips_refused;
+        }
+        for (; strip <= end; strip++) {
+            strip_by_cpu(strip);
+        }
+        cpu_touched = true;
+    }
+    if (cpu_touched) {
+        strips_written_back();
+    }
+    if (queued) {
+        job_watch();
+        part_ended();   /* the held one */
+        return;
+    }
+    if (armed) {
+        job_disarm();
+    }
+    __atomic_store_n(&s_parts_left, 0, __ATOMIC_RELEASE);
+    area_done();   /* not part_ended(): a PPA latched dead keeps s_job timed out */
+}
+
 /* @req HW-93. One block's job: its source pixels, turned, onto its place in the framebuffer. draw_bitmap derives the source's shape
  * from the landed area, which a quarter turn transposes: undone here. */
-static ppa_srm_oper_config_t block_job(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees,
-                                       board_io_block_t landed)
+static ppa_srm_oper_config_t block_job(board_io_block_t landed)
 {
+    const esp_lcd_draw_bitmap_hook_data_t *hook = &s_area.hook;
+    int degrees = s_area.degrees;
     int landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
     int source_width = degrees % 180 ? landed_height : landed_width, source_height = degrees % 180 ? landed_width : landed_height;
     board_io_block_t source = board_io_block_source(landed, landed_width, landed_height, degrees);
     return (ppa_srm_oper_config_t) {
-        .in = {.buffer = hook->src_data, .pic_w = (uint32_t) (s_block_stride ? s_block_stride : source_width),
+        .in = {.buffer = hook->src_data, .pic_w = (uint32_t) (s_area.stride ? s_area.stride : source_width),
                .pic_h = (uint32_t) source_height, .block_w = (uint32_t) source.width, .block_h = (uint32_t) source.height,
-               .block_offset_x = (uint32_t) (s_block_offset + source.x), .block_offset_y = (uint32_t) source.y,
+               .block_offset_x = (uint32_t) (s_area.offset + source.x), .block_offset_y = (uint32_t) source.y,
                .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
         .out = framebuffer_block(hook, hook->dst_x_start + landed.x, hook->dst_y_start + landed.y),
         .rotation_angle = ppa_angle(degrees),
         .scale_x = 1.0f,
         .scale_y = 1.0f,
         .mode = PPA_TRANS_MODE_NON_BLOCKING,
-        .user_data = panel,
     };
 }
 
@@ -905,16 +977,13 @@ static int area_blocks(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees,
 }
 
 /* A block the PPA refused: the CPU copies the whole area, which the blocks already queued write identically. */
-static void block_refused(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees, esp_err_t result, int queued, int count)
+static void block_refused(esp_err_t result, int queued, int count)
 {
     __atomic_sub_fetch(&s_parts_left, count - queued, __ATOMIC_ACQ_REL);
     if (!queued) {
-        esp_timer_stop(s_job_timer);
-        __atomic_store_n(&s_job, JOB_IDLE, __ATOMIC_RELEASE);
-        s_crumb.submitted--;
-        s_crumb.stage = s_crumb.ended ? STAGE_ENDED : STAGE_READY;
+        job_disarm();
     }
-    copy_by_cpu(hook, degrees);
+    copy_by_cpu();
     if (ppa_refused("an area", result, !queued)) {   /* a client with jobs queued cannot be unregistered */
         ppa_unregister_client(s_turner);
         s_turner = NULL;
@@ -922,46 +991,51 @@ static void block_refused(const esp_lcd_draw_bitmap_hook_data_t *hook, int degre
 }
 
 /* @req HW-93. The area's blocks under one watched job; the held part keeps the copy open until every block is queued. */
-static void blocks_by_ppa(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees,
-                          const board_io_block_t *blocks, int count)
+static void blocks_by_ppa(const board_io_block_t *blocks, int count)
 {
     __atomic_store_n(&s_parts_left, count + 1, __ATOMIC_RELEASE);
-    job_arm(panel, hook, degrees);
-    for (int index = 0; index < count; index++) {
-        ppa_srm_oper_config_t copy = block_job(panel, hook, degrees, blocks[index]);
+    job_arm();
+    int queued = 0;
+    for (; queued < count; queued++) {
+        ppa_srm_oper_config_t copy = block_job(blocks[queued]);
         esp_err_t result = ppa_do_scale_rotate_mirror(s_turner, &copy);
         if (result != ESP_OK) {
-            block_refused(hook, degrees, result, index, count);
+            block_refused(result, queued, count);
             break;
         }
     }
-    if (s_lose_ends > 0) {
-        s_lose_ends--;
-        end_event_lose();
+    if (queued) {
+        job_watch();
     }
-    part_ended(panel);
+    part_ended();   /* the held one */
 }
 
 static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, void *context)
 {
     (void) context;
+    xSemaphoreTake(s_area_free, portMAX_DELAY);   /* @req HW-93: area_done() gives it back; the job timeout bounds a lost end */
     copy_waits_for_frame();   /* @req HW-182: when it starts, never how it copies */
     ppa_mend();               /* @req HW-93 */
-    int degrees = s_turn_degrees;
-    s_copy_end = hook->on_hook_end;
-    if (s_strip_starts && s_source_width) {   /* @req HW-95 */
-        strips_copy(panel, hook, degrees);
+    s_area.panel = panel;
+    s_area.hook = *hook;
+    s_area.degrees = s_turn_degrees;
+    s_area.stride = s_block_stride;
+    s_area.offset = s_block_offset;
+    s_area.source_x = s_source_x;
+    s_area.source_width = s_strip_starts ? s_source_width : 0;
+    if (s_area.source_width) {   /* @req HW-95 */
+        strips_copy();
         return ESP_OK;
     }
     board_io_block_t blocks[BOARD_IO_PPA_BLOCKS_MAX];
-    int count = area_blocks(hook, degrees, blocks);
+    int count = area_blocks(&s_area.hook, s_area.degrees, blocks);
     if (area_takes_ppa(count == 0)) {
-        blocks_by_ppa(panel, hook, degrees, blocks, count);
+        blocks_by_ppa(blocks, count);
         return ESP_OK;
     }
     __atomic_store_n(&s_parts_left, 0, __ATOMIC_RELEASE);   /* no PPA job runs: the stall line must not read a stale count */
-    copy_by_cpu(hook, degrees);
-    hook->on_hook_end(panel);
+    copy_by_cpu();
+    area_done();
     return ESP_OK;
 }
 
@@ -976,6 +1050,10 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
     s_copied_context = context;
     if (!s_frame_end) {   /* @req HW-182: before frame_done or a copy can take it */
         s_frame_end = xSemaphoreCreateBinaryStatic(&s_frame_end_storage);
+    }
+    if (!s_area_free) {   /* @req HW-93: before the hook can take it */
+        s_area_free = xSemaphoreCreateBinaryStatic(&s_area_free_storage);
+        xSemaphoreGive(s_area_free);
     }
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {.on_color_trans_done = copy_done, .on_frame_buf_complete = frame_done};
     esp_err_t registered = esp_lcd_dpi_panel_register_event_callbacks(panel, &callbacks, NULL);
