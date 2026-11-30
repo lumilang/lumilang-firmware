@@ -1,0 +1,818 @@
+# Every external dependency of this repository, with the facts no native file states.
+# Keys are "kind name", as `tools/depinventory.py list` prints them; versions are never typed here (a pin keeps its own
+# licence and source). An open weakness is never written here: `advisories` takes `fixed` or `not-reached` only.
+# How to add, research, judge and update one: skill `dependencies`.
+schema: dependencies/1
+# covers: further references an entry answers for. ships: false: in nothing a user runs.
+# upstream, match (cpe, keyword): what advisory research looks up.
+# A verdict stands on a version that changes when the bytes do, never on a range, a tag, a variable or nothing.
+dependencies:
+
+# --- idf-component -----------------------------------------------
+  idf-component lvgl/lvgl:
+    match: {cpe: "cpe:2.3:a:lvgl:lvgl"}
+    license: MIT AND BSD-3-Clause
+    source: https://github.com/lvgl/lvgl
+    why: the widget tree, layout and software renderer LumiLang draws through
+    patches: [panel/main/patches/lvgl/*.patch, panel/test/lvglcmp/reference/*.patch]
+    note: its built-in allocator, compiled in by CONFIG_LV_MEM_SIZE_KILOBYTES, is TLSF (lv_tlsf.c, BSD-3-Clause)
+  idf-component atanisoft/esp_lcd_ili9488:
+    license: MIT
+    source: https://github.com/atanisoft/esp_lcd_ili9488
+    why: ILI9488 panel driver
+  idf-component atanisoft/esp_lcd_touch_xpt2046:
+    license: MIT
+    source: https://github.com/atanisoft/esp_lcd_touch_xpt2046
+    why: XPT2046 resistive touch; declared by the probe image, driven by the panel on the CrowPanel 2.4 (HW-40)
+  idf-component espressif/esp_lcd_ili9341:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: ILI9341 panel driver
+  idf-component espressif/esp_lcd_st7796:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: ST7796 panel driver, tried by the probe image
+  idf-component espressif/esp_lcd_gc9a01:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: GC9A01 round panel driver, tried by the probe image and driven by the panel (HW-32)
+  idf-component espressif/esp_lcd_touch_cst816s:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: CST816 touch on the ESP32-2424S012 (HW-32)
+  idf-component waveshare/esp_lcd_touch_cst328:
+    license: Apache-2.0
+    source: https://github.com/waveshareteam/Waveshare-ESP32-components
+    why: CST328 touch, Waveshare ESP32-S3-Touch-LCD-2.8 (HW-66); licence.txt read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_axs15231b:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the AXS15231B's touch half, Guition JC3248W535 (HW-66), its QSPI display later; licence.txt read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_io_expander_tca9554:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: TCA9554/PCA9554 IO expander (HW-67); license.txt read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_io_expander_tca95xx_16bit:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: the TCA9535 register map the XL9535 expander shares (HW-67); license.txt read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_io_expander:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: the interface the TCA9554 and TCA95xx expander drivers implement (HW-67)
+    via: [espressif/esp_io_expander_tca9554, espressif/esp_io_expander_tca95xx_16bit]
+  idf-component espressif/esp_lcd_sh8601:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: SH8601 QSPI AMOLED controller (HW-68); licence.txt read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_co5300:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: CO5300 QSPI AMOLED controller (HW-68); the registry says Custom, licence.txt and every source file say Apache-2.0 (read 2026-10-12)
+  idf-component espressif/esp_lcd_jd9365:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: JD9365 MIPI-DSI panels, Guition JC8012P4A1 and Seeed reTerminal D1001 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_jd9165:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: JD9165 MIPI-DSI panels, Guition JC1060P470 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_ili9881c:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: ILI9881C MIPI-DSI panels, M5Stack Tab5 v1 and the P4 EV board (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_st7703:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7703 MIPI-DSI panels, Waveshare ESP32-P4-86 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_st7123:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7123 MIPI-DSI panels, M5Stack Tab5 v2 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_st7121:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7121 MIPI-DSI panels, the Tab5 variant some sellers name (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_st7701:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7701 over MIPI-DSI, Guition JC4880P443 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_touch_st7123:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the ST7123's integrated touch, M5Stack Tab5 v2 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  idf-component espressif/esp_lcd_touch:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: the touch driver interface the controller drivers implement
+    via: [espressif/esp_lcd_touch_ft5x06, espressif/esp_lcd_touch_gt911, espressif/esp_lcd_touch_cst816s, atanisoft/esp_lcd_touch_xpt2046,
+          espressif/esp_lcd_touch_tt21100, espressif/esp_lcd_touch_gt1151, espressif/esp_lcd_touch_stmpe610]
+  idf-component espressif/esp_lcd_touch_ft5x06:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: FT5x06 capacitive touch
+  idf-component espressif/esp_lcd_touch_gt911:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: GT911 capacitive touch
+  idf-component espressif/esp_lcd_touch_tt21100:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: TT21100 capacitive touch, ESP32-S3-BOX (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
+  idf-component espressif/esp_lcd_touch_gt1151:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: GT1151 capacitive touch, ESP32-S3-LCD-EV (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
+  idf-component espressif/esp_lcd_touch_stmpe610:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: STMPE610 resistive touch on the panel's SPI bus, esp32 only (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
+  idf-component waveshare/esp_lcd_st7735:
+    license: MIT
+    source: https://github.com/waveshareteam/Waveshare-ESP32-components
+    why: ST7735 panel driver (HW-65); the package has no licence file, its manifest says MIT and the repository's LICENSE Apache-2.0 (read 2026-10-14)
+  idf-component espressif/esp_lcd_ek79007:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the Waveshare ESP32-P4 7-inch MIPI-DSI panel (HW-10)
+  idf-component espressif/cmake_utilities:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: build helpers esp_lcd_ek79007 and esp_lcd_axs15231b require; nothing of it is linked
+    via: [espressif/esp_lcd_ek79007, espressif/esp_lcd_axs15231b, espressif/esp_lcd_jd9365, espressif/esp_lcd_jd9165,
+          espressif/esp_lcd_st7703, espressif/esp_lcd_st7123, espressif/esp_lcd_st7121, espressif/esp_lcd_st7701]
+    ships: false
+  idf-component espressif/esp_lcd_qemu_rgb:
+    license: Apache-2.0
+    source: https://github.com/espressif/idf-extra-components
+    why: the QEMU virtual RGB panel
+    ships: false   # linked only under PANEL_SIM (panel/main/CMakeLists.txt)
+  idf-component espressif/mqtt:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-mqtt
+    why: the MQTT client the panel reaches its broker with
+  idf-component espressif/esp_wifi_remote:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-wifi-remote
+    why: esp_wifi_* on the radio-less ESP32-P4, forwarded to its ESP32-C6 (HW-30)
+  idf-component espressif/wifi_remote_over_eppp:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-wifi-remote
+    why: esp_wifi_remote's transport choice
+    via: [espressif/esp_wifi_remote]
+  idf-component espressif/eppp_link:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-protocols
+    why: the point-to-point link wifi_remote_over_eppp runs on
+    via: [espressif/wifi_remote_over_eppp]
+  idf-component espressif/esp_codec_dev:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-adf/tree/master/components/esp_codec_dev
+    why: the ES8388 and ES7210 register drivers and the I2S data interface of the optional audio layer (AUD-1)
+    ships: false
+    note: "exactly 1.5.11: its LICENSE is Apache-2.0 (the registry says Custom); 2.0.0-beta1 to beta5 carry an Espressif Modified MIT permitting use EXCLUSIVELY with Espressif products (read 2026-10-20), so 2.x needs a licence decision"
+  idf-component espressif/esp-tflite-micro:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-tflite-micro
+    why: TensorFlow Lite Micro, which runs the wake word model of the optional wake word component (AUD-2); licence.txt read 2026-10-20
+    ships: false
+  idf-component espressif/esp-nn:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-nn
+    why: the optimised int8 kernels, PIE on the ESP32-P4, that esp-tflite-micro takes; licence.txt read 2026-10-20
+    via: [espressif/esp-tflite-micro]
+    ships: false
+  idf-component esphome/esp-micro-speech-features:
+    license: Apache-2.0
+    source: https://github.com/kahrendt/ESPMicroSpeechFeatures
+    why: the spectrogram front end microWakeWord models are trained against (AUD-2); the registry and licence.txt say Apache-2.0
+    ships: false
+  idf-component espressif/esp_hosted:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-hosted-mcu
+    why: the host side of the ESP32-P4 to ESP32-C6 SDIO link (HW-30)
+    note: shared protocol files are "GPL-2.0-only OR Apache-2.0", taken under Apache-2.0; its GPL-2.0-only Linux module is not built; protobuf-c inside is BSD-2-Clause; its CC0/Unlicense examples and tests are not built
+  idf-component espressif/esp_serial_slave_link:
+    license: Apache-2.0
+    source: https://github.com/espressif/idf-extra-components
+    why: the SDIO master esp_hosted drives the C6 with
+    via: [espressif/esp_hosted]
+  idf-component espressif/wasm-micro-runtime:
+    upstream: https://github.com/bytecodealliance/wasm-micro-runtime
+    match: {cpe: "cpe:2.3:a:bytecodealliance:webassembly_micro_runtime", keyword: wasm-micro-runtime}
+    license: Apache-2.0 WITH LLVM-exception
+    source: https://github.com/espressif/wasm-micro-runtime
+    why: the wasm sandbox plugins run in (cap_wasm)
+    patches: [plugin/caps/cap_wasm/patches/*.patch]
+
+# --- idf-part ----------------------------------------------------
+  idf-part esp-idf:
+    match: {cpe: "cpe:2.3:a:espressif:esp-idf"}
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf
+    why: the SDK every image is built on; its COPYRIGHT.rst lists each bundled part
+    advisories:
+      CVE-2026-113783: &idf_fix_present {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "the fix is present in v6.1.1"}
+      CVE-2026-45160: *idf_fix_present
+      CVE-2026-55687: *idf_fix_present
+      CVE-2025-65092: *idf_fix_present
+      CVE-2024-28183: {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "affects release lines older than v6.1.1"}
+      CVE-2026-45541: {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "CONFIG_HTTPD_WS_SUPPORT is off"}
+      CVE-2026-113780: &idf_no_tee {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "ESP-TEE is not built"}
+      CVE-2026-45328: *idf_no_tee
+      CVE-2026-45329: *idf_no_tee
+      CVE-2026-113781: &idf_component_absent {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "Bluedroid, Classic Bluetooth, BLE Mesh and the Thread border router are not built"}
+      CVE-2026-113782: *idf_component_absent
+      CVE-2026-81507: *idf_component_absent
+      CVE-2026-81508: *idf_component_absent
+      CVE-2026-46532: *idf_component_absent
+      CVE-2025-68473: *idf_component_absent
+      CVE-2025-68474: *idf_component_absent
+      CVE-2025-66409: *idf_component_absent
+      CVE-2022-24893: *idf_component_absent
+      CVE-2026-45542: &idf_feature_unused {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "protocomm provisioning, WPS, ESP-NOW, BluFi and ESPTouch are not used"}
+      CVE-2026-25507: *idf_feature_unused
+      CVE-2026-25508: *idf_feature_unused
+      CVE-2026-25532: *idf_feature_unused
+      CVE-2025-52471: *idf_feature_unused
+      CVE-2025-55297: *idf_feature_unused
+      CVE-2024-53845: *idf_feature_unused
+  idf-part freertos:
+    covers: [requires freertos]
+    upstream: https://github.com/FreeRTOS/FreeRTOS-Kernel
+    match: {cpe: "cpe:2.3:a:amazon:freertos"}
+    license: MIT
+    source: https://github.com/espressif/esp-idf/tree/master/components/freertos
+    why: the RTOS
+    advisories:
+      CVE-2024-28115: &freertos_arm_only {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "the advisories concern the Arm MPU and TrustZone ports only"}
+      CVE-2026-77234: *freertos_arm_only
+      CVE-2026-77235: *freertos_arm_only
+      CVE-2026-77236: *freertos_arm_only
+      CVE-2026-77237: *freertos_arm_only
+      CVE-2026-119086: *freertos_arm_only
+      CVE-2026-109587: *freertos_arm_only
+      CVE-2026-109588: *freertos_arm_only
+  idf-part lwip:
+    covers: [requires lwip]
+    match: {cpe: "cpe:2.3:a:lwip_project:lwip"}
+    license: BSD-3-Clause
+    source: https://github.com/espressif/esp-lwip
+    why: TCP/IP
+    advisories:
+      CVE-2020-22283: {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "the fix is present in Espressif's fork"}
+      CVE-2026-87121: &lwip_not_built {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "lwIP's MQTT app, SMTP app and 6LoWPAN interface are not built"}
+      CVE-2026-15340: *lwip_not_built
+      CVE-2026-91018: *lwip_not_built
+  idf-part mbedtls:
+    covers: [requires mbedtls]
+    upstream: https://github.com/Mbed-TLS/mbedtls
+    match: {cpe: "cpe:2.3:a:trustedfirmware:mbed_tls"}
+    license: Apache-2.0 OR GPL-2.0-or-later
+    source: https://github.com/espressif/mbedtls
+    why: TLS to the broker and HTTPS
+    pin: [k8s/esp32-lab/idf-image.yml, '^mbedtls_version: (\S+)']
+    note: taken under Apache-2.0
+    advisories:
+      CVE-2025-27810: &tls_fixed_earlier {verdict: fixed, version: "4.1.1", checked: 2026-11-30,
+        reason: "fixed in 4.1.1 or earlier"}
+      CVE-2025-52496: *tls_fixed_earlier
+      CVE-2025-54764: *tls_fixed_earlier
+      CVE-2025-59438: *tls_fixed_earlier
+      CVE-2026-25832: *tls_fixed_earlier
+      CVE-2026-73064: *tls_fixed_earlier
+      CVE-2025-66442: {verdict: not-reached, version: "4.1.1", checked: 2026-11-30,
+        reason: "needs Clang's select optimisation; the build uses GCC"}
+      CVE-2026-93831: &tls_no_server {verdict: not-reached, version: "4.1.1", checked: 2026-11-30,
+        reason: "server side only; the firmware runs no TLS server"}
+      CVE-2026-93776: *tls_no_server
+      CVE-2026-116375: *tls_no_server
+      CVE-2026-115491: *tls_no_server
+      CVE-2026-93777: *tls_no_server
+      CVE-2026-93843: &tls_feature_off {verdict: not-reached, version: "4.1.1", checked: 2026-11-30,
+        reason: "TLS 1.3, ECJPAKE or variable buffer length is off, and no CRL or password-encrypted key is loaded"}
+      CVE-2026-90469: *tls_feature_off
+      CVE-2026-93844: *tls_feature_off
+      CVE-2026-115488: *tls_feature_off
+      CVE-2026-90475: *tls_feature_off
+      CVE-2026-116462: *tls_feature_off
+      CVE-2026-50582: *tls_feature_off
+      CVE-2026-115490: {verdict: not-reached, version: "4.1.1", checked: 2026-11-30,
+        reason: "TLS 1.3 is not built and a 1.3 version in a 1.2 hello is refused"}
+  idf-part esp_crt_bundle:
+    license: MPL-2.0
+    source: https://github.com/espressif/esp-idf/tree/master/components/mbedtls/esp_crt_bundle
+    why: the CA certificates TLS verifies against (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE), from Mozilla's certdata.txt
+    note: unmodified certificate data; MPL-2.0 asks for its notice and that its source form stay available, which Mozilla's and ESP-IDF's public trees are
+  idf-part tlsf:
+    covers: [requires heap]
+    license: BSD-3-Clause
+    source: https://github.com/espressif/tlsf
+    why: ESP-IDF's heap allocator
+  idf-part http_parser:
+    license: MIT
+    source: https://github.com/espressif/esp-idf/tree/master/components/http_parser
+    why: HTTP response parsing for esp_http_client and esp_https_ota (panel_ota.c)
+  idf-part xtensa hal:
+    license: MIT
+    source: https://github.com/espressif/esp-idf/tree/master/components/xtensa
+    why: Tensilica's HAL and headers on the esp32 and esp32s3 (not the riscv targets)
+  idf-part picolibc:
+    license: BSD-3-Clause
+    source: https://github.com/picolibc/picolibc
+    why: the C library ESP-IDF 6 links (several BSD-style and similar notices; see its COPYING.picolibc)
+  idf-part wpa_supplicant:
+    match: {cpe: "cpe:2.3:a:w1.fi:wpa_supplicant"}
+    license: BSD-3-Clause
+    source: https://github.com/espressif/esp-idf/tree/master/components/wpa_supplicant
+    why: Wi-Fi authentication
+    advisories:
+      CVE-2023-52160: {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "patched in ESP-IDF, and WPA Enterprise is not used"}
+      CVE-2024-5290: {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "a Linux distribution's packaging of the daemon"}
+  idf-part esp-wifi-phy-blobs:
+    covers: [requires esp_wifi]
+    license: Apache-2.0 AND BSD-2-Clause
+    source: https://github.com/espressif/esp32-wifi-lib
+    why: the Wi-Fi, coexistence and PHY libraries, shipped by Espressif as binaries only
+    note: Apache-2.0, shipped as binaries only (no source to read or patch); net80211 inside is FreeBSD's (BSD)
+  idf-part libgcc:
+    license: GPL-3.0-or-later WITH GCC-exception-3.1
+    version: esp-15.2.0_20251204 (GCC 15.2.0, ESP-IDF v6.1.1's)
+    source: https://github.com/espressif/gcc
+    why: the compiler's runtime (soft-float, 64-bit division) every image links
+    note: the GCC Runtime Library Exception permits shipping it in a proprietary image; no source obligation
+  idf-part esp-nimble:
+    covers: [requires bt]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-nimble
+    upstream: https://github.com/apache/mynewt-nimble
+    why: the Bluetooth host stack of images with the ble capability
+    match: {cpe: "cpe:2.3:a:apache:nimble"}
+    advisories:
+      CVE-2026-45813: {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "the BASS service is not part of the build"}
+      CVE-2026-45812: {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "the advertising-report offset is correct in the fork we build"}
+      CVE-2024-24746: &nimble_fork_fixes {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "fixed in Espressif's fork, per the exclusion list of its sbom.yml"}
+      CVE-2024-47248: *nimble_fork_fixes
+      CVE-2024-47249: *nimble_fork_fixes
+      CVE-2024-47250: *nimble_fork_fixes
+      CVE-2024-51569: *nimble_fork_fixes
+      CVE-2025-53470: *nimble_fork_fixes
+      CVE-2025-53477: *nimble_fork_fixes
+      CVE-2025-62235: *nimble_fork_fixes
+      CVE-2026-45811: *nimble_fork_fixes
+      CVE-2026-45815: *nimble_fork_fixes
+      CVE-2026-45816: *nimble_fork_fixes
+      CVE-2026-46452: *nimble_fork_fixes
+      CVE-2025-52435: {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "a link-layer defect, and the fork is a host stack only"}
+  idf-part Bluetooth controller libraries:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf/tree/master/components/bt
+    why: the radio's Bluetooth controller, shipped by Espressif as binaries only, in images with the ble capability
+    advisories:
+      CVE-2025-27840: &esp32_no_bluetooth {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
+        reason: "no published ESP32 image includes Bluetooth"}
+      CVE-2025-64342: *esp32_no_bluetooth
+  idf-part tf-psa-crypto:
+    license: Apache-2.0 OR GPL-2.0-or-later
+    source: https://github.com/espressif/esp-idf/tree/master/components/mbedtls
+    why: the cryptography under mbedTLS
+  idf-part protobuf-c:
+    license: BSD-2-Clause
+    source: https://github.com/protobuf-c/protobuf-c
+    why: ESP-IDF's copy of the message library; esp_hosted compiles a second one (asset protobuf-c in esp_hosted)
+    match: {cpe: "cpe:2.3:a:protobuf-c_project:protobuf-c"}
+    advisories:
+      CVE-2022-33070: &protobuf_fixed {verdict: fixed, version: "v6.1.1", checked: 2026-11-30,
+        reason: "ESP-IDF's own copy is protobuf-c 1.4.1, which carries the fix"}
+      CVE-2022-48468: *protobuf_fixed
+  idf-part esp_http_server:
+    covers: [requires esp_http_server]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf/tree/master/components/esp_http_server
+    why: the setup portal's web server
+  idf-part miniz (ROM tinfl):
+    covers: [requires esp_rom]
+    license: MIT
+    source: https://github.com/richgel999/miniz
+    why: the inflate routine in the chip's ROM that lumibundle_esp.c calls
+
+# --- toolchain ---------------------------------------------------
+  toolchain esp-idf:
+    covers: [download github.com/espressif/esp-idf]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf
+    why: the SDK, its CMake build and the xtensa/riscv32 GCC it pins (tools/tools.json)
+    pin: [k8s/esp32-lab/idf-image.yml, '^idf_describe: (\S+)']
+    commit: [k8s/esp32-lab/idf-image.yml, '^idf_commit: (\S+)']
+  toolchain espressif/idf image:
+    covers: [image espressif/idf]
+    license: Apache-2.0
+    source: https://hub.docker.com/r/espressif/idf
+    why: the base of the lab image every lab, tinylab, seed and CI runner builds in
+    pin: [k8s/esp32-lab/Dockerfile.lab, '^FROM \S+@(sha256:[0-9a-f]+)']
+  toolchain esp32-lab image:
+    covers: [image ghcr.io/OWNER/esp32-lab]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/pkgs/container/esp32-lab
+    why: espressif/idf plus gdb, valgrind, git-lfs, node, ruff, lizard; built by lab-image.yml
+    pin: [k8s/esp32-lab/idf-image.yml, '^image_ref: \S+@(sha256:[0-9a-f]+)']
+  toolchain debian bookworm-slim:
+    covers: [image debian]
+    license: LicenseRef-Debian
+    source: https://hub.docker.com/_/debian
+    why: the tinylab image's base (host builds, no ESP-IDF)
+    pin: [k8s/esp32-lab/Dockerfile.tiny, '^FROM \S+@(sha256:[0-9a-f]+)']
+  toolchain wasi-sdk:
+    covers: [download github.com/WebAssembly/wasi-sdk]
+    license: Apache-2.0 WITH LLVM-exception
+    source: https://github.com/WebAssembly/wasi-sdk
+    why: compiles wasm plugins (calculator-wasm ships in the esp32s3 set) with -nostdlib, so no wasi-libc ships; provisioned by .github/actions/wasi-sdk
+    pin: [k8s/esp32-lab/seed-tools.frag, '^ *V=([0-9][0-9.]*)$']
+  toolchain wamr (host):
+    covers: [download github.com/bytecodealliance/wasm-micro-runtime]
+    license: Apache-2.0 WITH LLVM-exception
+    source: https://github.com/bytecodealliance/wasm-micro-runtime
+    why: the host-tier interpreter the plugin harness runs wasm plugins in, at cap_wasm's pin
+    pin: [plugin/caps/cap_wasm/idf_component.yml, 'wasm-micro-runtime: "(.+)"']
+
+# --- asset -------------------------------------------------------
+  asset hearth Figtree faces:
+    files: [lumilang/engine/theme/hearth_body_17.c, lumilang/engine/theme/hearth_caption_12.c,
+            lumilang/engine/theme/hearth_label_14.c, lumilang/engine/theme/hearth_title_22.c]
+    license: OFL-1.1
+    source: https://github.com/google/fonts/tree/main/ofl/figtree
+    version: Figtree[wght].ttf instanced at 400/500/600 (fontTools), tnum digits frozen
+    why: the theme's body, caption, label and title text (UI-14)
+    kept: "lv_font_conv output, kept until #1830 generates it at build time (needs fontTools and lv_font_conv in the build); requirements/LIC-2.md"
+  asset hearth Young Serif faces:
+    files: [lumilang/engine/theme/hearth_display_62.c, lumilang/engine/theme/hearth_numeral_44.c]
+    license: OFL-1.1
+    source: https://github.com/google/fonts/tree/main/ofl/youngserif
+    version: "3.003"
+    why: the theme's display and numeral text (UI-14)
+    kept: as the Figtree faces
+  asset Phosphor icon faces:
+    files: [lumilang/engine/theme/icons_fill_24.c, lumilang/engine/theme/icons_regular_24.c]
+    license: MIT
+    source: https://github.com/phosphor-icons/web
+    version: "@phosphor-icons/web 2.1.2"
+    why: the theme's navigation and control glyphs
+    kept: as the Figtree faces
+  asset Terminus-DF faces:
+    fetched: panel/main/deps/terminus.json
+    files: [lumilang/engine/theme/mono_d_title_22.c, lumilang/engine/theme/mono_d_body_18.c, lumilang/engine/theme/mono_d_label_14.c, lumilang/engine/theme/mono_d_caption_12.c]
+    license: OFL-1.1
+    source: https://terminus-font.sourceforge.net/
+    version: Terminus Font 4.49.1 with U+1E9E added by the UI-96 face generator
+    why: a 1-bit panel's text, the default (UI-96)
+    note: modified, so renamed from the OFL Reserved Font Name "Terminus Font"; copyright and licence kept in each banner
+    kept: the UI-96 face generator's output; each table's banner names the font, its copyright and licence
+  asset Spleen faces:
+    fetched: panel/main/deps/spleen.json
+    files: [lumilang/engine/theme/mono_d_display_64.c, lumilang/engine/theme/mono_d_numeral_32.c]
+    license: BSD-2-Clause
+    source: https://github.com/fcambus/spleen
+    version: "2.2.0"
+    why: a 1-bit panel's digits for numbers and clocks, the default (UI-96)
+    note: BSD-2-Clause asks a binary to reproduce its notice in the documentation that ships with it; LIC-3 owes that
+    kept: as the Terminus-DF faces
+  asset built-in media icons:
+    files: [panel/main/images/lumilang_img_*.c]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/pull/1001
+    why: "the four images an `image` node may name (UI-60): plain triangles and bars drawn for #1001"
+    note: first-party; no generator was committed with them
+  asset Material Design Icons subset:
+    fetched: panel/main/deps/mdi.json
+    files: [panel/main/images/mdi.txt]
+    license: Apache-2.0
+    source: https://github.com/Templarian/MaterialDesign-Webfont
+    why: the `mdi:<name>` icons Home Assistant names; mdigen.py rasterises mdi.txt's subset at build time (UI-63)
+  asset Montserrat (LVGL built-in):
+    license: OFL-1.1 AND CC-BY-4.0
+    source: https://github.com/lvgl/lvgl/tree/master/src/font
+    version: lvgl/lvgl's, CONFIG_LV_FONT_MONTSERRAT_14/20/28/48
+    inside: lvgl/lvgl
+    why: LVGL's default faces, compiled in by sdkconfig.defaults
+    note: its LV_SYMBOL_* glyphs are FontAwesome Free (icons CC-BY-4.0, font OFL-1.1)
+  asset panel controller init tables:
+    files: [components/board_io/board_io_init.c, components/board_io/board_io_st7701.c]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp/tree/f259a6abd5808019b1903a422092a4234ca95a51/bsp/m5stack_tab5/priv_include
+    version: esp-bsp f259a6a (M5Stack Tab5), Seeed reTerminal-D1001 BSP esp_lcd_jd9365_8, waveshare/esp32_s3_touch_lcd_4b 2.0.0
+    why: a board's own controller init where the driver's default does not fit its glass (HW-69, HW-90, HW-89)
+    note: command tables transcribed from Apache-2.0 BSPs, each source named beside its table; the Waveshare 7B's and the Guition 4848S040's are first-party or measured
+  asset HX8357D init table:
+    files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/hx8357d.sequence]
+    covers: [copied adafruit/Adafruit_HX8357_Library]
+    version: "01709163bc"
+    license: LicenseRef-BSD-unversioned
+    source: https://github.com/adafruit/Adafruit_HX8357_Library
+    why: the HX8357D panel's vendor init list, byte for byte (HW-165)
+    note: the file header says only "BSD license", and no licence file was found at that commit (read 2026-11-30)
+  asset SSD1963 and SSD1351 init tables:
+    files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/ssd1963.sequence,
+      components/board_io/test/golden/ssd1351.sequence]
+    covers: [copied Bodmer/TFT_eSPI]
+    version: "16e3759504"
+    license: BSD-2-Clause
+    source: https://github.com/Bodmer/TFT_eSPI
+    why: the SSD1963 800x480 and SSD1351 vendor init lists, byte for byte (HW-167, HW-168)
+    note: >-
+      license.txt puts Bodmer's own code under FreeBSD; the SSD1963 800BD list says it was copied from Buy Display code,
+      which names no licence; the lists are register values (read 2026-11-30)
+  asset GC9107 init table:
+    files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/gc9107.sequence]
+    covers: [copied espressif/esp-iot-solution]
+    version: "4962410c80"
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the GC9107 panel's vendor init list, byte for byte (HW-170)
+  asset protobuf-c in esp_hosted:
+    inside: espressif/esp_hosted
+    version: "1.4.1"
+    license: BSD-2-Clause
+    source: https://github.com/protobuf-c/protobuf-c
+    why: esp_hosted's RPC codec compiles this copy, beside ESP-IDF's own (idf-part protobuf-c)
+    match: {cpe: "cpe:2.3:a:protobuf-c_project:protobuf-c"}
+    note: >-
+      read in esp_hosted 3.0.7 to 3.0.10, common/serializers/third_party; no verdict is published on it while that range
+      floats
+  asset JPEG decoder fixtures:
+    files: [panel/test/fixtures/jpeg/*.jpg]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/tree/main/panel/test/fixtures/jpeg
+    why: flat-colour pictures written with Pillow; only baseline_420_40x24.jpg is compiled in, by a PANEL_JPEG_SELFTEST build (HW-185)
+    ships: false
+  asset probe fault pictures:
+    files: [probe/faults/*.png]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/tree/main/probe/faults
+    why: rendered references of the probe's colour-fault test patterns; not compiled
+    ships: false
+  asset ESP-IDF header declarations:
+    files: [plugin/host/shim/*.h]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf
+    why: hand-reduced declarations the host harness and the Android build compile plugins against
+    note: no ESP-IDF version is recorded for them
+  asset board reference sources:
+    license: LicenseRef-facts-only
+    source: https://github.com/OWNER/lumilang/blob/main/boards/reference/corpus.yaml
+    why: board facts harvested from third-party repositories at the commits recorded there, never their code
+    ships: false
+  asset test framebuffers and flash images:
+    files: [benchmarks/lvglcmp-native/*.fb.gz, tools/testdata/*.bin]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/tree/main/tools/testdata
+    why: reference frames of the LVGL comparison and flash images the tool tests read
+    ships: false
+
+# --- pins: url+commit or url+sha256 in the file that states licence, source and why (REG-7, tools/fetchdep.py) ------
+  pin https://github.com/MaJerle/lwjson.git:
+    advisories:
+      CVE-2026-29975:
+        verdict: fixed
+        version: 3fab8e2e8852e27786f6d9f6db8dfdb2f25b4ed4
+        reason: this commit is v1.9.0, which carries the fix 98b36bd; panel/test/test_luminode.c holds the regression
+        checked: 2026-11-30
+  pin https://github.com/micropython/micropython.git:
+    match: {cpe: "cpe:2.3:a:micropython:micropython"}
+    advisories:
+      CVE-2023-7152: &micropython_older {verdict: fixed, version: "78ff170de9e32c79db6e64d3e33d2bd60002bdcd", checked: 2026-11-30,
+        reason: "affects releases older than the pinned v1.27.0"}
+      CVE-2023-7158: *micropython_older
+      CVE-2024-8946: *micropython_older
+      CVE-2024-8947: *micropython_older
+      CVE-2024-8948: *micropython_older
+      CVE-2026-1998: {verdict: not-reached, version: "78ff170de9e32c79db6e64d3e33d2bd60002bdcd", checked: 2026-11-30,
+        reason: "no script can put a non-module where import finds it: no __import__ override and no sys at ROM level MINIMUM"}
+      GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "78ff170de9e32c79db6e64d3e33d2bd60002bdcd", checked: 2026-11-30,
+        reason: "framebuf is not built at ROM level MINIMUM"}
+  pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}
+  pin https://github.com/mpaland/printf.git: {match: {keyword: mpaland printf}}
+  pin https://github.com/DaveGamble/cJSON.git:
+    match: {cpe: "cpe:2.3:a:davegamble:cjson", keyword: cjson}
+    advisories:
+      CVE-2026-16554: &cjson_host_tests {verdict: not-reached, version: "c859b25da02955fef659d658b8f324b5cde87be3", checked: 2026-11-30,
+        reason: "only host tests compile it, no image holds it, and nothing calls its print, compare or cJSON_Utils functions"}
+      CVE-2026-29036: *cjson_host_tests
+      CVE-2026-67215: *cjson_host_tests
+      CVE-2026-67216: *cjson_host_tests
+      CVE-2026-67217: *cjson_host_tests
+      CVE-2026-87933: *cjson_host_tests
+  pin https://github.com/nst/JSONTestSuite.git: {}
+  pin https://github.com/espressif/esp-tflite-micro.git: {}
+  pin https://github.com/kahrendt/ESPMicroSpeechFeatures.git: {}
+  pin https://github.com/esphome/micro-wake-word-models.git: {}
+  pin https://components-file.espressif.com/components/espressif/esp_codec_dev/1.5.11/espressif__esp_codec_dev-v1.5.11.zip:
+    match: {keyword: esp_codec_dev}
+  pin https://registry.npmjs.org/@mdi/font/-/font-7.4.47.tgz: {match: {keyword: materialdesignicons}}
+  pin https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz: {match: {keyword: spleen font}}
+  pin https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49/terminus-font-4.49.1.tar.gz/download:
+    match: {keyword: terminus-font}
+
+# --- submodules: our own repositories; each keeps its own dependencies ----------------------------------------------
+  submodule https://github.com/OWNER/lumilang-tools.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang-tools.git
+    why: the schema, language server and board packages
+    covers: [import board_fingerprint, import board_rank, import board_setup]
+  submodule https://github.com/OWNER/lumilang-ha.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang-ha.git
+    why: the Home Assistant integration
+  submodule https://github.com/OWNER/display-fleet-private.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/display-fleet-private.git
+    why: private services and tools
+  submodule https://github.com/OWNER/lumilang-fleet-api.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang-fleet-api.git
+    why: the fleet service
+  submodule https://github.com/OWNER/lumilang-business.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang-business.git
+    why: private documents
+  submodule https://github.com/OWNER/display-fleet-display-specs.git:
+    license: LicenseRef-third-party-documents
+    source: https://github.com/OWNER/display-fleet-display-specs.git
+    why: board documents, fetched one board at a time and never published
+
+# --- npm: direct dependencies; a lockfile entry covers what its lockfile resolves ----------------------------------
+  npm-lockfile docs/package-lock.json:
+    {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
+     why: the docs site and the document editor}
+  npm-lockfile package-lock.json:
+    {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
+     why: what the linked lumilang-tools packages depend on}
+  npm-lockfile tools/package-lock.json:
+    {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
+     why: the duplicate code check}
+  "npm @codemirror/autocomplete": {source: "https://www.npmjs.com/package/@codemirror/autocomplete", license: MIT, ships: true}
+  "npm @codemirror/commands": {source: "https://www.npmjs.com/package/@codemirror/commands", license: MIT, ships: true}
+  "npm @codemirror/lang-json": {source: "https://www.npmjs.com/package/@codemirror/lang-json", license: MIT, ships: true}
+  "npm @codemirror/lang-xml": {source: "https://www.npmjs.com/package/@codemirror/lang-xml", license: MIT, ships: true}
+  "npm @codemirror/language": {source: "https://www.npmjs.com/package/@codemirror/language", license: MIT, ships: true}
+  "npm @codemirror/lint": {source: "https://www.npmjs.com/package/@codemirror/lint", license: MIT, ships: true}
+  "npm @codemirror/lsp-client": {source: "https://www.npmjs.com/package/@codemirror/lsp-client", license: MIT, ships: true}
+  "npm @codemirror/state": {source: "https://www.npmjs.com/package/@codemirror/state", license: MIT, ships: true}
+  "npm @codemirror/view": {source: "https://www.npmjs.com/package/@codemirror/view", license: MIT, ships: true}
+  "npm @lezer/highlight": {source: "https://www.npmjs.com/package/@lezer/highlight", license: MIT, ships: true}
+  npm preact: {source: "https://www.npmjs.com/package/preact", license: MIT, ships: true}
+  "npm @mdx-js/rollup": {source: "https://www.npmjs.com/package/@mdx-js/rollup", license: MIT}
+  npm vite:
+    source: "https://www.npmjs.com/package/vite"
+    license: MIT
+    advisories:
+      GHSA-p4f5-76q4-ffq7: &vite_not_exposed {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
+        reason: "it runs only for builds and a local dev server, and nothing exposes it to a network"}
+      GHSA-rq7h-c2jc-7f22: *vite_not_exposed
+      GHSA-fx2h-pf6j-xcff: {verdict: fixed, version: "6.4.3", checked: 2026-11-30,
+        reason: "6.4.3 is the release that patches it"}
+      GHSA-9jrq-w75r-8gcw: {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
+        reason: "needs a custom server that hands request URLs to transformIndexHtml; docs/ has none"}
+      GHSA-587h-7wmj-h5pm: &vite_windows_only {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
+        reason: "affects Windows only; its builds and dev server run on Linux, in labs and CI"}
+      GHSA-698v-4r3x-3vcv: *vite_windows_only
+      GHSA-r825-w8mm-5pxw: {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
+        reason: "affects vite users under WSL only; its builds and dev server run on Linux, in labs and CI"}
+  npm playwright-core: {source: "https://www.npmjs.com/package/playwright-core", license: Apache-2.0}
+  npm jscpd: {source: "https://www.npmjs.com/package/jscpd", license: MIT}
+  npm puppeteer-core: {source: "https://www.npmjs.com/package/puppeteer-core", license: Apache-2.0}
+
+# --- python --------------------------------------------------------------------------------------------------------
+  python pyyaml: {source: "https://pypi.org/project/PyYAML", license: MIT, covers: [import yaml]}
+  python jsonschema: {source: "https://pypi.org/project/jsonschema", license: MIT}
+  python lizard: {source: "https://pypi.org/project/lizard", license: MIT}
+  python ruff: {source: "https://pypi.org/project/ruff", license: MIT}
+  python websockets:
+    source: "https://pypi.org/project/websockets"
+    license: BSD-3-Clause
+    advisories:
+      GHSA-6m5v-9gmr-5665: {verdict: not-reached, version: "==17.0.1", checked: 2026-11-30,
+        reason: "a lab client that connects only to the project's own test server"}
+  python kopf: {source: "https://pypi.org/project/kopf", license: MIT}
+  python kubernetes: {source: "https://pypi.org/project/kubernetes", license: Apache-2.0}
+  python pillow: {source: "https://pypi.org/project/Pillow", license: MIT-CMU, covers: [import PIL]}
+  python python-xlib: {source: "https://pypi.org/project/python-xlib", license: LGPL-2.1-or-later, covers: [import Xlib]}
+  python pyserial: {source: "https://pypi.org/project/pyserial", license: BSD-3-Clause, covers: [import serial]}
+  python pyelftools: {source: "https://pypi.org/project/pyelftools", license: LicenseRef-public-domain, covers: [import elftools]}
+  python numpy: {source: "https://pypi.org/project/numpy", license: BSD-3-Clause}
+  python scipy: {source: "https://pypi.org/project/scipy", license: BSD-3-Clause}
+  python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
+  python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}
+  python pymicro-features: {source: "https://pypi.org/project/pymicro-features", license: Apache-2.0}
+  python impacket: {source: "https://pypi.org/project/impacket", license: LicenseRef-Apache-1.1-modified}
+  python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
+  python anthropic: {source: "https://pypi.org/project/anthropic", license: Apache-2.0}
+  python aiohttp: {source: "https://pypi.org/project/aiohttp", license: Apache-2.0 AND MIT}
+
+# --- GitHub Actions ------------------------------------------------------------------------------------------------
+  action actions/cache: {source: "https://github.com/actions/cache", license: MIT}
+  action actions/checkout: {source: "https://github.com/actions/checkout", license: MIT}
+  action actions/download-artifact: {source: "https://github.com/actions/download-artifact", license: MIT}
+  action actions/setup-node: {source: "https://github.com/actions/setup-node", license: MIT}
+  action actions/setup-python: {source: "https://github.com/actions/setup-python", license: MIT}
+  action actions/upload-artifact: {source: "https://github.com/actions/upload-artifact", license: MIT}
+  action contributor-assistant/github-action: {source: "https://github.com/contributor-assistant/github-action", license: Apache-2.0}
+
+# --- container images: the licence of the program each is there for, not of its base packages ----------------------
+  image alpine/git: {source: "https://hub.docker.com/r/alpine/git", license: GPL-2.0-only}
+  image alpine/openssl: {source: "https://hub.docker.com/r/alpine/openssl", license: Apache-2.0}
+  image busybox: {source: "https://hub.docker.com/_/busybox", license: GPL-2.0-only}
+  image docker: {source: "https://hub.docker.com/_/docker", license: Apache-2.0}
+  image docker/dockerfile: {source: "https://github.com/moby/buildkit", license: Apache-2.0}
+  image eclipse-mosquitto:
+    source: "https://hub.docker.com/_/eclipse-mosquitto"
+    license: EPL-2.0 OR BSD-3-Clause
+  image gcr.io/kaniko-project/executor: {source: "https://github.com/GoogleContainerTools/kaniko", license: Apache-2.0}
+  image ghcr.io/example/agent-image:
+    source: "https://github.com/example/agent-image"
+    license: MIT
+  image homeassistant/home-assistant:
+    source: "https://github.com/home-assistant/core"
+    license: Apache-2.0
+    advisories:
+      CVE-2026-91131: &home_assistant_newer {verdict: fixed, version: "sha256:d8922685169707fd91e8b9729902d975f06157d005e422874d201e0261dda196", checked: 2026-11-30,
+        reason: "the image is 2026.9.3, newer than every release that fixes it"}
+      CVE-2026-91129: *home_assistant_newer
+      CVE-2026-54317: *home_assistant_newer
+      CVE-2026-91130: *home_assistant_newer
+  image python: {source: "https://hub.docker.com/_/python", license: PSF-2.0}
+  image the private network/the private network:
+    source: "https://github.com/the private network/the private network"
+    license: BSD-3-Clause
+  image ubuntu: {source: "https://hub.docker.com/_/ubuntu", license: LicenseRef-Ubuntu}
+
+# --- downloads and web assets --------------------------------------------------------------------------------------
+  download nodejs.org/dist: {source: "https://nodejs.org/dist", license: MIT, why: Node.js for CI runners and labs}
+  download github.com/cli/cli: {source: "https://github.com/cli/cli", license: MIT, why: the gh command in the lab and runner images}
+  download github.com/actions/runner: {source: "https://github.com/actions/runner", license: MIT, why: the self-hosted CI runner}
+  download github.com/actions: {source: "https://github.com/actions", license: MIT, why: the actions the lab image caches, covers: [download codeload.github.com/actions]}
+  download github.com/actions/python-versions: {source: "https://github.com/actions/python-versions", license: PSF-2.0, why: the CPython that CI's setup-python uses}
+  download github.com/WebAssembly/binaryen: {source: "https://github.com/WebAssembly/binaryen", license: Apache-2.0, why: wasm-opt for the wasm builds}
+  download github.com/espressif/qemu: {source: "https://github.com/espressif/qemu", license: GPL-2.0-only, why: "tools/psramtrace.py builds it with plugins to trace cache use", ships: false}
+  download github.com/DaveGamble/cJSON: {source: "https://github.com/DaveGamble/cJSON", license: MIT, why: cloned for the host and Android builds}
+  download github.com/lvgl/lvgl: {source: "https://github.com/lvgl/lvgl", license: MIT, why: cloned for the host and fuzz builds}
+  download dl.google.com/android/repository: {source: "https://developer.android.com/studio", license: LicenseRef-Android-SDK, why: the Android SDK and NDK}
+  download github.com/adoptium/temurin17-binaries: {source: "https://github.com/adoptium/temurin17-binaries", license: GPL-2.0-only WITH Classpath-exception-2.0, why: the JDK of the Android build}
+  download dl.k8s.io/release: {source: "https://github.com/kubernetes/kubernetes", license: Apache-2.0, why: kubectl}
+  download storage.googleapis.com/chrome-for-testing-public: {source: "https://github.com/GoogleChromeLabs/chrome-for-testing", license: BSD-3-Clause, why: headless Chrome for page tests}
+  download github.com/OWNER/lumilang-ha: {source: "https://github.com/OWNER/lumilang-ha", license: LicenseRef-LumiLang, why: "our own repository, cloned by the add-on's deploy script"}
+  download ghcr.io/token: {source: "https://ghcr.io", license: LicenseRef-service, why: "the container registry's login, no code"}
+  download ghcr.io/v2: {source: "https://ghcr.io", license: LicenseRef-service, why: "the container registry's API, no code"}
+  download api.github.com/repos: {source: "https://docs.github.com/rest", license: LicenseRef-service, why: "GitHub's API, no code"}
+  download unpkg.com/esp-web-tools/dist:
+    source: https://github.com/esphome/esp-web-tools
+    license: Apache-2.0
+    why: the flashing page's install button
+    note: its bundle also carries lit, @material/web, esptool-js, improv-wifi-serial-sdk and tslib
+    ships: true
+  download unpkg.com/esptool-js/bundle.js: {source: "https://github.com/espressif/esptool-js", license: Apache-2.0, why: the flashing page's flasher, ships: true}
+  download unpkg.com/yaml/browser: {source: "https://github.com/eemeli/yaml", license: ISC, why: the flashing page reads board files, ships: true}
+  download fonts.googleapis.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the flashing page's fonts, ships: true}
+  download fonts.googleapis.com/css2: {source: "https://github.com/google/fonts", license: OFL-1.1, why: Archivo and IBM Plex on the flashing page, ships: true}
+  download fonts.gstatic.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the font files those style sheets name, ships: true}
+
+# Names that share one source and licence; one nothing names any more fails the check.
+groups:
+  requires:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf
+    why: ESP-IDF's own components (idf-part esp-idf); a name goes here only if it carries no third-party code
+    names: [
+      app_update, bootloader_support, driver, efuse, esp-tls, esp_adc, esp_app_format, esp_common, esp_driver_gpio,
+      esp_driver_i2c, esp_driver_i2s, esp_driver_jpeg, esp_driver_ledc, esp_driver_ppa, esp_driver_spi,
+      esp_driver_tsens, esp_driver_uart, esp_driver_usb_serial_jtag, esp_eth, esp_event, esp_http_client, esp_https_ota,
+      esp_hw_support, esp_lcd, esp_mm, esp_netif, esp_partition, esp_psram, esp_system, esp_timer, hal, log, nvs_flash,
+      pthread, soc, spi_flash]
+  apt:
+    license: LicenseRef-per-package
+    source: https://packages.debian.org and https://packages.ubuntu.com
+    why: build, CI and lab packages from the distribution's archive, unpinned; nothing a user runs
+    names: [
+      bison, build-essential, ca-certificates, ccache, clang, clang-tidy, cmake, cppcheck, curl, file, flex,
+      fontconfig, fonts-dejavu-core, g++, g++-multilib, gcc, gdb, git, git-lfs, gperf, jq, libasound2t64,
+      libatk-bridge2.0-0t64, libatk1.0-0t64, libatspi2.0-0t64, libc6-dev, libclang-rt-18-dev, libcurl4-openssl-dev,
+      libdbus-1-3, libexpat1, libgbm1, libgcrypt20-dev, libglib2.0-0t64, libglib2.0-dev, libicu74, libkrb5-3,
+      libnspr4, libnss3, libpixman-1-dev, libsdl2-2.0-0, libslirp-dev, libudev1, libx11-6, libxcb1, libxcomposite1,
+      libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, llvm, make, mosquitto-clients, ninja-build,
+      nodejs, novnc, openssl, pkg-config, python3, python3-jsonschema, python3-pip, python3-venv, python3-yaml, socat,
+      sudo, tar, unzip, valgrind, websockify, wget, x11-utils, x11-xserver-utils, x11vnc, xvfb, xz-utils, zlib1g,
+      zlib1g-dev, zstd]

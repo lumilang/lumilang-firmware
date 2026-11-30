@@ -6,7 +6,7 @@
   "A set too big for its slot is refused before it is built, even unmeasured": 1,
   "Every committed example PNG was drawn from this tree's documents": 1,
   "Every document must pass before it can ship": 1,
-  "Every firmware dependency is listed with its licence, and the inventory is current": 3,
+  "Every dependency is listed with its source and licence": 3,
   "Every gated job's reads are in ci_changes.py's table": 10,
   "Every job names a self-hosted pool": 1,
   "Every tree says whether it ships": 10,

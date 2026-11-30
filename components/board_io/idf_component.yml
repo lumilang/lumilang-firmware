@@ -1,4 +1,4 @@
-# The panel and touch drivers board_io constructs, for both firmwares (licences: panel/dependencies.yml).
+# The panel and touch drivers board_io constructs, for both firmwares (licences: dependencies.yml).
 dependencies:
   idf: ">=5.3"
   espressif/esp_lcd_ili9341: "^2.0.2"
@@ -57,7 +57,7 @@ dependencies:
     rules:
       - if: "target in [esp32p4]"
   espressif/esp_lcd_touch_st7123: "^1.0.2"
-  # @req HW-40 @req HW-66 - the SPI touch parts on the display's bus, on every chip (licences: panel/dependencies.yml);
+  # @req HW-40 @req HW-66 - the SPI touch parts on the display's bus, on every chip (licences: dependencies.yml);
   # CONFIG_BOARD_IO_TOUCH_SPI says whether an image links them.
   atanisoft/esp_lcd_touch_xpt2046: "^1.0.6"
   espressif/esp_lcd_touch_stmpe610: "^1.0.9"

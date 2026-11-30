@@ -59,8 +59,8 @@ DECLARED = {
     # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
     "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
     "tools/localgate_scope.py": (),
-    # The firmware inventory's data (LIC-2): no build opens it; the k8s files it names are depinventory's.
-    "panel/dependencies.yml": (),
+    # The dependency manifest (SEC-6): no build opens it; the files it names are depinventory's.
+    "dependencies.yml": (),
     # Its long strings are the pages it writes; these are the files it opens.
     "tools/mksite.py": ("plugin/targets.json", "plugin/plugins/mqtt-link/include/mqtt_link_keep.h",
                         "boards/*.yml"),

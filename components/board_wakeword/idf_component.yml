@@ -1,4 +1,4 @@
-# The wake word engine of components/board_wakeword (licences: panel/dependencies.yml). The host test builds the same releases from deps/.
+# The wake word engine of components/board_wakeword (licences: dependencies.yml). The host test builds the same releases from deps/.
 dependencies:
   idf: ">=5.4"
   espressif/esp-tflite-micro: "~1.4"

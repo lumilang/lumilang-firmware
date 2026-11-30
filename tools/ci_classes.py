@@ -34,6 +34,9 @@ BUILD_TREES = ("probe/", "panel/", "lumilang/", "plugin/", "android/")
 CODE = (".py", ".sh", ".js", ".mjs", ".c", ".h")  # a script under a prose tree is still run by a check (a skill's test)
 PROSE = ("research/", "lessons/", ".claude/", ".codex/", ".agents/", "benchmarks/")
 TOOLING = ("tools/", ".githooks/", "k8s/", ".github/")
+# A file tools/depinventory.py reads a dependency from is not prose wherever it lies (SEC-6).
+DEPENDENCY_FILE = re.compile(r"(^|/)(package(-lock)?\.json|idf_component\.yml|dependencies\.lock|[^/]*requirements[^/]*\.txt|"
+                             r"[^/]*Dockerfile[^/]*|deps/[^/]+\.json)$")
 IMAGES = (".png", ".jpg", ".jpeg", ".gif")   # pointercheck reads them (CI-36), so a prose-tree image runs the register checks
 DOCUMENT = re.compile(r"^lumilang/examples/([^/]+)/")
 
@@ -83,7 +86,7 @@ def path_class(path, subs):
         return "submodule", ("sub",) + POINTER_GROUPS.get(path, ())
     if path in SHARED or path.startswith(SHARED):
         return None, ()
-    if path.startswith(("requirements/", "decisions/")) or path == "requirements.yml":
+    if path.startswith(("requirements/", "decisions/")) or path in ("requirements.yml", "dependencies.yml"):
         return "register", CLASS_GROUPS["register"]
     if DOCUMENT.match(path):
         return "document", CLASS_GROUPS["document"]
@@ -96,7 +99,7 @@ def path_class(path, subs):
     if path.startswith(PROSE):
         if path.endswith(IMAGES):
             return "register", CLASS_GROUPS["register"]
-        if path.endswith(CODE):
+        if path.endswith(CODE) or DEPENDENCY_FILE.search(path):
             return "tooling", _tooling_groups(path)
         return "prose", CLASS_GROUPS["prose"]
     if path.startswith(TOOLING):
@@ -184,6 +187,9 @@ def _cases():
         set(CLASS_GROUPS["lumilang"])
     yield "a shared example helper is lumilang code", ["lumilang/examples/_common.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
     yield "a skill's test script is tooling, not prose", [".claude/skills/merge-prs/test_mergeplan.py"], "tooling", \
+        set(CLASS_GROUPS["tooling"])
+    yield "the dependency manifest runs the register checks", ["dependencies.yml"], "register", {"reg", "ids"}
+    yield "a dependency file in a prose tree is not prose", ["benchmarks/x/requirements.txt"], "tooling", \
         set(CLASS_GROUPS["tooling"])
     yield "lumilang code runs the host groups", ["lumilang/test_lumilang.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
     yield "the engine is firmware", ["lumilang/engine/lumilang.c"], "firmware", set(CLASS_GROUPS["firmware"])
