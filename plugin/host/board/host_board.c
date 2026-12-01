@@ -52,6 +52,7 @@ static const char *TAG = "board";
 __attribute__((weak)) board_pointer_t g_board_pointer;
 
 static uint8_t     *s_rgb;
+static int          s_frame_bytes = 3;   /* s_rgb's bytes a pixel: 3 RGB, 4 RGBA */
 static uint32_t     s_flushes;
 static void        *s_draw;
 static int          s_w, s_h;
@@ -73,7 +74,11 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     lv_area_t landed;
     px = panel_rotation_flush(area, px, &landed);   /* @req HW-70: s_rgb is the glass, unturned */
-    fb_flush(LV_COLOR_FORMAT_NATIVE, &landed, px, s_rgb, s_w, 3);
+    if (s_frame_bytes == 4) {   /* a constant width a call, so the compiler vectorises each row (APP-14) */
+        fb_flush(LV_COLOR_FORMAT_NATIVE, &landed, px, s_rgb, s_w, 4);
+    } else {
+        fb_flush(LV_COLOR_FORMAT_NATIVE, &landed, px, s_rgb, s_w, 3);
+    }
     s_flushes++;
     lv_display_flush_ready(disp);
 }
@@ -86,11 +91,12 @@ static void flush_epd(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
     size_t stride = lv_draw_buf_width_to_stride((uint32_t) s_w, LV_COLOR_FORMAT_L8), row = (size_t) (s_w + 7) / 8;
     for (int y = 0; y < s_h; y++) {
         for (int x = 0; x < s_w; x++) {
-            uint8_t v = px[y * stride + x], *o = s_rgb + ((size_t) y * s_w + x) * 3;
+            uint8_t level = px[y * stride + x], *o = s_rgb + ((size_t) y * s_w + x) * s_frame_bytes;
             uint8_t ink = (s_packed[y * row + x / 8] >> (7 - x % 8) & 1) * 0xff;
-            bool grey = v != 0 && v != 255;
+            bool grey = level != 0 && level != 255;
             o[0] = grey ? 0xff : ink;
             o[1] = o[2] = grey ? 0 : ink;
+            if (s_frame_bytes == 4) o[3] = 0xff;
         }
     }
     (void) area;
@@ -131,7 +137,7 @@ static esp_err_t bring_up_doc(int w, int h)
     s_epd = epd && !strcmp(epd, "1");
     /* LVGL rounds a buffer's size up to CONFIG_LV_DRAW_BUF_ALIGN and refuses one smaller: an odd w*h (411x731) asserted. */
     size_t draw = s_epd ? epd_frame_bytes(w, h) : ((size_t) w * h * 2 + 3) & ~(size_t) 3;
-    s_rgb = calloc((size_t) w * h, 3);
+    s_rgb = calloc((size_t) w * h, (size_t) s_frame_bytes);   // namecheck: ok the file's existing size names
     s_draw = malloc(draw);
     s_packed = s_epd ? malloc(epd_frame_packed_bytes(w, h)) : NULL;
     if (!s_rgb || !s_draw || (s_epd && !s_packed)) {
@@ -173,7 +179,7 @@ static esp_err_t densify(void)
     free(s_draw);
     s_w *= s_density;
     s_h *= s_density;
-    s_rgb = calloc((size_t) s_w * s_h, 3);
+    s_rgb = calloc((size_t) s_w * s_h, (size_t) s_frame_bytes);   // namecheck: ok the file's existing size names
     s_draw = malloc((size_t) s_w * s_h * 2);
     if (!s_rgb || !s_draw) {
         return ESP_ERR_NO_MEM;
@@ -330,6 +336,7 @@ void panel_display_backlight_level(int level)
 /* ----------------------------------------------------- what the driver reads */
 
 const uint8_t *host_board_rgb(void)     { return s_rgb; }
+void host_board_set_frame_bytes(int bytes) { s_frame_bytes = bytes == 4 ? 4 : 3; }
 int host_board_width(void)              { return s_w; }
 int host_board_height(void)             { return s_h; }
 int host_board_backlight_changes(void)  { return s_bl_changes; }
@@ -384,6 +391,7 @@ void host_board_reset(void)
     s_dims = s_active_low = false;
     s_path = BOARD_IO_BACKLIGHT_NONE;
     s_light_level = 0;
+    s_frame_bytes = 3;
     memset(&g_board_pointer, 0, sizeof(g_board_pointer));
 }
 

@@ -66,6 +66,7 @@ ram  # memory kind
 psram  # memory kind
 rgb  # colour model
 rgba  # colour model
+argb  # colour model: Android's ARGB_8888 bitmap
 lcd  # display kind
 led  # component kind
 epd  # electrophoretic display, the panel kind this project drives

@@ -11,12 +11,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The framebuffer, w*h*3, top row first - the same layout tier 2's
+/* The framebuffer, w*h*3 (or *4, below), top row first - the same layout tier 2's
  * host_render.c keeps, so plugin/host/render/png_write.c writes both. NULL
  * before panel_display_start() has been called, which is a state a test can
  * assert on: an OS that draws before it has a panel has got its boot order
  * wrong. */
 const uint8_t *host_board_rgb(void);
+/* @req APP-14. Before the panel comes up: 4 bytes a pixel (R,G,B,0xff, a phone's bitmap), else 3 (RGB, the default). */
+void host_board_set_frame_bytes(int bytes);
 int host_board_width(void);
 int host_board_height(void);
 
