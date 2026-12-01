@@ -135,9 +135,23 @@ const char *board_io_rotation_path(const char *bus, const char *choice, bool ppa
     return auto_path(bus, ppa_copies, reason);
 }
 
-const char *board_io_rotation_route(const char *bus, const char *choice, board_io_turners_t turners, const char **reason)
+static bool automatic(const char *choice)
+{
+    return !choice || !choice[0] || !strcmp(choice, "auto");
+}
+
+const char *board_io_rotation_route(const char *bus, const char *choice, board_io_turners_t turners, bool swaps,
+                                    const char **reason)
 {
     const char *path = board_io_rotation_path(bus, choice, turners.ppa, reason);
+    if (!strcmp(path, "cpu") && !strcmp(bus, "rgb") && turners.controller && automatic(choice)) {
+        path = "controller";
+        *reason = "auto: the controller mirrors by command";
+    }
+    if (!strcmp(path, "controller") && turners.controller && turners.mirrors_only && swaps) {
+        path = "cpu";
+        *reason = "the controller mirrors but cannot swap axes";
+    }
     if (!strcmp(path, "controller") && !turners.controller) {
         path = "cpu";
         *reason = "this backend has no controller to ask";
@@ -151,7 +165,7 @@ const char *board_io_rotation_route(const char *bus, const char *choice, board_i
 
 const char *board_io_rotation_why(const char *bus, const char *choice, const char *path)
 {
-    if (!choice || !strcmp(choice, path) || !strcmp(choice, "auto") || !choice[0]) {
+    if (automatic(choice) || !strcmp(choice, path)) {
         return NULL;
     }
     return !strcmp(choice, "ppa") && !strcmp(bus, "dsi") ? "ppa" : !strcmp(choice, "controller") ? "controller" : "bus";
@@ -161,12 +175,12 @@ void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *
 {
     const char *reason;
     out[0] = '\0';
-    if (!board_io_rotation_route(bus, "auto", turners, &reason)) {
+    if (!board_io_rotation_route(bus, "auto", turners, false, &reason)) {
         return;
     }
     snprintf(out, size, "auto");
     for (const char *const *mode = (const char *const[]) {"controller", "cpu", "ppa", NULL}; *mode; mode++) {
-        const char *path = board_io_rotation_route(bus, *mode, turners, &reason);
+        const char *path = board_io_rotation_route(bus, *mode, turners, false, &reason);
         if (path && !strcmp(path, *mode)) {   /* a choice that falls to the other path is not a mode of its own */
             snprintf(out + strlen(out), size - strlen(out), ",%s", *mode);
         }

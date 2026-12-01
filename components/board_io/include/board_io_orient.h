@@ -49,15 +49,18 @@ void board_io_pixels_turned(uint16_t *source, uint16_t *target, int width, int h
 /* What a backend can turn with: a command channel, its own flush, a PPA copy (@req HW-70). */
 typedef struct {
     bool controller, flush, ppa;
+    bool mirrors_only;   /* the command channel cannot swap axes (an ST7701 on rgb) */
 } board_io_turners_t;
 
 /* "controller", "cpu" or "ppa" for a bus ("spi", "i80", "qspi", "rgb", "dsi", "epd"), a choice ("auto", "controller",
  * "cpu", "ppa", or "" for auto) and whether the PPA copies; *reason says why, for the log line. */
 const char *board_io_rotation_path(const char *bus, const char *choice, bool ppa_copies, const char **reason);
 
-/* board_io_rotation_path() as a backend can carry it: "controller" falls to "cpu" without a command channel, and
- * "cpu" is NULL, *reason saying why, where the flush cannot turn either. */
-const char *board_io_rotation_route(const char *bus, const char *choice, board_io_turners_t turners, const char **reason);
+/* board_io_rotation_path() as a backend can carry it: auto on rgb takes a command channel there is; "controller" falls to
+ * "cpu" without one, or where the turn `swaps` axes and the channel only mirrors; "cpu" is NULL, *reason saying why,
+ * where the flush cannot turn either. */
+const char *board_io_rotation_route(const char *bus, const char *choice, board_io_turners_t turners, bool swaps,
+                                    const char **reason);
 
 /* "bus", "ppa" or "controller" where `path` is not what `choice` asked for, else NULL: up/device's rotate_why. */
 const char *board_io_rotation_why(const char *bus, const char *choice, const char *path);

@@ -1,9 +1,9 @@
-/* @req HW-31 @req HW-89
+/* @req HW-31 @req HW-70 @req HW-89
  *
  * The ST7701 init on the host: the table against an independent transcription
  * of Arduino_GFX's st7701_type9_init_operations, and the bit stream the
  * 3-wire bus carries decoded back into commands and parameters; a board's own
- * sequence chosen by its id (HW-89).
+ * sequence chosen by its id (HW-89); the mirror's bytes (HW-70).
  *
  *   cc -Wall -Wextra -Werror -o test_board_io_st7701 test_board_io_st7701.c ../board_io_st7701.c -I../include
  */
@@ -176,6 +176,30 @@ static void check_dark(void)
           "0x28 off, 0x29 on, no board none");
 }
 
+/* @req HW-70. A mirror is bank 0's SDIR then MADCTL in the command set, BGR kept; a swap sends nothing. */
+static void check_mirror(void)
+{
+    static const struct {
+        board_io_flip_t flip;
+        bool bgr;
+        int source_direction, madctl;
+    } CASES[] = {
+        {{false, false, false}, false, 0x00, 0x00}, {{false, true, false}, false, 0x04, 0x00},
+        {{false, false, true}, true, 0x00, 0x18},   {{false, true, true}, true, 0x04, 0x18},
+    };
+    st7701_port_t port = {.pin = fpin, .wait_ms = fwait};
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        const int want[] = {0x1FF, 0x77, 0x01, 0x00, 0x00, 0x10, 0x1C7, CASES[index].source_direction,
+                            0x1FF, 0x77, 0x01, 0x00, 0x00, 0x00, 0x136, CASES[index].madctl};
+        s_nw = 0;
+        CHECK(board_io_st7701_mirror(&port, CASES[index].flip, CASES[index].bgr), "case %zu refused", index);
+        CHECK(s_nw == (int) (sizeof want / sizeof want[0]) && !memcmp(s_words, want, sizeof want),
+              "case %zu: %d words, SDIR %02x MADCTL %02x", index, s_nw, s_nw > 7 ? s_words[7] : -1, s_nw > 15 ? s_words[15] : -1);
+    }
+    s_nw = 0;
+    CHECK(!board_io_st7701_mirror(&port, (board_io_flip_t) {true, false, false}, false) && s_nw == 0, "a swap is refused, nothing sent");
+}
+
 int main(void)
 {
     int want[1024];
@@ -203,6 +227,7 @@ int main(void)
           "ST7701 and ST7701S want the init, a TCON does not");
 
     check_sequences();
+    check_mirror();
     check_colour_order();
     check_dark();
 

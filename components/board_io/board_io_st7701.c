@@ -2,7 +2,7 @@
  *
  * An ST7701 scans nothing until its vendor init arrives over a 3-wire SPI
  * bus, separate from the RGB pixel bus. Bit-banged: 9-bit words at well under
- * the controller's limit, once per boot, so no SPI host is spent on it.
+ * the controller's limit, at boot and for a rare mirror, so no SPI host is spent on it.
  */
 #include <string.h>
 #include <strings.h>
@@ -143,6 +143,21 @@ int board_io_st7701_send_init(const st7701_port_t *port, const char *board, bool
     return count + bgr;
 }
 
+bool board_io_st7701_mirror(const st7701_port_t *port, board_io_flip_t flip, bool bgr)
+{
+    if (flip.swap_xy) {
+        return false;
+    }
+    const st7701_op_t steps[] = {
+        {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x10}, 0},                          /* bank 0 */
+        {0xC7, 1, {flip.mirror_x ? 0x04 : 0x00}, 0},                          /* SDIR: SS reverses the sources */
+        {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x00}, 0},                          /* command set */
+        {0x36, 1, {(uint8_t) ((flip.mirror_y ? 0x10 : 0) | (bgr ? 0x08 : 0))}, 0},   /* MADCTL: ML reverses the gates */
+    };
+    board_io_st7701_send(port, steps, (int) (sizeof steps / sizeof steps[0]));
+    return true;
+}
+
 bool board_io_st7701_dark(const char *board, const st7701_port_t *port, const st7701_dark_t *hooks, bool dark)
 {
     int count = 0;
@@ -210,6 +225,10 @@ static void esp_wait(void *ctx, int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
+static int s_gpio_pins[3];
+static const st7701_port_t GPIO_PORT = {.pin = esp_pin, .wait_ms = esp_wait, .ctx = s_gpio_pins};
+static bool s_gpio_sent;
+
 esp_err_t board_io_st7701_init(const int pins[3], const char *board, bool bgr)
 {
     uint64_t mask = 0;
@@ -226,10 +245,16 @@ esp_err_t board_io_st7701_init(const int pins[3], const char *board, bool bgr)
     if (configured != ESP_OK) {
         return configured;
     }
-    st7701_port_t port = {.pin = esp_pin, .wait_ms = esp_wait, .ctx = (void *) pins};
-    const int count = board_io_st7701_send_init(&port, board, bgr);
+    memcpy(s_gpio_pins, pins, sizeof s_gpio_pins);
+    const int count = board_io_st7701_send_init(&GPIO_PORT, board, bgr);
+    s_gpio_sent = true;
     (void) count;   /* read only by ESP_LOGI, which a host build drops */
     ESP_LOGI("st7701", "init sent: %d ops over cs %d sck %d sda %d", count, pins[0], pins[1], pins[2]);
     return ESP_OK;
+}
+
+const st7701_port_t *board_io_st7701_gpio_port(void)
+{
+    return s_gpio_sent ? &GPIO_PORT : NULL;
 }
 #endif

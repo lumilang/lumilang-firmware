@@ -27,7 +27,9 @@ typedef struct {
     bool copy_by_ppa;                   /* @req HW-70: that copy is the PPA's, so the `ppa` path turns there and the flush only moves the area */
     bool buffer_kept;                   /* LVGL keeps the draw buffer between frames (FULL): 180 copies too */
     size_t buffer_bytes;                /* one draw buffer: the size of the 90/270 scratch */
-    esp_err_t (*controller_turn)(board_io_flip_t flip);   /* NULL: no command channel */
+    esp_err_t (*controller_turn)(board_io_flip_t flip);   /* NULL: nothing to ask */
+    bool driver_flag_only;              /* controller_turn sets the driver's CPU copy (rgb): not a command channel */
+    bool mirrors_only;                  /* the command channel cannot swap axes (an ST7701 on rgb) */
     esp_err_t (*touch_turn)(board_io_flip_t flip);        /* NULL: no touch controller */
     esp_err_t (*register_write)(uint8_t value);           /* MADCTL raw; NULL: none */
     esp_err_t (*store)(int degrees, const char *rotate_by);   /* NULL: nothing persists on this backend */

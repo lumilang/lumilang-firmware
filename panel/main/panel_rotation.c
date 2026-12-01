@@ -36,13 +36,15 @@ static bool choice_valid(const char *choice)
 
 static board_io_turners_t turners(void)
 {
-    return (board_io_turners_t) {s_port.controller_turn != NULL, s_port.flush_turns, s_port.copy_by_ppa};
+    return (board_io_turners_t) {s_port.controller_turn && !s_port.driver_flag_only, s_port.flush_turns, s_port.copy_by_ppa,
+                                 s_port.mirrors_only};
 }
 
-/* The path for `choice` on this backend; NULL, *reason why, where it has none. */
-static const char *path_for(const char *choice, const char **reason)
+/* The path for `choice` at `degrees` on this backend; NULL, *reason why, where it has none. */
+static const char *path_for(const char *choice, int degrees, const char **reason)
 {
-    return board_io_rotation_route(s_port.bus, choice, turners(), reason);
+    bool swaps = board_io_flip_turned(s_port.wiring, -degrees).swap_xy;
+    return board_io_rotation_route(s_port.bus, choice, turners(), swaps, reason);
 }
 
 static void log_line(void)
@@ -116,7 +118,7 @@ static void uncorrected_said(const pixel_fix_frame_t *frame, int degrees)
 /* Everything but storage; the state moves only once the hardware has. */
 static esp_err_t turn(int degrees, const char *choice)
 {
-    const char *reason = NULL, *path = path_for(choice, &reason);
+    const char *reason = NULL, *path = path_for(choice, degrees, &reason);
     if (!path) {
         ESP_LOGE(TAG, "rotation %d refused: %s", degrees, reason);
         return ESP_ERR_NOT_SUPPORTED;
@@ -166,7 +168,7 @@ void panel_rotation_start(const panel_rotation_port_t *port)
     s_controller = (board_io_flip_t) {false, false, false};
     if (turn(degrees, choice) != ESP_OK && turn(0, choice) != ESP_OK) {
         s_now.path = "none";
-        path_for(choice, &s_now.reason);
+        path_for(choice, 0, &s_now.reason);
         s_now.touch = board_io_touch_flip(port->wiring, port->touch_flipped, 0, 0);
     }
     s_started = true;
@@ -212,7 +214,7 @@ int panel_rotation_flush_rows(const lv_area_t *area, uint8_t *pixels, row_stretc
 bool panel_orient_live_capable(void)
 {
     const char *reason;
-    return s_started && path_for(s_rotate_by, &reason);
+    return s_started && path_for(s_rotate_by, s_now.degrees, &reason);
 }
 
 const char *panel_orient_choice(void)

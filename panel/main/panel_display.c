@@ -66,9 +66,9 @@ static lv_display_t          *s_lv_disp;
 static panel_config_t         s_cfg;
 /* Kept because the transfer-done callback is registered on it, and because
  * whether there is one at all is what tells a queued bus apart from a
- * framebuffer. NULL on an rgb bus, which has no command channel. */
+ * framebuffer. NULL on an rgb bus, which has no panel io. */
 static esp_lcd_panel_io_handle_t s_io;
-/* @req HW-70. Where a raw MADCTL goes: s_io on spi/i80/qspi, the DBI channel on dsi; none on rgb or e-paper. */
+/* @req HW-70. Where a raw MADCTL goes: s_io on spi/i80/qspi, the DBI channel on dsi; none on e-paper or rgb (st7701_bus()). */
 static esp_lcd_panel_io_handle_t s_command_io;
 /* The family board_io_screen_open() constructs (HW-65), chosen before the bus is opened. */
 static board_io_panel_kind_t s_kind;
@@ -150,11 +150,21 @@ static void dark_backlight(void *context, bool lit)
     panel_display_backlight(lit);
 }
 
+/* @req HW-70 @req HW-176. An ST7701 rgb panel's init bus, kept after boot: the IO expander's lines, else its GPIOs; NULL elsewhere. */
+static const st7701_port_t *st7701_bus(void)
+{
+    if (s_cfg.bus != PANEL_BUS_RGB || !board_io_st7701_wants(s_cfg.controller)) {
+        return NULL;
+    }
+    const st7701_port_t *expander = board_io_expander_lines_init_port();
+    return expander ? expander : board_io_st7701_gpio_port();
+}
+
 /* @req HW-176. The light for presence on or off: on a board whose backlight does not cut to true off the controller is blanked too. */
 void panel_display_light(bool lit)
 {
     static const st7701_dark_t HOOKS = {.draw = dark_draw, .frame_wait = dark_frame_wait, .backlight = dark_backlight};
-    if (!board_io_st7701_dark(s_cfg.id, board_io_expander_lines_init_port(), &HOOKS, !lit)) {
+    if (!board_io_st7701_dark(s_cfg.id, st7701_bus(), &HOOKS, !lit)) {
         panel_display_backlight(lit);
     }
 }
@@ -1252,9 +1262,13 @@ static void apply_board_holds(const panel_config_t *config)
 }
 
 /* @req HW-70. panel_rotation.c's way to the controller: the swap first, since a mirror before it mirrors the
- * wrong axis. An rgb driver may refuse both; panel_rotation.c says so and turns on the CPU. */
+ * wrong axis. An ST7701 on rgb mirrors on its init bus; any other rgb driver copies each pixel on the CPU for both. */
 static esp_err_t controller_turn(board_io_flip_t flip)
 {
+    const st7701_port_t *bus = st7701_bus();
+    if (bus) {
+        return board_io_st7701_mirror(bus, flip, s_cfg.bgr) ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+    }
     esp_err_t swap = esp_lcd_panel_swap_xy(s_panel, flip.swap_xy);
     return swap != ESP_OK ? swap : esp_lcd_panel_mirror(s_panel, flip.mirror_x, flip.mirror_y);
 }
@@ -1270,6 +1284,11 @@ static esp_err_t touch_turn(board_io_flip_t flip)
 
 static esp_err_t register_write(uint8_t value)
 {
+    const st7701_port_t *bus = st7701_bus();
+    if (bus) {
+        board_io_st7701_send(bus, &(st7701_op_t) {0x36, 1, {value}, 0}, 1);
+        return ESP_OK;
+    }
     return esp_lcd_panel_io_tx_param(s_command_io, 0x36, &value, 1);
 }
 
@@ -1356,6 +1375,7 @@ static void start_rotation(const panel_config_t *config, int span)
     }
     int stretched, squeezed;
     resolve_pixel_fix(config, &stretched, &squeezed);
+    const st7701_port_t *st7701 = st7701_bus();
     panel_rotation_port_t port = {
         .stretch_rows = stretched,
         .squeeze_columns = squeezed,
@@ -1371,8 +1391,10 @@ static void start_rotation(const panel_config_t *config, int span)
 #endif
         .buffer_bytes = (size_t) span * (size_t) draw_buffer_lines(config, span) * DRAW_BYTES_PER_PIXEL,
         .controller_turn = controller_turn,
+        .driver_flag_only = config->bus == PANEL_BUS_RGB && !st7701,
+        .mirrors_only = st7701 != NULL,
         .touch_turn = s_touch ? touch_turn : NULL,
-        .register_write = s_command_io ? register_write : NULL,
+        .register_write = s_command_io || st7701 ? register_write : NULL,
         .store = store_rotation,
     };
     panel_rotation_start(&port);

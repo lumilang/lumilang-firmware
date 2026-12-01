@@ -1,4 +1,4 @@
-/* @req HW-70 @req HW-93 @req HW-191. Area, pixel order and touch for every rotation, the touch-only keys; the path choice and the log line; the PPA blocks.
+/* @req HW-70 @req HW-93 @req HW-191. Area, pixel order and touch for every rotation, the touch-only keys; the path choice per rotation and the log line; the PPA blocks.
  * cc -Wall -Wextra -Werror -o test_board_io_orient test_board_io_orient.c ../board_io_orient.c -I../include */
 #include "board_io_orient.h"
 
@@ -439,11 +439,11 @@ static void modes_are_the_paths_a_backend_takes_as_themselves(void)
         board_io_turners_t turners;
         const char *want;
     } CASES[] = {
-        {"spi", {true, true, false}, "auto,controller,cpu"}, {"dsi", {true, true, false}, "auto,controller,cpu"},
-        {"dsi", {true, true, true}, "auto,controller,cpu,ppa"}, {"rgb", {false, true, false}, "auto,cpu"},
-        {"epd", {true, false, false}, "auto,controller"},    {"epd", {true, true, false}, "auto,controller"},
-        {"spi", {true, false, false}, "auto,controller"},    {"rgb", {false, false, false}, ""},
-        {"spi", {false, false, false}, ""},
+        {"spi", {true, true, false, false}, "auto,controller,cpu"},  {"dsi", {true, true, false, false}, "auto,controller,cpu"},
+        {"dsi", {true, true, true, false}, "auto,controller,cpu,ppa"}, {"rgb", {false, true, false, false}, "auto,cpu"},
+        {"epd", {true, false, false, false}, "auto,controller"},      {"epd", {true, true, false, false}, "auto,controller"},
+        {"spi", {true, false, false, false}, "auto,controller"},      {"rgb", {false, false, false, false}, ""},
+        {"spi", {false, false, false, false}, ""},                    {"rgb", {true, true, false, true}, "auto,controller,cpu"},
     };
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         char modes[32];
@@ -451,23 +451,45 @@ static void modes_are_the_paths_a_backend_takes_as_themselves(void)
         CHECK(!strcmp(modes, CASES[index].want), "%s offers '%s', not '%s'", CASES[index].bus, modes, CASES[index].want);
     }
     const char *reason;
-    CHECK(!board_io_rotation_route("rgb", "auto", (board_io_turners_t) {false, false, false}, &reason), "no way to turn: no path");
+    CHECK(!board_io_rotation_route("rgb", "auto", (board_io_turners_t) {false, false, false, false}, false, &reason), "no way to turn: no path");
 }
 
 /* A choice that runs as another path says why: the bus has no PPA copy, the PPA did not register, or no command channel. */
 static void a_choice_that_fell_back_says_why(void)
 {
-    const board_io_turners_t none = {true, true, false};
-    const char *reason, *path = board_io_rotation_route("rgb", "ppa", none, &reason);
+    const board_io_turners_t none = {true, true, false, false};
+    const char *reason, *path = board_io_rotation_route("rgb", "ppa", none, false, &reason);
     CHECK(!strcmp(path, "cpu") && !strcmp(board_io_rotation_why("rgb", "ppa", path), "bus"), "ppa on rgb: cpu, bus");
-    path = board_io_rotation_route("dsi", "ppa", none, &reason);
+    path = board_io_rotation_route("dsi", "ppa", none, false, &reason);
     CHECK(!strcmp(path, "cpu") && !strcmp(board_io_rotation_why("dsi", "ppa", path), "ppa"), "ppa on dsi without a client: cpu, ppa");
-    path = board_io_rotation_route("dsi", "ppa", (board_io_turners_t) {true, true, true}, &reason);
+    path = board_io_rotation_route("dsi", "ppa", (board_io_turners_t) {true, true, true, false}, false, &reason);
     CHECK(!strcmp(path, "ppa") && !board_io_rotation_why("dsi", "ppa", path), "ppa honoured says nothing");
-    path = board_io_rotation_route("rgb", "controller", (board_io_turners_t) {false, true, false}, &reason);
+    path = board_io_rotation_route("rgb", "controller", (board_io_turners_t) {false, true, false, false}, false, &reason);
     CHECK(!strcmp(path, "cpu") && !strcmp(board_io_rotation_why("rgb", "controller", path), "controller"), "controller with no channel");
     CHECK(!board_io_rotation_why("dsi", "auto", "ppa") && !board_io_rotation_why("dsi", "", "cpu") && !board_io_rotation_why("dsi", NULL, "cpu"),
           "auto and none are never a fall back");
+}
+
+/* An ST7701 on rgb mirrors by command at 0 and 180; a quarter turn needs a swap, so it runs on the CPU, by any wiring. */
+static void a_mirroring_controller_takes_the_turns_without_a_swap(void)
+{
+    const board_io_turners_t st7701 = {true, true, false, true};
+    for (int swapped_wiring = 0; swapped_wiring < 2; swapped_wiring++) {
+        for (size_t index = 0; index < sizeof DEGREES / sizeof DEGREES[0]; index++) {
+            bool swaps = board_io_flip_turned((board_io_flip_t) {swapped_wiring, true, false}, -DEGREES[index]).swap_xy;
+            const char *reason = NULL, *path = board_io_rotation_route("rgb", "auto", st7701, swaps, &reason);
+            const char *want = swaps ? "cpu" : "controller";
+            CHECK(!strcmp(path, want), "wiring swapped %d, %d degrees: %s (%s), not %s", swapped_wiring, DEGREES[index], path, reason, want);
+            path = board_io_rotation_route("rgb", "controller", st7701, swaps, &reason);
+            CHECK(!strcmp(path, want) && (!swaps || strstr(reason, "swap")), "rotby=controller at %d: %s (%s)", DEGREES[index], path, reason);
+        }
+    }
+    const char *reason = NULL;
+    CHECK(!strcmp(board_io_rotation_route("rgb", "cpu", st7701, false, &reason), "cpu"), "rotby=cpu stays the CPU beside an ST7701");
+    CHECK(!strcmp(board_io_rotation_route("rgb", "auto", (board_io_turners_t) {false, true, false, false}, false, &reason), "cpu") &&
+              strstr(reason, "no command channel"), "an rgb panel without a command channel turns on the CPU: %s", reason);
+    CHECK(!strcmp(board_io_rotation_route("spi", "auto", (board_io_turners_t) {true, true, false, false}, true, &reason), "controller"),
+          "a controller that swaps keeps its quarter turns");
 }
 
 /* @req HW-93. The rectangles the Tab5 stalled on (draw_bitmap's x,y-x,y with exclusive ends) are the ones IDF v6.1 leaves unguarded. */
@@ -667,6 +689,7 @@ int main(void)
     paths_and_the_line();
     modes_are_the_paths_a_backend_takes_as_themselves();
     a_choice_that_fell_back_says_why();
+    a_mirroring_controller_takes_the_turns_without_a_swap();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

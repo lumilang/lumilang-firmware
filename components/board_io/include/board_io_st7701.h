@@ -1,8 +1,10 @@
-/* @req HW-31 @req HW-89 @req HW-176 */
+/* @req HW-31 @req HW-70 @req HW-89 @req HW-176 */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "board_io_orient.h"
 
 /* One step of the ST7701 init: a command, its parameters, then a pause. */
 typedef struct {
@@ -52,8 +54,15 @@ void board_io_st7701_send(const st7701_port_t *port, const st7701_op_t *steps, i
 /* @req HW-31. `board`'s sequence over `port`, then MADCTL with the BGR bit when `bgr`; the ops sent. */
 int board_io_st7701_send_init(const st7701_port_t *port, const char *board, bool bgr);
 
+/* @req HW-70. `flip`'s mirrors over `port`: SDIR's SS in bank 0 for x, MADCTL's ML beside the BGR bit for y, ending in
+ * the command set. False and nothing sent where `flip` swaps, which the controller cannot. */
+bool board_io_st7701_mirror(const st7701_port_t *port, board_io_flip_t flip, bool bgr);
+
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
 /* pins: cs, sck, sda; board_io_st7701_send_init() over them. */
 esp_err_t board_io_st7701_init(const int pins[3], const char *board, bool bgr);
+
+/* @req HW-70. The GPIO bus board_io_st7701_init() last sent over, kept for runtime commands; NULL before one did. */
+const st7701_port_t *board_io_st7701_gpio_port(void);
 #endif
