@@ -31,6 +31,11 @@ static const char *TAG = "plugins";
 #define CAT_MAX   2048
 #define SETS_MAX  8
 
+/* A phone sets this: it follows no firmware set, so device.json is not asked for. @req APP-16 */
+#ifndef STORE_APPS_ONLY
+#define STORE_APPS_ONLY 0
+#endif
+
 /* Store apps this screen lists: PluginFS holds no more entries than this, so a board can install no more. */
 #define APPS_MAX  ((int) CAP_PLUGINS_MAX)
 
@@ -601,7 +606,7 @@ static void fetch_job(void *arg)
         return;
     }
     size_t got = 0;
-    esp_err_t status = cap_https_get(url, doc, CAT_MAX, &got);
+    esp_err_t status = STORE_APPS_ONLY ? ESP_OK : cap_https_get(url, doc, CAT_MAX, &got);
     if (status != ESP_OK) {
         /* Named, not swallowed - and the naming goes further than it used to.
          * "the store is unreachable" and "the store sent something too big"
@@ -630,6 +635,8 @@ static void fetch_job(void *arg)
          * (~/research/verify-store-remote.md #1.4). @req PLG-20 */
         job->nsets = 0;
         job->phase = FAILED;
+    } else if (STORE_APPS_ONLY) {
+        job->phase = READY;
     } else {
         doc[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
         parse(doc, job);
