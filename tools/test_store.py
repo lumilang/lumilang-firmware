@@ -631,6 +631,16 @@ def test_no_android_package_is_published_or_kept_twice():
     check("pages-inputs leaves every APK out", all(f"!artifacts/{name}/" in kept.split() for name in packages), kept)
 
 
+# @req CI-29
+def test_the_development_package_is_built_under_the_login_checks():
+    """The step that masks the login and reads the build's log is the only one that builds panel-dev.apk."""
+    workflow = ci_workflow.load(ROOT)
+    builds = [step["run"] for job in workflow["jobs"].values() for step in ci_workflow.steps(job)
+              if "PANEL_DEV_PYTHON=" in str(step.get("run", "")) and "android/mkapk.py" in step["run"]]
+    check("one step builds the development APK, masks the login and reads the build's log", len(builds) == 1 and all(
+        part in builds[0] for part in ('::add-mask::$APK_MQTT_PASS', '>> "$log"', 'grep -qF -f - "$log"')), f"{len(builds)} steps")
+
+
 def test_an_esp32p4_channel_names_its_table_and_no_other_does():
     """OTA-11: a set channel for the P4 names the P4's table, so a P4 on the S3's table refuses it before any download;
     every other target's names none, as every channel did before."""
@@ -785,6 +795,7 @@ def main():
                test_the_android_app_preinstalls_the_apps_it_can_open,
                test_a_published_android_library_holds_no_dev_entry,
                test_no_android_package_is_published_or_kept_twice,
+               test_the_development_package_is_built_under_the_login_checks,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
