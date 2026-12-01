@@ -1003,9 +1003,13 @@ static void case_app(void)
     static char source[1024];
     snprintf(source, sizeof source,
              "import lumilang\n"
-             "reply = lumilang.http.request('GET', 'http://127.0.0.1:%d/fixture/AVTransport.GetTransportInfo.xml')\n"
+             "reply = lumilang.http.request('GET', 'http://127.0.0.1:%d/slow/AVTransport.GetTransportInfo.xml')\n"
              "stream = lumilang.xml.stream(['/Envelope/Body/GetTransportInfoResponse/CurrentTransportState'])\n"
-             "found = [value for index, value, cut in stream.feed(reply.read(1024))]\n"
+             "found = []\n"
+             "chunk = reply.read(1024)\n"
+             "while chunk:\n"
+             "    found = found + [value for index, value, cut in stream.feed(chunk)]\n"
+             "    chunk = reply.read(1024)\n"
              "reply.close()\n"
              "print('fetched', found)\n"
              "lumilang.set(state=found[0], stdin=len(lumilang.stdin.read(4)))\n"

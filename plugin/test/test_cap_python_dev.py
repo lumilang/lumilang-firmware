@@ -81,19 +81,22 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def chunked(self):
+        slow = self.path.startswith("/slow/")   # a slow runner: the first piece arrives alone, the rest 0.3 s later
         if self.path == "/big.json":
             items = (b'{"id": %d, "name": "item %d"}' % (number, number) for number in range(BIG_JSON_ITEMS))
             pieces = [b'{"items": [', *(b"," + item if number else item for number, item in enumerate(items)),
                       b'], "count": %d, "ok": true}' % BIG_JSON_ITEMS]
         else:
-            body = (FIXTURES / self.path[len("/fixture/"):]).read_bytes()
+            body = (FIXTURES / self.path.split("/", 2)[2]).read_bytes()
             pieces = [body[start:start + 50] for start in range(0, len(body), 50)]
         self.send_response(200)
         self.send_header("Content-Type", "application/json" if self.path == "/big.json" else "text/xml")
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        for piece in pieces:
+        for number, piece in enumerate(pieces):
             self.wfile.write(b"%x\r\n" % len(piece) + piece + b"\r\n")
+            if slow and number == 0:
+                time.sleep(0.3)
         self.wfile.write(b"0\r\n\r\n")
         return None
 
@@ -111,7 +114,7 @@ class Server(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         Server.seen.append((self.command, self.path, dict(self.headers)))
-        if self.path.startswith("/fixture/") or self.path == "/big.json":   # PLG-121: chunked, as a Sonos answers
+        if self.path.startswith(("/fixture/", "/slow/")) or self.path == "/big.json":   # PLG-121: chunked, as a Sonos answers
             return self.chunked()
         if self.path == "/big":
             return self.big()
