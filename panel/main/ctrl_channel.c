@@ -966,6 +966,11 @@ static void health_append_presence(char *out, size_t size, size_t *at)
                   (unsigned) panel_present_since_seconds(), (unsigned) boot_ms, (unsigned) recent_ms);
 }
 
+#if PANEL_FRAME_FIGURES
+/* A host that presents the frames itself says how they reach its screen: appends fields, returns their bytes. */
+size_t frame_figures_health(char *out, size_t room);
+#endif
+
 /* The health line; `published`: up/health's, whose cpu counts from the previous up/health. */
 static bool health_build(char *out, size_t size, bool published)
 {
@@ -1020,6 +1025,9 @@ static bool health_build(char *out, size_t size, bool published)
                   ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,\"flushes\":%u",
                   (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,
                   (unsigned) perf.read_gap_ms, (unsigned) perf.flushes);
+#if PANEL_FRAME_FIGURES
+    at += frame_figures_health(out + at, room - at);
+#endif
 
     /* plug_override: absent-in-substance (an empty string) when nothing is
      * overridden, otherwise the overridden plugin ids and a digest of the
