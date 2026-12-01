@@ -128,8 +128,10 @@ def refresh():
         print('unreachable', len(name), error if isinstance(error, OSError) else 'ValueError')
         offline(f'{name} antwortet nicht')
         return
-    if lumilang.get('vdrag') == 1:
-        del shown['vol']   # the finger on the fader wins until it lifts
+    heard = (here[0], shown['vol'])
+    if lumilang.get('vdrag') == 1 or heard == seen.get('vol'):
+        del shown['vol']   # an unchanged answer would undo a fader lift whose verb is still queued
+    seen['vol'] = heard
     lumilang.set(**shown)
     if printed != seen['printed']:   # one line per change, for whoever watches the log
         print('shown', printed)
@@ -146,13 +148,19 @@ def tapped(what, work):
         work(host)
     except (OSError, ValueError) as error:
         print('refused', what, error if isinstance(error, OSError) else 'ValueError')
+        seen.pop('vol', None)   # the speaker kept its volume: the next refresh shows it again
         lumilang.set(note=f'{error}')
     refresh()
 
 
+def toggle(host):
+    # The speaker's state decides: a poll older than the tap may have put the document's `play` back.
+    playing = soap(host, AV_TRANSPORT, 'GetTransportInfo', names=['CurrentTransportState'])[0] == 'PLAYING'
+    soap(host, AV_TRANSPORT, 'Pause' if playing else 'Play', '' if playing else '<Speed>1</Speed>')
+
+
 def play():
-    wished = lumilang.get('play') == 1
-    tapped('play', lambda host: soap(host, AV_TRANSPORT, 'Play' if wished else 'Pause', '<Speed>1</Speed>' if wished else ''))
+    tapped('play', toggle)
 
 
 def next_track():

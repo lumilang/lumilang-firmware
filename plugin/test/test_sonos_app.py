@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import urllib.request
 from pathlib import Path
 
@@ -149,6 +150,30 @@ def printed_names_nothing(log: Path) -> None:
     check("no printed line holds a room name, a title or an address", not leaked, str(leaked))
 
 
+def a_tap_while_the_speaker_is_asked_stands() -> None:
+    """The app's script against a stand-in lumilang and speaker: a poll older than the finger must not decide a tap."""
+    keys, sent = {}, []
+    lumilang = types.ModuleType("lumilang")
+    lumilang.get, lumilang.set = keys.get, lambda **values: keys.update(values)
+    lumilang.on = lumilang.every = lambda *_: None
+    lumilang.ssdp = types.SimpleNamespace(search=lambda *_: [])
+    script = {}
+    sys.modules["lumilang"] = lumilang
+    try:
+        exec(compile(APP.read_text(), str(APP), "exec"), script)
+    finally:
+        del sys.modules["lumilang"]
+    script["rooms"][:] = [["Muster", ""]]
+    script["soap"] = lambda host, service, action, *rest, **named: sent.append(action) or ["PLAYING"]
+    script["playing_now"] = lambda name, host: ({"play": 1, "status": "Spielt", "vol": 20}, "")
+    script["refresh"]()
+    keys.update(vol=40)   # a fader lift; a play tap too, but an older poll has put `play` back to 1
+    script["refresh"]()   # before either verb is handled
+    check("a fader lift stands until its verb is handled", keys["vol"] == 40, str(keys["vol"]))
+    script["play"]()
+    check("a play tap pauses a playing speaker whatever the document's play holds", "Pause" in sent and "Play" not in sent, str(sent))
+
+
 def drive(panel, ports, ssdp_port, speakers, log: Path):
     """Each step judged, the mock stopped after `room` and started again after `offline`; the steps seen."""
     steps = []
@@ -170,6 +195,7 @@ def drive(panel, ports, ssdp_port, speakers, log: Path):
 
 
 def main() -> int:
+    a_tap_while_the_speaker_is_asked_stands()
     ports, ssdp_port = [free_port(), free_port()], free_port(socket.SOCK_DGRAM)
     with tempfile.TemporaryDirectory() as scratch:
         binary = build(Path(scratch), ssdp_port)

@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "sonos-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "Sonos",
   "kind": "python",
   "document": "sonos_app.lumi.json",

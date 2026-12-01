@@ -584,17 +584,38 @@ def test_a_psram_set_names_the_image_its_target_builds():
 
 
 # @req OTA-1
-def test_the_android_app_preinstalls_only_apps_it_can_open():
-    """PLG-103: the APK carries no network app, whose session worker the Android build lacks (PLG-124)."""
+def test_the_android_app_preinstalls_the_apps_it_can_open():
+    """PLG-103, APP-9: every Android build carries the app session worker, so a network app is preinstalled too."""
     sys.path.insert(0, str(ROOT / "android"))
     import mkapk
     with tempfile.TemporaryDirectory() as scratch:
         mkapk.BUILD = Path(scratch)
         carried = mkapk.seed_apps_source(plugc.resolve(["python-host"]), "seed").read_text()
     seeded = sorted(re.findall(r'^    \{"([a-z0-9-]+)", ', carried, re.MULTILINE))
-    openable = sorted(pid for pid, app in plugc.python_apps().items() if not plugc.network_granted(app))
-    check("the APK preinstalls the apps it can open, no network app among them", "flappy" in seeded and seeded == openable,
-          f"preinstalled {seeded}")
+    check("the APK preinstalls every python app, the network-granted Sonos among them",
+          "sonos-app" in seeded and seeded == sorted(plugc.python_apps()), f"preinstalled {seeded}")
+
+
+# @req APP-9
+def test_a_published_android_library_holds_no_dev_entry():
+    """APP-9, DEV-49: only a development library holds the PY* lines' entry, and it must; any other is removed and refused."""
+    sys.path.insert(0, str(ROOT / "android"))
+    import mkapk
+    with tempfile.TemporaryDirectory() as scratch:
+        for development, held, refused in ((False, b"cap_python_dev_line", True), (False, b"cap_python_lend_network", False),
+                                           (True, b"cap_python_dev_line cap_python_dev_arm", False), (True, b"cap_python_lend_network", True)):
+            library = Path(scratch) / "libpanel.so"
+            library.write_bytes(b"\x7fELF " + held + b" ")
+            was, mkapk.DEV = mkapk.DEV, development
+            try:
+                mkapk.check_library(library)
+                said = False
+            except mkapk.Refused:
+                said = True
+            finally:
+                mkapk.DEV = was
+            check(f"a {'development' if development else 'published'} library holding {held.decode()} is "
+                  f"{'refused and removed' if refused else 'kept'}", said == refused and library.exists() != refused)
 
 
 def test_an_esp32p4_channel_names_its_table_and_no_other_does():
@@ -748,7 +769,8 @@ def main():
                test_the_sonos_app_is_listed_with_its_network_grant,
                test_python_host_reads_the_lead_plugc_writes,
                test_a_psram_set_names_the_image_its_target_builds,
-               test_the_android_app_preinstalls_only_apps_it_can_open,
+               test_the_android_app_preinstalls_the_apps_it_can_open,
+               test_a_published_android_library_holds_no_dev_entry,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
