@@ -2,7 +2,8 @@
  * Propose, ask, keep or revert, and the report each verdict leaves. NVS "setuprvt" holds the trial (pend, boots,
  * src, in, why, stay), the digests of the configurations last kept and last refused (kept, refused; kfw the firmware
  * and kid the board that wrote kept; ksrc grandfathered when an update kept it, skipped when the person did) and the
- * probe's install marker (fresh), "screenq" the reports (r0..r2, next, dropped), "prefs" share and the panel's random id (pid). */
+ * probe's install marker (fresh), "screenq" the reports (r0..r2, next, dropped), "prefs" share, confirm (1: skip, DEV-29)
+ * and the panel's random id (pid). */
 #include "screen_confirm.h"
 
 #include <stdio.h>
@@ -181,6 +182,37 @@ static bool witnessed(const confirm_ask_t *ask)
     return ask->input != CONFIRM_BENCH && ask->input != CONFIRM_SKIPPED;
 }
 
+/* @req DEV-29. confirm=skip: `config` kept with nobody asked, as `screen skip` keeps one. */
+static void kept_untried(const panel_config_t *config)
+{
+    digest_note("kept", config);
+    panel_nvs_text_set(TRIAL, "ksrc", "skipped");
+}
+
+/* The configuration a restore just put back, kept untried. */
+static void restored_untried(void)
+{
+    panel_config_t *config = malloc(sizeof(*config));   /* off the stack: the caller may be the broker's task */
+    if (config && panel_config_load(config) == ESP_OK && config->id[0]) {
+        kept_untried(config);
+    }
+    free(config);
+}
+
+bool screen_confirm_skipping(void)
+{
+    return panel_nvs_byte_get(PREFERENCES, "confirm", 0) != 0;
+}
+
+void screen_confirm_skip(bool on)
+{
+    if (on) {
+        panel_nvs_byte_set(PREFERENCES, "confirm", 1);
+    } else {
+        panel_nvs_erase(PREFERENCES, "confirm");
+    }
+}
+
 /* An update over the air from an image that kept no digest: the configuration it ran is kept, never tested unattended. */
 static void grandfather(const panel_config_t *config)
 {
@@ -231,6 +263,10 @@ static void install_trial(bool fresh)
         grandfather(&config);
         return;
     }
+    if (screen_confirm_skipping()) {
+        kept_untried(&config);
+        return;
+    }
     bool stay = !fresh && kept_board(&config) == 1;
     if (panel_config_previous(&config) != ESP_OK || !digest_is("kept", &config)) {
         panel_config_forget_previous();
@@ -245,6 +281,8 @@ esp_err_t panel_settings_propose(const panel_config_t *config, const char *sourc
 {
     bool pending = trial_pending();
     bool asks = changes_asking_fields(config);   /* @req HW-143: a change of fields that cannot disable the panel is just stored */
+    bool skipped = asks && screen_confirm_skipping();   /* @req DEV-29 */
+    asks = asks && !skipped;
     /* On trial, panelprev already holds the last confirmed one: keeping the proposal there would lose it. */
     esp_err_t outcome = pending ? ESP_OK : panel_config_keep_previous();
     if (outcome != ESP_OK) {
@@ -259,6 +297,12 @@ esp_err_t panel_settings_propose(const panel_config_t *config, const char *sourc
             trial_end();
         }
         return outcome;
+    }
+    if (skipped) {
+        if (pending) {
+            trial_end();
+        }
+        kept_untried(config);
     }
     if (live && asks) {
         panel_confirm_wake();
@@ -287,7 +331,8 @@ static __attribute__((noinline)) void report_restored_trial(void)
 esp_err_t screen_confirm_restore(char *id, size_t size)
 {
     bool pending = trial_pending();
-    bool asks = !pending && restore_asks();   /* @req HW-143: back over fields that cannot disable the panel needs no trial */
+    bool skipped = screen_confirm_skipping();   /* @req DEV-29: the way back when the glass is blank, asking nobody */
+    bool asks = !pending && !skipped && restore_asks();   /* @req HW-143: back over fields that cannot disable the panel needs no trial */
     if (pending && screen_confirm_sharing()) {
         report_restored_trial();
     }
@@ -297,6 +342,9 @@ esp_err_t screen_confirm_restore(char *id, size_t size)
     esp_err_t outcome = panel_config_restore(id, size);
     if (pending ? outcome == ESP_OK : asks && outcome != ESP_OK) {
         trial_end();
+    }
+    if (skipped && outcome == ESP_OK) {
+        restored_untried();
     }
     return outcome;
 }

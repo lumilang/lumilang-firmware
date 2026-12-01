@@ -2,7 +2,7 @@
 /* @req DEV-29
  *
  * PROD-BLOCKER - the setup line over the debug broker, for development
- * boards only: disp/<id>/dn/setup/line and dn/setup/restore in, up/setup out.
+ * boards only: disp/<id>/dn/setup/line (a line, or show) and dn/setup/restore in, up/setup out.
  * Compiled only with PANEL_MQTT_OTA, and gated on its per-board approval;
  * every other image links the stubs. panel_setup_mqtt.c says what it
  * refuses; screen_confirm.c how a configuration it wrote is kept or reverted.

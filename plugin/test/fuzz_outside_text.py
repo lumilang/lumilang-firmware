@@ -47,7 +47,7 @@ TARGETS = {
                    [b"\x00\x00\x16\x02\x01\x06\x05\x03\x1a\x18\x34\x12\x05\x09ATC1\x06\x16\xd2\xfc\x40\x02\xc4"
                     b"\x01\x04\x05\x04\xff\x4c\x00\x01"]),
     "setup_line": ([PANEL_TEST / "fuzz_setup_line.c", MAIN / "pixel_fix.c", MAIN / "pixel_strips.c", MAIN / "row_stretch.c",
-                    MAIN / "wake_line.c", MAIN / "hex_text.c"]
+                    MAIN / "wake_line.c", MAIN / "hex_text.c", MAIN / "part_attach.c"]
                    + [BOARD_IO / f"board_io_{name}.c" for name in ("st7701", "orient", "power", "wake", "out", "part", "line", "verdict")]
                    + [HOST / "fakes" / "fake_cap_keep.c", HOST / "platform" / "fake_uart.c", HOST / "core" / "host_shim.c",
                       HOST / "core" / "host_tasks.c", BOARD_FINGERPRINT / "bfp_core.c"],

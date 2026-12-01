@@ -42,6 +42,7 @@
 #include "board_io_orient.h"
 #include "board_io_out.h"
 #include "board_io_part.h"
+#include "part_attach.h"
 #include "wake_line.h"
 #include "board_io_power.h"
 #include "board_io.h"
@@ -562,10 +563,11 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
     }
 }
 
+#define TEXT_KINDS (1u << F_STR | 1u << F_SHAPE | 1u << F_EPD | 1u << F_PATH | 1u << F_PIXEL_BY | 1u << F_COPY | BOARD_TEXT_KINDS)
+
 /* How many bytes of panel_config_t a field's value spans. */
 static size_t field_span(const setup_field_t *field)
 {
-    static const uint32_t TEXT_KINDS = 1u << F_STR | 1u << F_SHAPE | 1u << F_EPD | 1u << F_PATH | 1u << F_PIXEL_BY | 1u << F_COPY | BOARD_TEXT_KINDS;
     if (TEXT_KINDS >> field->kind & 1u) {
         return field->count;
     }
@@ -583,6 +585,27 @@ static bool field_unsaid(const panel_config_t *config, const panel_config_t *bla
     bool always = field->off == offsetof(panel_config_t, id) || field->kind == F_BUS ||
                   field->off == offsetof(panel_config_t, width) || field->off == offsetof(panel_config_t, height);
     return !always && !memcmp((const char *) config + field->off, (const char *) blank + field->off, field_span(field));
+}
+
+/* @req DEV-29. The fields a stored board takes in place, without a restart; the extra I2C buses join here. */
+static const char *const LIVE_KEYS[] = {"part"};
+
+/* Whether `config` differs from `was` only in LIVE_KEYS' fields; a text compares to its end, never past it. */
+static bool changes_live(const panel_config_t *config, const panel_config_t *was)
+{
+    for (size_t index = 0; index < NFIELDS; index++) {
+        const setup_field_t *field = &FIELDS[index];
+        const char *now = (const char *) config + field->off, *before = (const char *) was + field->off;
+        bool same = TEXT_KINDS >> field->kind & 1u ? !strncmp(now, before, field->count) : !memcmp(now, before, field_span(field));
+        bool live = false;
+        for (size_t key = 0; key < sizeof(LIVE_KEYS) / sizeof(LIVE_KEYS[0]); key++) {
+            live |= !strcmp(field->key, LIVE_KEYS[key]);
+        }
+        if (!same && !live) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static int list_word(char *out, size_t size, const setup_field_t *field, const int *number)
@@ -670,9 +693,9 @@ static int field_refused(const char *what, const char *key)
 static bool not_a_field(const char *key)
 {
 #if PANEL_DEV_PYTHON
-    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "devpy"};
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "confirm", "devpy"};
 #else
-    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp"};
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "confirm"};
 #endif
     for (size_t other = 0; other < sizeof(OTHERS) / sizeof(OTHERS[0]); other++) {
         if (!strcmp(key, OTHERS[other])) {
@@ -952,8 +975,8 @@ static bool setup_wifi(const char *args, char *ssid, char *pass, bool *have)
     return false;
 }
 
-/* The success answer: what changed, the pass only as pass=***. */
-static void setup_said(const panel_config_t *config, const char *changed, const char *ssid, bool pass)
+/* The success answer: what changed, the pass only as pass=***, and whether it took effect now or after a restart. */
+static void setup_said(const panel_config_t *config, const char *changed, const char *ssid, bool pass, bool live)
 {
     char word[3 * 32 + 3] = "null";
     if (ssid) {
@@ -962,14 +985,15 @@ static void setup_said(const panel_config_t *config, const char *changed, const 
         strlcat(word, "\"", sizeof(word));
     }
     emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"panel\":\"%dx%d\","
-         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"note\":\"saved. Restarting into it - the screen "
-         "comes up on the next boot and asks to be confirmed on the glass.\"}", config ? config->id : "", config ? config->width : 0, config ? config->height : 0,
-         changed, ssid ? (*changed ? " ssid" : "ssid") : "", pass ? " pass=***" : "", word);
-    ESP_LOGI(TAG, "stored%s%s - restarting", config ? " a configuration" : "", ssid ? " and Wi-Fi" : "");
+         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
+         config ? config->width : 0, config ? config->height : 0, changed, ssid ? (*changed ? " ssid" : "ssid") : "",
+         pass ? " pass=***" : "", word, live ? "live" : "restart",
+         live ? "saved and applied; the parts it names are attached now." : "saved. Restarting into it.");
+    ESP_LOGI(TAG, "stored%s%s - %s", config ? " a configuration" : "", ssid ? " and Wi-Fi" : "", live ? "applied live" : "restarting");
 }
 
 /* Stores config (NULL: the line changed no board field) and the line's Wi-Fi, and says so; false when it did not. */
-static bool setup_store(const panel_config_t *config, const char *args, const char *changed)
+static bool setup_store(const panel_config_t *config, const char *args, const char *changed, bool live)
 {
     char ssid[33], pass[65];
     bool wifi;
@@ -991,7 +1015,7 @@ static bool setup_store(const panel_config_t *config, const char *args, const ch
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
         return false;
     }
-    setup_said(config, changed, wifi ? ssid : NULL, arg(args, "pass") != NULL);
+    setup_said(config, changed, wifi ? ssid : NULL, arg(args, "pass") != NULL, live);
     return true;
 }
 
@@ -1014,6 +1038,18 @@ static bool remote_wifi_refused(const char *args)
     }
     emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"Wi-Fi over MQTT\",\"field\":\"%s\",\"note\":\"nothing "
          "was changed. A network is set on the glass, the console or the page.\"}", ssid ? "ssid" : "pass");
+    return true;
+}
+
+/* @req DEV-29. `confirm=` takes skip or ask; anything else is refused before the line stores. */
+static bool confirm_refused(const char *args)
+{
+    char *word = arg(args, "confirm");
+    if (!word || !strcmp(word, "skip") || !strcmp(word, "ask")) {
+        return false;
+    }
+    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"confirm takes skip or ask\",\"field\":\"confirm\","
+         "\"note\":\"nothing was changed.\"}");
     return true;
 }
 #if PANEL_DEV_PYTHON
@@ -1044,7 +1080,8 @@ static bool setup_dev_python(const char *args)
 }
 #endif
 
-/* `share=0|1` (@req HW-72) and `fp=skipped` (HW-51's NVS fp/state): the page's choices, not the board's; whether any came. */
+/* `share=0|1` (@req HW-72), `fp=skipped` (HW-51's NVS fp/state) and `confirm=skip|ask` (DEV-29): choices, not the board's
+ * wiring; whether any came. confirm= is stored first, so the fields beside it are already under it. */
 static bool setup_choices(const char *args)
 {
     char *share = arg(args, "share");
@@ -1052,6 +1089,11 @@ static bool setup_choices(const char *args)
         screen_confirm_share(share[0] == '1');
     }
     bool said = share != NULL;
+    char *confirm = arg(args, "confirm");
+    if (confirm) {
+        screen_confirm_skip(!strcmp(confirm, "skip"));
+        said = true;
+    }
     char *fingerprint = arg(args, "fp");
     if (fingerprint && !strcmp(fingerprint, "skipped")) {
         panel_nvs_text_set("fp", "state", "skipped");
@@ -1063,17 +1105,17 @@ static bool setup_choices(const char *args)
 }
 
 /* Stores what the line changed as a proposal the glass confirms, the one replaced kept for `setup restore`. @req DEV-29 @req HW-73 */
-static bool setup_commit(panel_config_t *config, int field_count, const char *args, const char *changed)
+static bool setup_commit(panel_config_t *config, int field_count, const char *args, const char *changed, bool live)
 {
     strlcpy(config->src, s_say ? "mqtt" : "serial", sizeof(config->src));   /* @req DEV-28 */
     config->rotation = config->rotation < 0 ? config->rotation_mount : config->rotation;   /* @req HW-70: unsaid is as mounted */
     bool chosen = setup_choices(args);
     if (chosen && field_count == 0 && !arg(args, "ssid")) {
-        emit("{\"t\":\"setup\",\"stored\":true,\"share\":%s,\"note\":\"saved; nothing about the board changed.\"}",
-             screen_confirm_sharing() ? "true" : "false");
+        emit("{\"t\":\"setup\",\"stored\":true,\"share\":%s,\"confirm\":\"%s\",\"note\":\"saved; nothing about the board changed.\"}",
+             screen_confirm_sharing() ? "true" : "false", screen_confirm_skipping() ? "skip" : "ask");
         return false;
     }
-    return setup_store(field_count > 0 ? config : NULL, args, changed);
+    return setup_store(field_count > 0 ? config : NULL, args, changed, live);
 }
 
 /* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. */
@@ -1119,7 +1161,14 @@ static bool length_kept(char **args)
     return true;
 }
 
-/* Whether the line's fields over `was` (or the defaults) were stored. Out of line: its frame stays off restore's path. */
+/* @req DEV-29. Whether a line over a stored `was` takes effect without a restart: no Wi-Fi, only parts, each attachable live. */
+static bool applies_live(const char *args, const panel_config_t *config, const panel_config_t *was)
+{
+    return !arg(args, "ssid") && !arg(args, "pass") && changes_live(config, was) && part_attach_live(was->parts, config->parts);
+}
+
+/* Whether the line's fields over `was` (or the defaults) were stored and need a restart; a part-only change is applied here
+ * instead (DEV-29). Out of line: its frame stays off restore's path. */
 static __attribute__((noinline)) bool setup_change(char *args, panel_config_t *config, panel_config_t *was)
 {
     bool full = arg(args, "id") != NULL;
@@ -1145,7 +1194,37 @@ static __attribute__((noinline)) bool setup_change(char *args, panel_config_t *c
     if (field_count > 0 && (config_refused(config, signal_count) || pins_refused(config, stored ? was : NULL, s_say != NULL))) {
         return false;
     }
-    return setup_commit(config, field_count, args, changed);
+    bool live = field_count > 0 && stored && applies_live(args, config, was);
+    if (!setup_commit(config, field_count, args, changed, live)) {
+        return false;
+    }
+    if (live) {
+        part_attach_swap(was->parts, config->parts, config->touch_sda, config->touch_scl);
+    }
+    return !live;
+}
+
+/* @req DEV-29. `setup show`: the stored line as panel_setup_line() writes it (no MAC, no Wi-Fi) and the confirm choice. Past
+ * emit()'s 512 bytes: a whole line is 511. */
+static void setup_show(void)
+{
+    enum { ANSWER_MAX = SETUP_LINE_MAX + 64 };
+    panel_config_t *config = malloc(sizeof(*config));
+    char *line = malloc(SETUP_LINE_MAX), *answer = malloc(ANSWER_MAX);
+    if (config && line && answer && panel_config_load(config) == ESP_OK && panel_setup_line(config, line, SETUP_LINE_MAX) > 0) {
+        snprintf(answer, ANSWER_MAX, "{\"t\":\"setup\",\"line\":\"%s\",\"confirm\":\"%s\"}", printable(line),
+                 screen_confirm_skipping() ? "skip" : "ask");
+        printf("%s\n", answer);
+        fflush(stdout);
+        if (s_say) {
+            s_say(answer);
+        }
+    } else {
+        emit("{\"t\":\"setup\",\"line\":null,\"note\":\"no stored configuration, or no memory to read it.\"}");
+    }
+    free(config);
+    free(line);
+    free(answer);
 }
 
 /* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
@@ -1155,7 +1234,11 @@ static void setup_line(char *args)
         setup_restore();
         return;
     }
-    if (remote_wifi_refused(args) || !addressed_here(args)) {
+    if (!strcmp(args, "show")) {
+        setup_show();
+        return;
+    }
+    if (remote_wifi_refused(args) || confirm_refused(args) || !addressed_here(args)) {
         return;
     }
     panel_config_t *pair = malloc(2 * sizeof(*pair));   /* @req DEV-21: two configurations off the 6 KB task's stack */
@@ -1163,9 +1246,9 @@ static void setup_line(char *args)
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(ESP_ERR_NO_MEM));
         return;
     }
-    bool committed = setup_change(args, &pair[0], &pair[1]);
+    bool restarts = setup_change(args, &pair[0], &pair[1]);
     free(pair);
-    if (!committed) {
+    if (!restarts) {
         return;
     }
 
@@ -1224,7 +1307,7 @@ void panel_setup_remote(const char *fields, void (*say)(const char *line))
     if (strlcpy(line, fields, sizeof(line)) >= sizeof(line)) {
         line_refused();
     } else {
-        cmd_setup(line);   /* does not return when it stores */
+        cmd_setup(line);   /* does not return when it stores a change that restarts */
     }
     s_say = NULL;
     if (s_dispatch_lock) {

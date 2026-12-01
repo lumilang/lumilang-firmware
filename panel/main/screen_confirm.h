@@ -226,6 +226,10 @@ int confirm_report_json(char *out, size_t size, const confirm_report_t *report, 
 /* What a sender posts: the queued body with `record` (raw JSON, or null) and `client`; its length, or -1. */
 int confirm_report_body(char *out, size_t size, const char *queued, const char *record, const char *client_kind);
 
+/* @req DEV-29. confirm=skip (NVS prefs/confirm, absent: ask): a proposal, a restore and an install are kept untried. */
+bool screen_confirm_skipping(void);
+void screen_confirm_skip(bool on);
+
 /* Sharing (NVS prefs/share, absent: on). Off empties the queue. */
 bool screen_confirm_sharing(void);
 void screen_confirm_share(bool on);

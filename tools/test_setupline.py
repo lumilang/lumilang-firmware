@@ -64,9 +64,24 @@ STORED = (TOPICS["up/setup"], '{"t":"setup","stored":true,"id":"x"}')
 RESTARTED = (TOPICS["up/device"], '{"v":1,"cfg":"mqtt"}')
 
 
+def gate_refusal(batches):
+    """What gate() says when the board's health comes after `batches`, the liveness checks passing."""
+    topics = {key: "disp/d/" + key for key in ("up/health", "dn/ctrl", "up/ctrl")}
+    arguments = argparse.Namespace(ctrl_timeout=0.1, gate_window=0.1)
+    alive, setupline.live_push.check_alive = setupline.live_push.check_alive, lambda *_: True
+    try:
+        return setupline.gate(FakeConnection(batches), topics, arguments)
+    finally:
+        setupline.live_push.check_alive = alive
+
+
+HEALTH = ("disp/d/up/health", '{"ota_push":"approved"}')
+check(gate_refusal([[], [HEALTH]]) is None, "the retained health after the SUBACK's empty pump still reaches the gate")
+
+
 def sent(line, batches, timeout=0.3):
     """(exit code, what it printed) for `line` sent to a board that says `batches`."""
-    arguments = argparse.Namespace(device="d", line=setupline.prepare(line)[0], restore=False, confirm_timeout=timeout)
+    arguments = argparse.Namespace(device="d", line=setupline.prepare(line)[0], restore=False, show=False, confirm_timeout=timeout)
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
         code = setupline.send(FakeConnection(batches), TOPICS, arguments)
@@ -83,6 +98,15 @@ code, said = sent(CHARGE, [[STORED], [RESTARTED]])
 check(code == 0 and "applied, no glass confirmation needed: fields chg start no trial" in said, "a chg-only line is applied once the board restarted into cfg mqtt, no confirm")
 code, said = sent(CHARGE, [[STORED]])
 check(code == 1 and "applied" not in said, "and stored alone is not enough: the restart is awaited")
+check(setupline.outcome([{"t": "setup", "line": "id=x w=1", "confirm": "ask"}])[:2] == (True, True), "show ends on the line")
+check(setupline.prepare("confirm=skip")[0] == "len=12 confirm=skip", "confirm= alone is sent without the schema")
+check(setupline.prepare("mirror_x=1 confirm=ask")[0] == "len=22 mirror_x=1 confirm=ask", "and beside fields, after them")
+check(setupline.prepare("confirm=never")[1] == "confirm= takes skip or ask", "any other confirm= is refused")
+check(setupline.free_keys(setupline.prepare("confirm=skip part=pcf85063:touch:0x51:-")[0]) == ["part", "confirm"], "confirm= starts no trial")
+check(setupline.outcome([{"t": "setup", "stored": True, "applied": "live", "changed": "part"}])[:2] == (True, True),
+      "a part-only line ends on applied live")
+check(setupline.outcome([{"t": "setup", "stored": True, "share": True, "confirm": "skip"}])[:2] == (True, True),
+      "confirm= alone ends on its own answer")
 check(setupline.free_keys("len=10 mirror_x=1") == [] and setupline.free_keys("len=3 foo=1") == [], "a display field or a key the table lacks asks")
 code, said = sent(POWER, [[STORED], [RESTARTED]])
 check(code == 0 and "applied, no glass confirmation needed: fields part bsense start no trial" in said, "a power-only line is applied once the board restarted into cfg mqtt, no confirm")

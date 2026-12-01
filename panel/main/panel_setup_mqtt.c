@@ -5,8 +5,7 @@
  * and dn/setup/restore in, up/setup out. Behind exactly what a pushed image is
  * (panel_ota_mqtt.h): PANEL_MQTT_OTA, the dn/ota/approve approval, the
  * `server` credential; refused, like RESTART, while an image is on probation.
- * What it stores is a proposal the glass confirms or reverts (screen_confirm.c, @req HW-73); the verdict is said
- * on up/setup once the broker is reached.
+ * What it stores is a proposal (screen_confirm.c, @req HW-73); confirm=skip passes these gates like any line.
  */
 #include "panel_setup_mqtt.h"
 
@@ -142,7 +141,7 @@ bool panel_setup_mqtt_data(const char *topic, int topic_len, const char *data, i
     } else if (s.keep) {
         panel_confirm_command("keep");   /* @req HW-73: a lab bench, refused on a published image */
     } else if (may_run()) {
-        /* Does not return when it stores: it restarts into the configuration. */
+        /* Does not return when it stores a change that restarts. */
         panel_setup_remote(s.line ? s.text : "restore", say);
     }
     return true;

@@ -7,6 +7,7 @@ setupline — send a setup line to a development board over the broker.
     tools/setupline.py <device-id> 'mirror_x=1 tctrl=GT911'   # change those fields
     tools/setupline.py <device-id> 'id=dlc35010r ctrl=… …'     # replace the configuration
     tools/setupline.py <device-id> --restore                   # the one before, back
+    tools/setupline.py <device-id> --show                      # the stored line, nothing changed
     tools/setupline.py <device-id> --watch 70                  # read up/setup and up/device
 
 The line is the console's `setup` line without the word `setup`: the same
@@ -19,7 +20,9 @@ with nobody there to answer, or when the board restarts a second time first, the
 back; the broker plays no part in the revert, and the board says `reverted` once it reaches the broker. This
 waits for the board to say `confirmed` (or `reverted`) and exits 0 on `confirmed`. A line of FREE
 fields alone (HW-143: bgr, invert, batt, part, bsense, chg ...) starts no trial: it is
-done once the board says `stored` and restarts into `cfg` `mqtt`, and asks no one.
+done once the board says `stored` and restarts into `cfg` `mqtt`, and asks no one; a line of
+`part=` alone is done on `applied: live`, with no restart. `confirm=skip` (or `ask`) rides beside
+the fields, or alone: while the board holds it, nothing is tried on the glass (DEV-29).
 
 PROD-BLOCKER, like tools/otaflash.py, and refused by the board unless it is:
 an image built with PANEL_MQTT_OTA, a board approved through dn/ota/approve
@@ -49,17 +52,36 @@ import otaflash   # noqa: E402  - Conn and env, not a second MQTT client
 import live_push  # noqa: E402  - the liveness gate a push already goes through
 
 
+def split_choices(words):
+    """(the fields as a line, the `confirm=` words, why not): confirm= is the board's choice, not a field the schema knows."""
+    choices = [word for word in words if word.startswith("confirm=")]
+    if any(word not in ("confirm=skip", "confirm=ask") for word in choices):
+        return None, [], "confirm= takes skip or ask"
+    return " ".join(word for word in words if not word.startswith("confirm=")), choices, None
+
+
+def words_refusal(words):
+    """Why a line of `words` is not sent at all, or None."""
+    if not words:
+        return "an empty line changes nothing"
+    if words[0] == "setup":
+        return "send the fields without the word `setup`"
+    if any(w.startswith(("ssid=", "pass=")) for w in words):
+        return ("Wi-Fi is refused over MQTT: a network the board cannot join takes it off "
+                "the broker, out of reach of the revert. Set it on the glass, the console or the page")
+    return split_choices(words)[2]
+
+
 def prepare(line):
     """(the sealed line to send, why not, what the line lacks). The board refuses the same things; saying so here
     sends nothing at all. A line with `id=` is composed; a change to named fields is checked and sent as written."""
     words = line.split()
-    if not words:
-        return None, "an empty line changes nothing", []
-    if words[0] == "setup":
-        return None, "send the fields without the word `setup`", []
-    if any(w.startswith(("ssid=", "pass=")) for w in words):
-        return None, ("Wi-Fi is refused over MQTT: a network the board cannot join takes it off "
-                      "the broker, out of reach of the revert. Set it on the glass, the console or the page"), []
+    why = words_refusal(words)
+    if why:
+        return None, why, []
+    line, choices, _ = split_choices(words)
+    if not line:
+        return board_setup.seal_line(" ".join(choices)), None, []
     parsed = board_setup.parse_line(line)
     errors = [error for error in parsed["errors"] if error != "line.id:required" or "id" in parsed["fields"]]
     composed = board_setup.compose_line(parsed["fields"]) if "id" in parsed["fields"] and not errors else None
@@ -67,7 +89,7 @@ def prepare(line):
         errors, line = composed["errors"], composed["line"]
     if errors:
         return None, "the schema refuses it: " + ", ".join(errors), []
-    sealed = board_setup.seal_line(line)
+    sealed = board_setup.seal_line(" ".join([line] + choices))
     if len(sealed.encode()) > board_setup.SCHEMA["line_max"]:
         return None, "a setup line is at most %d bytes with its len=" % board_setup.SCHEMA["line_max"], []
     return sealed, None, composed["lacks"] if composed else []
@@ -92,7 +114,7 @@ def health_refusal(health):
 
 def free_keys(line):
     """The line's keys when every one is FREE (HW-143), so no trial can start; else none. A key the table lacks asks."""
-    free = {row["key"] for row in board_setup.SCHEMA["fields"] if row["confirm"] == "free"}
+    free = {row["key"] for row in board_setup.SCHEMA["fields"] if row["confirm"] == "free"} | {"confirm"}
     keys = [word.split("=", 1)[0] for word in line.split()]
     keys = [key for key in keys if key != "len"]
     return keys if keys and all(key in free for key in keys) else []
@@ -114,6 +136,19 @@ def answer_of(payload):
     return a if isinstance(a, dict) and a.get("t") == "setup" else None
 
 
+def settled(answer):
+    """Why `answer` ends a line well on its own: confirmed on the glass, or needing no restart (DEV-29); else None."""
+    if answer.get("confirmed"):
+        return "confirmed: back on the broker on %s" % (answer.get("id") or "no configuration")
+    if "line" in answer:
+        return "stored line: %s" % answer["line"]
+    if answer.get("applied") == "live":
+        return "applied live, no restart: %s" % answer.get("changed", "")
+    if answer.get("stored") and "confirm" in answer:
+        return "saved: confirm=%s, the board unchanged" % answer["confirm"]
+    return None
+
+
 def outcome(answers, restore=False, devices=(), untried_keys=()):
     """(done, ok, why) from the up/setup answers so far, in order. A restore
     is not on trial, so its own answer ends it. `untried_keys` (the line's keys, none asking) and a
@@ -125,8 +160,8 @@ def outcome(answers, restore=False, devices=(), untried_keys=()):
             return True, True, "restored %s; it restarts into it" % (answer.get("id") or "no configuration")
         if answer.get("reverted"):
             return True, False, "reverted: %s" % answer.get("note", "")
-        if answer.get("confirmed"):
-            return True, True, "confirmed: back on the broker on %s" % (answer.get("id") or "no configuration")
+        if settled(answer):
+            return True, True, settled(answer)
     stored = any(answer.get("stored") for answer in answers)
     if stored and untried_keys and any(device.get("cfg") == "mqtt" for device in devices):
         return True, True, "applied, no glass confirmation needed: fields %s start no trial" % " ".join(untried_keys)
@@ -138,6 +173,7 @@ def args():
     ap.add_argument("device")
     ap.add_argument("line", nargs="?", help="the setup line's fields, quoted as one argument")
     ap.add_argument("--restore", action="store_true", help="put the previous configuration back")
+    ap.add_argument("--show", action="store_true", help="print the stored line; changes nothing")
     ap.add_argument("--watch", type=float, metavar="SECONDS", help="only read up/setup and up/device")
     ap.add_argument("--ctrl-timeout", type=float, default=5.0)
     ap.add_argument("--gate-window", type=float, default=120.0)
@@ -157,10 +193,11 @@ def watch(conn, t, secs):
 
 def gate(conn, t, a):
     """Why nothing is sent (approval, then liveness), or None."""
-    health = None
-    for topic, payload in conn.pump(3.0):
-        if topic == t["up/health"]:
-            health = json.loads(payload)
+    health, end = None, time.time() + 3.0
+    while health is None and time.time() < end:   # pump() returns after the SUBACK, before the retained health
+        for topic, payload in conn.pump(1.0):
+            if topic == t["up/health"]:
+                health = json.loads(payload)
     why = health_refusal(health)
     if why or live_push.check_alive(conn, t["dn/ctrl"], t["up/ctrl"], a.ctrl_timeout):
         return why
@@ -168,13 +205,20 @@ def gate(conn, t, a):
     return None if live else why
 
 
+def message(arguments):
+    """(the leaf under disp/<id>/, its body) for --restore, --show or a line."""
+    if arguments.restore:
+        return "dn/setup/restore", b""
+    return "dn/setup/line", b"show" if arguments.show else arguments.line.encode()
+
+
 def send(conn, t, a):
-    leaf, body = ("dn/setup/restore", b"") if a.restore else ("dn/setup/line", a.line.encode())
+    leaf, body = message(a)
     # QoS 1, never retained: the board refuses a retained line, which would run on every reconnect.
     conn.publish("disp/%s/%s" % (a.device, leaf), body, qos=1)
     print("setupline: sent on %s" % leaf)
     answers, devices, end = [], [], time.time() + a.confirm_timeout
-    untried = [] if a.restore else free_keys(a.line)
+    untried = [] if a.restore or a.show else free_keys(a.line)
     while time.time() < end:
         for topic, payload in conn.pump(1.0):
             if topic == t["up/setup"]:
@@ -193,7 +237,7 @@ def send(conn, t, a):
 
 def main():
     a = args()
-    sealed, why, lacks = (None, None, []) if a.watch or a.restore else prepare(a.line or "")
+    sealed, why, lacks = (None, None, []) if a.watch or a.restore or a.show else prepare(a.line or "")
     if why:
         print("setupline: %s - nothing sent" % why)
         return 2

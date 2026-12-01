@@ -50,7 +50,9 @@ bool light_sensor_sample(light_sensor_t *sensor, const light_sensor_io_t *io);
  * `centilux` is not LIGHT_SENSOR_NONE; false when there is neither or it does not fit. */
 bool light_sensor_env_json(char *out, size_t size, bool climate, uint32_t centilux);
 
-/* Boot, ESP only: starts the VEML7700 `parts` names on the touch pair and samples it every two seconds. */
+/* ESP only: starts the VEML7700 `parts` names on the touch pair and samples it every two seconds; close stops it and frees
+ * what open took (part_attach.c). Neither from the timer task. */
 void light_sensor_open(const char *parts, int touch_sda, int touch_scl);
+void light_sensor_close(void);
 /* The last reading in hundredths of a lux, or LIGHT_SENSOR_NONE; any task. */
 uint32_t light_sensor_lux(void);
