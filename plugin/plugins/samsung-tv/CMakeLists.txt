@@ -17,7 +17,7 @@
 # out of the id below instead of letting it name one - including the panel's.
 idf_component_register(
     SRCS "samsung_tv.c"
-    REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws cap_keep cap_control https_json samsung_proto
+    REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws cap_keep cap_control https_json samsung_proto hex_text
     EMBED_TXTFILES "samsung_tv_keys.lumi.json"
                    "samsung_tv_pairing.lumi.json"
                    "samsung_tv_offline.lumi.json"

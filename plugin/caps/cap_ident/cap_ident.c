@@ -2,6 +2,7 @@
 #include "cap_ident.h"
 #include "cap_tcp.h"
 #include "cap_time.h"
+#include "hex_text.h"
 #include "ident_backend.h"
 
 #include <stdlib.h>
@@ -78,10 +79,12 @@ static esp_err_t id_of(const uint8_t pub[65], char id[CAP_IDENT_ID_LEN + 1])
     uint8_t der[91], h[32];
     spki(der, pub);
     esp_err_t e = ident_be_sha256(der, sizeof der, h);
-    for (size_t i = 0; e == ESP_OK && i < CAP_IDENT_ID_LEN; i++) {
-        id[i] = "0123456789abcdef"[h[i / 2] >> (i % 2 ? 0 : 4) & 15];
+    _Static_assert(CAP_IDENT_ID_LEN == 2 * 16, "the id is 16 digest bytes as hex");
+    if (e == ESP_OK) {
+        hex_encode(h, CAP_IDENT_ID_LEN / 2, id);
+    } else {
+        id[0] = '\0';
     }
-    id[e == ESP_OK ? CAP_IDENT_ID_LEN : 0] = '\0';
     return e;
 }
 

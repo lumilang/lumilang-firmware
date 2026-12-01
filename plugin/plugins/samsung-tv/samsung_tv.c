@@ -128,6 +128,7 @@
 #include "cap_tcp.h"
 #include "cap_wol.h"
 #include "cap_ws.h"
+#include "hex_text.h"
 #include "https_json.h"
 #include "plug.h"
 #include "samsung_proto.h"
@@ -347,40 +348,6 @@ static volatile uint8_t    s_ctrl_n;      /* how many are waiting */
  * goes through it is the pinned digest as hex, at sixty-four characters. */
 #define KEEPBUF 80
 
-static void hex_of(const uint8_t *b, size_t n, char *out)
-{
-    static const char D[] = "0123456789abcdef";
-    for (size_t i = 0; i < n; i++) {
-        out[i * 2]     = D[b[i] >> 4];
-        out[i * 2 + 1] = D[b[i] & 0x0f];
-    }
-    out[n * 2] = '\0';
-}
-
-/* True only for exactly `n` bytes of hex. A short or corrupted entry is
- * absent rather than a MAC with rubbish in the last two octets. */
-static bool un_hex(const char *s, uint8_t *b, size_t n)
-{
-    if (!s || strlen(s) != n * 2) {
-        return false;
-    }
-    for (size_t i = 0; i < n * 2; i++) {
-        char c = s[i];
-        int v = (c >= '0' && c <= '9') ? c - '0'
-              : (c >= 'a' && c <= 'f') ? c - 'a' + 10
-              : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
-        if (v < 0) {
-            return false;
-        }
-        if (i % 2 == 0) {
-            b[i / 2] = (uint8_t) (v << 4);
-        } else {
-            b[i / 2] |= (uint8_t) v;
-        }
-    }
-    return true;
-}
-
 static void keep_load(void)
 {
     char v[KEEPBUF];
@@ -392,7 +359,7 @@ static void keep_load(void)
         s_tv.name[0] = '\0';
     }
     if (cap_keep_get(CAP_KEEP_ID, "mac", v, sizeof(v)) == ESP_OK) {
-        s_tv.has_mac = un_hex(v, s_tv.mac, sizeof(s_tv.mac));
+        s_tv.has_mac = hex_decode(v, strlen(v), s_tv.mac, sizeof(s_tv.mac));
     }
     if (cap_keep_get(CAP_KEEP_ID, "apps", v, sizeof(v)) == ESP_OK) {
         s_tv.installed = (uint16_t) strtoul(v, NULL, 10);
@@ -418,7 +385,7 @@ static void keep_load(void)
         s_cred.token[0] = '\0';
     }
     if (cap_keep_get(CAP_KEEP_ID, "pin", v, sizeof(v)) == ESP_OK) {
-        s_cred.has_pin = un_hex(v, s_cred.pin, sizeof(s_cred.pin));
+        s_cred.has_pin = hex_decode(v, strlen(v), s_cred.pin, sizeof(s_cred.pin));
     }
 }
 
@@ -433,7 +400,7 @@ static void keep_save(void)
     if (e != ESP_OK) { err = e; }
 
     if (s_tv.has_mac) {
-        hex_of(s_tv.mac, sizeof(s_tv.mac), v);
+        HEX_ENCODE(s_tv.mac, sizeof(s_tv.mac), v);
         e = cap_keep_set(CAP_KEEP_ID, "mac", v);
         if (e != ESP_OK) { err = e; }
     }
@@ -451,7 +418,7 @@ static void keep_save(void)
     if (e != ESP_OK) { err = e; }
 
     if (s_cred.has_pin) {
-        hex_of(s_cred.pin, sizeof(s_cred.pin), v);
+        HEX_ENCODE(s_cred.pin, sizeof(s_cred.pin), v);
         e = cap_keep_set(CAP_KEEP_ID, "pin", v);
     } else {
         e = cap_keep_erase(CAP_KEEP_ID, "pin");

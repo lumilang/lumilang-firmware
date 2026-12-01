@@ -58,6 +58,10 @@
       "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
     },
     {
+      "header": "hex_text.h",
+      "why": "hex_decode() and HEX_ENCODE() for the MAC and the pinned digest the plugin keeps as text (PLG-170): an ESP-IDF component in every panel image (panel/components/hex_text), so it is linked, not composed. It converts bytes the plugin holds and reaches no network or hardware."
+    },
+    {
       "header": "esp_timer.h",
       "why": "esp_timer_get_time() for a monotonic microsecond clock, to age a cached reading and to time out a wait. It reads a counter and changes nothing."
     }

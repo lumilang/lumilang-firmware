@@ -80,6 +80,7 @@
  */
 #include "panel_ota_mqtt.h"
 #include "panel_mqtt_core.h"
+#include "hex_text.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -91,17 +92,7 @@
  * for exactly that reason. */
 bool panel_ota_mqtt_hex32(const char *t, uint8_t out[32])
 {
-    for (int i = 0; i < 64; i++) {
-        char c = t[i];
-        int v;
-        if (c >= '0' && c <= '9')      { v = c - '0'; }
-        else if (c >= 'a' && c <= 'f') { v = c - 'a' + 10; }
-        else if (c >= 'A' && c <= 'F') { v = c - 'A' + 10; }
-        else                           { return false; }
-        if (i & 1) { out[i / 2] |= (uint8_t) v; }
-        else       { out[i / 2]  = (uint8_t) (v << 4); }
-    }
-    return t[64] == '\0';
+    return hex_decode(t, strlen(t), out, 32);
 }
 
 /* Assembles a four-byte big-endian value across MQTT event fragments, into

@@ -26,8 +26,9 @@ HOST, CAPS, PLUGINS = ROOT / "plugin" / "host", ROOT / "plugin" / "caps", ROOT /
 MAIN, PANEL_TEST = ROOT / "panel" / "main", ROOT / "panel" / "test"
 BOARD_IO, BOARD_FINGERPRINT = ROOT / "components" / "board_io", ROOT / "probe" / "components" / "board_fp"
 PLUG_INCLUDE = ROOT / "panel" / "components" / "plug" / "include"
+HEX_TEXT = ROOT / "panel" / "components" / "hex_text"
 DOOR_INCLUDES = [HOST / "shim", HOST / "core", HOST / "fakes", HOST / "platform", MAIN, BOARD_IO / "include",
-                 BOARD_FINGERPRINT / "include", PLUG_INCLUDE, CAPS / "cap_keep" / "include"]
+                 BOARD_FINGERPRINT / "include", PLUG_INCLUDE, HEX_TEXT / "include", CAPS / "cap_keep" / "include"]
 
 # Per target: the harness and what it links, its include directories, and its seeds.
 TARGETS = {
@@ -47,7 +48,7 @@ TARGETS = {
                    [b"\x00\x00\x16\x02\x01\x06\x05\x03\x1a\x18\x34\x12\x05\x09ATC1\x06\x16\xd2\xfc\x40\x02\xc4"
                     b"\x01\x04\x05\x04\xff\x4c\x00\x01"]),
     "setup_line": ([PANEL_TEST / "fuzz_setup_line.c", MAIN / "pixel_fix.c", MAIN / "pixel_strips.c", MAIN / "row_stretch.c",
-                    MAIN / "wake_line.c", MAIN / "hex_text.c", MAIN / "part_attach.c"]
+                    MAIN / "wake_line.c", HEX_TEXT / "hex_text.c", MAIN / "part_attach.c"]
                    + [BOARD_IO / f"board_io_{name}.c" for name in ("st7701", "orient", "power", "wake", "out", "part", "line", "verdict")]
                    + [HOST / "fakes" / "fake_cap_keep.c", HOST / "platform" / "fake_uart.c", HOST / "core" / "host_shim.c",
                       HOST / "core" / "host_tasks.c", BOARD_FINGERPRINT / "bfp_core.c"],
@@ -55,7 +56,7 @@ TARGETS = {
                    [b"setup id=a w=320 h=240 bus=spi sig=1,2,3,4,5,6 pwr=1:1 out=led:1,2,3 wake=key:1:0",
                     b"setup ssid=Home%20Net pass=abcdefgh\nwifi Home%20Net secretpass1\nkeep set mqtt-link uri mqtt://host\nid",
                     b"ina226:touch:0x40:12:1000:1:2,pcf85063:touch:0x51:-", b"0x44:15:1,0x45:0:0", b"3:1,current_sign,-"]),
-    "wifi_form": ([PANEL_TEST / "fuzz_wifi_form.c", MAIN / "panel_wifi.c", MAIN / "hex_text.c", HOST / "platform" / "fake_httpd.c",
+    "wifi_form": ([PANEL_TEST / "fuzz_wifi_form.c", MAIN / "panel_wifi.c", HEX_TEXT / "hex_text.c", HOST / "platform" / "fake_httpd.c",
                    HOST / "platform" / "fake_wifi.c", HOST / "platform" / "fake_nvs.c", HOST / "core" / "host_shim.c",
                    HOST / "core" / "host_tasks.c"],
                   DOOR_INCLUDES,

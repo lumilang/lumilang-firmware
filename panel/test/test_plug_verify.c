@@ -141,6 +141,9 @@ static void test_fetched_bytes_must_match_the_row(void)
     row = good_row();
     row.sha256_hex = NULL;
     CHECK(stream_payload(&row, PAYLOAD, sizeof PAYLOAD) == PLUG_VERIFY_BYTES_MISMATCH);
+    row = good_row();
+    row.sha256_hex = ROW_SHA256_UPPERCASE;
+    CHECK(stream_payload(&row, PAYLOAD, sizeof PAYLOAD) == PLUG_VERIFY_BYTES_MISMATCH);
 }
 
 static void test_an_image_without_a_key_has_none(void)
@@ -168,6 +171,7 @@ static void test_a_manifest_is_trusted_only_as_signed(void)
     CHECK(verify_manifest(MANIFEST_TRAILING, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
     CHECK(verify_manifest(MANIFEST_RELABELLED, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
     CHECK(verify_manifest(MANIFEST_JOINED, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
+    CHECK(verify_manifest(MANIFEST_UPPERCASE, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_BAD_ROW);
     CHECK(verify_manifest("", RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
     CHECK(verify_manifest(MANIFEST_RELEASE, NULL, 0, &signed_length) == PLUG_VERIFY_NO_KEY);
     CHECK(verify_manifest(MANIFEST_DEV, DEV_KEY, sizeof DEV_KEY, &signed_length) == PLUG_VERIFY_OK);

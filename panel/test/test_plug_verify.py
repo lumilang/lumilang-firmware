@@ -39,6 +39,7 @@ import plugc  # noqa: E402
 import test_blend_pie  # noqa: E402  - its QEMU esp32s3 lookup and flash merge
 
 VERIFY_SOURCE = ROOT / "panel" / "main" / "plug_verify.c"
+HEX_TEXT = ROOT / "panel" / "components" / "hex_text"
 PAYLOAD = bytes(range(200)) * 3
 QEMU_SECONDS = 120
 
@@ -59,6 +60,9 @@ MUTANTS = [
     ("a manifest without its line passes", "|| memcmp(line, MANIFEST_SIGNATURE, sizeof MANIFEST_SIGNATURE - 1) != 0", ""),
     ("a manifest's line may join the JSON", "if (line[-1] != '\\n' || ", "if ("),
     ("a manifest passes without a key", "if (key_length == 0 || key == NULL) {", "if (0) {"),
+    ("a signature in capitals is read", "hex_decode_lowercase(signature_hex,", "hex_decode(signature_hex,"),
+    ("a manifest's signature in capitals is read", "hex_decode_lowercase(line + sizeof", "hex_decode(line + sizeof"),
+    ("a digest in capitals is read", "hex_decode_lowercase(row->sha256_hex,", "hex_decode(row->sha256_hex,"),
     ("a manifest's signed bytes include its line", "*signed_length = length - line_length;", "*signed_length = length;"),
 ]
 
@@ -155,7 +159,8 @@ def write_fixture(directory):
              f'#define SIGNATURE_RELEASE_FLIPPED "{flipped}"\n#define SIGNATURE_RELEASE_SHORT "{signature_release[:-2]}"\n'
              f'#define SIGNATURE_RELEASE_UPPERCASE "{signature_release.upper()}"\n'
              f'#define ROW_ID "{row["id"]}"\n#define ROW_KIND "{row["kind"]}"\n#define ROW_VERSION "{row["version"]}"\n'
-             f'#define ROW_SHA256 "{row["sha256"]}"\n#define ROW_SHA256_OTHER "{"0" * 64}"\n')
+             f'#define ROW_SHA256 "{row["sha256"]}"\n#define ROW_SHA256_OTHER "{"0" * 64}"\n'
+             f'#define ROW_SHA256_UPPERCASE "{row["sha256"].upper()}"\n')
     text += source_string_array("ROW_TARGETS", row["targets"]) + source_string_array("ROW_REQUIRES", row["requires"])
     # @req OTA-2 - the manifest as tools/mksite.py signs it: the JSON line, then `sig <hex>` over every byte before it.
     body = '{"version":"0.1.2+aa.bb","url":"panel.bin","target":"esp32s3"}\n'
@@ -165,6 +170,7 @@ def write_fixture(directory):
     manifests["MANIFEST_CHANGED"] = manifests["MANIFEST_RELEASE"].replace("0.1.2", "0.1.3")
     manifests["MANIFEST_TRAILING"] = manifests["MANIFEST_RELEASE"] + "\n"
     manifests["MANIFEST_RELABELLED"] = manifests["MANIFEST_RELEASE"].replace("\nsig ", "\nsix ")
+    manifests["MANIFEST_UPPERCASE"] = body + mksite.SIGNATURE_LINE + mksite.sign_bytes(body.encode(), release).upper() + "\n"
     manifests["MANIFEST_JOINED"] = body.rstrip("\n") + line(release, body.rstrip("\n"))
     text += "".join(f"#define {name} {json.dumps(value)}\n" for name, value in manifests.items())
     (directory / "fixture.h").write_text(text)
@@ -228,7 +234,8 @@ def build_and_run(directory, library, includes, source, name, warnings_are_error
     flags = ["-Wall", "-Wextra"] + (["-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
                                     if warnings_are_errors else [])
     command = [harness.CC, *flags, "-O1", "-g", "-o", str(binary), f"-I{directory}", f"-I{HERE.parent / 'main'}",
-               *includes, str(HERE / "test_plug_verify.c"), str(source), str(library)]
+               f"-I{HEX_TEXT / 'include'}", *includes, str(HERE / "test_plug_verify.c"), str(source), str(HEX_TEXT / "hex_text.c"),
+               str(library)]
     built = run(command)
     if built.returncode:
         sys.exit(f"test_plug_verify: build of {name} failed:\n{built.stderr}")

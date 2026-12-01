@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../../main/hex_text.h"
+#include "hex_text.h"
 #include "../../main/store_url.h"   /* links from the image: panel/main in the app, loader/main in the loader */
 
 void chain_hex(const uint8_t sha[32], char out[65])

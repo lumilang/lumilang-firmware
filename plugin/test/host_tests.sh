@@ -126,6 +126,7 @@ run test_cap_keep_wasm
 # SEC-10: the identity capability, the real cap_ident.c over an in-memory key store.
 $CC -o "$OUT/test_cap_ident" test_cap_ident.c ../caps/cap_ident/cap_ident.c ../host/fakes/fake_cap_ident.c \
     ../host/fakes/fake_cap_time.c ../caps/cap_time/cap_time.c ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
+    ../../panel/components/hex_text/hex_text.c -I../../panel/components/hex_text/include \
     -I../caps/cap_ident/include -I../caps/cap_ident -I../caps/cap_time/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes
 run test_cap_ident
@@ -272,6 +273,7 @@ $CC -o "$OUT/test_json_pick" test_json_pick.c "${JSON_PICK[@]}"
 run test_json_pick
 $CC -o "$OUT/test_push_header" ../../panel/test/test_push_header.c ../../panel/main/push_header.c \
     ../../panel/main/panel_ota_mqtt.c ../../panel/main/plug_request.c ../../panel/main/store_url.c "${JSON_PICK[@]}" \
+    ../../panel/components/hex_text/hex_text.c -I../../panel/components/hex_text/include \
     -I../../panel/main -I../../panel/components/pluginfs/include
 run test_push_header
 
