@@ -431,6 +431,12 @@ dependencies:
     source: https://github.com/OWNER/lumilang/pkgs/container/esp32-lab
     why: espressif/idf plus gdb, valgrind, git-lfs, node, ruff, lizard; built by lab-image.yml
     pin: [k8s/esp32-lab/idf-image.yml, '^image_ref: \S+@(sha256:[0-9a-f]+)']
+  toolchain ci-runner-ubuntu image:
+    covers: [image ghcr.io/OWNER/ci-runner-ubuntu]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/pkgs/container/ci-runner-ubuntu
+    why: ubuntu plus the CI jobs' packages, Node, CPython, headless Chrome and puppeteer-core; built by lab-image.yml
+    pin: [k8s/ci-runners/ubuntu-runner.yml, 'image: ghcr\.io/OWNER/ci-runner-ubuntu@(sha256:[0-9a-f]+)']
   toolchain debian bookworm-slim:
     covers: [image debian]
     license: LicenseRef-Debian

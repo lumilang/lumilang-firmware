@@ -4,7 +4,8 @@ usage() {
   cat <<'USAGE'
 usage: tools/ci_apt.sh [--optional] [apt-get install flags] PACKAGE...
 
-Installs the PACKAGEs dpkg does not have; with none missing it calls nothing. Otherwise it writes
+Installs the PACKAGEs dpkg does not have; with none missing it calls nothing. On the CI runner image
+(LUMILANG_RUNNER_IMAGE) it never installs: a missing package is exit 1 at once, --optional too. Otherwise it writes
 /etc/apt/apt.conf.d/99ci-apt once (IPv4 only, three retries, a ten-second timeout, and the runner volume's
 /runner/.aptcache when it exists), ends an apt-get older than three bounds (a killed step's leftover, which keeps
 apt's lock) and finishes a dpkg that step left half done, runs `apt-get update`, then
@@ -25,6 +26,11 @@ for package in "${wanted[@]}"; do
   dpkg-query -W -f='${db:Status-Abbrev}\n' "$package" 2>/dev/null | grep -q '^ii' || missing+=("$package")
 done
 [ "${#missing[@]}" -gt 0 ] || exit 0
+# Installing here would hide that the image lacks a package.
+if [ -n "${LUMILANG_RUNNER_IMAGE:-}" ]; then
+  echo "::error::the CI runner image lacks ${missing[*]}: add it to k8s/ci-runners/Dockerfile.ubuntu-runner and roll the image out (k8s/ci-runners/README.md)" >&2
+  exit 1
+fi
 
 SUDO=""
 command -v sudo >/dev/null 2>&1 && SUDO=sudo
