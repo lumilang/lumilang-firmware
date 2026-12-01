@@ -38,6 +38,10 @@ APP_ADAPTERS = [adapter for adapter in ADAPTERS if adapter.parent.name in ("cap_
 SESSION_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_stream.c",
                    *(ADAPTERS if DEV else APP_ADAPTERS)]
 SESSION = DEV or os.environ.get("CAP_PYTHON_SESSION", "") == "1"
+# The Android app's surface calls (DEV-63): a part of python_dev_vm.c that the app's build names here, so its qstrs are
+# scanned only for that package and no board's build reads it.
+SURFACES = os.environ.get("CAP_PYTHON_SURFACES", "")
+PARTS = [Path(SURFACES)] if SURFACES else []
 SCANNED = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h",
            HERE.parents[2] / "panel" / "components" / "json_stream" / "include" / "json_stream.h"]
 if SESSION:
@@ -47,16 +51,18 @@ if SESSION:
 def package_dir() -> Path:
     source = fetchdep.source_dir(PIN)
     digest = hashlib.sha256()
-    for path in [PIN, CONFIG, Path(__file__), *SCANNED]:
+    for path in [PIN, CONFIG, Path(__file__), *SCANNED, *PARTS]:
         digest.update(path.read_bytes())
     scanned = [HERE / "python_vm.c", HERE / "python_json.c"] + (SESSION_SOURCES if SESSION else [])
     includes = [HERE / "include", HERE.parents[2] / "panel" / "components" / "json_stream" / "include"]
     defines = (" -DCAP_PYTHON_SESSION=1" if SESSION else "") + (" -DPANEL_DEV_PYTHON=1" if DEV else "")
+    defines += "".join(f""" '-DCAP_PYTHON_SURFACES_PART="{part.name}"'""" for part in PARTS)
     if SESSION:
         includes += [*(adapter.parent / "include" for adapter in ADAPTERS),
                      HERE.parents[1] / "host" / "shim",   # esp_err.h for cap_network.h's and cap_https.h's scan only
                      HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
                      HERE.parents[2] / "panel" / "components" / "xml_stream" / "include"]
+        includes += [part.parent for part in PARTS]
 
     def fill(work: Path):
         shutil.copy(CONFIG, work / "mpconfigport.h")
@@ -71,7 +77,7 @@ def package_dir() -> Path:
             raise fetchdep.FetchError(f"embed.mk failed:\n{made.stdout}{made.stderr}")
         shutil.rmtree(work / "build-embed")
 
-    return fetchdep.cached(f"micropython-embed-{'dev-' if DEV else 'session-' if SESSION else ''}{digest.hexdigest()[:12]}", fill) / "package"
+    return fetchdep.cached(f"micropython-embed-{'surfaces-' if SURFACES else ''}{'dev-' if DEV else 'session-' if SESSION else ''}{digest.hexdigest()[:12]}", fill) / "package"
 
 
 def main() -> int:

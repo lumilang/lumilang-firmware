@@ -171,10 +171,18 @@ static const mp_rom_map_elem_t stdin_globals_table[] = {
 static MP_DEFINE_CONST_DICT(stdin_globals, stdin_globals_table);
 static const mp_obj_module_t stdin_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &stdin_globals };
 
+#ifdef CAP_PYTHON_SURFACES_PART
+#include CAP_PYTHON_SURFACES_PART   /* @req DEV-63: the Android app's build alone names one */
+#else
+#define PYTHON_RENDER_OBJECT dev_render_obj
+#define PYTHON_SURFACE_ENTRIES
+#endif
+
 static const mp_rom_map_elem_t dev_globals_table[] = {
     PYTHON_LUMILANG_CORE_ENTRIES
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&dev_write_obj) },
-    { MP_ROM_QSTR(MP_QSTR_render), MP_ROM_PTR(&dev_render_obj) },
+    { MP_ROM_QSTR(MP_QSTR_render), MP_ROM_PTR(&PYTHON_RENDER_OBJECT) },
+    PYTHON_SURFACE_ENTRIES
     { MP_ROM_QSTR(MP_QSTR_document), MP_ROM_PTR(&dev_document_obj) },
     { MP_ROM_QSTR(MP_QSTR_stdin), MP_ROM_PTR(&stdin_module) },
     { MP_ROM_QSTR(MP_QSTR_http), MP_ROM_PTR(&python_dev_http_module) },
