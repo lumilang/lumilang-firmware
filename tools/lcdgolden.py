@@ -105,8 +105,9 @@ def probe_commands(case):
 
 
 def probe_stream(cases):
-    run(["make", "-s", "-C", str(PROBE_HOST), "build/backtest"])
-    backtest = str(PROBE_HOST / "build/backtest")
+    # Its own BUILD: CI's console step writes build/ at the same time, and a half-written object links as an empty one.
+    run(["make", "-s", "-C", str(PROBE_HOST), "BUILD=build/lcdgolden", "build/lcdgolden/backtest"])
+    backtest = str(PROBE_HOST / "build/lcdgolden/backtest")
     stream = ""
     for case in cases:
         commands = probe_commands(case)
