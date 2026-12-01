@@ -111,6 +111,7 @@ bool python_app_start(const char *source, size_t length);
 void python_app_stop(void);              /* the app ends at its next hook or wait; nothing it queued is applied */
 bool python_app_running(void);           /* started or waiting to and not told to stop, or its last writes not yet applied */
 bool python_app_holds(void);             /* the worker's app run, stopped or not, has not given the interpreter back */
+bool python_app_rendering(void);         /* the UI task is loading an app's own lumilang.render(): PANEL_PYTHON_SESSION */
 void python_session_tick(void);          /* the UI task: what the worker's script set, emitted, rendered or asked */
 #ifndef ESP_PLATFORM
 /* A host test's census: python_dev_alloc's bytes not yet freed (returned), the session's live tasks, and what it

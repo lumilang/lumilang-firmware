@@ -597,6 +597,17 @@ def test_the_android_app_preinstalls_the_apps_it_can_open():
           "sonos-app" in seeded and seeded == sorted(plugc.python_apps()), f"preinstalled {seeded}")
 
 
+# @req APP-21
+def test_every_android_package_lends_an_app_the_renderer():
+    """APP-21: the flag reaches the session and the renderer alike; without it an app has no lumilang.render()."""
+    sys.path.insert(0, str(ROOT / "android"))
+    import mkapk
+    session, renderer = mkapk.CAPS / "cap_python" / "cap_python.c", ROOT / "lumilang" / "engine" / "lumilang.c"
+    flags = mkapk.phone_defines({"components": []}, [session, renderer], [session], {session: []}, False)
+    check("the APK builds the session and the renderer with PANEL_PYTHON_SESSION",
+          all("-DPANEL_PYTHON_SESSION=1" in flags[source] for source in (session, renderer)), str(flags[renderer]))
+
+
 # @req APP-9
 def test_a_published_android_library_holds_no_dev_entry():
     """APP-9, DEV-49: only a development library holds the PY* lines' entry, and it must; any other is removed and refused."""
@@ -793,6 +804,7 @@ def main():
                test_python_host_reads_the_lead_plugc_writes,
                test_a_psram_set_names_the_image_its_target_builds,
                test_the_android_app_preinstalls_the_apps_it_can_open,
+               test_every_android_package_lends_an_app_the_renderer,
                test_a_published_android_library_holds_no_dev_entry,
                test_no_android_package_is_published_or_kept_twice,
                test_the_development_package_is_built_under_the_login_checks,

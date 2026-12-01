@@ -1222,6 +1222,9 @@ void python_app_stop(void)
     if (session.app || !session.worker_busy) {   /* a running dev session keeps its queue */
         session.stop |= session.app;
         session.queue.write_count = session.queue.emit_count = session.verb_count = 0;   /* nothing of it lands on the next document */
+#if PANEL_PYTHON_SESSION
+        session.render_pending = session.document_pending = false;   /* @req APP-21: nor its render() over the next app */
+#endif
     }
     session_unlocked();
 }
@@ -1322,11 +1325,23 @@ static void expire_locked(void)
 
 #endif
 
+#if PANEL_PYTHON_SESSION
+static bool s_app_rendering;   /* the UI task's */
+
+bool python_app_rendering(void) { return s_app_rendering; }
+#endif
+
 static void tick_render(void)
 {
     bool loaded = false;
+#if PANEL_PYTHON_SESSION
+    s_app_rendering = session.app;
+#endif
     if (s_renderer) loaded = s_renderer->load(session.render_document, session.render_state, session.render_why, session.render_room);
     else snprintf(session.render_why, session.render_room, "this image's renderer lends the session no lumilang.render()");
+#if PANEL_PYTHON_SESSION
+    s_app_rendering = false;
+#endif
     python_dev_lock();
     session.render_loaded = loaded;
     session.render_done = true;

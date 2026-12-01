@@ -15,9 +15,10 @@ later request(), which must raise rather than end clean (#3317).
     python3 plugin/test/test_cap_python_dev.py [--no-mutants] [case ...]
 
 A network-granted app (PLG-124) runs on the same worker: the `app` case (test_sonos_app.py builds the session as an
-image without PANEL_DEV_PYTHON does).
+image without PANEL_DEV_PYTHON does). The `app_render` case is an installed app over the real renderer, as the Android
+app builds it (APP-21).
 
-Needs libcurl's headers (libcurl4-openssl-dev). UBSan only. @req DEV-49 @req PLG-124
+Needs libcurl's headers (libcurl4-openssl-dev). UBSan only. @req DEV-49 @req PLG-124 @req APP-21
 """
 import hashlib
 import http.server
@@ -239,25 +240,48 @@ def stream_includes() -> list:
             COMPONENTS / "xml_stream" / "include", fetchdep.source_dir(COMPONENTS / "xml_stream/deps/yxml.json")]
 
 
-def build_render(out: Path) -> Path | None:
-    """test_cap_python_dev_render.c over the records build of lumilang.c and the real host LVGL (lumilang_cc.py's records set)."""
-    package = dev_package()
-    if not package:
-        return None
+def renderer_parts(package: Path) -> tuple:
+    """The records build of lumilang.c over the real host LVGL (lumilang_cc.py's records set): its sources, include
+    directories, defines and libraries."""
     sys.path.insert(0, str(ROOT / "panel" / "test"))
     import lumilang_cc
     harness = lumilang_cc.harness
     engine = lumilang_cc.sources("unused.c", records=True)[1:]
-    ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c"]
     includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
                 ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
                 CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", *stream_includes()]
     library = harness.build_lvgl(quiet=True)
     # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
+    return (engine, includes, ("-DLUMILANG_RECORDS=1", "-DLUMILANG_TEST_HOOKS=1", *harness.lv_flags()),
+            (str(library), f"-Wl,-rpath,{library.parent}"))
+
+
+def build_render(out: Path) -> Path | None:
+    """test_cap_python_dev_render.c: a dev session over the real renderer."""
+    package = dev_package()
+    if not package:
+        return None
+    engine, includes, defines, libraries = renderer_parts(package)
+    ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c"]
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
-                            defines=("-DLUMILANG_RECORDS=1", "-DLUMILANG_TEST_HOOKS=1", *harness.lv_flags()),
-                            libraries=(str(library), f"-Wl,-rpath,{library.parent}"))
+                            defines=defines, libraries=libraries)
+
+
+def build_app_render(out: Path) -> Path | None:
+    """test_cap_python_app_render.c: an installed app over the real renderer, as the Android app builds it: no
+    PANEL_DEV_PYTHON, so no I2C or BLE adapter, and PANEL_PYTHON_SESSION. @req APP-21"""
+    package = dev_package("CAP_PYTHON_SESSION")
+    if not package:
+        return None
+    engine, includes, defines, libraries = renderer_parts(package)
+    ours = [source for source in session_sources() if "ble" not in source.name and "i2c" not in source.name] \
+        + [ROOT / "plugin/test/test_cap_python_app_render.c"]
+    flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DCAP_PYTHON_SESSION=1", "-DPANEL_PYTHON_SESSION=1",
+             *SSDP_TARGET, *defines, *stop_flags(package), *sanitize(), *[f"-I{include}" for include in includes]]
+    return link_python(out, ours, engine + third_party(package), flags, "test_cap_python_app_render",
+                       link=["-pthread", COMPILE_WRAP, *STOP_LINK], libs=[*libraries, "-lcurl", "-lm"],
+                       threads=min(4, os.cpu_count() or 4))
 
 
 def build(out: Path, swap: dict | None = None) -> Path | None:
@@ -343,9 +367,11 @@ def cases_pass(out: Path, port: str, cases: list) -> bool:
         return False
     if not cases and not held_search_aborts(binary, port):
         return False
-    if not cases or "render_real" in cases:
-        (out / "render").mkdir()
-        drawn = build_render(out / "render")
+    for case, build_case in (("render_real", build_render), ("app_render", build_app_render)):
+        if cases and case not in cases:
+            continue
+        (out / case).mkdir()
+        drawn = build_case(out / case)
         if not drawn or subprocess.run([str(drawn)]).returncode:
             return False
     return bool(cases and "http" not in cases) or server_saw_auth()

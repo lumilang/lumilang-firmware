@@ -675,6 +675,9 @@ static bool doc_waiting_start(void)
  * session holds the interpreter it is refused, and said. */
 bool cap_python_start(const char *source, size_t length)
 {
+#if PANEL_PYTHON_SESSION
+    if (python_app_rendering()) return refuse("a script of a document loaded by an app's render is not run");   /* @req APP-21 */
+#endif
     python_app_stop();
     doc_waiting_drop();
     s_dev_refusal = "";
@@ -688,6 +691,9 @@ bool cap_python_start(const char *source, size_t length)
 
 void cap_python_stop(void)
 {
+#if PANEL_PYTHON_SESSION
+    if (python_app_rendering()) return;   /* the document the app replaces is its own */
+#endif
     python_app_stop();
     doc_waiting_drop();
     if (!python_dev_doc_enter()) return;   /* the session stopped it when it took the interpreter */
