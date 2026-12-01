@@ -1,4 +1,4 @@
-/* @req HW-70 @req HW-93 @req HW-191. Area, pixel order and touch for every rotation, the touch-only keys; the path choice per rotation and the log line; the PPA blocks.
+/* @req HW-70 @req HW-93 @req HW-191. Area, pixel order and touch for every rotation, the touch-only keys; the path choice per rotation and the log line.
  * cc -Wall -Wextra -Werror -o test_board_io_orient test_board_io_orient.c ../board_io_orient.c -I../include */
 #include "board_io_orient.h"
 
@@ -492,161 +492,6 @@ static void a_mirroring_controller_takes_the_turns_without_a_swap(void)
           "a controller that swaps keeps its quarter turns");
 }
 
-/* @req HW-93. The rectangles the Tab5 stalled on (draw_bitmap's x,y-x,y with exclusive ends) are the ones IDF v6.1 leaves unguarded. */
-static void ppa_lost_end_predicate(void)
-{
-    CHECK(board_io_ppa_may_lose_end(548 - 541, 1246 - 4), "the first observed stall, 541,4-548,1246, is flagged");
-    CHECK(board_io_ppa_may_lose_end(281 - 213, 412 - 357), "the second observed stall, 213,357-281,412, is flagged");
-    CHECK(board_io_ppa_may_lose_end(349 - 279, 64), "the job lost at 279,0-349,64, a last unit equal to the FIFO, is flagged");
-    CHECK(!board_io_ppa_may_lose_end(38, 1280), "the Tab5's landscape band of 38 lines is not");
-    CHECK(!board_io_ppa_may_lose_end(64, 16) && !board_io_ppa_may_lose_end(1, 1), "one unit is never cut, so never flagged");
-    CHECK(!board_io_ppa_may_lose_end(128, 32) && !board_io_ppa_may_lose_end(64, 48), "whole units leave a full block");
-    CHECK(board_io_ppa_may_lose_end(65, 40), "a one-pixel leftover column of 65 across is flagged");
-    CHECK(board_io_ppa_may_lose_end(7, 352), "the 7 px column cut from the 135x358 area, lost 73 times in 100, is flagged");
-    CHECK(!board_io_ppa_may_lose_end(7, 48) && !board_io_ppa_may_lose_end(71, 352), "48 rows of it ended, and so did 71 across");
-}
-
-/* @req HW-93. The shapes a Tab5 (P4 rev 1.3, IDF v6.1.1, 90 degrees) lost, written apart from the predicate under test. */
-static bool measured_lost(int width, int height)
-{
-    int last_rows = height % 16 ? height % 16 : 16;
-    return (width == 6 || width == 7) && height > 48 && width * last_rows >= 96;
-}
-
-static bool blocks_overlap(board_io_block_t one, board_io_block_t other)
-{
-    return one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
-}
-
-/* Why one block of the width x height area is wrong on its own, or NULL. */
-static const char *block_fault(board_io_block_t block, int width, int height)
-{
-    if (block.width < 1 || block.height < 1 || block.x < 0 || block.y < 0 || block.x + block.width > width || block.y + block.height > height) {
-        return "a block is empty or leaves the area";
-    }
-    if (measured_lost(block.width, block.height)) {
-        return "a block has a shape a Tab5 lost";
-    }
-    return board_io_ppa_may_lose_end(block.width, block.height) ? "a block may lose its end" : NULL;
-}
-
-/* Why the blocks do not tile the width x height area once with none that may lose its end, or NULL. */
-static const char *blocks_fault(int width, int height, const board_io_block_t *blocks, int count)
-{
-    long covered = 0;
-    for (int index = 0; index < count; index++) {
-        const char *fault = block_fault(blocks[index], width, height);
-        for (int other = 0; other < index && !fault; other++) {
-            fault = blocks_overlap(blocks[index], blocks[other]) ? "two blocks overlap" : NULL;
-        }
-        if (fault) {
-            return fault;
-        }
-        covered += (long) blocks[index].width * blocks[index].height;
-    }
-    return count && covered != (long) width * height ? "the blocks leave a gap" : NULL;
-}
-
-/* @req HW-93. Every landed size up to the Tab5's glass: a safe area stays one job, a flagged one is tiled once by blocks that end. */
-static void blocks_tile_every_size(void)
-{
-    for (int width = 1; width <= 720; width++) {
-        for (int height = 1; height <= 1280; height++) {
-            board_io_block_t blocks[BOARD_IO_PPA_BLOCKS_MAX];
-            int count = board_io_ppa_blocks(width, height, blocks);
-            bool flagged = board_io_ppa_may_lose_end(width, height);
-            const char *fault = count < 0 || count > BOARD_IO_PPA_BLOCKS_MAX ? "a count out of range"
-                                : !flagged && (count != 1 || blocks[0].width != width || blocks[0].height != height)
-                                    ? "a safe area is cut"
-                                    : blocks_fault(width, height, blocks, count);
-            if (fault) {
-                CHECK(false, "%dx%d: %s", width, height, fault);
-                return;
-            }
-        }
-    }
-    static const struct {
-        int width, height, count;
-    } SHAPES[] = {{720, 18, 2}, {7, 1242, 0}, {135, 358, 3}, {68, 55, 2}, {70, 64, 2}, {641, 18, 3}, {5, 40, 3}, {5, 80, 0}, {720, 1, 0}};
-    for (size_t shape = 0; shape < sizeof SHAPES / sizeof SHAPES[0]; shape++) {
-        board_io_block_t blocks[BOARD_IO_PPA_BLOCKS_MAX];
-        int count = board_io_ppa_blocks(SHAPES[shape].width, SHAPES[shape].height, blocks);
-        CHECK(count == SHAPES[shape].count, "%dx%d: %d blocks, not %d", SHAPES[shape].width, SHAPES[shape].height, count,
-              SHAPES[shape].count);
-    }
-}
-
-enum { MARGIN = 3, SOURCE_OFFSET = 2, SOURCE_PADDING = 3, PIXELS_MAX = 1 << 17 };   /* the largest shape's frame or source */
-static uint16_t s_source[PIXELS_MAX], s_by_cpu[PIXELS_MAX], s_by_blocks[PIXELS_MAX], s_cut[PIXELS_MAX], s_turned[PIXELS_MAX];
-
-/* The source rectangle at (x, y) cut out and turned on its own, as the PPA turns one job, into s_turned. */
-static void block_turned(board_io_block_t source, int stride, int degrees)
-{
-    for (int row = 0; row < source.height; row++) {
-        memcpy(s_cut + row * source.width, s_source + (size_t) (source.y + row) * stride + SOURCE_OFFSET + source.x,
-               sizeof(uint16_t) * (size_t) source.width);
-    }
-    if (degrees) {
-        board_io_pixels_turned(s_cut, s_turned, source.width, source.height, degrees);
-    } else {
-        memcpy(s_turned, s_cut, sizeof(uint16_t) * (size_t) source.width * (size_t) source.height);
-    }
-}
-
-/* The CPU copy and the area's blocks, each turned on its own, write the same frame, inside the area only; true where no plan
- * covers the area, which the CPU copies. */
-static bool blocks_land_as_the_cpu_copies(int width, int height, int degrees)
-{
-    int frame_width = width + 2 * MARGIN, frame_height = height + 2 * MARGIN;
-    int source_width = degrees % 180 ? height : width, source_height = degrees % 180 ? width : height;
-    int stride = SOURCE_OFFSET + source_width + SOURCE_PADDING;
-    for (size_t index = 0; index < (size_t) stride * source_height; index++) {
-        s_source[index] = (uint16_t) (index * 2654435761u >> 7);
-    }
-    size_t frame_pixels = (size_t) frame_width * frame_height;
-    for (size_t index = 0; index < frame_pixels; index++) {
-        s_by_cpu[index] = s_by_blocks[index] = 0xBEEF;
-    }
-    for (int y = 0; y < height; y++) {
-        board_io_turn_row(s_by_cpu + (size_t) (MARGIN + y) * frame_width + MARGIN, s_source + SOURCE_OFFSET, stride, width, height, y, degrees);
-    }
-    board_io_block_t blocks[BOARD_IO_PPA_BLOCKS_MAX];
-    int count = board_io_ppa_blocks(width, height, blocks);
-    for (int index = 0; index < count; index++) {
-        board_io_block_t landed = blocks[index], source = board_io_block_source(landed, width, height, degrees);
-        if (source.width * source.height != landed.width * landed.height || (degrees % 180 && source.width != landed.height)) {
-            return false;
-        }
-        block_turned(source, stride, degrees);
-        for (int row = 0; row < landed.height; row++) {
-            memcpy(s_by_blocks + (size_t) (MARGIN + landed.y + row) * frame_width + MARGIN + landed.x, s_turned + row * landed.width,
-                   sizeof(uint16_t) * (size_t) landed.width);
-        }
-    }
-    return !count || !memcmp(s_by_cpu, s_by_blocks, sizeof(uint16_t) * frame_pixels);
-}
-
-/* @req HW-93. Pixel for pixel, at every rotation: all small sizes, and the Tab5's flagged shapes and band. */
-static void blocks_land_the_cpu_copy(void)
-{
-    static const int SHAPES[][2] = {{720, 18}, {720, 22}, {641, 18}, {7, 1242}, {135, 358}, {68, 55}, {70, 64}, {130, 17}, {68, 17}, {38, 1280}};
-    for (int turn = 0; turn < 4; turn++) {
-        for (int width = 1; width <= 80; width++) {
-            for (int height = 1; height <= 40; height++) {
-                if (!blocks_land_as_the_cpu_copies(width, height, DEGREES[turn])) {
-                    CHECK(false, "%dx%d at %d: the blocks land other pixels than the CPU copy", width, height, DEGREES[turn]);
-                    return;
-                }
-            }
-        }
-        for (size_t shape = 0; shape < sizeof SHAPES / sizeof SHAPES[0]; shape++) {
-            CHECK(blocks_land_as_the_cpu_copies(SHAPES[shape][0], SHAPES[shape][1], DEGREES[turn]), "%dx%d at %d: other pixels",
-                  SHAPES[shape][0], SHAPES[shape][1], DEGREES[turn]);
-        }
-    }
-}
-
-/* @req HW-93. Rows in glass order are the pixels board_io_pixels_turned() puts there, from a source with padding. */
 static void rows_turn_as_the_whole_area_does(void)
 {
     enum { W = 5, H = 3, PAD = 2 };
@@ -672,9 +517,6 @@ static void rows_turn_as_the_whole_area_does(void)
 
 int main(void)
 {
-    ppa_lost_end_predicate();
-    blocks_tile_every_size();
-    blocks_land_the_cpu_copy();
     rows_turn_as_the_whole_area_does();
     areas_cover_the_panel_once();
     pixels_follow_their_area();

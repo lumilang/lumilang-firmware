@@ -212,7 +212,7 @@ typedef void (*board_io_dsi_copied_t)(void *context);
 int board_io_dsi_parts_left(void);
 
 /* @req HW-93. PPA job times since the last read (then cleared): count, slowest and 99th percentile (a power-of-two bound) in
- * microseconds; timeouts, areas the guard sent to the CPU, PPA recoveries and the back-off now (0: none) in ms since boot. */
+ * microseconds; timeouts, stretched runs the guard sent to the CPU, PPA recoveries and the back-off now (0: none) in ms since boot. */
 typedef struct {
     uint32_t jobs, max_us, p99_us, timeouts, guarded, recoveries, backoff_ms;
 } board_io_ppa_stats_t;

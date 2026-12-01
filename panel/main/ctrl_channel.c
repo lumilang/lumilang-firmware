@@ -880,7 +880,7 @@ static void health_nvs(char *out, size_t size, size_t *at)
     }
 }
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): the P4's PPA job times of this interval, the areas the guard sent to the CPU, timeouts, recoveries, the back-off, ppa_dead and the IDF version -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
+/* @req HW-93. WORKAROUND(esp-idf#19096): the P4's PPA job times of this interval, the stretched runs the guard sent to the CPU, timeouts, recoveries, the back-off, ppa_dead and the IDF version -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void health_ppa(char *out, size_t size, size_t *at)
 {
 #if CONFIG_IDF_TARGET_ESP32P4

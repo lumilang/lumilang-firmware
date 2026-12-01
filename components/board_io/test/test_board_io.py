@@ -434,8 +434,9 @@ def check_dsi_copy(directory):
     for what, old, new in (("a draw does not wait for the area before it", "xSemaphoreTake(s_area_free, portMAX_DELAY);", ""),
                            ("the timeout reads the next draw's source", "const uint16_t *source = (const uint16_t *) hook->src_data + s_area.offset;",
                             "const uint16_t *source = (const uint16_t *) hook->src_data + s_block_offset;"),
-                           ("strips have no timeout", "        job_watch();\n        part_ended();   /* the held one */",
-                            "        part_ended();   /* the held one */"),
+                           ("strips have no timeout", "if (queued) {\n        job_watch();", "if (queued) {"),
+                           ("an area has no timeout", "if (result == ESP_OK) {\n        job_watch();", "if (result == ESP_OK) {"),
+                           ("a copy skips the PPA", "if (s_turner && !ppa_paused()) {", "if (0) {"),
                            ("the hung job is not dropped before the next area", "if (!s_turner || !ppa_reset()) {", "if (!s_turner || !(1 || ppa_reset())) {")):
         ran, complaint = dsi_copy_run(directory, "mutant_dsi_copy", mutated(directory, "board_io_dsi.c", old, new))
         check(ran is not None and ran.returncode != 0, f"dsi copy mutant not caught: {what} {complaint.strip()[:600]}")

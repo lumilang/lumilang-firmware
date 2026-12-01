@@ -869,14 +869,13 @@ static void flush_watch(void *unused)
     }
     if (++stuck >= 3 && stuck % 10 == 3) {
         ESP_LOGE(TAG, "flush stalled %d s: sent %u done %u copy %s box %d,%d-%d,%d draw_bitmap %s chunks_left %d "
-                      "ppa_parts_left %d ppa_may_lose_end %d ppa_dead %d", stuck, (unsigned) sent, (unsigned) done, s_dsi_copy ? s_dsi_copy : "-",
+                      "ppa_parts_left %d ppa_dead %d", stuck, (unsigned) sent, (unsigned) done, s_dsi_copy ? s_dsi_copy : "-",
                  s_last_box[0], s_last_box[1], s_last_box[2], s_last_box[3], esp_err_to_name(s_last_draw_result),
                  s_chunks_left,
 #if SOC_MIPI_DSI_SUPPORTED
-                 board_io_dsi_parts_left(), board_io_ppa_may_lose_end(s_last_box[2] - s_last_box[0], s_last_box[3] - s_last_box[1]),
-                 board_io_dsi_ppa_dead());
+                 board_io_dsi_parts_left(), board_io_dsi_ppa_dead());
 #else
-                 0, 0, 0);
+                 0, 0);
 #endif
     }
 }

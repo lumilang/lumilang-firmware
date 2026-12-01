@@ -68,22 +68,6 @@ const char *board_io_rotation_why(const char *bus, const char *choice, const cha
 /* The choices that route to themselves, comma-joined with "auto" first, into `out`; empty where nothing turns. */
 void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *out, size_t size);
 
-/* @req HW-93. WORKAROUND(esp-idf#19096): true where a quarter-turned RGB565 PPA job landing width x height can lose its end event: the last of its 2D-DMA units (64 pixels by 16 rows) holds no more than the FIFO, 1536 bits, or it is 7 pixels wide over 48 rows -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
-bool board_io_ppa_may_lose_end(int landed_width, int landed_height);
-
-/* @req HW-93. A part of a landed area, in the area's own pixels. */
-typedef struct {
-    int x, y, width, height;
-} board_io_block_t;
-
-enum { BOARD_IO_PPA_BLOCKS_MAX = 4 };
-
-/* @req HW-93. WORKAROUND(esp-idf#19096): the landed area as at most BOARD_IO_PPA_BLOCKS_MAX blocks none of which may lose its end, into `blocks`; their count, 1 where the area is safe whole, 0 where no plan covers it -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
-int board_io_ppa_blocks(int landed_width, int landed_height, board_io_block_t *blocks);
-
-/* @req HW-93. Where the source pixels of the landed block sit, for an area landing width x height turned clockwise by `degrees`. */
-board_io_block_t board_io_block_source(board_io_block_t landed, int landed_width, int landed_height, int degrees);
-
 /* @req HW-93. Row `glass_y` of the landed area turned clockwise by `degrees`, into `glass` (landed_width pixels): LVGL's
  * pixels start at `source`, `stride` pixels apart. Whole rows in glass order, so the writes are sequential. */
 void board_io_turn_row(uint16_t *glass, const uint16_t *source, int stride, int landed_width, int landed_height, int glass_y,

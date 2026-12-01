@@ -583,8 +583,8 @@ static void a_squeeze_on_the_cpu_counts_no_part(void)
     CHECK(s_submitted == 0 && board_io_dsi_parts_left() == 0, "%d jobs, %d parts left", s_submitted, board_io_dsi_parts_left());
 }
 
-/* The first block is refused: no job is queued, so PPADEV lose=N waits for the next one. */
-static void a_refused_first_block_arms_nothing(void)
+/* The area is refused: no job is queued, so PPADEV lose=N waits for the next one. */
+static void a_refused_area_arms_nothing(void)
 {
     char said[256];
     CHECK(board_io_dsi_ppa_options("lose=1", said, sizeof said), "lose=1 refused: %s", said);
@@ -609,6 +609,18 @@ static void the_lose_hook_forces_a_timeout(void)
     CHECK(board_io_dsi_ppa_options("lose=1", said, sizeof said), "lose=1 refused: %s", said);
     one_area(90, 100, 50, 3, 5);
     CHECK(stats().timeouts == 1, "no timeout");
+}
+
+/* @req HW-93. The shapes a Tab5 lost are one PPA job each: no cut and no CPU copy. */
+static void a_lost_shape_is_one_ppa_job(void)
+{
+    one_area(90, 7, 190, 29, 3);
+    one_area(270, 6, 176, 31, 5);
+    one_area(0, 7, 190, 29, 3);
+    one_area(180, 6, 176, 31, 5);
+    board_io_ppa_stats_t after = stats();
+    CHECK(s_submitted == 4 && after.jobs == 4 && !after.guarded && !after.timeouts, "four thin columns: %d PPA jobs, %u ended, %u guarded, %u timed out",
+          s_submitted, (unsigned) after.jobs, (unsigned) after.guarded, (unsigned) after.timeouts);
 }
 
 static const int RUNS[] = {20, 1, 20, 1, 20, 1, 20, 1};   /* every 21st line lands twice, as at pxa 1048 */
@@ -713,10 +725,11 @@ static const struct {
 } SCENARIOS[] = {
     {"a_lost_end_is_copied_by_the_cpu", a_lost_end_is_copied_by_the_cpu},
     {"a_late_end_reports_once", a_late_end_reports_once},
-    {"a_refused_first_block_arms_nothing", a_refused_first_block_arms_nothing},
+    {"a_refused_area_arms_nothing", a_refused_area_arms_nothing},
     {"a_squeeze_on_the_cpu_counts_no_part", a_squeeze_on_the_cpu_counts_no_part},
     {"a_refusal_costs_the_cpu_copy", a_refusal_costs_the_cpu_copy},
     {"the_lose_hook_forces_a_timeout", the_lose_hook_forces_a_timeout},
+    {"a_lost_shape_is_one_ppa_job", a_lost_shape_is_one_ppa_job},
     {"a_stretched_flush_stays_on_the_ppa", a_stretched_flush_stays_on_the_ppa},
     {"a_stretched_flush_survives_a_lost_end", a_stretched_flush_survives_a_lost_end},
     {"the_timeout_copies_the_jobs_own_source", the_timeout_copies_the_jobs_own_source},
