@@ -971,6 +971,18 @@ plug_doc_t *plug_doc_merge(const plug_doc_t *base, const plug_doc_t *over, bool 
     return s_doc_ops ? s_doc_ops->merge(base, over, keep_nulls, err) : NULL;
 }
 
+plug_doc_t *plug_doc_prefixed(const plug_doc_t *doc, const char *name, plug_doc_err_t *error)
+{
+    plug_doc_err_t spare;
+    error = err_or(error, &spare);
+    return doc && s_doc_ops ? s_doc_ops->prefixed(doc, name, error) : NULL;
+}
+
+bool plug_doc_state_fits(const plug_doc_t *doc)
+{
+    return !doc || !s_doc_ops || s_doc_ops->state_fits(doc);
+}
+
 /* A state handed over parsed: held for the one render it is for. */
 static plug_doc_t *s_given_state;
 const char plug_state_doc[] = "";

@@ -163,18 +163,55 @@ static bool text_name(const plug_doc_t *doc, char *buffer, size_t room)
 
 static bool text_sink(void *ctx, const char *p, size_t n) { return text_feed(ctx, p, n); }
 
+/* The core's tree, consumed, as a text doc; NULL for NULL, `error` already saying why. */
+static plug_doc_t *text_of(plug_doc_t *tree, plug_doc_err_t *error)
+{
+    plug_doc_reader_t *reader = tree ? text_begin(false) : NULL;
+    if (reader) plug_doc_luminode_ops.json(tree, text_sink, reader);
+    if (tree) plug_doc_luminode_ops.free_doc(tree);
+    return reader ? text_end(reader, error) : NULL;
+}
+
 static plug_doc_t *text_merge(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
                               plug_doc_err_t *err)
 {
     plug_doc_t *b = core_of(base), *o = core_of(over);
     plug_doc_t *m = (!base || b) && (!over || o) ? plug_doc_luminode_ops.merge(b, o, keep_nulls, err) : NULL;
-    plug_doc_reader_t *r = m ? text_begin(false) : NULL;
-    if (r) plug_doc_luminode_ops.json(m, text_sink, r);
     if (b) plug_doc_luminode_ops.free_doc(b);
     if (o) plug_doc_luminode_ops.free_doc(o);
-    if (m) plug_doc_luminode_ops.free_doc(m);
-    return r ? text_end(r, err) : NULL;
+    return text_of(m, err);
 }
+
+static plug_doc_t *text_prefixed(const plug_doc_t *doc, const char *name, plug_doc_err_t *error)
+{
+    plug_doc_t *core = core_of(doc);
+    plug_doc_t *prefixed = core ? plug_doc_luminode_ops.prefixed(core, name, error) : NULL;
+    if (core) plug_doc_luminode_ops.free_doc(core);
+    return text_of(prefixed, error);
+}
+
+static bool text_state_fits(const plug_doc_t *doc)
+{
+    plug_doc_t *core = core_of(doc);
+    bool fits = core && plug_doc_luminode_ops.state_fits(core);
+    if (core) plug_doc_luminode_ops.free_doc(core);
+    return fits;
+}
+
+#ifndef ESP_PLATFORM   /* the on-device conformance build compiles this file without the tree's own symbols */
+size_t hp_tree_bytes(const char *json)   // namecheck: ok hp_ prefixes every name of this harness
+{
+    plug_doc_t text = { (char *) json, strlen(json) };
+    plug_doc_t *core = core_of(&text);
+    if (!core) return 0;
+    uint64_t fingerprint;
+    size_t length;
+    luminode_doc_t *tree = plug_doc_unwrap(core, &fingerprint, &length);
+    size_t bytes = luminode_tree_bytes(tree);
+    luminode_free(tree);
+    return bytes;
+}
+#endif
 
 static bool (*s_admit)(const char *json);
 static unsigned s_emit_stamp;
@@ -195,7 +232,8 @@ static unsigned text_stamp_emit(const char *from, char *origin)
 }
 
 static const plug_doc_ops_t s_text_ops = { text_begin, text_feed, text_end, text_free, text_name, text_bytes,
-                                           text_merge, text_json, text_admit, text_stamp_emit };
+                                           text_merge, text_json, text_admit, text_stamp_emit, text_prefixed,
+                                           text_state_fits };
 
 /* A parsed view's text, taken from the core: tier 1's stand-in for a tree. */
 static char *parsed_text(void)

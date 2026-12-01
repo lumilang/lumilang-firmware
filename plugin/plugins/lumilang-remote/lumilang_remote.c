@@ -4,10 +4,11 @@
  *     dn/lumilang/doc    retained, replaces      up/lumilang/emit    every emit
  *     dn/lumilang/state  retained, replaces      up/lumilang/report  retained outcome
  *     dn/lumilang/patch  live top-level merge    up/lumilang/theme   retained, what it did
+ *     dn/lumilang/state/<name>  retained, one source
  *     dn/lumilang/theme  retained, the theme (SPEC 5)
  *     dn/config/time  retained, the zone: {"tz", "posix"} (HA-40)
  *
- * Each is parsed as its pieces arrive, no text held. @req CAP-6
+ * Parsed as pieces arrive, no text held. @req CAP-6
  * mqtt-link's up/announce says `"remote":true` (DEV-18).
  * Messages land on mqtt-link's task; the UI task takes them in view()/tick().
  * Connected with no document: a local demo (PLG-106).
@@ -24,6 +25,7 @@
 #include "cap_tcp.h"
 #include "cap_time.h"
 #include "cap_mqtt.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "json_pick.h"
 #include "plug.h"
@@ -52,7 +54,30 @@ static char s_box_name[40];
 
 /* MQTT task only: what is being read from its pieces, a document, a state
  * and a patch - no copy of any text is made. @req CAP-6 */
-static plug_doc_reader_t *s_reader, *s_state_reader, *s_patch_reader, *s_theme_reader;
+static plug_doc_reader_t *s_reader, *s_state_reader, *s_patch_reader, *s_theme_reader, *s_source_reader;
+
+/* Named state sources: dn/lumilang/state/<name>, each read as `<name>.<key>` over the state. @req PLG-151 */
+#define SOURCE_LEAF "lumilang/state/"
+#define SOURCES_MAX 8
+#define SOURCE_NAME_MAX 16
+#define SOURCE_BYTES_MAX 2048
+#define SOURCE_REPLAY_US 3000000   /* a new session's retained sources have arrived by now */
+_Static_assert(sizeof SOURCE_LEAF + SOURCE_NAME_MAX <= CAP_MQTT_LEAF_MAX, "a source's name reaches us whole");
+
+typedef struct {
+    char name[SOURCE_NAME_MAX + 1];   /* "" is a free slot; written under the critical section */
+    bool fresh, stale;                /* `box` holds news (NULL: removed); not sent again since the link dropped */
+    bool gone;                        /* removed since the UI task last looked, whatever came after */
+    bool left_out;                    /* UI task: `held` no longer fits beside the plain state */
+    plug_doc_t *box;                  /* handed over under the critical section */
+    plug_doc_t *next, *held;          /* UI task: a message not yet tried, and the values that last fitted */
+    uint64_t hash;                    /* FNV-1a 64 of the name and bytes, for a sleeper's record @req PWR-2 */
+} source_t;
+static source_t *s_sources;           /* SOURCES_MAX of them, from the first source on */
+static const char *s_source_leaf;     /* MQTT task: the source being read */
+static uint64_t s_source_run;
+static bool s_source_link;            /* UI task: the link as the sources last saw it */
+static int64_t s_source_back_us;      /* when it came back; 0 once the stale sources are gone */
 
 /* UI task only. No copy of a document is kept once it has rendered: the
  * renderer's parsed tree is the copy, and DEV-9's revert comes from it.
@@ -139,6 +164,7 @@ static void refuse_at(const char *what, const char *why, size_t bytes, unsigned 
     if (line && n > 0 && (size_t) n < sizeof(json))
         n += snprintf(json + n, sizeof(json) - (size_t) n, ",\"line\":%u,\"col\":%u", line, col);
     if (n > 0 && (size_t) n < sizeof(json)) snprintf(json + n, sizeof(json) - (size_t) n, "}");
+    ESP_LOGW("lumilang-remote", "%s", json);
     report_json(json);
 }
 
@@ -217,14 +243,22 @@ static uint32_t head_revision(const char *p, size_t n)
     return i > start && ends && v <= UINT32_MAX ? (uint32_t) v : 0;
 }
 
+/* What a sleeper's record carries of the sources: 0 with none. @req PWR-2 */
+static uint64_t sources_hash(void)
+{
+    uint64_t hash = 0;
+    for (int index = 0; s_sources && index < SOURCES_MAX; index++) hash ^= s_sources[index].hash;
+    return hash;
+}
+
 /* What this wake drew, for the core to keep: both hashes and the counter. Only after the frame is built. @req PWR-2 */
 static void note_revision(void)
 {
     cap_control_critical_enter();   /* a hash is two loads on a 32-bit core, stored by the MQTT task under this lock */
-    uint64_t document = s_hash_seen, state = s_state_seen;
+    uint64_t document = s_hash_seen, state = s_state_seen, sources = sources_hash();
     s_note_due = false;
     cap_control_critical_exit();
-    if (document && state) cap_control_rev_note(s_rev_counter, document, state);
+    if (document && state) cap_control_rev_note(s_rev_counter, document, state ^ sources);
 }
 
 /* The id into `text`, JSON-safe; false when it does not fit, and `text` is then a cut prefix, never a name. No id is "" and fits. */
@@ -328,7 +362,6 @@ static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc,
 static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug_doc_t *, size_t),
                       const char *piece, size_t n, size_t off, size_t total)
 {
-    s_heard = true;
     if (off == 0 && *r) {                          /* a new message: the last one broke off */
         plug_doc_free(plug_doc_read_end(*r, NULL));
         *r = NULL;
@@ -359,6 +392,7 @@ static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug
 static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     (void) leaf;
+    s_heard = true;
     s_hash_run = fnv64(off == 0 ? FNV64_BASIS : s_hash_run, piece, n);
     on_pieces(&s_reader, "doc", took_doc, piece, n, off, total);
 }
@@ -366,7 +400,6 @@ static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, si
 /* A live state that repeats the patches taken: its pieces hashed for rev, nothing read. @req HA-95 */
 static void skip_state(const char *piece, size_t n, size_t off, size_t total)
 {
-    s_heard = true;
     if (off == 0 && s_state_reader) {
         plug_doc_free(plug_doc_read_end(s_state_reader, NULL));
         s_state_reader = NULL;
@@ -399,6 +432,7 @@ static void chain_start(bool patch, const char *piece, size_t n)
 static void on_state(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     bool patch = !strcmp(leaf, "lumilang/patch");
+    s_heard = true;
     if (off == 0 && piece) chain_start(patch, piece, n);
     if (!patch && (s_sleeper || !s_skipping)) s_state_run = fnv64(off == 0 ? FNV64_BASIS : s_state_run, piece, n);
     if (!patch && s_skipping) {
@@ -412,7 +446,92 @@ static void on_state(const char *leaf, const char *piece, size_t n, size_t off, 
 static void on_theme(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     (void) leaf;
+    s_heard = true;
     on_pieces(&s_theme_reader, "theme", took_theme, piece, n, off, total);
+}
+
+/* A source refused, named as `state/<name>`. */
+static void refuse_source(const char *leaf, const char *why, size_t bytes)
+{
+    char what[CAP_MQTT_LEAF_MAX];
+    cap_control_json_safe(what, sizeof what, leaf + sizeof "lumilang/" - 1);
+    refuse(what, why, bytes);
+}
+
+/* The slot holding `name`, else a free one when `make`; NULL for neither. Under the critical section. */
+static source_t *source_slot(const char *name, bool make)
+{
+    source_t *spare = NULL;
+    for (source_t *slot = s_sources; slot < s_sources + SOURCES_MAX; slot++) {
+        if (!strcmp(slot->name, name)) return slot;
+        if (!spare && !slot->name[0]) spare = slot;
+    }
+    return make ? spare : NULL;
+}
+
+/* `slot` hands `values` (NULL: the source goes) to the UI task; what it replaces, to free. Under the critical section. */
+static plug_doc_t *source_put(source_t *slot, plug_doc_t *values, const char *name, uint64_t hash)
+{
+    plug_doc_t *replaced = slot->box;
+    slot->box = values;
+    slot->hash = values ? hash : 0;
+    strcpy(slot->name, values ? name : "");
+    slot->fresh = s_box_fresh = true;
+    slot->gone = slot->gone || !values;
+    slot->stale = false;
+    return replaced;
+}
+
+/* A source's whole message, NULL for a cleared retain: it goes. MQTT task. @req PLG-151 */
+static void took_source(plug_doc_t *doc, size_t total)
+{
+    const char *name = s_source_leaf + sizeof SOURCE_LEAF - 1;
+    bool kept = doc != NULL;
+    plug_doc_err_t refusal = { "no_memory", 0, 0 };
+    plug_doc_t *values = NULL;
+    if (doc) {
+        values = plug_doc_prefixed(doc, name, &refusal);
+        plug_doc_free(doc);
+        if (values && !s_sources) s_sources = calloc(SOURCES_MAX, sizeof *s_sources);
+        if (!values || !s_sources) {
+            plug_doc_free(values);
+            refuse_source(s_source_leaf, refusal.why, total);
+            return;
+        }
+    }
+    if (!s_sources) return;
+    plug_doc_t *unused = values;
+    cap_control_critical_enter();
+    source_t *slot = source_slot(name, kept);
+    if (slot) {
+        unused = source_put(slot, values, name, s_source_run);
+        s_note_due = s_note_due || s_sleeper;
+    }
+    cap_control_critical_exit();
+    plug_doc_free(unused);
+    if (!slot && kept) refuse_source(s_source_leaf, "too_many", total);
+}
+
+/* `[a-z][a-z0-9_]*`, at most SOURCE_NAME_MAX, and never `g`, the globals'. */
+static bool source_name_ok(const char *name)
+{
+    size_t length = strlen(name);
+    return name[0] >= 'a' && name[0] <= 'z' && length <= SOURCE_NAME_MAX && strcmp(name, "g") &&
+           strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") == length;
+}
+
+/* dn/lumilang/state/<name>: refused for its name or length, else read as a state is. MQTT task. @req PLG-151 */
+static void on_source(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
+{
+    const char *name = leaf + sizeof SOURCE_LEAF - 1;
+    const char *why = !source_name_ok(name) ? "name" : total > SOURCE_BYTES_MAX ? "too_large" : NULL;
+    if (why) {
+        if (!offset) refuse_source(leaf, why, total);
+        return;
+    }
+    s_source_leaf = leaf;
+    s_source_run = fnv64(offset == 0 ? fnv64(FNV64_BASIS, name, strlen(name)) : s_source_run, piece, length);
+    on_pieces(&s_source_reader, leaf + sizeof "lumilang/" - 1, took_source, piece, length, offset, total);
 }
 
 /* The theme onto the glass, and what it did back to the server. @req UI-61 */
@@ -441,6 +560,50 @@ static void ask_state_again(void)
     }
 }
 
+/* A state, or patches to merge into the one held: kept only when the result fits one state's size. UI task. */
+static void hold_state(plug_doc_t *state, bool whole)
+{
+    plug_doc_err_t error = { 0 };
+    if (!whole) {                             /* patches: merged into the state here */
+        plug_doc_t *merged = plug_doc_merge(s_state, state, false, &error);
+        plug_doc_free(state);
+        state = merged;
+    }
+    if (state && plug_doc_state_fits(state)) {
+        plug_doc_free(s_state);
+        s_state = state;
+    } else {                                  /* the last one that fitted stays; the next is read, chained or not */
+        if (state) error.why = "too_large";      /* a merge that failed has said why itself */
+        plug_doc_free(state);
+        refuse(whole ? "state" : "patch", error.why, 0);
+        s_chained = false;
+        if (!whole) ask_state_again();
+    }
+}
+
+/* Each source's news out of the box: a new message waits for the next render to try it. UI task. */
+static void take_sources(void)
+{
+    for (int index = 0; s_sources && index < SOURCES_MAX; index++) {
+        source_t *slot = &s_sources[index];
+        cap_control_critical_enter();
+        bool fresh = slot->fresh, gone = slot->gone;
+        plug_doc_t *values = slot->box;
+        slot->box = NULL;
+        slot->fresh = slot->gone = false;
+        cap_control_critical_exit();
+        if (gone) {
+            plug_doc_free(slot->held);
+            slot->held = NULL;
+            slot->left_out = false;
+        }
+        if (fresh) {
+            plug_doc_free(slot->next);
+            slot->next = values;
+        }
+    }
+}
+
 /* The UI task's side of the box. True when anything changed. */
 static bool take_mail(void)
 {
@@ -455,6 +618,7 @@ static bool take_mail(void)
     s_box_doc = s_box_state = s_box_theme = NULL;
     s_box_clear = s_box_theme_set = s_box_fresh = s_box_front = false;
     cap_control_critical_exit();
+    take_sources();
     if (themed) apply_theme(theme);
     if (doc || clear) {
         plug_doc_free(s_doc);
@@ -463,21 +627,31 @@ static bool take_mail(void)
         s_repaint = true;
         if (!s_doc) s_id[0] = '\0';   /* a cleared retain: back to the placeholder */
     }
-    if (state && !whole) {                        /* patches: merged into the state here */
-        plug_doc_err_t err;
-        plug_doc_t *merged = plug_doc_merge(s_state, state, false, &err);
-        plug_doc_free(state);
-        state = merged;
-        if (!merged) {
-            refuse("patch", err.why, 0);
-            ask_state_again();
-        }
-    }
-    if (state) {
-        plug_doc_free(s_state);
-        s_state = state;
-    }
+    if (state) hold_state(state, whole);
     return true;
+}
+
+/* A removal sent while the panel was away never arrives (a clean session), so a source the new session's retained
+ * messages have not named again goes. UI task. @req PLG-151 */
+static void follow_sources(void)
+{
+    bool link = cap_mqtt_connected();
+    if (!s_sources) return;
+    if (link != s_source_link) {
+        s_source_link = link;
+        s_source_back_us = link ? esp_timer_get_time() : 0;
+        for (int index = 0; !link && index < SOURCES_MAX; index++) s_sources[index].stale = true;
+        return;
+    }
+    if (!s_source_back_us || esp_timer_get_time() - s_source_back_us <= SOURCE_REPLAY_US) return;
+    s_source_back_us = 0;
+    for (int index = 0; index < SOURCES_MAX; index++) {
+        source_t *slot = &s_sources[index];
+        cap_control_critical_enter();
+        plug_doc_t *unused = slot->stale && slot->name[0] ? source_put(slot, NULL, NULL, 0) : NULL;
+        cap_control_critical_exit();
+        plug_doc_free(unused);
+    }
 }
 
 /* The setup screen's words for where the link is: an icon, a title, a line
@@ -536,8 +710,66 @@ static plug_doc_t *demo_state(void)
     return plug_doc_read_end(reader, NULL);
 }
 
-/* The state a render gets: the server's or the demo's, `sys_link` over it, the setup words while the placeholder
- * shows; NULL when there is no room. A moved `page` sends the demo back to its status page (UI-57's give-way). */
+/* `values` over `*state`; false, `*state` as it was, when the two do not fit one state. A `*state` left NULL says there
+ * was no memory to find out. */
+static bool add_values(plug_doc_t **state, const plug_doc_t *values)
+{
+    plug_doc_err_t error;
+    plug_doc_t *merged = plug_doc_merge(*state, values, false, &error);
+    if (merged ? !plug_doc_state_fits(merged) : strcmp(error.why, "no_memory") != 0) {
+        plug_doc_free(merged);
+        return false;
+    }
+    plug_doc_free(*state);
+    *state = merged;
+    return true;
+}
+
+/* `slot`'s new message or held values not shown, reported as `state/<name>`. UI task. */
+static void refuse_slot(const source_t *slot, const char *why, size_t bytes)
+{
+    char leaf[sizeof SOURCE_LEAF + SOURCE_NAME_MAX] = SOURCE_LEAF;
+    cap_control_critical_enter();
+    memcpy(leaf + sizeof SOURCE_LEAF - 1, slot->name, sizeof slot->name);
+    cap_control_critical_exit();
+    refuse_source(leaf, why, bytes);
+}
+
+/* Each named source's values over `state`, which is consumed; NULL when there is no memory. The whole stays within one
+ * state's size: shown sources go first, then new messages, then those left out, so one cannot displace another. A message
+ * that does not fit is refused and its source keeps what it had; values the plain state has grown past are left out
+ * until they fit. @req PLG-151 */
+static plug_doc_t *with_sources(plug_doc_t *state)
+{
+    for (int turn = 0; s_sources && turn < 4; turn++) {
+        for (source_t *slot = s_sources; state && slot < s_sources + SOURCES_MAX; slot++) {
+            if (turn != 2 * slot->left_out + (slot->next != NULL)) continue;
+            if (slot->next) {
+                if (add_values(&state, slot->next)) {
+                    if (!state) break;
+                    plug_doc_free(slot->held);
+                    slot->held = slot->next;
+                    slot->next = NULL;
+                    slot->left_out = false;
+                    continue;
+                }
+                refuse_slot(slot, "too_large", plug_doc_bytes(slot->next));
+                plug_doc_free(slot->next);
+                slot->next = NULL;
+            }
+            if (slot->held) {
+                bool fits = add_values(&state, slot->held);
+                if (!state) break;
+                if (!fits && !slot->left_out) refuse_slot(slot, "left_out", plug_doc_bytes(slot->held));
+                slot->left_out = !fits;
+            }
+        }
+    }
+    return state;
+}
+
+/* The state a render gets: the server's or the demo's, `sys_link` and the named sources over it, the setup words while
+ * the placeholder shows; NULL when there is no room. A moved `page` sends the demo back to its status page (UI-57's give-way). */
 static plug_doc_t *render_state(void)
 {
     plug_doc_writer_t *w = plug_doc_write_begin();
@@ -551,9 +783,13 @@ static plug_doc_t *render_state(void)
     plug_doc_t *sys = plug_doc_write_end(w, NULL);
     plug_doc_t *under = s_demo ? demo_state() : s_state;
     plug_doc_t *state = sys && (under || !s_demo) ? plug_doc_merge(under, sys, false, NULL) : NULL;
+    if (state && !plug_doc_state_fits(state)) {   /* a state at the limit goes without the panel's own keys */
+        plug_doc_free(state);
+        state = plug_doc_merge(under, NULL, false, NULL);
+    }
     plug_doc_free(sys);
     if (s_demo) plug_doc_free(under);
-    return state;
+    return with_sources(state);
 }
 
 static void refresh(void)
@@ -943,6 +1179,7 @@ static void cam_tick(void)
 static void watch(void)
 {
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
+    follow_sources();
     if (!s_box_front) return;
     char name[sizeof s_box_name], json[160];
     cap_control_critical_enter();
@@ -969,6 +1206,7 @@ static void tick(void)
 {
     bool link = cap_mqtt_connected();
     const char *why = s_conn_why;
+    follow_sources();
     bool mail = take_mail();
     cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
     bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
@@ -1109,7 +1347,7 @@ static void on_rev(const char *leaf, char *message, size_t bytes)
     uint64_t document = 0, state = 0;
     bool same = hex64(json_pick_first(rev, 1, JSON_STREAM_STRING), &document) &&
                 hex64(json_pick_first(rev, 2, JSON_STREAM_STRING), &state) &&
-                document == s_known_document && state == s_known_state;
+                document == s_known_document && (state ^ sources_hash()) == s_known_state;
     if (count >= 0 && count < 4294967295.0) s_rev_counter = (uint32_t) count;
     json_pick_close(rev);
     free(message);
@@ -1153,6 +1391,7 @@ static esp_err_t init(void)
     bool sleeper = s_sleeper = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE;
     s_deferred = sleeper && cap_control_rev_known(&s_known_document, &s_known_state);
     bool ok = cap_mqtt_subscribe("config/time", 256, on_time) &&
+              cap_mqtt_subscribe_pieces(SOURCE_LEAF "+", SIZE_MAX, on_source) &&   /* before `rev`, which hashes them */
               (!sleeper || cap_mqtt_subscribe("lumilang/rev", 256, on_rev)) &&
               (s_deferred || subscribe_screen());
     plug_watch(watch);
@@ -1162,6 +1401,7 @@ static esp_err_t init(void)
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe_pieces(on_state);
         cap_mqtt_unsubscribe_pieces(on_theme);
+        cap_mqtt_unsubscribe_pieces(on_source);
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

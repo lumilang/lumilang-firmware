@@ -73,9 +73,17 @@ int main(void)
     snprintf(command, sizeof command, "disp/%s/dn/out/", cap_mqtt_id());
     fake_mqtt_deliver(command, "{\"on\":true}");
     hp_eq_int(s_calls, 2, "a topic a level deeper, or with no name, is nobody's");
-    snprintf(command, sizeof command, "disp/%s/dn/out/averyveryverylongoutputname", cap_mqtt_id());
+    snprintf(command, sizeof command, "disp/%s/dn/out/averyveryveryveryveryverylongoutputname", cap_mqtt_id());
     fake_mqtt_deliver(command, "{\"on\":true}");
     hp_eq_int(s_calls, 2, "and so is a name longer than a leaf may be");
+    int notes = fake_control_note_count();
+    fake_mqtt_deliver(command, "HEALTH");
+    snprintf(command, sizeof command, "disp/%s/dn/out/relay1/extra", cap_mqtt_id());
+    fake_mqtt_deliver(command, "HEALTH");
+    hp_eq_int(fake_control_note_count(), notes, "and no other topic carries a control line");
+    snprintf(command, sizeof command, "disp/%s/dn/ctrl", cap_mqtt_id());
+    fake_mqtt_deliver(command, "HEALTH");
+    hp_eq_int(fake_control_note_count(), notes + 1, "dn/ctrl does");
     snprintf(command, sizeof command, "disp/%s/dn/out/led", cap_mqtt_id());
     char big[200];
     memset(big, 'x', sizeof big - 1);

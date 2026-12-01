@@ -131,6 +131,8 @@ void hp_stamp_script(bool (*admit)(const char *json), unsigned emit_stamp);
  * Deliberately a string: LumiLang state is strings on the wire and a test that
  * asserts on "42" is asserting on what the renderer will actually bind. */
 const char *hp_state_str(const char *key);
+/* The parsed-tree bytes the core's parser makes of `json`; 0 when it does not parse. Host builds only. */
+size_t hp_tree_bytes(const char *json);   // namecheck: ok hp_ prefixes every name of this harness
 
 /* ------------------------------------------------------------- assertions */
 

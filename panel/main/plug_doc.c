@@ -105,6 +105,18 @@ static plug_doc_t *merge(const plug_doc_t *base, const plug_doc_t *over, bool ke
     return wrapped(d, 0, len, e, (luminode_pos_t) { 0, 0, 0 }, err);   /* a state: no document identity */
 }
 
+static plug_doc_t *prefixed(const plug_doc_t *doc, const char *name, plug_doc_err_t *error)
+{
+    luminode_err_t code = LUMINODE_OK;
+    luminode_doc_t *tree = luminode_prefixed(doc->doc, name, &code);
+    return wrapped(tree, 0, doc->len, code, (luminode_pos_t) { 0, 0, 0 }, error);
+}
+
+static bool state_fits(const plug_doc_t *doc)
+{
+    return luminode_tree_bytes(doc->doc) <= LUMILANG_STATE_MAX_BYTES;
+}
+
 static bool json(const plug_doc_t *doc, plug_sink_fn sink, void *ctx)
 {
     return luminode_write(doc->doc, sink, ctx);
@@ -120,7 +132,7 @@ static bool admit(const plug_doc_t *msg)
 }
 
 const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes, merge, json, admit,
-                                            lumilang_stamp_emit };
+                                            lumilang_stamp_emit, prefixed, state_fits };
 
 uint64_t plug_doc_fingerprint(const plug_doc_t *doc)
 {

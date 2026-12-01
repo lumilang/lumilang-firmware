@@ -265,11 +265,16 @@ static void claim_send(void)
     memset(with, 0, sizeof(with));
 }
 
+static bool topic_is(const esp_mqtt_event_t *event, const char *topic)
+{
+    size_t length = strlen(topic);
+    return event->topic && (size_t) event->topic_len == length && !memcmp(event->topic, topic, length);
+}
+
 /* Home Assistant has adopted this panel: the claim is spent. */
 static bool claim_ack(const esp_mqtt_event_t *e)
 {
-    size_t n = strlen(s_claim_dn);
-    if (!s_claim[0] || !e->topic || (size_t) e->topic_len != n || memcmp(e->topic, s_claim_dn, n)) {
+    if (!s_claim[0] || !topic_is(e, s_claim_dn)) {
         return false;
     }
     esp_mqtt_client_unsubscribe(s_client, s_claim_dn);
@@ -1205,6 +1210,19 @@ static void watch_link(void)
     }
 }
 
+/* False for a claim's answer, a subscription's piece (PLG-93) and a later piece; control lines come on dn/ctrl. */
+static bool starts_control_line(const esp_mqtt_event_t *event)
+{
+    if (claim_ack(event) || sub_event(event) || event->current_data_offset != 0) {
+        return false;
+    }
+    if (topic_is(event, s_dn)) {
+        return true;
+    }
+    ESP_LOGW(TAG, "no subscriber for %.*s", event->topic_len, event->topic ? event->topic : "");
+    return false;
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
@@ -1251,8 +1269,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * failure the bound below was written to avoid, arriving by a
          * route the bound cannot see. The later pieces are dropped without
          * a second complaint about one message. @req DEV-13 */
-        if (claim_ack(e) || sub_event(e) || e->current_data_offset != 0) {
-            break;   /* a subscription's (PLG-93), or a later piece */
+        if (!starts_control_line(e)) {
+            break;
         }
         if (e->data_len != e->total_data_len ||
             (size_t) e->data_len >= sizeof(line)) {

@@ -405,6 +405,11 @@ bool               plug_doc_sink(void *reader, const char *p, size_t n);
  * took when refused; neither input is changed. @req CAP-6 */
 plug_doc_t        *plug_doc_merge(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
                                   plug_doc_err_t *err);
+/* `doc`'s top-level members as `name.member`, as a new document within the same budgets: a named state source's values.
+ * NULL, saying why, when `doc` is no object or a name grows to 64 bytes; `doc` is not changed. @req PLG-151 */
+plug_doc_t        *plug_doc_prefixed(const plug_doc_t *doc, const char *name, plug_doc_err_t *error);
+/* Whether a render takes `doc` as its state: a larger parsed tree is refused whole. True for NULL. @req SEC-22 */
+bool               plug_doc_state_fits(const plug_doc_t *doc);
 
 /* plug_refresh() and plug_patch() with a parsed state: the core takes
  * `state` (NULL: none) and frees it, read or not. The render hook sees
@@ -442,6 +447,8 @@ typedef struct {
     bool               (*json)(const plug_doc_t *doc, plug_sink_fn sink, void *ctx);
     bool               (*admit)(const plug_doc_t *msg);                  /* NULL: everything is applied */
     unsigned           (*stamp_emit)(const char *from, char *origin);    /* NULL: nothing is stamped */
+    plug_doc_t        *(*prefixed)(const plug_doc_t *doc, const char *name, plug_doc_err_t *error);
+    bool               (*state_fits)(const plug_doc_t *doc);
 } plug_doc_ops_t;
 /* PRO-7, the stamp rule for a document's `shared` keys. Whether a received state or patch is to be applied (false: it
  * names a shared key older than this panel holds; drop it); and the counter and origin an emit reporting `from`

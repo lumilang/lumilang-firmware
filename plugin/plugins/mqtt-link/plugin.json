@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
@@ -58,7 +58,7 @@
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
