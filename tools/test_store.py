@@ -54,6 +54,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "plugin"))
 import plugc  # noqa: E402
 import mkstore  # noqa: E402
+import ci_workflow  # noqa: E402
 import mksite  # noqa: E402
 from test_mksite import app_image  # noqa: E402
 
@@ -618,6 +619,18 @@ def test_a_published_android_library_holds_no_dev_entry():
                   f"{'refused and removed' if refused else 'kept'}", said == refused and library.exists() != refused)
 
 
+# @req APP-9 CI-29
+def test_no_android_package_is_published_or_kept_twice():
+    """An APK holds the broker credential or runs what the broker sends: one day, and not again in pages-inputs."""
+    workflow = ci_workflow.load(ROOT)
+    uploads = [step["with"] for job in workflow["jobs"].values() for step in ci_workflow.steps(job)
+               if str(step.get("uses", "")).startswith("actions/upload-artifact")]
+    packages = {upload["name"]: upload.get("retention-days") for upload in uploads if str(upload.get("path", "")).endswith(".apk")}
+    check("both APKs are one-day artifacts", packages == {"android-panel-apk": 1, "android-panel-dev-apk": 1}, str(packages))
+    kept = next(upload["path"] for upload in uploads if upload["name"] == "pages-inputs")
+    check("pages-inputs leaves every APK out", all(f"!artifacts/{name}/" in kept.split() for name in packages), kept)
+
+
 def test_an_esp32p4_channel_names_its_table_and_no_other_does():
     """OTA-11: a set channel for the P4 names the P4's table, so a P4 on the S3's table refuses it before any download;
     every other target's names none, as every channel did before."""
@@ -771,6 +784,7 @@ def main():
                test_a_psram_set_names_the_image_its_target_builds,
                test_the_android_app_preinstalls_the_apps_it_can_open,
                test_a_published_android_library_holds_no_dev_entry,
+               test_no_android_package_is_published_or_kept_twice,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
