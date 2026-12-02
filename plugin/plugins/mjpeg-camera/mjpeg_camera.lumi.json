@@ -1,0 +1,19 @@
+{
+  "lumilang": 1,
+  "id": "mjpeg_camera",
+  "classes": {
+    "status": { "font": "label", "color": "muted" }
+  },
+  "root": {
+    "type": "col",
+    "width": "fill",
+    "height": "fill",
+    "padding": "2mm",
+    "gap": "2mm",
+    "style": { "background-color": "bg" },
+    "children": [
+      { "type": "image", "id": "picture", "src": "{link}", "alt": "Camera", "width": "fill", "height": "fill", "fit": "contain" },
+      { "type": "label", "id": "status", "text": "{status}", "class": "status" }
+    ]
+  }
+}

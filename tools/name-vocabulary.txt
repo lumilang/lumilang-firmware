@@ -29,6 +29,7 @@ css  # data format name
 dom  # browser Document Object Model
 png  # image format name
 jpeg  # image format name, ISO/IEC 10918
+mjpeg  # Motion JPEG, the stream of JPEG frames a camera serves (APP-25)
 utf  # character encoding name
 ascii  # character encoding name
 hex  # base sixteen, a word in engineering

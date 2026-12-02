@@ -1,0 +1,39 @@
+{
+  "plugin": 1,
+  "id": "mjpeg-camera",
+  "version": "0.1.0",
+  "title": "Camera",
+  "kind": "python",
+  "document": "mjpeg_camera.lumi.json",
+  "script": "mjpeg_camera.py",
+  "summary": "Experimental. Shows a camera's MJPEG stream (a link to a multipart/x-mixed-replace feed) on the whole screen, and stops pulling it while nothing shows the picture. A Python app granted the network.",
+  "requires": [
+    {
+      "cap": "python",
+      "range": "^0.1.0"
+    }
+  ],
+  "provides": [],
+  "android_only": true,
+  "hardware": {
+    "network": true
+  },
+  "designed_for": {
+    "shape": "rect",
+    "class": "compact",
+    "min": [
+      320,
+      240
+    ]
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "join MJPEG cameras from Python and show the picture in an image node and the live wallpaper (the Android app, APP-25)",
+    "source": "plugin/plugins/mjpeg-camera",
+    "tested_against": [
+      "plugin/test/test_mjpeg_camera.py"
+    ],
+    "note": "Decoding is the phone's: lumilang.picture_feed/show/wanted exist in the Android app's Python only (android/README.md, Camera pictures), so a board refuses this app at its first picture call."
+  },
+  "runtime_bounds": "the python capability's app session: a 128 KB PSRAM heap on a worker task, 10 s of interpreter time per handler, waits excluded; one stream, read 1 KB a call, one frame a handler (33 ms floor); a frame over 4 MiB, a stream that is not multipart/x-mixed-replace are refused."
+}

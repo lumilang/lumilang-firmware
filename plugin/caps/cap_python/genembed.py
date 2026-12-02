@@ -63,6 +63,7 @@ def package_dir() -> Path:
                      HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
                      HERE.parents[2] / "panel" / "components" / "xml_stream" / "include"]
         includes += [part.parent for part in PARTS]
+        if PARTS: includes.append(HERE.parents[2] / "panel" / "components" / "image_decode" / "include")   # the Android part names HW-185 statuses
 
     def fill(work: Path):
         shutil.copy(CONFIG, work / "mpconfigport.h")

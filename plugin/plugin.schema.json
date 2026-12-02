@@ -105,6 +105,9 @@
       }
     },
 
+    "android_only": {"type": "boolean",
+                     "description": "A python app that calls lumilang functions only the Android app's Python has: the APK carries it and no board's set lists it (APP-25)."},
+
     "requires": {
       "type": "array",
       "description": "The capabilities this plugin needs, by name and range.",
