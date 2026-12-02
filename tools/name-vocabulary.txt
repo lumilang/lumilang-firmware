@@ -43,6 +43,7 @@ jwt  # token format name
 uuid  # identifier format name
 oidc  # protocol name
 ota  # over-the-air update, the product's own channel name in every doc
+apk  # Android's package file, the platform's own name for it
 wifi  # trademark, spelled like this everywhere
 ble  # Bluetooth Low Energy, protocol name
 gatt  # Bluetooth Generic Attribute Profile, the Core specification's name
