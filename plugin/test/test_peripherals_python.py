@@ -36,10 +36,11 @@ def main() -> int:
     package = Path(made.stdout.strip())
     sanitizer_flags = ["-fsanitize=undefined", "-fno-sanitize-recover=undefined"] if os.environ.get("HOST_SANITIZE", "1") != "0" else []
     includes = [PYTHON / "port", package, PYTHON / "include", PYTHON, CAPS / "cap_i2c" / "include",
-                CAPS / "cap_uart" / "include", HOST / "fakes", HOST / "shim", JSON_STREAM / "include", lwjson_include()]
+                CAPS / "cap_uart" / "include", HOST / "fakes", HOST / "shim", JSON_STREAM / "include", lwjson_include(), ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include"]
     third_party = sorted((package / "py").glob("*.c")) + [package / "shared/runtime/gchelper_generic.c",
                                                           package / "port/mphalport.c"]
-    ours = [PYTHON / "cap_python.c", PYTHON / "python_vm.c", PYTHON / "python_json.c", JSON_STREAM / "json_stream.c",
+    ours = [PYTHON / "cap_python.c", PYTHON / "python_vm.c", PYTHON / "python_json.c", PYTHON / "python_math.c", HOST / "python_number_host.c",
+            JSON_STREAM / "json_stream.c",
             CAPS / "cap_i2c" / "cap_i2c_python.c",
             CAPS / "cap_uart" / "cap_uart_python.c", CAPS / "cap_i2c" / "cap_i2c.c", CAPS / "cap_uart" / "cap_uart.c",
             HOST / "fakes" / "fake_cap_i2c.c", HOST / "fakes" / "fake_cap_uart.c",

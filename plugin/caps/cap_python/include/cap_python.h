@@ -44,6 +44,14 @@ typedef struct {
     uint32_t (*now_ms)(void);
 } cap_python_host_t;
 
+/* The number functions python_math.c takes from LumiLang's lumilang_python_number() (lumilang_value_number.inc); trig in degrees, as LumiLang has it. */
+typedef enum {
+    CAP_PYTHON_NUMBER_LOG2, CAP_PYTHON_NUMBER_LOG10, CAP_PYTHON_NUMBER_SQRT, CAP_PYTHON_NUMBER_COS, CAP_PYTHON_NUMBER_SIN,
+    CAP_PYTHON_NUMBER_TAN, CAP_PYTHON_NUMBER_ASIN, CAP_PYTHON_NUMBER_ACOS, CAP_PYTHON_NUMBER_FLOOR, CAP_PYTHON_NUMBER_CEIL,
+    CAP_PYTHON_NUMBER_ABS, CAP_PYTHON_NUMBER_POWER, CAP_PYTHON_NUMBER_ATAN2, CAP_PYTHON_NUMBER_HYPOT,
+    CAP_PYTHON_NUMBER_REMAINDER, CAP_PYTHON_NUMBER_COUNT
+} cap_python_number_t;
+
 /* From the host's set(), on its task: it had no memory for `key`; the script's next lumilang.set raises MemoryError naming it. */
 void cap_python_no_memory(const char *key);
 

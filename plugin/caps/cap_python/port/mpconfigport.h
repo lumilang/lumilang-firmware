@@ -12,7 +12,8 @@
 #define MICROPY_FLOAT_IMPL                      (MICROPY_FLOAT_IMPL_FLOAT)
 #define MICROPY_PY_BUILTINS_COMPLEX             (0)
 #define MICROPY_PY_BUILTINS_EVAL_EXEC           (0)   /* @req DEV-49: off in dev images too, or a script proven in a session fails as an app */
-#define MICROPY_PY_MATH                         (1)
+#define MICROPY_PY_MATH                         (0)   /* @req PLG-176: python_math.c is `math`, over LumiLang's number functions */
+#define MICROPY_PY_MATH_CONSTANTS               (1)   /* @req PLG-176: tau, inf and nan, which python_math.c lists */
 #define MICROPY_PY_BUILTINS_MIN_MAX             (1)
 #define MICROPY_PY_BUILTINS_SLICE               (1)   /* @req PLG-117: the one builtin above the minimum an app needed */
 #define MICROPY_PY_FSTRINGS                     (1)   /* @req PLG-122 */

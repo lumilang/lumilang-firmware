@@ -4,10 +4,15 @@
 
 #include "py/obj.h"
 
+#include "cap_python.h"
+
 extern const mp_obj_fun_builtin_fixed_t python_lumilang_get_obj, python_lumilang_on_obj, python_lumilang_every_obj, python_lumilang_uptime_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
 extern const mp_obj_fun_builtin_var_t python_lumilang_set_obj, python_lumilang_emit_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
 /* python_json.c: a number, a boolean or a string as JSON text; raises past CAP_PYTHON_LITERAL_MAX or on any other type. */
 void python_literal_text(mp_obj_t value, vstr_t *out);
+/* LumiLang's number functions, which lumilang.c defines (plugin/host/python_number_host.c on a host with no renderer): `second` is read by the two-argument ones.
+ * Not in cap_python.h, which publishes what the capability provides. */
+float lumilang_python_number(cap_python_number_t function, float first, float second);
 /* The first entries of either module's table. */
 #define PYTHON_LUMILANG_CORE_ENTRIES \
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_lumilang) }, \

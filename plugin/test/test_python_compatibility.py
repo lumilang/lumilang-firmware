@@ -38,7 +38,7 @@ def read_probes() -> dict:
 
 
 def build(work: Path, bits: int) -> Path:
-    sources, includes, link, per_source = harness.python_real_parts()
+    sources, includes, link, per_source = harness.python_real_parts(without_renderer=True)
     flags = [f"-m{bits}", "-g", "-O1", *(["-DMICROPY_NLR_SETJMP=1", "-DMICROPY_GCREGS_SETJMP=1"] if bits == 32 else []),
              *(f"-I{include}" for include in includes)]
 

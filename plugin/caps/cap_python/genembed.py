@@ -4,7 +4,7 @@
     python3 plugin/caps/cap_python/genembed.py   print the package directory, making it first if not cached
 
 The package is ports/embed's output (embed.mk) for port/mpconfigport.h, its qstrs and root pointers scanned from
-python_vm.c and python_json.c. CAP_PYTHON_SESSION=1 in the environment (an image class naming it, CMakeLists.txt)
+python_vm.c, python_json.c and python_math.c. CAP_PYTHON_SESSION=1 in the environment (an image class naming it, CMakeLists.txt)
 makes the session's package (PLG-124): its sources and the adapters an app reaches scanned too (a dev session's: all), under
 -DCAP_PYTHON_SESSION=1, cached under its own key; PANEL_DEV_PYTHON=1 (DEV-49) implies it and adds -DPANEL_DEV_PYTHON=1.
 Only a session build compiles an adapter. Cached through tools/fetchdep.py, keyed on the pin and every input here;
@@ -42,7 +42,7 @@ SESSION = DEV or os.environ.get("CAP_PYTHON_SESSION", "") == "1"
 # scanned only for that package and no board's build reads it.
 SURFACES = os.environ.get("CAP_PYTHON_SURFACES", "")
 PARTS = [Path(SURFACES)] if SURFACES else []
-SCANNED = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h",
+SCANNED = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_math.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h",
            HERE.parents[2] / "panel" / "components" / "json_stream" / "include" / "json_stream.h"]
 if SESSION:
     SCANNED += [*SESSION_SOURCES, HERE / "python_dev.h", HERE / "include" / "cap_python_dev.h"]
@@ -53,7 +53,7 @@ def package_dir() -> Path:
     digest = hashlib.sha256()
     for path in [PIN, CONFIG, Path(__file__), *SCANNED, *PARTS]:
         digest.update(path.read_bytes())
-    scanned = [HERE / "python_vm.c", HERE / "python_json.c"] + (SESSION_SOURCES if SESSION else [])
+    scanned = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_math.c"] + (SESSION_SOURCES if SESSION else [])
     includes = [HERE / "include", HERE.parents[2] / "panel" / "components" / "json_stream" / "include"]
     defines = (" -DCAP_PYTHON_SESSION=1" if SESSION else "") + (" -DPANEL_DEV_PYTHON=1" if DEV else "")
     defines += "".join(f""" '-DCAP_PYTHON_SURFACES_PART="{part.name}"'""" for part in PARTS)

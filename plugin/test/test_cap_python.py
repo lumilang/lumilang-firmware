@@ -22,6 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CAP = ROOT / "plugin" / "caps" / "cap_python"
 JSON_STREAM = ROOT / "panel" / "components" / "json_stream"
+# LumiLang's number functions for python_math.c, where no renderer is linked (PLG-176).
+NUMBER_HOST = ROOT / "plugin" / "host" / "python_number_host.c"
+LUMILANG_INCLUDES = [f"-I{ROOT / 'lumilang' / 'engine'}", f"-I{ROOT / 'lumilang' / 'include'}"]
 
 
 def lwjson_include() -> Path:
@@ -131,9 +134,9 @@ def main() -> int:
     package = Path(made.stdout.strip())
     address = ADDRESS_SANITIZER if sanitize() else []
     flags = ["-std=gnu99", "-O1", "-g", *sanitize(), *address, *stop_flags(package), f"-I{CAP / 'port'}", f"-I{package}",
-             f"-I{CAP / 'include'}", f"-I{CAP}", f"-I{JSON_STREAM / 'include'}", f"-I{lwjson_include()}"]
-    ours = [CAP / "cap_python.c", CAP / "python_vm.c", CAP / "python_json.c", JSON_STREAM / "json_stream.c",
-            ROOT / "plugin/test/test_cap_python.c"]
+             f"-I{CAP / 'include'}", f"-I{CAP}", f"-I{JSON_STREAM / 'include'}", f"-I{lwjson_include()}", *LUMILANG_INCLUDES]
+    ours = [CAP / "cap_python.c", CAP / "python_vm.c", CAP / "python_json.c", CAP / "python_math.c", NUMBER_HOST,
+            JSON_STREAM / "json_stream.c", ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
         binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
                                   link=(*address, COMPILE_WRAP, *STOP_LINK, "-Wl,--wrap=scope_new"))

@@ -55,7 +55,7 @@ def build_runner(work: Path) -> Path:
     """runner.c linked with the python capability as the firmware compiles it (harness.python_real_parts)."""
     sys.path.insert(0, str(ROOT / "plugin" / "host"))
     import harness
-    sources, includes, link, per_source = harness.python_real_parts()
+    sources, includes, link, per_source = harness.python_real_parts(without_renderer=True)
     flags = ["-g", "-O1", *(f"-I{include}" for include in includes), f"-I{ROOT / 'plugin' / 'test'}"]
 
     def compile_one(source: Path) -> Path:

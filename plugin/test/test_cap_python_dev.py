@@ -221,7 +221,7 @@ def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: 
 def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
-                                    "python_dev_http.c", "python_json.c", "python_dev_codec.c",
+                                    "python_dev_http.c", "python_json.c", "python_math.c", "python_dev_codec.c",
                                     "python_dev_stream.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
@@ -289,8 +289,8 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     if not package:
         return None
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", *stream_includes()]
-    ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
+                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include", *stream_includes()]
+    ours = session_sources(swap) + [HOST / "python_number_host.c", ROOT / "plugin/test/test_cap_python_dev.c"]
     # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",
                             link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_json_write",

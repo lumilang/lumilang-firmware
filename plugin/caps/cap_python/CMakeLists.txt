@@ -18,7 +18,7 @@ if("$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
     list(APPEND session_sources "../cap_i2c/cap_i2c_python.c")
     list(APPEND session_requires cap_i2c)   # composed by dev-python's requires, not cap_python's
 endif()
-idf_component_register(SRCS "cap_python.c" "python_vm.c" "python_json.c" ${session_sources}
+idf_component_register(SRCS "cap_python.c" "python_vm.c" "python_json.c" "python_math.c" ${session_sources}
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "port" "."
                        PRIV_REQUIRES esp_timer heap freertos spi_flash ${session_requires})
@@ -52,7 +52,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         message(FATAL_ERROR "cap_python: genembed.py made no MicroPython embed package (above)")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                 genembed.py micropython.json port/mpconfigport.h python_vm.c python_vm.h python_json.c include/cap_python.h
+                 genembed.py micropython.json port/mpconfigport.h python_vm.c python_vm.h python_json.c python_math.c include/cap_python.h
                  python_dev_vm.c python_dev_http.c python_dev_stream.c python_dev.h include/cap_python_dev.h)
     file(GLOB core_sources ${package}/py/*.c)
     set(third_party ${core_sources} ${package}/shared/runtime/gchelper_generic.c ${package}/port/mphalport.c)

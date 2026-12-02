@@ -38,7 +38,7 @@ def build(work_directory: Path, bits: int) -> Path:
     compiler = shutil.which("clang")
     if not compiler:
         sys.exit("fuzz_python needs clang (libFuzzer): apt-get install -y clang llvm libclang-rt-18-dev")
-    sources, includes, link, per_source = harness.python_real_parts()
+    sources, includes, link, per_source = harness.python_real_parts(without_renderer=True)
     # MP_ASAN and the real stack, as MicroPython's own CI builds ASan.
     flags = [f"-m{bits}", "-g", "-O1", "-fsanitize-address-use-after-return=never", "-DMP_ASAN=1",
              *(["-DMICROPY_NLR_SETJMP=1", "-DMICROPY_GCREGS_SETJMP=1"] if bits == 32 else [])]
