@@ -6,6 +6,7 @@
   android_channel.py assemble ARTIFACT_DIR SITE      panel-dev-public.apk and .json (mkapk.py --public) into SITE/<store>/android/dev
   android_channel.py check SITE                      refuse an APK under SITE that carries the broker login or names another folder
   android_channel.py readback [URL] --like FILE      wait for the served latest.json to equal FILE, then check what is served
+  android_channel.py fresh [URL] [--days N]          refuse a served latest.json more than N days (default 2) older than HEAD's commit
 
 The site is public although the repository is not, so the APK holds no assets/broker.txt (the build's login); an
 installed app already copied that login into its private files, which an update keeps. The APK's name carries its
@@ -15,6 +16,7 @@ import argparse
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import time
 import zipfile
@@ -60,6 +62,8 @@ def assemble(artifacts, site):
     folder = Path(site) / SLUG / CHANNEL
     folder.mkdir(parents=True, exist_ok=True)
     name = f"panel-dev-{made['versionCode']}.apk"
+    for old in folder.glob("panel-dev-*.apk"):
+        old.unlink()
     (folder / name).write_bytes(data)
     served = {**made, "file": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     (folder / "latest.json").write_text(json.dumps(served, indent=1) + "\n")
@@ -102,6 +106,23 @@ def readback(url, like, tries=30, pause=10):
     return f"{url}: {served['file']} {served['size']:,} B, sha256 as latest.json says, no login"
 
 
+def fresh(url, head_minutes, days):
+    """The served versionCode is HEAD's commit time in minutes (mkapk.py), so a channel behind HEAD by days is stale."""
+    blob = fetch(f"{url}/latest.json")
+    served = json.loads(blob)["versionCode"] if blob else None
+    if served is None:
+        raise Refused(f"refused: {url}/latest.json is not served")
+    behind = (head_minutes - served) / (24 * 60)
+    if behind > days:
+        raise Refused(f"refused: {url}/latest.json offers versionCode {served}, {behind:.1f} days behind HEAD's {head_minutes}; the limit is {days}")
+    return f"{url}/latest.json offers versionCode {served}, {max(behind, 0):.1f} days behind HEAD (limit {days})"
+
+
+def head_commit_minutes():
+    return int(subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), "log", "-1", "--format=%ct"],
+                              check=True, capture_output=True, text=True).stdout) // 60
+
+
 def main(arguments):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     verbs = parser.add_subparsers(dest="verb", required=True)
@@ -112,12 +133,17 @@ def main(arguments):
     read = verbs.add_parser("readback")
     read.add_argument("url", nargs="?")
     read.add_argument("--like", required=True)
+    stale = verbs.add_parser("fresh")
+    stale.add_argument("url", nargs="?")
+    stale.add_argument("--days", type=float, default=2)
     chosen = parser.parse_args(arguments)
     if chosen.verb == "assemble":
         return assemble(chosen.artifacts, chosen.site)
     if chosen.verb == "check":
         return check(chosen.site)
     from mkstore import ORIGIN
+    if chosen.verb == "fresh":
+        return fresh(chosen.url or f"{ORIGIN}{CHANNEL}", head_commit_minutes(), chosen.days)
     return readback(chosen.url or f"{ORIGIN}{CHANNEL}", chosen.like)
 
 

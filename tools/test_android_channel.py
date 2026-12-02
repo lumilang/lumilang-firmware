@@ -70,6 +70,20 @@ def main():
         files[f"{CHANNEL_URL}/latest.json"] = b""
         assert "never served" in refused(android_channel.readback, CHANNEL_URL, folder / "latest.json", 1, 0)
 
+        # a second assemble leaves one APK in the folder, not the history of every push
+        make_apk(artifacts / "panel-dev-public.apk", good)
+        (artifacts / "panel-dev-public.json").write_text(json.dumps({"versionCode": 29000002, "versionName": "0.1.0"}))
+        android_channel.assemble(artifacts, site)
+        assert [apk.name for apk in folder.glob("*.apk")] == ["panel-dev-29000002.apk"]
+
+        # a channel more than the limit behind HEAD is refused, one inside it is not
+        files[f"{CHANNEL_URL}/latest.json"] = json.dumps({"versionCode": 29000000}).encode()
+        assert "days behind" in refused(android_channel.fresh, CHANNEL_URL, 29000000 + 3 * 24 * 60, 2)
+        assert "0.0 days" in android_channel.fresh(CHANNEL_URL, 29000000, 2)
+        assert "1.0 days" in android_channel.fresh(CHANNEL_URL, 29000000 + 24 * 60, 2)
+        files[f"{CHANNEL_URL}/latest.json"] = b""
+        assert "not served" in refused(android_channel.fresh, CHANNEL_URL, 29000000, 2)
+
         stray = site / "elsewhere"
         stray.mkdir()
         make_apk(stray / "panel.apk", {"broker.txt": "uri=mqtts://x\nid=a\npass=b\n"})
