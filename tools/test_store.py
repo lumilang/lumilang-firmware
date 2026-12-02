@@ -638,8 +638,21 @@ def test_no_android_package_is_published_or_kept_twice():
                if str(step.get("uses", "")).startswith("actions/upload-artifact")]
     packages = {upload["name"]: upload.get("retention-days") for upload in uploads if str(upload.get("path", "")).endswith(".apk")}
     check("both APKs are one-day artifacts", packages == {"android-panel-apk": 1, "android-panel-dev-apk": 1}, str(packages))
+    public = [upload for upload in uploads if upload["name"] == "android-public-apk"]
     kept = next(upload["path"] for upload in uploads if upload["name"] == "pages-inputs")
-    check("pages-inputs leaves every APK out", all(f"!artifacts/{name}/" in kept.split() for name in packages), kept)
+    check("pages-inputs leaves every APK out", all(f"!artifacts/{name}/" in kept.split() for name in [*packages, "android-public-apk"]), kept)
+    check("the one other APK artifact is the public channel's", len(public) == 1 and "panel-dev-public.apk" in public[0]["path"], str(public))
+
+
+# @req APP-22 CI-29
+def test_the_public_package_is_built_without_the_login():
+    """The public site gets the APK built with --public, in an environment with every APK_MQTT_* variable removed."""
+    workflow = ci_workflow.load(ROOT)
+    builds = [step["run"] for job in workflow["jobs"].values() for step in ci_workflow.steps(job) if "--public" in str(step.get("run", ""))]
+    command = next((line for line in builds[0].splitlines() if "mkapk.py" in line and "--public" in line), "") if builds else ""
+    check("one step builds the public APK", len(builds) == 1, f"{len(builds)} steps")
+    check("without any APK_MQTT_* variable", all(f"-u {name}" in builds[0] for name in ("APK_MQTT_URI", "APK_MQTT_CN", "APK_MQTT_ID", "APK_MQTT_PASS")), command)
+    check("and searches the result for the passwords", 'grep -rlaF -f - "$unpacked"' in builds[0])
 
 
 # @req CI-29
@@ -808,6 +821,7 @@ def main():
                test_a_published_android_library_holds_no_dev_entry,
                test_no_android_package_is_published_or_kept_twice,
                test_the_development_package_is_built_under_the_login_checks,
+               test_the_public_package_is_built_without_the_login,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
