@@ -1,0 +1,148 @@
+#### 00
+print("{} {:>6.2f} {:04d} {:x} {!r}".format("t", 21, 21, 255, "t"))
+#### 01
+print("{:<4}|{:^4}|{:>4}|".format("l", "c", "r"))
+#### 02
+print("{:+d} {:,} {:.1%} {:e}".format(5, 1234567, 0.5, 1500.0))
+#### 03
+print(f"{21:5.1f} {'x'!r:>4}")
+#### 04
+print("%s=%d %5.2f %x %%" % ("t", 21, 3.14159, 255))
+#### 05
+print("%(a)s-%(b)d" % {"a": "x", "b": 7})
+#### 06
+print(" a ".strip(), " a ".lstrip(), " a ".rstrip(), "Ab".lower(), "Ab".upper())
+#### 07
+print("ab cd".title(), "ab".capitalize(), "aB".swapcase())
+#### 08
+print("a,b,,c".split(","), "a b  c".split(), "a,b,c".rsplit(",", 1))
+#### 09
+print("k=v=w".partition("="), "k=v=w".rpartition("="))
+#### 10
+print("x".join(["1", "2"]), "abc".startswith("ab"), "abc".endswith("bc"), "abcabc".find("c"), "abcabc".rfind("c"), "abc".index("b"))
+#### 11
+print("abcabc".count("b"), "abc".replace("b", "B"))
+#### 12
+print("ab".center(6, "*"), "7".zfill(3), "ab".ljust(4) + "|", "ab".rjust(4))
+#### 13
+print("a\nb\n".splitlines())
+#### 14
+print("Ab1".isalpha(), "12".isdigit(), " ".isspace(), "AB".isupper(), "ab".islower(), "a1".isalnum())
+#### 15
+print("abcdef"[1:4], "abcdef"[::-1], [1, 2, 3, 4][::2])
+#### 16
+print(str(b"hi", "utf-8"), b"hi".decode(), "hi".encode(), len("\u00e9"))
+#### 17
+print(repr("q'\""), format(3.5, ".2f"), format(10, "b"), "{:>5}".format("ab"))
+#### 18
+print(bytearray(b"ab"), set([1, 1, 2]), list(enumerate("ab")), list(reversed([1, 2])), frozenset([1]))
+#### 19
+print(int.from_bytes(b"\x01\x00", "little"), (258).to_bytes(2, "big"))
+#### 20
+print(2**40, -2**63, 10**20 // 3)
+#### 21
+print(1 / 3, 0.1 + 0.2, 2.0**0.5)
+#### 22
+import json; print(json.dumps({"b": [1, 2.5, None, True], "a": "x"}))
+#### 23
+import json; print(json.dumps({"b": 1, "a": 2}, sort_keys=True))
+#### 24
+import json; print(json.dumps({"a": [1, {"b": 2}]}, indent=2))
+#### 25
+import json; print(json.dumps({"a": [1, 2]}, separators=(",", ":")))
+#### 26
+import json; print(json.dumps("\u00fc"))
+#### 27
+import json; print(json.loads('{"a": [1, 2.5, "x", null, true, false], "b": -1e3}'))
+#### 28
+import json; print(json.loads('"\\u00e9"'), json.loads(" 42 "))
+#### 29
+import json; json.loads('{"a": 1')
+#### 30
+import json; json.loads("[1,]")
+#### 31
+import json; json.loads("")
+#### 32
+import json; print(issubclass(json.JSONDecodeError, ValueError))
+#### 33
+import struct; print(struct.pack("<hHi", -2, 65535, -1), struct.unpack("<hH", b"\x34\x08\xff\xff"), struct.calcsize("<hHIb"))
+#### 34
+import struct; print(struct.unpack("<I", b"\xff\xff\xff\xff"), struct.pack(">I", 3000000000))
+#### 35
+import struct; print(struct.unpack(">f", b"\x41\xa8\x00\x00"), struct.pack("<B?", 7, True), struct.unpack_from("<h", b"\x00\x34\x08", 1))
+#### 36
+import binascii; print(binascii.hexlify(b"\x01\xab"), binascii.unhexlify("01ab"))
+#### 37
+import binascii; print(binascii.b2a_base64(b"hi"), binascii.a2b_base64("aGk="), binascii.crc32(b"abc"))
+#### 38
+print(b"\x01\xab".hex(), bytes.fromhex("01 ab"))
+#### 39
+import math; print(math.floor(2.7), math.ceil(2.1), math.gcd(12, 18), math.log2(8), math.isclose(0.1 + 0.2, 0.3), math.inf > 1)
+#### 40
+import collections; P = collections.namedtuple("P", ["x", "y"]); p = P(1, y=2); print(p, p.x + p.y, p._asdict(), p._replace(x=5))
+#### 41
+import collections; od = collections.OrderedDict([("b", 1), ("a", 2)]); od["c"] = 3; print(list(od.keys()))
+#### 42
+import collections; print(collections.deque([1, 2], 5))
+#### 43
+import collections; print(collections.defaultdict(int)["x"], collections.Counter("abca")["a"])
+#### 44
+import errno; print(errno.ENOENT, errno.EINVAL, errno.ETIMEDOUT)
+#### 45
+import random; random.seed(1); print(0 <= random.random() < 1, 1 <= random.randint(1, 6) <= 6, random.choice([1, 2]) in (1, 2), 0 <= random.getrandbits(8) < 256, 0 <= random.randrange(10) < 10, 1 <= random.uniform(1, 2) <= 2)
+#### 46
+import random; l = [1, 2, 3]; random.shuffle(l); print(sorted(l), len(random.sample([1, 2, 3], 2)))
+#### 47
+import time; t = time.time(); print(t > 1.7e9)
+#### 48
+import time; m = time.monotonic(); time.sleep(0.01); print(time.monotonic() - m >= 0.009)
+#### 49
+import time; print(type(time.time_ns()).__name__, time.gmtime(0)[0], time.localtime(0).tm_year)
+#### 50
+import time; a = time.ticks_ms(); print(time.ticks_diff(time.ticks_ms(), a) >= 0)
+#### 51
+import re; print(re.match(r"(\w+)=(\d+)", "temp=21").groups(), re.sub(r"\s+", " ", "a   b"), re.split(r",\s*", "a, b,c"), re.search(r"b+", "abbc").group(0))
+#### 52
+import re; print(re.findall(r"\d+", "a1b22"), re.fullmatch(r"\d+", "123") is not None, re.escape("a.b"))
+#### 53
+import re; print(re.match(r"(?P<k>\w)", "a").group("k"))
+#### 54
+import sys; print(sys.version_info[0], sys.byteorder, sys.maxsize > 2**31)
+#### 55
+import sys; sys.print_exception(ValueError("v"))
+#### 56
+import traceback; print(traceback.format_exc().splitlines()[-1])
+#### 57
+import traceback
+#### 58
+try:
+    {}["k"]
+except KeyError as e:
+    print(repr(e), e.args)
+#### 59
+try:
+    int("x")
+except ValueError as e:
+    print(type(e).__name__, e)
+#### 60
+try:
+    raise OSError(2, "gone")
+except OSError as e:
+    print(e.errno, e.args)
+#### 61
+class C(Exception):
+    pass
+try:
+    raise C("w") from None
+except Exception as e:
+    print(type(e).__name__, str(e))
+#### 62
+print(__import__("io").StringIO("x").read())
+#### 63
+print(hash("a") == hash("a"), round(2.675, 2), round(7, -1), divmod(7, 2), abs(-2), pow(2, 10, 7), sum([1, 2]), any([0, 1]), all([]))
+#### 64
+print(sorted({"b": 1, "a": 2}.items()), dict(zip("ab", (1, 2))), {k: v for k, v in [("a", 1)]}, dict.fromkeys("ab", 0))
+#### 65
+print(isinstance(1, (int, float)), type(1.0).__name__, callable(print), getattr(1, "real"), hasattr(1, "imag"))
+#### 66
+print("{}".format(b"x"), str(1.0), str(1e20), str(123456789.0), repr(0.1))

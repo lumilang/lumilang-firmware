@@ -205,6 +205,7 @@ static void test_refusals(void)
     check(refused_with("complex(1, 2)\n", "NameError"), "there is no complex()");
     check(refused_with("eval('1')\n", "NameError") && refused_with("exec('x = 1')\n", "NameError"),
           "there is no eval() or exec()");
+    check(refused_with("list.append(1, 2)\n", "TypeError"), "a builtin method given another type's self raises, it does not stop on an assert");   /* @req PLG-171 */
     check(!start("def broken(:\n"), "a syntax error is refused");
     check(strstr(cap_python_report(), "does not compile") != NULL, "the syntax error is reported");
     check(!start("lumilang.set(s='a long string past the literal bound')\n"), "an oversized value is refused");

@@ -16,6 +16,17 @@
 #define MICROPY_PY_BUILTINS_MIN_MAX             (1)
 #define MICROPY_PY_BUILTINS_SLICE               (1)   /* @req PLG-117: the one builtin above the minimum an app needed */
 #define MICROPY_PY_FSTRINGS                     (1)   /* @req PLG-122 */
+#define MICROPY_BUILTIN_METHOD_CHECK_SELF_ARG   (1)   /* @req PLG-171: a wrong-type self raises TypeError, not an assert that stops the run */
+#define MICROPY_PY_BUILTINS_DICT_FROMKEYS       (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_STR_OP_MODULO       (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_STR_COUNT           (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_STR_PARTITION       (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_STR_SPLITLINES      (1)   /* @req PLG-171 */
+#define MICROPY_PY_ERRNO                        (1)   /* @req PLG-171 */
+#define MICROPY_CPYTHON_COMPAT                  (1)   /* @req PLG-171 */
+#define MICROPY_PY_STRUCT                       (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_REVERSED            (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_ENUMERATE           (1)   /* @req PLG-171 */
 #define MICROPY_PY_GC                           (0)
 #define MICROPY_PY_SYS                          (0)
 #define MICROPY_PY_IO                           (0)

@@ -784,7 +784,7 @@ static void case_format_string(void)
     run_script("fs1", "x = 2.375\nname = 'Muster'\nprint(f'{name}: {x:.1f} {x * 2} {len(name)}-{name[0]}')\n", NULL, 1, 3000);
     ok(!strcmp(c.done, "ok") && out_has("Muster: 2.4 4.75 6-M\n"), "f-strings format as CPython (%s)", c.done_detail);
     run_script("fs2", "print('%d' % 3)\n", NULL, 1, 3000);
-    ok(out_has("TypeError"), "%% formatting stays out (%s)", c.done_detail);
+    ok(!strcmp(c.done, "ok") && out_has("3\n"), "%% formatting prints as CPython (%s)", c.done_detail);
 }
 
 /* @req DEV-49 */
