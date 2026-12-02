@@ -1,0 +1,411 @@
+{
+ "note": "Cold one-shot apps written from a feature sheet with no teaching round; a task is as the sheet gave it (cut at 200 characters).",
+ "apps": [
+  {
+   "app": "calculator_opus",
+   "task": "Write a four-function calculator with digits, decimal point, + - x / buttons, equals, clear and plus/minus. It keeps an accumulator, a pending operator and an entry string like a pocket calculator (re",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "calculator_sonnet",
+   "task": "Write a four-function calculator with digits, decimal point, + - x / buttons, equals, clear and plus/minus. It keeps an accumulator, a pending operator and an entry string like a pocket calculator (re",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "countdown_opus",
+   "task": "three countdown timers with presets, start and stop",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "countdown_sonnet",
+   "task": "three countdown timers with presets, start and stop",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "crossing_opus",
+   "task": "Write a pedestrian crossing controller as an explicit state machine with a transition table dict: car_green, car_yellow, car_red, walk, walk_flash, back_to_green, each with a duration in seconds and a",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "crossing_sonnet",
+   "task": "Write a pedestrian crossing controller as an explicit state machine with a transition table dict: car_green, car_yellow, car_red, walk, walk_flash, back_to_green, each with a duration in seconds and a",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "csv_table_opus",
+   "task": "Write an app that fetches a CSV-like text from http://192.168.1.70/export.csv ('name,room,kwh\\ Oven,kitchen,3.2\\ ...' with up to 40 rows), parses it by hand (quoted fields allowed with commas inside),",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "csv_table_sonnet",
+   "task": "Write an app that fetches a CSV-like text from http://192.168.1.70/export.csv ('name,room,kwh\\ Oven,kitchen,3.2\\ ...' with up to 40 rows), parses it by hand (quoted fields allowed with commas inside),",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "days_until_opus",
+   "task": "Write a days-until app. A persistent key holds a JSON list of events [{\"name\":\"Birthday\",\"date\":\"2027-03-14\"}, ...], seeded with 4 defaults. Using the panel clock's current date, compute days ",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "days_until_sonnet",
+   "task": "Write a days-until app. A persistent key holds a JSON list of events [{\"name\":\"Birthday\",\"date\":\"2027-03-14\"}, ...], seeded with 4 defaults. Using the panel clock's current date, compute days ",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "dice_roller_opus",
+   "task": "Write a dice roller with buttons for d4, d6, d8, d10, d12, d20 and a count selector (1 to 5). Rolls use a self-written pseudo-random generator. Show each die value, the sum, and the average of the las",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "dice_roller_sonnet",
+   "task": "Write a dice roller with buttons for d4, d6, d8, d10, d12, d20 and a count selector (1 to 5). Rolls use a self-written pseudo-random generator. Show each die value, the sum, and the average of the las",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "energy_dashboard_opus",
+   "task": "Write an energy dashboard. GET http://192.168.1.80/meters returns {\"meters\":[{\"id\":\"fridge\",\"watts\":120,\"kwh_today\":1.8},{\"id\":\"oven\",\"watts\":0,\"kwh_today\":0.9}, ...12 entries]}. Sho",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "energy_dashboard_sonnet",
+   "task": "Write an energy dashboard. GET http://192.168.1.80/meters returns {\"meters\":[{\"id\":\"fridge\",\"watts\":120,\"kwh_today\":1.8},{\"id\":\"oven\",\"watts\":0,\"kwh_today\":0.9}, ...12 entries]}. Sho",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "habit_tracker_opus",
+   "task": "Write a habit tracker with 5 habits (water, walk, read, stretch, sleep). Persistent key stores {habit: [list of ISO dates completed]}. Tapping a habit toggles today's date (from the panel clock). For ",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "habit_tracker_sonnet",
+   "task": "Write a habit tracker with 5 habits (water, walk, read, stretch, sleep). Persistent key stores {habit: [list of ISO dates completed]}. Tapping a habit toggles today's date (from the panel clock). For ",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "light_controller_opus",
+   "task": "Write a light controller for a device at http://192.168.1.30. GET /light returns {\"on\":true,\"brightness\":80,\"color_temp\":3200}; POST /light with a JSON body sets any of them. The screen has an o",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "light_controller_sonnet",
+   "task": "Write a light controller for a device at http://192.168.1.30. GET /light returns {\"on\":true,\"brightness\":80,\"color_temp\":3200}; POST /light with a JSON body sets any of them. The screen has an o",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "log_viewer_opus",
+   "task": "Write a log viewer. Every 20 s GET http://192.168.1.60/logs returning plain text lines like '2026-12-02T08:15:03 WARN sensor timeout id=7'. Parse each line by splitting into timestamp, level and messa",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "log_viewer_sonnet",
+   "task": "Write a log viewer. Every 20 s GET http://192.168.1.60/logs returning plain text lines like '2026-12-02T08:15:03 WARN sensor timeout id=7'. Parse each line by splitting into timestamp, level and messa",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "logger_opus",
+   "task": "a logger: polls an HTTP value and keeps a history",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "logger_sonnet",
+   "task": "a logger: polls an HTTP value and keeps a history",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "memory_game_opus",
+   "task": "Write a memory card game: a 4x4 grid of tap targets hiding 8 pairs of symbols. The shuffle uses a small pseudo-random generator (linear congruential, seeded from the clock). Tap two cards to reveal; a",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "memory_game_sonnet",
+   "task": "Write a memory card game: a 4x4 grid of tap targets hiding 8 pairs of symbols. The shuffle uses a small pseudo-random generator (linear congruential, seeded from the clock). Tap two cards to reveal; a",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "network_status_opus",
+   "task": "Write a network status display. Every 10 s GET http://192.168.1.1/status.json returning {\"ssid\":\"home\",\"rssi\":-61,\"ip\":\"192.168.1.44\",\"mac\":\"AA:BB:CC:00:11:22\",\"uptime_s\":93784,\"tx_by",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "network_status_sonnet",
+   "task": "Write a network status display. Every 10 s GET http://192.168.1.1/status.json returning {\"ssid\":\"home\",\"rssi\":-61,\"ip\":\"192.168.1.44\",\"mac\":\"AA:BB:CC:00:11:22\",\"uptime_s\":93784,\"tx_by",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "pantry_opus",
+   "task": "Write a pantry inventory app. A persistent JSON key holds a list of dicts {name, category, qty, expires} with dates as 'YYYY-MM-DD'. Buttons switch view: by category (grouped with subtotals of qty), e",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "pantry_sonnet",
+   "task": "Write a pantry inventory app. A persistent JSON key holds a list of dicts {name, category, qty, expires} with dates as 'YYYY-MM-DD'. Buttons switch view: by category (grouped with subtotals of qty), e",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "pomodoro_opus",
+   "task": "Write a pomodoro timer: 25 min work, 5 min short break, 15 min long break after every 4th work block, driven by a 1 s timer and a small state machine (idle, work, break, long_break, paused). Taps star",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "pomodoro_sonnet",
+   "task": "Write a pomodoro timer: 25 min work, 5 min short break, 15 min long break after every 4th work block, driven by a 1 s timer and a small state machine (idle, work, break, long_break, paused). Taps star",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "quiz_opus",
+   "task": "a multiple-choice quiz with a score",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "quiz_sonnet",
+   "task": "a multiple-choice quiz with a score",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "readings_trend_opus",
+   "task": "Write an app that fetches http://192.168.1.50/api/readings, returning JSON like {\"samples\":[{\"ts\":1764672000,\"temp\":21.4},{\"ts\":1764672060,\"temp\":21.6}, ...]} with 10 to 60 samples, every 30",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "readings_trend_sonnet",
+   "task": "Write an app that fetches http://192.168.1.50/api/readings, returning JSON like {\"samples\":[{\"ts\":1764672000,\"temp\":21.4},{\"ts\":1764672060,\"temp\":21.6}, ...]} with 10 to 60 samples, every 30",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "remote_opus",
+   "task": "a TV remote over a websocket",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "remote_sonnet",
+   "task": "a TV remote over a websocket",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "shopping_list_opus",
+   "task": "Write a shopping list. Items are dicts {name, qty, done}; the list is stored as JSON in a persistent key. Tap an item to toggle done; a button cycles a quantity-add mode; preset buttons add common ite",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "shopping_list_sonnet",
+   "task": "Write a shopping list. Items are dicts {name, qty, done}; the list is stored as JSON in a persistent key. Tap an item to toggle done; a button cycles a quantity-add mode; preset buttons add common ite",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "statuswall_opus",
+   "task": "a status wall: HTTP reachability of several services",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "statuswall_sonnet",
+   "task": "a status wall: HTTP reachability of several services",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "stopwatch_opus",
+   "task": "Write a stopwatch app for a touch panel. Start/stop and Lap buttons are tap handlers; a 100 ms timer updates the display as MM:SS.t. Each lap is stored as a dict {n, total_ms, split_ms}; the screen sh",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "stopwatch_sonnet",
+   "task": "Write a stopwatch app for a touch panel. Start/stop and Lap buttons are tap handlers; a 100 ms timer updates the display as MM:SS.t. Each lap is stored as a dict {n, total_ms, split_ms}; the screen sh",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "switchboard_opus",
+   "task": "Write a switch board for 6 smart plugs. A config dict maps names to hosts; each plug answers GET /relay/0 with {\"ison\":false,\"power\":12.5} and toggles via GET /relay/0?turn=on or off. A 10 s timer",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "switchboard_sonnet",
+   "task": "Write a switch board for 6 smart plugs. A config dict maps names to hosts; each plug answers GET /relay/0 with {\"ison\":false,\"power\":12.5} and toggles via GET /relay/0?turn=on or off. A 10 s timer",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "tally_counter_opus",
+   "task": "Write a tally counter with plus, minus and reset buttons. Every change appends an entry {t: 'HH:MM:SS', delta: +1, value: 7} to a history list capped at 20 entries (oldest dropped). The screen shows t",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "tally_counter_sonnet",
+   "task": "Write a tally counter with plus, minus and reset buttons. Every change appends an entry {t: 'HH:MM:SS', delta: +1, value: 7} to a history list capped at 20 entries (oldest dropped). The screen shows t",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "thermostat_opus",
+   "task": "a thermostat: target temperature with plus and minus, state read and posted over HTTP",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "thermostat_sonnet",
+   "task": "a thermostat: target temperature with plus and minus, state read and posted over HTTP",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from the first feature sheet"
+  },
+  {
+   "app": "tic_tac_toe_opus",
+   "task": "Write tic-tac-toe against the panel. The board is a list of 9 cells; the human is X and taps a cell; the panel replies with O using a simple strategy (win if possible, block, centre, corner, else any)",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "tic_tac_toe_sonnet",
+   "task": "Write tic-tac-toe against the panel. The board is a list of 9 cells; the human is X and taps a cell; the panel replies with O using a simple strategy (win if possible, block, centre, corner, else any)",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "unit_converter_opus",
+   "task": "Write a unit converter with category tabs (length, mass, temperature, volume). A keypad of tap buttons builds an input number string (digits, one decimal point, backspace). A table of factors in a dic",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "unit_converter_sonnet",
+   "task": "Write a unit converter with category tabs (length, mass, temperature, volume). A keypad of tap buttons builds an input number string (digits, one decimal point, backspace). A table of factors in a dic",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "weather_forecast_opus",
+   "task": "Write a weather forecast table. Every 15 minutes GET http://192.168.1.20/forecast returning {\"city\":\"Testville\",\"days\":[{\"date\":\"2026-12-03\",\"hi\":7.5,\"lo\":-1.2,\"rain_mm\":0.0,\"code\":\\",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "weather_forecast_sonnet",
+   "task": "Write a weather forecast table. Every 15 minutes GET http://192.168.1.20/forecast returning {\"city\":\"Testville\",\"days\":[{\"date\":\"2026-12-03\",\"hi\":7.5,\"lo\":-1.2,\"rain_mm\":0.0,\"code\":\\",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "weekly_alarm_opus",
+   "task": "Write a weekly alarm schedule. A persistent JSON key stores a list of alarms {\"days\":[1,2,3,4,5],\"time\":\"06:45\",\"label\":\"Work\",\"on\":true}. A 1 s timer checks the panel clock (weekday and t",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "weekly_alarm_sonnet",
+   "task": "Write a weekly alarm schedule. A persistent JSON key stores a list of alarms {\"days\":[1,2,3,4,5],\"time\":\"06:45\",\"label\":\"Work\",\"on\":true}. A 1 s timer checks the panel clock (weekday and t",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "world_clock_opus",
+   "task": "Write a world clock showing 5 cities with fixed UTC offsets in a list of tuples (name, offset_minutes) such as ('Tokyo', 540), ('Mumbai', 330), ('New York', -300). From the panel clock's UTC seconds c",
+   "model": "claude-opus-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  },
+  {
+   "app": "world_clock_sonnet",
+   "task": "Write a world clock showing 5 cities with fixed UTC offsets in a list of tuples (name, offset_minutes) such as ('Tokyo', 540), ('Mumbai', 330), ('New York', -300). From the panel clock's UTC seconds c",
+   "model": "claude-sonnet-5-5",
+   "written": "2026-12-02",
+   "source": "cold, tool-less, from SHEET.txt"
+  }
+ ]
+}

@@ -1,0 +1,573 @@
+[
+ {
+  "id": "str_center_pads_both_sides",
+  "apps": [],
+  "script": "print('ab'.center(6, '*'), 'abc'.center(6, '.'), 'x'.center(2))\n"
+ },
+ {
+  "id": "str_compare_equal_and_order",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "print(\"2027-01-01\" < \"2027-03-14\", \"abc\" == \"abc\", \"b\" > \"a\", \"Z\" < \"a\")\n"
+ },
+ {
+  "id": "str_compare_ordering",
+  "apps": [
+   "csv_table_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "print(\"2026-12-05\" < \"2026-12-12\", \"b\" > \"a\", \"A\" < \"a\", \"abc\" <= \"abd\")\n"
+ },
+ {
+  "id": "str_comparison_equality_and_order",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "pantry_opus"
+  ],
+  "script": "print('a' == 'a', 'a' != 'b', 'Apple' < 'apple', 'b' > 'abc', sorted(['b', 'A', 'a']))\n"
+ },
+ {
+  "id": "str_empty_string_truthiness",
+  "apps": [
+   "days_until_sonnet",
+   "pomodoro_sonnet",
+   "stopwatch_sonnet"
+  ],
+  "script": "print(bool(\"\"), bool(\" \"), \"\" or \"fallback\", \"x\" and \"y\")\n"
+ },
+ {
+  "id": "str_equality_compare",
+  "apps": [
+   "memory_game_sonnet",
+   "pomodoro_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "print(\"a\" == \"a\", \"\" == \"\", \"x\" != \"\")\nprint(\"X\" == \"X\" == \"X\")\n"
+ },
+ {
+  "id": "str_find_returns_index_or_minus_one",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "w = 'key=value'\nprint(w.find('='), w.find('zz'), w[:w.find('=')], w[w.find('=') + 1:])\n"
+ },
+ {
+  "id": "str_in_operator_substring_and_char_set",
+  "apps": [
+   "log_viewer_opus",
+   "statuswall_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print('.' in '1.5', 'T' in 'T ', 'x' not in 'T ', 'timeout' in 'connect timeout')\n"
+ },
+ {
+  "id": "str_index_by_character",
+  "apps": [
+   "csv_table_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "text = \"a,\\\"b\\\"\"\nprint(text[0], text[1], text[2], text[-1] == chr(34), text[1] == \",\")\n"
+ },
+ {
+  "id": "str_index_single_char_and_compare",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus"
+  ],
+  "script": "t = 'a,b\"'\nprint(t[0], t[1] == ',', t[-1] == '\"', t[2] < 'c')\n"
+ },
+ {
+  "id": "str_indexing_single_character",
+  "apps": [
+   "calculator_opus",
+   "tic_tac_toe_opus"
+  ],
+  "script": "board = \"X O  \"\nprint(board[0], board[2] == \"O\", board[1] == \" \", board[-1])\n"
+ },
+ {
+  "id": "str_isinstance_str",
+  "apps": [
+   "calculator_sonnet",
+   "days_until_sonnet",
+   "pantry_sonnet",
+   "pomodoro_sonnet",
+   "tally_counter_sonnet",
+   "weather_forecast_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "print(isinstance(\"a\", str), isinstance(1, str), isinstance(None, str))\n"
+ },
+ {
+  "id": "str_iterate_characters",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "out = []\nfor digit in \"0123\":\n    out.append(\"k\" + digit)\nprint(out)\n"
+ },
+ {
+  "id": "str_join_list_and_generator",
+  "apps": [
+   "csv_table_sonnet",
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "print(\",\".join([\"a\", \"b\"]), \"\".join(\"1\" if d in [1, 3] else \"0\" for d in range(5)), \" \".join([\"X\", \".\"]))\n"
+ },
+ {
+  "id": "str_join_of_list",
+  "apps": [
+   "csv_table_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "light_controller_opus",
+   "log_viewer_opus",
+   "pomodoro_opus",
+   "stopwatch_opus",
+   "switchboard_opus"
+  ],
+  "script": "print(','.join(['a', 'b']), ' | '.join(['x']), ''.join(['p', 'q']), '-+-'.join(['--', '---']), ''.join([]) == '')\n"
+ },
+ {
+  "id": "str_join_of_str_of_ints",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "print(\" \".join([str(v) for v in [3, 14, 7]]), \"\\n\".join([\"a\", \"b\"]))\n"
+ },
+ {
+  "id": "str_join_with_separator",
+  "apps": [
+   "calculator_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(\";\".join([\"Testville\", \"a,b\"]))\nprint(\",\".join([\"3\", \"2\"]), \"[\" + \",\".join([]) + \"]\")\n"
+ },
+ {
+  "id": "str_len_ascii",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "print(len(\"2026-12-02T08:15:03\"), len(\"\"), len(\"a\\tb\"))\n"
+ },
+ {
+  "id": "str_len_non_ascii",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "text = \"Caf\\u00e9 \\u00b0C\"\nprint(len(text), text[3], text[-2:])\n"
+ },
+ {
+  "id": "str_len_of_ascii_text",
+  "apps": [
+   "csv_table_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "log_viewer_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print(len(''), len('abc'), len('a b'), len('x' * 40))\n"
+ },
+ {
+  "id": "str_ljust_pads_on_the_right",
+  "apps": [],
+  "script": "print('ab'.ljust(4, '.') + '|', 'ab'.ljust(1), 'x'.ljust(3) + '|')\n"
+ },
+ {
+  "id": "str_lower_sort_key",
+  "apps": [
+   "csv_table_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "print(sorted([\"b\", \"A\", \"c\"], key=lambda s: s.lower()), sorted([\"b\", \"A\", \"c\"]))\n"
+ },
+ {
+  "id": "str_membership_and_endswith",
+  "apps": [
+   "csv_table_sonnet",
+   "dice_roller_sonnet",
+   "log_viewer_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\":\" in \"20:17\", \"=\" in \"abc\", \".\" in \"1.5\", \"x\".startswith(\"x\"))\n"
+ },
+ {
+  "id": "str_non_ascii_in_membership",
+  "apps": [
+   "readings_trend_opus"
+  ],
+  "script": "trend = \"↑ up\"\nprint(trend.startswith(\"↑\"), \"↓\" in trend, trend == \"↑ up\")\n"
+ },
+ {
+  "id": "str_non_ascii_join_generator",
+  "apps": [
+   "pomodoro_opus"
+  ],
+  "script": "blocks_done = 2\nprint(\" \".join(\"●\" if index < blocks_done else \"○\" for index in range(4)))\n"
+ },
+ {
+  "id": "str_non_ascii_length",
+  "apps": [
+   "light_controller_opus",
+   "light_controller_sonnet",
+   "memory_game_sonnet",
+   "pomodoro_opus",
+   "pomodoro_sonnet",
+   "readings_trend_opus"
+  ],
+  "script": "print(len(\"█░\"), len(\"●○●\"))\nprint(\"█░\"[1], \"●○\"[0])\n"
+ },
+ {
+  "id": "str_non_ascii_repeat_and_length",
+  "apps": [
+   "light_controller_opus"
+  ],
+  "script": "bar = \"█\" * 3 + \"░\" * 7\nprint(bar, len(bar))\n"
+ },
+ {
+  "id": "str_non_ascii_repeat_join",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "print(\"█\" * 3 + \"░\" * 2)\nprint(len(\"█\" * 3 + \"░\" * 7))\n"
+ },
+ {
+  "id": "str_non_ascii_slice_and_index",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus"
+  ],
+  "script": "text = \"→ flat ↑\"\nprint(text[0], text[2:6], text[-1], text.index(\"f\"))\n"
+ },
+ {
+  "id": "str_ord_chr_roundtrip",
+  "apps": [
+   "csv_table_sonnet"
+  ],
+  "script": "print(ord(\"A\"), chr(97), ord(\"0\") - 48)\n"
+ },
+ {
+  "id": "str_pad_by_multiplication",
+  "apps": [
+   "csv_table_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "print(\"[\" + (\"ab\" + \" \" * 6)[:6] + \"]\", \"[\" + (\" \" * 5 + str(42))[-5:] + \"]\")\n"
+ },
+ {
+  "id": "str_pad_by_slicing",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "def pad(t, w):\n    return (str(t) + \" \" * w)[:w]\ndef num(v, w):\n    return (\" \" * w + str(v))[-w:]\nprint(\"[\" + pad(\"Rice\", 10) + \"|\" + num(3, 3) + \"]\")\n"
+ },
+ {
+  "id": "str_partition_decimal_point",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\"12.345\".partition(\".\"), \"12\".partition(\".\"))\n"
+ },
+ {
+  "id": "str_percent_of_none_and_str_of_values",
+  "apps": [
+   "log_viewer_opus",
+   "switchboard_opus"
+  ],
+  "script": "print(str(None), str(3), str(2.5), str([1, 'a']), str((1, 2)), str({'a': 1}))\n"
+ },
+ {
+  "id": "str_print_non_ascii",
+  "apps": [
+   "light_controller_sonnet",
+   "pomodoro_sonnet"
+  ],
+  "script": "print(\"●\", \"○\", \"█░\")\nprint(\"●\" if 1 < 2 else \"○\")\n"
+ },
+ {
+  "id": "str_repeat_and_concatenate",
+  "apps": [
+   "countdown_opus",
+   "csv_table_opus"
+  ],
+  "script": "print('-' * 5 + '+' + ' ' * 2 + '|', '0' + str(7), str(12) + ':' + str(5), 'ab' * 0 == '')\n"
+ },
+ {
+  "id": "str_repeat_and_empty",
+  "apps": [
+   "csv_table_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\"0\" * 3 + \"|\", \"x\" * 0 + \"|\", \" \" * -1 + \"|\")\n"
+ },
+ {
+  "id": "str_repeat_multiplication",
+  "apps": [
+   "days_until_opus",
+   "light_controller_opus",
+   "pantry_opus"
+  ],
+  "script": "print(\"[\" + \" \" * 3 + \"]\", \"ab\" * 3, \"x\" * 0 == \"\", len(\"-\" * 21))\n"
+ },
+ {
+  "id": "str_repeat_negative_count",
+  "apps": [
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(\"[\" + \" \" * (5 - len(\"abcdefg\")) + \"abcdefg]\")\nprint(\"[\" + \"-\" * 0 + \"]\")\n"
+ },
+ {
+  "id": "str_replace_chain_len",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "print(len(\"-1234.5\".replace(\"-\", \"\").replace(\".\", \"\")))\n"
+ },
+ {
+  "id": "str_replace_chained",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(\"-1.5\".replace(\"-\", \"\").replace(\".\", \"\"))\nprint(\"a.b.c\".replace(\".\", \"\"), len(\"-12.34\".replace(\"-\", \"\").replace(\".\", \"\")))\n"
+ },
+ {
+  "id": "str_rjust_pads_on_the_left",
+  "apps": [],
+  "script": "print('ab'.rjust(4) + '|', 'ab'.rjust(1), '7'.rjust(3, '0'))\n"
+ },
+ {
+  "id": "str_rstrip_characters",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\"1.500\".rstrip(\"0\"), \"1.\".endswith(\".\"), \"1.\".rstrip(\".\"), \"  x \".strip() + \"|\")\n"
+ },
+ {
+  "id": "str_rstrip_with_characters",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "text = \"1.500\"\nprint(text.rstrip(\"0\").rstrip(\".\"))\nprint(\"100\".rstrip(\"0\"), \"2.000\".rstrip(\"0\").rstrip(\".\"))\n"
+ },
+ {
+  "id": "str_slice_fixed_fields",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "t = \"2026-12-02\"\nprint(t[0:4], t[5:7], t[8:10], t[4:5], t[5:10], t[7:8])\n"
+ },
+ {
+  "id": "str_slice_negative_and_past_end",
+  "apps": [
+   "csv_table_opus",
+   "unit_converter_opus"
+  ],
+  "script": "d = '1234567'\nprint(d[-3:], d[:-3], d[-1], d[2:100], d[:0] == '')\n"
+ },
+ {
+  "id": "str_slice_negative_bounds",
+  "apps": [
+   "world_clock_opus"
+  ],
+  "script": "text = \"1764672000\"\nprint(text[:-5], text[-5:], text[-1], text[:-9])\nprint(text[2:-2], len(text[:-5]))\n"
+ },
+ {
+  "id": "str_slice_out_of_range",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "print(\"abc\"[0:10], \"abc\"[5:9] == \"\", \"abc\"[:0] == \"\")\n"
+ },
+ {
+  "id": "str_slice_prefix_and_range",
+  "apps": [
+   "csv_table_opus",
+   "habit_tracker_opus",
+   "log_viewer_opus",
+   "pantry_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "s = '2026-12-02T08:15:03'\nprint(s[0:4], s[5:7], s[8:10], s[11:19], s[:4], s[3:])\n"
+ },
+ {
+  "id": "str_slice_prefix_suffix",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "pantry_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "text = \"2026-12-02T08:15:03 WARN x\"\nprint(text[11:19], text[:4], text[-4:], text[:-1][-3:])\n"
+ },
+ {
+  "id": "str_slice_stop_beyond_length",
+  "apps": [
+   "calculator_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "print(\"abc\"[0:10], \"abcdef\"[:3], \"abc\"[5:], \"x\" * 25 == \"x\" * 25)\nprint((\"ab\" + \" \" * 5)[:5] + \"|\")\n"
+ },
+ {
+  "id": "str_slice_truncate_and_pad",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "name = \"Anniversary party\"\nshort = name[:12]\nprint(short + \"|\" + \" \" * (13 - len(short)) + \"|\")\nprint(name[:3], name[5:10], name[:100])\n"
+ },
+ {
+  "id": "str_slice_truncate_with_dots",
+  "apps": [
+   "csv_table_sonnet"
+  ],
+  "script": "text = \"Fridge, big family\"\nwidth = 10\nprint(text[:width - 3] + \"...\", text[:2])\n"
+ },
+ {
+  "id": "str_split_comma_to_ints",
+  "apps": [
+   "tally_counter_sonnet"
+  ],
+  "script": "parts = \"12,3,40\".split(\",\")\nprint(parts, [int(x) for x in \"3,4\".split(\",\")])\n"
+ },
+ {
+  "id": "str_split_default_whitespace",
+  "apps": [
+   "log_viewer_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\"a=1  b=2\\tc\".split(), \"12 mm\".split(\" \")[0])\n"
+ },
+ {
+  "id": "str_split_key_value_once",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "print(\"path=/var=x\".split(\"=\", 1), \"id=7\".split(\"=\", 1))\n"
+ },
+ {
+  "id": "str_split_on_separator_with_maxsplit",
+  "apps": [
+   "dice_roller_opus",
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print('62,405,1,Work,x'.split(',', 3))\nprint('2026-12-05'.split('-'))\nprint('a,,b'.split(','))\n"
+ },
+ {
+  "id": "str_split_on_whitespace_with_maxsplit",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "print('2026-12-02T08:15:09 INFO link up if=eth0'.split(None, 2))\nprint('a  b   c'.split(), ' x '.split())\n"
+ },
+ {
+  "id": "str_split_pipe_unpack",
+  "apps": [
+   "days_until_sonnet"
+  ],
+  "script": "name, date_text = \"Trip|2026-12-25\".split(\"|\")\nprint(name, date_text)\n"
+ },
+ {
+  "id": "str_split_then_int",
+  "apps": [
+   "days_until_opus",
+   "tally_counter_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "parts = \"093015,+1,5\".split(\",\")\nstamp = parts[0]\nprint(int(stamp[0:2]) * 3600 + int(stamp[2:4]) * 60 + int(stamp[4:6]), int(parts[1]), len(parts))\n"
+ },
+ {
+  "id": "str_split_unpack_pair",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "a, b = \"20:17\".split(\":\")\nprint(int(a) + int(b), a, b)\n"
+ },
+ {
+  "id": "str_split_with_limit",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "print(\"2026-12-02T08:15:03 WARN sensor timeout id=7\".split(\" \", 2))\n"
+ },
+ {
+  "id": "str_startswith_and_slice",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "e = \"-5\"\nprint(e.startswith(\"-\"), e[1:], \"-\" + \"7\")\n"
+ },
+ {
+  "id": "str_startswith_endswith",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(\"-5\".startswith(\"-\"), \"5\".startswith(\"-\"), \"x\".startswith(\"\"))\nprint(\"-5\"[1:] if \"-5\".startswith(\"-\") else \"-\" + \"-5\")\n"
+ },
+ {
+  "id": "str_startswith_endswith_replace",
+  "apps": [],
+  "script": "s = 'http://192.168.1.10/x'\nprint(s.startswith('http'), s.endswith('/x'), s.replace('/', '|', 2))\n"
+ },
+ {
+  "id": "str_strip_and_split",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(\" 2027-03-14 \".strip().split(\"-\"))\nprint(\"a-b\".split(\"-\"), \"plain\".split(\"-\"), \"\".split(\"-\"))\n"
+ },
+ {
+  "id": "str_strip_with_characters",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus"
+  ],
+  "script": "print('[ERR]:'.strip('[]:'), '  x '.strip(), '1.500'.rstrip('0').rstrip('.'), 'aab'.lstrip('a'))\n"
+ },
+ {
+  "id": "str_substring_membership",
+  "apps": [
+   "calculator_sonnet",
+   "days_until_sonnet",
+   "statuswall_opus",
+   "tally_counter_sonnet"
+  ],
+  "script": "message = \"read timeout after 5000\"\nprint(\"timeout\" in message, \"refused\" in message, \"\" in message)\n"
+ },
+ {
+  "id": "str_upper_case",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "print(\"dairy\".upper(), \"Dry\".upper(), \"\".upper())\n"
+ },
+ {
+  "id": "str_upper_lower_isdigit_isalpha",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "pantry_opus"
+  ],
+  "script": "print('Err'.upper(), 'ERR'.lower(), '2026'.isdigit(), '20x6'.isdigit(), 'WARN'.isalpha(), 'W4'.isalpha(), ''.isalpha())\n"
+ }
+]

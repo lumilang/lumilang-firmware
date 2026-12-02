@@ -1,0 +1,139 @@
+import lumilang
+
+CAP = 20          # history entries kept
+SHOW = 6          # history lines on screen
+LIMIT = 99999     # keeps every stored string under the 21-character limit
+
+
+def read_int(key, default):
+    stored = lumilang.get(key)
+    if isinstance(stored, bool) or not isinstance(stored, int):
+        return default
+    return stored
+
+
+# Optional wall clock: the server may set "clock" to seconds since midnight.
+clock_seconds = read_int("clock", -1)
+if clock_seconds < 0:
+    clock_seconds = 0
+clock_base = clock_seconds - lumilang.uptime() // 1000
+
+
+def now_seconds():
+    return (clock_base + lumilang.uptime() // 1000) % 86400
+
+
+def hms(seconds):
+    return "{:02d}:{:02d}:{:02d}".format(seconds // 3600, (seconds // 60) % 60, seconds % 60)
+
+
+def encode(entry):
+    seconds, delta, value = entry
+    return "{:02d}{:02d}{:02d},{},{}".format(
+        seconds // 3600, (seconds // 60) % 60, seconds % 60, delta, value)
+
+
+def decode(text):
+    if not isinstance(text, str):
+        return None
+    parts = text.split(",")
+    if len(parts) != 3 or len(parts[0]) != 6:
+        return None
+    try:
+        stamp = parts[0]
+        seconds = int(stamp[0:2]) * 3600 + int(stamp[2:4]) * 60 + int(stamp[4:6])
+        return (seconds, int(parts[1]), int(parts[2]))
+    except ValueError:
+        return None
+
+
+def clamp(number):
+    return max(-LIMIT, min(LIMIT, number))
+
+
+# Persistent state: "value", ring buffer of entries in keys e0..e19,
+# "head" = next slot to write, "size" = entries stored.
+value = clamp(read_int("value", 0))
+head = read_int("head", 0) % CAP
+size = max(0, min(CAP, read_int("size", 0)))
+entries = []      # oldest first, each (seconds, delta, value)
+for offset in range(size):
+    slot = (head - size + offset) % CAP
+    entry = decode(lumilang.get("e" + str(slot)))
+    if entry is not None:
+        entries.append(entry)
+if len(entries) != size:
+    # A damaged slot: keep what decoded, rewrite the ring compactly on the next change.
+    size = len(entries)
+
+
+def format_line(entry):
+    seconds, delta, entry_value = entry
+    delta_text = ("+" if delta >= 0 else "") + str(delta)
+    return "{}{:>7}{:>6}".format(hms(seconds), delta_text, entry_value)
+
+
+def publish(changed_slot):
+    lumilang.set("value", value)
+    lumilang.set("head", head)
+    lumilang.set("size", size)
+    lumilang.set("can_undo", size > 0)
+    if changed_slot is not None:
+        text = ""
+        if changed_slot[1] is not None:
+            text = encode(changed_slot[1])
+        lumilang.set("e" + str(changed_slot[0]), text)
+    for line_index in range(SHOW):
+        position = len(entries) - 1 - line_index
+        if position >= 0:
+            lumilang.set("l" + str(line_index), format_line(entries[position]))
+        else:
+            lumilang.set("l" + str(line_index), "")
+
+
+def change(delta):
+    global value, head, size
+    new_value = clamp(value + delta)
+    actual = new_value - value
+    if actual == 0:
+        return
+    value = new_value
+    entry = (now_seconds(), actual, value)
+    entries.append(entry)
+    if len(entries) > CAP:
+        entries.pop(0)
+    slot = head
+    head = (head + 1) % CAP
+    size = min(size + 1, CAP)
+    publish((slot, entry))
+
+
+def plus():
+    change(1)
+
+
+def minus():
+    change(-1)
+
+
+def reset():
+    change(-value)
+
+
+def undo():
+    global value, head, size
+    if size == 0 or not entries:
+        return
+    last = entries.pop()
+    value = clamp(last[2] - last[1])   # the value before that change
+    head = (head - 1) % CAP
+    size -= 1
+    publish((head, None))
+
+
+lumilang.on("plus", plus)
+lumilang.on("minus", minus)
+lumilang.on("reset", reset)
+lumilang.on("undo", undo)
+
+publish(None)

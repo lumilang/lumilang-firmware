@@ -1,0 +1,129 @@
+import lumilang
+import json
+
+MASK = 0x3FFFFFFF      # lumilang.uptime() wraps at 2**30
+SHOWN = 5
+
+laps = []              # list of {"n", "total_ms", "split_ms"}, oldest first
+running = False
+acc_ms = 0             # elapsed while stopped, plus finished runs
+start_ms = 0           # uptime at last start
+last_shown = None      # avoid re-setting an unchanged display
+
+def elapsed():
+    if running:
+        return acc_ms + ((lumilang.uptime() - start_ms) & MASK)
+    return acc_ms
+
+def clock(ms):
+    # MM:SS.t (7 chars)
+    tenths = (ms // 100) % 10
+    secs = (ms // 1000) % 60
+    mins = (ms // 60000) % 100
+    return f"{mins:02d}:{secs:02d}.{tenths}"
+
+def row_text(lap):
+    # ' 3  01:12.4  +00:21.9' = 21 chars, fits the 23-byte literal limit
+    return f"{lap['n'] % 100:2d}  {clock(lap['total_ms'])}  +{clock(lap['split_ms'])}"
+
+def save_laps():
+    # JSON text is limited to 23 bytes per key in a document script, so
+    # the lap list is stored as the last 5 laps, one JSON array per key.
+    tail = laps[-SHOWN:]
+    for slot in range(SHOWN):
+        if slot < len(tail):
+            lap = tail[slot]
+            text = json.dumps([lap["n"], lap["total_ms"], lap["split_ms"]])
+        else:
+            text = ""
+        lumilang.set("lp" + str(slot), text)
+
+def load_laps():
+    global laps, acc_ms
+    for slot in range(SHOWN):
+        raw = lumilang.get("lp" + str(slot))
+        if not raw:
+            continue
+        try:
+            n, total_ms, split_ms = json.loads(raw)
+            laps.append({"n": n, "total_ms": total_ms, "split_ms": split_ms})
+        except (ValueError, TypeError):
+            pass
+    if laps:
+        acc_ms = laps[-1]["total_ms"]   # resume the clock at the last lap
+
+def show_laps():
+    tail = laps[-SHOWN:]
+    tail.reverse()                       # newest first
+    fastest = slowest = None
+    if len(tail) >= 2:
+        splits = [lap["split_ms"] for lap in tail]
+        fastest = splits.index(min(splits))
+        slowest = splits.index(max(splits))
+    for slot in range(SHOWN):
+        if slot < len(tail):
+            text = row_text(tail[slot])
+            if slot == fastest:
+                color = "#33cc55"
+            elif slot == slowest:
+                color = "#ee4444"
+            else:
+                color = "#cccccc"
+        else:
+            text = ""
+            color = "#cccccc"
+        lumilang.set("l" + str(slot), text)
+        lumilang.set("c" + str(slot), color)
+
+def show_time():
+    global last_shown
+    text = clock(elapsed())
+    if text != last_shown:
+        last_shown = text
+        lumilang.set("time", text)
+
+def toggle():
+    global running, acc_ms, start_ms
+    if running:
+        acc_ms = elapsed()
+        running = False
+    else:
+        start_ms = lumilang.uptime()
+        running = True
+    lumilang.set("run", "Stop" if running else "Start")
+    show_time()
+
+def lap():
+    if not running:
+        return
+    total = elapsed()
+    previous = laps[-1]["total_ms"] if laps else 0
+    number = (laps[-1]["n"] + 1) if laps else 1
+    laps.append({"n": number, "total_ms": total, "split_ms": total - previous})
+    del laps[:-50]                       # bound the heap
+    show_laps()
+    save_laps()
+
+def reset():
+    global running, acc_ms, last_shown
+    running = False
+    acc_ms = 0
+    last_shown = None
+    del laps[:]
+    lumilang.set("run", "Start")
+    show_time()
+    show_laps()
+    save_laps()
+
+def tick():
+    if running:
+        show_time()
+
+load_laps()
+lumilang.set("run", "Start")
+show_time()
+show_laps()
+lumilang.on("toggle", toggle)
+lumilang.on("lap", lap)
+lumilang.on("reset", reset)
+lumilang.every(100, tick)

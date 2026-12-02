@@ -1,0 +1,785 @@
+[
+ {
+  "id": "collections_del_index_and_slices",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_opus"
+  ],
+  "script": "a = list(range(6))\ndel a[0]\ndel a[:2]\nprint(a)\ndel a[:]\nprint(a)\nb = list(range(10))\ndel b[:len(b) - 4]\nprint(b)\n"
+ },
+ {
+  "id": "collections_dict_copy_constructor",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "base = [{'name': 'Milk', 'qty': 2}]\ncopy = [dict(e) for e in base]\ncopy[0]['qty'] = 9\nprint(base[0]['qty'], copy[0]['qty'], copy[0]['name'])\n"
+ },
+ {
+  "id": "collections_dict_copy_from_dict",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "p = {\"on\": True, \"brightness\": 90}\nq = dict(p)\nq[\"on\"] = False\nprint(p, q)\n"
+ },
+ {
+  "id": "collections_dict_delete_and_equal_value",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "pending = {\"on\": True, \"brightness\": 50}\nbody = dict(pending)\nfor key in body:\n    if pending.get(key) == body[key]:\n        del pending[key]\nprint(pending, bool(pending))\n"
+ },
+ {
+  "id": "collections_dict_delete_key",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "hist = {1: 2, 2: 1}\ndel hist[1]\nprint(hist, 1 in hist, 2 in hist)\n"
+ },
+ {
+  "id": "collections_dict_delete_key_and_membership",
+  "apps": [
+   "light_controller_opus"
+  ],
+  "script": "pending = {\"a\": 1, \"b\": 2}\nsending = {}\nfor key in pending:\n    sending[key] = pending[key]\ndel pending[\"a\"]\nprint(\"a\" in pending, \"b\" in pending, sending, len(pending))\n"
+ },
+ {
+  "id": "collections_dict_delete_key_with_del",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "d = {'a': 1, 'b': 2}\ndel d['a']\nprint(d, len(d))\n"
+ },
+ {
+  "id": "collections_dict_from_list_of_pairs",
+  "apps": [
+   "switchboard_opus"
+  ],
+  "script": "plugs = [('Kitchen', '192.168.1.31'), ('Desk', '192.168.1.32')]\nconfig = dict(plugs)\nprint(sorted(config), config['Desk'], len(config))\n"
+ },
+ {
+  "id": "collections_dict_get_with_default",
+  "apps": [
+   "csv_table_opus",
+   "csv_table_sonnet",
+   "dice_roller_opus",
+   "dice_roller_sonnet",
+   "log_viewer_opus",
+   "log_viewer_sonnet",
+   "pantry_opus",
+   "pomodoro_sonnet",
+   "tally_counter_opus",
+   "weather_forecast_opus",
+   "weather_forecast_sonnet"
+  ],
+  "script": "item = {\"name\": \"Milk\"}\nprint(item.get(\"category\", \"Other\"), item.get(\"qty\"), item.get(\"name\", \"x\"))\nprint({}.get(\"a\", 0))\n"
+ },
+ {
+  "id": "collections_dict_insertion_order",
+  "apps": [
+   "statuswall_sonnet"
+  ],
+  "script": "services = {\"Router\": 1, \"NAS\": 2, \"Web\": 3}\nprint(list(services.keys()), list(services.values()), list(services))\n"
+ },
+ {
+  "id": "collections_dict_insertion_order_is_kept",
+  "apps": [
+   "csv_table_opus",
+   "dice_roller_opus",
+   "log_viewer_opus"
+  ],
+  "script": "d = {}\nfor k in ('z', 'y', 'a', 'x'):\n    d[k] = len(d)\nprint(list(d))\nprint([(k, d[k]) for k in d])\n"
+ },
+ {
+  "id": "collections_dict_items_loop_unpack",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "verbs = {\"f_all\": \"ALL\", \"f_err\": \"ERR\"}\nfor verb, level in verbs.items():\n    print(verb, level)\n"
+ },
+ {
+  "id": "collections_dict_items_values_iteration",
+  "apps": [],
+  "script": "d = {'a': 1, 'b': 2}\nprint([(k, v) for k, v in d.items()], list(d.values()), sum(d.values()))\n"
+ },
+ {
+  "id": "collections_dict_iteration_in_insertion_order",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "p = {\"reading\": 1, \"relax\": 2, \"night\": 3}\nfor name in p:\n    print(name, end=\" \")\nprint()\n"
+ },
+ {
+  "id": "collections_dict_iteration_keeps_insertion_order",
+  "apps": [
+   "light_controller_opus",
+   "pantry_opus"
+  ],
+  "script": "pending = {}\nfor key, value in ((\"on\", True), (\"brightness\", 40), (\"color_temp\", 2700)):\n    pending[key] = value\nprint(list(pending), [pending[key] for key in pending])\n"
+ },
+ {
+  "id": "collections_dict_keys_to_list_and_sort",
+  "apps": [
+   "dice_roller_opus",
+   "pantry_opus"
+  ],
+  "script": "groups = {'Dry': 1, 'Dairy': 2, 'Cans': 3}\nnames = list(groups.keys())\nnames.sort()\nprint(names)\n"
+ },
+ {
+  "id": "collections_dict_keys_to_sorted_list",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "groups = {\"Dry\": [1], \"Dairy\": [0], \"Cans\": [2]}\nnames = list(groups.keys())\nnames.sort()\nprint(names, len(names))\n"
+ },
+ {
+  "id": "collections_dict_literal_mixed_values",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "event = {\"name\": \"Example\", \"date\": \"2027-01-31\", \"qty\": 3, \"ok\": True, \"w\": None, \"f\": 1.5}\nprint(event[\"name\"], event[\"qty\"] + 1, event[\"ok\"], event[\"w\"], event[\"f\"])\n"
+ },
+ {
+  "id": "collections_dict_membership_copy_loop",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "light = {\"on\": False, \"brightness\": 0}\ndata = {\"on\": True, \"extra\": 1}\nfor key in (\"on\", \"brightness\"):\n    if key in data:\n        light[key] = data[key]\nprint(light)\n"
+ },
+ {
+  "id": "collections_dict_of_dict_mutation",
+  "apps": [
+   "pantry_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "items = [{\"qty\": 3}, {\"qty\": 1}]\nitems[1][\"qty\"] -= 1\nitems[0][\"qty\"] += 2\nprint(items)\n"
+ },
+ {
+  "id": "collections_dict_of_lists_group_append",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "groups = {}\nfor index in range(3):\n    category = [\"Dairy\", \"Dry\", \"Dairy\"][index]\n    if category not in groups:\n        groups[category] = []\n    groups[category].append(index)\nprint(groups)\n"
+ },
+ {
+  "id": "collections_dict_order_after_deleting_and_reinserting_key",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "d = {'a': 1, 'b': 2, 'c': 3}\ndel d['a']\nd['a'] = 9\nprint(list(d), list(d.values()))\n"
+ },
+ {
+  "id": "collections_dict_setdefault_append",
+  "apps": [
+   "log_viewer_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "g = {}\ncs = [\"x\", \"y\", \"x\"]\nfor i in range(3):\n    g.setdefault(cs[i], []).append(i)\nprint(g)\n"
+ },
+ {
+  "id": "collections_dict_truthiness",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "print(bool({}), bool({\"a\": 1}), not {})\n"
+ },
+ {
+  "id": "collections_dict_update_and_clear",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "out = {\"a\": 1}\nout.update({\"b\": 2, \"c\": 3})\nprint(out)\nout.clear()\nprint(out, len(out))\n"
+ },
+ {
+  "id": "collections_dict_update_merges_keys",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "m = {'cmd': 'volume'}\nm.update({'step': 1})\nm.update(step=2, extra=True)\nprint(sorted(m), m['step'], m['extra'])\n"
+ },
+ {
+  "id": "collections_dict_values_mutated_in_a_list",
+  "apps": [
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "items = [{'name': 'Milk', 'qty': 2}]\nitem = items[0]\nitem['qty'] = item['qty'] - 1\nitems[0]['qty'] -= 1\nprint(items)\n"
+ },
+ {
+  "id": "collections_enumerate_with_index",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "for index, item in enumerate([\"a\", \"b\"]):\n    print(index, item)\nprint(list(enumerate(\"xy\", 1)))\n"
+ },
+ {
+  "id": "collections_enumerate_with_start",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "print(list(enumerate(\"xy\", 1)))\n"
+ },
+ {
+  "id": "collections_enumerate_with_start_index_assignment",
+  "apps": [
+   "habit_tracker_opus"
+  ],
+  "script": "order = [2, 0, 1]\nout = {}\nfor slot, habit_index in enumerate(order):\n    out['n' + str(slot)] = habit_index\nprint(out)\n"
+ },
+ {
+  "id": "collections_in_operator_over_tuple_and_dict",
+  "apps": [
+   "dice_roller_opus",
+   "pantry_opus",
+   "switchboard_opus"
+  ],
+  "script": "sides = (4, 6, 8)\ngroups = {'Dairy': 1}\nprint(6 in sides, 5 not in sides, 'Dairy' in groups, 'Dry' not in groups)\n"
+ },
+ {
+  "id": "collections_len_of_containers",
+  "apps": [
+   "countdown_opus",
+   "csv_table_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "log_viewer_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "switchboard_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print(len([]), len([1, 2]), len({'a': 1}), len((1, 2, 3)), len(b'ab'), len(range(5)))\n"
+ },
+ {
+  "id": "collections_list_append_and_len_loop",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "days_until_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "rows = []\nfor position in range(3):\n    rows.append((position, \"r\" + str(position)))\nprint(rows, len(rows), rows[-1][1])\n"
+ },
+ {
+  "id": "collections_list_append_and_pop_front",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "w = []\nfor n in range(4):\n    w.append(n)\n    if len(w) > 2:\n        w.pop(0)\nprint(w)\n"
+ },
+ {
+  "id": "collections_list_clear_method",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_opus"
+  ],
+  "script": "a = [1, 2]\nb = a\na.clear()\nprint(a, b is a)\n"
+ },
+ {
+  "id": "collections_list_comprehension_with_condition",
+  "apps": [
+   "habit_tracker_opus",
+   "unit_converter_opus"
+  ],
+  "script": "units = ['m', 'km', 'ft']\nprint([u for u in units if u != units[1]], [x * 2 for x in range(4)], [s for s in range(3)])\n"
+ },
+ {
+  "id": "collections_list_comprehension_with_dict_copy",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "rows = [str(number) for number in range(4) if number % 2 == 0]\nprint(rows, [row * 2 for row in rows], [] == [x for x in []])\n"
+ },
+ {
+  "id": "collections_list_comprehension_with_filter",
+  "apps": [
+   "pantry_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "items = [3, 0, 5, 1]\nprint([i for i in range(len(items)) if items[i] < 2])\nprint([int(x) for x in \"1,2\".split(\",\")])\n"
+ },
+ {
+  "id": "collections_list_comprehension_with_range",
+  "apps": [
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "values = [n * 2 for n in range(4)]\nprint(values, [i for i in range(5) if i % 2])\n"
+ },
+ {
+  "id": "collections_list_concat_and_swap",
+  "apps": [
+   "memory_game_sonnet"
+  ],
+  "script": "faces = [\"A\", \"B\"] + [\"A\", \"B\"]\nfaces[0], faces[3] = faces[3], faces[0]\nprint(faces, list(range(3, 0, -1)))\n"
+ },
+ {
+  "id": "collections_list_concat_then_negative_slice",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "recent = [1, 2, 3]\nrecent = (recent + [4, 5])[-4:]\nprint(recent, recent[-1], recent[:-1])\n"
+ },
+ {
+  "id": "collections_list_copy_by_list",
+  "apps": [
+   "csv_table_sonnet",
+   "pantry_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "a = [3, 1]\nb = list(a)\nb.sort()\nprint(a, b, list(range(3)))\n"
+ },
+ {
+  "id": "collections_list_count_and_index",
+  "apps": [
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "marks = [\"O\", \"\", \"O\"]\nprint(marks.count(\"O\"), marks.count(\"\"), marks.index(\"\"))\n"
+ },
+ {
+  "id": "collections_list_delete_slice",
+  "apps": [
+   "calculator_sonnet",
+   "stopwatch_sonnet"
+  ],
+  "script": "h = list(range(8))\ndel h[5:]\nprint(h)\ndel h[:-2]\nprint(h)\ndel h[:]\nprint(h)\n"
+ },
+ {
+  "id": "collections_list_delete_slices",
+  "apps": [
+   "dice_roller_sonnet",
+   "log_viewer_sonnet"
+  ],
+  "script": "window = list(range(8))\ndel window[5:]\nprint(window)\ndel window[0]\nprint(window)\ndel window[:]\nprint(window)\n"
+ },
+ {
+  "id": "collections_list_equality_and_membership_of_lists",
+  "apps": [
+   "statuswall_opus"
+  ],
+  "script": "print([1, 2] == [1, 2], [1] != [2], [1, 2] < [1, 3], (1, 'a') == (1, 'a'))\n"
+ },
+ {
+  "id": "collections_list_equality_chain_min_median",
+  "apps": [
+   "readings_trend_sonnet"
+  ],
+  "script": "o = [1.0, 2.0, 4.0, 5.0]\nn = len(o)\nm = n // 2\nprint((o[m - 1] + o[m]) / 2 if n % 2 == 0 else o[m])\n"
+ },
+ {
+  "id": "collections_list_extend_by_repetition",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "window = [1]\nwindow.extend([7] * 3)\nprint(window, [0] * 4, [None] * 2)\n"
+ },
+ {
+  "id": "collections_list_index_membership_in_tuple",
+  "apps": [
+   "calculator_opus",
+   "tic_tac_toe_opus"
+  ],
+  "script": "print(\"add\" in (\"add\", \"sub\"), \"neg\" in (\"add\", \"sub\"), 3 in (1, 2, 3))\nboard = [\"X\", \" \", \"O\"]\nprint(\" \" in board, \" \" not in board)\n"
+ },
+ {
+  "id": "collections_list_index_method",
+  "apps": [
+   "switchboard_opus"
+  ],
+  "script": "names = ['Kitchen', 'Desk', 'TV']\nprint(names.index('Desk'), 'TV' in names, 'x' in names)\n"
+ },
+ {
+  "id": "collections_list_insert_at_front",
+  "apps": [
+   "calculator_opus",
+   "calculator_sonnet",
+   "readings_trend_sonnet",
+   "stopwatch_opus"
+  ],
+  "script": "rows = []\nfor text in (\"a\", \"b\", \"c\"):\n    rows.insert(0, text)\nprint(rows)\nrows.insert(0, \"z\")\nprint(rows[:2], len(rows))\n"
+ },
+ {
+  "id": "collections_list_multiply_to_make_fixed_list",
+  "apps": [
+   "memory_game_opus",
+   "switchboard_opus"
+  ],
+  "script": "shown = [False] * 4\nion = [None] * 3\nshown[1] = True\nprint(shown, ion)\n"
+ },
+ {
+  "id": "collections_list_of_dicts_json_shape",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "items = [{\"name\": \"Rice\", \"qty\": 3}]\nitems[0][\"qty\"] -= 1\nprint(items, isinstance(items, list), list(items) == items)\n"
+ },
+ {
+  "id": "collections_list_of_range",
+  "apps": [
+   "countdown_opus",
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "order = list(range(10))\nprint(order, order[::-1][:3], len(list(range(0))), list(range(3))[1:])\n"
+ },
+ {
+  "id": "collections_list_pop_by_index_and_return",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "items = ['a', 'b', 'c']\nprint(items.pop(1), items, items.pop())\n"
+ },
+ {
+  "id": "collections_list_pop_from_front",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "window = [5, 6, 7]\nold = window.pop(0)\nprint(old, window, window.pop())\n"
+ },
+ {
+  "id": "collections_list_pop_front",
+  "apps": [
+   "tally_counter_opus"
+  ],
+  "script": "entries = [1, 2, 3, 4]\nprint(entries.pop(0), entries, entries.pop(0), len(entries))\n"
+ },
+ {
+  "id": "collections_list_pop_front_and_last",
+  "apps": [
+   "tally_counter_sonnet"
+  ],
+  "script": "h = [1, 2, 3]\nprint(h.pop(0), h.pop(), h)\n"
+ },
+ {
+  "id": "collections_list_pop_last",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "history = list(\"abcdefg\")\nwhile len(history) > 5:\n    history.pop()\nprint(history, history.pop(), len(history))\n"
+ },
+ {
+  "id": "collections_list_remove_sort_append",
+  "apps": [
+   "weekly_alarm_sonnet"
+  ],
+  "script": "days = [1, 3]\ndays.append(2)\ndays.sort()\ndays.remove(3)\nprint(days, 2 in days)\n"
+ },
+ {
+  "id": "collections_list_repeat_and_membership",
+  "apps": [
+   "memory_game_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "board = [\"\"] * 3\nprint(board, [0] * 4, \"\" in board)\nboard[1] = \"X\"\nprint(\"\" not in [\"X\"] * 2)\n"
+ },
+ {
+  "id": "collections_list_repeat_multiply",
+  "apps": [
+   "countdown_opus",
+   "memory_game_opus",
+   "tic_tac_toe_opus"
+  ],
+  "script": "shown = [False] * 16\nboard = [\" \"] * 9\nprint(len(shown), shown[3], board.count(\" \"), [0, 1] * 2)\n"
+ },
+ {
+  "id": "collections_list_reverse_and_index_of_min",
+  "apps": [
+   "stopwatch_sonnet"
+  ],
+  "script": "t = [1, 2, 3]\nt.reverse()\ns = [40, 10, 90]\nprint(t, s.index(min(s)), s.index(max(s)))\n"
+ },
+ {
+  "id": "collections_list_reverse_in_place",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "keys = sorted([3, 1, 2])\nkeys.reverse()\nprint(keys)\n"
+ },
+ {
+  "id": "collections_list_reverse_method_in_place",
+  "apps": [
+   "dice_roller_opus",
+   "unit_converter_opus"
+  ],
+  "script": "g = ['c', 'b', 'a']\ng.reverse()\nprint(g, ','.join(g))\n"
+ },
+ {
+  "id": "collections_list_slice_assignment",
+  "apps": [
+   "habit_tracker_sonnet"
+  ],
+  "script": "order = [4, 3, 2]\norder[:] = [0, 1, 2, 3, 4]\nprint(order)\n"
+ },
+ {
+  "id": "collections_list_slice_negative_and_tail",
+  "apps": [
+   "readings_trend_opus",
+   "stopwatch_opus"
+  ],
+  "script": "values = [1, 2, 3, 4, 5, 6, 7]\nthird = len(values) // 3\nprint(values[-third:], values[:third], values[-5:], values[1:])\nprint(values[-100:], values[:0], values[-1:])\n"
+ },
+ {
+  "id": "collections_list_sort_tuples_in_place",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "soon = [(5, \"Milk\", 0), (2, \"Yogurt\", 1), (2, \"Apples\", 6)]\nsoon.sort()\nprint(soon)\nnames = [\"b\", \"C\", \"a\"]\nnames.sort()\nprint(names)\n"
+ },
+ {
+  "id": "collections_list_sort_with_key_and_reverse",
+  "apps": [
+   "csv_table_opus",
+   "pantry_opus"
+  ],
+  "script": "rows = [['b', 1.5], ['a', 3.0], ['c', 2.0]]\nrows.sort(key=lambda row: row[1], reverse=True)\nprint(rows)\nrows.sort(key=lambda row: row[0].lower())\nprint(rows)\n"
+ },
+ {
+  "id": "collections_list_sort_with_key_lambda",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "items = [{\"name\": \"Rice\"}, {\"name\": \"Flour\"}, {\"name\": \"Milk\"}]\norder = [0, 1, 2]\norder.sort(key=lambda member: items[member][\"name\"])\nprint(order)\npairs = [(3, \"c\"), (1, \"a\")]\npairs.sort(key=lambda pair: pair[0])\nprint(pairs)\n"
+ },
+ {
+  "id": "collections_list_swap_by_unpacking",
+  "apps": [
+   "habit_tracker_sonnet",
+   "memory_game_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "faces = [\"a\", \"b\", \"c\"]\nfaces[0], faces[2] = faces[2], faces[0]\nprint(faces)\n"
+ },
+ {
+  "id": "collections_membership_in_list",
+  "apps": [
+   "weekly_alarm_sonnet"
+  ],
+  "script": "days = [0, 2]\nprint(2 in days, 3 in days, \"Mon\" in (\"Mon\", \"Tue\"))\n"
+ },
+ {
+  "id": "collections_membership_in_string_tuple",
+  "apps": [
+   "pomodoro_sonnet"
+  ],
+  "script": "state = \"break\"\nprint(state in (\"work\", \"break\", \"long_break\"), state in (\"idle\",))\n"
+ },
+ {
+  "id": "collections_negative_index_and_tail_slice",
+  "apps": [
+   "readings_trend_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "v = [1.0, 2.0, 3.0, 4.0, 5.0]\nprint(v[-1], v[-2:], v[:2], v[-3:][0], [(1, 2, 7)][-1][2])\n"
+ },
+ {
+  "id": "collections_nested_dict_list_lookup",
+  "apps": [
+   "pantry_opus",
+   "quiz_opus"
+  ],
+  "script": "question = {\"q\": [\"Chemical symbol\", \"for gold?\"], \"a\": [\"Ag\", \"Gd\", \"Au\"], \"ok\": 2}\nprint(question[\"q\"][0], question[\"a\"][question[\"ok\"]], len(question[\"a\"]))\n"
+ },
+ {
+  "id": "collections_nested_list_assign_by_index",
+  "apps": [
+   "weekly_alarm_opus"
+  ],
+  "script": "alarms = [[62, 405, True, 'Work']]\nalarms[0][2] = not alarms[0][2]\nalarms[0][1] = (alarms[0][1] // 5 * 5 + 5) % 1440\nprint(alarms)\n"
+ },
+ {
+  "id": "collections_range_backwards_and_start",
+  "apps": [
+   "habit_tracker_sonnet",
+   "memory_game_sonnet"
+  ],
+  "script": "print(list(range(6, -1, -1)), list(range(3, 6)), list(range(15, 0, -5)))\n"
+ },
+ {
+  "id": "collections_range_in_list_and_shuffle_by_swaps",
+  "apps": [
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "order = list(range(5))\nindex, seed = 4, 7\nwhile index > 0:\n    seed = (seed * 75 + 74) % 65537\n    swap = seed % (index + 1)\n    order[index], order[swap] = order[swap], order[index]\n    index -= 1\nprint(order)\n"
+ },
+ {
+  "id": "collections_return_tuple_unpack",
+  "apps": [
+   "readings_trend_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "def f():\n    return 1, 2.5, \"x\"\na, b, c = f()\nprint(a, b, c)\n"
+ },
+ {
+  "id": "collections_reversed_builtin_over_list",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_opus"
+  ],
+  "script": "w = [1, 2, 3]\nprint([x for x in reversed(w)], list(reversed(w)), w)\nfor e in reversed(w):\n    print(e, end=',')\nprint()\n"
+ },
+ {
+  "id": "collections_slice_and_concatenate_rows",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "rows = list(range(14))\nextra = len(rows) - 11\nrows = rows[:11] + [(None, \"... \" + str(extra) + \" more\")]\nprint(len(rows), rows[-1])\n"
+ },
+ {
+  "id": "collections_slice_of_list_pages",
+  "apps": [
+   "csv_table_opus",
+   "pantry_opus"
+  ],
+  "script": "rows = list(range(10))\nstart = 8\nprint(rows[start:start + 4], rows[1:], rows[:3], rows[:40][-2:])\n"
+ },
+ {
+  "id": "collections_sort_by_tuple_key",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "items = [{\"e\": \"b\", \"n\": \"z\"}, {\"e\": \"a\", \"n\": \"y\"}, {\"e\": \"a\", \"n\": \"x\"}]\nprint([i[\"n\"] for i in sorted(items, key=lambda i: (i[\"e\"], i[\"n\"]))])\n"
+ },
+ {
+  "id": "collections_sort_in_place_key_reverse",
+  "apps": [
+   "csv_table_sonnet"
+  ],
+  "script": "rows = [[\"x\", \"3\"], [\"y\", \"12\"]]\nrows.sort(key=lambda r: float(r[1]), reverse=True)\nprint(rows)\n"
+ },
+ {
+  "id": "collections_sort_index_list_by_key",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "names = [\"b\", \"c\", \"a\"]\nprint(sorted(range(3), key=lambda i: names[i]))\n"
+ },
+ {
+  "id": "collections_sort_items_by_value_reverse",
+  "apps": [
+   "csv_table_sonnet"
+  ],
+  "script": "totals = {\"a\": 1.5, \"b\": 4.0, \"c\": 2.5}\nprint(sorted(totals.items(), key=lambda pair: pair[1], reverse=True))\n"
+ },
+ {
+  "id": "collections_sort_list_of_tuples_natural_order",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "soon = [(5, 'Milk', 0), (2, 'Yogurt', 1), (2, 'Bananas', 7)]\nsoon.sort()\nprint(soon)\nlow = [('b', 1), ('a', 9)]\nlow.sort()\nprint(low)\n"
+ },
+ {
+  "id": "collections_sort_tuples_in_place",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "rows = [(5, 1), (2, 7), (2, 3)]\nrows.sort()\nprint(rows)\nitems = [(\"b\", 2), (\"a\", 2), (\"c\", 1)]\nitems.sort(key=lambda i: (i[1], i[0]))\nprint(items)\n"
+ },
+ {
+  "id": "collections_sorted_builtin_floats",
+  "apps": [
+   "readings_trend_opus"
+  ],
+  "script": "print(sorted([3.5, 1.25, 2.0]), sorted(\"bca\"), sorted([3, 1, 2], reverse=True))\n"
+ },
+ {
+  "id": "collections_sorted_dict_keys",
+  "apps": [
+   "pantry_sonnet",
+   "switchboard_sonnet"
+  ],
+  "script": "groups = {\"Grain\": [0], \"Dairy\": [1], \"Canned\": [2]}\nprint(sorted(groups))\n"
+ },
+ {
+  "id": "collections_sorted_with_key_lambda",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "names = [\"b\", \"c\", \"a\"]\nprint(sorted([0, 1, 2], key=lambda i: names[i]))\n"
+ },
+ {
+  "id": "collections_sorted_with_tuple_key_negated",
+  "apps": [
+   "habit_tracker_opus"
+  ],
+  "script": "streaks = [2, 5, 5, 0]\nprint(sorted(range(4), key=lambda i: (-streaks[i], i)))\n"
+ },
+ {
+  "id": "collections_sum_of_values_with_truth",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "values = [2, 3]\ntotal = sum(values) if values else 0\nprint(total, bool([]), bool([0]))\n"
+ },
+ {
+  "id": "collections_swap_by_tuple_assignment",
+  "apps": [
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "cards = list(\"ABCD\")\ncards[1], cards[3] = cards[3], cards[1]\nprint(cards)\na, b = 1, 2\na, b = b, a\nprint(a, b)\n"
+ },
+ {
+  "id": "collections_tuple_constant_index",
+  "apps": [
+   "weather_forecast_opus"
+  ],
+  "script": "MONTH_OFFSETS = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)\nWEEKDAYS = (\"Sun\", \"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\")\nprint(MONTH_OFFSETS[11], WEEKDAYS[(2026 + 506 - 20 + 4 + 2) % 7], len(WEEKDAYS))\n"
+ },
+ {
+  "id": "collections_tuple_constants_indexing",
+  "apps": [
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "quiz_opus"
+  ],
+  "script": "HABITS = ('water', 'walk', 'read')\nprint(HABITS[1], HABITS[-1], len(HABITS), HABITS[1:])\n"
+ },
+ {
+  "id": "collections_tuple_in_loop_and_index",
+  "apps": [
+   "memory_game_sonnet",
+   "switchboard_sonnet"
+  ],
+  "script": "pair = (3, 5)\nfor index in pair:\n    print(index)\nprint(pair[0], pair == (3, 5), len(pair))\n"
+ },
+ {
+  "id": "collections_tuple_unpack_in_for",
+  "apps": [
+   "days_until_opus",
+   "days_until_sonnet",
+   "pantry_opus",
+   "tic_tac_toe_opus",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "soon = [(2, \"Yogurt\", 1), (5, \"Milk\", 0)]\nfor days, name, index in soon:\n    print(days, name, index)\nfirst, second, third = (0, 1, 2)\nprint(first + second + third)\n"
+ },
+ {
+  "id": "collections_two_dimensional_dict_in_list_lookup",
+  "apps": [
+   "quiz_opus"
+  ],
+  "script": "Q = [{'q': ['a', 'b'], 'a': ['x', 'y'], 'ok': 1}]\nq = Q[0]\nprint(q['q'][0], q['a'][q['ok']], len(Q))\n"
+ }
+]

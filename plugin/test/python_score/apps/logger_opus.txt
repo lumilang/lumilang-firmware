@@ -1,0 +1,84 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.30/value"
+KEEP = 24
+
+readings = []   # last 24 readings, oldest first
+last = None
+
+
+def fetch_body():
+    reply = lumilang.http.request("GET", URL, timeout_ms=5000)
+    status = reply.status
+    chunks = []
+    while True:
+        chunk = reply.read(1024)
+        if chunk == b"":
+            break
+        chunks.append(chunk)
+    reply.close()
+    if status != 200:
+        raise OSError("http status " + str(status))
+    return str(b"".join(chunks), "utf-8")
+
+
+def parse_value(text):
+    text = text.strip()
+    # The sensor may answer a bare number or a JSON object like {"value": 21.5}
+    if text.startswith("{"):
+        data = json.loads(text)
+        return float(data["value"])
+    return float(text)
+
+
+def fmt(number):
+    return str(round(number, 1))
+
+
+def trend_arrow(previous, current):
+    if previous is None:
+        return "-"
+    delta = current - previous
+    if delta > 0.05:
+        return "↑"
+    if delta < -0.05:
+        return "↓"
+    return "→"
+
+
+def poll():
+    global last
+    try:
+        value = parse_value(fetch_body())
+    except Exception as error:
+        lumilang.set(status="read failed")
+        return
+    previous = last
+    readings.append(value)
+    if len(readings) > KEEP:
+        readings.pop(0)
+    last = value
+    low = min(readings)
+    high = max(readings)
+    average = sum(readings) / len(readings)
+    lumilang.set(
+        last=fmt(value),
+        low=fmt(low),
+        high=fmt(high),
+        avg=fmt(average),
+        trend=trend_arrow(previous, value),
+        count=len(readings),
+        status="ok",
+    )
+    lumilang.emit("reading", value)
+
+
+def refresh():
+    poll()
+
+
+lumilang.set(last="--", low="--", high="--", avg="--", trend="-", count=0, status="waiting")
+lumilang.on("refresh", refresh)
+lumilang.every(10000, poll)
+poll()

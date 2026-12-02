@@ -1,0 +1,179 @@
+import lumilang
+import json
+
+WORK_MS = 25 * 60 * 1000
+SHORT_MS = 5 * 60 * 1000
+LONG_MS = 15 * 60 * 1000
+BLOCKS_PER_SET = 4
+WRAP = 1 << 30
+LOG_KEY = "pomo_log"          # persistent key: '{"2026-12-02":5}', today's entry only
+
+NAMES = {
+    "idle": "Ready",
+    "work": "Work",
+    "break": "Short break",
+    "long_break": "Long break",
+    "paused": "Paused",
+}
+
+phase = "idle"                # idle, work, break, long_break, paused
+paused_phase = None           # phase to resume after paused
+remaining_ms = WORK_MS
+last_tick = lumilang.uptime()
+blocks_done = 0               # completed work blocks in the current set of 4
+log_day = ""
+today_count = 0
+
+
+def today():
+    # The sheet names no clock API; the panel or server is assumed to keep the date in state.
+    value = lumilang.get("date")
+    if isinstance(value, str) and len(value) >= 10:
+        return value[:10]
+    return "unknown"
+
+
+def load_log():
+    global log_day, today_count
+    log_day = today()
+    today_count = 0
+    raw = lumilang.get(LOG_KEY)
+    if not isinstance(raw, str) or not raw:
+        return
+    try:
+        stored = json.loads(raw)
+    except ValueError:
+        return
+    if isinstance(stored, dict):
+        count = stored.get(log_day, 0)
+        if isinstance(count, int):
+            today_count = count
+
+
+def save_log():
+    # Built by hand so the JSON text stays inside the 23-byte value limit.
+    lumilang.set(LOG_KEY, '{"' + log_day + '":' + str(today_count) + '}')
+
+
+def roll_day():
+    global log_day, today_count
+    day = today()
+    if day != log_day:
+        log_day = day
+        today_count = 0
+        save_log()
+
+
+def dots():
+    return " ".join("●" if index < blocks_done else "○"
+                    for index in range(BLOCKS_PER_SET))
+
+
+def clock_text(ms):
+    seconds = (ms + 999) // 1000
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
+def show():
+    if phase == "paused":
+        name = NAMES["paused"] + " (" + NAMES[paused_phase] + ")"
+        name = name[:21]
+    else:
+        name = NAMES[phase]
+    running = phase in ("work", "break", "long_break")
+    lumilang.set(phase_name=name,
+              remaining=clock_text(remaining_ms),
+              dots=dots(),
+              today=today_count,
+              main_label="Pause" if running else ("Resume" if phase == "paused" else "Start"))
+
+
+def enter(new_phase):
+    global phase, remaining_ms, last_tick, paused_phase
+    phase = new_phase
+    paused_phase = None
+    last_tick = lumilang.uptime()
+    if new_phase == "work":
+        remaining_ms = WORK_MS
+    elif new_phase == "break":
+        remaining_ms = SHORT_MS
+    elif new_phase == "long_break":
+        remaining_ms = LONG_MS
+    else:
+        remaining_ms = WORK_MS
+
+
+def finish_phase(counted):
+    # counted: a work block that ran to zero counts as a pomodoro; a skipped one does not.
+    global blocks_done, today_count
+    if phase == "work":
+        if counted:
+            roll_day()
+            today_count += 1
+            save_log()
+            lumilang.emit("pomodoro_done", today_count)
+        blocks_done += 1
+        if blocks_done >= BLOCKS_PER_SET:
+            enter("long_break")
+        else:
+            enter("break")
+    elif phase == "long_break":
+        blocks_done = 0
+        enter("work")
+    else:
+        enter("work")
+
+
+def tick():
+    global remaining_ms, last_tick
+    now = lumilang.uptime()
+    elapsed = (now - last_tick) % WRAP
+    last_tick = now
+    if phase not in ("work", "break", "long_break"):
+        return
+    remaining_ms -= elapsed
+    if remaining_ms <= 0:
+        finish_phase(True)
+    show()
+
+
+def start_pause():
+    global phase, paused_phase, last_tick
+    if phase == "idle":
+        enter("work")
+    elif phase == "paused":
+        phase = paused_phase
+        paused_phase = None
+        last_tick = lumilang.uptime()
+    else:
+        tick()                      # account for the part-second before pausing
+        if phase in ("work", "break", "long_break"):
+            paused_phase = phase
+            phase = "paused"
+    show()
+
+
+def skip():
+    global phase
+    if phase == "idle":
+        enter("work")
+    else:
+        if phase == "paused":
+            phase = paused_phase
+        finish_phase(False)
+    show()
+
+
+def reset():
+    global blocks_done
+    blocks_done = 0
+    enter("idle")
+    show()
+
+
+load_log()
+lumilang.on("start", start_pause)
+lumilang.on("skip", skip)
+lumilang.on("reset", reset)
+lumilang.every(1000, tick)
+show()

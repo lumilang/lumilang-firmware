@@ -1,0 +1,128 @@
+import lumilang
+import json
+
+ROWS = 8
+PRESETS = ("milk", "eggs", "bread", "apples")
+MODES = (1, 2, 5, 10)
+STORE_KEY = "items"
+
+items = []
+mode_index = 0
+
+
+def load_items():
+    global items
+    try:
+        text = lumilang.get(STORE_KEY)
+    except TypeError:
+        text = None
+    if not text:
+        items = []
+        return
+    try:
+        loaded = json.loads(text)
+    except ValueError:
+        loaded = []
+    clean = []
+    for entry in loaded:
+        if isinstance(entry, dict) and "name" in entry:
+            clean.append({
+                "name": str(entry["name"]),
+                "qty": int(entry.get("qty", 1)),
+                "done": bool(entry.get("done", False)),
+            })
+    items = clean
+
+
+def sort_key(item):
+    return (1 if item["done"] else 0, item["name"].lower())
+
+
+def sort_items():
+    items.sort(key=sort_key)
+
+
+def short_name(name):
+    if len(name) > 14:
+        return name[:14] + "…"
+    return name
+
+
+def row_text(item):
+    mark = "x " if item["done"] else "  "
+    text = mark + short_name(item["name"])
+    if item["qty"] > 1:
+        text = text + " " + str(item["qty"])
+    return text
+
+
+def save_items():
+    try:
+        lumilang.set(STORE_KEY, json.dumps(items))
+    except (ValueError, TypeError, MemoryError):
+        pass
+
+
+def refresh():
+    sort_items()
+    left = 0
+    for item in items:
+        if not item["done"]:
+            left += 1
+    values = {
+        "title": f"{left} left of {len(items)}",
+        "mode": f"+{MODES[mode_index]}",
+    }
+    for row_index in range(ROWS):
+        if row_index < len(items):
+            values["row" + str(row_index)] = row_text(items[row_index])
+        else:
+            values["row" + str(row_index)] = ""
+    lumilang.set(**values)
+    save_items()
+
+
+def make_toggle(row_index):
+    def toggle():
+        if row_index < len(items):
+            item = items[row_index]
+            item["done"] = not item["done"]
+            refresh()
+    return toggle
+
+
+def make_preset(name):
+    def add_preset():
+        amount = MODES[mode_index]
+        for item in items:
+            if item["name"] == name:
+                item["qty"] += amount
+                item["done"] = False
+                refresh()
+                return
+        items.append({"name": name, "qty": amount, "done": False})
+        refresh()
+    return add_preset
+
+
+def cycle_mode():
+    global mode_index
+    mode_index = (mode_index + 1) % len(MODES)
+    lumilang.set("mode", f"+{MODES[mode_index]}")
+
+
+def clear_done():
+    global items
+    items = [item for item in items if not item["done"]]
+    refresh()
+
+
+for row_index in range(ROWS):
+    lumilang.on("t" + str(row_index), make_toggle(row_index))
+for preset_name in PRESETS:
+    lumilang.on(preset_name, make_preset(preset_name))
+lumilang.on("mode", cycle_mode)
+lumilang.on("clear", clear_done)
+
+load_items()
+refresh()

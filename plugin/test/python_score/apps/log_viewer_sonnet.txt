@@ -1,0 +1,161 @@
+import lumilang
+
+URL = "http://192.168.1.60/logs"
+POLL_MS = 20000
+SHOWN = 8
+MAX_BYTES = 131072      # cap on one fetch so a handler stays inside its 10 s budget
+LINE_CHARS = 60
+LEVELS = {"ERR": "ERR", "ERROR": "ERR", "WARN": "WARN", "WARNING": "WARN",
+          "INFO": "INFO", "DEBUG": "DEBUG"}
+ORDER = ("ERR", "WARN", "INFO", "DEBUG")
+MARK = {"ERR": "[E]", "WARN": "[W]", "INFO": "[I]", "DEBUG": "[D]"}
+FILTERS = {"f_all": "ALL", "f_err": "ERR", "f_warn": "WARN", "f_info": "INFO"}
+
+view_filter = "ALL"
+counts = {}
+bad_count = 0
+recent_all = []         # last SHOWN parsed entries of the last good fetch
+recent_by_level = {}    # last SHOWN entries per level
+status = "starting"
+
+
+def parse_line(line):
+    """Return (timestamp, level, message, pairs) or None when the line is malformed."""
+    parts = line.strip().split(" ", 2)
+    if len(parts) < 2:
+        return None
+    stamp = parts[0]
+    level = LEVELS.get(parts[1])
+    if level is None or len(stamp) < 19 or stamp[4] != "-" or stamp[10] != "T":
+        return None
+    message = parts[2] if len(parts) == 3 else ""
+    pairs = {}
+    for token in message.split():
+        if "=" in token:
+            key, value = token.split("=", 1)
+            if key:
+                pairs[key] = value
+    return (stamp, level, message, pairs)
+
+
+def format_entry(entry):
+    text = "{} {} {}".format(MARK[entry[1]], entry[0][11:19], entry[2])
+    return text[:LINE_CHARS]
+
+
+def counts_text():
+    parts = []
+    for level in ORDER:
+        number = counts.get(level, 0)
+        if number or level != "DEBUG":
+            parts.append("{} {}".format(level, number))
+    return " ".join(parts)
+
+
+def render():
+    if view_filter == "ALL":
+        shown = recent_all
+    else:
+        shown = recent_by_level.get(view_filter, [])
+    values = {}
+    for index in range(SHOWN):
+        if index < len(shown):
+            values["l" + str(index)] = format_entry(shown[len(shown) - 1 - index])
+        else:
+            values["l" + str(index)] = ""
+    values["counts"] = counts_text()
+    values["bad"] = "Unparsed: " + str(bad_count)
+    values["filter"] = "Showing: " + view_filter
+    values["status"] = status
+    lumilang.set(**values)
+
+
+def fetch():
+    """Fetch and parse the log; return (counts, bad, recent_all, recent_by_level, truncated)."""
+    new_counts = {}
+    new_bad = 0
+    new_all = []
+    new_by_level = {}
+    truncated = False
+    response = lumilang.http.request("GET", URL, timeout_ms=10000)
+    try:
+        if response.status != 200:
+            raise OSError("HTTP " + str(response.status))
+        pending = b""
+        total = 0
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            total += len(chunk)
+            pending += chunk
+            lines = []
+            while True:
+                cut = pending.find(b"\n")
+                if cut < 0:
+                    break
+                lines.append(pending[:cut])
+                pending = pending[cut + 1:]
+            for raw in lines:
+                new_bad += add_line(raw, new_counts, new_all, new_by_level)
+            if total >= MAX_BYTES:
+                truncated = True
+                pending = b""
+                break
+        if pending:
+            new_bad += add_line(pending, new_counts, new_all, new_by_level)
+    finally:
+        response.close()
+    return new_counts, new_bad, new_all, new_by_level, truncated
+
+
+def add_line(raw, new_counts, new_all, new_by_level):
+    """Parse one raw line into the accumulators; return 1 if it was unparseable, else 0."""
+    if not raw.strip():
+        return 0
+    try:
+        entry = parse_line(str(raw, "utf-8"))
+    except Exception:
+        entry = None
+    if entry is None:
+        return 1
+    level = entry[1]
+    new_counts[level] = new_counts.get(level, 0) + 1
+    new_all.append(entry)
+    if len(new_all) > SHOWN:
+        del new_all[0]
+    by_level = new_by_level.setdefault(level, [])
+    by_level.append(entry)
+    if len(by_level) > SHOWN:
+        del by_level[0]
+    return 0
+
+
+def poll():
+    global counts, bad_count, recent_all, recent_by_level, status
+    try:
+        result = fetch()
+        counts, bad_count, recent_all, recent_by_level = result[0], result[1], result[2], result[3]
+        status = "Updated " + str(lumilang.uptime() // 1000) + " s" + (" (cut)" if result[4] else "")
+    except OSError as error:
+        status = "Fetch failed: " + str(error)[:40]
+    except MemoryError:
+        status = "Out of memory"
+    except Exception as error:
+        status = "Error: " + str(error)[:40]
+    render()
+
+
+def make_filter_handler(level):
+    def handler():
+        global view_filter
+        view_filter = level
+        render()
+    return handler
+
+
+for verb, level in FILTERS.items():
+    lumilang.on(verb, make_filter_handler(level))
+lumilang.on("refresh", poll)
+lumilang.every(POLL_MS, poll)
+poll()

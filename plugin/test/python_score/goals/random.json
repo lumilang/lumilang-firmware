@@ -1,0 +1,53 @@
+[
+ {
+  "id": "random_linear_congruential_shuffle",
+  "apps": [
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "state = 5\ndef rand_below(limit):\n    global state\n    state = (state * 75 + 74) % 65537\n    return state % limit\ncards = list(range(8))\nindex = 7\nwhile index > 0:\n    swap = rand_below(index + 1)\n    cards[index], cards[swap] = cards[swap], cards[index]\n    index -= 1\nprint(cards, state)\n"
+ },
+ {
+  "id": "random_module_randint_in_range_and_seed",
+  "apps": [],
+  "script": "import random\nrandom.seed(3)\nv = [random.randint(1, 6) for _ in range(20)]\nprint(min(v) >= 1, max(v) <= 6, len(v))\nprint(0 <= random.random() < 1, random.choice([7]), len(random.sample(range(10), 3)))\n"
+ },
+ {
+  "id": "random_modulus_seed_from_clock",
+  "apps": [
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "value = 1234567\nstate = (value % 65536) + 1\nfor _ in range(3):\n    state = (state * 75 + 74) % 65537\nprint(state, value % 65537)\n"
+ },
+ {
+  "id": "random_park_miller_schrage_generator",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "M, A = 1073741789, 16807\nQ, R = M // A, M % A\nseed = 12345\nout = []\nfor _ in range(4):\n    value = A * (seed % Q) - R * (seed // Q)\n    if value <= 0:\n        value += M\n    seed = value\n    out.append(value % 6 + 1)\nprint(out, seed)\n"
+ },
+ {
+  "id": "random_seeded_shuffle_by_own_lcg",
+  "apps": [
+   "memory_game_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "seed = 1\ndef nxt():\n    global seed\n    seed = (seed * 75 + 74) % 65537\n    return seed\nfaces = list(range(6))\nfor index in range(5, 0, -1):\n    other = nxt() % (index + 1)\n    faces[index], faces[other] = faces[other], faces[index]\nprint(faces)\n"
+ },
+ {
+  "id": "random_xor_stir_seed_with_uptime",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "seed = 99999\nupt = 123456\nseed = (seed ^ upt) % 1073741789\nprint(seed, seed ^ 5, (seed * 7919 + 12345) % 1073741789)\n"
+ },
+ {
+  "id": "random_zx81_lcg_modulo_65537",
+  "apps": [
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "seed = 100\nout = []\nfor _ in range(5):\n    seed = (seed * 75 + 74) % 65537\n    out.append(seed % 10)\nprint(out, seed)\n"
+ }
+]

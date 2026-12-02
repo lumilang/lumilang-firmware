@@ -1,0 +1,95 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.50/api/readings"
+PERIOD_MS = 30000
+FLAT_BAND = 0.2
+
+
+def show_no_data():
+    lumilang.set(min="no data", max="no data", mean="no data",
+              median="no data", trend="no data", status="no data")
+
+
+def fetch_body():
+    response = lumilang.http.request("GET", URL, timeout_ms=10000)
+    try:
+        status = response.status
+        parts = []
+        while True:
+            chunk = response.read(1024)
+            if not chunk:
+                break
+            parts.append(chunk)
+    finally:
+        response.close()
+    if status != 200:
+        raise OSError("http " + str(status))
+    return str(b"".join(parts), "utf-8")
+
+
+def extract_temperatures(text):
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        return []
+    samples = data.get("samples")
+    if not isinstance(samples, list):
+        return []
+    temperatures = []
+    for sample in samples:
+        if isinstance(sample, dict):
+            value = sample.get("temp")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                temperatures.append(float(value))
+    return temperatures
+
+
+def mean_of(values):
+    return sum(values) / len(values)
+
+
+def median_of(values):
+    ordered = list(values)
+    ordered.sort()
+    count = len(ordered)
+    middle = count // 2
+    if count % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def trend_of(values):
+    third = len(values) // 3
+    if third < 1:
+        return "→ flat"
+    difference = mean_of(values[-third:]) - mean_of(values[:third])
+    if difference > FLAT_BAND:
+        return "↑ up"
+    if difference < -FLAT_BAND:
+        return "↓ down"
+    return "→ flat"
+
+
+def refresh():
+    try:
+        temperatures = extract_temperatures(fetch_body())
+    except (OSError, ValueError, MemoryError):
+        show_no_data()
+        return
+    if not temperatures:
+        show_no_data()
+        return
+    lumilang.set(
+        min=f"{min(temperatures):.1f}",
+        max=f"{max(temperatures):.1f}",
+        mean=f"{mean_of(temperatures):.1f}",
+        median=f"{median_of(temperatures):.1f}",
+        trend=trend_of(temperatures),
+        status=f"{len(temperatures)} samples",
+    )
+
+
+lumilang.on("refresh", refresh)
+show_no_data()
+refresh()
+lumilang.every(PERIOD_MS, refresh)

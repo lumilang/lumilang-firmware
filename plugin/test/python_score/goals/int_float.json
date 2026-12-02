@@ -1,0 +1,676 @@
+[
+ {
+  "id": "int_float_abs_min_max_of_numbers",
+  "apps": [
+   "csv_table_opus",
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(abs(-3), abs(-2.5), min(3, 9), max(3, 9), max(50, min(300, 310)), max(-1, 0.5), min(2, 2.0))\n"
+ },
+ {
+  "id": "int_float_bit_count_loop_over_mask",
+  "apps": [
+   "habit_tracker_opus"
+  ],
+  "script": "mask, done = 0b1011011, 0\nfor bit in range(30):\n    done += (mask >> bit) & 1\nprint(done, (done * 100 + 15) // 30)\n"
+ },
+ {
+  "id": "int_float_bitwise_and_or_xor_shift",
+  "apps": [
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "statuswall_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "m = 0b101\nprint(m & 1, m | 2, m ^ 1, m << 3, 255 >> 2, 1 << 5, m & ((1 << 2) - 1))\n"
+ },
+ {
+  "id": "int_float_conversion_arithmetic_keeps_double_digits",
+  "apps": [
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(1609.344 * 12.5 / 1000.0, 273.15 + 21.5, 21.5 * 10)\n"
+ },
+ {
+  "id": "int_float_double_precision_sums",
+  "apps": [
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(0.1 + 0.2, 0.1 + 0.2 == 0.3)\n"
+ },
+ {
+  "id": "int_float_equals_integer_value",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "x = 12.0\nprint(x == int(x), 12.5 == int(12.5), abs(-99999999.0) < 1e8)\n"
+ },
+ {
+  "id": "int_float_exactness_beyond_single_precision",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(float(16777217) == float(16777216))\nprint(0.1 + 0.2 == 0.3, 16777217.0 - 16777216.0)\n"
+ },
+ {
+  "id": "int_float_exponent_literals_and_comparison",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "print(1e9, 1e-4, 5e9 >= 1e9, 0.00005 < 1e-4, 1e3 == 1000)\n"
+ },
+ {
+  "id": "int_float_float_accumulate_step",
+  "apps": [
+   "thermostat_sonnet"
+  ],
+  "script": "target = 21.0\nfor _ in range(3):\n    target = target + 0.5\nprint(target, target > 22, target == 22.5)\n"
+ },
+ {
+  "id": "int_float_float_average_of_ints",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "recent = [3, 14, 7]\nprint(sum(recent) / len(recent), \"{:.1f}\".format(sum(recent) / len(recent)))\n"
+ },
+ {
+  "id": "int_float_float_double_precision_digits",
+  "apps": [
+   "dice_roller_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "print(1609.344 * 3, 0.45359237 * 7, 273.15 + 0.07)\n"
+ },
+ {
+  "id": "int_float_float_equality_with_int",
+  "apps": [
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(21.0 == 21, 2 ** 0.5 * 2 ** 0.5 == 2, 5 // 2.0, 5 % 2.5, True + 1)\n"
+ },
+ {
+  "id": "int_float_float_multiply_conversion_factors",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "print(12.5 * 0.45359237 / 1.0, 100 * 0.3048, 3.785411784 / 0.2365882365)\n"
+ },
+ {
+  "id": "int_float_float_of_decimal_text",
+  "apps": [
+   "csv_table_opus",
+   "switchboard_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(float('3.2'), float('1.8'), float('0.4'), float('-1.25'), float('7'))\n"
+ },
+ {
+  "id": "int_float_float_parse_error_caught",
+  "apps": [
+   "csv_table_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "try:\n    float(\"abc\")\nexcept ValueError:\n    print(\"zero\")\n"
+ },
+ {
+  "id": "int_float_float_parse_from_text",
+  "apps": [
+   "csv_table_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "print(float(\"21.5\"), float(\" 3 \"), float(\"-0.5\"), float(\"1e3\"))\n"
+ },
+ {
+  "id": "int_float_float_unit_conversion_chain",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "print(1.0 * 1609.344 / 1.0, 12.5 * 0.45359237 / 0.02834952, 100 * 1.8 + 32.0)\n"
+ },
+ {
+  "id": "int_float_floor_divide_and_modulo_negative",
+  "apps": [
+   "countdown_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "thermostat_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print(7 // 2, -7 // 2, 7 % 3, -7 % 3, 7 // -2, 7 % -3, divmod(-7, 2))\n"
+ },
+ {
+  "id": "int_float_infinity_check",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "x = float(\"inf\")\nprint(x != x, x in (float(\"inf\"), float(\"-inf\")), abs(-5e7) < 1e8)\n"
+ },
+ {
+  "id": "int_float_int_abs_of_values",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(abs(-3), abs(2.5), abs(-0.0), abs(0))\n"
+ },
+ {
+  "id": "int_float_int_beyond_31_bits",
+  "apps": [
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "memory_game_sonnet"
+  ],
+  "script": "print(2 ** 40, (1 << 35) - 1, 3000000000 + 1, 0x3FFFFFFF * 4)\n"
+ },
+ {
+  "id": "int_float_int_bit_and_mask_wrap",
+  "apps": [
+   "light_controller_opus",
+   "pomodoro_opus"
+  ],
+  "script": "print((5 - 1073741000) & 0x3FFFFFFF, (100 - 40) & 0x3FFFFFFF)\nprint(0x3FFFFFFF, (1 << 30) - 1)\n"
+ },
+ {
+  "id": "int_float_int_bit_count_loop",
+  "apps": [
+   "habit_tracker_sonnet"
+  ],
+  "script": "ones = 0\nfor k in range(30):\n    ones += (0x2AAAAAAA >> k) & 1\nprint(ones, ones * 100 // 30)\n"
+ },
+ {
+  "id": "int_float_int_bit_test_and_toggle",
+  "apps": [
+   "habit_tracker_sonnet"
+  ],
+  "script": "mask = 0b1011\nprint((mask >> 1) & 1, mask ^ 1, mask & 1, bin(mask ^ 1))\n"
+ },
+ {
+  "id": "int_float_int_bitwise_and_mask",
+  "apps": [
+   "stopwatch_sonnet"
+  ],
+  "script": "MASK = 0x3FFFFFFF\nprint((5000 - 2 ** 29) & MASK, (123456 - 99) & MASK, 0x3FFFFFFF)\n"
+ },
+ {
+  "id": "int_float_int_bool_of_number_and_none",
+  "apps": [
+   "world_clock_sonnet"
+  ],
+  "script": "print(bool(0), bool(2), bool(0.0), bool(None))\nprint(isinstance(True, int))\n"
+ },
+ {
+  "id": "int_float_int_calendar_ordinal_arithmetic",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "y, m, d = 2026, 12, 2\nprior = y - 1\nprint(prior * 365 + prior // 4 - prior // 100 + prior // 400 + d)\ny2 = y - 1 if m < 3 else y\nprint(365 * y + y // 4 - y // 100 + y // 400 + (153 * (m - 3) + 2) // 5 + d)\n"
+ },
+ {
+  "id": "int_float_int_civil_day_number",
+  "apps": [
+   "habit_tracker_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "y, m, d = 2026, 12, 2\nif m <= 2:\n    y -= 1\nera = y // 400\nyoe = y - era * 400\ndoy = (153 * ((m + 9) % 12) + 2) // 5 + d - 1\nprint(era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468)\n"
+ },
+ {
+  "id": "int_float_int_division_by_power_loop",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "step = 1\nfor _ in range(2):\n    step *= 10\nprint(step, int(1234.0 / step + 0.5) * step, str(int(1234 / step + 0.5) * step))\n"
+ },
+ {
+  "id": "int_float_int_epoch_seconds_arithmetic",
+  "apps": [
+   "world_clock_opus"
+  ],
+  "script": "epoch = 1764672000\nprint(epoch // 86400, epoch % 86400, epoch * 2)\nprint(int(\"1764672000\"[:-5]) * 13600 + int(\"1764672000\"[-5:]))\n"
+ },
+ {
+  "id": "int_float_int_floor_divide_and_modulo_negative",
+  "apps": [
+   "stopwatch_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "print(-7 // 2, -7 % 3, 7 // -2, 7 % -3)\nprint((29411200 - 300) // 1440, (100 - 300) % 1440)\n"
+ },
+ {
+  "id": "int_float_int_floor_division_and_modulo",
+  "apps": [
+   "countdown_sonnet",
+   "habit_tracker_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "print(7 // 2, -7 // 2, -7 % 3, 90 % 60, 125 // 60)\n"
+ },
+ {
+  "id": "int_float_int_floor_division_negative",
+  "apps": [
+   "tally_counter_opus",
+   "weekly_alarm_sonnet",
+   "world_clock_opus"
+  ],
+  "script": "print(-7 // 2, -7 % 2, 7 // -2, 7 % -2)\nprint((-300 * 60 + 1000) // 86400, (-300 * 60 + 1000) % 86400)\n"
+ },
+ {
+  "id": "int_float_int_from_string_and_float",
+  "apps": [
+   "habit_tracker_sonnet",
+   "pantry_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "print(int(\"12\"), int(\"007\"), int(2.9), int(-2.9), int(\"-5\"))\n"
+ },
+ {
+  "id": "int_float_int_isinstance_and_bool",
+  "apps": [
+   "habit_tracker_sonnet",
+   "pantry_sonnet",
+   "switchboard_sonnet",
+   "unit_converter_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "print(isinstance(3, int), isinstance(2.5, (int, float)), isinstance(\"a\", str), isinstance(None, str))\n"
+ },
+ {
+  "id": "int_float_int_isinstance_bool_is_int",
+  "apps": [
+   "readings_trend_opus",
+   "tally_counter_opus"
+  ],
+  "script": "print(isinstance(True, int), isinstance(False, int), isinstance(True, bool), isinstance(1, bool))\n"
+ },
+ {
+  "id": "int_float_int_isinstance_int_float_str",
+  "apps": [
+   "quiz_opus",
+   "readings_trend_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "world_clock_opus"
+  ],
+  "script": "for value in (3, 2.5, \"s\"):\n    print(isinstance(value, int), isinstance(value, float), isinstance(value, str))\n"
+ },
+ {
+  "id": "int_float_int_isinstance_number_tuple",
+  "apps": [
+   "readings_trend_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "print(isinstance(1, (int, float)), isinstance(2.5, (int, float)), isinstance(\"a\", (int, float)))\nprint(int(2.5))\n"
+ },
+ {
+  "id": "int_float_int_isinstance_tuple_of_types",
+  "apps": [
+   "readings_trend_opus"
+  ],
+  "script": "for value in (1, 2.5, \"x\", None):\n    print(isinstance(value, (int, float)), isinstance(value, (int, float)) and not isinstance(value, bool))\n"
+ },
+ {
+  "id": "int_float_int_leap_year_test",
+  "apps": [
+   "days_until_sonnet"
+  ],
+  "script": "def leap(y):\n    return (y % 4 == 0 and y % 100 != 0) or y % 400 == 0\nprint([leap(y) for y in (1900, 2000, 2024, 2026)])\n"
+ },
+ {
+  "id": "int_float_int_linear_congruential_step",
+  "apps": [
+   "memory_game_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "s = 12345 % 65537\nfor _ in range(3):\n    s = (s * 75 + 74) % 65537\n    print(s)\n"
+ },
+ {
+  "id": "int_float_int_mask_30_bits",
+  "apps": [
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet"
+  ],
+  "script": "full = (1 << 30) - 1\nprint(full, 0x3FFFFFFF == full, (full << 1) & full, full ^ 1)\n"
+ },
+ {
+  "id": "int_float_int_min_max_clamp",
+  "apps": [
+   "light_controller_opus",
+   "stopwatch_opus",
+   "tally_counter_opus"
+  ],
+  "script": "print(max(-5, min(5, 7)), max(0, min(100, -3)), min(3, 3), max(2.5, 2))\nprint(min([4, 2, 9]), max([4, 2, 9]))\n"
+ },
+ {
+  "id": "int_float_int_min_max_of_list_and_pair",
+  "apps": [
+   "light_controller_sonnet",
+   "readings_trend_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "v = [21.8, 21.4, 22.0]\nprint(min(v), max(v), max(1, 7 // 3), min(100, 110), max(0, -4))\n"
+ },
+ {
+  "id": "int_float_int_modulo_toggle_and_countdown",
+  "apps": [
+   "pomodoro_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "starter = 0\nstarter = 1 - starter\nremaining = 3\nremaining -= 1\nprint(starter, remaining, 25 * 60, 1500 // 60, 1500 % 60)\n"
+ },
+ {
+  "id": "int_float_int_modulo_wraps_negative_index",
+  "apps": [
+   "tally_counter_opus"
+  ],
+  "script": "print((0 - 1) % 20, (3 - 5) % 20, (19 + 1) % 20)\n"
+ },
+ {
+  "id": "int_float_int_nan_and_infinity_checks",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "inf = float(\"inf\")\nnan = inf - inf\nprint(nan != nan, inf == inf, inf > 10 ** 30, -inf < 0)\n"
+ },
+ {
+  "id": "int_float_int_negative_zero_comparison",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(-0.0 == 0, 0 == -0.0, str(-0.0) in (\"0\", \"-0\", \"-0.0\"))\n"
+ },
+ {
+  "id": "int_float_int_of_float_truncates_toward_zero",
+  "apps": [
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(int(2.9), int(-2.9), int(21.5 * 10 + 0.5), int(12.0 / 4 + 0.5))\n"
+ },
+ {
+  "id": "int_float_int_of_text_with_sign_and_zeros",
+  "apps": [
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print(int('0042'), int('-5'), int('+3'), int('2026'), int('07'))\n"
+ },
+ {
+  "id": "int_float_int_parse_error_caught",
+  "apps": [
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "try:\n    int(\"x\")\nexcept ValueError:\n    print(\"bad\")\ntry:\n    int(None)\nexcept (ValueError, TypeError):\n    print(\"none\")\n"
+ },
+ {
+  "id": "int_float_int_parse_failure_is_value_error",
+  "apps": [
+   "calculator_opus",
+   "days_until_opus",
+   "tally_counter_opus",
+   "world_clock_opus"
+  ],
+  "script": "for text in (\"x\", \"\", \"1.5\", \"12a\"):\n    try:\n        int(text)\n    except ValueError:\n        print(\"ValueError\")\n"
+ },
+ {
+  "id": "int_float_int_parse_from_string",
+  "apps": [
+   "days_until_opus",
+   "days_until_sonnet",
+   "pantry_sonnet",
+   "tally_counter_opus",
+   "tally_counter_sonnet",
+   "weather_forecast_sonnet",
+   "world_clock_opus"
+  ],
+  "script": "print(int(\"0042\"), int(\" 12 \"), int(\"-7\"), int(\"+3\"))\n"
+ },
+ {
+  "id": "int_float_int_power_of_two_wrap",
+  "apps": [
+   "countdown_sonnet",
+   "memory_game_sonnet",
+   "statuswall_sonnet"
+  ],
+  "script": "print(2 ** 30, (5 - 2 ** 30 + 7) % (2 ** 30), 1 << 30)\n"
+ },
+ {
+  "id": "int_float_int_round_half_away_from_zero",
+  "apps": [
+   "weather_forecast_opus"
+  ],
+  "script": "def half_away(value):\n    return -int(-value + 0.5) if value < 0 else int(value + 0.5)\nprint(half_away(2.5), half_away(-2.5), half_away(7.5 - 1), half_away(-1.2), half_away(0.49))\n"
+ },
+ {
+  "id": "int_float_int_round_to_integer",
+  "apps": [
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(int(round(2.5)), int(round(3.5)), int(round(-0.5)), int(round(-1.2)), int(round(7.5)))\n"
+ },
+ {
+  "id": "int_float_int_shift_left_masked",
+  "apps": [
+   "habit_tracker_sonnet"
+  ],
+  "script": "old = 0b110011\nshift = 3\nprint((old & ((1 << (30 - shift)) - 1)) << shift)\n"
+ },
+ {
+  "id": "int_float_int_shift_to_two_pow_30",
+  "apps": [
+   "memory_game_opus",
+   "pomodoro_opus",
+   "statuswall_opus",
+   "world_clock_opus"
+  ],
+  "script": "print(1 << 30, (1 << 30) - 1, 1 << 16, 1073741824 % (1 << 30))\n"
+ },
+ {
+  "id": "int_float_int_shift_to_wrap_modulus",
+  "apps": [
+   "light_controller_sonnet",
+   "memory_game_sonnet"
+  ],
+  "script": "WRAP = 1 << 30\nprint(WRAP, (100 - 900) % WRAP, (900 - 100) % (1 << 30))\n"
+ },
+ {
+  "id": "int_float_int_sum_and_mean_of_floats",
+  "apps": [
+   "readings_trend_sonnet"
+  ],
+  "script": "values = [21.4, 21.6, 21.8, 22.0]\nprint(sum(values) / len(values), sum(values))\n"
+ },
+ {
+  "id": "int_float_int_sum_min_max_builtins",
+  "apps": [
+   "dice_roller_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "print(sum([1, 2, 3]), sum([]), min(3, 7, 1), max([4, 9, 2]), abs(-4))\n"
+ },
+ {
+  "id": "int_float_int_sum_of_floats_and_ints",
+  "apps": [
+   "pantry_opus",
+   "readings_trend_opus"
+  ],
+  "script": "print(sum([1, 2, 3]), sum([0.5, 0.25]), sum([]))\n"
+ },
+ {
+  "id": "int_float_int_true_division_result_is_float",
+  "apps": [
+   "calculator_opus",
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(7 / 2, 6 / 3, isinstance(6 / 3, float), (2.0 + 3.0) / 2)\n"
+ },
+ {
+  "id": "int_float_int_true_division_results_float",
+  "apps": [
+   "calculator_sonnet",
+   "readings_trend_sonnet"
+  ],
+  "script": "print(7 / 2, 6 / 3, 10 / 4)\nprint((21.4 + 21.6) / 2)\n"
+ },
+ {
+  "id": "int_float_int_truncate_from_float",
+  "apps": [
+   "calculator_opus",
+   "calculator_sonnet",
+   "weather_forecast_opus",
+   "weather_forecast_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "print(int(2.7), int(-2.7), int(0.5 + 0.5), int(-0.5 - 0.5 + 0.5))\n"
+ },
+ {
+  "id": "int_float_int_values_beyond_31_bits",
+  "apps": [
+   "pantry_opus",
+   "readings_trend_sonnet",
+   "world_clock_opus",
+   "world_clock_sonnet"
+  ],
+  "script": "print(2147483647 + 1, 2 ** 31, 1764672000 * 3, -(2 ** 31) - 1)\nprint(146097 * 12000 + 719468)\n"
+ },
+ {
+  "id": "int_float_int_weekday_from_day_number",
+  "apps": [
+   "weather_forecast_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "W = (\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\")\nday = 1764672000 // 86400\nprint(W[(day + 3) % 7], W[(day - 1 + 3) % 7])\nprint(W[(-1 + 3) % 7])\n"
+ },
+ {
+  "id": "int_float_int_wrap_around_difference",
+  "apps": [
+   "memory_game_sonnet"
+  ],
+  "script": "WRAP = 1 << 30\nnow, since = 100, WRAP - 200\nprint((now - since) % WRAP, ((now - since) % WRAP) // 1000)\n"
+ },
+ {
+  "id": "int_float_int_xorshift_sequence",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "x = 12345\nfor _ in range(3):\n    x ^= (x & 0x1FFFF) << 13\n    x ^= x >> 17\n    x ^= (x & 0x1FFFFFF) << 5\n    x &= 0x3FFFFFFF\nprint(x, (x >> 6) % 20)\n"
+ },
+ {
+  "id": "int_float_mean_and_median",
+  "apps": [
+   "readings_trend_opus"
+  ],
+  "script": "values = [21.4, 21.6, 21.8, 22.0]\nprint(sum(values) / len(values))\nordered = sorted(values)\nprint((ordered[1] + ordered[2]) / 2)\n"
+ },
+ {
+  "id": "int_float_modulo_two_pow_30_for_wrapped_clock",
+  "apps": [
+   "countdown_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "statuswall_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "now, last = 5, 1073741000\nprint((now - last) % (1 << 30), (now - last) & ((1 << 30) - 1))\n"
+ },
+ {
+  "id": "int_float_nan_is_not_equal_to_itself",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "x = float('nan')\nprint(x != x, x == x, 1.0 != 1.0)\n"
+ },
+ {
+  "id": "int_float_of_large_integer_floor_divide",
+  "apps": [
+   "world_clock_sonnet"
+  ],
+  "script": "seconds = 1764672000.0\nprint(int(seconds // 60), int(seconds // 86400))\n"
+ },
+ {
+  "id": "int_float_parse",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "print(float(\"1.5\"), float(\"-0\"), float(\"12\"), float(\"5.\"), float(\"1e3\"))\n"
+ },
+ {
+  "id": "int_float_parse_failure_is_value_error",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "for text in (\"\", \"abc\", \"1.2.3\"):\n    try:\n        float(text)\n    except ValueError:\n        print(\"ValueError\")\n"
+ },
+ {
+  "id": "int_float_parse_from_string",
+  "apps": [
+   "calculator_opus",
+   "readings_trend_opus"
+  ],
+  "script": "print(float(\"1.5\"), float(\"2\"), float(\" 3.25 \"), float(\"-0.5\"), float(\"1e3\"))\n"
+ },
+ {
+  "id": "int_float_parse_invalid_raises",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "for text in (\"-\", \"\", \"1.2.3\"):\n    try:\n        float(text)\n    except ValueError:\n        print(\"ValueError\")\n"
+ },
+ {
+  "id": "int_float_product_past_31_bits",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "print(16807 * 1073741789, 75 * 65536 + 74, 100000 * 100000)\n"
+ },
+ {
+  "id": "int_float_round_builtin_half_even",
+  "apps": [],
+  "script": "print(round(0.5), round(1.5), round(2.5), round(2.675, 2), round(-1.5), round(7.25, 1))\n"
+ },
+ {
+  "id": "int_float_shift_to_two_pow_30_and_back",
+  "apps": [
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print(1 << 30, (1 << 30) - 1, 0x3FFFFFFF, 2 ** 31, 1 << 31)\n"
+ },
+ {
+  "id": "int_float_sum_builtin_over_list_and_floats",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "print(sum([1, 2, 3]), sum([0.5, 0.25]), sum([]), sum(x for x in range(4)))\n"
+ },
+ {
+  "id": "int_float_true_division_gives_float",
+  "apps": [
+   "dice_roller_opus",
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(7 / 2, 4 / 2, 21 / 10, 1 / 4, 5 / 8)\n"
+ },
+ {
+  "id": "int_float_true_division_one_third_digits",
+  "apps": [
+   "dice_roller_opus",
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(1 / 3, 2 / 3, 10 / 3)\n"
+ }
+]

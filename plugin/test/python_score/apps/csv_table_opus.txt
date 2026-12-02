@@ -1,0 +1,224 @@
+import lumilang
+
+URL = "http://192.168.1.70/export.csv"
+PAGE_ROWS = 8
+MAX_WIDTH = {"name": 14, "room": 10, "kwh": 7}
+MAX_ROWS = 40
+
+rows = []          # list of [name, room, kwh_text, kwh_float]
+view = []          # list of lists of cell strings currently shown
+view_header = []
+view_cols = []     # column keys for width caps
+page = 0
+mode = "raw"
+
+
+def parse_csv(text):
+    records = []
+    field = []
+    record = []
+    in_quotes = False
+    position = 0
+    length = len(text)
+    while position < length:
+        character = text[position]
+        if in_quotes:
+            if character == '"':
+                if position + 1 < length and text[position + 1] == '"':
+                    field.append('"')
+                    position += 1
+                else:
+                    in_quotes = False
+            else:
+                field.append(character)
+        else:
+            if character == '"':
+                in_quotes = True
+            elif character == ',':
+                record.append("".join(field).strip())
+                field = []
+            elif character == '\n':
+                record.append("".join(field).strip())
+                field = []
+                if len(record) > 1 or record[0] != "":
+                    records.append(record)
+                record = []
+            elif character == '\r':
+                pass
+            else:
+                field.append(character)
+        position += 1
+    if field or record:
+        record.append("".join(field).strip())
+        if len(record) > 1 or record[0] != "":
+            records.append(record)
+    return records
+
+
+def to_float(text):
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def fetch():
+    global rows
+    lumilang.set("status", "Loading...")
+    chunks = []
+    response = None
+    try:
+        response = lumilang.http.request("GET", URL, timeout_ms=10000)
+        status = response.status
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        response.close()
+        response = None
+        if status != 200:
+            lumilang.set("status", "HTTP " + str(status))
+            return
+    except OSError as error:
+        if response is not None:
+            try:
+                response.close()
+            except OSError:
+                pass
+        lumilang.set("status", "Network error")
+        return
+    except MemoryError:
+        lumilang.set("status", "Out of memory")
+        return
+    text = str(b"".join(chunks), "utf-8")
+    chunks = None
+    records = parse_csv(text)
+    text = None
+    if records and records[0] and records[0][0].lower() == "name":
+        records = records[1:]
+    parsed = []
+    for record in records[:MAX_ROWS]:
+        while len(record) < 3:
+            record.append("")
+        parsed.append([record[0], record[1], record[2], to_float(record[2])])
+    rows = parsed
+    lumilang.set("status", str(len(rows)) + " rows")
+    show_rows("raw")
+
+
+def fit(text, width):
+    if len(text) <= width:
+        return text + " " * (width - len(text))
+    if width <= 3:
+        return text[:width]
+    return text[:width - 3] + "..."
+
+
+def fit_right(text, width):
+    if len(text) > width:
+        return fit(text, width)
+    return " " * (width - len(text)) + text
+
+
+def column_widths():
+    widths = []
+    for column_index in range(len(view_header)):
+        longest = len(view_header[column_index])
+        for line in view:
+            if len(line[column_index]) > longest:
+                longest = len(line[column_index])
+        widths.append(min(longest, MAX_WIDTH[view_cols[column_index]]))
+    return widths
+
+
+def render():
+    global page
+    page_count = max(1, (len(view) + PAGE_ROWS - 1) // PAGE_ROWS)
+    if page >= page_count:
+        page = page_count - 1
+    if page < 0:
+        page = 0
+    widths = column_widths()
+
+    def format_line(cells):
+        parts = []
+        for column_index in range(len(cells)):
+            if view_cols[column_index] == "kwh":
+                parts.append(fit_right(cells[column_index], widths[column_index]))
+            else:
+                parts.append(fit(cells[column_index], widths[column_index]))
+        return " | ".join(parts)
+
+    lines = [format_line(view_header)]
+    lines.append("-+-".join(["-" * width for width in widths]))
+    start = page * PAGE_ROWS
+    for line in view[start:start + PAGE_ROWS]:
+        lines.append(format_line(line))
+    table = "\n".join(lines)
+    if len(table) > 1000:
+        table = table[:997] + "..."
+    lumilang.set(table=table, page="{}/{}".format(page + 1, page_count), mode=mode)
+
+
+def show_rows(new_mode):
+    global view, view_header, view_cols, mode, page
+    mode = new_mode
+    page = 0
+    view_header = ["name", "room", "kwh"]
+    view_cols = ["name", "room", "kwh"]
+    view = [[row[0], row[1], "{:.1f}".format(row[3])] for row in rows]
+    render()
+
+
+def sort_name():
+    rows.sort(key=lambda row: row[0].lower())
+    show_rows("by name")
+
+
+def sort_room():
+    rows.sort(key=lambda row: (row[1].lower(), row[0].lower()))
+    show_rows("by room")
+
+
+def sort_kwh():
+    rows.sort(key=lambda row: row[3], reverse=True)
+    show_rows("by kwh")
+
+
+def group_rooms():
+    global view, view_header, view_cols, mode, page
+    totals = {}
+    for row in rows:
+        totals[row[1]] = totals.get(row[1], 0.0) + row[3]
+    pairs = [(room, totals[room]) for room in totals]
+    pairs.sort(key=lambda pair: pair[1], reverse=True)
+    mode = "per room"
+    page = 0
+    view_header = ["room", "kwh"]
+    view_cols = ["room", "kwh"]
+    view = [[room, "{:.1f}".format(total)] for room, total in pairs]
+    render()
+
+
+def next_page():
+    global page
+    page += 1
+    render()
+
+
+def previous_page():
+    global page
+    page -= 1
+    render()
+
+
+lumilang.on("sort_name", sort_name)
+lumilang.on("sort_room", sort_room)
+lumilang.on("sort_kwh", sort_kwh)
+lumilang.on("group", group_rooms)
+lumilang.on("next", next_page)
+lumilang.on("prev", previous_page)
+lumilang.on("reload", fetch)
+
+fetch()

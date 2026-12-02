@@ -1,0 +1,203 @@
+import lumilang
+
+entry = "0"        # digits being typed (or the last shown result)
+acc = 0.0          # accumulator
+op = None          # pending operator: "+", "-", "*", "/"
+fresh = True       # next digit starts a new entry
+last_op = None     # for repeated equals
+last_operand = 0.0
+error = False
+history = []       # newest first, at most 5 strings
+
+HISTORY_KEYS = ("h0", "h1", "h2", "h3", "h4")
+
+
+def fmt(x):
+    # integers without .0, 8 significant digits, exponent when long
+    if x != x or x in (float("inf"), float("-inf")):
+        return None
+    if x == int(x) and abs(x) < 1e8:
+        return str(int(x))
+    s = "{:.8g}".format(x)
+    if len(s) > 16:
+        s = "{:.4e}".format(x)
+    return s
+
+
+def show():
+    lumilang.set("display", "Error" if error else entry)
+
+
+def show_history():
+    for index in range(5):
+        lumilang.set(HISTORY_KEYS[index], history[index] if index < len(history) else "")
+
+
+def compute(left, operator, right):
+    if operator == "+":
+        return left + right
+    if operator == "-":
+        return left - right
+    if operator == "*":
+        return left * right
+    if right == 0:
+        return None
+    return left / right
+
+
+def fail():
+    global error, op, last_op, fresh
+    error = True
+    op = None
+    last_op = None
+    fresh = True
+    show()
+
+
+def entry_value():
+    try:
+        return float(entry)
+    except ValueError:
+        return 0.0
+
+
+def digit(char):
+    def handler():
+        global entry, fresh
+        if error:
+            return
+        if fresh:
+            entry = "0"
+            fresh = False
+        if len(entry.replace("-", "").replace(".", "")) >= 12:
+            return
+        if entry == "0":
+            entry = char
+        elif entry == "-0":
+            entry = "-" + char
+        else:
+            entry += char
+        show()
+    return handler
+
+
+def dot():
+    global entry, fresh
+    if error:
+        return
+    if fresh:
+        entry = "0"
+        fresh = False
+    if "." not in entry:
+        entry += "."
+    show()
+
+
+def negate():
+    global entry, fresh
+    if error:
+        return
+    if entry.startswith("-"):
+        entry = entry[1:]
+    elif entry != "0":
+        entry = "-" + entry
+    fresh = False
+    show()
+
+
+def operator(symbol):
+    def handler():
+        global acc, op, entry, fresh, last_op
+        if error:
+            return
+        if op is not None and not fresh:
+            result = compute(acc, op, entry_value())
+            text = None if result is None else fmt(result)
+            if text is None:
+                fail()
+                return
+            acc = result
+            entry = text
+        elif op is None:
+            acc = entry_value()
+        op = symbol
+        last_op = None
+        fresh = True
+        show()
+    return handler
+
+
+def equals():
+    global acc, op, entry, fresh, last_op, last_operand
+    if error:
+        return
+    if op is not None:
+        operand = acc if fresh else entry_value()
+        left, operator_symbol = acc, op
+    elif last_op is not None:
+        operand = last_operand
+        left, operator_symbol = entry_value(), last_op
+    else:
+        return
+    result = compute(left, operator_symbol, operand)
+    text = None if result is None else fmt(result)
+    if text is None:
+        fail()
+        return
+    last_op = operator_symbol
+    last_operand = operand
+    op = None
+    acc = result
+    entry = text
+    fresh = True
+    history.insert(0, text[:21])
+    del history[5:]
+    show()
+    show_history()
+    save_history()
+
+
+def clear():
+    global entry, acc, op, fresh, last_op, error
+    entry = "0"
+    acc = 0.0
+    op = None
+    last_op = None
+    fresh = True
+    error = False
+    show()
+
+
+def save_history():
+    # joined history in one key, if the platform keeps document state across restarts
+    joined = ",".join(history)
+    if len(joined) <= 21:
+        lumilang.set("hist", joined)
+
+
+def restore_history():
+    global history
+    try:
+        for key in HISTORY_KEYS:
+            value = lumilang.get(key)
+            if isinstance(value, str) and value:
+                history.append(value)
+    except (TypeError, OSError):
+        pass
+    del history[5:]
+
+
+for number in range(10):
+    lumilang.on("d" + str(number), digit(str(number)))
+lumilang.on("dot", dot)
+lumilang.on("neg", negate)
+lumilang.on("add", operator("+"))
+lumilang.on("sub", operator("-"))
+lumilang.on("mul", operator("*"))
+lumilang.on("div", operator("/"))
+lumilang.on("eq", equals)
+lumilang.on("clr", clear)
+
+restore_history()
+show()
+show_history()

@@ -1,0 +1,190 @@
+import lumilang
+
+URL = "http://192.168.1.60/logs"
+SHOWN = 8
+KEEP = 64
+MAX_LINE = 400
+TEXT_MAX = 70
+ORDER = ("ERR", "WARN", "INFO")
+ALIASES = {"ERROR": "ERR", "E": "ERR", "FATAL": "ERR", "CRIT": "ERR",
+           "WARNING": "WARN", "W": "WARN", "I": "INFO", "DBG": "DEBUG"}
+PREFIX = {"ERR": "!! ", "WARN": "?? ", "INFO": "-- ", "DEBUG": ".. "}
+
+entries = []
+counts = {}
+bad = 0
+level_filter = None
+fetch_failures = 0
+
+
+def normalise_level(word):
+    word = word.strip("[]:").upper()
+    return ALIASES.get(word, word)
+
+
+def is_timestamp(text):
+    if len(text) < 19 or text[4] != "-" or text[10] not in "T ":
+        return False
+    return text[0:4].isdigit() and text[11:13].isdigit()
+
+
+def parse_pairs(message):
+    pairs = {}
+    for word in message.split():
+        equals_at = word.find("=")
+        if equals_at > 0:
+            pairs[word[:equals_at]] = word[equals_at + 1:]
+    return pairs
+
+
+def parse_line(raw):
+    # returns (timestamp, level, message, pairs) or None
+    try:
+        text = str(raw, "utf-8").strip()
+    except Exception:
+        return None
+    if not text:
+        return ""
+    parts = text.split(None, 2)
+    if len(parts) < 2 or not is_timestamp(parts[0]):
+        return None
+    level = normalise_level(parts[1])
+    if not level or not level.isalpha():
+        return None
+    message = parts[2] if len(parts) > 2 else ""
+    return (parts[0], level, message, parse_pairs(message))
+
+
+def take_line(raw):
+    global bad
+    entry = parse_line(raw)
+    if entry == "":
+        return
+    if entry is None:
+        bad += 1
+        return
+    level = entry[1]
+    counts[level] = counts.get(level, 0) + 1
+    entries.append(entry)
+    if len(entries) > KEEP:
+        del entries[0]
+
+
+def counts_text():
+    words = []
+    for level in ORDER:
+        words.append(f"{level} {counts.get(level, 0)}")
+    for level in counts:
+        if level not in ORDER:
+            words.append(f"{level} {counts[level]}")
+    if bad:
+        words.append(f"bad {bad}")
+    return " ".join(words)
+
+
+def line_text(entry):
+    timestamp, level, message, pairs = entry
+    clock = timestamp[11:19]
+    text = PREFIX.get(level, "   ") + clock + " " + level + " " + message
+    if len(text) > TEXT_MAX:
+        text = text[:TEXT_MAX - 3] + "..."
+    return text
+
+
+def show():
+    chosen = []
+    for entry in reversed(entries):
+        if level_filter is None or entry[1] == level_filter:
+            chosen.append(entry)
+            if len(chosen) == SHOWN:
+                break
+    for row in range(SHOWN):
+        if row < len(chosen):
+            lumilang.set(f"line{row}", line_text(chosen[row]))
+        else:
+            lumilang.set(f"line{row}", "")
+    lumilang.set("counts", counts_text())
+    lumilang.set("filter", "All" if level_filter is None else level_filter)
+
+
+def poll():
+    global bad, fetch_failures
+    response = None
+    fresh = []
+    try:
+        response = lumilang.http.request("GET", URL, timeout_ms=10000)
+        if response.status != 200:
+            raise OSError(response.status)
+        pending = b""
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            pending += chunk
+            newline_at = pending.find(b"\n")
+            while newline_at >= 0:
+                fresh.append(pending[:newline_at])
+                pending = pending[newline_at + 1:]
+                newline_at = pending.find(b"\n")
+            if len(pending) > MAX_LINE:
+                fresh.append(b"\x00")  # overlong line: counted as unparsed
+                pending = b""
+            if len(fresh) > 400:
+                del fresh[:len(fresh) - 400]
+        if pending:
+            fresh.append(pending)
+    except Exception as error:
+        fetch_failures += 1
+        lumilang.set("status", f"fetch failed ({fetch_failures}): {error}"[:60])
+        return
+    finally:
+        if response is not None:
+            try:
+                while response.read(512):
+                    pass
+            except Exception:
+                pass
+            response.close()
+    # the endpoint returns the current log, so counts restart per fetch
+    entries.clear() if hasattr(entries, "clear") else entries.__init__()
+    counts.clear()
+    bad = 0
+    for raw in fresh:
+        take_line(raw)
+    fetch_failures = 0
+    lumilang.set("status", f"{len(fresh)} lines at {lumilang.uptime() // 1000} s")
+    show()
+
+
+def set_filter(level):
+    global level_filter
+    level_filter = level
+    show()
+
+
+def filter_all():
+    set_filter(None)
+
+
+def filter_err():
+    set_filter("ERR")
+
+
+def filter_warn():
+    set_filter("WARN")
+
+
+def filter_info():
+    set_filter("INFO")
+
+
+lumilang.on("filter_all", filter_all)
+lumilang.on("filter_err", filter_err)
+lumilang.on("filter_warn", filter_warn)
+lumilang.on("filter_info", filter_info)
+lumilang.on("refresh", poll)
+lumilang.every(20000, poll)
+
+lumilang.set("status", "loading")
+show()
+poll()

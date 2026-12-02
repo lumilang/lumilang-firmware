@@ -1,0 +1,194 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.70/export.csv"
+MAX_ROWS = 40
+ROWS_PER_KEY = 10
+KEY_COUNT = 4
+COLUMN_CAPS = (14, 10, 7)
+HEADERS = ("name", "room", "kwh")
+
+records = []        # list of [name, room, kwh_text]
+mode = "table"      # "table" or "group"
+sort_column = "name"
+
+
+def parse_csv(text):
+    parsed = []
+    row = []
+    field = []
+    quoted = False
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if quoted:
+            if char == '"':
+                if index + 1 < length and text[index + 1] == '"':
+                    field.append('"')
+                    index += 1
+                else:
+                    quoted = False
+            else:
+                field.append(char)
+        elif char == '"':
+            quoted = True
+        elif char == ",":
+            row.append("".join(field))
+            field = []
+        elif char == "\n" or char == "\r":
+            if char == "\r" and index + 1 < length and text[index + 1] == "\n":
+                index += 1
+            row.append("".join(field))
+            field = []
+            if row != [""]:
+                parsed.append(row)
+            row = []
+        else:
+            field.append(char)
+        index += 1
+    if field or row:
+        row.append("".join(field))
+        parsed.append(row)
+    return parsed
+
+
+def to_number(text):
+    try:
+        return float(text.strip())
+    except ValueError:
+        return 0.0
+
+
+def truncate(text, width):
+    if len(text) <= width:
+        return text
+    if width <= 3:
+        return text[:width]
+    return text[:width - 3] + "..."
+
+
+def pad(text, width, right_align=False):
+    gap = " " * (width - len(text))
+    return gap + text if right_align else text + gap
+
+
+def layout(headers, data):
+    # data: list of tuples of str; last column is right-aligned
+    widths = []
+    for column in range(len(headers)):
+        longest = len(headers[column])
+        for line in data:
+            if len(line[column]) > longest:
+                longest = len(line[column])
+        widths.append(min(longest, COLUMN_CAPS[column]))
+    last = len(headers) - 1
+
+    def render(cells):
+        parts = []
+        for column in range(len(cells)):
+            cell = truncate(cells[column], widths[column])
+            parts.append(pad(cell, widths[column], column == last))
+        return " ".join(parts)
+
+    return render(headers), [render(line) for line in data]
+
+
+def show(status):
+    if mode == "group":
+        totals = {}
+        for record in records:
+            totals[record[1]] = totals.get(record[1], 0.0) + to_number(record[2])
+        groups = sorted(totals.items(), key=lambda pair: pair[1], reverse=True)
+        data = [(room, "", "{:.1f}".format(total)) for room, total in groups]
+        data = [(a, b, c) for a, b, c in data]
+        head, lines = layout(("room", "", "kwh"), data)
+    else:
+        ordered = list(records)
+        if sort_column == "kwh":
+            ordered.sort(key=lambda record: to_number(record[2]), reverse=True)
+        elif sort_column == "room":
+            ordered.sort(key=lambda record: record[1].lower())
+        else:
+            ordered.sort(key=lambda record: record[0].lower())
+        head, lines = layout(HEADERS, [tuple(record) for record in ordered])
+    lines = lines[:ROWS_PER_KEY * KEY_COUNT]
+    lumilang.set("head", head)
+    for block in range(KEY_COUNT):
+        chunk = lines[block * ROWS_PER_KEY:(block + 1) * ROWS_PER_KEY]
+        lumilang.set("t" + str(block), "\n".join(chunk))
+    lumilang.set("status", status)
+
+
+def fetch():
+    global records
+    lumilang.set("status", "loading...")
+    chunks = []
+    response = None
+    try:
+        response = lumilang.http.request("GET", URL, timeout_ms=10000)
+        if response.status != 200:
+            lumilang.set("status", "HTTP " + str(response.status))
+            return
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as error:
+        lumilang.set("status", "network error")
+        return
+    finally:
+        if response is not None:
+            response.close()
+    try:
+        text = str(b"".join(chunks), "utf-8")
+    except Exception:
+        lumilang.set("status", "bad text")
+        return
+    parsed = parse_csv(text)
+    if parsed and parsed[0][0].strip().lower() == "name":
+        parsed = parsed[1:]
+    records = []
+    for row in parsed:
+        if len(row) >= 3:
+            records.append([row[0].strip(), row[1].strip(), row[2].strip()])
+        if len(records) >= MAX_ROWS:
+            break
+    show(str(len(records)) + " rows")
+
+
+def sort_by_name():
+    global mode, sort_column
+    mode = "table"
+    sort_column = "name"
+    show(str(len(records)) + " rows by name")
+
+
+def sort_by_room():
+    global mode, sort_column
+    mode = "table"
+    sort_column = "room"
+    show(str(len(records)) + " rows by room")
+
+
+def sort_by_kwh():
+    global mode, sort_column
+    mode = "table"
+    sort_column = "kwh"
+    show(str(len(records)) + " rows by kwh")
+
+
+def group_by_room():
+    global mode
+    mode = "group"
+    show("kwh per room")
+
+
+lumilang.on("fetch", fetch)
+lumilang.on("by_name", sort_by_name)
+lumilang.on("by_room", sort_by_room)
+lumilang.on("by_kwh", sort_by_kwh)
+lumilang.on("group", group_by_room)
+
+fetch()

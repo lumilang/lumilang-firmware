@@ -1,0 +1,202 @@
+import lumilang
+import json
+
+# Days-until app. Events live in memory; we try to persist them in the
+# "events" state key, which only works where the platform allows long values.
+
+SEED_EVENTS = [
+    {"name": "Birthday", "date": "2027-03-14"},
+    {"name": "New Year", "date": "2027-01-01"},
+    {"name": "Anniversary", "date": "2027-05-09"},
+    {"name": "Summer trip", "date": "2027-07-20"},
+]
+ROW_COUNT = 5
+EVENT_LIMIT = 20
+MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+events = []
+visible = []          # indexes into events, one per shown row
+today_text = None
+storage_ok = True
+
+
+def is_leap(year):
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
+def month_length(year, month):
+    if month == 2 and is_leap(year):
+        return 29
+    return MONTH_DAYS[month - 1]
+
+
+def day_number(year, month, day):
+    # days since 0001-01-01 (day 1), fits in a 31-bit int
+    prior = year - 1
+    total = prior * 365 + prior // 4 - prior // 100 + prior // 400
+    for month_index in range(month - 1):
+        total += MONTH_DAYS[month_index]
+    if month > 2 and is_leap(year):
+        total += 1
+    return total + day
+
+
+def date_from_number(number):
+    year = number // 366 + 1
+    while day_number(year + 1, 1, 1) <= number:
+        year += 1
+    month = 1
+    while month < 12 and day_number(year, month + 1, 1) <= number:
+        month += 1
+    day = number - day_number(year, month, 1) + 1
+    return year, month, day
+
+
+def parse_date(text):
+    try:
+        parts = text.strip().split("-")
+        if len(parts) != 3:
+            return None
+        year = int(parts[0])
+        month = int(parts[1])
+        day = int(parts[2])
+    except (ValueError, AttributeError):
+        return None
+    if year < 1 or month < 1 or month > 12:
+        return None
+    if day < 1 or day > month_length(year, month):
+        return None
+    return day_number(year, month, day)
+
+
+def format_date(number):
+    year, month, day = date_from_number(number)
+    return "{:04d}-{:02d}-{:02d}".format(year, month, day)
+
+
+def today_number():
+    if today_text is None:
+        return None
+    return parse_date(today_text)
+
+
+def load_events():
+    global events
+    stored = None
+    try:
+        stored = lumilang.get("events")
+    except TypeError:
+        stored = None
+    loaded = None
+    if isinstance(stored, str) and stored:
+        try:
+            loaded = json.loads(stored)
+        except ValueError:
+            loaded = None
+    if isinstance(loaded, list):
+        clean = []
+        for item in loaded:
+            if isinstance(item, dict) and isinstance(item.get("name"), str) \
+                    and isinstance(item.get("date"), str):
+                clean.append({"name": item["name"], "date": item["date"]})
+        events = clean
+    else:
+        events = [dict(item) for item in SEED_EVENTS]
+
+
+def save_events():
+    global storage_ok
+    try:
+        lumilang.set("events", json.dumps(events))
+        storage_ok = True
+    except Exception:
+        # document scripts cap a value at 23 bytes of JSON
+        storage_ok = False
+
+
+def row_text(name, days):
+    short = name[:12]
+    return short + " " * (13 - len(short)) + "{:>4} d".format(days)
+
+
+def refresh():
+    global visible
+    today = today_number()
+    rows = []
+    if today is not None:
+        upcoming = []
+        for event_index in range(len(events)):
+            when = parse_date(events[event_index]["date"])
+            if when is None:
+                continue
+            remaining = when - today
+            if remaining < 0:
+                continue
+            upcoming.append((remaining, event_index))
+        upcoming.sort(key=lambda pair: pair[0])
+        rows = upcoming[:ROW_COUNT]
+    visible = [pair[1] for pair in rows]
+    for row_index in range(ROW_COUNT):
+        if row_index < len(rows):
+            remaining, event_index = rows[row_index]
+            text = row_text(events[event_index]["name"], remaining)
+        else:
+            text = ""
+        lumilang.set("row" + str(row_index), text)
+    if today is None:
+        lumilang.set("status", "No date yet")
+    elif not rows:
+        lumilang.set("status", "Nothing upcoming")
+    elif not storage_ok:
+        lumilang.set("status", "Not saved")
+    else:
+        lumilang.set("status", today_text)
+
+
+def make_delete(row_index):
+    def delete_row():
+        if row_index >= len(visible):
+            return
+        event_index = visible[row_index]
+        if 0 <= event_index < len(events):
+            events.pop(event_index)
+            save_events()
+        refresh()
+    return delete_row
+
+
+def add_example():
+    today = today_number()
+    if today is None:
+        return
+    if len(events) >= EVENT_LIMIT:
+        lumilang.set("status", "List is full")
+        return
+    events.append({"name": "Example", "date": format_date(today + 30)})
+    save_events()
+    refresh()
+
+
+def read_today():
+    global today_text
+    value = lumilang.get("today")
+    if isinstance(value, str) and parse_date(value) is not None:
+        changed = value != today_text
+        today_text = value
+        return changed
+    return False
+
+
+def tick():
+    if read_today():
+        refresh()
+
+
+for row_index in range(ROW_COUNT):
+    lumilang.on("del" + str(row_index), make_delete(row_index))
+lumilang.on("add", add_example)
+
+load_events()
+read_today()
+refresh()
+lumilang.every(60000, tick)

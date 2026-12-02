@@ -1,0 +1,135 @@
+import lumilang
+
+SYMBOLS = ["A", "B", "C", "D", "E", "F", "G", "H"]
+HIDDEN = "?"
+CARD_COUNT = 16
+FLIP_BACK_MS = 800
+WRAP = 1 << 30
+LCG_MODULUS = 65537  # small LCG: products stay far below 2**30
+
+lcg_state = lumilang.uptime() % LCG_MODULUS
+
+
+def next_random():
+    global lcg_state
+    lcg_state = (lcg_state * 75 + 74) % LCG_MODULUS
+    return lcg_state
+
+
+def shuffled_faces():
+    faces = SYMBOLS + SYMBOLS
+    for index in range(CARD_COUNT - 1, 0, -1):
+        other = next_random() % (index + 1)
+        faces[index], faces[other] = faces[other], faces[index]
+    return faces
+
+
+faces = shuffled_faces()
+card_state = [0] * CARD_COUNT  # 0 hidden, 1 shown, 2 matched
+first_card = -1
+pending_pair = None
+flip_started_ms = 0
+game_started = False
+game_over = False
+start_ms = 0
+moves = 0
+matched_pairs = 0
+shown_seconds = 0
+clear_position = CARD_COUNT  # < 16 while hidden faces are still being redrawn
+best_moves = lumilang.get("best")
+if best_moves is None:
+    best_moves = 0
+
+
+def elapsed_ms(since):
+    return (lumilang.uptime() - since) % WRAP
+
+
+def new_game():
+    global faces, card_state, first_card, pending_pair, game_started
+    global game_over, moves, matched_pairs, shown_seconds, clear_position
+    faces = shuffled_faces()
+    card_state = [0] * CARD_COUNT
+    first_card = -1
+    pending_pair = None
+    game_started = False
+    game_over = False
+    moves = 0
+    matched_pairs = 0
+    shown_seconds = 0
+    clear_position = 0  # the tick clears 8 card labels per call (16 keys per handler limit)
+    lumilang.set(moves=0, time=0, status="Find the pairs")
+
+
+def finish():
+    global game_over, best_moves
+    game_over = True
+    if best_moves == 0 or moves < best_moves:
+        best_moves = moves
+        lumilang.set("best", best_moves)
+        lumilang.set("status", "New best! " + str(moves) + " moves")
+    else:
+        lumilang.set("status", "{} moves, best {}".format(moves, best_moves))
+
+
+def make_tap(index):
+    def tap():
+        global first_card, pending_pair, flip_started_ms, game_started
+        global start_ms, moves, matched_pairs
+        if clear_position < CARD_COUNT or pending_pair is not None:
+            return
+        if game_over:
+            new_game()
+            return
+        if card_state[index] != 0:
+            return
+        if not game_started:
+            game_started = True
+            start_ms = lumilang.uptime()
+        card_state[index] = 1
+        lumilang.set("c" + str(index), faces[index])
+        if first_card < 0:
+            first_card = index
+            return
+        moves += 1
+        lumilang.set("moves", moves)
+        previous = first_card
+        first_card = -1
+        if faces[previous] == faces[index]:
+            card_state[previous] = 2
+            card_state[index] = 2
+            matched_pairs += 1
+            lumilang.set("c" + str(previous), "*" + faces[previous] + "*")
+            lumilang.set("c" + str(index), "*" + faces[index] + "*")
+            if matched_pairs == len(SYMBOLS):
+                finish()
+        else:
+            pending_pair = (previous, index)
+            flip_started_ms = lumilang.uptime()
+    return tap
+
+
+def tick():
+    global pending_pair, clear_position, shown_seconds
+    if clear_position < CARD_COUNT:
+        stop = clear_position + 8
+        for index in range(clear_position, stop):
+            lumilang.set("c" + str(index), HIDDEN)
+        clear_position = stop
+        return
+    if pending_pair is not None and elapsed_ms(flip_started_ms) >= FLIP_BACK_MS:
+        for index in pending_pair:
+            card_state[index] = 0
+            lumilang.set("c" + str(index), HIDDEN)
+        pending_pair = None
+    if game_started and not game_over:
+        seconds = elapsed_ms(start_ms) // 1000
+        if seconds != shown_seconds:
+            shown_seconds = seconds
+            lumilang.set("time", seconds)
+
+
+for card_index in range(CARD_COUNT):
+    lumilang.on("tap" + str(card_index), make_tap(card_index))
+lumilang.every(100, tick)
+lumilang.set(best=best_moves, status="Find the pairs")

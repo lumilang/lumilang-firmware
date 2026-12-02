@@ -1,0 +1,168 @@
+[
+ {
+  "id": "time_clock_text_hh_mm_to_minutes",
+  "apps": [
+   "weekly_alarm_opus"
+  ],
+  "script": "def parse(text):\n    p = text.split(':')\n    return int(p[0]) * 60 + int(p[1])\nprint(parse('08:15'), parse('23:59:30'), parse('00:00'))\n"
+ },
+ {
+  "id": "time_clock_text_to_minutes",
+  "apps": [
+   "weekly_alarm_sonnet"
+  ],
+  "script": "hm = \"08:15\"\nprint(int(hm[0:2]) * 60 + int(hm[3:5]), len(hm) < 5, hm[3:5])\n"
+ },
+ {
+  "id": "time_countdown_text_round_up_seconds",
+  "apps": [
+   "countdown_opus"
+  ],
+  "script": "def mm_ss(ms):\n    s = (ms + 999) // 1000\n    return ('0' + str(s // 60))[-2:] + ':' + ('0' + str(s % 60))[-2:]\nprint(mm_ss(60000), mm_ss(59001), mm_ss(1), mm_ss(0))\n"
+ },
+ {
+  "id": "time_date_text_parse_and_validate",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "def parse(text):\n    try:\n        year, month, day = [int(part) for part in text.strip().split(\"-\")]\n    except (ValueError, AttributeError):\n        return None\n    return (year, month, day) if 1 <= month <= 12 and 1 <= day <= 31 else None\nprint(parse(\"2027-03-14\"), parse(\" 2027-3-4 \"), parse(\"2027-13-01\"), parse(\"x\"), parse(None))\n"
+ },
+ {
+  "id": "time_date_text_parts",
+  "apps": [
+   "habit_tracker_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "iso = \"2026-12-02\"\nprint(int(iso[0:4]), int(iso[5:7]), int(iso[8:10]), len(iso) == 10)\n"
+ },
+ {
+  "id": "time_days_from_civil_date_text",
+  "apps": [
+   "habit_tracker_opus",
+   "pantry_opus"
+  ],
+  "script": "def days(text):\n    y, m, d = int(text[0:4]), int(text[5:7]), int(text[8:10])\n    if m <= 2:\n        y -= 1\n    era = y // 400\n    yoe = y - era * 400\n    mp = m - 3 if m > 2 else m + 9\n    doy = (153 * mp + 2) // 5 + d - 1\n    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy\n    return era * 146097 + doe - 719468\nprint(days('1970-01-01'), days('2026-12-02'), days('2028-02-29'))\n"
+ },
+ {
+  "id": "time_days_from_civil_since_1970",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "def days_from_civil(year, month, day):\n    if month <= 2:\n        year -= 1\n    era = year // 400\n    year_of_era = year - era * 400\n    month_shift = month + 9 if month <= 2 else month - 3\n    day_of_year = (153 * month_shift + 2) // 5 + day - 1\n    day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year\n    return era * 146097 + day_of_era - 719468\nprint(days_from_civil(1970, 1, 1), days_from_civil(2026, 12, 2), days_from_civil(2028, 2, 29))\n"
+ },
+ {
+  "id": "time_days_since_year_one_ordinal",
+  "apps": [
+   "days_until_opus"
+  ],
+  "script": "def day_number(year, month, day):\n    prior = year - 1\n    total = prior * 365 + prior // 4 - prior // 100 + prior // 400\n    for month_days in [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][:month - 1]:\n        total += month_days\n    if month > 2 and (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)):\n        total += 1\n    return total + day\nprint(day_number(2027, 3, 14), day_number(2026, 12, 2), day_number(2027, 3, 14) - day_number(2026, 12, 2))\n"
+ },
+ {
+  "id": "time_elapsed_branch_on_negative_delta",
+  "apps": [
+   "countdown_opus",
+   "stopwatch_opus"
+  ],
+  "script": "WRAP_MAX = 1073741823\ndef since(start, now):\n    delta = now - start\n    if delta < 0:\n        delta = (WRAP_MAX - start) + now + 1\n    return delta\nprint(since(100, 160), since(WRAP_MAX - 10, 20))\n"
+ },
+ {
+  "id": "time_elapsed_modulo_wrap",
+  "apps": [
+   "light_controller_opus",
+   "pomodoro_opus",
+   "world_clock_opus"
+  ],
+  "script": "WRAP = 1 << 30\ndef elapsed(now, last):\n    return (now - last) % WRAP\nprint(elapsed(150, 100), elapsed(20, WRAP - 30), elapsed(5, 5))\n"
+ },
+ {
+  "id": "time_leap_year_rule",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "print([(year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) for year in (1900, 2000, 2024, 2100)])\n"
+ },
+ {
+  "id": "time_milliseconds_to_minutes_seconds_ceiling",
+  "apps": [
+   "countdown_opus",
+   "pomodoro_opus"
+  ],
+  "script": "for ms in (0, 1, 999, 1000, 1500, 1500000, 59001):\n    seconds = (ms + 999) // 1000\n    print(\"{:02d}:{:02d}\".format(seconds // 60, seconds % 60), end=\" \")\nprint()\n"
+ },
+ {
+  "id": "time_minute_of_week_delta",
+  "apps": [
+   "weekly_alarm_sonnet"
+  ],
+  "script": "WEEK = 10080\nprint((1 * 1440 + 405 - (5 * 1440 + 900)) % WEEK, (3 * 1440 - 3 * 1440) % WEEK)\n"
+ },
+ {
+  "id": "time_minutes_until_next_weekly_alarm",
+  "apps": [
+   "weekly_alarm_opus"
+  ],
+  "script": "WEEK = 7 * 1440\nmask = 0b01111100\nnow = 1 * 1440 + 500\nbest = -1\nfor day in range(1, 8):\n    if mask & (1 << day):\n        delta = ((day - 1) * 1440 + 405 - now) % WEEK\n        if best < 0 or delta < best:\n            best = delta\nprint(best, best // 1440, (best % 1440) // 60, best % 60)\n"
+ },
+ {
+  "id": "time_packed_alarm_encode_decode",
+  "apps": [
+   "weekly_alarm_opus"
+  ],
+  "script": "alarm = [62, 405, True, 'Work']\ntext = '{},{},{},{}'.format(alarm[0], alarm[1], 1 if alarm[2] else 0, alarm[3])\nprint(text, text[:21], len(text))\nparts = text.split(',', 3)\nprint(int(parts[0]) & 0xFE, int(parts[1]) % 1440, parts[2] == '1', parts[3])\n"
+ },
+ {
+  "id": "time_progress_countdown_pomodoro_phases",
+  "apps": [
+   "pomodoro_opus"
+  ],
+  "script": "WORK = 25 * 60 * 1000\nremaining = WORK\nfor elapsed in (1000, 59000, 1400000, 100000):\n    remaining -= elapsed\nprint(remaining, remaining <= 0, 15 * 60 * 1000)\n"
+ },
+ {
+  "id": "time_seconds_to_hh_mm_ss",
+  "apps": [
+   "tally_counter_opus",
+   "world_clock_opus"
+  ],
+  "script": "def hms(seconds):\n    return \"{:02d}:{:02d}:{:02d}\".format(seconds // 3600, (seconds // 60) % 60, seconds % 60)\nprint(hms(0), hms(3661), hms(86399), hms(43200 + 59))\n"
+ },
+ {
+  "id": "time_stopwatch_tenths_format",
+  "apps": [
+   "stopwatch_opus"
+  ],
+  "script": "def clock(ms):\n    tenths = ms // 100\n    return f\"{tenths // 600:02d}:{(tenths // 10) % 60:02d}.{tenths % 10}\"\nprint(clock(0), clock(61234), clock(3599999), clock(3600000))\n"
+ },
+ {
+  "id": "time_timezone_offset_day_shift",
+  "apps": [
+   "world_clock_opus"
+  ],
+  "script": "DAY = 86400\ndef shift(days, seconds, offset_minutes):\n    total = seconds + offset_minutes * 60\n    return days + total // DAY, total % DAY\nprint(shift(20000, 3600, -300), shift(20000, 82000, 540), shift(20000, 0, 0))\n"
+ },
+ {
+  "id": "time_twelve_hour_clock_text",
+  "apps": [
+   "world_clock_opus"
+  ],
+  "script": "def twelve(hours, minutes):\n    suffix = \"AM\" if hours < 12 else \"PM\"\n    hours12 = hours % 12 or 12\n    return f\"{hours12}:{minutes:02d} {suffix}\"\nprint(twelve(0, 5), twelve(12, 0), twelve(13, 45), twelve(23, 59))\n"
+ },
+ {
+  "id": "time_weekday_from_date_formula",
+  "apps": [
+   "weather_forecast_opus"
+  ],
+  "script": "OFFSETS = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)\ndef weekday(year, month, day):\n    if month < 3:\n        year -= 1\n    return (year + year // 4 - year // 100 + year // 400 + OFFSETS[month - 1] + day) % 7\nprint(weekday(2026, 12, 3), weekday(2027, 1, 1), weekday(2024, 2, 29))\n"
+ },
+ {
+  "id": "time_wrapped_uptime_difference",
+  "apps": [
+   "countdown_sonnet",
+   "memory_game_sonnet",
+   "statuswall_sonnet"
+  ],
+  "script": "WRAP = 1 << 30\nnow, last = 12, WRAP - 20\nprint((now - last) % WRAP, (now - last) % (2 ** 30) >= 30)\n"
+ }
+]

@@ -1,0 +1,121 @@
+import lumilang
+
+NAMES = ("water", "walk", "read", "stretch", "sleep")
+BITS = 30
+FULL = (1 << BITS) - 1
+
+# per-habit persisted state: anchor day number and 30-bit mask (bit k = done on anchor-k)
+anchor = [0, 0, 0, 0, 0]
+mask = [0, 0, 0, 0, 0]
+order = [0, 1, 2, 3, 4]
+today = 0
+
+
+def day_number(iso):
+    # days since 1970-01-01 from "YYYY-MM-DD" (civil-from-days inverse)
+    try:
+        y = int(iso[0:4])
+        m = int(iso[5:7])
+        d = int(iso[8:10])
+    except (ValueError, TypeError):
+        return 0
+    if m <= 2:
+        y -= 1
+    era = y // 400
+    yoe = y - era * 400
+    mp = (m + 9) % 12
+    doy = (153 * mp + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def shifted(old_mask, shift):
+    if shift <= 0:
+        return old_mask
+    if shift >= BITS:
+        return 0
+    return (old_mask & ((1 << (BITS - shift)) - 1)) << shift
+
+
+def load():
+    for index in range(5):
+        a = lumilang.get("a%d" % index)
+        m = lumilang.get("m%d" % index)
+        anchor[index] = a if isinstance(a, int) else 0
+        mask[index] = m if isinstance(m, int) else 0
+
+
+def roll_to_today():
+    global today
+    iso = lumilang.get("today")
+    day = day_number(iso) if isinstance(iso, str) else 0
+    if day == 0:
+        return False
+    today = day
+    for index in range(5):
+        if anchor[index] != today:
+            mask[index] = shifted(mask[index], today - anchor[index]) if anchor[index] else 0
+            anchor[index] = today
+    return True
+
+
+def streak_of(m):
+    k = 0 if (m & 1) else 1
+    count = 0
+    while k < BITS and (m >> k) & 1:
+        count += 1
+        k += 1
+    return count
+
+
+def percent_of(m):
+    ones = 0
+    for k in range(BITS):
+        ones += (m >> k) & 1
+    return ones * 100 // BITS
+
+
+def week_row(m):
+    cells = []
+    for k in range(6, -1, -1):
+        cells.append("X" if (m >> k) & 1 else ".")
+    return " ".join(cells)
+
+
+def render():
+    streaks = [streak_of(mask[i]) for i in range(5)]
+    # sort by streak descending, stable by habit index
+    order[:] = [0, 1, 2, 3, 4]
+    for a in range(1, 5):
+        b = a
+        while b > 0 and streaks[order[b]] > streaks[order[b - 1]]:
+            order[b], order[b - 1] = order[b - 1], order[b]
+            b -= 1
+    for slot in range(5):
+        h = order[slot]
+        lumilang.set("h%d" % slot, "%s %dd %d%%" % (NAMES[h], streaks[h], percent_of(mask[h])))
+        lumilang.set("r%d" % slot, week_row(mask[h]))
+
+
+def make_tap(slot):
+    def tap():
+        if not roll_to_today():
+            return
+        h = order[slot]
+        mask[h] ^= 1
+        lumilang.set("a%d" % h, anchor[h])
+        lumilang.set("m%d" % h, mask[h])
+        render()
+    return tap
+
+
+def refresh():
+    if roll_to_today():
+        render()
+
+
+load()
+for slot in range(5):
+    lumilang.on("t%d" % slot, make_tap(slot))
+lumilang.every(60000, refresh)
+refresh()

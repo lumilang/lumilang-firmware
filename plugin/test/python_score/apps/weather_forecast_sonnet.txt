@@ -1,0 +1,187 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.20/forecast"
+REFRESH_MS = 15 * 60 * 1000
+CACHE_KEY = "fc_cache"
+DAYS = 7
+
+NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+MONTH_OFFSET = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+ICONS = {
+    "sunny": "(*)",
+    "clear": "(*)",
+    "partly": "(*~)",
+    "cloudy": "(~~)",
+    "overcast": "(==)",
+    "rain": "(///)",
+    "showers": "(/ /)",
+    "storm": "(/!/)",
+    "snow": "(***)",
+    "fog": "(---)",
+    "wind": "(>>>)",
+}
+
+
+def weekday(date):
+    # Sakamoto: 0 = Sunday
+    year = int(date[0:4])
+    month = int(date[5:7])
+    day = int(date[8:10])
+    if month < 3:
+        year -= 1
+    index = (year + year // 4 - year // 100 + year // 400
+             + MONTH_OFFSET[month - 1] + day) % 7
+    return NAMES[index]
+
+
+def pad_left(text, width):
+    return " " * (width - len(text)) + text
+
+
+def pad_right(text, width):
+    return text + " " * (width - len(text))
+
+
+def signed(value):
+    rounded = int(round(value))
+    if rounded == 0:
+        return " 0"
+    return ("+" if rounded > 0 else "-") + str(abs(rounded))
+
+
+def make_row(day, mark):
+    code = day["code"]
+    icon = ICONS.get(code, "(?)")
+    return "{}{} {} {} {}/{} {}mm".format(
+        mark,
+        weekday(day["date"]),
+        day["date"][5:10],
+        pad_right(icon, 5),
+        pad_left(signed(day["hi"]), 3),
+        pad_left(signed(day["lo"]), 3),
+        pad_left("{:.1f}".format(day["rain_mm"]), 4),
+    )
+
+
+def render(city, days, status):
+    hot = 0
+    wet = 0
+    for position in range(len(days)):
+        if days[position]["hi"] > days[hot]["hi"]:
+            hot = position
+        if days[position]["rain_mm"] > days[wet]["rain_mm"]:
+            wet = position
+    wet_found = days[wet]["rain_mm"] > 0
+    for position in range(DAYS):
+        if position < len(days):
+            mark = " "
+            if position == hot and position == wet and wet_found:
+                mark = "#"
+            elif position == hot:
+                mark = "^"
+            elif position == wet and wet_found:
+                mark = "~"
+            text = make_row(days[position], mark)
+        else:
+            text = ""
+        lumilang.set("row" + str(position), text)
+    lumilang.set("city", city)
+    lumilang.set("status", status)
+    lumilang.set("hot", weekday(days[hot]["date"]))
+    if wet_found:
+        lumilang.set("wet", weekday(days[wet]["date"]))
+    else:
+        lumilang.set("wet", "none")
+
+
+def clean(raw):
+    days = []
+    for item in raw["days"][:DAYS]:
+        days.append({
+            "date": str(item["date"]),
+            "hi": float(item["hi"]),
+            "lo": float(item["lo"]),
+            "rain_mm": float(item["rain_mm"]),
+            "code": str(item["code"]),
+        })
+    if not days:
+        raise ValueError("no days")
+    return str(raw["city"]), days
+
+
+def encode(city, days):
+    parts = [city]
+    for day in days:
+        parts.append("{},{},{},{},{}".format(
+            day["date"], day["hi"], day["lo"], day["rain_mm"], day["code"]))
+    return ";".join(parts)
+
+
+def decode(text):
+    parts = text.split(";")
+    days = []
+    for part in parts[1:]:
+        fields = part.split(",")
+        days.append({
+            "date": fields[0],
+            "hi": float(fields[1]),
+            "lo": float(fields[2]),
+            "rain_mm": float(fields[3]),
+            "code": fields[4],
+        })
+    if not days:
+        raise ValueError("empty cache")
+    return parts[0], days
+
+
+def fetch():
+    response = lumilang.http.request("GET", URL, timeout_ms=10000)
+    try:
+        if response.status != 200:
+            raise OSError("http status")
+        chunks = []
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    return clean(json.loads(str(b"".join(chunks), "utf-8")))
+
+
+def from_cache(reason):
+    try:
+        text = lumilang.get(CACHE_KEY)
+        if text:
+            city, days = decode(text)
+            render(city, days, "Cached (" + reason + ")")
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def refresh():
+    try:
+        city, days = fetch()
+    except OSError:
+        if not from_cache("offline"):
+            lumilang.set("status", "No data, offline")
+        return
+    except (ValueError, KeyError, TypeError, IndexError):
+        if not from_cache("bad reply"):
+            lumilang.set("status", "No data, bad reply")
+        return
+    render(city, days, "Live")
+    try:
+        lumilang.set(CACHE_KEY, encode(city, days))
+    except (ValueError, TypeError, MemoryError):
+        pass
+
+
+lumilang.on("refresh", refresh)
+lumilang.every(REFRESH_MS, refresh)
+from_cache("starting")
+refresh()

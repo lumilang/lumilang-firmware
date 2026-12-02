@@ -1,0 +1,202 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.20/forecast"
+PERIOD_MS = 15 * 60 * 1000          # 900000, fits a 31-bit int
+CACHE_KEY = "cache"                 # compact last good reply, kept in state
+DAYS_SHOWN = 7
+
+WEEKDAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+MONTH_OFFSETS = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
+ICONS = {
+    "clear": "SUN ",
+    "sunny": "SUN ",
+    "partly": "PCLD",
+    "partly_cloudy": "PCLD",
+    "cloudy": "CLDY",
+    "overcast": "OVC ",
+    "fog": "FOG ",
+    "drizzle": "DRZL",
+    "rain": "RAIN",
+    "showers": "SHWR",
+    "storm": "TSTM",
+    "thunder": "TSTM",
+    "snow": "SNOW",
+    "sleet": "SLT ",
+    "wind": "WIND",
+}
+
+
+def weekday_name(date_text):
+    # Sakamoto's method; 0 = Sunday
+    try:
+        parts = date_text.split("-")
+        year = int(parts[0])
+        month = int(parts[1])
+        day = int(parts[2])
+    except (ValueError, IndexError, AttributeError):
+        return "???"
+    if month < 1 or month > 12 or day < 1 or day > 31:
+        return "???"
+    if month < 3:
+        year -= 1
+    index = (year + year // 4 - year // 100 + year // 400
+             + MONTH_OFFSETS[month - 1] + day) % 7
+    return WEEKDAYS[index]
+
+
+def round_half_away(value):
+    if value < 0:
+        return -int(-value + 0.5)
+    return int(value + 0.5)
+
+
+def signed_temperature(value):
+    whole = round_half_away(value)
+    if whole > 0:
+        text = "+" + str(whole)
+    elif whole < 0:
+        text = str(whole)
+    else:
+        text = "0"
+    return "{:>4}".format(text)
+
+
+def icon_for(code):
+    return ICONS.get(code, "?   ")
+
+
+def compact(reply):
+    # Turn the server reply into a small list form that fits one state value.
+    city = str(reply.get("city", ""))[:20]
+    days = []
+    for day in reply.get("days", [])[:DAYS_SHOWN]:
+        days.append([
+            str(day.get("date", "")),
+            float(day.get("hi", 0.0)),
+            float(day.get("lo", 0.0)),
+            float(day.get("rain_mm", 0.0)),
+            str(day.get("code", ""))[:12],
+        ])
+    return {"c": city, "d": days}
+
+
+def render(data, status):
+    days = data["d"]
+    hottest = -1
+    wettest = -1
+    best_hi = -1000.0
+    best_rain = -1.0
+    for day_index in range(len(days)):
+        day = days[day_index]
+        if day[1] > best_hi:
+            best_hi = day[1]
+            hottest = day_index
+        if day[3] > best_rain:
+            best_rain = day[3]
+            wettest = day_index
+    if best_rain <= 0.0:
+        wettest = -1                # no rain at all: nothing to highlight
+
+    updates = {"city": data["c"], "status": status,
+               "header": "  Day   Hi   Lo  Rain  Sky "}
+    for row_index in range(DAYS_SHOWN):
+        key = "row" + str(row_index)
+        if row_index >= len(days):
+            updates[key] = ""
+            continue
+        date, high, low, rain, code = days[row_index]
+        mark = " "
+        if row_index == hottest and row_index == wettest:
+            mark = "!"
+        elif row_index == hottest:
+            mark = "*"
+        elif row_index == wettest:
+            mark = "~"
+        updates[key] = "{} {} {} {} {:>5} {}".format(
+            mark, weekday_name(date), signed_temperature(high),
+            signed_temperature(low), "{:.1f}".format(rain), icon_for(code))
+
+    if hottest >= 0:
+        hot_day = days[hottest]
+        updates["hot"] = "* Hottest: {} {}".format(
+            weekday_name(hot_day[0]), signed_temperature(hot_day[1]).strip())
+    else:
+        updates["hot"] = ""
+    if wettest >= 0:
+        wet_day = days[wettest]
+        updates["wet"] = "~ Wettest: {} {:.1f} mm".format(
+            weekday_name(wet_day[0]), wet_day[3])
+    else:
+        updates["wet"] = "~ No rain expected"
+    lumilang.set(**updates)            # 13 keys, under the 16-per-handler limit
+
+
+def download():
+    response = lumilang.http.request("GET", URL, timeout_ms=10000)
+    try:
+        if response.status != 200:
+            raise OSError("HTTP " + str(response.status))
+        chunks = []
+        total = 0
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > 16000:
+                raise OSError("reply too large")
+            chunks.append(chunk)
+    finally:
+        response.close()
+    return json.loads(str(b"".join(chunks), "utf-8"))
+
+
+def load_cache():
+    try:
+        text = lumilang.get(CACHE_KEY)
+    except TypeError:
+        return None
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+        if isinstance(data, dict) and "d" in data:
+            return data
+    except ValueError:
+        pass
+    return None
+
+
+def stamp():
+    minutes = lumilang.uptime() // 60000
+    return "{:d}h{:02d}".format(minutes // 60, minutes % 60)
+
+
+def refresh():
+    try:
+        reply = download()
+        data = compact(reply)
+        if not data["d"]:
+            raise ValueError("no days")
+        cache_text = json.dumps(data)
+        render(data, "Updated at uptime " + stamp())
+        if len(cache_text) <= 1000:
+            lumilang.set(CACHE_KEY, cache_text)
+    except (OSError, ValueError, KeyError, TypeError, MemoryError) as error:
+        cached = load_cache()
+        if cached is not None:
+            render(cached, "Offline, cached ({})".format(str(error)[:24]))
+        else:
+            lumilang.set(status="No data: " + str(error)[:40])
+
+
+lumilang.on("refresh", refresh)        # a Refresh button may call it too
+lumilang.every(PERIOD_MS, refresh)
+
+cached_at_start = load_cache()
+if cached_at_start is not None:
+    render(cached_at_start, "Cached, refreshing...")
+else:
+    lumilang.set(status="Loading...")
+refresh()                           # every() first fires after one period

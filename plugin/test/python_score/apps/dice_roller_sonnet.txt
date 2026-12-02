@@ -1,0 +1,158 @@
+import lumilang
+
+CHUNK = 20          # chars per persisted chunk (a document script may set at most 21 chars)
+CHUNKS = 6          # 20 distinct d20 values * up to 6 chars = 120 chars
+MASK = 0x3FFFFFFF
+
+sides = 20
+count = 1
+recent = []         # last 20 individual die values (any die)
+window = []         # last 100 d20 results, oldest first
+hist = {}           # d20 value -> occurrences within window
+
+# ---- self-written PRNG: 30-bit xorshift, every shift is masked so ints stay below 2**30
+state = (lumilang.uptime() * 2654435 + 12345) & MASK
+if state == 0:
+    state = 1
+
+
+def rand_below(n):
+    global state
+    x = state
+    x ^= (x & 0x1FFFF) << 13
+    x ^= x >> 17
+    x ^= (x & 0x1FFFFFF) << 5
+    x &= MASK
+    if x == 0:
+        x = 1
+    state = x
+    return (x >> 6) % n
+
+
+# ---- persistence: "20:17,6:3" split over keys h0..h5
+def encode():
+    keys = sorted(hist.keys())
+    keys.reverse()
+    return ",".join(["{}:{}".format(k, hist[k]) for k in keys])
+
+
+def decode(text):
+    for part in text.split(","):
+        if ":" in part:
+            a, b = part.split(":")
+            try:
+                v = int(a)
+                c = int(b)
+            except ValueError:
+                continue
+            if 1 <= v <= 20 and c > 0:
+                hist[v] = c
+
+
+def restore():
+    parts = []
+    for i in range(CHUNKS):
+        s = lumilang.get("h" + str(i))
+        if isinstance(s, str):
+            parts.append(s)
+    decode("".join(parts))
+    for v in sorted(hist.keys()):
+        window.extend([v] * hist[v])
+    del window[100:]
+
+
+def persist_values():
+    text = encode()
+    out = {}
+    for i in range(CHUNKS):
+        out["h" + str(i)] = text[i * CHUNK:(i + 1) * CHUNK]
+    return out
+
+
+def extremes():
+    if not hist:
+        return "-", "-"
+    best = None
+    worst = None
+    for v in sorted(hist.keys()):
+        c = hist[v]
+        if best is None or c > hist[best]:
+            best = v
+        if worst is None or c < hist[worst]:
+            worst = v
+    return "{} ({}x)".format(best, hist[best]), "{} ({}x)".format(worst, hist[worst])
+
+
+def show(values, persist):
+    if recent:
+        avg = "{:.1f}".format(sum(recent) / len(recent))
+    else:
+        avg = "-"
+    most, least = extremes()
+    total = sum(values) if values else 0
+    out = {
+        "dice": " ".join([str(v) for v in values]) if values else "-",
+        "sum": str(total),
+        "avg": avg,
+        "most": most,
+        "least": least,
+        "die": "d" + str(sides),
+        "num": str(count),
+        "n20": str(len(window)),
+    }
+    if persist:
+        out.update(persist_values())
+    lumilang.set(**out)
+
+
+def roll():
+    global recent
+    values = [rand_below(sides) + 1 for _ in range(count)]
+    recent = (recent + values)[-20:]
+    changed = False
+    if sides == 20:
+        for v in values:
+            window.append(v)
+            hist[v] = hist.get(v, 0) + 1
+            if len(window) > 100:
+                old = window.pop(0)
+                hist[old] -= 1
+                if hist[old] <= 0:
+                    del hist[old]
+        changed = True
+    show(values, changed)
+
+
+def pick_die(n):
+    def handler():
+        global sides
+        sides = n
+        lumilang.set(die="d" + str(n))
+        roll()
+    return handler
+
+
+def pick_count(n):
+    def handler():
+        global count
+        count = n
+        lumilang.set(num=str(n))
+    return handler
+
+
+def reset():
+    global recent
+    recent = []
+    del window[:]
+    hist.clear()
+    show([], True)
+
+
+for n in (4, 6, 8, 10, 12, 20):
+    lumilang.on("d" + str(n), pick_die(n))
+for n in (1, 2, 3, 4, 5):
+    lumilang.on("c" + str(n), pick_count(n))
+lumilang.on("reset", reset)
+
+restore()
+show([], False)

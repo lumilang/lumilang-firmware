@@ -1,0 +1,111 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.80/meters"
+BAR_WIDTH = 10
+TOP_COUNT = 5
+OVER_WATTS = 100
+
+meters = []
+
+
+def price_now():
+    value = lumilang.get("price")
+    if value is None:
+        return 0.30
+    return float(value)
+
+
+def fetch_meters():
+    response = lumilang.http.request("GET", URL, timeout_ms=10000)
+    try:
+        if response.status != 200:
+            raise OSError("status")
+        chunks = []
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    return json.loads(str(b"".join(chunks), "utf-8"))["meters"]
+
+
+def top_by_kwh(items, count):
+    pool = list(items)
+    chosen = []
+    while pool and len(chosen) < count:
+        best = pool[0]
+        for item in pool:
+            if item["kwh_today"] > best["kwh_today"]:
+                best = item
+        chosen.append(best)
+        pool.remove(best)
+    return chosen
+
+
+def show():
+    total_watts = 0
+    total_kwh = 0.0
+    over_count = 0
+    for meter in meters:
+        total_watts += meter["watts"]
+        total_kwh += meter["kwh_today"]
+        if meter["watts"] > OVER_WATTS:
+            over_count += 1
+    price = price_now()
+    top = top_by_kwh(meters, TOP_COUNT)
+    largest = top[0]["kwh_today"] if top else 0
+    values = {
+        "total": f"{int(round(total_watts))} W",
+        "over": str(over_count),
+        "price": f"{price:.2f}",
+        "cost": f"{total_kwh * price:.2f}",
+    }
+    for row_index in range(TOP_COUNT):
+        text = ""
+        if row_index < len(top):
+            meter = top[row_index]
+            kwh = meter["kwh_today"]
+            percent = 100.0 * kwh / total_kwh if total_kwh > 0 else 0.0
+            blocks = int(round(BAR_WIDTH * kwh / largest)) if largest > 0 else 0
+            if blocks < 1 and kwh > 0:
+                blocks = 1
+            text = f"{meter['id']} {kwh:.1f}kWh {percent:.0f}% " + "█" * blocks
+        values["row" + str(row_index)] = text
+    lumilang.set(**values)
+
+
+def refresh():
+    global meters
+    try:
+        meters = fetch_meters()
+        lumilang.set(status="")
+    except (OSError, ValueError, KeyError, TypeError):
+        lumilang.set(status="offline")
+        return
+    show()
+
+
+def change_price(step):
+    price = round(price_now() + step, 2)
+    if price < 0:
+        price = 0.0
+    lumilang.set("price", price)
+    show()
+
+
+def price_up():
+    change_price(0.01)
+
+
+def price_down():
+    change_price(-0.01)
+
+
+lumilang.on("refresh", refresh)
+lumilang.on("price_up", price_up)
+lumilang.on("price_down", price_down)
+lumilang.every(5000, refresh)
+refresh()

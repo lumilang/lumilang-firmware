@@ -1,0 +1,143 @@
+import lumilang
+import json
+
+WORK_S = 25 * 60
+SHORT_S = 5 * 60
+LONG_S = 15 * 60
+
+state = "idle"          # idle, work, break, long_break, paused
+paused_from = "idle"
+remaining = WORK_S
+cycle_done = 0          # completed work blocks in the current set of 4
+day = ""
+day_count = 0
+
+
+def today():
+    d = lumilang.get("clock_date")   # assumed: panel clock date as "YYYY-MM-DD"
+    if isinstance(d, str) and len(d) == 10:
+        return d
+    return ""
+
+
+def load_count():
+    global day, day_count
+    day = today()
+    day_count = 0
+    raw = lumilang.get("pomodoros")  # persistent key, JSON text {"2026-12-02": 5}
+    if isinstance(raw, str) and raw:
+        try:
+            data = json.loads(raw)
+            day_count = int(data.get(day, 0))
+        except (ValueError, TypeError, AttributeError):
+            day_count = 0
+
+
+def save_count():
+    # only today's entry is kept so the value stays under the 23-byte limit
+    lumilang.set("pomodoros", json.dumps({day: day_count}))
+
+
+def mmss(seconds):
+    return "{:02d}:{:02d}".format(seconds // 60, seconds % 60)
+
+
+def duration_for(name):
+    if name == "work":
+        return WORK_S
+    if name == "break":
+        return SHORT_S
+    if name == "long_break":
+        return LONG_S
+    return WORK_S
+
+
+def render():
+    names = {"idle": "Idle", "work": "Work", "break": "Break",
+             "long_break": "Long break", "paused": "Paused"}
+    lumilang.set(state_name=names[state], time=mmss(remaining),
+              count=str(day_count))
+    for slot in range(4):
+        lumilang.set("d" + str(slot), "●" if slot < cycle_done else "○")
+    if state == "idle":
+        lumilang.set("main_label", "Start")
+    elif state == "paused":
+        lumilang.set("main_label", "Resume")
+    else:
+        lumilang.set("main_label", "Pause")
+
+
+def enter(name):
+    global state, remaining
+    state = name
+    remaining = duration_for(name)
+
+
+def finish_block(completed):
+    # completed is True when a work block ran to zero (skip does not count)
+    global cycle_done, day, day_count
+    if state == "work":
+        if completed:
+            current = today()
+            if current != day:
+                day = current
+                day_count = 0
+            day_count += 1
+            cycle_done += 1
+            save_count()
+        if cycle_done >= 4:
+            enter("long_break")
+        else:
+            enter("break")
+    else:
+        if state == "long_break":
+            cycle_done = 0
+        enter("work")
+
+
+def tick():
+    global remaining
+    if state in ("work", "break", "long_break"):
+        remaining -= 1
+        if remaining <= 0:
+            finish_block(True)
+        render()
+
+
+def main_tap():
+    # one button: start when idle, pause when running, resume when paused
+    global state, paused_from
+    if state == "idle":
+        enter("work")
+    elif state == "paused":
+        state = paused_from
+    else:
+        paused_from = state
+        state = "paused"
+    render()
+
+
+def skip():
+    global state, paused_from, cycle_done
+    if state == "idle":
+        return
+    if state == "paused":
+        state = paused_from
+    finish_block(False)
+    render()
+
+
+def reset():
+    global state, remaining, cycle_done
+    state = "idle"
+    remaining = WORK_S
+    cycle_done = 0
+    render()
+
+
+load_count()
+lumilang.on("main", main_tap)
+lumilang.on("skip", skip)
+lumilang.on("reset", reset)
+lumilang.every(1000, tick)
+render()

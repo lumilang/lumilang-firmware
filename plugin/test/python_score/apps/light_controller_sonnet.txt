@@ -1,0 +1,167 @@
+import lumilang
+import json
+
+BASE = "http://192.168.1.30/light"
+POLL_MS = 5000
+DEBOUNCE_MS = 400
+MAX_FAILS = 3
+
+PRESETS = {
+    "reading": {"on": True, "brightness": 90, "color_temp": 4500},
+    "relax": {"on": True, "brightness": 50, "color_temp": 2700},
+    "night": {"on": True, "brightness": 10, "color_temp": 2200},
+}
+
+light = {"on": False, "brightness": 0, "color_temp": 0}
+pending = {}          # values waiting to be sent
+last_tap = 0          # uptime of the newest tap
+fails = 0
+known = False         # at least one successful read
+
+
+def bar(level):
+    filled = (level + 5) // 10
+    if filled < 0:
+        filled = 0
+    if filled > 10:
+        filled = 10
+    return "█" * filled + "░" * (10 - filled)
+
+
+def show():
+    if fails >= MAX_FAILS:
+        lumilang.set(status="offline", info="no answer from light", bar=bar(0))
+        return
+    if not known:
+        lumilang.set(status="connecting", info="", bar=bar(0))
+        return
+    state = "ON" if light["on"] else "OFF"
+    lumilang.set(
+        status=state,
+        info="{}%  {}K".format(light["brightness"], light["color_temp"]),
+        bar=bar(light["brightness"] if light["on"] else 0),
+        power="Turn off" if light["on"] else "Turn on",
+    )
+
+
+def request(method, body=None):
+    headers = None
+    data = None
+    if body is not None:
+        headers = {"Content-Type": "application/json"}
+        data = json.dumps(body)
+    resp = lumilang.http.request(method, BASE, headers=headers, body=data, timeout_ms=4000)
+    try:
+        chunks = []
+        while True:
+            chunk = resp.read(256)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        status = resp.status
+    finally:
+        resp.close()
+    if status < 200 or status >= 300:
+        raise OSError(status)
+    return json.loads(str(b"".join(chunks), "utf-8"))
+
+
+def failed():
+    global fails
+    fails += 1
+    show()
+
+
+def apply_remote(data):
+    global known, fails
+    for key in ("on", "brightness", "color_temp"):
+        if key in data:
+            light[key] = data[key]
+    known = True
+    fails = 0
+
+
+def poll():
+    if pending:
+        return  # a local change is waiting; do not overwrite it
+    try:
+        apply_remote(request("GET"))
+    except (OSError, ValueError, MemoryError):
+        failed()
+        return
+    show()
+
+
+def queue(changes):
+    global last_tap
+    for key in changes:
+        light[key] = changes[key]
+        pending[key] = changes[key]
+    last_tap = lumilang.uptime()
+    show()
+
+
+def flush():
+    if not pending:
+        return
+    # uptime wraps at 2**30
+    if (lumilang.uptime() - last_tap) % (1 << 30) < DEBOUNCE_MS:
+        return
+    body = dict(pending)
+    try:
+        reply = request("POST", body)
+    except (OSError, ValueError, MemoryError):
+        failed()
+        return  # keep pending, retry on the next tick
+    # drop only what was sent and not changed again meanwhile
+    for key in body:
+        if pending.get(key) == body[key]:
+            del pending[key]
+    if isinstance(reply, dict) and not pending:
+        apply_remote(reply)
+    else:
+        global fails
+        fails = 0
+    show()
+
+
+def toggle():
+    queue({"on": not light["on"]})
+
+
+def step(delta):
+    level = light["brightness"] + delta
+    if level < 0:
+        level = 0
+    if level > 100:
+        level = 100
+    changes = {"brightness": level}
+    if level > 0 and not light["on"]:
+        changes["on"] = True
+    queue(changes)
+
+
+def dim():
+    step(-10)
+
+
+def brighten():
+    step(10)
+
+
+def make_preset(name):
+    def handler():
+        queue(dict(PRESETS[name]))
+    return handler
+
+
+lumilang.on("toggle", toggle)
+lumilang.on("dim", dim)
+lumilang.on("brighten", brighten)
+for preset_name in PRESETS:
+    lumilang.on("preset_" + preset_name, make_preset(preset_name))
+
+lumilang.every(POLL_MS, poll)
+lumilang.every(100, flush)
+show()
+poll()

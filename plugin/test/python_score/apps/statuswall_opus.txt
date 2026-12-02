@@ -1,0 +1,95 @@
+import lumilang
+
+# Services to watch: display name -> URL. Names must fit a 21-byte state value.
+SERVICES = {
+    "Website": "https://example.com/",
+    "API": "https://api.example.com/health",
+    "Auth": "https://auth.example.com/healthz",
+    "Status page": "https://status.example.com/",
+    "Home server": "http://192.168.1.10:8080/ping",
+}
+
+# Fixed display order (dict order is not guaranteed on every MicroPython build).
+ORDER = ["Website", "API", "Auth", "Status page", "Home server"]
+
+GREEN = "#2ECC40"
+AMBER = "#FFB000"
+RED = "#FF4136"
+GREY = "#888888"
+
+SLOW_MS = 1500          # slower than this shows amber
+TIMEOUT_MS = 5000       # per request
+INTERVAL_MS = 60000     # one round a minute
+
+busy = False
+rounds = 0
+
+
+def elapsed_ms(start):
+    # uptime() wraps at 2**30
+    return (lumilang.uptime() - start) % (1 << 30)
+
+
+def check_one(url):
+    """Return (colour, text) for one URL; never raises."""
+    start = lumilang.uptime()
+    reply = None
+    try:
+        reply = lumilang.http.request("GET", url, timeout_ms=TIMEOUT_MS)
+        status = reply.status
+        # Drain the body so the transfer is complete before the next request.
+        while True:
+            chunk = reply.read(1024)
+            if not chunk:
+                break
+        took = elapsed_ms(start)
+        if status >= 200 and status < 400:
+            if took > SLOW_MS:
+                return AMBER, str(took) + " ms"
+            return GREEN, str(took) + " ms"
+        return RED, "HTTP " + str(status)
+    except OSError as error:
+        message = str(error)
+        if "timeout" in message:
+            return RED, "timeout"
+        return RED, "no answer"
+    except Exception:
+        return RED, "error"
+    finally:
+        if reply is not None:
+            try:
+                reply.close()
+            except Exception:
+                pass
+
+
+def check_all():
+    global busy, rounds
+    if busy:
+        return
+    busy = True
+    try:
+        lumilang.set(summary="Checking...")
+        up = 0
+        for index in range(len(ORDER)):
+            name = ORDER[index]
+            colour, text = check_one(SERVICES[name])
+            if colour != RED:
+                up += 1
+            lumilang.set("c" + str(index), colour)
+            lumilang.set("t" + str(index), text)
+        rounds += 1
+        lumilang.set(summary=str(up) + "/" + str(len(ORDER)) + " up")
+    finally:
+        busy = False
+
+
+# Initial screen state: names, grey dots, placeholder times.
+for index in range(len(ORDER)):
+    lumilang.set("n" + str(index), ORDER[index])
+    lumilang.set("c" + str(index), GREY)
+    lumilang.set("t" + str(index), "--")
+lumilang.set(summary="Waiting")
+
+lumilang.on("refresh", check_all)
+lumilang.every(INTERVAL_MS, check_all)

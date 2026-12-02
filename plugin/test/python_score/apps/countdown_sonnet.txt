@@ -1,0 +1,125 @@
+import lumilang
+
+PRESETS = {"p1": 1, "p5": 5, "p10": 10}
+TIMER_COUNT = 3
+
+# Per timer i (0..2): t{i}r = remaining seconds, t{i}g = running (bool), t{i}d = done (bool)
+# Shared keys: sel = selected timer index, blink = blink phase (bool)
+# Key budget: 3*3 + 2 + display strings 3 = 14 (<= 16)
+
+last_tick = lumilang.uptime()
+blink_ms = 0
+
+
+def fmt(seconds):
+    minutes = seconds // 60
+    rest = seconds % 60
+    text = ""
+    if minutes < 10:
+        text = "0"
+    text = text + str(minutes) + ":"
+    if rest < 10:
+        text = text + "0"
+    return text + str(rest)
+
+
+def selected():
+    value = lumilang.get("sel")
+    if value is None:
+        return 0
+    return int(value)
+
+
+def select(index):
+    lumilang.set(sel=index)
+
+
+def preset(minutes):
+    index = selected()
+    lumilang.set("t%dr" % index if False else "t" + str(index) + "r", minutes * 60)
+    lumilang.set("t" + str(index) + "g", False)
+    lumilang.set("t" + str(index) + "d", False)
+    lumilang.set("t" + str(index) + "s", fmt(minutes * 60))
+
+
+def on_p1():
+    preset(1)
+
+
+def on_p5():
+    preset(5)
+
+
+def on_p10():
+    preset(10)
+
+
+def on_s0():
+    select(0)
+
+
+def on_s1():
+    select(1)
+
+
+def on_s2():
+    select(2)
+
+
+def on_toggle():
+    index = selected()
+    key = "t" + str(index)
+    remaining = lumilang.get(key + "r")
+    if remaining is None or remaining <= 0:
+        return
+    running = lumilang.get(key + "g")
+    if lumilang.get(key + "d"):
+        lumilang.set(key + "d", False)
+    lumilang.set(key + "g", not running)
+
+
+def tick():
+    global last_tick, blink_ms
+    now = lumilang.uptime()
+    elapsed = (now - last_tick) % (2 ** 30)
+    last_tick = now
+    blink_ms = blink_ms + elapsed
+    phase = (blink_ms // 500) % 2 == 0
+    lumilang.set(blink=phase)
+    seconds_passed = 0
+    if blink_ms >= 1000:
+        seconds_passed = blink_ms // 1000
+        blink_ms = blink_ms % 1000
+    for index in range(TIMER_COUNT):
+        key = "t" + str(index)
+        if lumilang.get(key + "d"):
+            lumilang.set(key + "s", "DONE" if phase else "")
+            continue
+        if not lumilang.get(key + "g"):
+            continue
+        if seconds_passed == 0:
+            continue
+        remaining = lumilang.get(key + "r") - seconds_passed
+        if remaining <= 0:
+            remaining = 0
+            lumilang.set(key + "g", False)
+            lumilang.set(key + "d", True)
+        lumilang.set(key + "r", remaining)
+        lumilang.set(key + "s", fmt(remaining))
+
+
+for index in range(TIMER_COUNT):
+    lumilang.set("t" + str(index) + "r", 0)
+    lumilang.set("t" + str(index) + "g", False)
+    lumilang.set("t" + str(index) + "d", False)
+    lumilang.set("t" + str(index) + "s", "00:00")
+lumilang.set(sel=0, blink=True)
+
+lumilang.on("p1", on_p1)
+lumilang.on("p5", on_p5)
+lumilang.on("p10", on_p10)
+lumilang.on("s0", on_s0)
+lumilang.on("s1", on_s1)
+lumilang.on("s2", on_s2)
+lumilang.on("toggle", on_toggle)
+lumilang.every(100, tick)

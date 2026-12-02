@@ -1,0 +1,145 @@
+# Thermostat app: shows the room temperature, a target, and plus/minus buttons.
+# Manifest (plugin.json) assumed:
+#   {"kind": "python", "requires": [{"cap": "python", "range": "^0.1.0"},
+#                                   {"cap": "python-net", "range": "^0.1.0"}]}
+import lumilang
+import json
+
+BASE_URL = "http://192.168.1.20"
+STATE_URL = BASE_URL + "/state"
+STEP_TENTHS = 5          # 0.5 degree per tap
+MIN_TENTHS = 50          # 5.0
+MAX_TENTHS = 300         # 30.0
+DEFAULT_TENTHS = 210     # 21.0
+
+# Target kept as an integer in tenths of a degree: floats are single precision.
+target_tenths = None
+post_pending = False
+post_quiet_ticks = 0
+
+
+def format_tenths(tenths):
+    sign = ""
+    if tenths < 0:
+        sign = "-"
+        tenths = -tenths
+    return sign + str(tenths // 10) + "." + str(tenths % 10)
+
+
+def to_tenths(value):
+    # round half away from zero without the round() builtin's float quirks
+    if value >= 0:
+        return int(value * 10 + 0.5)
+    return -int(-value * 10 + 0.5)
+
+
+def read_body(reply):
+    chunks = []
+    total = 0
+    while True:
+        chunk = reply.read(1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > 4096:
+            reply.close()
+            raise OSError("state reply too large")
+        chunks.append(chunk)
+    reply.close()
+    return str(b"".join(chunks), "utf-8")
+
+
+def show_target():
+    lumilang.set(target=format_tenths(target_tenths), target_raw=target_tenths)
+
+
+def fetch_state():
+    global target_tenths
+    try:
+        reply = lumilang.http.request("GET", STATE_URL, timeout_ms=5000)
+        status = reply.status
+        text = read_body(reply)
+        if status != 200:
+            lumilang.set(status="HTTP " + str(status))
+            return
+        data = json.loads(text)
+        temperature = data.get("temperature")
+        if temperature is not None:
+            lumilang.set(current=format_tenths(to_tenths(temperature)), status="ok")
+        # On first start, take the stored target from the device if it has one.
+        if target_tenths is None:
+            stored = data.get("target")
+            if stored is not None:
+                target_tenths = to_tenths(stored)
+                show_target()
+    except OSError as error:
+        lumilang.set(status="offline")
+    except ValueError:
+        lumilang.set(status="bad reply")
+
+
+def post_target():
+    global post_pending
+    body = json.dumps({"target": target_tenths / 10})
+    try:
+        reply = lumilang.http.request(
+            "POST", STATE_URL,
+            headers={"Content-Type": "application/json"},
+            body=body, timeout_ms=5000)
+        status = reply.status
+        read_body(reply)
+        if 200 <= status < 300:
+            post_pending = False
+            lumilang.set(status="saved")
+        else:
+            lumilang.set(status="HTTP " + str(status))
+    except OSError:
+        lumilang.set(status="offline")
+
+
+def change_target(delta):
+    global target_tenths, post_pending, post_quiet_ticks
+    if target_tenths is None:
+        target_tenths = DEFAULT_TENTHS
+    target_tenths = max(MIN_TENTHS, min(MAX_TENTHS, target_tenths + delta))
+    show_target()
+    post_pending = True
+    post_quiet_ticks = 0
+
+
+def on_plus():
+    change_target(STEP_TENTHS)
+
+
+def on_minus():
+    change_target(-STEP_TENTHS)
+
+
+def post_tick():
+    # Debounce: post once taps have stopped for about one second.
+    global post_quiet_ticks
+    if not post_pending:
+        return
+    post_quiet_ticks += 1
+    if post_quiet_ticks >= 2:
+        post_target()
+
+
+def startup():
+    global target_tenths
+    # Screen state may survive a restart; prefer it over the default.
+    saved = lumilang.get("target_raw")
+    if isinstance(saved, (int, float)):
+        target_tenths = int(saved)
+    fetch_state()
+    if target_tenths is None:
+        target_tenths = DEFAULT_TENTHS
+    show_target()
+
+
+lumilang.on("plus", on_plus)
+lumilang.on("minus", on_minus)
+lumilang.every(30000, fetch_state)
+lumilang.every(500, post_tick)
+lumilang.set(current="--", status="starting")
+startup()

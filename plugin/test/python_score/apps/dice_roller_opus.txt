@@ -1,0 +1,196 @@
+import lumilang
+
+# Pseudo-random generator: Park-Miller style multiplicative LCG with Schrage's
+# method, modulus kept under 2**30 so every intermediate stays a 31-bit small int.
+MODULUS = 1073741789          # 2**30 - 35
+MULTIPLIER = 16807
+QUOTIENT = MODULUS // MULTIPLIER
+REMAINDER = MODULUS % MULTIPLIER   # smaller than QUOTIENT, so Schrage holds
+
+SIDES_ALLOWED = (4, 6, 8, 10, 12, 20)
+MAX_DICE = 5
+AVERAGE_WINDOW = 20
+D20_WINDOW = 100
+HISTORY_LIMIT = 21            # 23 bytes of JSON text less the two quotes
+HISTORY_KEEP = 40             # entries kept in memory before trimming
+
+seed = (lumilang.uptime() * 7919 + 12345) % MODULUS
+if seed == 0:
+    seed = 1
+
+
+def random_next():
+    global seed
+    value = MULTIPLIER * (seed % QUOTIENT) - REMAINDER * (seed // QUOTIENT)
+    if value <= 0:
+        value += MODULUS
+    seed = value
+    return value
+
+
+def stir_seed():
+    # Tap timing adds entropy; uptime is below 2**30 so the xor stays small.
+    global seed
+    seed = (seed ^ lumilang.uptime()) % MODULUS
+    if seed == 0:
+        seed = 1
+    random_next()
+
+
+def roll_die(sides):
+    return random_next() % sides + 1
+
+
+dice_count = 1
+recent_totals = []
+recent_sum = 0
+d20_window = []
+d20_counts = {}
+history_entries = []
+
+
+def history_text():
+    # Newest entries that fit in one state value, oldest first.
+    picked = []
+    length = 0
+    for entry in reversed(history_entries):
+        extra = len(entry) + (1 if picked else 0)
+        if length + extra > HISTORY_LIMIT:
+            break
+        picked.append(entry)
+        length += extra
+    picked.reverse()
+    return ",".join(picked)
+
+
+def add_total(total):
+    global recent_sum
+    recent_totals.append(total)
+    recent_sum += total
+    if len(recent_totals) > AVERAGE_WINDOW:
+        recent_sum -= recent_totals.pop(0)
+
+
+def add_d20(face):
+    d20_window.append(face)
+    d20_counts[face] = d20_counts.get(face, 0) + 1
+    if len(d20_window) > D20_WINDOW:
+        old = d20_window.pop(0)
+        left = d20_counts[old] - 1
+        if left:
+            d20_counts[old] = left
+        else:
+            del d20_counts[old]
+
+
+def frequency_text():
+    if not d20_window:
+        return "-", "-"
+    most_face = 1
+    most_count = -1
+    least_face = 1
+    least_count = D20_WINDOW + 1
+    for face in range(1, 21):
+        seen = d20_counts.get(face, 0)
+        if seen > most_count:
+            most_face, most_count = face, seen
+        if seen < least_count:
+            least_face, least_count = face, seen
+    return f"{most_face} ({most_count}x)", f"{least_face} ({least_count}x)"
+
+
+def average_text():
+    if not recent_totals:
+        return "-"
+    return f"{recent_sum / len(recent_totals):.1f}"
+
+
+def publish(faces, total, sides):
+    most, least = frequency_text()
+    values = {}
+    for slot in range(MAX_DICE):
+        values["d" + str(slot + 1)] = str(faces[slot]) if slot < len(faces) else ""
+    lumilang.set(d1=values["d1"], d2=values["d2"], d3=values["d3"],
+              d4=values["d4"], d5=values["d5"],
+              total=total, die=("d" + str(sides)) if sides else "-",
+              avg=average_text(), most=most, least=least,
+              hist=history_text(), rolls=len(d20_window))
+
+
+def roll(sides):
+    stir_seed()
+    faces = []
+    total = 0
+    for _ in range(dice_count):
+        face = roll_die(sides)
+        faces.append(face)
+        total += face
+        if sides == 20:
+            add_d20(face)
+    add_total(total)
+    history_entries.append(f"{sides}:{total}")
+    if len(history_entries) > HISTORY_KEEP:
+        history_entries.pop(0)
+    publish(faces, total, sides)
+
+
+def make_roller(sides):
+    def handler():
+        roll(sides)
+    return handler
+
+
+def make_counter(amount):
+    def handler():
+        global dice_count
+        dice_count = amount
+        lumilang.set("count", amount)
+    return handler
+
+
+def clear():
+    global recent_sum
+    recent_totals.clear() if hasattr(recent_totals, "clear") else None
+    del recent_totals[:]
+    recent_sum = 0
+    del d20_window[:]
+    for face in list(d20_counts.keys()):
+        del d20_counts[face]
+    del history_entries[:]
+    publish([], 0, 0)
+
+
+def restore():
+    # Rebuild what the compact history string carries: totals for the average.
+    global dice_count
+    stored = lumilang.get("hist")
+    if isinstance(stored, str) and stored:
+        for entry in stored.split(","):
+            parts = entry.split(":")
+            if len(parts) != 2:
+                continue
+            try:
+                sides = int(parts[0])
+                total = int(parts[1])
+            except ValueError:
+                continue
+            if sides not in SIDES_ALLOWED or total < 1:
+                continue
+            history_entries.append(f"{sides}:{total}")
+            add_total(total)
+            if sides == 20 and total <= 20:
+                pass  # count unknown: a total is not one die, so the histogram is not refilled
+    stored_count = lumilang.get("count")
+    if isinstance(stored_count, int) and 1 <= stored_count <= MAX_DICE:
+        dice_count = stored_count
+
+
+for sides in SIDES_ALLOWED:
+    lumilang.on("d" + str(sides), make_roller(sides))
+for amount in range(1, MAX_DICE + 1):
+    lumilang.on("c" + str(amount), make_counter(amount))
+lumilang.on("clear", clear)
+
+restore()
+lumilang.set("count", dice_count)
+publish([], 0, 0)

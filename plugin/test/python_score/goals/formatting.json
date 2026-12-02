@@ -1,0 +1,485 @@
+[
+ {
+  "id": "formatting_brace_dynamic_precision",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "decimals = 2\nprint((\"{:.\" + str(decimals) + \"f}\").format(3.14159))\n"
+ },
+ {
+  "id": "formatting_brace_float_no_decimal",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\"{:.0f}\".format(1234.5), \"{:.0f}\".format(2.5), \"{:.0f}\".format(1e9))\n"
+ },
+ {
+  "id": "formatting_brace_float_one_decimal",
+  "apps": [
+   "csv_table_sonnet",
+   "dice_roller_sonnet",
+   "switchboard_sonnet"
+  ],
+  "script": "print(\"{:.1f}\".format(3.14159), \"{:.1f}\".format(2.0), \"{:.1f}\".format(0.05))\n"
+ },
+ {
+  "id": "formatting_brace_float_three_decimals",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "print(\"{:.3f}\".format(1.23456), \"{:.3f}\".format(12.0))\n"
+ },
+ {
+  "id": "formatting_brace_implicit_str",
+  "apps": [
+   "dice_roller_sonnet",
+   "memory_game_sonnet"
+  ],
+  "script": "print(\"{} moves, best {}\".format(12, 9), \"{} ({}x)\".format(7, 3))\n"
+ },
+ {
+  "id": "formatting_brace_positional_fields",
+  "apps": [
+   "dice_roller_sonnet",
+   "log_viewer_sonnet",
+   "memory_game_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "print(\"{}:{}\".format(20, 3), \"{} {} {}\".format(\"[E]\", \"08:15:03\", \"disk full\"))\n"
+ },
+ {
+  "id": "formatting_float_division_result",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "print(7 / 2, 10 / 4, 1 / 3)\n"
+ },
+ {
+  "id": "formatting_float_text_of_values",
+  "apps": [
+   "calculator_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(1 / 3, 2.0, 1e22, 0.1 + 0.2)\nprint(str(7.5), str(-1.2), str(1e-5))\n"
+ },
+ {
+  "id": "formatting_format_auto_fields",
+  "apps": [
+   "light_controller_sonnet",
+   "memory_game_sonnet",
+   "weather_forecast_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "print(\"{}%  {}K\".format(80, 3200))\nprint(\"{} moves, best {}\".format(5, 3))\nprint(\"{}:{:02d} {}\".format(9, 5, \"AM\"))\n"
+ },
+ {
+  "id": "formatting_format_dynamic_width_pad",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "name = \"Milk\"\nprint(\"[\" + name + \" \" * (13 - len(name)) + \"{:>4} d\".format(7) + \"]\")\nprint(\"[\" + \" \" * (8 - len(name)) + name + \"]\")\n"
+ },
+ {
+  "id": "formatting_format_exponent_notation",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(\"{:.6e}\".format(12345678.0))\nprint(\"{:.2e}\".format(0.000012345))\nmantissa, exponent = \"{:.3e}\".format(5e-9).split(\"e\")\nprint(mantissa, int(exponent))\n"
+ },
+ {
+  "id": "formatting_format_fixed_decimal_exact_value",
+  "apps": [
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(\"{:.1f}\".format(3.14159), \"{:.1f}\".format(-2.0), \"{:.1f}\".format(7))\n"
+ },
+ {
+  "id": "formatting_format_fixed_decimal_round_binary_tie",
+  "apps": [
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(\"{:.1f}\".format(21.45), \"{:.1f}\".format(0.05), \"{:.1f}\".format(0.25), \"{:.2f}\".format(2.675))\n"
+ },
+ {
+  "id": "formatting_format_fixed_one_decimal",
+  "apps": [
+   "csv_table_opus",
+   "readings_trend_sonnet",
+   "unit_converter_opus",
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(\"{:.1f}\".format(21.46))\nprint(\"{:.1f}\".format(2.4))\nprint(\"{:.1f}\".format(0))\nprint(\"{:.1f}\".format(-1.25))\n"
+ },
+ {
+  "id": "formatting_format_floats_as_text",
+  "apps": [
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(\"{},{},{}\".format(\"2026-12-03\", 7.5, -1.2))\nprint(\"{}\".format(2.4), \"{}\".format(0.0))\n"
+ },
+ {
+  "id": "formatting_format_general_float",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "print(\"{:.8g}\".format(1 / 3))\nprint(\"{:.8g}\".format(123456789.5))\nprint(\"{:.4e}\".format(123456789.0))\nprint(\"{:.8g}\".format(0.1 + 0.2))\n"
+ },
+ {
+  "id": "formatting_format_left_align_truncate",
+  "apps": [
+   "days_until_sonnet"
+  ],
+  "script": "print(\"[{:<13.13}{:>4} d]\".format(\"Birthday party long\", 12))\nprint(\"[{:<13.13}{:>4} d]\".format(\"Trip\", 7))\n"
+ },
+ {
+  "id": "formatting_format_method_computed_spec",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "decimals = 2\nprint(('{:.' + str(decimals) + 'f}').format(12.3456))\n"
+ },
+ {
+  "id": "formatting_format_method_exact_binary_ties_round_to_even",
+  "apps": [
+   "csv_table_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print('{:.1f}'.format(0.25), '{:.1f}'.format(2.25), '{:.0f}'.format(2.5), '{:.0f}'.format(3.5), '{:.1f}'.format(-1.25))\n"
+ },
+ {
+  "id": "formatting_format_method_exponent_spec",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "text = '{:.3e}'.format(123456789012.0)\nmantissa, exponent = text.split('e')\nprint(text, mantissa, exponent)\n"
+ },
+ {
+  "id": "formatting_format_method_positional_pair",
+  "apps": [
+   "csv_table_opus",
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "print('{}/{}'.format(1, 3), '{} of {}'.format('a', 2))\n"
+ },
+ {
+  "id": "formatting_format_method_rounds_by_the_binary_value_not_the_text",
+  "apps": [
+   "csv_table_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print('{:.2f}'.format(2.675), '{:.1f}'.format(0.35), '{:.1f}'.format(21.55), '{:.2f}'.format(1.005))\n"
+ },
+ {
+  "id": "formatting_format_right_aligned_int",
+  "apps": [
+   "days_until_opus",
+   "tally_counter_opus"
+  ],
+  "script": "print(\"[\" + \"{:>4} d\".format(12) + \"]\")\nprint(\"[{:>7}{:>6}]\".format(\"+1\", 25))\n"
+ },
+ {
+  "id": "formatting_format_right_aligned_string",
+  "apps": [
+   "tally_counter_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(\"[{:>5}]\".format(\"3.0\"))\nprint(\"[{:>4}]\".format(\"+12\"))\n"
+ },
+ {
+  "id": "formatting_format_runtime_built_spec",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "spec = \"{:.\" + str(3) + \"f}\"\nprint(spec.format(2.5))\nprint((\"{:.\" + str(0) + \"f}\").format(1234.5678))\n"
+ },
+ {
+  "id": "formatting_format_zero_padded_ints",
+  "apps": [
+   "days_until_opus",
+   "days_until_sonnet",
+   "memory_game_opus",
+   "pomodoro_opus",
+   "pomodoro_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_opus",
+   "world_clock_opus",
+   "world_clock_sonnet"
+  ],
+  "script": "print(\"{:04d}-{:02d}-{:02d}\".format(2027, 3, 4))\nprint(\"{:02d}:{:02d}:{:02d}\".format(3, 7, 9))\n"
+ },
+ {
+  "id": "formatting_fstring_call_with_arguments_inside",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_opus"
+  ],
+  "script": "counts = {'ERR': 2}\nlevel = 'ERR'\nprint(f'{level} {counts.get(level, 0)}', f'{len(counts)} lines at {7 // 2} s')\n"
+ },
+ {
+  "id": "formatting_fstring_dict_subscript_width",
+  "apps": [
+   "stopwatch_sonnet"
+  ],
+  "script": "lap = {\"n\": 103, \"total_ms\": 72400}\nprint(f\"[{lap['n'] % 100:2d}] {lap['total_ms'] // 1000}\")\n"
+ },
+ {
+  "id": "formatting_fstring_fixed_one_decimal",
+  "apps": [
+   "readings_trend_opus"
+  ],
+  "script": "values = [21.4, 21.65, 22.0, 20.25]\nprint(f\"{min(values):.1f} {max(values):.1f}\")\nprint(f\"{sum(values) / len(values):.1f}\")\n"
+ },
+ {
+  "id": "formatting_fstring_float_one_decimal",
+  "apps": [
+   "dice_roller_opus",
+   "switchboard_opus"
+  ],
+  "script": "total, count, watts = 22, 3, 12.5\nprint(f'{total / count:.1f}', f'ON  {watts:.1f} W')\n"
+ },
+ {
+  "id": "formatting_fstring_inside_slice",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "n = 3\nprint(f'fetch failed ({n}): {OSError(5)}'[:12])\n"
+ },
+ {
+  "id": "formatting_fstring_names_and_ints",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_opus",
+   "memory_game_opus",
+   "switchboard_opus",
+   "weekly_alarm_opus",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "level, n = 'ERR', 4\nprint(f'{level} {n}', f'{n}:{n * 2}', f'{level!r}')\n"
+ },
+ {
+  "id": "formatting_fstring_percent_suffix",
+  "apps": [
+   "light_controller_opus"
+  ],
+  "script": "level = 80\nprint(f\"{level}%\")\nprint(f\"{'On' if level else 'Off'}  {level}%  2700 K\")\n"
+ },
+ {
+  "id": "formatting_fstring_subscript_expression",
+  "apps": [
+   "light_controller_opus",
+   "stopwatch_opus"
+  ],
+  "script": "lap = {\"n\": 3, \"total_ms\": 61000}\nlight = {\"color_temp\": 2700}\nprint(f\"{lap['n']:2d}|{lap['total_ms'] // 1000}\")\nprint(f\"{light['color_temp']} K\")\n"
+ },
+ {
+  "id": "formatting_fstring_with_nested_quotes_key_lookup",
+  "apps": [
+   "dice_roller_opus"
+  ],
+  "script": "d = {'a': 1}\nprint(f\"{d['a']} {'x' if d else 'y'}\")\n"
+ },
+ {
+  "id": "formatting_fstring_zero_padded_fields",
+  "apps": [
+   "stopwatch_sonnet"
+  ],
+  "script": "mins, secs, tenths = 3, 7, 4\nprint(f\"{mins:02d}:{secs:02d}.{tenths}\")\n"
+ },
+ {
+  "id": "formatting_fstring_zero_padded_int",
+  "apps": [
+   "memory_game_opus",
+   "weekly_alarm_opus",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "seconds, minute = 65, 405\nprint(f'{seconds // 60}:{seconds % 60:02d}', f'{minute // 60:02d}:{minute % 60:02d}')\n"
+ },
+ {
+  "id": "formatting_fstring_zero_padded_ints",
+  "apps": [
+   "memory_game_opus",
+   "pomodoro_opus",
+   "stopwatch_opus",
+   "world_clock_opus"
+  ],
+  "script": "seconds = 75\nprint(f\"{seconds // 60:02d}:{seconds % 60:02d}\")\ntenths = 1234\nprint(f\"{tenths // 600:02d}:{(tenths // 10) % 60:02d}.{tenths % 10}\")\n"
+ },
+ {
+  "id": "formatting_percent_integer_index",
+  "apps": [
+   "countdown_sonnet",
+   "habit_tracker_sonnet",
+   "switchboard_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "print(\"h%d\" % 3, \"t%dr\" % 12)\n"
+ },
+ {
+  "id": "formatting_percent_literal_only",
+  "apps": [
+   "habit_tracker_sonnet"
+  ],
+  "script": "print(\"100%% done\", \"%d%%\" % 7)\n"
+ },
+ {
+  "id": "formatting_percent_operator_ints_and_text",
+  "apps": [
+   "habit_tracker_opus"
+  ],
+  "script": "print('n%d' % 3)\nprint('%dd %d%%' % (4, 87))\nprint('%s=%s' % ('k', 5))\n"
+ },
+ {
+  "id": "formatting_percent_operator_width_and_zero_pad",
+  "apps": [],
+  "script": "print('%02d:%02d' % (5, 7), '%5d|' % 42, '%-5s|' % 'ab', '%.1f' % 2.5)\n"
+ },
+ {
+  "id": "formatting_percent_single_int_key",
+  "apps": [
+   "tally_counter_sonnet",
+   "tic_tac_toe_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "print(\"l%d\" % 3)\nprint(\"t%d\" % 0 + \"x\")\n"
+ },
+ {
+  "id": "formatting_percent_three_ints_tuple",
+  "apps": [
+   "tally_counter_sonnet"
+  ],
+  "script": "print(\"%d,%d,%d\" % (12, -1, 40))\nprint(\"%d,%d\" % (3, 0))\n"
+ },
+ {
+  "id": "formatting_percent_tuple_mixed",
+  "apps": [
+   "habit_tracker_sonnet"
+  ],
+  "script": "print(\"%s %dd %d%%\" % (\"water\", 3, 40))\n"
+ },
+ {
+  "id": "formatting_percent_width_and_string",
+  "apps": [
+   "tally_counter_sonnet"
+  ],
+  "script": "print(\"%02d:%02d:%02d %5s %5d\" % (1, 2, 3, \"+1\", 42))\nprint(\"%5s|%-5d|\" % (\"-1\", 7))\n"
+ },
+ {
+  "id": "formatting_str_of_exception_text",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "error = OSError(\"HTTP 500\")\nprint(str(error), str(error)[:5])\nprint(\"No data: \" + str(ValueError(\"no days\"))[:40])\n"
+ },
+ {
+  "id": "formatting_str_of_float_exponent",
+  "apps": [
+   "unit_converter_sonnet"
+  ],
+  "script": "print(1e16, 1e-5, 10.0 ** 12, 123456789.0 * 10)\n"
+ },
+ {
+  "id": "formatting_str_of_float_exponent_form",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "print(str(1e16), str(1e15), str(1.5e-7), str(123456789012345.0), str(1e22))\n"
+ },
+ {
+  "id": "formatting_str_of_float_integral",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "x = 2.0\nprint(str(int(x)), x == int(x), str(int(-5.0)))\n"
+ },
+ {
+  "id": "formatting_str_of_float_shortest_round_trip_digits",
+  "apps": [
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "print(str(1 / 3), str(0.1 + 0.2), str(2.0 ** 0.5), str(21.4 + 0.2), str(1.1 * 3))\n"
+ },
+ {
+  "id": "formatting_str_of_float_sum",
+  "apps": [
+   "dice_roller_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "print(0.1 + 0.2, 21.4 + 0.2 * 3)\n"
+ },
+ {
+  "id": "formatting_str_of_float_sum_shortest_repr",
+  "apps": [
+   "calculator_opus",
+   "readings_trend_opus"
+  ],
+  "script": "print(str(0.1 + 0.2), str(1 / 3), str(2 / 3))\n"
+ },
+ {
+  "id": "formatting_str_of_float_whole",
+  "apps": [
+   "thermostat_sonnet"
+  ],
+  "script": "print(str(21.0), str(21.5), str(21.0 + 0.5 + 0.5))\n"
+ },
+ {
+  "id": "formatting_str_of_int_concatenation",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "countdown_sonnet",
+   "csv_table_sonnet",
+   "days_until_opus",
+   "days_until_sonnet",
+   "habit_tracker_sonnet",
+   "light_controller_opus",
+   "memory_game_opus",
+   "memory_game_sonnet",
+   "pantry_opus",
+   "pantry_sonnet",
+   "pomodoro_opus",
+   "quiz_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "statuswall_sonnet",
+   "stopwatch_opus",
+   "stopwatch_sonnet",
+   "switchboard_sonnet",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "tic_tac_toe_sonnet",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "print(\"Q \" + str(1) + \" of \" + str(10))\nprint(str(7) + \"/\" + str(5) + \" up\", str(-3), str(0))\n"
+ },
+ {
+  "id": "formatting_str_of_int_large_and_negative",
+  "apps": [
+   "countdown_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus"
+  ],
+  "script": "print(str(-7), str(10 ** 9), str(1073741823), str(0))\n"
+ },
+ {
+  "id": "formatting_str_of_simple_float",
+  "apps": [
+   "calculator_opus",
+   "dice_roller_opus",
+   "readings_trend_opus",
+   "thermostat_opus",
+   "unit_converter_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(str(1.5), str(21.0), str(0.25), str(-3.5), str(100.0), str(0.001))\n"
+ }
+]

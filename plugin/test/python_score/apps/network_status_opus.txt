@@ -1,0 +1,166 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.1/status.json"
+HISTORY_MAX = 30
+BLOCKS = "▁▂▃▄▅▆▇█"
+BAR_GLYPHS = "▂▄▆█"
+
+history = []
+best_rssi = None
+worst_rssi = None
+
+
+def restore_extremes():
+    # No storage API on the sheet: reuse values the document state still holds, if any.
+    global best_rssi, worst_rssi
+    for key in ("best", "worst"):
+        try:
+            value = lumilang.get(key)
+        except TypeError:
+            value = None
+        if isinstance(value, int) and not isinstance(value, bool):
+            if key == "best":
+                best_rssi = value
+            else:
+                worst_rssi = value
+
+
+def as_number(value):
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return float(value)
+    except (ValueError, TypeError):
+        return 0
+
+
+def signal_steps(rssi):
+    if rssi >= -55:
+        return 4
+    if rssi >= -67:
+        return 3
+    if rssi >= -75:
+        return 2
+    if rssi >= -85:
+        return 1
+    return 0
+
+
+def signal_bar(steps):
+    filled = BAR_GLYPHS[:steps]
+    empty = "·" * (4 - steps)
+    return filled + empty
+
+
+def format_uptime(seconds):
+    seconds = int(as_number(seconds))
+    days = seconds // 86400
+    hours = (seconds % 86400) // 3600
+    minutes = (seconds % 3600) // 60
+    return f"{days}d {hours:02d}h {minutes:02d}m"
+
+
+def humanise_bytes(count):
+    # Float keeps byte counts above 2**30 from overflowing the 31-bit int.
+    value = float(as_number(count))
+    if value < 1024.0:
+        return f"{int(value)} B"
+    for unit in ("KB", "MB", "GB", "TB"):
+        value = value / 1024.0
+        if value < 1024.0 or unit == "TB":
+            return f"{value:.1f} {unit}"
+
+
+def sparkline(values):
+    if not values:
+        return ""
+    low = min(values)
+    high = max(values)
+    span = high - low
+    glyphs = []
+    for rssi in values:
+        if span == 0:
+            level = 3
+        else:
+            level = ((rssi - low) * 7) // span
+        glyphs.append(BLOCKS[level])
+    return "".join(glyphs)
+
+
+def fetch_status():
+    response = lumilang.http.request("GET", URL, timeout_ms=8000)
+    try:
+        status = response.status
+        chunks = []
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    if status != 200:
+        raise OSError("HTTP " + str(status))
+    return json.loads(str(b"".join(chunks), "utf-8"))
+
+
+def record_rssi(rssi):
+    global best_rssi, worst_rssi
+    history.append(rssi)
+    if len(history) > HISTORY_MAX:
+        history.pop(0)
+    if best_rssi is None or rssi > best_rssi:
+        best_rssi = rssi
+        lumilang.emit("rssi_best", rssi)
+    if worst_rssi is None or rssi < worst_rssi:
+        worst_rssi = rssi
+        lumilang.emit("rssi_worst", rssi)
+
+
+def poll():
+    try:
+        data = fetch_status()
+    except (OSError, ValueError) as error:
+        lumilang.set("status", "offline: " + str(error)[:40])
+        return
+    except MemoryError:
+        lumilang.set("status", "out of memory")
+        return
+    if not isinstance(data, dict):
+        lumilang.set("status", "bad reply")
+        return
+
+    rssi = int(as_number(data.get("rssi", -100)))
+    record_rssi(rssi)
+    steps = signal_steps(rssi)
+
+    lumilang.set(
+        ssid=str(data.get("ssid", "?"))[:64],
+        ip=str(data.get("ip", "?"))[:40],
+        mac=str(data.get("mac", "?"))[:24],
+        rssi=rssi,
+        bars=steps,
+        bar=signal_bar(steps),
+        uptime=format_uptime(data.get("uptime_s", 0)),
+        tx=humanise_bytes(data.get("tx_bytes", 0)),
+        rx=humanise_bytes(data.get("rx_bytes", 0)),
+        rmin=min(history),
+        rmax=max(history),
+        spark=sparkline(history),
+        best=best_rssi,
+        worst=worst_rssi,
+        status="ok",
+    )
+
+
+def refresh():
+    poll()
+
+
+restore_extremes()
+lumilang.on("refresh", refresh)
+lumilang.every(10000, poll)
+poll()

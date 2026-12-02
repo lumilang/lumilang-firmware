@@ -1,0 +1,182 @@
+import lumilang
+
+# Days-until app. Events live in persistent slot keys e0..e7 as "Name|YYYY-MM-DD"
+# (each under the 23-byte limit of a document script).
+SLOTS = 8
+SHOWN = 5
+CUM = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
+MONTH_LEN = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+DEFAULTS = (
+    "Birthday|2027-03-14",
+    "New Year|2027-01-01",
+    "Holiday|2027-07-01",
+    "Trip|2026-12-25",
+)
+
+events = []      # list of [name, "YYYY-MM-DD"], at most SLOTS
+shown = []       # slot index (into events) for each visible row
+
+
+def is_leap(year):
+    return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
+
+
+def month_length(year, month):
+    if month == 2 and is_leap(year):
+        return 29
+    return MONTH_LEN[month - 1]
+
+
+def ordinal(year, month, day):
+    # days counted from 0001-01-01 (proleptic Gregorian); fits in 31 bits
+    prior = year - 1
+    total = prior * 365 + prior // 4 - prior // 100 + prior // 400
+    total += CUM[month - 1] + day
+    if month > 2 and is_leap(year):
+        total += 1
+    return total
+
+
+def parse_date(text):
+    # "YYYY-MM-DD" -> (y, m, d) or None when malformed or impossible
+    try:
+        year = int(text[0:4])
+        month = int(text[5:7])
+        day = int(text[8:10])
+    except (ValueError, TypeError):
+        return None
+    if text[4:5] != "-" or text[7:8] != "-":
+        return None
+    if month < 1 or month > 12 or day < 1 or day > month_length(year, month):
+        return None
+    return (year, month, day)
+
+
+def add_days(date, count):
+    year, month, day = date
+    day += count
+    while day > month_length(year, month):
+        day -= month_length(year, month)
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+    return (year, month, day)
+
+
+def format_date(date):
+    return "{:04d}-{:02d}-{:02d}".format(date[0], date[1], date[2])
+
+
+def today():
+    # ASSUMPTION: the panel publishes its clock as the state key "date"
+    text = lumilang.get("date")
+    if isinstance(text, str):
+        return parse_date(text)
+    return None
+
+
+def load():
+    global events
+    events = []
+    for slot in range(SLOTS):
+        raw = lumilang.get("e" + str(slot))
+        if isinstance(raw, str) and "|" in raw:
+            name, date_text = raw.split("|")
+            events.append([name, date_text])
+    if lumilang.get("seeded") is None:
+        events = []
+        for raw in DEFAULTS:
+            name, date_text = raw.split("|")
+            events.append([name, date_text])
+        save()
+
+
+def save():
+    values = {"seeded": 1}
+    for slot in range(SLOTS):
+        if slot < len(events):
+            values["e" + str(slot)] = events[slot][0] + "|" + events[slot][1]
+        else:
+            values["e" + str(slot)] = ""
+    lumilang.set(**values)
+
+
+def refresh():
+    global shown
+    now = today()
+    rows = []
+    if now is not None:
+        base = ordinal(now[0], now[1], now[2])
+        for index in range(len(events)):
+            date = parse_date(events[index][1])
+            if date is None:
+                continue
+            remaining = ordinal(date[0], date[1], date[2]) - base
+            if remaining >= 0:
+                rows.append((remaining, index))
+        rows.sort()
+        rows = rows[:SHOWN]
+    shown = [index for _, index in rows]
+    values = {}
+    for row in range(SHOWN):
+        if row < len(rows):
+            remaining, index = rows[row]
+            values["r" + str(row)] = "{:<13.13}{:>4} d".format(events[index][0], remaining)
+        elif row == 0 and now is None:
+            values["r0"] = "no clock"
+        else:
+            values["r" + str(row)] = ""
+    lumilang.set(**values)
+
+
+def delete_row(row):
+    if row < len(shown):
+        del events[shown[row]]
+        save()
+        refresh()
+
+
+def del0():
+    delete_row(0)
+
+
+def del1():
+    delete_row(1)
+
+
+def del2():
+    delete_row(2)
+
+
+def del3():
+    delete_row(3)
+
+
+def del4():
+    delete_row(4)
+
+
+def add():
+    now = today()
+    if now is None or len(events) >= SLOTS:
+        return
+    events.append(["Example", format_date(add_days(now, 30))])
+    save()
+    refresh()
+
+
+def tick():
+    refresh()   # picks up date rollover
+
+
+load()
+refresh()
+lumilang.on("del0", del0)
+lumilang.on("del1", del1)
+lumilang.on("del2", del2)
+lumilang.on("del3", del3)
+lumilang.on("del4", del4)
+lumilang.on("add", add)
+lumilang.every(60000, tick)

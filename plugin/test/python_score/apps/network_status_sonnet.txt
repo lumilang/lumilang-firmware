@@ -1,0 +1,109 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.1/status.json"
+HISTORY_SIZE = 30
+SPARK = "▁▂▃▄▅▆▇█"
+BAR_THRESHOLDS = (-55, -65, -75)  # at or above: 4, 3, 2 bars; below: 1
+
+history = []
+best_rssi = None
+worst_rssi = None
+
+
+def signal_bar(rssi):
+    if rssi >= BAR_THRESHOLDS[0]:
+        steps = 4
+    elif rssi >= BAR_THRESHOLDS[1]:
+        steps = 3
+    elif rssi >= BAR_THRESHOLDS[2]:
+        steps = 2
+    else:
+        steps = 1
+    return "▂▄▆█"[:steps] + "▁" * (4 - steps)
+
+
+def humanise(count):
+    value = float(count)
+    if value < 1024:
+        return "{} B".format(int(value))
+    value /= 1024
+    for unit in ("KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return "{:.1f} {}".format(value, unit)
+        value /= 1024
+
+
+def format_uptime(total_seconds):
+    total_seconds = int(total_seconds)
+    days = total_seconds // 86400
+    hours = (total_seconds % 86400) // 3600
+    minutes = (total_seconds % 3600) // 60
+    return "{}d {:02d}h {:02d}m".format(days, hours, minutes)
+
+
+def sparkline(values):
+    low = min(values)
+    high = max(values)
+    span = high - low
+    out = ""
+    for value in values:
+        if span == 0:
+            index = 3
+        else:
+            index = (value - low) * 7 // span
+        out += SPARK[index]
+    return out
+
+
+def fetch_status():
+    response = lumilang.http.request("GET", URL, timeout_ms=8000)
+    try:
+        if response.status != 200:
+            raise OSError("HTTP " + str(response.status))
+        chunks = []
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    return json.loads(str(b"".join(chunks), "utf-8"))
+
+
+def poll():
+    global best_rssi, worst_rssi
+    try:
+        data = fetch_status()
+        rssi = int(data["rssi"])
+    except (OSError, ValueError, KeyError, TypeError, MemoryError) as e:
+        lumilang.set("status", "Offline: " + str(e)[:30])
+        return
+
+    history.append(rssi)
+    if len(history) > HISTORY_SIZE:
+        del history[0]
+    if best_rssi is None or rssi > best_rssi:
+        best_rssi = rssi
+    if worst_rssi is None or rssi < worst_rssi:
+        worst_rssi = rssi
+
+    lumilang.set(
+        status="Online",
+        ssid=str(data.get("ssid", "?")),
+        bars=signal_bar(rssi),
+        rssi="{} dBm".format(rssi),
+        ip=str(data.get("ip", "?")),
+        mac=str(data.get("mac", "?")),
+        uptime=format_uptime(data.get("uptime_s", 0)),
+        tx=humanise(data.get("tx_bytes", 0)),
+        rx=humanise(data.get("rx_bytes", 0)),
+        stats="min {} max {}".format(min(history), max(history)),
+        spark=sparkline(history),
+        ever="best {} worst {}".format(best_rssi, worst_rssi),
+    )
+
+
+lumilang.every(10000, poll)
+poll()

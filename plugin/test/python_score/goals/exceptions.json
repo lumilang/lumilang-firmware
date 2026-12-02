@@ -1,0 +1,394 @@
+[
+ {
+  "id": "exceptions_attribute_error_on_non_dict",
+  "apps": [
+   "pomodoro_sonnet"
+  ],
+  "script": "try:\n    [1].get(\"a\")\nexcept (ValueError, TypeError, AttributeError):\n    print(\"caught\")\n"
+ },
+ {
+  "id": "exceptions_attribute_error_on_none",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "try:\n    (None).strip()\nexcept AttributeError:\n    print(\"AttributeError\")\ntry:\n    1 .split(\"-\")\nexcept AttributeError:\n    print(\"AttributeError int\")\n"
+ },
+ {
+  "id": "exceptions_bare_except_exception_decode",
+  "apps": [
+   "log_viewer_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "def decode(t):\n    try:\n        parts = t.split(',', 3)\n        return [int(parts[0]) & 0xFE, parts[3]]\n    except Exception:\n        return None\nprint(decode('62,405,1,Work'), decode('x'), decode(None))\n"
+ },
+ {
+  "id": "exceptions_broad_exception_catches_runtime_errors",
+  "apps": [
+   "days_until_opus",
+   "statuswall_opus"
+  ],
+  "script": "for action in (lambda: 1 // 0, lambda: [][0], lambda: int(\"q\")):\n    try:\n        action()\n    except Exception:\n        print(\"caught\")\n"
+ },
+ {
+  "id": "exceptions_class_name_of_caught_error",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "try:\n    int(\"x\")\nexcept (ValueError, TypeError) as e:\n    print(type(e).__name__, isinstance(e, ValueError))\n"
+ },
+ {
+  "id": "exceptions_error_class_name_and_message",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "try:\n    int(\"zz\")\nexcept ValueError as error:\n    print(type(error).__name__, \"invalid literal\" in str(error))\n"
+ },
+ {
+  "id": "exceptions_except_as_name_message_text",
+  "apps": [
+   "log_viewer_opus",
+   "remote_opus",
+   "statuswall_opus"
+  ],
+  "script": "try:\n    raise OSError('socket gone')\nexcept OSError as error:\n    print(str(error), f'{error}', 'timeout' in str(error))\n"
+ },
+ {
+  "id": "exceptions_except_as_name_slice_message",
+  "apps": [
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "try:\n    raise ValueError(\"no days returned from forecast server\")\nexcept (OSError, ValueError, KeyError, TypeError, MemoryError) as error:\n    print(str(error)[:24])\n"
+ },
+ {
+  "id": "exceptions_except_exception_as",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet"
+  ],
+  "script": "try:\n    str(b\"\\xff\", \"utf-8\")\nexcept Exception as error:\n    print(\"bad text\", type(error).__name__)\n"
+ },
+ {
+  "id": "exceptions_except_exception_swallow",
+  "apps": [
+   "weather_forecast_sonnet"
+  ],
+  "script": "try:\n    [].pop()\nexcept Exception:\n    pass\nprint(\"after\")\n"
+ },
+ {
+  "id": "exceptions_except_tuple_of_classes",
+  "apps": [
+   "csv_table_opus",
+   "pantry_opus",
+   "switchboard_opus"
+  ],
+  "script": "for bad in ('x', None):\n    try:\n        int(bad)\n    except (ValueError, TypeError):\n        print('caught')\n"
+ },
+ {
+  "id": "exceptions_finally_runs_after_raise_in_try",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "def fetch():\n    try:\n        raise OSError(\"down\")\n    finally:\n        print(\"closed\")\ntry:\n    fetch()\nexcept OSError:\n    print(\"handled\")\n"
+ },
+ {
+  "id": "exceptions_finally_runs_on_raise",
+  "apps": [
+   "light_controller_sonnet",
+   "log_viewer_sonnet",
+   "readings_trend_sonnet",
+   "switchboard_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "try:\n    try:\n        raise OSError(\"x\")\n    finally:\n        print(\"close\")\nexcept OSError:\n    print(\"handled\")\n"
+ },
+ {
+  "id": "exceptions_finally_runs_on_return",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "switchboard_sonnet"
+  ],
+  "script": "def f():\n    try:\n        return 1\n    finally:\n        print(\"close\")\nprint(f())\n"
+ },
+ {
+  "id": "exceptions_finally_runs_when_try_returns",
+  "apps": [
+   "light_controller_opus",
+   "statuswall_opus"
+  ],
+  "script": "def go():\n    try:\n        return 1\n    finally:\n        print(\"finally\")\nprint(go())\n"
+ },
+ {
+  "id": "exceptions_finally_runs_without_exception",
+  "apps": [
+   "statuswall_opus",
+   "switchboard_opus"
+  ],
+  "script": "busy = True\ntry:\n    print('work')\nfinally:\n    busy = False\nprint(busy)\n"
+ },
+ {
+  "id": "exceptions_first_matching_handler_wins",
+  "apps": [
+   "statuswall_opus"
+  ],
+  "script": "try:\n    raise OSError(\"timeout while connecting\")\nexcept OSError as error:\n    print(\"os\", \"timeout\" in str(error))\nexcept Exception:\n    print(\"other\")\n"
+ },
+ {
+  "id": "exceptions_float_conversion_value_error",
+  "apps": [
+   "calculator_sonnet"
+  ],
+  "script": "try:\n    float(\"-\")\nexcept ValueError:\n    print(\"zero\")\n"
+ },
+ {
+  "id": "exceptions_float_of_bad_text_is_value_error",
+  "apps": [
+   "csv_table_opus",
+   "switchboard_opus",
+   "unit_converter_opus"
+  ],
+  "script": "for text in ('1.5', 'abc', '', '1e3', ' 2 '):\n    try:\n        print(float(text))\n    except ValueError:\n        print('bad')\n"
+ },
+ {
+  "id": "exceptions_float_of_lone_dot_is_value_error",
+  "apps": [
+   "unit_converter_opus"
+  ],
+  "script": "for text in ('.', '-', '1.', '.5'):\n    try:\n        print(float(text))\n    except ValueError:\n        print('bad')\n"
+ },
+ {
+  "id": "exceptions_index_error_on_empty_list",
+  "apps": [
+   "tally_counter_sonnet"
+  ],
+  "script": "try:\n    [][0]\nexcept (ValueError, TypeError, IndexError):\n    print(\"caught\")\n"
+ },
+ {
+  "id": "exceptions_index_error_on_split_parts",
+  "apps": [
+   "pantry_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "try:\n    parts = \"2027-03\".split(\"-\")\n    print(int(parts[0]), int(parts[2]))\nexcept (ValueError, IndexError):\n    print(\"IndexError\")\n"
+ },
+ {
+  "id": "exceptions_index_error_out_of_range",
+  "apps": [
+   "memory_game_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "items = [1, 2]\ntry:\n    items[2]\nexcept IndexError:\n    print(\"index\")\nprint(items[-1], \"ab\"[1])\n"
+ },
+ {
+  "id": "exceptions_int_of_bad_text_is_value_error",
+  "apps": [
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "pantry_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "for text in ('12', 'x1', '', ' 7 '):\n    try:\n        print(int(text))\n    except ValueError:\n        print('bad')\n"
+ },
+ {
+  "id": "exceptions_int_value_error_tuple_handler",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "for t in (\"x\", None):\n    try:\n        int(t)\n    except (ValueError, TypeError):\n        print(\"caught\", t)\n"
+ },
+ {
+  "id": "exceptions_key_error_on_missing_dict_key",
+  "apps": [
+   "pantry_opus",
+   "switchboard_opus",
+   "unit_converter_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "reply = {\"city\": \"T\"}\ntry:\n    reply[\"days\"]\nexcept KeyError:\n    print(\"KeyError\")\nprint(reply.get(\"days\", []))\n"
+ },
+ {
+  "id": "exceptions_key_error_on_missing_key",
+  "apps": [
+   "readings_trend_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "for d in ({}, None):\n    try:\n        d[\"temp\"]\n    except (KeyError, TypeError):\n        print(\"caught\", d)\n"
+ },
+ {
+  "id": "exceptions_memory_error_class",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "print(issubclass(MemoryError, Exception), issubclass(OSError, Exception))\ntry:\n    raise MemoryError\nexcept MemoryError:\n    print(\"oom\")\n"
+ },
+ {
+  "id": "exceptions_memory_error_class_exists",
+  "apps": [
+   "light_controller_opus",
+   "pantry_opus",
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "try:\n    pass\nexcept (ValueError, TypeError, OSError, MemoryError):\n    print(\"never\")\nprint(issubclass(MemoryError, Exception), issubclass(OSError, Exception))\n"
+ },
+ {
+  "id": "exceptions_nested_try_in_finally",
+  "apps": [
+   "log_viewer_opus",
+   "statuswall_opus"
+  ],
+  "script": "closed = []\ntry:\n    try:\n        raise ValueError('a')\n    finally:\n        try:\n            closed.append('inner')\n            raise OSError('b')\n        except Exception:\n            closed.append('swallowed')\nexcept ValueError:\n    print(closed)\n"
+ },
+ {
+  "id": "exceptions_oserror_caught_by_oserror_clause",
+  "apps": [
+   "csv_table_opus",
+   "remote_opus",
+   "statuswall_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "def go():\n    raise OSError('x')\ntry:\n    go()\nexcept MemoryError:\n    print('mem')\nexcept OSError:\n    print('os')\n"
+ },
+ {
+  "id": "exceptions_raise_and_catch_message",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "try:\n    raise OSError(\"HTTP \" + str(404))\nexcept OSError as error:\n    print(str(error)[:40])\n"
+ },
+ {
+  "id": "exceptions_raise_os_error_with_status",
+  "apps": [
+   "light_controller_sonnet",
+   "readings_trend_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "try:\n    raise OSError(404)\nexcept (OSError, ValueError, MemoryError) as e:\n    print(\"caught\", isinstance(e, OSError))\n"
+ },
+ {
+  "id": "exceptions_raise_oserror_with_message",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "try:\n    raise OSError(\"HTTP \" + str(500))\nexcept OSError as error:\n    print(str(error), isinstance(error, Exception))\n"
+ },
+ {
+  "id": "exceptions_raise_oserror_with_status_number",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "try:\n    raise OSError(404)\nexcept Exception as error:\n    print(f'failed: {error}'[:60])\n"
+ },
+ {
+  "id": "exceptions_raise_value_error_with_message",
+  "apps": [
+   "weather_forecast_sonnet"
+  ],
+  "script": "try:\n    raise ValueError(\"no days\")\nexcept ValueError as e:\n    print(e)\n"
+ },
+ {
+  "id": "exceptions_split_then_index_error",
+  "apps": [
+   "habit_tracker_opus",
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "try:\n    parts = '2026-12'.split('-')\n    print(int(parts[0]), int(parts[1]), int(parts[2]))\nexcept (ValueError, IndexError):\n    print('short')\n"
+ },
+ {
+  "id": "exceptions_str_of_key_error_has_quotes",
+  "apps": [],
+  "script": "print(str(KeyError('k')), str(ValueError('v')), str(OSError('o')), repr(ValueError('v')))\n"
+ },
+ {
+  "id": "exceptions_tuple_of_classes",
+  "apps": [
+   "switchboard_sonnet"
+  ],
+  "script": "for bad in ({}, \"x\", None):\n    try:\n        bad[\"k\"]\n    except (OSError, ValueError, KeyError, TypeError):\n        print(\"caught\")\n"
+ },
+ {
+  "id": "exceptions_tuple_of_exception_classes",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "for action in (lambda: int(\"x\"), lambda: None.strip(), lambda: [1][3], lambda: {}[\"k\"]):\n    try:\n        action()\n    except (ValueError, AttributeError, IndexError, KeyError) as error:\n        print(isinstance(error, ValueError), isinstance(error, LookupError))\n"
+ },
+ {
+  "id": "exceptions_type_error_comparing_none_and_int",
+  "apps": [
+   "pantry_opus",
+   "readings_trend_opus"
+  ],
+  "script": "try:\n    None + 1\nexcept TypeError:\n    print(\"TypeError\")\ntry:\n    sorted([1, \"a\"])\nexcept TypeError:\n    print(\"TypeError sort\")\n"
+ },
+ {
+  "id": "exceptions_unpack_wrong_length",
+  "apps": [
+   "stopwatch_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "try:\n    n, t, s = [1, 2]\nexcept (ValueError, TypeError):\n    print(\"caught\")\n"
+ },
+ {
+  "id": "exceptions_value_error_caught_by_class",
+  "apps": [
+   "calculator_opus",
+   "days_until_opus",
+   "tally_counter_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "try:\n    int(\"x\")\nexcept ValueError:\n    print(\"bad int\")\ntry:\n    float(\"y\")\nexcept ValueError:\n    print(\"bad float\")\n"
+ },
+ {
+  "id": "exceptions_value_error_from_json_is_caught_as_value_error",
+  "apps": [
+   "pantry_opus",
+   "remote_opus",
+   "thermostat_opus"
+  ],
+  "script": "import json\nfor text in ('{', '', 'nope', '[1,'):\n    try:\n        json.loads(text)\n    except ValueError:\n        print('value error')\n"
+ },
+ {
+  "id": "exceptions_zero_division_and_uncaught_order",
+  "apps": [],
+  "script": "try:\n    print(1 / 0)\nexcept ZeroDivisionError:\n    print('zero')\ntry:\n    print(1 // 0)\nexcept ZeroDivisionError:\n    print('zero floor')\n"
+ },
+ {
+  "id": "exceptions_zero_division_caught",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "try:\n    1 / 0\nexcept ZeroDivisionError:\n    print(\"zero\")\ntry:\n    1 // 0\nexcept ZeroDivisionError:\n    print(\"zero2\")\n"
+ },
+ {
+  "id": "exceptions_zero_division_error",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "try:\n    1 / 0\nexcept ZeroDivisionError:\n    print(\"ZeroDivisionError\")\ntry:\n    5 // 0\nexcept ZeroDivisionError:\n    print(\"ZeroDivisionError floor\")\n"
+ }
+]

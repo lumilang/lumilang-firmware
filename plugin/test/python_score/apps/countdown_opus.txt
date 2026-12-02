@@ -1,0 +1,146 @@
+import lumilang
+
+# Kitchen countdown timer: three timer slots (A, B, C). Tap a slot to select it,
+# a preset button loads 1, 5 or 10 minutes into it, Start/Stop runs or pauses it.
+# A finished slot blinks "DONE" until it is tapped with Start/Stop again.
+
+SLOTS = 3
+TICK_MS = 250
+WRAP = 1073741823  # uptime() wraps at 2**30; 2**30 itself does not fit a small int
+
+remaining_ms = [0, 0, 0]
+preset_ms = [0, 0, 0]
+running = [False, False, False]
+done = [False, False, False]
+selected = 0
+blink_on = True
+blink_ticks = 0
+last_uptime = lumilang.uptime()
+
+
+def two_digits(number):
+    if number < 10:
+        return "0" + str(number)
+    return str(number)
+
+
+def format_mm_ss(milliseconds):
+    seconds = (milliseconds + 999) // 1000
+    return two_digits(seconds // 60) + ":" + two_digits(seconds % 60)
+
+
+def show_slot(slot):
+    if done[slot]:
+        text = "DONE" if blink_on else "    "
+    else:
+        text = format_mm_ss(remaining_ms[slot])
+    marker = "> " if slot == selected else "  "
+    lumilang.set("t" + str(slot + 1), marker + text)
+
+
+def show_button():
+    if done[selected]:
+        label = "Reset"
+    elif running[selected]:
+        label = "Stop"
+    else:
+        label = "Start"
+    lumilang.set("btn", label)
+
+
+def show_all():
+    slot = 0
+    while slot < SLOTS:
+        show_slot(slot)
+        slot += 1
+    show_button()
+
+
+def make_preset(minutes):
+    def load_preset():
+        milliseconds = minutes * 60000
+        preset_ms[selected] = milliseconds
+        remaining_ms[selected] = milliseconds
+        running[selected] = False
+        done[selected] = False
+        show_slot(selected)
+        show_button()
+    return load_preset
+
+
+def make_select(slot):
+    def select_slot():
+        global selected
+        previous = selected
+        selected = slot
+        show_slot(previous)
+        show_slot(selected)
+        show_button()
+    return select_slot
+
+
+def start_stop():
+    if done[selected]:
+        done[selected] = False
+        remaining_ms[selected] = preset_ms[selected]
+    elif running[selected]:
+        running[selected] = False
+    elif remaining_ms[selected] > 0:
+        running[selected] = True
+    show_slot(selected)
+    show_button()
+
+
+def elapsed_since(previous, now):
+    delta = now - previous
+    if delta < 0:
+        delta = delta + WRAP + 1
+    return delta
+
+
+def tick():
+    global last_uptime, blink_on, blink_ticks
+    now = lumilang.uptime()
+    delta = elapsed_since(last_uptime, now)
+    last_uptime = now
+
+    blink_ticks += 1
+    blink_changed = False
+    if blink_ticks >= 2:
+        blink_ticks = 0
+        blink_on = not blink_on
+        blink_changed = True
+
+    button_dirty = False
+    slot = 0
+    while slot < SLOTS:
+        if running[slot]:
+            before = remaining_ms[slot] // 1000
+            remaining_ms[slot] -= delta
+            if remaining_ms[slot] <= 0:
+                remaining_ms[slot] = 0
+                running[slot] = False
+                done[slot] = True
+                lumilang.emit("timer_done", slot + 1)
+                if slot == selected:
+                    button_dirty = True
+                show_slot(slot)
+            elif remaining_ms[slot] // 1000 != before:
+                show_slot(slot)
+        elif done[slot] and blink_changed:
+            show_slot(slot)
+        slot += 1
+
+    if button_dirty:
+        show_button()
+
+
+lumilang.on("p1", make_preset(1))
+lumilang.on("p5", make_preset(5))
+lumilang.on("p10", make_preset(10))
+lumilang.on("startstop", start_stop)
+lumilang.on("sel1", make_select(0))
+lumilang.on("sel2", make_select(1))
+lumilang.on("sel3", make_select(2))
+lumilang.every(TICK_MS, tick)
+show_all()

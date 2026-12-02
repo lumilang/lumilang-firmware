@@ -1,0 +1,66 @@
+import lumilang
+import json
+
+SERVICES = {
+    "Router": "http://192.168.1.1/",
+    "NAS": "http://192.168.1.20:5000/",
+    "HomeAssistant": "http://192.168.1.30:8123/",
+    "Grafana": "https://grafana.example.com/api/health",
+    "Website": "https://example.com/",
+}
+
+NAMES = list(SERVICES.keys())
+INTERVAL_MS = 60000
+last_check = -INTERVAL_MS
+checking = False
+
+
+def check_one(index):
+    name = NAMES[index]
+    url = SERVICES[name]
+    started = lumilang.uptime()
+    try:
+        reply = lumilang.http.request("GET", url, timeout_ms=4000)
+        status = reply.status
+        while reply.read(1024):
+            pass
+        reply.close()
+        elapsed = (lumilang.uptime() - started) % (2 ** 30)
+        if status < 400:
+            return "ok", elapsed
+        return "warn", elapsed
+    except OSError:
+        return "down", 0
+
+
+def check_all():
+    global last_check, checking
+    if checking:
+        return
+    checking = True
+    lumilang.set(busy=True)
+    for index in range(len(NAMES)):
+        state, elapsed = check_one(index)
+        lumilang.set("s" + str(index), state)
+        if state == "down":
+            lumilang.set("t" + str(index), "no answer")
+        else:
+            lumilang.set("t" + str(index), str(elapsed) + " ms")
+    last_check = lumilang.uptime()
+    lumilang.set(busy=False)
+    checking = False
+
+
+def tick():
+    now = lumilang.uptime()
+    if (now - last_check) % (2 ** 30) >= INTERVAL_MS:
+        check_all()
+
+
+for index in range(len(NAMES)):
+    lumilang.set("n" + str(index), NAMES[index][:20])
+    lumilang.set("s" + str(index), "wait")
+    lumilang.set("t" + str(index), "-")
+
+lumilang.on("refresh", check_all)
+lumilang.every(1000, tick)

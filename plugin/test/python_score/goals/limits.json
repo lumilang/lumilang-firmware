@@ -1,0 +1,254 @@
+[
+ {
+  "id": "limits_dict_with_20_entries_built_in_one_literal",
+  "apps": [
+   "pantry_sonnet",
+   "quiz_sonnet"
+  ],
+  "script": "seed = [{\"name\": \"n\" + str(k), \"qty\": k} for k in range(20)]\nprint(len(seed), seed[19])\n"
+ },
+ {
+  "id": "limits_dict_with_many_entries",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "table = {}\nfor number in range(200):\n    table[\"key\" + str(number)] = number\nprint(len(table), table[\"key199\"])\n"
+ },
+ {
+  "id": "limits_eighteen_keys_in_one_handler_call",
+  "apps": [
+   "switchboard_opus"
+  ],
+  "script": "import lumilang\ndef go():\n    for n in range(18):\n        lumilang.set('k' + str(n), n)\nlumilang.on('go', go)\n"
+ },
+ {
+  "id": "limits_eighteen_verbs",
+  "apps": [
+   "calculator_opus"
+  ],
+  "script": "import lumilang\ndef noop():\n    pass\nfor number in range(18):\n    lumilang.on(\"v\" + str(number), noop)\nprint(\"registered 18\")\n"
+ },
+ {
+  "id": "limits_json_text_longer_than_23_bytes",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "import lumilang\nimport json\nitems = [{\"name\": \"Rice\", \"category\": \"Grain\", \"qty\": 3, \"expires\": \"2027-06-01\"}]\nlumilang.set(pantry=json.dumps(items))\n"
+ },
+ {
+  "id": "limits_json_text_of_events_in_one_key",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "import lumilang\nimport json\ntext = json.dumps([{\"name\": \"Birthday\", \"date\": \"2027-03-14\"}, {\"name\": \"New Year\", \"date\": \"2027-01-01\"}])\nlumilang.set(\"events\", text)\nprint(len(text), lumilang.get(\"events\") == text)\n"
+ },
+ {
+  "id": "limits_json_text_over_23_bytes",
+  "apps": [
+   "pantry_sonnet",
+   "stopwatch_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "import lumilang\nimport json\nlumilang.set(\"k\", json.dumps(list(range(12))))\nprint(len(lumilang.get(\"k\")))\n"
+ },
+ {
+  "id": "limits_list_of_hundreds_of_integers",
+  "apps": [
+   "pantry_opus",
+   "stopwatch_opus"
+  ],
+  "script": "values = list(range(500))\nprint(len(values), sum(values), values[-1])\n"
+ },
+ {
+  "id": "limits_long_string_concatenation_result",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "text = \"\"\nfor number in range(60):\n    text += \"ab\"\nprint(len(text), len(text * 10))\n"
+ },
+ {
+  "id": "limits_many_distinct_state_keys",
+  "apps": [
+   "memory_game_opus",
+   "pantry_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nfor number in range(40):\n    lumilang.set(\"key\" + str(number), number)\nprint(sum(1 for number in range(40) if lumilang.get(\"key\" + str(number)) == number))\n"
+ },
+ {
+  "id": "limits_more_than_sixteen_keys_in_one_handler",
+  "apps": [
+   "memory_game_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nfor number in range(20):\n    lumilang.set(\"k\" + str(number), number)\nprint(lumilang.get(\"k19\"), lumilang.get(\"k0\"))\n"
+ },
+ {
+  "id": "limits_set_a_json_text_longer_than_23_bytes",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "import lumilang\nimport json\nitems = [{'name': 'Milk', 'qty': 2}, {'name': 'Rice', 'qty': 1}]\ntext = json.dumps(items)\nlumilang.set('pantry', text)\nlumilang.set('n', len(text))\n"
+ },
+ {
+  "id": "limits_set_a_text_value_of_forty_characters",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nlumilang.set('line0', 'x' * 40)\nlumilang.set('n', len('x' * 40))\n"
+ },
+ {
+  "id": "limits_set_a_value_of_exactly_21_and_23_bytes",
+  "apps": [
+   "csv_table_opus",
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nlumilang.set('a', 'x' * 21)\nlumilang.set('b', 'y' * 23)\nlumilang.set('c', 'z' * 24)\n"
+ },
+ {
+  "id": "limits_seventeen_verbs_registered",
+  "apps": [],
+  "script": "import lumilang\ndef h():\n    lumilang.set('hit', 1)\nfor n in range(17):\n    lumilang.on('v' + str(n), h)\n"
+ },
+ {
+  "id": "limits_sixteen_keys_in_one_call",
+  "apps": [
+   "calculator_opus",
+   "memory_game_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(**{\"c\" + str(number): \"?\" for number in range(16)})\nprint(sum(1 for number in range(16) if lumilang.get(\"c\" + str(number)) == \"?\"))\n"
+ },
+ {
+  "id": "limits_sixteen_keys_in_one_handler_call",
+  "apps": [
+   "memory_game_opus",
+   "switchboard_opus"
+  ],
+  "script": "import lumilang\ndef go():\n    for n in range(16):\n        lumilang.set('k' + str(n), n)\nlumilang.on('go', go)\n"
+ },
+ {
+  "id": "limits_sixteen_verbs_and_timer",
+  "apps": [
+   "calculator_opus",
+   "memory_game_opus"
+  ],
+  "script": "import lumilang\ndef noop():\n    pass\nfor number in range(16):\n    lumilang.on(\"tap\" + str(number), noop)\nlumilang.every(100, noop)\nprint(\"ok\")\n"
+ },
+ {
+  "id": "limits_sixteen_verbs_registered",
+  "apps": [
+   "memory_game_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\ndef h():\n    lumilang.set('hit', 1)\nfor n in range(16):\n    lumilang.on('v' + str(n), h)\n"
+ },
+ {
+  "id": "limits_state_text_longer_than_21_bytes",
+  "apps": [
+   "csv_table_sonnet",
+   "dice_roller_sonnet",
+   "pantry_sonnet",
+   "quiz_sonnet",
+   "unit_converter_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(long=\"x\" * 40)\nlumilang.set(size=len(\"x\" * 40))\n"
+ },
+ {
+  "id": "limits_string_value_over_23_bytes",
+  "apps": [
+   "calculator_sonnet",
+   "days_until_sonnet",
+   "pomodoro_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(\"k\", \"x\" * 30)\nprint(len(lumilang.get(\"k\")))\n"
+ },
+ {
+  "id": "limits_text_of_exactly_21_bytes",
+  "apps": [
+   "quiz_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(text=\"x\" * 21)\nlumilang.set(size=len(\"x\" * 21))\n"
+ },
+ {
+  "id": "limits_twelve_keys_in_one_handler_call",
+  "apps": [
+   "dice_roller_opus",
+   "memory_game_opus",
+   "statuswall_opus",
+   "switchboard_opus",
+   "unit_converter_opus"
+  ],
+  "script": "import lumilang\ndef go():\n    for n in range(12):\n        lumilang.set('k' + str(n), n)\nlumilang.on('go', go)\n"
+ },
+ {
+  "id": "limits_twelve_row_keys_in_dict_call",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "import lumilang\nvalues = {\"r\" + str(n): \"row \" + str(n) for n in range(12)}\nlumilang.set(**values)\nprint(lumilang.get(\"r11\"))\n"
+ },
+ {
+  "id": "limits_twenty_four_keys_set_one_by_one",
+  "apps": [
+   "csv_table_sonnet",
+   "dice_roller_sonnet",
+   "log_viewer_sonnet",
+   "pantry_sonnet",
+   "switchboard_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "import lumilang\nfor slot in range(24):\n    lumilang.set(\"k\" + str(slot), slot)\n"
+ },
+ {
+  "id": "limits_twenty_keys_in_one_set_call",
+  "apps": [
+   "csv_table_sonnet",
+   "dice_roller_sonnet",
+   "log_viewer_sonnet",
+   "pantry_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "import lumilang\nvalues = {}\nfor slot in range(20):\n    values[\"r\" + str(slot)] = str(slot)\nlumilang.set(**values)\n"
+ },
+ {
+  "id": "limits_twenty_keys_set_in_one_run",
+  "apps": [
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "import lumilang\nfor n in range(20):\n    lumilang.set(\"k\" + str(n), n)\nprint(lumilang.get(\"k0\"), lumilang.get(\"k19\"))\n"
+ },
+ {
+  "id": "limits_value_longer_than_23_bytes",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(\"k\", \"x\" * 40)\nprint(len(lumilang.get(\"k\")))\n"
+ },
+ {
+  "id": "limits_value_of_1000_bytes",
+  "apps": [
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\ntext = \"y\" * 1000\nlumilang.set(\"laps_json\", text)\nprint(len(lumilang.get(\"laps_json\")))\n"
+ }
+]

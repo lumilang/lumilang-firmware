@@ -1,0 +1,172 @@
+import lumilang
+
+HABITS = ("water", "walk", "read", "stretch", "sleep")
+WINDOW = 30                 # days kept per habit, one bit per day, bit 0 = today
+FULL = 0x3FFFFFFF           # 30 bits, stays a small int (below 2**30)
+DAY_MS = 86400000
+
+masks = {}
+order = list(range(len(HABITS)))
+today = 0
+needs_render = False
+last_uptime = lumilang.uptime()
+uptime_rest = 0
+
+
+def day_from_iso(text):
+    # days since 1970-01-01 for "YYYY-MM-DD" (civil calendar)
+    year = int(text[0:4])
+    month = int(text[5:7])
+    day = int(text[8:10])
+    if month <= 2:
+        year -= 1
+    era = year // 400
+    year_of_era = year - era * 400
+    shifted_month = month - 3 if month > 2 else month + 9
+    day_of_year = (153 * shifted_month + 2) // 5 + day - 1
+    day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year
+    return era * 146097 + day_of_era - 719468
+
+
+def clock_day():
+    # the panel clock as state "date" (ISO); None when the panel has no time yet
+    value = lumilang.get("date")
+    if isinstance(value, str) and len(value) >= 10:
+        try:
+            return day_from_iso(value)
+        except ValueError:
+            return None
+    return None
+
+
+def shift_mask(mask, days):
+    if days <= 0:
+        return mask
+    if days >= WINDOW:
+        return 0
+    return (mask & ((1 << (WINDOW - days)) - 1)) << days
+
+
+def load():
+    global today
+    for name in HABITS:
+        value = lumilang.get("m_" + name)
+        masks[name] = value & FULL if isinstance(value, int) else 0
+    stored = lumilang.get("day")
+    today = stored if isinstance(stored, int) else 0
+
+
+def roll_to(new_day):
+    # move every mask so bit 0 is new_day; returns True when anything changed
+    global today
+    if today == 0:
+        today = new_day
+        lumilang.set("day", today)
+        return True
+    if new_day <= today:
+        return False
+    delta = new_day - today
+    for name in HABITS:
+        masks[name] = shift_mask(masks[name], delta)
+        lumilang.set("m_" + name, masks[name])
+    today = new_day
+    lumilang.set("day", today)
+    return True
+
+
+def streak(mask):
+    start = 0 if mask & 1 else (1 if mask & 2 else -1)
+    if start < 0:
+        return 0
+    length = 0
+    bit = start
+    while bit < WINDOW and (mask >> bit) & 1:
+        length += 1
+        bit += 1
+    return length
+
+
+def percent(mask):
+    done = 0
+    for bit in range(WINDOW):
+        done += (mask >> bit) & 1
+    return (done * 100 + WINDOW // 2) // WINDOW
+
+
+def week_row(mask):
+    marks = []
+    for days_ago in range(6, -1, -1):
+        marks.append("X" if (mask >> days_ago) & 1 else ".")
+    return " ".join(marks)
+
+
+def render():
+    # 5 slots x 3 keys = 15 keys, under the 16-per-handler limit
+    global order
+    streaks = [streak(masks[name]) for name in HABITS]
+    order = sorted(range(len(HABITS)), key=lambda habit_index: (-streaks[habit_index], habit_index))
+    for slot, habit_index in enumerate(order):
+        name = HABITS[habit_index]
+        mask = masks[name]
+        lumilang.set("n%d" % slot, name)
+        lumilang.set("r%d" % slot, week_row(mask))
+        lumilang.set("s%d" % slot, "%dd %d%%" % (streaks[habit_index], percent(mask)))
+
+
+def advance_day():
+    # prefer the clock; without it, count elapsed uptime (uptime wraps at 2**30)
+    global last_uptime, uptime_rest
+    now = lumilang.uptime()
+    elapsed = (now - last_uptime) % (1 << 30) if now < last_uptime else now - last_uptime
+    last_uptime = now
+    day = clock_day()
+    if day is not None:
+        uptime_rest = 0
+        return roll_to(day)
+    uptime_rest += elapsed
+    if today and uptime_rest >= DAY_MS:
+        days = uptime_rest // DAY_MS
+        uptime_rest -= days * DAY_MS
+        return roll_to(today + days)
+    return False
+
+
+def toggle(slot):
+    global needs_render
+    if advance_day():
+        needs_render = True
+        return              # rollover used the key budget; the next tick renders, tap again
+    habit_index = order[slot]
+    name = HABITS[habit_index]
+    masks[name] ^= 1
+    lumilang.set("m_" + name, masks[name])
+    lumilang.emit("toggle", habit_index)   # lets the server keep its own record
+    render()
+
+
+def make_tap(slot):
+    def handler():
+        toggle(slot)
+    return handler
+
+
+def tick():
+    global needs_render
+    if advance_day():
+        needs_render = True
+        return
+    if needs_render:
+        needs_render = False
+        render()
+
+
+for slot_index in range(len(HABITS)):
+    lumilang.on("t%d" % slot_index, make_tap(slot_index))
+
+load()
+start_day = clock_day()
+if start_day is not None and roll_to(start_day):
+    needs_render = True
+else:
+    render()
+lumilang.every(60000, tick)

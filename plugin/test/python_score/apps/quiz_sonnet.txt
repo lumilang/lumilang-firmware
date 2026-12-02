@@ -1,0 +1,126 @@
+import lumilang
+
+# Every string pushed to a state key must be 21 bytes or fewer, so texts are short.
+QUESTIONS = [
+    {"q": "Capital of France?", "a": ["Paris", "Rome", "Madrid", "Berlin"], "ok": 0},
+    {"q": "2 + 2 * 3 = ?", "a": ["12", "8", "10", "6"], "ok": 1},
+    {"q": "Red planet?", "a": ["Venus", "Mars", "Saturn", "Mercury"], "ok": 1},
+    {"q": "Legs on a spider?", "a": ["6", "10", "8", "4"], "ok": 2},
+    {"q": "H2O is?", "a": ["Salt", "Air", "Gold", "Water"], "ok": 3},
+    {"q": "Largest ocean?", "a": ["Pacific", "Atlantic", "Indian", "Arctic"], "ok": 0},
+    {"q": "Sqrt of 81?", "a": ["7", "8", "9", "11"], "ok": 2},
+    {"q": "Language of Brazil?", "a": ["Spanish", "Portuguese", "French", "Latin"], "ok": 1},
+    {"q": "Bones in an adult?", "a": ["106", "206", "306", "156"], "ok": 1},
+    {"q": "Fastest land animal?", "a": ["Lion", "Horse", "Cheetah", "Hare"], "ok": 2},
+]
+
+TOTAL = len(QUESTIONS)
+order = []
+position = 0
+score = 0
+streak = 0
+best = 0
+seed = 1
+locked = False
+
+stored_best = lumilang.get("best")
+if stored_best is not None:
+    best = stored_best
+
+
+def next_random(limit):
+    # 16-bit LCG; products stay far below the 31-bit integer limit
+    global seed
+    seed = (seed * 75 + 74) % 65537
+    return seed % limit
+
+
+def shuffle(items):
+    for index in range(len(items) - 1, 0, -1):
+        other = next_random(index + 1)
+        items[index], items[other] = items[other], items[index]
+
+
+def show_question():
+    global locked
+    locked = False
+    entry = QUESTIONS[order[position]]
+    lumilang.set(
+        screen=1,
+        q=entry["q"],
+        a0=entry["a"][0],
+        a1=entry["a"][1],
+        a2=entry["a"][2],
+        a3=entry["a"][3],
+        progress=str(position + 1) + "/" + str(TOTAL),
+        score=score,
+        streak=streak,
+        msg="",
+    )
+
+
+def finish():
+    global best
+    if score > best:
+        best = score
+        lumilang.emit("save_best", best)
+    lumilang.set(
+        screen=2,
+        best=best,
+        score=score,
+        msg="Score " + str(score) + " of " + str(TOTAL),
+    )
+
+
+def start():
+    global order, position, score, streak, seed
+    seed = lumilang.uptime() % 65537
+    order = list(range(TOTAL))
+    shuffle(order)
+    position = 0
+    score = 0
+    streak = 0
+    show_question()
+
+
+def pick(choice):
+    global score, streak, locked
+    if locked:
+        return
+    locked = True
+    entry = QUESTIONS[order[position]]
+    if choice == entry["ok"]:
+        score += 1
+        streak += 1
+        lumilang.set(score=score, streak=streak, msg="Correct!")
+    else:
+        streak = 0
+        lumilang.set(streak=0, msg="Wrong: " + entry["a"][entry["ok"]])
+    # the next question follows after a pause, driven by a timer
+    lumilang.set(pause=1)
+
+
+def make_handler(choice):
+    def handler():
+        pick(choice)
+    return handler
+
+
+def advance():
+    global position
+    if lumilang.get("pause") != 1:
+        return
+    lumilang.set(pause=0)
+    position += 1
+    if position >= TOTAL:
+        finish()
+    else:
+        show_question()
+
+
+lumilang.on("start", start)
+for choice_index in range(4):
+    lumilang.on("ans" + str(choice_index), make_handler(choice_index))
+lumilang.every(1200, advance)
+
+lumilang.set(screen=0, best=best, pause=0)

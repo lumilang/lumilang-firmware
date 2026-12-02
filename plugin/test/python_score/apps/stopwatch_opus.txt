@@ -1,0 +1,169 @@
+import lumilang
+import json
+
+# Stopwatch: Start/Stop, Lap, Reset; 100 ms display tick; last 5 laps; laps persisted as JSON.
+
+WRAP_MAX = 1073741823          # 2**30 - 1; uptime wraps after this
+SAVE_LIMIT = 1000              # JSON text limit for one key (1023 B in a network/dev app)
+ROWS = 5
+
+running = False
+started_at = 0                 # uptime when the current run began
+banked_ms = 0                  # elapsed time of earlier runs
+laps = []                      # [{"n":..,"total_ms":..,"split_ms":..}]
+shown_time = ""
+
+
+def since(start):
+    now = lumilang.uptime()
+    delta = now - start
+    if delta < 0:              # uptime wrapped; avoid 2**30 overflow on 31-bit ints
+        delta = (WRAP_MAX - start) + now + 1
+    return delta
+
+
+def elapsed_ms():
+    if running:
+        return banked_ms + since(started_at)
+    return banked_ms
+
+
+def clock(ms):
+    tenths = ms // 100
+    minutes = tenths // 600
+    seconds = (tenths // 10) % 60
+    return f"{minutes:02d}:{seconds:02d}.{tenths % 10}"
+
+
+def lap_row(lap):
+    # ' 3  01:12.4  +00:21.9' : 21 characters, fits the 23-byte literal limit
+    return f"{lap['n']:2d}  {clock(lap['total_ms'])}  +{clock(lap['split_ms'])}"
+
+
+def show_time():
+    global shown_time
+    text = clock(elapsed_ms())
+    if text != shown_time:
+        shown_time = text
+        lumilang.set("time", text)
+
+
+def show_laps():
+    fastest = None
+    slowest = None
+    if len(laps) >= 2:
+        fastest = laps[0]
+        slowest = laps[0]
+        for lap in laps:
+            if lap["split_ms"] < fastest["split_ms"]:
+                fastest = lap
+            if lap["split_ms"] > slowest["split_ms"]:
+                slowest = lap
+    recent = laps[-ROWS:]
+    recent_newest_first = []
+    for lap in recent:
+        recent_newest_first.insert(0, lap)
+    for row_index in range(ROWS):
+        if row_index < len(recent_newest_first):
+            lap = recent_newest_first[row_index]
+            text = lap_row(lap)
+            if lap is fastest:
+                mark = "fast"
+            elif lap is slowest:
+                mark = "slow"
+            else:
+                mark = ""
+        else:
+            text = ""
+            mark = ""
+        lumilang.set("lap" + str(row_index), text)
+        lumilang.set("mark" + str(row_index), mark)
+    lumilang.set("lapcount", len(laps))
+
+
+def save_laps():
+    # keep the newest laps that fit the key's size limit
+    keep = laps
+    text = json.dumps(keep)
+    while len(text) > SAVE_LIMIT and keep:
+        keep = keep[1:]
+        text = json.dumps(keep)
+    try:
+        lumilang.set("laps_json", text)
+    except (ValueError, TypeError, OSError):
+        lumilang.set("laps_json", "[]")
+
+
+def load_laps():
+    global laps, banked_ms
+    try:
+        text = lumilang.get("laps_json")
+    except TypeError:
+        text = None
+    if not isinstance(text, str) or not text:
+        return
+    try:
+        stored = json.loads(text)
+    except ValueError:
+        return
+    restored = []
+    for item in stored:
+        if isinstance(item, dict) and "n" in item and "total_ms" in item and "split_ms" in item:
+            restored.append({"n": int(item["n"]), "total_ms": int(item["total_ms"]),
+                             "split_ms": int(item["split_ms"])})
+    laps = restored
+    if laps:
+        banked_ms = laps[-1]["total_ms"]   # resume from the last lap, stopped
+
+
+def start_stop():
+    global running, started_at, banked_ms
+    if running:
+        banked_ms = banked_ms + since(started_at)
+        running = False
+        lumilang.set("startstop", "Start")
+    else:
+        started_at = lumilang.uptime()
+        running = True
+        lumilang.set("startstop", "Stop")
+    show_time()
+
+
+def lap():
+    if not running:
+        return
+    total = elapsed_ms()
+    previous = laps[-1]["total_ms"] if laps else 0
+    laps.append({"n": len(laps) + 1, "total_ms": total, "split_ms": total - previous})
+    try:
+        show_laps()
+        save_laps()
+    except MemoryError:
+        del laps[0]
+
+
+def reset():
+    global running, banked_ms, laps
+    running = False
+    banked_ms = 0
+    laps = []
+    lumilang.set("startstop", "Start")
+    show_time()
+    show_laps()
+    save_laps()
+
+
+def tick():
+    if running:
+        show_time()
+
+
+lumilang.on("startstop", start_stop)
+lumilang.on("lap", lap)
+lumilang.on("reset", reset)
+lumilang.every(100, tick)
+
+load_laps()
+lumilang.set("startstop", "Start")
+show_time()
+show_laps()

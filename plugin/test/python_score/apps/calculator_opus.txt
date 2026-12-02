@@ -1,0 +1,245 @@
+import lumilang
+import math
+
+# Single-precision floats hold about 7 digits; 8 would print noise (0.1+0.2 -> 0.30000001).
+SINGLE_PRECISION = float(16777217) == float(16777216)
+SIGNIFICANT = 7 if SINGLE_PRECISION else 8
+MAX_DIGITS = 9
+HISTORY_SIZE = 5
+OPERATOR_SIGNS = {"add": "+", "sub": "-", "mul": "x", "div": "/"}
+
+accumulator = None      # float or None
+pending = None          # "add" / "sub" / "mul" / "div" or None
+entry = ""              # what the user is typing
+last_operator = None    # for repeated equals
+last_operand = None
+error = False
+history = []
+
+
+def strip_zeros(text):
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def format_number(value):
+    if value is None:
+        return "0"
+    if value != value or value in (math.inf, -math.inf):
+        return "Error"
+    magnitude = abs(value)
+    if magnitude == 0:
+        return "0"
+    if magnitude < 1e8 and value == math.floor(value):
+        return str(int(value))
+    if magnitude >= 1e8 or magnitude < 1e-5:
+        spec = "{:." + str(SIGNIFICANT - 1) + "e}"
+        text = spec.format(value)
+        mantissa, exponent = text.split("e")
+        return strip_zeros(mantissa) + "e" + str(int(exponent))
+    exponent = int(math.floor(math.log10(magnitude)))
+    decimals = SIGNIFICANT - 1 - exponent
+    if decimals < 0:
+        decimals = 0
+    text = strip_zeros(("{:." + str(decimals) + "f}").format(value))
+    if text in ("0", "-0"):
+        return "0"
+    return text
+
+
+def entry_value(text):
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def compute(left, operator, right):
+    if operator == "add":
+        result = left + right
+    elif operator == "sub":
+        result = left - right
+    elif operator == "mul":
+        result = left * right
+    else:
+        if right == 0:
+            return None
+        result = left / right
+    if result != result or result in (math.inf, -math.inf):
+        return None
+    return result
+
+
+def show():
+    if error:
+        text = "Error"
+    elif entry:
+        text = "-0" if entry == "-" else entry
+    else:
+        text = format_number(accumulator)
+    lumilang.set("display", text)
+    lumilang.set("op", OPERATOR_SIGNS.get(pending, ""))
+
+
+def show_history():
+    for slot in range(HISTORY_SIZE):
+        text = history[slot] if slot < len(history) else ""
+        lumilang.set("h" + str(slot + 1), text)
+
+
+def fail():
+    global error, accumulator, pending, entry
+    error = True
+    accumulator = None
+    pending = None
+    entry = ""
+    show()
+
+
+def record(value):
+    text = format_number(value)
+    history.insert(0, text)
+    while len(history) > HISTORY_SIZE:
+        history.pop()
+    show_history()
+    lumilang.emit("result", value)   # the server keeps the persistent copy
+
+
+def press_digit(digit):
+    global entry
+    if error:
+        return
+    if entry in ("0", "-0"):
+        entry = entry[:-1]
+    digit_count = len(entry.replace("-", "").replace(".", ""))
+    if digit_count >= MAX_DIGITS:
+        return
+    entry += digit
+    show()
+
+
+def press_dot():
+    global entry
+    if error or "." in entry:
+        return
+    if entry in ("", "-"):
+        entry += "0"
+    entry += "."
+    show()
+
+
+def press_operator(operator):
+    global accumulator, pending, entry
+    if error:
+        return
+    # A minus at the very start begins a negative number.
+    if operator == "sub" and entry == "" and accumulator is None and pending is None:
+        entry = "-"
+        show()
+        return
+    if entry not in ("", "-"):
+        value = entry_value(entry)
+        if pending is not None and accumulator is not None:
+            result = compute(accumulator, pending, value)
+            if result is None:
+                fail()
+                return
+            accumulator = result
+        else:
+            accumulator = value
+    elif accumulator is None:
+        accumulator = 0.0
+    pending = operator
+    entry = ""
+    show()
+
+
+def press_equals():
+    global accumulator, pending, entry, last_operator, last_operand
+    if error:
+        return
+    typed = entry not in ("", "-")
+    if pending is not None:
+        operand = entry_value(entry) if typed else (accumulator or 0.0)
+        result = compute(accumulator or 0.0, pending, operand)
+        last_operator = pending
+        last_operand = operand
+    elif last_operator is not None:
+        base = entry_value(entry) if typed else (accumulator or 0.0)
+        result = compute(base, last_operator, last_operand)
+    elif typed:
+        result = entry_value(entry)
+    else:
+        return
+    pending = None
+    entry = ""
+    if result is None:
+        fail()
+        return
+    accumulator = result
+    show()
+    record(result)
+
+
+def press_clear():
+    global accumulator, pending, entry, last_operator, last_operand, error
+    accumulator = None
+    pending = None
+    entry = ""
+    last_operator = None
+    last_operand = None
+    error = False
+    show()
+
+
+def press_negate():
+    global entry, accumulator
+    if error:
+        return
+    if entry:
+        entry = entry[1:] if entry.startswith("-") else "-" + entry
+    elif pending is not None:
+        entry = "-"
+    elif accumulator is not None:
+        accumulator = -accumulator
+    show()
+
+
+def make_digit_handler(digit):
+    def handler():
+        press_digit(digit)
+    return handler
+
+
+def make_operator_handler(operator):
+    def handler():
+        press_operator(operator)
+    return handler
+
+
+# Restore history the panel still holds in state.
+for slot in range(HISTORY_SIZE):
+    try:
+        stored = lumilang.get("h" + str(slot + 1))
+    except TypeError:
+        stored = None
+    if isinstance(stored, str) and stored:
+        history.append(stored)
+
+# 16 verbs is the documented ceiling: digits, operators, equals and clear first.
+for digit in "0123456789":
+    lumilang.on("d" + digit, make_digit_handler(digit))
+for operator in ("add", "sub", "mul", "div"):
+    lumilang.on(operator, make_operator_handler(operator))
+lumilang.on("eq", press_equals)
+lumilang.on("clr", press_clear)
+# Verbs 17 and 18; a minus typed first still makes a negative number without "neg".
+for verb, handler in (("dot", press_dot), ("neg", press_negate)):
+    try:
+        lumilang.on(verb, handler)
+    except Exception:
+        pass
+
+show()
+show_history()

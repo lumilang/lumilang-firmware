@@ -1,0 +1,210 @@
+import lumilang
+import math
+
+# Categories: name, unit names (index 0 is the base for factors), factor of each unit in base units.
+# Temperature has no factors; it converts through kelvin by formula.
+CATEGORIES = [
+    {"name": "Length", "units": ["m", "km", "ft", "mi"],
+     "factor": {"m": 1.0, "km": 1000.0, "ft": 0.3048, "mi": 1609.344}},
+    {"name": "Mass", "units": ["kg", "g", "lb", "oz"],
+     "factor": {"kg": 1.0, "g": 0.001, "lb": 0.45359237, "oz": 0.028349523}},
+    {"name": "Temp", "units": ["C", "F", "K", "R"], "factor": None},
+    {"name": "Volume", "units": ["L", "mL", "gal", "cup"],
+     "factor": {"L": 1.0, "mL": 0.001, "gal": 3.785411784, "cup": 0.2365882365}},
+]
+TEMPERATURE_INDEX = 2
+MAX_INPUT_CHARS = 9  # single-precision floats hold about 7 digits
+
+category_index = 0
+source_index = 0
+input_text = ""
+
+
+def to_kelvin(value, unit):
+    if unit == "C":
+        return value + 273.15
+    if unit == "F":
+        return (value - 32.0) * 5.0 / 9.0 + 273.15
+    if unit == "R":
+        return value * 5.0 / 9.0
+    return value
+
+
+def from_kelvin(kelvin, unit):
+    if unit == "C":
+        return kelvin - 273.15
+    if unit == "F":
+        return (kelvin - 273.15) * 9.0 / 5.0 + 32.0
+    if unit == "R":
+        return kelvin * 9.0 / 5.0
+    return kelvin
+
+
+def convert(value, source_unit, target_unit):
+    category = CATEGORIES[category_index]
+    if category["factor"] is None:
+        return from_kelvin(to_kelvin(value, source_unit), target_unit)
+    factors = category["factor"]
+    return value * factors[source_unit] / factors[target_unit]
+
+
+def strip_zeros(text):
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def group_thousands(digits):
+    groups = []
+    while len(digits) > 3:
+        groups.append(digits[-3:])
+        digits = digits[:-3]
+    groups.append(digits)
+    groups.reverse()
+    return ",".join(groups)
+
+
+def format_value(value):
+    if value != value:
+        return "error"
+    if value == 0:
+        return "0"
+    negative = value < 0
+    magnitude = abs(value)
+    if magnitude >= 1e9 or magnitude < 1e-4:
+        text = "{:.3e}".format(magnitude)
+        mantissa, exponent = text.split("e")
+        text = strip_zeros(mantissa) + "e" + exponent
+    else:
+        exponent = int(math.floor(math.log10(magnitude)))
+        decimals = 3 - exponent
+        if decimals > 0:
+            text = strip_zeros(("{:." + str(decimals) + "f}").format(magnitude))
+        else:
+            step = 1
+            for _ in range(-decimals):
+                step *= 10
+            text = str(int(magnitude / step + 0.5) * step)
+        if "." in text:
+            whole, fraction = text.split(".")
+            text = group_thousands(whole) + "." + fraction
+        else:
+            text = group_thousands(text)
+    if negative:
+        text = "-" + text
+    return text
+
+
+def input_value():
+    if input_text == "" or input_text == ".":
+        return 0.0
+    try:
+        return float(input_text)
+    except ValueError:
+        return 0.0
+
+
+def target_units():
+    units = CATEGORIES[category_index]["units"]
+    return [unit for unit in units if unit != units[source_index]]
+
+
+def refresh_results():
+    units = CATEGORIES[category_index]["units"]
+    source_unit = units[source_index]
+    value = input_value()
+    targets = target_units()
+    lumilang.set("input", input_text if input_text else "0")
+    lumilang.set("from", source_unit)
+    for slot in range(3):
+        target = targets[slot]
+        lumilang.set("u" + str(slot + 1), target)
+        lumilang.set("r" + str(slot + 1), format_value(convert(value, source_unit, target)))
+
+
+def refresh_tabs():
+    for tab_index in range(len(CATEGORIES)):
+        name = CATEGORIES[tab_index]["name"]
+        if tab_index == category_index:
+            name = "[" + name + "]"
+        lumilang.set("tab" + str(tab_index), name)
+
+
+def save():
+    # Kept in document state (restored at start) and sent to the server.
+    lumilang.set("cat_i", category_index)
+    lumilang.set("src_i", source_index)
+    lumilang.set("saved", input_text)
+    lumilang.emit("save_cat", category_index)
+    lumilang.emit("save_val", input_value())
+
+
+def make_tab_handler(tab_index):
+    def handler():
+        global category_index, source_index
+        if tab_index == category_index:
+            # Tapping the active tab cycles the source unit.
+            source_index = (source_index + 1) % len(CATEGORIES[category_index]["units"])
+        else:
+            category_index = tab_index
+            source_index = 0
+        refresh_tabs()
+        refresh_results()
+        save()
+    return handler
+
+
+def make_digit_handler(digit):
+    def handler():
+        global input_text
+        if len(input_text) >= MAX_INPUT_CHARS:
+            return
+        if input_text == "0":
+            input_text = digit
+        else:
+            input_text += digit
+        refresh_results()
+        save()
+    return handler
+
+
+def on_dot():
+    global input_text
+    if "." in input_text or len(input_text) >= MAX_INPUT_CHARS:
+        return
+    input_text = (input_text if input_text else "0") + "."
+    refresh_results()
+    save()
+
+
+def on_back():
+    global input_text
+    if input_text:
+        input_text = input_text[:-1]
+    refresh_results()
+    save()
+
+
+def restore():
+    global category_index, source_index, input_text
+    saved_category = lumilang.get("cat_i")
+    if isinstance(saved_category, int) and 0 <= saved_category < len(CATEGORIES):
+        category_index = saved_category
+    saved_source = lumilang.get("src_i")
+    if isinstance(saved_source, int) and 0 <= saved_source < len(CATEGORIES[category_index]["units"]):
+        source_index = saved_source
+    saved_text = lumilang.get("saved")
+    if isinstance(saved_text, str) and len(saved_text) <= MAX_INPUT_CHARS:
+        input_text = saved_text
+
+
+for tab_number in range(len(CATEGORIES)):
+    lumilang.on("tab" + str(tab_number), make_tab_handler(tab_number))
+for digit_number in range(10):
+    lumilang.on("k" + str(digit_number), make_digit_handler(str(digit_number)))
+lumilang.on("kdot", on_dot)
+lumilang.on("kback", on_back)
+
+restore()
+refresh_tabs()
+refresh_results()

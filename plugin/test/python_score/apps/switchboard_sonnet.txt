@@ -1,0 +1,117 @@
+import lumilang
+import json
+
+# name -> host. Dict order is hash order, so the order is fixed by sorting the names.
+CONFIG = {
+    "plug1": "192.168.1.51",
+    "plug2": "192.168.1.52",
+    "plug3": "192.168.1.53",
+    "plug4": "192.168.1.54",
+    "plug5": "192.168.1.55",
+    "plug6": "192.168.1.56",
+}
+FRIENDLY_NAMES = ["Lamp", "Heater", "Fan", "TV", "Kettle", "Router", "Washer", "Desk"]
+
+POLL_MS = 10000
+REQUEST_TIMEOUT_MS = 2000
+
+plug_names = sorted(CONFIG)
+plug_count = len(plug_names)
+is_on = [None] * plug_count     # True / False / None = unreachable or unknown
+power_watts = [None] * plug_count
+alias_index = [0] * plug_count  # 0 = config name, k = FRIENDLY_NAMES[k - 1]
+
+
+def display_name(plug_index):
+    index = alias_index[plug_index]
+    if index == 0:
+        return plug_names[plug_index]
+    return FRIENDLY_NAMES[index - 1]
+
+
+def http_get_json(host, path):
+    response = lumilang.http.request("GET", "http://" + host + path,
+                                  timeout_ms=REQUEST_TIMEOUT_MS)
+    try:
+        if response.status != 200:
+            raise OSError("status")
+        chunks = []
+        while True:
+            chunk = response.read(256)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    return json.loads(str(b"".join(chunks), "utf-8"))
+
+
+def fetch_plug(plug_index, path="/relay/0"):
+    # True when the plug answered, False when it timed out or sent garbage.
+    host = CONFIG[plug_names[plug_index]]
+    try:
+        reply = http_get_json(host, path)
+        is_on[plug_index] = bool(reply.get("ison"))
+        power_watts[plug_index] = float(reply.get("power", 0))
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        is_on[plug_index] = None
+        power_watts[plug_index] = None
+        return False
+
+
+def publish_screen():
+    total = 0.0
+    values = {}
+    for plug_index in range(plug_count):
+        watts = power_watts[plug_index]
+        if is_on[plug_index] is None or watts is None:
+            text = "--"
+        else:
+            total += watts
+            text = ("ON  " if is_on[plug_index] else "OFF ") + "{:.1f} W".format(watts)
+        values["s%d" % plug_index] = text
+    values["total"] = "Total {:.1f} W".format(total)
+    lumilang.set(**values)  # 7 keys, under the 16 per handler limit
+
+
+def poll():
+    for plug_index in range(plug_count):  # one transfer at a time
+        fetch_plug(plug_index)
+    publish_screen()
+
+
+def make_toggle(plug_index):
+    def toggle():
+        wanted = "off" if is_on[plug_index] else "on"
+        host = CONFIG[plug_names[plug_index]]
+        try:
+            http_get_json(host, "/relay/0?turn=" + wanted)
+        except (OSError, ValueError):
+            pass
+        fetch_plug(plug_index)  # refresh this plug
+        publish_screen()
+    return toggle
+
+
+def make_rename(plug_index):
+    def rename():
+        alias_index[plug_index] = (alias_index[plug_index] + 1) % (len(FRIENDLY_NAMES) + 1)
+        lumilang.set("ai%d" % plug_index, alias_index[plug_index])  # persistent key
+        lumilang.set("n%d" % plug_index, display_name(plug_index))
+    return rename
+
+
+# restore saved names, then show them
+initial = {}
+for plug_index in range(plug_count):
+    saved = lumilang.get("ai%d" % plug_index)
+    if isinstance(saved, int) and 0 <= saved <= len(FRIENDLY_NAMES):
+        alias_index[plug_index] = saved
+    initial["n%d" % plug_index] = display_name(plug_index)
+    lumilang.on("tog%d" % plug_index, make_toggle(plug_index))
+    lumilang.on("ren%d" % plug_index, make_rename(plug_index))
+lumilang.set(**initial)  # 6 keys
+
+lumilang.every(POLL_MS, poll)
+poll()

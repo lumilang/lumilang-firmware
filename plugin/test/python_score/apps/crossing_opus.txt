@@ -1,0 +1,142 @@
+import lumilang
+
+# Transition table: state -> (duration in seconds, next state).
+# car_green's duration is its minimum; it leaves only when a walk request is pending.
+TABLE = {
+    "car_green":     (10, "car_yellow"),
+    "car_yellow":    (3,  "car_red"),
+    "car_red":       (2,  "walk"),
+    "walk":          (7,  "walk_flash"),
+    "walk_flash":    (5,  "back_to_green"),
+    "back_to_green": (2,  "car_green"),
+}
+
+# Lamp colours per state: (car red, car yellow, car green, pedestrian walk lamp)
+ON_RED = "#ff3030"
+ON_YELLOW = "#ffc000"
+ON_GREEN = "#30e040"
+OFF = "#303030"
+LAMPS = {
+    "car_green":     (OFF, OFF, ON_GREEN, OFF),
+    "car_yellow":    (OFF, ON_YELLOW, OFF, OFF),
+    "car_red":       (ON_RED, OFF, OFF, OFF),
+    "walk":          (ON_RED, OFF, OFF, ON_GREEN),
+    "walk_flash":    (ON_RED, OFF, OFF, ON_GREEN),
+    "back_to_green": (ON_RED, ON_YELLOW, OFF, OFF),
+}
+# Short names keep one log line under the 21-character state value limit.
+SHORT = {
+    "car_green": "green",
+    "car_yellow": "yellow",
+    "car_red": "red",
+    "walk": "walk",
+    "walk_flash": "flash",
+    "back_to_green": "back",
+}
+LOG_SIZE = 8
+
+state = "car_green"
+in_state = 0          # seconds spent in the current state
+clock = 0             # seconds since the script started (no wall clock on the panel)
+requested = False
+log = []
+sent = {}             # last value set per key, so a handler sets only what changed
+
+day = 0
+cycles = 0
+# "Persistent" counter: read back whatever the document state holds at start.
+stored_day = lumilang.get("cycles_day")
+stored_cycles = lumilang.get("cycles")
+if isinstance(stored_day, int) and stored_day == day and isinstance(stored_cycles, int):
+    cycles = stored_cycles
+
+
+def put(key, value):
+    if sent.get(key) != value:
+        sent[key] = value
+        lumilang.set(key, value)
+
+
+def stamp():
+    seconds = clock % 86400
+    return "{:02d}:{:02d}:{:02d}".format(seconds // 3600, (seconds // 60) % 60, seconds % 60)
+
+
+def show_log():
+    for slot in range(LOG_SIZE):
+        put("log" + str(slot), log[slot] if slot < len(log) else "")
+
+
+def countdown():
+    duration = TABLE[state][0]
+    remaining = duration - in_state
+    if state == "car_green" and not requested:
+        return max(0, remaining)
+    return max(0, remaining)
+
+
+def show():
+    lamps = LAMPS[state]
+    walk_lamp = lamps[3]
+    if state == "walk_flash" and in_state % 2 == 1:
+        walk_lamp = OFF
+    put("state", state)
+    put("cd", countdown())
+    put("cr", lamps[0])
+    put("cy", lamps[1])
+    put("cg", lamps[2])
+    put("pw", walk_lamp)
+    put("req", "waiting" if requested else "")
+
+
+def enter(next_state):
+    global state, in_state, cycles
+    old = state
+    state = next_state
+    in_state = 0
+    line = stamp() + " " + SHORT[old] + ">" + SHORT[next_state]
+    log.insert(0, line)
+    if len(log) > LOG_SIZE:
+        log.pop()
+    if old == "back_to_green" and next_state == "car_green":
+        cycles += 1
+        put("cycles", cycles)
+        put("cycles_day", day)
+        lumilang.emit("cycle", cycles)   # the server may keep it across restarts
+    show_log()
+
+
+def tick():
+    global in_state, clock, requested, day, cycles
+    clock += 1
+    in_state += 1
+    today = clock // 86400
+    if today != day:
+        day = today
+        cycles = 0
+        put("cycles", cycles)
+        put("cycles_day", day)
+    duration, next_state = TABLE[state]
+    if state == "car_green":
+        if requested and in_state >= duration:
+            requested = False
+            enter(next_state)
+    elif in_state >= duration:
+        enter(next_state)
+    show()
+
+
+def walk_request():
+    global requested
+    if state == "car_green" or state == "back_to_green":
+        requested = True
+        put("req", "waiting")
+
+
+lumilang.on("walk", walk_request)
+lumilang.every(1000, tick)
+
+put("cycles", cycles)
+put("cycles_day", day)
+show_log()
+show()

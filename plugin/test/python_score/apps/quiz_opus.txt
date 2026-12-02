@@ -1,0 +1,125 @@
+import lumilang
+
+# Ten questions. Display strings are kept short: a state value holds 21 bytes of text at most,
+# so each question is split over two lines (q1, q2) and each answer fits one button label.
+QUESTIONS = [
+    {"q": ["Largest planet in", "the solar system?"], "a": ["Jupiter", "Saturn", "Neptune", "Earth"], "ok": 0},
+    {"q": ["How many legs does", "a spider have?"], "a": ["6", "8", "10", "12"], "ok": 1},
+    {"q": ["Chemical symbol", "for gold?"], "a": ["Ag", "Gd", "Au", "Go"], "ok": 2},
+    {"q": ["Boiling point of", "water at sea level?"], "a": ["90 C", "100 C", "110 C", "120 C"], "ok": 1},
+    {"q": ["Which ocean is", "the largest?"], "a": ["Atlantic", "Indian", "Arctic", "Pacific"], "ok": 3},
+    {"q": ["How many minutes", "are in a day?"], "a": ["1440", "1240", "1600", "960"], "ok": 0},
+    {"q": ["Fastest land", "animal?"], "a": ["Lion", "Cheetah", "Horse", "Gazelle"], "ok": 1},
+    {"q": ["Square root", "of 144?"], "a": ["11", "14", "12", "16"], "ok": 2},
+    {"q": ["Which gas do", "plants absorb?"], "a": ["Oxygen", "Nitrogen", "Helium", "CO2"], "ok": 3},
+    {"q": ["How many sides", "has a hexagon?"], "a": ["5", "6", "7", "8"], "ok": 1},
+]
+COUNT = len(QUESTIONS)
+
+# No random module: a small LCG (ZX81 constants) keeps every product inside 31-bit integers.
+seed = lumilang.uptime() % 65537
+def rand_below(limit):
+    global seed
+    seed = (seed * 75 + 74) % 65537
+    return seed % limit
+
+order = []
+position = 0
+score = 0
+streak = 0
+best_streak = 0
+finished = False
+
+best = lumilang.get("best")
+if not isinstance(best, int):
+    best = 0
+
+def shuffle_order():
+    global order
+    order = list(range(COUNT))
+    index = COUNT - 1
+    while index > 0:
+        swap = rand_below(index + 1)
+        order[index], order[swap] = order[swap], order[index]
+        index -= 1
+
+def show_question():
+    question = QUESTIONS[order[position]]
+    answers = question["a"]
+    lumilang.set(
+        q1=question["q"][0],
+        q2=question["q"][1],
+        a0=answers[0], a1=answers[1], a2=answers[2], a3=answers[3],
+        progress="Q " + str(position + 1) + " of " + str(COUNT),
+        score=score,
+        streak=streak,
+    )
+
+def show_final():
+    lumilang.set(
+        q1="Game over!",
+        q2="Score " + str(score) + " of " + str(COUNT),
+        a0="Play again", a1="Play again", a2="Play again", a3="Play again",
+        progress="Best " + str(best) + " of " + str(COUNT),
+        feedback="Best streak " + str(best_streak),
+        score=score,
+        streak=streak,
+        best=best,
+    )
+
+def new_game():
+    global position, score, streak, best_streak, finished
+    shuffle_order()
+    position = 0
+    score = 0
+    streak = 0
+    best_streak = 0
+    finished = False
+    lumilang.set(feedback="Pick an answer")
+    show_question()
+
+def answer(choice):
+    global position, score, streak, best_streak, finished, best
+    if finished:
+        new_game()
+        return
+    question = QUESTIONS[order[position]]
+    if choice == question["ok"]:
+        score += 1
+        streak += 1
+        if streak > best_streak:
+            best_streak = streak
+        lumilang.set(feedback="Right!")
+    else:
+        streak = 0
+        lumilang.set(feedback="No: " + question["a"][question["ok"]])
+    position += 1
+    if position >= COUNT:
+        finished = True
+        if score > best:
+            best = score
+            lumilang.emit("best_score", best)  # let the server keep it too
+        show_final()
+    else:
+        show_question()
+
+def on_answer_0():
+    answer(0)
+
+def on_answer_1():
+    answer(1)
+
+def on_answer_2():
+    answer(2)
+
+def on_answer_3():
+    answer(3)
+
+lumilang.on("ans0", on_answer_0)
+lumilang.on("ans1", on_answer_1)
+lumilang.on("ans2", on_answer_2)
+lumilang.on("ans3", on_answer_3)
+lumilang.on("restart", new_game)
+
+lumilang.set(best=best)
+new_game()

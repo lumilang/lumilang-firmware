@@ -1,0 +1,176 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.30/light"
+STEP = 10
+DEBOUNCE_MS = 400
+RETRY_MS = 2000
+POLL_MS = 5000
+OFFLINE_AFTER = 3
+BAR_CELLS = 10
+WRAP_MASK = 0x3FFFFFFF  # uptime wraps at 2**30
+
+PRESETS = {
+    "reading": {"on": True, "brightness": 100, "color_temp": 4000},
+    "relax": {"on": True, "brightness": 50, "color_temp": 2700},
+    "night": {"on": True, "brightness": 10, "color_temp": 2200},
+}
+
+light = {"on": False, "brightness": 0, "color_temp": 0}
+known = False          # at least one good read
+failures = 0
+pending = {}           # fields waiting to be sent
+pending_since = 0
+pending_wait = DEBOUNCE_MS
+
+
+def elapsed(since):
+    return (lumilang.uptime() - since) & WRAP_MASK
+
+
+def read_all(response):
+    chunks = []
+    while True:
+        chunk = response.read(512)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def call(method, body=None):
+    headers = None
+    if body is not None:
+        headers = {"Content-Type": "application/json"}
+    response = lumilang.http.request(method, URL, headers=headers, body=body, timeout_ms=4000)
+    try:
+        status = response.status
+        data = read_all(response)
+    finally:
+        response.close()
+    if status < 200 or status >= 300:
+        raise OSError("HTTP " + str(status))
+    return data
+
+
+def bar(level):
+    filled = (level * BAR_CELLS + 50) // 100
+    filled = max(0, min(BAR_CELLS, filled))
+    return "█" * filled + "░" * (BAR_CELLS - filled)
+
+
+def show():
+    level = light["brightness"]
+    if failures >= OFFLINE_AFTER:
+        status = "offline"
+    elif not known:
+        status = "connecting"
+    elif pending:
+        status = "sending"
+    else:
+        status = "online"
+    power = "On" if light["on"] else "Off"
+    lumilang.set(
+        status=status,
+        power=power,
+        toggle_text="Turn off" if light["on"] else "Turn on",
+        brightness=f"{level}%",
+        temp=f"{light['color_temp']} K",
+        bar=bar(level if light["on"] else 0),
+        summary=f"{power}  {level}%  {light['color_temp']} K",
+    )
+
+
+def note_failure():
+    global failures
+    failures += 1
+    show()
+
+
+def queue(fields):
+    global pending_since, pending_wait
+    for key in fields:
+        light[key] = fields[key]
+        pending[key] = fields[key]
+    pending_since = lumilang.uptime()
+    pending_wait = DEBOUNCE_MS
+    show()
+
+
+def flush():
+    # Runs every 100 ms; sends only the last value once taps have stopped for 400 ms.
+    global failures, pending_since, pending_wait
+    if not pending or elapsed(pending_since) < pending_wait:
+        return
+    sending = {}
+    for key in pending:
+        sending[key] = pending[key]
+    try:
+        call("POST", json.dumps(sending))
+    except (OSError, ValueError):
+        pending_since = lumilang.uptime()
+        pending_wait = RETRY_MS
+        note_failure()
+        return
+    # Drop only what was sent and not changed again meanwhile.
+    for key in sending:
+        if key in pending and pending[key] == sending[key]:
+            del pending[key]
+    failures = 0
+    show()
+
+
+def poll():
+    global failures, known
+    if pending:
+        return  # a local change wins until it is sent
+    try:
+        data = json.loads(str(call("GET"), "utf-8"))
+    except (OSError, ValueError):
+        note_failure()
+        return
+    if not isinstance(data, dict):
+        note_failure()
+        return
+    if pending:
+        return
+    if "on" in data:
+        light["on"] = bool(data["on"])
+    if "brightness" in data:
+        light["brightness"] = max(0, min(100, int(data["brightness"])))
+    if "color_temp" in data:
+        light["color_temp"] = int(data["color_temp"])
+    known = True
+    failures = 0
+    show()
+
+
+def toggle():
+    queue({"on": not light["on"]})
+
+
+def brighter():
+    queue({"brightness": min(100, light["brightness"] + STEP)})
+
+
+def dimmer():
+    queue({"brightness": max(0, light["brightness"] - STEP)})
+
+
+def make_preset(name):
+    def apply():
+        queue(PRESETS[name])
+    return apply
+
+
+lumilang.on("toggle", toggle)
+lumilang.on("plus", brighter)
+lumilang.on("minus", dimmer)
+for preset_name in PRESETS:
+    lumilang.on(preset_name, make_preset(preset_name))
+
+lumilang.every(100, flush)
+lumilang.every(POLL_MS, poll)
+
+show()
+poll()

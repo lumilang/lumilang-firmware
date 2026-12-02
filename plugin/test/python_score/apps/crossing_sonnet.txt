@@ -1,0 +1,115 @@
+import lumilang
+
+# state -> (duration seconds or None = wait for request, next state)
+TABLE = {
+    "car_green":     (None, "car_yellow"),
+    "car_yellow":    (3,    "car_red"),
+    "car_red":       (2,    "walk"),
+    "walk":          (8,    "walk_flash"),
+    "walk_flash":    (4,    "back_to_green"),
+    "back_to_green": (2,    "car_green"),
+}
+MIN_GREEN = 10
+LOG_SIZE = 8
+
+OFF = "#444444"
+RED, YEL, GRN = "#ff3030", "#ffd020", "#30d050"
+
+state = "car_green"
+elapsed = 0          # seconds in the current state
+clock = 0            # seconds since app start (own counter, no wrap)
+requested = False
+log = []
+cycles = lumilang.get("cycles")
+if cycles is None:
+    cycles = 0
+
+
+def stamp():
+    return "{:02d}:{:02d}".format((clock // 60) % 100, clock % 60)
+
+
+def lamps(flash_on=True):
+    car_r = RED if state in ("car_red", "walk", "walk_flash") else OFF
+    car_y = YEL if state == "car_yellow" else OFF
+    car_g = GRN if state in ("car_green", "back_to_green") else OFF
+    if state == "walk" or (state == "walk_flash" and flash_on):
+        ped = GRN
+    else:
+        ped = OFF
+    return car_r, car_y, car_g, ped
+
+
+def remaining():
+    dur = TABLE[state][0]
+    if dur is None:
+        if requested:
+            return max(0, MIN_GREEN - elapsed)
+        return 0
+    return max(0, dur - elapsed)
+
+
+def publish(transition):
+    car_r, car_y, car_g, ped = lamps()
+    values = {
+        "state": state,
+        "left": remaining(),
+        "car_r": car_r,
+        "car_y": car_y,
+        "car_g": car_g,
+        "ped": ped,
+        "req": 1 if requested else 0,
+        "cycles": cycles,
+    }
+    if transition:
+        for slot in range(LOG_SIZE):
+            values["log" + str(slot)] = log[slot] if slot < len(log) else ""
+    lumilang.set(**values)
+
+
+def enter(new_state):
+    global state, elapsed, requested, cycles
+    if new_state == "car_green" and state == "back_to_green":
+        cycles += 1
+        lumilang.emit("cycles", cycles)       # server persists the per-day count
+    state = new_state
+    elapsed = 0
+    if new_state == "walk":
+        requested = False
+    log.insert(0, stamp() + " " + new_state)   # at most 19 chars
+    del log[LOG_SIZE:]
+    publish(True)
+
+
+def tick():
+    global clock, elapsed
+    clock += 1
+    elapsed += 1
+    dur, nxt = TABLE[state]
+    if dur is None:
+        if requested and elapsed >= MIN_GREEN:
+            enter(nxt)
+            return
+    elif elapsed >= dur:
+        enter(nxt)
+        return
+    if state == "walk_flash":
+        lumilang.set(left=remaining(), ped=lamps(elapsed % 2 == 0)[3])
+    else:
+        lumilang.set("left", remaining())
+
+
+def walk_button():
+    global requested
+    if state == "car_green" and not requested:
+        requested = True
+        lumilang.set(req=1, left=remaining())
+    elif state != "car_green":
+        # request while the cycle is running is remembered for the next green
+        if not requested and state in ("car_yellow", "car_red", "back_to_green"):
+            pass
+
+
+lumilang.on("walk", walk_button)
+lumilang.every(1000, tick)
+enter("car_green")

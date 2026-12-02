@@ -1,0 +1,277 @@
+import lumilang
+
+# Weekly alarm schedule.
+# Each alarm is one state key "a0".."a3" holding a compact string
+# "<daymask>,<minute>,<on>,<label>"  e.g. "62,405,1,Work" (Mon..Fri, 06:45, on).
+# A document script may only set 23 bytes of JSON per value, so the
+# {"days":[...],"time":"06:45","label":"Work","on":true} list is stored
+# one alarm per key in this packed form instead of one JSON key.
+
+SLOTS = 4
+DAY_LETTERS = "MTWTFSS"          # index 0 = Monday (weekday 1)
+WEEK = 7 * 1440
+
+alarms = []                      # list of [mask, minute, on, label]
+selected = 0
+day_cursor = 1                   # 1..7, Monday = 1
+ringing = -1
+last_fire = -1                   # week minute that last fired
+last_next = None
+base_week_minute = -1            # clock fallback: last known week minute
+base_uptime = 0
+
+
+def decode(text):
+    try:
+        parts = text.split(",", 3)
+        mask = int(parts[0]) & 0xFE
+        minute = int(parts[1]) % 1440
+        on = parts[2] == "1"
+        label = parts[3] if len(parts) > 3 else "Alarm"
+        return [mask, minute, on, label]
+    except Exception:
+        return None
+
+
+def encode(alarm):
+    text = "{},{},{},{}".format(alarm[0], alarm[1], 1 if alarm[2] else 0, alarm[3])
+    return text[:21]
+
+
+def days_to_mask(days):
+    mask = 0
+    for day in days:
+        if 1 <= day <= 7:
+            mask |= 1 << day
+    return mask
+
+
+def load():
+    global alarms
+    alarms = []
+    for slot in range(SLOTS):
+        value = None
+        try:
+            value = lumilang.get("a" + str(slot))
+        except TypeError:
+            value = None
+        if isinstance(value, str):
+            alarm = decode(value)
+            if alarm:
+                alarms.append(alarm)
+    if not alarms:
+        alarms = [
+            [days_to_mask([1, 2, 3, 4, 5]), 6 * 60 + 45, True, "Work"],
+            [days_to_mask([6, 7]), 9 * 60, False, "Weekend"],
+        ]
+        for slot in range(len(alarms)):
+            save(slot)
+
+
+def save(slot):
+    lumilang.set("a" + str(slot), encode(alarms[slot]))
+    lumilang.emit("saved", slot)
+
+
+def hhmm(minute):
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+def day_string(mask):
+    out = ""
+    for day in range(1, 8):
+        out += DAY_LETTERS[day - 1] if mask & (1 << day) else "-"
+    return out
+
+
+def parse_clock(text):
+    try:
+        parts = text.split(":")
+        return int(parts[0]) * 60 + int(parts[1])
+    except Exception:
+        return -1
+
+
+def now_week_minute():
+    # Panel clock: state keys "weekday" (1=Mon..7=Sun) and "clock" ("HH:MM[:SS]").
+    global base_week_minute, base_uptime
+    weekday = lumilang.get("weekday")
+    clock = lumilang.get("clock")
+    if isinstance(weekday, int) and 1 <= weekday <= 7 and isinstance(clock, str):
+        minute = parse_clock(clock)
+        if minute >= 0:
+            value = (weekday - 1) * 1440 + minute
+            base_week_minute = value
+            base_uptime = lumilang.uptime()
+            return value
+    if base_week_minute < 0:
+        return -1
+    elapsed = (lumilang.uptime() - base_uptime) % (1 << 30)
+    return (base_week_minute + elapsed // 60000) % WEEK
+
+
+def minutes_until(alarm, now):
+    best = -1
+    for day in range(1, 8):
+        if alarm[0] & (1 << day):
+            delta = ((day - 1) * 1440 + alarm[1] - now) % WEEK
+            if delta == 0:
+                delta = WEEK
+            if best < 0 or delta < best:
+                best = delta
+    return best
+
+
+def next_text(now):
+    if now < 0:
+        return "Clock not set"
+    best = -1
+    best_label = ""
+    for alarm in alarms:
+        if alarm[2]:
+            delta = minutes_until(alarm, now)
+            if delta > 0 and (best < 0 or delta < best):
+                best = delta
+                best_label = alarm[3]
+    if best < 0:
+        return "No alarm on"
+    days = best // 1440
+    hours = (best % 1440) // 60
+    minutes = best % 60
+    if days:
+        span = f"{days}d {hours}h"
+    elif hours:
+        span = f"{hours}h {minutes}m"
+    else:
+        span = f"{minutes}m"
+    return (best_label[:8] + " in " + span)[:21]
+
+
+def refresh_rows():
+    # at most 4 row texts + 4 flags + 3 editor keys = 11 keys
+    for slot in range(SLOTS):
+        if slot < len(alarms):
+            alarm = alarms[slot]
+            mark = ">" if slot == selected else " "
+            text = mark + alarm[3][:6] + " " + hhmm(alarm[1]) + " " + day_string(alarm[0])
+            lumilang.set("r" + str(slot), text[:21])
+            lumilang.set("o" + str(slot), alarm[2])
+        else:
+            lumilang.set("r" + str(slot), "")
+            lumilang.set("o" + str(slot), False)
+    refresh_editor()
+
+
+def refresh_editor():
+    if selected < len(alarms):
+        alarm = alarms[selected]
+        lumilang.set("edit_time", hhmm(alarm[1]))
+        lumilang.set("edit_days", day_string(alarm[0]))
+        state = "on" if alarm[0] & (1 << day_cursor) else "off"
+        lumilang.set("edit_day", DAY_LETTERS[day_cursor - 1] + str(day_cursor) + " " + state)
+
+
+def refresh_next(now):
+    global last_next
+    text = next_text(now)
+    if text != last_next:
+        last_next = text
+        lumilang.set("next", text)
+
+
+def tick():
+    global ringing, last_fire
+    now = now_week_minute()
+    if now >= 0 and now != last_fire:
+        weekday = now // 1440 + 1
+        minute = now % 1440
+        for slot in range(len(alarms)):
+            alarm = alarms[slot]
+            if alarm[2] and alarm[1] == minute and alarm[0] & (1 << weekday):
+                last_fire = now          # fires once per minute
+                ringing = slot
+                lumilang.set(ringing=True, ring_text=alarm[3][:21])
+                lumilang.emit("ring", slot)
+                break
+    refresh_next(now)
+
+
+def stop():
+    global ringing
+    if ringing >= 0:
+        ringing = -1
+        lumilang.set(ringing=False, ring_text="")
+
+
+def make_toggle(slot):
+    def handler():
+        global selected
+        if slot < len(alarms):
+            alarms[slot][2] = not alarms[slot][2]
+            selected = slot
+            save(slot)
+            refresh_rows()
+            refresh_next(now_week_minute())
+    return handler
+
+
+def make_select(slot):
+    def handler():
+        global selected
+        if slot < len(alarms):
+            selected = slot
+            refresh_rows()
+    return handler
+
+
+def change_time(step):
+    if selected < len(alarms):
+        alarm = alarms[selected]
+        alarm[1] = ((alarm[1] // 5) * 5 + step) % 1440
+        save(selected)
+        refresh_rows()
+        refresh_next(now_week_minute())
+
+
+def time_up():
+    change_time(5)
+
+
+def time_down():
+    change_time(-5)
+
+
+def day_next():
+    global day_cursor
+    day_cursor = day_cursor % 7 + 1
+    refresh_editor()
+
+
+def day_prev():
+    global day_cursor
+    day_cursor = (day_cursor + 5) % 7 + 1
+    refresh_editor()
+
+
+def day_toggle():
+    if selected < len(alarms):
+        alarms[selected][0] ^= 1 << day_cursor
+        save(selected)
+        refresh_rows()
+        refresh_next(now_week_minute())
+
+
+load()
+for slot_index in range(SLOTS):
+    lumilang.on("t" + str(slot_index), make_toggle(slot_index))
+    lumilang.on("s" + str(slot_index), make_select(slot_index))
+lumilang.on("tp", time_up)
+lumilang.on("tm", time_down)
+lumilang.on("dp", day_next)
+lumilang.on("dm", day_prev)
+lumilang.on("dt", day_toggle)
+lumilang.on("stop", stop)           # 14 verbs of 16
+lumilang.set(ringing=False, ring_text="")
+refresh_rows()
+refresh_next(now_week_minute())
+lumilang.every(1000, tick)

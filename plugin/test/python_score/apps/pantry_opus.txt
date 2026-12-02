@@ -1,0 +1,251 @@
+import lumilang
+import json
+
+# Pantry inventory. Items: {"name","category","qty","expires":"YYYY-MM-DD"}.
+# Values a document script may set are at most 21 characters, so each table row
+# is its own key (r0..r7) and the table is paged 8 rows at a time.
+
+ROWS = 8
+WIDTH = 21
+SOON_DAYS = 7
+LOW_QTY = 2
+
+DEFAULT_ITEMS = [
+    {"name": "Milk", "category": "Dairy", "qty": 2, "expires": "2026-12-05"},
+    {"name": "Yogurt", "category": "Dairy", "qty": 1, "expires": "2026-12-04"},
+    {"name": "Cheddar", "category": "Dairy", "qty": 3, "expires": "2027-01-10"},
+    {"name": "Rice", "category": "Dry", "qty": 1, "expires": "2027-06-01"},
+    {"name": "Pasta", "category": "Dry", "qty": 4, "expires": "2027-03-15"},
+    {"name": "Flour", "category": "Dry", "qty": 1, "expires": "2027-02-01"},
+    {"name": "Apples", "category": "Fruit", "qty": 6, "expires": "2026-12-08"},
+    {"name": "Bananas", "category": "Fruit", "qty": 1, "expires": "2026-12-03"},
+    {"name": "Beans", "category": "Cans", "qty": 5, "expires": "2028-01-01"},
+    {"name": "Tomatoes", "category": "Cans", "qty": 1, "expires": "2027-09-01"},
+]
+
+items = []
+view = "cat"
+page = 0
+rows = []          # list of (text, item index or None)
+
+
+def load_items():
+    global items
+    raw = None
+    try:
+        raw = lumilang.get("pantry")
+    except TypeError:
+        raw = None
+    if isinstance(raw, str) and raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, list):
+                items = data
+                return
+        except ValueError:
+            pass
+    items = [dict(entry) for entry in DEFAULT_ITEMS]
+
+
+def save_items():
+    # Persists only when the platform accepts a value this long; otherwise the
+    # list lives in script memory for this run.
+    try:
+        lumilang.set("pantry", json.dumps(items))
+    except (ValueError, TypeError, OSError, MemoryError):
+        pass
+
+
+def pad(text, width):
+    text = str(text)
+    if len(text) >= width:
+        return text[:width]
+    return text + " " * (width - len(text))
+
+
+def rpad(text, width):
+    text = str(text)
+    if len(text) >= width:
+        return text[:width]
+    return " " * (width - len(text)) + text
+
+
+def days_from_civil(year, month, day):
+    # Days since 1970-01-01; fits 31-bit ints.
+    if month <= 2:
+        year -= 1
+    era = year // 400
+    year_of_era = year - era * 400
+    month_shift = month + 9 if month <= 2 else month - 3
+    day_of_year = (153 * month_shift + 2) // 5 + day - 1
+    day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year
+    return era * 146097 + day_of_era - 719468
+
+
+def parse_date(text):
+    try:
+        parts = text.split("-")
+        return days_from_civil(int(parts[0]), int(parts[1]), int(parts[2]))
+    except (ValueError, IndexError, AttributeError):
+        return None
+
+
+def today_days():
+    # The panel exposes no calendar to scripts; the document's state key
+    # "today" (YYYY-MM-DD, set by the server) supplies the date.
+    value = None
+    try:
+        value = lumilang.get("today")
+    except TypeError:
+        value = None
+    if isinstance(value, str):
+        days = parse_date(value)
+        if days is not None:
+            return days
+    return parse_date("2026-12-02")
+
+
+def short_date(text):
+    return text[5:10] if isinstance(text, str) and len(text) >= 10 else "?"
+
+
+def build_category_rows():
+    groups = {}
+    for index in range(len(items)):
+        item = items[index]
+        category = item.get("category", "Other")
+        if category not in groups:
+            groups[category] = []
+        groups[category].append(index)
+    result = []
+    names = list(groups.keys())
+    names.sort()
+    for category in names:
+        members = groups[category]
+        members.sort(key=lambda member: items[member]["name"])
+        subtotal = 0
+        for member in members:
+            subtotal += items[member]["qty"]
+        result.append((pad(category.upper(), 14) + " =" + rpad(subtotal, 4), None))
+        for member in members:
+            item = items[member]
+            text = " " + pad(item["name"], 10) + " " + rpad(item["qty"], 3) + " " + short_date(item["expires"])
+            result.append((text, member))
+    if not result:
+        result.append(("(pantry is empty)", None))
+    return result
+
+
+def build_expiring_rows():
+    today = today_days()
+    soon = []
+    for index in range(len(items)):
+        days = parse_date(items[index].get("expires", ""))
+        if days is not None and days - today <= SOON_DAYS:
+            soon.append((days, items[index]["name"], index))
+    soon.sort()
+    result = [(pad("Item", 10) + " Qty  Days", None)]
+    for days, name, index in soon:
+        left = days - today
+        when = "past" if left < 0 else str(left) + "d"
+        text = pad(name, 10) + " " + rpad(items[index]["qty"], 3) + " " + rpad(when, 5)
+        result.append((text, index))
+    if len(result) == 1:
+        result.append(("(nothing expiring)", None))
+    return result
+
+
+def build_low_rows():
+    low = []
+    for index in range(len(items)):
+        if items[index]["qty"] < LOW_QTY:
+            low.append((items[index]["name"], index))
+    low.sort()
+    result = [(pad("Item", 10) + " Qty Categ", None)]
+    for name, index in low:
+        item = items[index]
+        text = pad(name, 10) + " " + rpad(item["qty"], 3) + " " + pad(item.get("category", ""), 5)
+        result.append((text, index))
+    if len(result) == 1:
+        result.append(("(stock is fine)", None))
+    return result
+
+
+TITLES = {"cat": "By category", "soon": "Expiring in 7 days", "low": "Low stock (<2)"}
+
+
+def refresh():
+    global rows, page
+    if view == "cat":
+        rows = build_category_rows()
+    elif view == "soon":
+        rows = build_expiring_rows()
+    else:
+        rows = build_low_rows()
+    page_count = (len(rows) + ROWS - 1) // ROWS
+    if page_count < 1:
+        page_count = 1
+    if page >= page_count:
+        page = page_count - 1
+    if page < 0:
+        page = 0
+    lumilang.set("title", TITLES[view])
+    lumilang.set("page", "{}/{}".format(page + 1, page_count))
+    start = page * ROWS
+    for slot in range(ROWS):
+        position = start + slot
+        text = rows[position][0] if position < len(rows) else ""
+        lumilang.set("r" + str(slot), pad(text, WIDTH))
+
+
+def tap_row(slot):
+    position = page * ROWS + slot
+    if position >= len(rows):
+        return
+    index = rows[position][1]
+    if index is None or index >= len(items):
+        return
+    item = items[index]
+    item["qty"] = item["qty"] - 1
+    if item["qty"] <= 0:
+        items.pop(index)
+    save_items()
+    refresh()
+
+
+def make_tap(slot):
+    def handler():
+        tap_row(slot)
+    return handler
+
+
+def make_view(name):
+    def handler():
+        global view, page
+        view = name
+        page = 0
+        refresh()
+    return handler
+
+
+def next_page():
+    global page
+    page += 1
+    refresh()
+
+
+def previous_page():
+    global page
+    page -= 1
+    refresh()
+
+
+load_items()
+lumilang.on("view_cat", make_view("cat"))
+lumilang.on("view_soon", make_view("soon"))
+lumilang.on("view_low", make_view("low"))
+lumilang.on("next", next_page)
+lumilang.on("prev", previous_page)
+for slot_number in range(ROWS):
+    lumilang.on("t" + str(slot_number), make_tap(slot_number))
+refresh()

@@ -1,0 +1,180 @@
+import lumilang
+
+# Memory: 4x4 grid, 8 pairs. One verb per card (16 verbs, the limit),
+# so "new game" is a tap on any card once the game is finished.
+
+SYMBOLS = "ABCDEFGH"
+HIDDEN = "?"
+FLIP_BACK_MS = 800
+WRAP_MASK = (1 << 30) - 1
+
+deck = []            # symbol per card position
+shown = []           # True when face up (matched or currently revealed)
+matched = []         # True when matched
+first = -1           # index of first revealed card of the current pair, -1 none
+second = -1          # index of second card while a mismatch waits
+flip_due = 0         # uptime when the mismatch flips back
+waiting = False      # a mismatch is on screen
+moves = 0
+pairs_left = 8
+started = False
+start_ms = 0
+elapsed_s = -1
+finished = False
+status_pending = False   # restart status is written by the next tick (16-key cap)
+rng_state = 1
+
+
+def elapsed_ms(since):
+    return (lumilang.uptime() - since) & WRAP_MASK
+
+
+def rng_seed(value):
+    global rng_state
+    rng_state = (value % 65536) + 1      # LCG modulus 65537, state 1..65536
+
+
+def rng_next():
+    # ZX81-style LCG: small products stay inside 31-bit ints
+    global rng_state
+    rng_state = (rng_state * 75 + 74) % 65537
+    return rng_state
+
+
+def shuffle_deck():
+    cards = []
+    for symbol in SYMBOLS:
+        cards.append(symbol)
+        cards.append(symbol)
+    position = len(cards) - 1
+    while position > 0:
+        swap_with = rng_next() % (position + 1)
+        cards[position], cards[swap_with] = cards[swap_with], cards[position]
+        position -= 1
+    return cards
+
+
+def best_score():
+    value = lumilang.get("best")
+    if isinstance(value, int) and value > 0:
+        return value
+    return 0
+
+
+def new_game():
+    global deck, shown, matched, first, second, waiting, moves, pairs_left
+    global started, start_ms, elapsed_s, finished, status_pending
+    rng_seed(lumilang.uptime())
+    deck = shuffle_deck()
+    shown = [False] * 16
+    matched = [False] * 16
+    first = -1
+    second = -1
+    waiting = False
+    moves = 0
+    pairs_left = 8
+    started = False
+    start_ms = 0
+    elapsed_s = -1
+    finished = False
+    for card_index in range(16):           # 16 keys: the whole per-call budget
+        lumilang.set("c" + str(card_index), HIDDEN)
+    status_pending = True                  # moves/time/msg follow in tick()
+
+
+def write_status():
+    global status_pending, elapsed_s
+    status_pending = False
+    elapsed_s = 0
+    best = best_score()
+    lumilang.set(moves=0, time="0:00",
+              msg="Best: " + (str(best) + " moves" if best else "none"))
+
+
+def format_time(seconds):
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def hide_mismatch():
+    global first, second, waiting
+    shown[first] = False
+    shown[second] = False
+    lumilang.set("c" + str(first), HIDDEN)
+    lumilang.set("c" + str(second), HIDDEN)
+    first = -1
+    second = -1
+    waiting = False
+
+
+def finish_game():
+    global finished
+    finished = True
+    seconds = elapsed_ms(start_ms) // 1000
+    best = best_score()
+    if best == 0 or moves < best:
+        lumilang.set("best", moves)
+        message = f"New best! {moves} moves"
+    else:
+        message = f"{moves} moves, best {best}"
+    lumilang.set(time=format_time(seconds), msg=message)
+
+
+def tap_card(card_index):
+    global first, second, waiting, flip_due, moves, pairs_left, started, start_ms
+    if finished:
+        new_game()
+        return
+    if status_pending:
+        return
+    if waiting:
+        hide_mismatch()          # a third tap flips the pair back early
+    if shown[card_index]:
+        return
+    if not started:
+        started = True
+        start_ms = lumilang.uptime()
+    shown[card_index] = True
+    lumilang.set("c" + str(card_index), deck[card_index])
+    if first < 0:
+        first = card_index
+        return
+    moves += 1
+    lumilang.set("moves", moves)
+    if deck[first] == deck[card_index]:
+        matched[first] = True
+        matched[card_index] = True
+        first = -1
+        pairs_left -= 1
+        if pairs_left == 0:
+            finish_game()
+    else:
+        second = card_index
+        waiting = True
+        flip_due = lumilang.uptime()
+
+
+def tick():
+    global elapsed_s
+    if status_pending:
+        write_status()
+        return
+    if waiting and elapsed_ms(flip_due) >= FLIP_BACK_MS:
+        hide_mismatch()
+    if started and not finished:
+        seconds = elapsed_ms(start_ms) // 1000
+        if seconds != elapsed_s:
+            elapsed_s = seconds
+            lumilang.set("time", format_time(seconds))
+
+
+def make_handler(card_index):
+    def handler():
+        tap_card(card_index)
+    return handler
+
+
+for card_number in range(16):
+    lumilang.on("tap" + str(card_number), make_handler(card_number))
+
+lumilang.every(100, tick)
+new_game()

@@ -1,0 +1,155 @@
+import lumilang
+import json
+
+KEY = "pantry"
+ROWS = 12
+SOON_DAYS = 7
+LOW_BELOW = 2
+
+SEED = [
+    {"name": "Rice", "category": "Grain", "qty": 3, "expires": "2027-06-01"},
+    {"name": "Pasta", "category": "Grain", "qty": 1, "expires": "2027-02-15"},
+    {"name": "Milk", "category": "Dairy", "qty": 2, "expires": "2026-12-05"},
+    {"name": "Yogurt", "category": "Dairy", "qty": 1, "expires": "2026-12-08"},
+    {"name": "Tomatoes", "category": "Canned", "qty": 4, "expires": "2028-01-10"},
+    {"name": "Beans", "category": "Canned", "qty": 1, "expires": "2027-09-30"},
+    {"name": "Apples", "category": "Fruit", "qty": 6, "expires": "2026-12-12"},
+]
+
+items = []
+view = "cat"
+shown = []  # per visible row: index into items, or None for header/subtotal rows
+
+
+def load():
+    global items
+    try:
+        raw = lumilang.get(KEY)
+        items = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        items = None
+    if not isinstance(items, list):
+        items = list(SEED)
+        save()
+
+
+def save():
+    lumilang.set(KEY, json.dumps(items))
+
+
+def days(text):
+    # days since a fixed epoch for 'YYYY-MM-DD'; large value if malformed
+    try:
+        y = int(text[0:4])
+        m = int(text[5:7])
+        d = int(text[8:10])
+    except (ValueError, TypeError):
+        return 1000000
+    if m < 3:
+        y -= 1
+        m += 12
+    return 365 * y + y // 4 - y // 100 + y // 400 + (153 * (m - 3) + 2) // 5 + d
+
+
+def today():
+    t = lumilang.get("today")  # assumed: the server/host keeps the panel date here
+    if not isinstance(t, str) or len(t) != 10:
+        t = "2026-12-02"
+    return t
+
+
+def pad(text, width):
+    return (str(text) + " " * width)[:width]
+
+
+def num(value, width):
+    return (" " * width + str(value))[-width:]
+
+
+def line(name, cat, qty, expires):
+    return pad(name, 10) + " " + pad(cat, 7) + " " + num(qty, 3) + " " + pad(expires, 10)
+
+
+def build_category():
+    groups = {}
+    for index in range(len(items)):
+        groups.setdefault(items[index]["category"], []).append(index)
+    out = []
+    for cat in sorted(groups):
+        members = sorted(groups[cat], key=lambda i: items[i]["name"])
+        total = 0
+        for index in members:
+            it = items[index]
+            total += it["qty"]
+            out.append((index, line(it["name"], it["category"], it["qty"], it["expires"])))
+        out.append((None, line("  subtotal", "", total, "")))
+    return "By category", out
+
+
+def build_expiring():
+    limit = days(today()) + SOON_DAYS
+    picked = [i for i in range(len(items)) if days(items[i]["expires"]) <= limit]
+    picked.sort(key=lambda i: (items[i]["expires"], items[i]["name"]))
+    out = []
+    for index in picked:
+        it = items[index]
+        out.append((index, line(it["name"], it["category"], it["qty"], it["expires"])))
+    return "Expiring in 7 days", out
+
+
+def build_low():
+    picked = [i for i in range(len(items)) if items[i]["qty"] < LOW_BELOW]
+    picked.sort(key=lambda i: items[i]["name"])
+    out = []
+    for index in picked:
+        it = items[index]
+        out.append((index, line(it["name"], it["category"], it["qty"], it["expires"])))
+    return "Low stock", out
+
+
+def render():
+    global shown
+    if view == "cat":
+        title, rows = build_category()
+    elif view == "soon":
+        title, rows = build_expiring()
+    else:
+        title, rows = build_low()
+    if len(rows) > ROWS:
+        extra = len(rows) - (ROWS - 1)
+        rows = rows[:ROWS - 1] + [(None, "... " + str(extra) + " more")]
+    shown = [r[0] for r in rows]
+    values = {"title": title, "header": line("Item", "Cat", "Qty", "Expires")}
+    for slot in range(ROWS):
+        values["r" + str(slot)] = rows[slot][1] if slot < len(rows) else ""
+    lumilang.set(**values)
+
+
+def make_tap(slot):
+    def tap():
+        if slot >= len(shown) or shown[slot] is None:
+            return
+        index = shown[slot]
+        items[index]["qty"] -= 1
+        if items[index]["qty"] <= 0:
+            del items[index]
+        save()
+        render()
+    return tap
+
+
+def make_view(name):
+    def switch():
+        global view
+        view = name
+        render()
+    return switch
+
+
+load()
+for slot in range(ROWS):
+    lumilang.on("t" + str(slot), make_tap(slot))
+lumilang.on("v_cat", make_view("cat"))
+lumilang.on("v_soon", make_view("soon"))
+lumilang.on("v_low", make_view("low"))
+render()

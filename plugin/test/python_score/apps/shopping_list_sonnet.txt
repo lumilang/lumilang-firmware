@@ -1,0 +1,135 @@
+import lumilang
+import json
+
+PAGE = 6
+PRESETS = ("milk", "eggs", "bread", "apples")
+MODES = (1, 2, 5)
+MAX_QTY = 99
+
+items = []
+mode_index = 0
+page = 0
+
+
+def load():
+    global items
+    try:
+        text = lumilang.get("list")
+        if isinstance(text, str) and text:
+            data = json.loads(text)
+            if isinstance(data, list):
+                items = data
+    except Exception:
+        items = []
+
+
+def save():
+    try:
+        lumilang.set("list", json.dumps(items))
+    except Exception:
+        pass  # value too large or storage missing: keep in memory only
+
+
+def sort_items():
+    # insertion sort: not done first, then by lower-case name
+    for index in range(1, len(items)):
+        current = items[index]
+        current_key = (1 if current["done"] else 0, current["name"].lower())
+        position = index - 1
+        while position >= 0:
+            other = items[position]
+            other_key = (1 if other["done"] else 0, other["name"].lower())
+            if other_key <= current_key:
+                break
+            items[position + 1] = other
+            position -= 1
+        items[position + 1] = current
+
+
+def short(name):
+    if len(name) > 14:
+        return name[:14] + "…"
+    return name
+
+
+def render():
+    global page
+    sort_items()
+    total = len(items)
+    left = 0
+    for item in items:
+        if not item["done"]:
+            left += 1
+    pages = max(1, (total + PAGE - 1) // PAGE)
+    if page >= pages:
+        page = pages - 1
+    values = {
+        "title": "{} left of {}".format(left, total),
+        "mode": "Add x{}".format(MODES[mode_index]),
+    }
+    for row in range(PAGE):
+        index = page * PAGE + row
+        if index < total:
+            item = items[index]
+            values["n" + str(row)] = short(item["name"])
+            values["m" + str(row)] = ("done x" if item["done"] else "x") + str(item["qty"])
+        else:
+            values["n" + str(row)] = ""
+            values["m" + str(row)] = ""
+    lumilang.set(**values)
+
+
+def make_toggle(row):
+    def toggle():
+        index = page * PAGE + row
+        if index < len(items):
+            items[index]["done"] = not items[index]["done"]
+            save()
+            render()
+    return toggle
+
+
+def make_preset(name):
+    def add():
+        amount = MODES[mode_index]
+        for item in items:
+            if item["name"] == name:
+                item["qty"] = min(MAX_QTY, item["qty"] + amount)
+                break
+        else:
+            items.append({"name": name, "qty": amount, "done": False})
+        save()
+        render()
+    return add
+
+
+def cycle_mode():
+    global mode_index
+    mode_index = (mode_index + 1) % len(MODES)
+    render()
+
+
+def clear_done():
+    global items
+    items = [item for item in items if not item["done"]]
+    save()
+    render()
+
+
+def next_page():
+    global page
+    pages = max(1, (len(items) + PAGE - 1) // PAGE)
+    page = (page + 1) % pages
+    render()
+
+
+for row in range(PAGE):
+    lumilang.on("t" + str(row), make_toggle(row))
+for number in range(len(PRESETS)):
+    lumilang.on("p" + str(number), make_preset(PRESETS[number]))
+lumilang.on("mode", cycle_mode)
+lumilang.on("clear", clear_done)
+lumilang.on("page", next_page)
+
+load()
+render()

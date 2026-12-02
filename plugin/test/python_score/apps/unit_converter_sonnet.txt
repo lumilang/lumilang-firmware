@@ -1,0 +1,176 @@
+import lumilang
+import math
+
+# Categories: first unit is the input unit, the other three are the targets.
+NAMES = ["Length", "Mass", "Temp", "Volume"]
+UNITS = {
+    "Length": ["m", "km", "mi", "ft"],
+    "Mass": ["kg", "lb", "oz", "g"],
+    "Temp": ["C", "F", "K", "R"],
+    "Volume": ["L", "gal", "cup", "mL"],
+}
+# metres, kilograms and litres per unit; temperature is handled by formulas
+FACTORS = {
+    "m": 1.0, "km": 1000.0, "mi": 1609.344, "ft": 0.3048,
+    "kg": 1.0, "lb": 0.45359237, "oz": 0.02834952, "g": 0.001,
+    "L": 1.0, "gal": 3.785412, "cup": 0.2365882, "mL": 0.001,
+}
+MAX_INPUT = 9
+
+category = 0
+buf = ""
+
+
+def from_celsius(value, unit):
+    if unit == "F":
+        return value * 1.8 + 32.0
+    if unit == "K":
+        return value + 273.15
+    if unit == "R":
+        return (value + 273.15) * 1.8
+    return value
+
+
+def convert(value, category_name, unit):
+    if category_name == "Temp":
+        return from_celsius(value, unit)
+    return value * FACTORS[UNITS[category_name][0]] / FACTORS[unit]
+
+
+def group_thousands(digits):
+    out = ""
+    while len(digits) > 3:
+        out = "," + digits[-3:] + out
+        digits = digits[:-3]
+    return digits + out
+
+
+def strip_zeros(text):
+    if "." in text:
+        text = text.rstrip("0")
+        if text.endswith("."):
+            text = text[:-1]
+    return text
+
+
+def fmt(value):
+    # at most 4 significant digits, no trailing zeros, thousands separators
+    if value == 0:
+        return "0"
+    sign = ""
+    if value < 0:
+        sign = "-"
+        value = -value
+    exponent = int(math.floor(math.log10(value)))
+    if exponent >= 12 or exponent < -4:
+        mantissa = value / (10.0 ** exponent)
+        return sign + strip_zeros("{:.3f}".format(mantissa)) + "e" + str(exponent)
+    if exponent >= 3:
+        scale = 10.0 ** (exponent - 3)
+        digits = "{:.0f}".format(value / scale) + "0" * max(0, exponent - 3)
+        return sign + group_thousands(digits)
+    decimals = 3 - exponent
+    text = ("{:." + str(decimals) + "f}").format(value)
+    whole, _, fraction = text.partition(".")
+    text = group_thousands(whole)
+    if fraction:
+        text = strip_zeros(text + "." + fraction)
+    return sign + text
+
+
+def current_value():
+    if buf == "" or buf == ".":
+        return 0.0
+    try:
+        return float(buf)
+    except ValueError:
+        return 0.0
+
+
+def refresh():
+    name = NAMES[category]
+    units = UNITS[name]
+    value = current_value()
+    shown = buf if buf != "" else "0"
+    values = {"cat": category, "inp": (shown + " " + units[0])[:21]}
+    for tab_index in range(4):
+        label = NAMES[tab_index]
+        values["tab" + str(tab_index)] = "[" + label + "]" if tab_index == category else label
+    for target_index in range(1, 4):
+        unit = units[target_index]
+        values["r" + str(target_index)] = (fmt(convert(value, name, unit)) + " " + unit)[:21]
+    lumilang.set(**values)
+
+
+def save():
+    lumilang.emit("cat", category)
+    lumilang.emit("value", current_value())
+
+
+def press_digit(digit):
+    global buf
+    if len(buf) >= MAX_INPUT:
+        return
+    if buf == "0":
+        buf = digit
+    else:
+        buf += digit
+    refresh()
+    save()
+
+
+def press_dot():
+    global buf
+    if "." in buf or len(buf) >= MAX_INPUT:
+        return
+    buf = (buf if buf else "0") + "."
+    refresh()
+    save()
+
+
+def press_back():
+    global buf
+    buf = buf[:-1]
+    refresh()
+    save()
+
+
+def select_tab(index):
+    global category
+    category = index
+    refresh()
+    save()
+
+
+def make_digit_handler(digit):
+    def handler():
+        press_digit(digit)
+    return handler
+
+
+def make_tab_handler(index):
+    def handler():
+        select_tab(index)
+    return handler
+
+
+for digit_char in "0123456789":
+    lumilang.on("k" + digit_char, make_digit_handler(digit_char))
+for tab_number in range(4):
+    lumilang.on("tab" + str(tab_number), make_tab_handler(tab_number))
+lumilang.on("dot", press_dot)
+lumilang.on("back", press_back)
+
+# restore the last category and value kept in the panel state
+try:
+    saved_category = lumilang.get("cat")
+    if isinstance(saved_category, (int, float)) and 0 <= int(saved_category) < 4:
+        category = int(saved_category)
+    saved_input = lumilang.get("inp")
+    if isinstance(saved_input, str):
+        saved_number = saved_input.split(" ")[0]
+        if saved_number != "0" and len(saved_number) <= MAX_INPUT:
+            buf = saved_number
+except (TypeError, ValueError):
+    pass
+refresh()

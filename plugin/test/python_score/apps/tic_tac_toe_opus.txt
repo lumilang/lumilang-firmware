@@ -1,0 +1,146 @@
+import lumilang
+
+LINES = ((0, 1, 2), (3, 4, 5), (6, 7, 8),
+         (0, 3, 6), (1, 4, 7), (2, 5, 8),
+         (0, 4, 8), (2, 4, 6))
+CORNERS = (0, 2, 6, 8)
+
+board = [" "] * 9
+over = False
+human_starts = True
+wins = 0
+losses = 0
+draws = 0
+
+
+def read_total(key):
+    value = lumilang.get(key)
+    if isinstance(value, int):
+        return value
+    return 0
+
+
+# Totals come back from document state if the platform kept it; else they start at 0.
+wins = read_total("wins")
+losses = read_total("losses")
+draws = read_total("draws")
+
+
+def winner_of(cells):
+    for line in LINES:
+        first, second, third = line
+        mark = cells[first]
+        if mark != " " and mark == cells[second] and mark == cells[third]:
+            return mark
+    return None
+
+
+def finishing_cell(mark):
+    for line in LINES:
+        count = 0
+        empty = -1
+        for index in line:
+            if board[index] == mark:
+                count += 1
+            elif board[index] == " ":
+                empty = index
+        if count == 2 and empty >= 0:
+            return empty
+    return -1
+
+
+def panel_choice():
+    cell = finishing_cell("O")
+    if cell >= 0:
+        return cell
+    cell = finishing_cell("X")
+    if cell >= 0:
+        return cell
+    if board[4] == " ":
+        return 4
+    for corner in CORNERS:
+        if board[corner] == " ":
+            return corner
+    for index in range(9):
+        if board[index] == " ":
+            return index
+    return -1
+
+
+def show_cell(index):
+    lumilang.set("c" + str(index), board[index])
+
+
+def show_totals():
+    lumilang.set(wins=wins, losses=losses, draws=draws)
+
+
+def check_end():
+    global over, wins, losses, draws
+    mark = winner_of(board)
+    if mark == "X":
+        over = True
+        wins += 1
+        lumilang.set("status", "You win!")
+    elif mark == "O":
+        over = True
+        losses += 1
+        lumilang.set("status", "Panel wins")
+    elif " " not in board:
+        over = True
+        draws += 1
+        lumilang.set("status", "Draw")
+    if over:
+        show_totals()
+    return over
+
+
+def panel_move():
+    cell = panel_choice()
+    if cell < 0:
+        return
+    board[cell] = "O"
+    show_cell(cell)
+    if not check_end():
+        lumilang.set("status", "Your turn (X)")
+
+
+def human_move(index):
+    if over or board[index] != " ":
+        return
+    board[index] = "X"
+    show_cell(index)
+    if check_end():
+        return
+    panel_move()
+
+
+def make_tap(index):
+    def tap():
+        human_move(index)
+    return tap
+
+
+def new_game():
+    global over, human_starts
+    for index in range(9):
+        board[index] = " "
+        show_cell(index)
+    over = False
+    if human_starts:
+        lumilang.set("status", "Your turn (X)")
+    else:
+        panel_move()
+    human_starts = not human_starts
+
+
+def start_next():
+    new_game()
+
+
+for cell_index in range(9):
+    lumilang.on("t" + str(cell_index), make_tap(cell_index))
+lumilang.on("new", start_next)
+
+show_totals()
+new_game()

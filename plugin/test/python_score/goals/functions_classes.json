@@ -1,0 +1,425 @@
+[
+ {
+  "id": "functions_classes_bool_and_conversion_builtins",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "print(bool(0), bool(''), bool([]), bool(3), bool('x'), int(True), str(None), str(True))\n"
+ },
+ {
+  "id": "functions_classes_call_with_double_star_dict",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet"
+  ],
+  "script": "def put(**kw):\n    return sorted(kw.items())\nvalues = {\"seeded\": 1}\nvalues[\"e0\"] = \"x\"\nprint(put(**values))\n"
+ },
+ {
+  "id": "functions_classes_call_with_keyword_unpacking",
+  "apps": [
+   "light_controller_opus",
+   "quiz_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "def put(**keywords):\n    return sorted(keywords.items())\nupdates = {\"city\": \"Testville\", \"status\": \"ok\"}\nupdates[\"row0\"] = \"x\"\nprint(put(**updates))\nprint(put(a=1, b=2))\n"
+ },
+ {
+  "id": "functions_classes_class_with_fields_and_methods",
+  "apps": [
+   "light_controller_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "class Reply:\n    def __init__(self, body):\n        self.status = 200\n        self._body = body\n    def read(self, size=-1):\n        body, self._body = self._body, b\"\"\n        return body\nreply = Reply(b\"abc\")\nprint(reply.status, reply.read(10), reply.read(10))\n"
+ },
+ {
+  "id": "functions_classes_closure_assigning_global",
+  "apps": [
+   "dice_roller_sonnet",
+   "memory_game_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "sides = 20\ndef pick(n):\n    def handler():\n        global sides\n        sides = n\n    return handler\npick(6)()\nprint(sides)\n"
+ },
+ {
+  "id": "functions_classes_closure_factory_captures_argument",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "days_until_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "def make_handler(slot):\n    def handler():\n        return \"slot\" + str(slot)\n    return handler\nhandlers = [make_handler(number) for number in range(3)]\nprint([handler() for handler in handlers])\n"
+ },
+ {
+  "id": "functions_classes_closure_factory_handlers",
+  "apps": [
+   "countdown_opus",
+   "dice_roller_opus",
+   "dice_roller_sonnet",
+   "habit_tracker_opus",
+   "habit_tracker_sonnet",
+   "memory_game_opus",
+   "memory_game_sonnet",
+   "pantry_opus",
+   "pantry_sonnet",
+   "quiz_sonnet",
+   "switchboard_opus",
+   "switchboard_sonnet",
+   "unit_converter_opus",
+   "weekly_alarm_opus",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "def make(n):\n    def handler():\n        return n * 2\n    return handler\nhs = [make(i) for i in range(3)]\nprint([h() for h in hs])\n"
+ },
+ {
+  "id": "functions_classes_closure_factory_in_loop",
+  "apps": [
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "switchboard_sonnet"
+  ],
+  "script": "def make(n):\n    def handler():\n        print(\"tap\", n)\n    return handler\nfor n in range(3):\n    make(n)()\n"
+ },
+ {
+  "id": "functions_classes_closure_factory_returns_handler",
+  "apps": [
+   "calculator_sonnet",
+   "light_controller_sonnet",
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "handlers = []\ndef make(i):\n    def tap():\n        return \"tap\" + str(i)\n    return tap\nfor n in range(3):\n    handlers.append(make(n))\nprint([h() for h in handlers])\n"
+ },
+ {
+  "id": "functions_classes_closure_over_loop_variable_late_binding",
+  "apps": [
+   "days_until_opus",
+   "memory_game_opus",
+   "pantry_opus"
+  ],
+  "script": "handlers = []\nfor number in range(3):\n    handlers.append(lambda: number)\nprint([handler() for handler in handlers])\n"
+ },
+ {
+  "id": "functions_classes_default_argument_none_and_keywords",
+  "apps": [
+   "light_controller_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "def call(method, body=None, timeout_ms=15000, headers=None):\n    return (method, body, timeout_ms, headers)\nprint(call(\"GET\"))\nprint(call(\"POST\", body=\"x\", timeout_ms=4000, headers={\"a\": \"b\"}))\n"
+ },
+ {
+  "id": "functions_classes_default_argument_none_check",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "switchboard_opus"
+  ],
+  "script": "def f(a, b=None):\n    if b is None:\n        b = []\n    b.append(a)\n    return b\nprint(f(1), f(2))\n"
+ },
+ {
+  "id": "functions_classes_default_argument_value",
+  "apps": [
+   "csv_table_sonnet",
+   "switchboard_sonnet"
+  ],
+  "script": "def pad(text, width, right_align=False):\n    gap = \" \" * (width - len(text))\n    return gap + text if right_align else text + gap\nprint(\"[\" + pad(\"ab\", 4) + \"]\", \"[\" + pad(\"ab\", 4, True) + \"]\")\n"
+ },
+ {
+  "id": "functions_classes_default_none_and_keyword_call",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "def request(method, body=None, timeout_ms=100):\n    return (method, body, timeout_ms)\nprint(request(\"GET\"), request(\"POST\", body={\"on\": True}, timeout_ms=4))\n"
+ },
+ {
+  "id": "functions_classes_generator_expression_join",
+  "apps": [
+   "pomodoro_opus"
+  ],
+  "script": "print(\" \".join(str(index) for index in range(4)))\nprint(sum(index * 2 for index in range(4)), max(len(word) for word in (\"a\", \"bcd\")))\n"
+ },
+ {
+  "id": "functions_classes_global_declared_in_late_branch",
+  "apps": [
+   "light_controller_sonnet"
+  ],
+  "script": "fails = 5\ndef f(ok):\n    if ok:\n        return 1\n    else:\n        global fails\n        fails = 0\nf(False)\nprint(fails)\n"
+ },
+ {
+  "id": "functions_classes_global_in_nested_handler",
+  "apps": [
+   "calculator_sonnet",
+   "memory_game_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "entry = \"0\"\ndef digit(char):\n    def handler():\n        global entry\n        entry = entry + char\n    return handler\ndigit(\"5\")(); digit(\"7\")()\nprint(entry)\n"
+ },
+ {
+  "id": "functions_classes_global_list_item_assignment_without_global",
+  "apps": [
+   "countdown_opus",
+   "memory_game_opus"
+  ],
+  "script": "state = [0, 0]\ndef f():\n    state[0] += 5\n    state[1] = 7\nf()\nprint(state)\n"
+ },
+ {
+  "id": "functions_classes_global_several_names",
+  "apps": [
+   "countdown_opus",
+   "memory_game_opus",
+   "quiz_opus"
+  ],
+  "script": "a = 1\nb = 2\ndef f():\n    global a, b\n    a, b = b, a + b\nf()\nf()\nprint(a, b)\n"
+ },
+ {
+  "id": "functions_classes_global_statement",
+  "apps": [
+   "countdown_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "switchboard_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "count = 0\ndef bump():\n    global count\n    count += 1\nbump()\nbump()\nprint(count)\n"
+ },
+ {
+  "id": "functions_classes_global_statement_assigns",
+  "apps": [
+   "calculator_sonnet",
+   "days_until_sonnet",
+   "memory_game_sonnet",
+   "pomodoro_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "count = 0\nname = \"\"\ndef bump():\n    global count, name\n    count += 1\n    name = \"n\" + str(count)\nbump(); bump()\nprint(count, name)\n"
+ },
+ {
+  "id": "functions_classes_hasattr_list_method",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_opus"
+  ],
+  "script": "items = [1, 2]\nprint(hasattr(items, 'clear'), hasattr(items, 'nope'))\nitems.clear() if hasattr(items, 'clear') else None\nprint(items)\n"
+ },
+ {
+  "id": "functions_classes_isinstance_basic_types",
+  "apps": [
+   "habit_tracker_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "remote_opus",
+   "switchboard_opus",
+   "thermostat_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "values = [1, 2.5, 'x', [1], {'a': 1}, b'z', None]\nprint([isinstance(v, int) for v in values])\nprint([isinstance(v, str) for v in values])\nprint([isinstance(v, (list, dict)) for v in values])\n"
+ },
+ {
+  "id": "functions_classes_isinstance_bool_is_an_int",
+  "apps": [],
+  "script": "print(isinstance(True, int), isinstance(False, (int, float)), isinstance(1, bool), True + True, type(True) is bool)\n"
+ },
+ {
+  "id": "functions_classes_isinstance_dispatch_on_types",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "readings_trend_opus"
+  ],
+  "script": "def kind(value):\n    if isinstance(value, dict): return \"dict\"\n    if isinstance(value, list): return \"list\"\n    if isinstance(value, str): return \"str\"\n    return \"other\"\nprint([kind(value) for value in ({}, [], \"s\", 3, None)])\n"
+ },
+ {
+  "id": "functions_classes_isinstance_tuple_of_types",
+  "apps": [
+   "thermostat_opus"
+  ],
+  "script": "print(isinstance(3, (int, float)), isinstance(2.5, (int, float)), isinstance('a', (int, float)))\n"
+ },
+ {
+  "id": "functions_classes_keyword_arguments_and_defaults",
+  "apps": [
+   "csv_table_opus",
+   "remote_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "def request(method, url, headers=None, body=None, timeout_ms=15000):\n    return (method, url, headers, body, timeout_ms)\nprint(request('GET', 'u'))\nprint(request('POST', 'u', headers={'a': 1}, body='b', timeout_ms=5))\n"
+ },
+ {
+  "id": "functions_classes_keyword_arguments_unpacked_dict",
+  "apps": [
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "log_viewer_sonnet",
+   "pantry_sonnet",
+   "quiz_sonnet",
+   "switchboard_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "def put(**keywords):\n    print(sorted(keywords.items()))\nvalues = {\"a\": 1, \"b\": \"x\"}\nput(**values)\nput(c=2.5, d=True)\n"
+ },
+ {
+  "id": "functions_classes_lambda_as_sort_key",
+  "apps": [
+   "csv_table_opus",
+   "csv_table_sonnet",
+   "habit_tracker_opus",
+   "pantry_opus",
+   "pantry_sonnet"
+  ],
+  "script": "k = lambda i: (len(i), i)\nprint(sorted([\"bb\", \"a\", \"ab\"], key=k))\n"
+ },
+ {
+  "id": "functions_classes_lambda_in_sort_and_max",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "data = [\"ccc\", \"a\", \"bb\"]\nprint(sorted(data, key=lambda text: len(text)), max(data, key=len), min(data, key=lambda text: text))\n"
+ },
+ {
+  "id": "functions_classes_module_constant_dict_lookup",
+  "apps": [
+   "unit_converter_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "FACTORS = {\"m\": 1.0, \"km\": 1000.0}\nUNITS = {\"Length\": [\"m\", \"km\"]}\nprint(FACTORS[UNITS[\"Length\"][1]], len(UNITS), FACTORS[\"m\"] / FACTORS[\"km\"])\n"
+ },
+ {
+  "id": "functions_classes_module_constants_tuples_of_tuples",
+  "apps": [
+   "days_until_sonnet",
+   "tic_tac_toe_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "CITIES = [(\"Tokyo\", 540), (\"London\", 0)]\nfor index in range(len(CITIES)):\n    print(CITIES[index][0], CITIES[index][1])\n"
+ },
+ {
+  "id": "functions_classes_multiple_return_values_unpack",
+  "apps": [
+   "days_until_opus",
+   "world_clock_opus"
+  ],
+  "script": "def split(total):\n    return total // 86400, total % 86400\ndays, seconds = split(1764672000 + 5)\nprint(days, seconds)\n"
+ },
+ {
+  "id": "functions_classes_nested_def_uses_outer_names",
+  "apps": [
+   "csv_table_sonnet"
+  ],
+  "script": "def layout(widths):\n    last = len(widths) - 1\n    def render(cells):\n        return \" \".join(cells[c][:widths[c]] for c in range(len(cells)))\n    return render([\"abc\", \"defg\"]), last\nprint(layout([2, 3]))\n"
+ },
+ {
+  "id": "functions_classes_nested_function_global_write",
+  "apps": [
+   "memory_game_opus",
+   "pantry_opus"
+  ],
+  "script": "view = \"cat\"\ndef make_view(name):\n    def handler():\n        global view\n        view = name\n    return handler\nmake_view(\"low\")()\nprint(view)\n"
+ },
+ {
+  "id": "functions_classes_nested_function_reads_outer_locals",
+  "apps": [
+   "csv_table_opus"
+  ],
+  "script": "def render(widths):\n    def format_line(cells):\n        return '|'.join([cells[i] + '.' * (widths[i] - len(cells[i])) for i in range(len(cells))])\n    return format_line(['a', 'bb'])\nprint(render([3, 3]))\n"
+ },
+ {
+  "id": "functions_classes_positional_or_keyword_call",
+  "apps": [
+   "csv_table_sonnet",
+   "statuswall_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "def request(method, url, headers=None, body=None, timeout_ms=15000):\n    print(method, url, headers, body, timeout_ms)\nrequest(\"GET\", \"u\", timeout_ms=4000)\nrequest(\"POST\", \"u\", headers={\"A\": \"b\"}, body=\"x\")\n"
+ },
+ {
+  "id": "functions_classes_recursive_free_helper_calls",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "def is_leap(year):\n    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)\nprint([is_leap(year) for year in (1900, 2000, 2024, 2027)])\n"
+ },
+ {
+  "id": "functions_classes_return_tuple_unpacked",
+  "apps": [
+   "dice_roller_opus",
+   "log_viewer_sonnet",
+   "pantry_opus",
+   "statuswall_opus",
+   "statuswall_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "def check(n):\n    return ('green', str(n) + ' ms')\ncolour, text = check(5)\nprint(colour, text)\nprint(check(1)[1])\n"
+ },
+ {
+  "id": "functions_classes_star_star_kwargs_collect",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "def send(command, **fields):\n    message = {'cmd': command}\n    message.update(fields)\n    return message\nm = send('volume', step=1)\nprint(sorted(m), m['step'], m['cmd'], len(send('mute')))\n"
+ },
+ {
+  "id": "functions_classes_str_of_bytes_utf8",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "remote_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "raw = b'hello'\nprint(str(raw, 'utf-8'), len(str(raw, 'utf-8')))\n"
+ },
+ {
+  "id": "functions_classes_try_finally_return_value",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "def check(url):\n    log = []\n    try:\n        return \"green\", url\n    finally:\n        log.append(\"closed\")\n        print(log)\nprint(check(\"a\"))\n"
+ },
+ {
+  "id": "functions_classes_try_finally_with_return",
+  "apps": [
+   "log_viewer_opus",
+   "statuswall_opus",
+   "switchboard_opus"
+  ],
+  "script": "log = []\ndef f():\n    try:\n        return 'r'\n    finally:\n        log.append('closed')\nprint(f(), log)\n"
+ },
+ {
+  "id": "functions_classes_tuple_parameter_unpack_loop",
+  "apps": [
+   "switchboard_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "for a, b in [(1, \"x\"), (2, \"y\")]:\n    print(a, b)\nprint([(a, b, c) for a, b, c in [(1, 2, 3)]])\n"
+ },
+ {
+  "id": "functions_classes_type_name_attribute",
+  "apps": [],
+  "script": "print(type(1).__name__, type('a').__name__, type([]).__name__, type(None).__name__, type(2.5).__name__)\n"
+ }
+]

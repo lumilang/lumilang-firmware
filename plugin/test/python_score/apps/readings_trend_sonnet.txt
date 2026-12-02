@@ -1,0 +1,94 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.50/api/readings"
+FLAT_BAND = 0.2
+
+
+def show_no_data():
+    lumilang.set(status="no data", vmin="no data", vmax="no data",
+              vmean="no data", vmedian="no data", trend="no data")
+
+
+def sort_values(values):
+    # insertion sort, no dependency on list.sort
+    out = []
+    for value in values:
+        position = len(out)
+        while position > 0 and out[position - 1] > value:
+            position -= 1
+        out.insert(position, value)
+    return out
+
+
+def mean(values):
+    return sum(values) / len(values)
+
+
+def fetch_samples():
+    response = lumilang.http.request("GET", URL, timeout_ms=10000)
+    try:
+        if response.status != 200:
+            raise OSError("http status")
+        chunks = []
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    data = json.loads(str(b"".join(chunks), "utf-8"))
+    return data["samples"]
+
+
+def summarise(samples):
+    values = []
+    for sample in samples:
+        try:
+            temp = sample["temp"]
+        except (KeyError, TypeError):
+            continue
+        if isinstance(temp, (int, float)):
+            values.append(float(temp))
+    if not values:
+        return None
+    ordered = sort_values(values)
+    count = len(ordered)
+    middle = count // 2
+    if count % 2:
+        median = ordered[middle]
+    else:
+        median = (ordered[middle - 1] + ordered[middle]) / 2
+    third = max(1, count // 3)
+    delta = mean(values[-third:]) - mean(values[:third])
+    if delta > FLAT_BAND:
+        trend = "up"
+    elif delta < -FLAT_BAND:
+        trend = "down"
+    else:
+        trend = "flat"
+    return ordered[0], ordered[-1], mean(values), median, trend
+
+
+def refresh():
+    try:
+        result = summarise(fetch_samples())
+    except (OSError, ValueError, KeyError, TypeError, MemoryError):
+        result = None
+    if result is None:
+        show_no_data()
+        return
+    low, high, average, median, trend = result
+    arrows = {"up": "^ up", "down": "v down", "flat": "- flat"}
+    lumilang.set(status="ok",
+              vmin="{:.1f}".format(low),
+              vmax="{:.1f}".format(high),
+              vmean="{:.1f}".format(average),
+              vmedian="{:.1f}".format(median),
+              trend=arrows[trend])
+
+
+lumilang.on("refresh", refresh)
+lumilang.every(30000, refresh)
+refresh()

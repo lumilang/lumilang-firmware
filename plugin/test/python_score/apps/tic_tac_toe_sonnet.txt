@@ -1,0 +1,130 @@
+import lumilang
+
+LINES = ((0, 1, 2), (3, 4, 5), (6, 7, 8),
+         (0, 3, 6), (1, 4, 7), (2, 5, 8),
+         (0, 4, 8), (2, 4, 6))
+CORNERS = (0, 2, 6, 8)
+
+board = [""] * 9
+over = False
+wins = 0
+losses = 0
+draws = 0
+starter = 0  # 0 human starts, 1 panel starts; flipped before each new game
+
+
+def load_number(key):
+    try:
+        value = lumilang.get(key)
+    except TypeError:
+        return 0
+    if isinstance(value, (int, float)):
+        return int(value)
+    return 0
+
+
+def winner():
+    for a, b, c in LINES:
+        if board[a] and board[a] == board[b] == board[c]:
+            return board[a]
+    return ""
+
+
+def find_completing(mark):
+    for line in LINES:
+        marks = [board[i] for i in line]
+        if marks.count(mark) == 2 and marks.count("") == 1:
+            return line[marks.index("")]
+    return -1
+
+
+def panel_choice():
+    spot = find_completing("O")
+    if spot >= 0:
+        return spot
+    spot = find_completing("X")
+    if spot >= 0:
+        return spot
+    if board[4] == "":
+        return 4
+    for spot in CORNERS:
+        if board[spot] == "":
+            return spot
+    for spot in range(9):
+        if board[spot] == "":
+            return spot
+    return -1
+
+
+def show_totals():
+    lumilang.set(wins=wins, losses=losses, draws=draws)
+
+
+def finish():
+    global over, wins, losses, draws
+    result = winner()
+    if result == "X":
+        wins += 1
+        lumilang.set("msg", "You win!")
+    elif result == "O":
+        losses += 1
+        lumilang.set("msg", "Panel wins")
+    elif "" not in board:
+        draws += 1
+        lumilang.set("msg", "Draw")
+    else:
+        return False
+    over = True
+    show_totals()
+    return True
+
+
+def panel_move():
+    spot = panel_choice()
+    if spot >= 0:
+        board[spot] = "O"
+        lumilang.set("c%d" % spot, "O")
+    if not finish():
+        lumilang.set("msg", "Your turn")
+
+
+def tap_factory(index):
+    def tap():
+        if over or board[index] != "":
+            return
+        board[index] = "X"
+        lumilang.set("c%d" % index, "X")
+        if finish():
+            return
+        panel_move()
+    return tap
+
+
+def new_game():
+    global board, over, starter
+    board = [""] * 9
+    over = False
+    starter = 1 - starter
+    for index in range(9):
+        lumilang.set("c%d" % index, "")
+    if starter == 1:
+        panel_move()
+    else:
+        lumilang.set("msg", "Your turn")
+    lumilang.set("starter", starter)
+
+
+def start():
+    global wins, losses, draws, starter
+    wins = load_number("wins")
+    losses = load_number("losses")
+    draws = load_number("draws")
+    starter = 1 - load_number("starter")  # new_game flips it back
+    for index in range(9):
+        lumilang.on("t%d" % index, tap_factory(index))
+    lumilang.on("new", new_game)
+    show_totals()
+    new_game()
+
+
+start()

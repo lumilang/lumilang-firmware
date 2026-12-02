@@ -1,0 +1,140 @@
+import lumilang
+import json
+
+HOST = "ws://192.168.1.50:8765/remote"   # TV bridge address
+RECONNECT_MS = 3000
+POLL_MS = 100
+
+ws = None
+last_try = 0
+pending = []          # commands queued while offline (bounded)
+
+
+def set_status(text):
+    lumilang.set(status=text)
+
+
+def connect():
+    global ws, last_try
+    last_try = lumilang.uptime()
+    try:
+        ws = lumilang.websocket.connect(HOST, timeout_ms=3000)
+        set_status("online")
+        flush()
+    except OSError as error:
+        ws = None
+        set_status("offline")
+        print("ws connect failed:", error)
+
+
+def drop(reason):
+    global ws
+    if ws is not None:
+        try:
+            ws.close()
+        except OSError:
+            pass
+    ws = None
+    set_status("offline")
+    print("ws dropped:", reason)
+
+
+def send(command, **fields):
+    message = {"cmd": command}
+    message.update(fields)
+    text = json.dumps(message)
+    if ws is None:
+        if len(pending) < 8:
+            pending.append(text)
+        return
+    try:
+        ws.send(text)
+    except OSError as error:
+        if len(pending) < 8:
+            pending.append(text)
+        drop(error)
+
+
+def flush():
+    global pending
+    queued = pending
+    pending = []
+    for text in queued:
+        if ws is None:
+            pending.append(text)
+        else:
+            try:
+                ws.send(text)
+            except OSError as error:
+                pending.append(text)
+                drop(error)
+
+
+def handle_message(text):
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return
+    if not isinstance(message, dict):
+        return
+    if "volume" in message:
+        lumilang.set(volume=int(message["volume"]))
+    if "muted" in message:
+        lumilang.set(muted=bool(message["muted"]))
+    if "power" in message:
+        lumilang.set(power=bool(message["power"]))
+    if "channel" in message:
+        lumilang.set(channel_now=str(message["channel"])[:21])
+
+
+def poll():
+    if ws is None:
+        if lumilang.uptime() - last_try >= RECONNECT_MS or lumilang.uptime() < last_try:
+            connect()
+        return
+    try:
+        while True:
+            message = ws.recv(timeout_ms=0)   # non-blocking; None when nothing waits
+            if message is None:
+                break
+            if message == b"" or message == "":
+                drop("closed by host")
+                return
+            if isinstance(message, bytes):
+                message = str(message, "utf-8")
+            handle_message(message)
+    except OSError as error:
+        drop(error)
+
+
+def on_power():
+    send("power")
+
+
+def on_volume_up():
+    send("volume", step=1)
+
+
+def on_volume_down():
+    send("volume", step=-1)
+
+
+def on_mute():
+    send("mute")
+
+
+def on_channel():
+    name = lumilang.get("channel")
+    if not name:
+        return
+    send("channel", name=name)
+
+
+lumilang.set(status="offline", volume=0, muted=False, power=False, channel_now="")
+lumilang.on("power", on_power)
+lumilang.on("vol_up", on_volume_up)
+lumilang.on("vol_down", on_volume_down)
+lumilang.on("mute", on_mute)
+lumilang.on("channel", on_channel)
+lumilang.every(POLL_MS, poll)
+connect()

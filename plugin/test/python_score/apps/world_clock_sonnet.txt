@@ -1,0 +1,86 @@
+import lumilang
+
+# (name, offset from UTC in minutes)
+CITIES = [
+    ("Tokyo", 540),
+    ("Mumbai", 330),
+    ("London", 0),
+    ("New York", -300),
+    ("Sydney", 660),
+]
+
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+RELATIVE = ("Yesterday", "Today", "Tomorrow")
+
+use_24h = True
+
+
+def read_utc_minutes():
+    # panel clock: UTC seconds since 1970 (float on this build: ints are 31-bit)
+    seconds = lumilang.get("utc")
+    if seconds is None or isinstance(seconds, str):
+        return None
+    return int(seconds // 60)
+
+
+def panel_offset_minutes():
+    offset = lumilang.get("tz_offset")  # panel's own zone, minutes east of UTC
+    if offset is None or isinstance(offset, str):
+        return 0
+    return int(offset)
+
+
+def format_time(minute_of_day):
+    hour = minute_of_day // 60
+    minute = minute_of_day % 60
+    if use_24h:
+        return "{:02d}:{:02d}".format(hour, minute)
+    suffix = "AM" if hour < 12 else "PM"
+    hour12 = hour % 12
+    if hour12 == 0:
+        hour12 = 12
+    return "{}:{:02d} {}".format(hour12, minute, suffix)
+
+
+def refresh():
+    utc_minutes = read_utc_minutes()
+    if utc_minutes is None:
+        for index in range(len(CITIES)):
+            lumilang.set("t%d" % index, "--:--")
+            lumilang.set("d%d" % index, "")
+        return
+    panel_day = (utc_minutes + panel_offset_minutes()) // 1440
+    for index in range(len(CITIES)):
+        local_minutes = utc_minutes + CITIES[index][1]
+        local_day = local_minutes // 1440
+        minute_of_day = local_minutes % 1440
+        # day 0 (1970-01-01) was a Thursday
+        weekday = WEEKDAYS[(local_day + 3) % 7]
+        shift = local_day - panel_day
+        if shift < -1:
+            shift = -1
+        elif shift > 1:
+            shift = 1
+        lumilang.set("t%d" % index, format_time(minute_of_day))
+        lumilang.set("d%d" % index, weekday + " " + RELATIVE[shift + 1])
+
+
+def toggle():
+    global use_24h
+    use_24h = not use_24h
+    lumilang.set("h24", use_24h)  # persistent key
+    lumilang.set("fmt", "24 h" if use_24h else "12 h")
+    refresh()
+
+
+stored = lumilang.get("h24")
+if stored is not None and not isinstance(stored, str):
+    use_24h = bool(stored)
+
+for city_index in range(len(CITIES)):
+    lumilang.set("n%d" % city_index, CITIES[city_index][0])
+lumilang.set("fmt", "24 h" if use_24h else "12 h")
+refresh()
+
+lumilang.on("toggle", toggle)
+lumilang.every(10000, refresh)

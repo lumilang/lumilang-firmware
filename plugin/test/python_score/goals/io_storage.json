@@ -1,0 +1,70 @@
+[
+ {
+  "id": "io_storage_http_chunk_loop_then_decode_json",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nimport json\nresponse = lumilang.http.request(\"GET\", \"http://192.168.1.50/api/readings\")\nparts = []\nwhile True:\n    chunk = response.read(1024)\n    if not chunk:\n        break\n    parts.append(chunk)\nresponse.close()\nsamples = json.loads(str(b\"\".join(parts), \"utf-8\"))[\"samples\"]\nprint(len(samples), samples[0][\"temp\"], samples[-1][\"ts\"])\n"
+ },
+ {
+  "id": "io_storage_http_post_json_body",
+  "apps": [
+   "light_controller_opus"
+  ],
+  "script": "import lumilang\nimport json\nresponse = lumilang.http.request(\"POST\", \"http://192.168.1.30/light\", headers={\"Content-Type\": \"application/json\"}, body=json.dumps({\"on\": True}), timeout_ms=4000)\nprint(response.status, response.read(512)[:8])\nresponse.close()\n"
+ },
+ {
+  "id": "io_storage_http_request_status_and_body",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nresponse = lumilang.http.request(\"GET\", \"http://192.168.1.50/api/readings\", timeout_ms=10000)\nbody = response.read(64)\nresponse.close()\nprint(response.status, len(body) > 0, body[:12])\n"
+ },
+ {
+  "id": "io_storage_io_print_inside_function_called_at_top_level",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "def drop(reason):\n    print('ws dropped:', reason)\ndrop('closed by host')\ndrop(ValueError('k'))\n"
+ },
+ {
+  "id": "io_storage_io_print_multiple_arguments_and_exception",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "error = OSError('refused')\nprint('ws connect failed:', error)\nprint('a', 1, 2.5, None, sep='|')\nprint('no newline', end='')\nprint()\n"
+ },
+ {
+  "id": "io_storage_persisted_text_chunks",
+  "apps": [
+   "dice_roller_sonnet"
+  ],
+  "script": "text = \"20:17,6:3,19:1,2:2\"\nparts = [text[i * 8:(i + 1) * 8] for i in range(3)]\nprint(parts, \"\".join(parts) == text)\n"
+ },
+ {
+  "id": "io_storage_read_chunks_until_empty",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "class Reply:\n    def __init__(self, body):\n        self.body = body\n    def read(self, size=-1):\n        chunk, self.body = self.body[:size], self.body[size:]\n        return chunk\nreply, chunks = Reply(b\"x\" * 1100), []\nwhile reply.body:\n    chunks.append(reply.read(512))\nprint(len(chunks), len(b\"\".join(chunks)), reply.read(512))\n"
+ },
+ {
+  "id": "io_storage_response_read_in_chunks",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "statuswall_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "class Reply:\n    def __init__(self, body):\n        self.body = body\n    def read(self, size):\n        out, self.body = self.body[:size], self.body[size:]\n        return out\nreply = Reply(b\"abcdefg\")\nprint([reply.read(3) for _ in range(4)], reply.read(3) == b\"\")\n"
+ }
+]

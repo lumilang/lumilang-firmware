@@ -1,0 +1,71 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.20/state"
+TARGET_MIN = 10
+TARGET_MAX = 30
+STEP = 0.5
+
+target = 21.0
+current = 0.0
+
+
+def show():
+    lumilang.set(temp=str(current), target=str(target))
+
+
+def fetch():
+    global current
+    r = lumilang.http.request("GET", URL, timeout_ms=5000)
+    body = b""
+    while True:
+        chunk = r.read(1024)
+        if chunk == b"":
+            break
+        body = body + chunk
+    r.close()
+    if r.status == 200:
+        data = json.loads(str(body, "utf-8"))
+        current = data["temperature"]
+    show()
+
+
+def post_target():
+    payload = json.dumps({"target": target})
+    r = lumilang.http.request("POST", URL, headers={"Content-Type": "application/json"}, body=payload, timeout_ms=5000)
+    while r.read(1024) != b"":
+        pass
+    r.close()
+
+
+def save():
+    lumilang.set(saved=target)
+    lumilang.emit("save", target)
+
+
+def plus():
+    global target
+    if target < TARGET_MAX:
+        target = target + STEP
+    show()
+    save()
+    post_target()
+
+
+def minus():
+    global target
+    if target > TARGET_MIN:
+        target = target - STEP
+    show()
+    save()
+    post_target()
+
+
+saved = lumilang.get("saved")
+if saved is not None:
+    target = saved
+show()
+
+lumilang.on("plus", plus)
+lumilang.on("minus", minus)
+lumilang.every(30000, fetch)

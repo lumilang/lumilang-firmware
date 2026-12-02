@@ -1,0 +1,206 @@
+import lumilang
+
+# Alarm slot string, at most 21 chars (23-byte JSON limit in a document script):
+#   7 day flags (Mon..Sun) + HHMM + on flag + label (max 9)
+# e.g. "111110006451Work" = Mon-Fri 06:45 on, "Work"
+SLOTS = 3
+DAYNAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+WEEK = 10080
+DEFAULTS = ("111110006451Work", "000001109000Weekend", "11111112230" + "0Sleep")
+
+alarms = []        # list of dicts {"days": [1,2,..], "time": "06:45", "label": "Work", "on": True}
+selected = 0
+last_fired = -1    # minute-of-week of the last ring
+ringing_label = ""
+
+
+def pack(a):
+    mask = "".join("1" if d in a["days"] else "0" for d in range(7))
+    return mask + a["time"][0:2] + a["time"][3:5] + ("1" if a["on"] else "0") + a["label"][:9]
+
+
+def unpack(s):
+    days = [d for d in range(7) if s[d] == "1"]
+    return {"days": days, "time": s[7:9] + ":" + s[9:11], "label": s[12:], "on": s[11] == "1"}
+
+
+def minutes_of(a):
+    return int(a["time"][0:2]) * 60 + int(a["time"][3:5])
+
+
+def load():
+    for i in range(SLOTS):
+        s = lumilang.get("a" + str(i))
+        if not isinstance(s, str) or len(s) < 12:
+            s = DEFAULTS[i]
+            lumilang.set("a" + str(i), s)
+        alarms.append(unpack(s))
+
+
+def save(i):
+    lumilang.set("a" + str(i), pack(alarms[i]))
+
+
+def now_clock():
+    # platform clock keys: clock_wday (0=Mon) and clock_hm ("HH:MM")
+    wd = lumilang.get("clock_wday")
+    hm = lumilang.get("clock_hm")
+    if not isinstance(wd, int) or not isinstance(hm, str) or len(hm) < 5:
+        return None
+    return wd % 7, int(hm[0:2]) * 60 + int(hm[3:5])
+
+
+def minutes_until(a, now):
+    # smallest delta in minutes to this alarm; 0 now counts as next week
+    best = None
+    for d in a["days"]:
+        delta = (d * 1440 + minutes_of(a) - now) % WEEK
+        if delta == 0:
+            delta = WEEK
+        if best is None or delta < best:
+            best = delta
+    return best
+
+
+def next_text(clock):
+    if clock is None:
+        return "No clock"
+    now = clock[0] * 1440 + clock[1]
+    best = None
+    name = ""
+    for a in alarms:
+        if not a["on"] or not a["days"]:
+            continue
+        delta = minutes_until(a, now)
+        if best is None or delta < best:
+            best = delta
+            name = a["label"]
+    if best is None:
+        return "No alarm set"
+    days = best // 1440
+    hours = (best % 1440) // 60
+    mins = best % 60
+    if days:
+        return f"{name} in {days}d {hours}h {mins}m"
+    return f"{name} in {hours}h {mins}m"
+
+
+def show_rows():
+    for i in range(SLOTS):
+        a = alarms[i]
+        lumilang.set("t" + str(i), a["time"] + " " + a["label"])
+        lumilang.set("o" + str(i), a["on"])
+
+
+def show_edit():
+    a = alarms[selected]
+    lumilang.set("ed_time", a["time"])
+    lumilang.set("ed_label", a["label"])
+    for d in range(7):
+        lumilang.set("dm" + str(d), d in a["days"])
+
+
+def show_next():
+    lumilang.set("next", next_text(now_clock()))
+
+
+def toggler(i):
+    def handler():
+        alarms[i]["on"] = not alarms[i]["on"]
+        save(i)
+        show_rows()
+        show_next()
+    return handler
+
+
+def day_toggler(d):
+    def handler():
+        a = alarms[selected]
+        if d in a["days"]:
+            a["days"].remove(d)
+        else:
+            a["days"].append(d)
+            a["days"].sort()
+        save(selected)
+        show_edit()
+        show_next()
+    return handler
+
+
+def shift_time(step):
+    a = alarms[selected]
+    total = (minutes_of(a) + step) % 1440
+    a["time"] = f"{total // 60:02d}:{total % 60:02d}"
+    save(selected)
+    show_rows()
+    show_edit()
+    show_next()
+
+
+def t_plus():
+    shift_time(5)
+
+
+def t_minus():
+    shift_time(-5)
+
+
+def sel_next():
+    global selected
+    selected = (selected + 1) % SLOTS
+    lumilang.set("edit", True)
+    lumilang.set("main", False)
+    show_edit()
+
+
+def back():
+    lumilang.set("edit", False)
+    lumilang.set("main", True)
+    show_rows()
+    show_next()
+
+
+def ring_off():
+    lumilang.set("ring", False)
+    lumilang.set("main", True)
+
+
+def tick():
+    global last_fired
+    clock = now_clock()
+    show_next()
+    if clock is None:
+        return
+    minute_of_week = clock[0] * 1440 + clock[1]
+    if minute_of_week == last_fired:
+        return
+    if lumilang.get("ring") is True:
+        return
+    for a in alarms:
+        if a["on"] and clock[0] in a["days"] and minutes_of(a) == clock[1]:
+            last_fired = minute_of_week
+            lumilang.set("ring_label", a["label"])
+            lumilang.set("ring", True)
+            lumilang.set("main", False)
+            lumilang.set("edit", False)
+            return
+
+
+load()
+show_rows()
+show_edit()
+show_next()
+lumilang.set("main", True)
+lumilang.set("edit", False)
+lumilang.set("ring", False)
+
+for slot in range(SLOTS):
+    lumilang.on("tog" + str(slot), toggler(slot))
+for day in range(7):
+    lumilang.on("day" + str(day), day_toggler(day))
+lumilang.on("t_plus", t_plus)
+lumilang.on("t_minus", t_minus)
+lumilang.on("sel_next", sel_next)
+lumilang.on("back", back)
+lumilang.on("ring_off", ring_off)
+lumilang.every(1000, tick)

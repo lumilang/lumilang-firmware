@@ -1,0 +1,368 @@
+[
+ {
+  "id": "json_dumps_dict_default_separators",
+  "apps": [
+   "light_controller_sonnet",
+   "pomodoro_sonnet"
+  ],
+  "script": "import json\nprint(json.dumps({\"on\": True, \"brightness\": 90}))\nprint(json.dumps({\"2026-12-02\": 5}))\n"
+ },
+ {
+  "id": "json_dumps_dict_uses_comma_space_separators",
+  "apps": [
+   "pantry_opus",
+   "remote_opus",
+   "thermostat_opus"
+  ],
+  "script": "import json\nprint(json.dumps({'cmd': 'power'}))\nprint(json.dumps({'a': [1, 2.5, 'x', True, None]}))\n"
+ },
+ {
+  "id": "json_dumps_float_value",
+  "apps": [
+   "thermostat_sonnet"
+  ],
+  "script": "import json\nprint(json.dumps({\"target\": 21.0}), json.dumps({\"target\": 21.5}))\n"
+ },
+ {
+  "id": "json_dumps_float_values",
+  "apps": [
+   "thermostat_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps([21.4, 3.0, 1e-07, -0.5, 100000.0]))\n"
+ },
+ {
+  "id": "json_dumps_int_result_exact",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "import json\nprint(json.dumps(5), json.dumps(-12), json.dumps(1764672000))\n"
+ },
+ {
+  "id": "json_dumps_list_of_dicts_default_separators",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "pantry_sonnet",
+   "stopwatch_opus"
+  ],
+  "script": "import json\nprint(json.dumps([{\"name\": \"Birthday\", \"date\": \"2027-03-14\"}]))\nprint(json.dumps({\"n\": 1, \"total_ms\": 61000}))\n"
+ },
+ {
+  "id": "json_dumps_list_of_dicts_of_mixed_values",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "import json\nitems = [{'qty': 2}, {'qty': 10}]\nprint(json.dumps(items))\nprint(len(json.dumps(items)))\n"
+ },
+ {
+  "id": "json_dumps_list_of_ints",
+  "apps": [
+   "stopwatch_sonnet"
+  ],
+  "script": "import json\nprint(json.dumps([3, 1500, 600]))\nprint(json.dumps([]))\n"
+ },
+ {
+  "id": "json_dumps_list_of_objects",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "import json\nprint(json.dumps([{\"name\": \"Rice\", \"qty\": 3}, {\"name\": \"Milk\", \"qty\": 1}]))\n"
+ },
+ {
+  "id": "json_dumps_list_separator_is_comma_space",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps([1, 2, 3]))\n"
+ },
+ {
+  "id": "json_dumps_nested_and_scalars",
+  "apps": [
+   "pantry_sonnet",
+   "remote_sonnet"
+  ],
+  "script": "import json\nprint(json.dumps({\"a\": [1, 2, {\"b\": None}], \"c\": True}), json.dumps(\"x\"), json.dumps(5))\n"
+ },
+ {
+  "id": "json_dumps_nested_lists",
+  "apps": [
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps({\"c\": \"Testville\", \"d\": [[\"2026-12-03\", 7.5, -1.2, 0.0, \"3\"], [\"2026-12-04\", 6.5, -2.2, 2.4, \"4\"]]}))\n"
+ },
+ {
+  "id": "json_dumps_non_ascii_escapes",
+  "apps": [
+   "days_until_opus",
+   "pantry_sonnet",
+   "remote_sonnet",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps(\"caf\\u00e9 ↑\"))\nprint(json.dumps({\"city\": \"Zürich\"}))\n"
+ },
+ {
+  "id": "json_dumps_object_colon_is_colon_space",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps({\"a\": 1}))\n"
+ },
+ {
+  "id": "json_dumps_object_keeps_insertion_order",
+  "apps": [
+   "days_until_opus",
+   "light_controller_opus",
+   "pantry_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps({\"on\": True, \"brightness\": 40, \"a\": None}))\n"
+ },
+ {
+  "id": "json_dumps_object_separators",
+  "apps": [
+   "remote_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "import json\nprint(json.dumps({\"cmd\": \"volume\", \"value\": 1}))\n"
+ },
+ {
+  "id": "json_dumps_of_integer_dict_keys_become_strings",
+  "apps": [
+   "pomodoro_opus"
+  ],
+  "script": "import json\nprint(json.dumps({\"2026-12-02\": 5}), json.loads('{\"2026-12-02\":5}').get(\"2026-12-02\", 0))\n"
+ },
+ {
+  "id": "json_dumps_preserves_insertion_order_after_update",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "import json\nm = {'cmd': 'channel'}\nm.update({'name': 'News'})\nprint(json.dumps(m))\n"
+ },
+ {
+  "id": "json_dumps_string_escapes",
+  "apps": [
+   "pantry_opus",
+   "remote_opus"
+  ],
+  "script": "import json\nprint(json.dumps('a\"b'), json.dumps(['x\\ny']), json.dumps('tab\\t'))\n"
+ },
+ {
+  "id": "json_dumps_text_escapes_non_ascii",
+  "apps": [
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(json.dumps(\"é\"), len(json.dumps(\"é\")))\n"
+ },
+ {
+  "id": "json_dumps_text_length_of_four_events",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus"
+  ],
+  "script": "import json\nevents = [{\"name\": \"Birthday\", \"date\": \"2027-03-14\"}, {\"name\": \"New Year\", \"date\": \"2027-01-01\"}, {\"name\": \"Trip\", \"date\": \"2027-07-20\"}]\nprint(len(json.dumps(events)))\n"
+ },
+ {
+  "id": "json_dumps_trim_until_under_length_limit",
+  "apps": [
+   "stopwatch_opus"
+  ],
+  "script": "import json\nlaps = [{\"n\": n, \"total_ms\": n * 61234, \"split_ms\": 61234} for n in range(1, 21)]\nkeep = laps\ntext = json.dumps(keep)\nwhile len(text) > 1000 and keep:\n    keep = keep[1:]\n    text = json.dumps(keep)\nprint(len(keep), len(text), keep[0][\"n\"])\n"
+ },
+ {
+  "id": "json_dumps_two_key_dict_key_order",
+  "apps": [
+   "pantry_opus",
+   "remote_opus"
+  ],
+  "script": "import json\nprint(json.dumps({'cmd': 'volume', 'step': 1}))\nprint(json.dumps({'name': 'Milk', 'category': 'Dairy', 'qty': 2}))\n"
+ },
+ {
+  "id": "json_loads_bool_null_and_numbers_types",
+  "apps": [
+   "remote_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "import json\nm = json.loads('{\"a\": true, \"b\": null, \"c\": 1, \"d\": 1.5, \"e\": 21.0}')\nprint([isinstance(m[k], int) for k in 'cd'], isinstance(m['e'], float), m['a'] is True)\nprint(m['b'] is None, m['d'] + 1)\n"
+ },
+ {
+  "id": "json_loads_booleans_and_null",
+  "apps": [
+   "light_controller_opus",
+   "light_controller_sonnet"
+  ],
+  "script": "import json\ndata = json.loads('{\"on\":true,\"off\":false,\"x\":null}')\nprint(data[\"on\"] is True, data[\"off\"] is False, data[\"x\"] is None, bool(data[\"on\"]))\n"
+ },
+ {
+  "id": "json_loads_dict_counts_by_date",
+  "apps": [
+   "pomodoro_sonnet"
+  ],
+  "script": "import json\ndata = json.loads('{\"2026-12-02\": 5}')\nprint(int(data.get(\"2026-12-02\", 0)), data.get(\"x\", 0))\n"
+ },
+ {
+  "id": "json_loads_dict_then_isinstance_list",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "import json\nitems = json.loads(\"[1, 2]\")\nprint(isinstance(items, list), isinstance(json.loads(\"{}\"), list))\n"
+ },
+ {
+  "id": "json_loads_float_value",
+  "apps": [
+   "thermostat_sonnet"
+  ],
+  "script": "import json\nprint(json.loads('{\"temperature\": 19.5}')[\"temperature\"], json.loads(\"21.5\"), json.loads(\"3\"))\n"
+ },
+ {
+  "id": "json_loads_from_decoded_bytes",
+  "apps": [
+   "light_controller_sonnet",
+   "readings_trend_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "import json\nd = json.loads(str(b'{\"city\":\"Testville\",\"days\":[{\"hi\":7.5}]}', \"utf-8\"))\nprint(d[\"city\"], d[\"days\"][0][\"hi\"])\n"
+ },
+ {
+  "id": "json_loads_invalid_raises_value_error",
+  "apps": [
+   "days_until_opus",
+   "light_controller_opus",
+   "light_controller_sonnet",
+   "pantry_sonnet",
+   "pomodoro_opus",
+   "pomodoro_sonnet",
+   "readings_trend_opus",
+   "readings_trend_sonnet",
+   "stopwatch_opus",
+   "switchboard_sonnet",
+   "thermostat_sonnet",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nfor text in (\"{bad\", \"\", \"[1,\", \"nope\"):\n    try:\n        json.loads(text)\n    except ValueError:\n        print(\"ValueError\")\n"
+ },
+ {
+  "id": "json_loads_invalid_text_raises_value_error",
+  "apps": [
+   "pantry_opus",
+   "remote_opus",
+   "thermostat_opus"
+  ],
+  "script": "import json\ntry:\n    json.loads('{bad')\nexcept ValueError:\n    print('ValueError')\nprint(isinstance(json.loads('[1]'), dict))\n"
+ },
+ {
+  "id": "json_loads_large_integer_stays_integer",
+  "apps": [
+   "stopwatch_opus",
+   "world_clock_opus"
+  ],
+  "script": "import json\nvalue = json.loads(\"1764672000\")\nprint(value, isinstance(value, int), value // 86400)\n"
+ },
+ {
+  "id": "json_loads_list_of_dicts_round_trip",
+  "apps": [
+   "pantry_opus"
+  ],
+  "script": "import json\ntext = json.dumps([{'n': 'a', 'q': 1}, {'n': 'b', 'q': 2}])\nitems = json.loads(text)\nprint(isinstance(items, list), items[1]['n'], sum(i['q'] for i in items))\n"
+ },
+ {
+  "id": "json_loads_list_of_objects",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "import json\nitems = json.loads('[{\"name\":\"Rice\",\"qty\":3},{\"name\":\"Milk\",\"qty\":1}]')\nprint(isinstance(items, list), items[1][\"name\"], items[0][\"qty\"] + 1)\n"
+ },
+ {
+  "id": "json_loads_list_of_objects_validated_by_isinstance",
+  "apps": [
+   "days_until_opus",
+   "pantry_opus",
+   "stopwatch_opus"
+  ],
+  "script": "import json\nloaded = json.loads('[{\"name\":\"A\",\"date\":\"2027-01-01\"},{\"name\":5},3]')\nclean = [{\"name\": i[\"name\"], \"date\": i[\"date\"]} for i in loaded if isinstance(i, dict) and isinstance(i.get(\"name\"), str) and isinstance(i.get(\"date\"), str)]\nprint(clean)\n"
+ },
+ {
+  "id": "json_loads_list_unpack",
+  "apps": [
+   "stopwatch_sonnet"
+  ],
+  "script": "import json\nn, total, split = json.loads(\"[3, 1500, 600]\")\nprint(n, total, split)\n"
+ },
+ {
+  "id": "json_loads_nested_samples_floats",
+  "apps": [
+   "readings_trend_sonnet"
+  ],
+  "script": "import json\nd = json.loads('{\"samples\":[{\"ts\":1764672000,\"temp\":21.4},{\"ts\":1764672060,\"temp\":21}]}')\nprint([s[\"temp\"] for s in d[\"samples\"]], d[\"samples\"][0][\"ts\"])\n"
+ },
+ {
+  "id": "json_loads_nested_state_response",
+  "apps": [
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "import json\nd = json.loads('{\"temperature\": 19.5, \"target\": 21, \"ison\": false, \"power\": 12.5}')\nprint(d.get('temperature'), d.get('target'), float(d.get('power')), bool(d.get('ison', False)))\n"
+ },
+ {
+  "id": "json_loads_number_types",
+  "apps": [
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\nprint(isinstance(json.loads(\"3\"), int), isinstance(json.loads(\"3.0\"), float), isinstance(json.loads(\"3\"), float))\nprint(json.loads(\"[1, 2.5, -3]\"))\n"
+ },
+ {
+  "id": "json_loads_object_fields",
+  "apps": [
+   "switchboard_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "import json\nreply = json.loads('{\"ison\":false,\"power\":12.5}')\nprint(reply.get(\"ison\"), float(reply.get(\"power\", 0)), reply[\"power\"])\n"
+ },
+ {
+  "id": "json_loads_object_then_get_keys",
+  "apps": [
+   "remote_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "import json\nm = json.loads('{\"volume\": 12, \"muted\": false, \"channel\": \"BBC\"}')\nprint(m['volume'], m['muted'], m['channel'], 'power' in m, m.get('power'))\n"
+ },
+ {
+  "id": "json_loads_object_with_nested_list",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\ndata = json.loads('{\"samples\":[{\"ts\":1764672000,\"temp\":21.4},{\"ts\":1764672060,\"temp\":21.6}]}')\nprint(len(data[\"samples\"]), data[\"samples\"][1][\"temp\"], data[\"samples\"][0][\"ts\"])\n"
+ },
+ {
+  "id": "json_roundtrip_nested_structure",
+  "apps": [
+   "days_until_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import json\noriginal = {\"c\": \"T\", \"d\": [[\"2026-12-03\", 7.5, \"3\"]], \"n\": [1, 2], \"ok\": True}\nprint(json.loads(json.dumps(original)) == original)\n"
+ },
+ {
+  "id": "json_roundtrip_stored_list",
+  "apps": [
+   "pantry_sonnet"
+  ],
+  "script": "import json\nitems = [{\"name\": \"Rice\", \"qty\": 3}]\nback = json.loads(json.dumps(items))\nprint(back == items, len(json.dumps(items)))\n"
+ }
+]

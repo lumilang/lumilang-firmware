@@ -1,0 +1,505 @@
+[
+ {
+  "id": "lumilang_api_bool_roundtrip",
+  "apps": [
+   "world_clock_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(\"h24\", True)\nv = lumilang.get(\"h24\")\nprint(v, bool(v), isinstance(v, str))\n"
+ },
+ {
+  "id": "lumilang_api_bool_value_roundtrip",
+  "apps": [
+   "tally_counter_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(\"flag\", True)\nstored = lumilang.get(\"flag\")\nprint(isinstance(stored, bool), stored is True)\nlumilang.set(\"flag\", False)\nprint(lumilang.get(\"flag\"))\n"
+ },
+ {
+  "id": "lumilang_api_emit_verb_without_value_and_with_number",
+  "apps": [
+   "countdown_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "quiz_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\ndef go():\n    lumilang.emit('plain')\n    lumilang.emit('num', 2.5)\n    lumilang.emit('int', 4)\nlumilang.on('go', go)\n"
+ },
+ {
+  "id": "lumilang_api_emit_with_and_without_value",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\nlumilang.emit(\"result\", 12.5)\nlumilang.emit(\"done\")\nlumilang.emit(\"fmt12\", 1)\nprint(\"emitted\")\n"
+ },
+ {
+  "id": "lumilang_api_emit_with_value",
+  "apps": [
+   "quiz_sonnet",
+   "thermostat_sonnet",
+   "unit_converter_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.emit(\"save\", 21.5)\nlumilang.emit(\"done\")\n"
+ },
+ {
+  "id": "lumilang_api_every_registers_timer",
+  "apps": [
+   "countdown_opus",
+   "days_until_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pomodoro_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\ndef tick():\n    pass\nlumilang.every(1000, tick)\nlumilang.every(100, tick)\nprint(\"scheduled\")\n"
+ },
+ {
+  "id": "lumilang_api_every_timer_fires",
+  "apps": [
+   "countdown_sonnet",
+   "habit_tracker_sonnet",
+   "log_viewer_sonnet",
+   "memory_game_sonnet",
+   "quiz_sonnet",
+   "remote_sonnet",
+   "statuswall_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "import lumilang\ndef tick():\n    lumilang.set(ticks=(lumilang.get(\"ticks\") or 0) + 1)\nlumilang.every(1000, tick)\n"
+ },
+ {
+  "id": "lumilang_api_every_timer_runs_repeatedly",
+  "apps": [
+   "countdown_opus",
+   "dice_roller_opus",
+   "log_viewer_opus",
+   "memory_game_opus",
+   "remote_opus",
+   "statuswall_opus",
+   "switchboard_opus",
+   "thermostat_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nticks = [0]\ndef tick():\n    ticks[0] += 1\n    lumilang.set('ticks', ticks[0])\nlumilang.every(1000, tick)\n"
+ },
+ {
+  "id": "lumilang_api_get_after_set_integer_float_equal",
+  "apps": [
+   "tally_counter_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(\"n\", 5)\nlumilang.set(\"x\", 2.5)\nprint(lumilang.get(\"n\") + 1, lumilang.get(\"x\") * 2, lumilang.get(\"n\") == 5)\n"
+ },
+ {
+  "id": "lumilang_api_get_after_set_types",
+  "apps": [
+   "habit_tracker_sonnet",
+   "pantry_sonnet",
+   "unit_converter_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(n=5, t=\"x\", f=True)\nlumilang.set(seen=str(lumilang.get(\"n\")) + lumilang.get(\"t\") + str(lumilang.get(\"f\")))\nlumilang.set(missing=str(lumilang.get(\"nope\")))\n"
+ },
+ {
+  "id": "lumilang_api_get_missing_key_is_none",
+  "apps": [
+   "countdown_sonnet",
+   "days_until_opus",
+   "days_until_sonnet",
+   "memory_game_opus",
+   "memory_game_sonnet",
+   "quiz_sonnet",
+   "stopwatch_sonnet",
+   "switchboard_sonnet",
+   "tally_counter_opus",
+   "thermostat_sonnet",
+   "weekly_alarm_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "import lumilang\nv = lumilang.get(\"seeded\")\nprint(v is None, lumilang.get(\"best\") is None)\n"
+ },
+ {
+  "id": "lumilang_api_get_missing_key_is_none_and_types_round_trip",
+  "apps": [
+   "habit_tracker_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "switchboard_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nlumilang.set('i', 4)\nlumilang.set('s', 'txt')\nlumilang.set('b', True)\nlumilang.set('r', str(lumilang.get('missing')) + ':' + str(isinstance(lumilang.get('i'), int)) + str(isinstance(lumilang.get('s'), str)) + str(isinstance(lumilang.get('b'), bool)))\n"
+ },
+ {
+  "id": "lumilang_api_get_returns_python_types",
+  "apps": [
+   "memory_game_opus",
+   "quiz_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(i=3, f=2.5, s=\"hi\", t=True)\nprint(isinstance(lumilang.get(\"i\"), int), isinstance(lumilang.get(\"f\"), float), isinstance(lumilang.get(\"s\"), str), isinstance(lumilang.get(\"t\"), bool))\n"
+ },
+ {
+  "id": "lumilang_api_get_string_clock_value",
+  "apps": [
+   "days_until_sonnet",
+   "pantry_sonnet",
+   "pomodoro_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(\"date\", \"2026-12-02\")\nt = lumilang.get(\"date\")\nprint(isinstance(t, str), len(t) == 10, t[0:4])\n"
+ },
+ {
+  "id": "lumilang_api_get_value_set_earlier_in_same_run",
+  "apps": [
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nlumilang.set('n', 5)\nn = lumilang.get('n')\nlumilang.set('m', n + 1)\nlumilang.set('s', lumilang.get('n') * 2)\n"
+ },
+ {
+  "id": "lumilang_api_handler_registration_by_loop_over_names",
+  "apps": [
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "switchboard_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\ndef make(i):\n    def h():\n        lumilang.set('last', i)\n    return h\nfor i in range(3):\n    lumilang.on('v' + str(i), make(i))\n"
+ },
+ {
+  "id": "lumilang_api_http_json_body_is_parsed",
+  "apps": [
+   "thermostat_opus"
+  ],
+  "script": "import lumilang\nimport json\nr = lumilang.http.request('GET', 'http://192.168.1.20/state')\nd = json.loads(str(r.read(1024), 'utf-8'))\nlumilang.set('t', d['temperature'])\nlumilang.set('target', d.get('target'))\n"
+ },
+ {
+  "id": "lumilang_api_http_post_with_headers_and_body",
+  "apps": [
+   "thermostat_sonnet"
+  ],
+  "script": "import lumilang\nr = lumilang.http.request(\"POST\", \"http://192.168.1.20/state\", headers={\"Content-Type\": \"application/json\"}, body='{\"target\": 21.5}', timeout_ms=5000)\nr.close()\nlumilang.set(status=r.status)\n"
+ },
+ {
+  "id": "lumilang_api_http_reply_text_decoded_and_split",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus"
+  ],
+  "script": "import lumilang\nr = lumilang.http.request('GET', 'http://192.168.1.60/logs')\ntext = str(r.read(4096), 'utf-8')\nlines = text.split('\\n')\nlumilang.set('lines', len(lines))\nlumilang.set('first', lines[0][11:19])\n"
+ },
+ {
+  "id": "lumilang_api_http_request_and_read",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "statuswall_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "import lumilang\nr = lumilang.http.request(\"GET\", \"http://192.168.1.20/state\", timeout_ms=5000)\nbody = r.read(1024)\nr.close()\nlumilang.set(status=r.status, head=str(body[:5], \"utf-8\"), size=len(body))\n"
+ },
+ {
+  "id": "lumilang_api_http_request_read_loop_until_empty",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "statuswall_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "import lumilang\nr = lumilang.http.request('GET', 'http://192.168.1.60/logs', timeout_ms=10000)\nbody = b''\nwhile True:\n    chunk = r.read(64)\n    if not chunk:\n        break\n    body += chunk\nr.close()\nlumilang.set('st', r.status)\nlumilang.set('n', len(body))\n"
+ },
+ {
+  "id": "lumilang_api_non_ascii_text_value_roundtrip",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(\"bar\", \"█░\")\nlumilang.set(\"trend\", \"↑ up\")\nprint(lumilang.get(\"bar\"), len(lumilang.get(\"bar\")), lumilang.get(\"trend\"))\n"
+ },
+ {
+  "id": "lumilang_api_on_accepts_closures",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "days_until_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\ndef make(number):\n    def handler():\n        pass\n    return handler\nfor number in range(5):\n    lumilang.on(\"t\" + str(number), make(number))\nprint(\"registered\")\n"
+ },
+ {
+  "id": "lumilang_api_on_handler_runs_when_verb_fires",
+  "apps": [
+   "countdown_opus",
+   "csv_table_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "remote_opus",
+   "switchboard_opus",
+   "thermostat_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\ndef go():\n    lumilang.set('hit', 'yes')\n    lumilang.emit('went', 3)\nlumilang.on('go', go)\n"
+ },
+ {
+  "id": "lumilang_api_on_verb_handler_runs",
+  "apps": [
+   "countdown_sonnet",
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "quiz_sonnet",
+   "remote_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet",
+   "unit_converter_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "import lumilang\ndef tap():\n    lumilang.set(taps=(lumilang.get(\"taps\") or 0) + 1)\nlumilang.on(\"tap\", tap)\n"
+ },
+ {
+  "id": "lumilang_api_preset_clock_keys_read_by_app",
+  "apps": [
+   "habit_tracker_opus",
+   "pantry_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nd = lumilang.get('date')\nlumilang.set('year', int(d[0:4]))\nlumilang.set('wd', lumilang.get('weekday'))\nlumilang.set('hm', lumilang.get('clock'))\n"
+ },
+ {
+  "id": "lumilang_api_set_float_and_int_values",
+  "apps": [
+   "dice_roller_opus",
+   "switchboard_opus",
+   "thermostat_opus",
+   "unit_converter_opus"
+  ],
+  "script": "import lumilang\nlumilang.set('a', 21.5)\nlumilang.set('b', 12)\nlumilang.set('c', 2.0 / 3)\nlumilang.set('d', -0.5)\n"
+ },
+ {
+  "id": "lumilang_api_set_float_roundtrip",
+  "apps": [
+   "thermostat_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(saved=21.5)\nlumilang.set(back=lumilang.get(\"saved\") + 0.5)\n"
+ },
+ {
+  "id": "lumilang_api_set_get_roundtrip",
+  "apps": [
+   "calculator_sonnet",
+   "days_until_sonnet",
+   "light_controller_sonnet",
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "pomodoro_sonnet",
+   "readings_trend_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet",
+   "tic_tac_toe_sonnet",
+   "weather_forecast_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(\"a\", 5)\nlumilang.set(\"b\", \"x\")\nprint(lumilang.get(\"a\"), lumilang.get(\"b\"), lumilang.get(\"zz\"))\n"
+ },
+ {
+  "id": "lumilang_api_set_keywords_and_positional",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "days_until_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(\"a\", 1)\nlumilang.set(b=2, c=\"three\")\nprint(lumilang.get(\"a\"), lumilang.get(\"b\"), lumilang.get(\"c\"))\n"
+ },
+ {
+  "id": "lumilang_api_set_overwrites_and_reads_latest",
+  "apps": [
+   "calculator_opus",
+   "countdown_opus",
+   "days_until_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "tally_counter_opus",
+   "tic_tac_toe_opus",
+   "weather_forecast_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\nfor value in (\"a\", \"b\", \"c\"):\n    lumilang.set(\"k\", value)\nprint(lumilang.get(\"k\"))\n"
+ },
+ {
+  "id": "lumilang_api_set_positional_and_keywords",
+  "apps": [
+   "countdown_sonnet",
+   "dice_roller_sonnet",
+   "habit_tracker_sonnet",
+   "log_viewer_sonnet",
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "quiz_sonnet",
+   "unit_converter_sonnet",
+   "weekly_alarm_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(\"a\", 1)\nlumilang.set(b=\"x\", c=2.5, d=True)\nlumilang.set(\"e\", False)\n"
+ },
+ {
+  "id": "lumilang_api_set_positional_pair_and_keywords",
+  "apps": [
+   "countdown_opus",
+   "csv_table_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "pantry_opus",
+   "quiz_opus",
+   "remote_opus",
+   "statuswall_opus",
+   "switchboard_opus",
+   "thermostat_opus",
+   "unit_converter_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nlumilang.set('t1', '> 05:00')\nlumilang.set(count=3, flag=True, name='x')\nlumilang.set('k' + str(2), 7)\n"
+ },
+ {
+  "id": "lumilang_api_set_text_with_quotes_and_backslash",
+  "apps": [
+   "pantry_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "import lumilang\nlumilang.set(\"t\", 'say \"hi\"\\\\ ok')\nprint(lumilang.get(\"t\"), len(lumilang.get(\"t\")))\n"
+ },
+ {
+  "id": "lumilang_api_set_with_keywords",
+  "apps": [
+   "days_until_sonnet",
+   "light_controller_sonnet",
+   "memory_game_sonnet",
+   "pantry_sonnet",
+   "readings_trend_sonnet",
+   "tic_tac_toe_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(status=\"ok\", info=\"1\")\nlumilang.set(wins=2, losses=0)\nprint(lumilang.get(\"status\"), lumilang.get(\"info\"), lumilang.get(\"wins\"), lumilang.get(\"losses\"))\n"
+ },
+ {
+  "id": "lumilang_api_state_number_is_exact_integer",
+  "apps": [
+   "tic_tac_toe_sonnet",
+   "world_clock_sonnet"
+  ],
+  "script": "import lumilang\nlumilang.set(\"utc\", 1764672000)\ns = lumilang.get(\"utc\")\nprint(int(s // 60), isinstance(s, str))\nlumilang.set(\"n\", 3)\nprint(int(lumilang.get(\"n\")))\n"
+ },
+ {
+  "id": "lumilang_api_uptime_is_int",
+  "apps": [
+   "light_controller_sonnet",
+   "memory_game_sonnet",
+   "stopwatch_sonnet",
+   "tally_counter_sonnet"
+  ],
+  "script": "import lumilang\nu = lumilang.uptime()\nprint(isinstance(u, int), u >= 0, u % 65537 >= 0)\n"
+ },
+ {
+  "id": "lumilang_api_uptime_is_int_milliseconds",
+  "apps": [
+   "countdown_opus",
+   "light_controller_opus",
+   "memory_game_opus",
+   "pomodoro_opus",
+   "quiz_opus",
+   "statuswall_opus",
+   "stopwatch_opus",
+   "world_clock_opus"
+  ],
+  "script": "import lumilang\nnow = lumilang.uptime()\nprint(isinstance(now, int), now >= 0, lumilang.uptime() - now)\n"
+ },
+ {
+  "id": "lumilang_api_uptime_is_integer",
+  "apps": [
+   "countdown_sonnet",
+   "dice_roller_sonnet",
+   "memory_game_sonnet",
+   "quiz_sonnet",
+   "remote_sonnet",
+   "statuswall_sonnet"
+  ],
+  "script": "import lumilang\nnow = lumilang.uptime()\nlumilang.set(ok=isinstance(now, int), nonneg=now >= 0)\n"
+ },
+ {
+  "id": "lumilang_api_uptime_is_integer_milliseconds_and_grows",
+  "apps": [
+   "countdown_opus",
+   "dice_roller_opus",
+   "habit_tracker_opus",
+   "memory_game_opus",
+   "remote_opus",
+   "statuswall_opus",
+   "weekly_alarm_opus"
+  ],
+  "script": "import lumilang\nfirst = lumilang.uptime()\nlumilang.set('int', isinstance(first, int))\nlumilang.set('pos', first >= 0)\n"
+ },
+ {
+  "id": "lumilang_api_websocket_connect_and_recv_is_none_when_idle",
+  "apps": [
+   "remote_opus"
+  ],
+  "script": "import lumilang\nws = lumilang.websocket.connect('ws://192.168.1.50:8765/remote', timeout_ms=3000)\nws.send('{\"cmd\": \"power\"}')\nlumilang.set('idle', ws.recv(timeout_ms=0) is None)\nws.close()\n"
+ },
+ {
+  "id": "lumilang_api_websocket_connect_send_recv",
+  "apps": [
+   "remote_sonnet"
+  ],
+  "script": "import lumilang\nlink = lumilang.websocket.connect(\"ws://192.168.1.50:3000/remote\", timeout_ms=2000)\nlink.send(\"hi\")\nlumilang.set(frame=str(link.recv()))\nlink.close()\n"
+ }
+]

@@ -1,0 +1,197 @@
+[
+ {
+  "id": "bytes_append_to_pending",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "pending = b\"\"\nfor part in (b\"ab\", b\"c\\nd\"):\n    pending += part\nprint(pending, pending.split(b\"\\n\"))\n"
+ },
+ {
+  "id": "bytes_chunked_read_loop",
+  "apps": [
+   "light_controller_sonnet",
+   "readings_trend_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "body = b\"0123456789\"\nchunks = []\nwhile True:\n    chunk = body[:4]\n    body = body[4:]\n    if not chunk:\n        break\n    chunks.append(chunk)\nprint(chunks, b\"\".join(chunks))\n"
+ },
+ {
+  "id": "bytes_concatenate_in_loop",
+  "apps": [
+   "log_viewer_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "body = b\"\"\nfor chunk in [b\"{\", b\"1\", b\"}\"]:\n    body = body + chunk\nprint(body, body == b\"{1}\")\n"
+ },
+ {
+  "id": "bytes_concatenate_in_place_and_len",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "pending = b''\nfor chunk in (b'ab', b'cd'):\n    pending += chunk\nprint(pending, len(pending), pending[:3], pending[0])\n"
+ },
+ {
+  "id": "bytes_decode_method_and_encode",
+  "apps": [],
+  "script": "print(b'abc'.decode('utf-8'), 'abc'.encode('utf-8'), len('abc'.encode()), bytes([65, 66]))\n"
+ },
+ {
+  "id": "bytes_decode_non_ascii",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "text = str(b\"na\\xc3\\xafve \\xc2\\xb0C\", \"utf-8\")\nprint(text, len(text))\n"
+ },
+ {
+  "id": "bytes_decode_non_ascii_text",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "text = str(\"↑ up é\".encode(\"utf-8\"), \"utf-8\")\nprint(text, len(text), len(\"↑ up é\".encode(\"utf-8\")))\n"
+ },
+ {
+  "id": "bytes_decode_with_encoding_argument",
+  "apps": [
+   "light_controller_sonnet",
+   "readings_trend_sonnet",
+   "weather_forecast_sonnet"
+  ],
+  "script": "print(str(b\"{\\\"a\\\": 1}\", \"utf-8\"))\nprint(str(b\"caf\\xc3\\xa9\", \"utf-8\"))\n"
+ },
+ {
+  "id": "bytes_decode_with_str_constructor",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "print(str(b\"{\\\"on\\\":true}\", \"utf-8\"))\nprint(str(b\"\", \"utf-8\") == \"\")\n"
+ },
+ {
+  "id": "bytes_empty_is_false_and_equals_empty_literal",
+  "apps": [
+   "csv_table_opus",
+   "log_viewer_opus",
+   "remote_opus",
+   "statuswall_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "for m in (b'', b'x', ''):\n    print(not m, m == b'', m == '')\n"
+ },
+ {
+  "id": "bytes_empty_is_falsy",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus",
+   "statuswall_opus",
+   "weather_forecast_opus"
+  ],
+  "script": "for chunk in (b\"\", b\"x\"):\n    if not chunk:\n        print(\"end\")\n    else:\n        print(\"data\", len(chunk))\n"
+ },
+ {
+  "id": "bytes_find_and_slice",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "pending = b\"one\\ntwo\\nth\"\ncut = pending.find(b\"\\n\")\nprint(cut, pending[:cut], pending[cut + 1:], pending.find(b\"z\"))\n"
+ },
+ {
+  "id": "bytes_find_and_slice_a_buffer",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "pending = b'line1\\nline2\\nrest'\nout = []\nat = pending.find(b'\\n')\nwhile at >= 0:\n    out.append(pending[:at])\n    pending = pending[at + 1:]\n    at = pending.find(b'\\n')\nprint(out, pending)\n"
+ },
+ {
+  "id": "bytes_invalid_utf8_raises_error_caught_as_exception",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "try:\n    print(str(b'\\xff\\xfe', 'utf-8'))\nexcept Exception:\n    print('bad bytes')\nprint(repr(str(b'ok', 'utf-8')))\n"
+ },
+ {
+  "id": "bytes_join_and_decode_utf8",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "chunks = [b\"ab\", b\"cd\"]\nprint(str(b\"\".join(chunks), \"utf-8\"), len(b\"\".join(chunks)))\n"
+ },
+ {
+  "id": "bytes_join_chunks",
+  "apps": [
+   "light_controller_opus",
+   "light_controller_sonnet",
+   "readings_trend_opus",
+   "readings_trend_sonnet",
+   "weather_forecast_opus",
+   "weather_forecast_sonnet"
+  ],
+  "script": "chunks = [b\"ab\", b\"cd\", b\"e\"]\nprint(b\"\".join(chunks))\nprint(len(b\"\".join(chunks)), b\"\".join([]) == b\"\")\n"
+ },
+ {
+  "id": "bytes_join_chunks_and_decode",
+  "apps": [
+   "csv_table_opus",
+   "switchboard_opus",
+   "thermostat_opus"
+  ],
+  "script": "chunks = [b'name,', b'room\\n']\nprint(b''.join(chunks), str(b''.join(chunks), 'utf-8'))\n"
+ },
+ {
+  "id": "bytes_length_and_index",
+  "apps": [
+   "log_viewer_sonnet"
+  ],
+  "script": "raw = b\"abc\"\nprint(len(raw), raw[0], raw[-1], raw[1:])\n"
+ },
+ {
+  "id": "bytes_length_total_accumulate",
+  "apps": [
+   "weather_forecast_opus"
+  ],
+  "script": "total = 0\nfor chunk in (b\"abcde\", b\"fg\", b\"\"):\n    total += len(chunk)\nprint(total, total > 16000)\n"
+ },
+ {
+  "id": "bytes_literal_nul_and_isinstance",
+  "apps": [
+   "log_viewer_opus",
+   "remote_opus"
+  ],
+  "script": "x = b'\\x00'\nprint(len(x), isinstance(x, bytes), isinstance('s', bytes), isinstance(x, str))\n"
+ },
+ {
+  "id": "bytes_split_lines_and_strip",
+  "apps": [
+   "log_viewer_opus"
+  ],
+  "script": "raw = b'  2026-12-02T08:15:03 WARN x \\n'\ntext = str(raw, 'utf-8').strip()\nprint(text.split(None, 2))\n"
+ },
+ {
+  "id": "bytes_str_encode_to_utf8_bytes",
+  "apps": [
+   "light_controller_opus",
+   "readings_trend_opus"
+  ],
+  "script": "print(\"abc\".encode(\"utf-8\"), len(\"é\".encode(\"utf-8\")), \"↑\".encode(\"utf-8\"))\n"
+ },
+ {
+  "id": "bytes_truthiness_and_equality",
+  "apps": [
+   "csv_table_sonnet",
+   "log_viewer_sonnet",
+   "statuswall_sonnet",
+   "switchboard_sonnet",
+   "thermostat_sonnet"
+  ],
+  "script": "chunk = b\"\"\nprint(not chunk, chunk == b\"\", bool(b\"x\"), b\"  \\n\".strip() == b\"\")\n"
+ }
+]

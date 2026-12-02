@@ -1,0 +1,77 @@
+import lumilang
+
+HISTORY_SIZE = 24
+URL = "http://192.168.1.30/value"
+
+readings = []
+
+
+def fetch_value():
+    reply = lumilang.http.request("GET", URL, timeout_ms=5000)
+    try:
+        if reply.status != 200:
+            raise OSError("status " + str(reply.status))
+        body = b""
+        while True:
+            chunk = reply.read(64)
+            if chunk == b"":
+                break
+            body = body + chunk
+            if len(body) > 64:
+                break
+    finally:
+        reply.close()
+    return float(str(body, "utf-8").strip())
+
+
+def short(value):
+    return str(round(value, 1))
+
+
+def trend_arrow():
+    if len(readings) < 4:
+        return "-"
+    half = len(readings) // 2
+    older = sum(readings[:half]) / half
+    newer = sum(readings[half:]) / (len(readings) - half)
+    spread = max(readings) - min(readings)
+    threshold = spread * 0.1
+    if newer > older + threshold:
+        return "^"
+    if newer < older - threshold:
+        return "v"
+    return "="
+
+
+def poll():
+    global readings
+    try:
+        value = fetch_value()
+    except (OSError, ValueError):
+        lumilang.set(status="no reading")
+        return
+    readings.append(value)
+    if len(readings) > HISTORY_SIZE:
+        readings = readings[len(readings) - HISTORY_SIZE:]
+    average = sum(readings) / len(readings)
+    lumilang.set(
+        last=short(value),
+        low=short(min(readings)),
+        high=short(max(readings)),
+        avg=short(average),
+        count=len(readings),
+        trend=trend_arrow(),
+        status="ok",
+    )
+    lumilang.emit("store", value)
+
+
+def clear():
+    global readings
+    readings = []
+    lumilang.set(last="-", low="-", high="-", avg="-", count=0, trend="-", status="cleared")
+
+
+lumilang.on("clear", clear)
+lumilang.every(10000, poll)
+poll()

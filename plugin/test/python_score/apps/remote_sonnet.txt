@@ -1,0 +1,96 @@
+import lumilang
+import json
+
+HOST = "ws://192.168.1.50:3000/remote"
+RETRY_MS = 3000
+
+link = None
+next_try = 0
+
+
+def show(status):
+    lumilang.set(status=status)
+
+
+def send(command, value=None):
+    global link
+    if link is None:
+        return
+    message = {"cmd": command}
+    if value is not None:
+        message["value"] = value
+    try:
+        link.send(json.dumps(message))
+    except OSError:
+        drop()
+
+
+def drop():
+    global link, next_try
+    if link is not None:
+        try:
+            link.close()
+        except OSError:
+            pass
+    link = None
+    next_try = lumilang.uptime() + RETRY_MS
+    show("offline")
+
+
+def connect():
+    global link
+    try:
+        link = lumilang.websocket.connect(HOST, timeout_ms=2000)
+        show("online")
+    except OSError:
+        drop()
+
+
+def tick():
+    global link
+    if link is None:
+        if lumilang.uptime() >= next_try:
+            connect()
+        return
+    try:
+        while True:
+            frame = link.recv()
+            if frame is None:
+                break
+            if frame == "bye":
+                drop()
+                break
+    except OSError:
+        drop()
+
+
+def power():
+    send("power")
+
+
+def vol_up():
+    send("volume", 1)
+
+
+def vol_down():
+    send("volume", -1)
+
+
+def mute():
+    send("mute")
+
+
+def channel():
+    name = lumilang.get("channel")
+    if name:
+        send("channel", name)
+
+
+lumilang.on("power", power)
+lumilang.on("vol_up", vol_up)
+lumilang.on("vol_down", vol_down)
+lumilang.on("mute", mute)
+lumilang.on("channel", channel)
+lumilang.every(250, tick)
+show("offline")
+connect()

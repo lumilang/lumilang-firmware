@@ -1,0 +1,110 @@
+import lumilang
+
+SIZE = 20          # history cap
+LIMIT = 9999       # |value| cap keeps every line at 20 chars and every slot under 23 bytes
+LINES = 6
+
+value = 0
+hist = []          # oldest first: (seconds, delta, value_after)
+start = 0          # ring slot that holds hist[0]
+
+
+def encode(entry):
+    return "%d,%d,%d" % entry
+
+
+def decode(text):
+    parts = text.split(",")
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+
+def signed(number):
+    return ("+" if number > 0 else "") + str(number)
+
+
+def line(entry):
+    t, d, v = entry
+    return "%02d:%02d:%02d %5s %5d" % (t // 3600, (t // 60) % 60, t % 60, signed(d), v)
+
+
+def publish():
+    # at most 2 + 6 + 1 slot = 9 keys per handler call (limit 16)
+    lumilang.set("v", value)
+    lumilang.set("m", "%d,%d" % (len(hist), start))
+    for row in range(LINES):
+        index = len(hist) - 1 - row
+        lumilang.set("l%d" % row, line(hist[index]) if index >= 0 else "")
+
+
+def record(delta):
+    global value, start
+    new_value = value + delta
+    if delta == 0 or new_value > LIMIT or new_value < -LIMIT:
+        return
+    seconds = (lumilang.uptime() // 1000) % 86400
+    if len(hist) == SIZE:
+        hist.pop(0)
+        slot = start
+        start = (start + 1) % SIZE
+    else:
+        slot = (start + len(hist)) % SIZE
+    entry = (seconds, delta, new_value)
+    hist.append(entry)
+    value = new_value
+    lumilang.set("s%d" % slot, encode(entry))
+    publish()
+
+
+def plus():
+    record(1)
+
+
+def minus():
+    record(-1)
+
+
+def reset():
+    record(-value)
+
+
+def undo():
+    global value
+    if not hist:
+        return
+    last = hist.pop()
+    slot = (start + len(hist)) % SIZE
+    lumilang.set("s%d" % slot, "")
+    value = hist[-1][2] if hist else last[2] - last[1]
+    publish()
+
+
+def restore():
+    global value, start, hist
+    meta = lumilang.get("m")
+    if not isinstance(meta, str) or "," not in meta:
+        return
+    try:
+        count, first = [int(x) for x in meta.split(",")]
+        if count < 0 or count > SIZE or first < 0 or first >= SIZE:
+            return
+        loaded = []
+        for offset in range(count):
+            text = lumilang.get("s%d" % ((first + offset) % SIZE))
+            loaded.append(decode(text))
+        hist = loaded
+        start = first
+        stored = lumilang.get("v")
+        value = stored if isinstance(stored, int) else (hist[-1][2] if hist else 0)
+    except (ValueError, TypeError, IndexError):
+        hist = []
+        start = 0
+        value = 0
+
+
+restore()
+publish()
+
+lumilang.on("plus", plus)
+lumilang.on("minus", minus)
+lumilang.on("reset", reset)
+lumilang.on("undo", undo)

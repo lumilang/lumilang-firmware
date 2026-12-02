@@ -1,0 +1,129 @@
+import lumilang
+import json
+
+URL = "http://192.168.1.80/meters"
+BAR_WIDTH = 10
+BLOCK = "█"
+TOP_COUNT = 5
+REFRESH_MS = 10000
+
+# Price kept in integer cents so +/- 0.01 never drifts in single-precision float.
+price_cents = 30
+kwh_total = 0.0
+
+
+def load_price():
+    global price_cents
+    stored = lumilang.get("price_cents")
+    if isinstance(stored, int) and stored >= 0:
+        price_cents = stored
+    elif isinstance(stored, float) and stored >= 0:
+        price_cents = int(stored + 0.5)
+
+
+def show_price_and_cost():
+    price_text = "{}.{:02d}".format(price_cents // 100, price_cents % 100)
+    cost = kwh_total * price_cents / 100.0
+    lumilang.set("price_cents", price_cents)
+    lumilang.set("price", price_text + " /kWh")
+    lumilang.set("cost", "{:.2f}".format(cost))
+
+
+def fetch_body():
+    response = lumilang.http.request("GET", URL, timeout_ms=8000)
+    chunks = []
+    try:
+        status = response.status
+        while True:
+            chunk = response.read(512)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        response.close()
+    if status != 200:
+        raise OSError("HTTP " + str(status))
+    return str(b"".join(chunks), "utf-8")
+
+
+def top_by_kwh(meters, count):
+    # Insertion into a short ranked list; avoids relying on sort(key=...).
+    ranked = []
+    for meter in meters:
+        kwh = meter["kwh"]
+        position = len(ranked)
+        while position > 0 and ranked[position - 1]["kwh"] < kwh:
+            position -= 1
+        if position < count:
+            ranked.insert(position, meter)
+            if len(ranked) > count:
+                ranked.pop()
+    return ranked
+
+
+def refresh():
+    global kwh_total
+    try:
+        data = json.loads(fetch_body())
+    except (OSError, ValueError) as error:
+        lumilang.set("status", "Offline: " + str(error)[:40])
+        return
+    meters = []
+    watts_total = 0
+    over_hundred = 0
+    kwh_sum = 0.0
+    for entry in data.get("meters", []):
+        try:
+            watts = float(entry.get("watts", 0) or 0)
+            kwh = float(entry.get("kwh_today", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        name = str(entry.get("id", "?"))
+        watts_total += watts
+        kwh_sum += kwh
+        if watts > 100:
+            over_hundred += 1
+        meters.append({"id": name, "kwh": kwh})
+    kwh_total = kwh_sum
+
+    top = top_by_kwh(meters, TOP_COUNT)
+    largest = top[0]["kwh"] if top else 0.0
+    for slot in range(TOP_COUNT):
+        key = "top" + str(slot + 1)
+        if slot < len(top):
+            meter = top[slot]
+            share = (meter["kwh"] * 100.0 / kwh_sum) if kwh_sum > 0 else 0.0
+            blocks = int(meter["kwh"] * BAR_WIDTH / largest + 0.5) if largest > 0 else 0
+            bar = BLOCK * blocks + " " * (BAR_WIDTH - blocks)
+            line = "{:<10} {} {:4.1f} kWh {:3d}%".format(
+                meter["id"][:10], bar, meter["kwh"], int(share + 0.5))
+            lumilang.set(key, line)
+        else:
+            lumilang.set(key, "")
+    lumilang.set("watts", "{:,} W".format(int(watts_total + 0.5)))
+    lumilang.set("kwh", "{:.2f} kWh".format(kwh_sum))
+    lumilang.set("over", over_hundred)
+    show_price_and_cost()
+    lumilang.set("status", "Updated")
+
+
+def price_up():
+    global price_cents
+    price_cents += 1
+    show_price_and_cost()
+
+
+def price_down():
+    global price_cents
+    if price_cents > 0:
+        price_cents -= 1
+    show_price_and_cost()
+
+
+load_price()
+show_price_and_cost()
+lumilang.on("price_up", price_up)
+lumilang.on("price_down", price_down)
+lumilang.on("refresh", refresh)
+lumilang.every(REFRESH_MS, refresh)
+refresh()
