@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A document's script, and a Python app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
 
-    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--cycles N | --faults | --redraw]
+    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--cycles N | --faults | --redraw | --stall [top|timer|tap]]
 
 espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher, lumilang-remote and
 mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
@@ -21,6 +21,9 @@ own, installs from the same list with one tap, opens as a network-granted app, a
 -icount shift=3 a microsecond is 125 instructions; a board's time is not measured here. `--cycles N` runs only this
 instead: the Sonos app installed, then opened and closed N times, HEALTH's internal and PSRAM free read before the first
 open and after each close: the first close gives back what the open took, and the later closes hold steady (PLG-124).
+`--stall` (a PANEL_CRASH_TEST=1 image; PLG-140) boots one document per boot that makes a built-in call no budget reaches, from its top
+level, a timer or a tap: the display loop keeps passing and nothing restarts the panel; where it froze, `WDOG fire` ends the stall
+and the same document is put up again, as a retained one is, to show whether it loops (this QEMU keeps no RTC memory across the reset: the guard's strikes are unseen).
 `--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
 with a line naming file and line while the panel answers and the next script runs; a second in one boot reboots, its report
 naming the code that asserted; and the image's assert wrapper is in IRAM. CI's scheduled run runs it.
@@ -82,6 +85,18 @@ FAULTY_TAP = {"lumilang": 1, "id": "pyfaulttap", "script": "lumilang.on('boom', 
               "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "boom"},
                        "children": [{"type": "label", "id": "count", "text": "armed"}]}}
 STOPPED = r"python: MicroPython failed its check at py/objtype\.c:1358: script stopped"
+
+# One built-in call no budget reaches (PLG-140), from the top level, a timer (30 s of guest time in, past the guard's 15 s) and a tap.
+LONG_CALL = "def long():\n    max(range(10**9))\n"
+STALL_ROOT = {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "long"},
+              "children": [{"type": "label", "id": "count", "text": "{word}"}]}
+STALLS = {
+    "top": {"lumilang": 1, "id": "pystalltop", "script": "lumilang.set(word='before')\nmax(range(10**9))\n", "root": STALL_ROOT},
+    "timer": {"lumilang": 1, "id": "pystalltimer", "root": STALL_ROOT,
+              "script": LONG_CALL + "n = 0\ndef tick():\n    global n\n    n += 1\n    if n == 300:\n        long()\n"
+                        "lumilang.every(100, tick)\nlumilang.on('long', long)\n"},
+    "tap": {"lumilang": 1, "id": "pystalltap", "root": STALL_ROOT, "script": LONG_CALL + "lumilang.on('long', long)\n"},
+}
 
 
 def scripted(name, script):
@@ -282,6 +297,86 @@ def stop_proof(panel, doc, tap):
     panel.send("ALIVE")
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
     ticking(panel)
+
+
+def display_pass_age_ms(panel):
+    """Guest milliseconds since the display loop last passed, from the watchdog verb of a PANEL_CRASH_TEST image."""
+    panel.send("WDOG state")
+    line = panel.wait(r'@@WDOG \{"taken"', 15)
+    found = re.search(r'"pass_age_ms":(\d+)', line or "")
+    return int(found[1]) if found else None
+
+
+def guest_up_ms(panel):
+    panel.send("HEALTH")
+    line = panel.wait(r"^@@HEALTH \{", 30)
+    return json.loads(line.split(" ", 1)[1]).get("up_ms") if line else None
+
+
+def watch_after_call(panel, where, start):
+    """'stayed up' once the log says the script stopped and the loop passes, 'frozen after the stall' when it does not,
+    None when the loop stopped passing and nothing stopped the call."""
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        panel.drain(3)
+        age = display_pass_age_ms(panel)
+        if any("interpreter stalled" in line for line in panel.log[start:]):
+            panel.drain(3)
+            age = display_pass_age_ms(panel)
+            print(f"  {where}: stall said; the display loop last passed {age} ms ago")
+            return "stayed up" if age is not None and age < 5000 else "frozen after the stall"
+        if age is not None and age >= 5000:
+            print(f"  {where}: the display loop has not passed for {age} ms")
+            return None
+    return "no verdict"
+
+
+def stall_once(panel, where):
+    """The document `where` goes up and makes its call. 'barred', 'stayed up' (the loop passes again within seconds of the
+    stall) or 'reset' (frozen until the watchdog's expiry, which QEMU only delivers by `WDOG fire`)."""
+    start = len(panel.log)   # a top level that stalls says so while it loads
+    reply = panel.push(STALLS[where])   # and one that never returns gives no reply
+    if "barred" in (reply or ""):
+        return "barred"
+    if reply is None and where != "top":
+        return "no answer"
+    if where == "tap":
+        up_then = guest_up_ms(panel) or 0
+        while (guest_up_ms(panel) or 0) - up_then < 16000:   # past doc_guard's 15 s forgiveness
+            panel.drain(2)
+        tap_awake(panel)
+    verdict = watch_after_call(panel, where, start)
+    if verdict:
+        return verdict
+    while (display_pass_age_ms(panel) or 0) < 30000:
+        panel.drain(5)
+    panel.send("WDOG fire")
+    return "reset" if panel.wait(r"@@READY", 300) else "no reset"
+
+
+def stall_proofs(flash, only):
+    """PLG-140 on its own boots, one document each: what a call no budget reaches does to the screen; a document that
+    froze it is put up again, as a retained one is, up to three times."""
+    for where in [only] if only else STALLS:
+        panel = Panel(flash)
+        try:
+            check(panel.wait(r"@@READY", 300) is not None, f"the esp32s3 image boots to @@READY under QEMU ({where})")
+            if any("mqtt-link: broker from build" in line for line in panel.log):
+                panel.wait(r'^@@MQTT \{"up":true', 120)
+            outcomes = []
+            for _ in range(3):
+                outcomes.append(stall_once(panel, where))
+                if outcomes[-1] != "reset":
+                    break
+                panel.drain(5)
+            print(f"  {where}: outcome of each time the document went up: {outcomes}")
+            check(outcomes == ["stayed up"], f"{where}: the display loop keeps passing after the call and nothing restarts the panel")
+            panel.send("TREE")
+            check(panel.wait(r"^@@W", 30) is not None, f"{where}: the screen still answers a tree")
+            check(not [line for line in panel.log if "Guru Meditation" in line], f"{where}: no panic")
+        finally:
+            panel.stop()
+            Path(f"/tmp/qemu_python_stall_{where}.log").write_text("\n".join(panel.log) + "\n")
 
 
 def toolchain_output(tool, arguments):
@@ -626,6 +721,8 @@ def main():
     parser.add_argument("--seconds", type=float, default=12, help="how long Flappy is tapped")
     parser.add_argument("--cycles", type=int, default=0, help="only open and close the Sonos app this many times")
     parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
+    parser.add_argument("--stall", nargs="?", const="all", choices=["all", *STALLS],
+                        help="only the proof that a call no budget reaches does not freeze the screen (PLG-140; PANEL_CRASH_TEST=1 image)")
     parser.add_argument("--redraw", action="store_true", help="only the proof that a tap on a handler that redraws still arrives (SEC-28)")
     arguments = parser.parse_args()
     if not arguments.no_build:
@@ -635,6 +732,10 @@ def main():
         wrapper_in_iram()
         fault_proofs(flash)
         print(f"qemu_python --faults: {len(fails)} failed (console in /tmp/qemu_python_faults.log)")
+        return 1 if fails else 0
+    if arguments.stall:
+        stall_proofs(flash, None if arguments.stall == "all" else arguments.stall)
+        print(f"qemu_python --stall: {len(fails)} failed (consoles in /tmp/qemu_python_stall_*.log)")
         return 1 if fails else 0
     if arguments.redraw:
         own_boot(flash, redraw_proof, "/tmp/qemu_python_redraw.log")

@@ -56,6 +56,7 @@ void doc_python_budget_poll(void);
 #else
 #include <time.h>
 #if !defined(__wasm__)
+#include <errno.h>
 #include <pthread.h>
 #endif
 #define PYTHON_STACK_BYTES (256u * 1024u)
@@ -78,6 +79,10 @@ typedef struct {
 static const cap_python_host_t *s_host;
 static python_room_t *s_room;
 static int64_t s_deadline_us;
+/* The panel's restart-loop guard (doc_guard.c); a build without one lets every script run and counts nothing. */
+__attribute__((weak)) bool doc_guard_script_allowed(void) { return true; }
+__attribute__((weak)) void doc_guard_script_stalled(void) {}
+static bool s_stalled;   /* a job outlived its budget inside C: its task is suspended, so no script runs again */
 
 static int64_t clock_us(void)
 {
@@ -263,13 +268,15 @@ static void python_task(void *unused)
     }
 }
 
-/* The caller waits the whole job: a handler is bounded by its budget, a builtin by the heap. */
-static void dispatch(void)
+/* A budget stops the interpreter between its steps only: inside a built-in call it ends the task, never the call. */
+static bool dispatch(uint32_t wait_ms)
 {
     UBaseType_t priority = uxTaskPriorityGet(NULL);
     if (uxTaskPriorityGet(s_task) != priority) vTaskPrioritySet(s_task, priority);   /* the waiting caller's */
     xTaskNotifyGive(s_task);
-    xSemaphoreTake(s_done, portMAX_DELAY);
+    if (xSemaphoreTake(s_done, pdMS_TO_TICKS(wait_ms)) == pdTRUE) return true;
+    vTaskSuspend(s_task);
+    return false;
 }
 
 static bool make_room(void)
@@ -304,11 +311,13 @@ void gc_collect(void)
 #elif defined(__wasm__)
 /* No threads: the caller's stack, whose C locals the collector cannot see; it collects only between handlers. */
 #define WASM_STACK_LIMIT (32u * 1024u)
-static void dispatch(void)
+static bool dispatch(uint32_t wait_ms)
 {
+    (void) wait_ms;   /* one thread: a call no budget reaches is the page's to stop */
     mp_stack_ctrl_init();
     mp_stack_set_limit(WASM_STACK_LIMIT);
     run_job();
+    return true;
 }
 
 static bool make_room(void)
@@ -347,14 +356,26 @@ static void *python_thread(void *unused)
     return NULL;
 }
 
-static void dispatch(void)
+/* A thread cannot be ended inside a call: the stalled one is left to it, so only a process that ends soon may stall. */
+static bool dispatch(uint32_t wait_ms)
 {
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += wait_ms / 1000u;
+    limit.tv_nsec += (long) (wait_ms % 1000u) * 1000000L;
+    if (limit.tv_nsec >= 1000000000L) {
+        limit.tv_sec++;
+        limit.tv_nsec -= 1000000000L;
+    }
     pthread_mutex_lock(&s_lock);
     s_job_done = false;
     s_job_pending = true;
     pthread_cond_broadcast(&s_wake);
-    while (!s_job_done) pthread_cond_wait(&s_wake, &s_lock);
+    while (!s_job_done)
+        if (pthread_cond_timedwait(&s_wake, &s_lock, &limit) == ETIMEDOUT) break;
+    bool answered = s_job_done;
     pthread_mutex_unlock(&s_lock);
+    return answered;
 }
 
 static bool make_room(void)
@@ -520,6 +541,19 @@ bool cap_python_ready(void) { return s_host != NULL; }
 
 bool cap_python_running(void) { return s_room && python_vm_running(); }
 
+/* dispatch(); when the interpreter never answered, the script is off for good and said so. @req PLG-140 */
+static bool dispatch_or_stop(void)
+{
+    uint32_t budget = s_job.kind == JOB_START ? CAP_PYTHON_START_BUDGET_MS : CAP_PYTHON_CALL_BUDGET_MS;
+    if (dispatch(budget + CAP_PYTHON_STALL_MS)) return true;
+    s_stalled = true;
+    python_vm_abandon();
+    doc_guard_script_stalled();
+    s_job.result = false;
+    python_say("the interpreter stalled in a call: script off");
+    return false;
+}
+
 const char *cap_python_report(void) { return s_room ? s_room->report : ""; }
 
 /* What the handler just run asked for, on the caller's task; dropped when it failed. */
@@ -530,7 +564,7 @@ static void run_and_apply(bool tick)
 {
     uint32_t before = python_vm_handlers_run();
     int64_t began = clock_us();
-    dispatch();
+    dispatch_or_stop();
     int64_t interpreted = clock_us();
     apply(tick ? cap_python_running() : s_job.result);
     if (python_vm_handlers_run() == before) return;
@@ -543,7 +577,7 @@ static void run_and_apply(bool tick)
 
 bool cap_python_start(const char *source, size_t length)
 {
-    if (!s_host || (!s_room && !make_room())) return false;
+    if (!s_host || s_stalled || (!s_room && !make_room()) || !doc_guard_script_allowed()) return false;
     s_room->report[0] = s_room->queue.no_memory[0] = '\0';
     s_room->queue.literals = s_room->literals[0];
     s_room->queue.literal_room = sizeof s_room->literals[0];
@@ -557,7 +591,7 @@ bool cap_python_start(const char *source, size_t length)
     s_job.kind = JOB_START;
     s_job.text = source;
     s_job.length = length;
-    dispatch();
+    dispatch_or_stop();
     apply(s_job.result);
     return s_job.result;
 }
@@ -566,7 +600,7 @@ void cap_python_stop(void)
 {
     if (!cap_python_running()) return;
     s_job.kind = JOB_STOP;
-    dispatch();
+    dispatch_or_stop();
     if (!s_room->timed_calls) return;
     snprintf(s_room->report, sizeof s_room->report,
              "stopped after %u handler calls: %u us interpreting and %u us applying each on average, %u us the longest",

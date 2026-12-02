@@ -319,6 +319,8 @@ mp_obj_t __wrap_mp_compile(mp_parse_tree_t *parse_tree, qstr source_file, bool i
 
 bool python_vm_running(void) { return s_running; }
 
+void python_vm_abandon(void) { s_running = false; }   // namecheck: ok python_vm.c's prefix
+
 uint32_t python_vm_handlers_run(void) { return s_handlers_run; }
 
 bool python_vm_between_calls(void) { return s_between; }

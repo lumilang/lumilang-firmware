@@ -12,6 +12,7 @@
 #define CAP_PYTHON_HEAP_BYTES     65536u   /* the interpreter's fixed heap, from PSRAM */
 #define CAP_PYTHON_START_BUDGET_MS  200u   /* the script's top level */
 #define CAP_PYTHON_CALL_BUDGET_MS    20u   /* one on() or every() handler */
+#define CAP_PYTHON_STALL_MS          1000u  /* the caller waits this long past a job's budget; then the script is off until restart */
 #define CAP_PYTHON_FRAME_MS          33u   /* every()'s floor: the frame cadence */
 #define CAP_PYTHON_TIMERS_MAX         8u
 #define CAP_PYTHON_VERBS_MAX         16u

@@ -1,7 +1,8 @@
-/* @req HW-73 @req SEC-22
+/* @req HW-73 @req SEC-22 @req PLG-140
  * A crash while a board-settings change is on trial, against doc_guard's boot-loop guard: doc_guard_boot() runs
  * first and only counts the strike; screen_confirm_boot() then puts the last confirmed configuration back and
  * restarts (a software reset, never a strike); a document that crashes again on that configuration is barred.
+ * Then the script's side (PLG-140): the strikes a stalled script, or a watchdog reset with a script running, count.
  *
  *     cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_confirm_guard test_confirm_guard.c -Iguard_shim -I../main \
  *        -I../../plugin/host/shim && ./test_confirm_guard
@@ -128,11 +129,75 @@ static void test_document_settles(void)
     CHECK(doc_guard_admit(DOCUMENT), "forgiven once it stayed up: one crash later is no second strike");
 }
 
+#define OTHER 0x00fedcba98765432ULL
+
+/* One boot of a document with a script: restart, put up, and the script asks to start; true when it may. */
+static bool boot_with_script(esp_reset_reason_t reason, uint64_t id)
+{
+    boot(reason);
+    CHECK(doc_guard_admit(id), "the document itself goes up");
+    return doc_guard_script_allowed();
+}
+
+static void test_script_stalls_every_boot(void)
+{
+    printf("a retained document whose script stalls on every boot\n");
+    reset_all();
+    CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "boot 1: the script starts");
+    doc_guard_script_stalled();
+    settled(NULL);   /* it stayed up past DOC_GUARD_SETTLE_MS: crash strikes are forgiven, a stall is not */
+    CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "boot 2: one stall is no bar");
+    doc_guard_script_stalled();
+    CHECK(!boot_with_script(ESP_RST_SW, DOCUMENT), "boot 3: two stalls bar its script, and the document goes up");
+    CHECK(!boot_with_script(ESP_RST_SW, DOCUMENT), "boot 4: still barred, the stall is not counted again");
+    CHECK(s_rec.stalls == DOC_GUARD_STRIKES && s_rec.barred_id == 0, "the counter holds at the limit; the document is not barred");
+    CHECK(boot_with_script(ESP_RST_SW, OTHER), "another document's script runs");
+    CHECK(!boot_with_script(ESP_RST_SW, DOCUMENT), "the barred one stays barred while it is not replaced");
+    boot_with_script(ESP_RST_SW, OTHER);
+    doc_guard_script_stalled();
+    CHECK(s_rec.stalls == 1 && boot_with_script(ESP_RST_SW, DOCUMENT), "a stall of the other document starts the first one's count afresh");
+}
+
+static void test_good_script_never_barred(void)
+{
+    printf("a document whose script never stalls\n");
+    reset_all();
+    for (int boot_count = 0; boot_count < 5; boot_count++) {
+        CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "its script starts on every boot");
+        settled(NULL);
+    }
+    CHECK(boot_with_script(ESP_RST_POWERON, DOCUMENT) && !s_rec.stalls && !s_rec.strikes, "nothing counted against it");
+}
+
+static void test_watchdog_with_script_running(void)
+{
+    printf("a watchdog reset while a script ran, in a place the stall guard cannot suspend\n");
+    reset_all();
+    CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "the script starts");
+    settled(NULL);   /* past the settle time: the restart-loop strike no longer covers it */
+    CHECK(boot_with_script(ESP_RST_TASK_WDT, DOCUMENT) && s_rec.stalls == 1 && !s_rec.strikes, "reset 1: a stall against it, no crash strike");
+    CHECK(!boot_with_script(ESP_RST_TASK_WDT, DOCUMENT) && s_rec.stalls == DOC_GUARD_STRIKES, "reset 2: its script is barred");
+
+    reset_all();
+    doc_guard_admit(DOCUMENT);   /* a document with no script up at the reset */
+    settled(NULL);
+    CHECK(boot_with_script(ESP_RST_TASK_WDT, DOCUMENT) && !s_rec.stalls, "a watchdog reset with no script running counts no stall");
+    CHECK(boot_with_script(ESP_RST_PANIC, DOCUMENT) && !s_rec.stalls, "a panic with a script running is no stall");
+    reset_all();
+    doc_guard_admit(0);
+    doc_guard_script_stalled();
+    doc_guard_script_stalled();
+    CHECK(!s_rec.stalls && doc_guard_script_allowed(), "a view with no identity is never blamed");
+}
+
 int main(void)
 {
     test_document_crashes_mid_trial();
     test_configuration_crashes();
     test_document_settles();
+    test_script_stalls_every_boot();
+    test_good_script_never_barred();
+    test_watchdog_with_script_running();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

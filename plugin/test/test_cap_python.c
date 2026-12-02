@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "cap_python.h"
 #include "py/gc.h"
@@ -459,6 +461,49 @@ static int run_fault_case(const char *name)
     return failures != 0;
 }
 
+/* One built-in call no budget reaches, from the top level, a timer or a tap (`--stall <where>`, one per process: the
+ * interpreter is still inside it when the case ends). The caller must be back inside 2 s and the script off. */
+static int64_t clock_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static int s_stalls_told;
+static bool s_script_barred;
+bool doc_guard_script_allowed(void) { return !s_script_barred; }   /* the panel's doc_guard.c, as the capability meets it */
+void doc_guard_script_stalled(void) { s_stalls_told++; }
+
+static int run_stall_case(const char *where)
+{
+    check(cap_python_up(&HOST), "up");
+    bool stopped;
+    int64_t began = clock_ms();
+    if (!strcmp(where, "start")) {
+        stopped = !start("max(range(10**9))\n");
+    } else {
+        bool timer = !strcmp(where, "tick");
+        check(start(timer ? "def long():\n    max(range(10**9))\nlumilang.every(100, long)\n"
+                          : "def long():\n    max(range(10**9))\nlumilang.on('long', long)\n"), "the script starts");
+        began = clock_ms();
+        stopped = timer ? !cap_python_tick(s_now += 200) : !cap_python_verb("long");
+    }
+    int64_t waited = clock_ms() - began;
+    printf("  the caller waited %lld ms\n", (long long) waited);
+    check(stopped, "the call that never ends is reported as stopped");
+    check(waited < 2000, "the caller is back within 2 s");
+    check(!cap_python_running(), "the script is off");
+    check(s_stalls_told == 1, "the restart-loop guard was told once");
+    check(strstr(cap_python_report(), "stalled") != NULL, "the report says the interpreter stalled");
+    int64_t again = clock_ms();
+    check(!start("lumilang.set(a=1)\n") && !cap_python_verb("long") && clock_ms() - again < 100,
+          "no script runs until restart, and nothing waits");
+    printf("test_cap_python --stall %s: %d checks, %d failed\n", where, checks, failures);
+    fflush(stdout);
+    _exit(failures != 0);
+}
+
 /* A whole script from a file (Flappy's), played for `frames` frames with a tap at frame 50: it never stops. */
 static void test_play(const char *path, int frames)
 {
@@ -486,6 +531,7 @@ static void test_play(const char *path, int frames)
 int main(int count, char **arguments)
 {
     if (count == 3 && !strcmp(arguments[1], "--fault")) return run_fault_case(arguments[2]);
+    if (count == 3 && !strcmp(arguments[1], "--stall")) return run_stall_case(arguments[2]);
     if (count == 2) {
         check(cap_python_up(&HOST), "up");
         test_play(arguments[1], 600);
@@ -494,6 +540,9 @@ int main(int count, char **arguments)
     }
     check(!cap_python_ready(), "not ready before up");
     check(cap_python_up(&HOST), "up");
+    s_script_barred = true;
+    check(!start("lumilang.set(a=1)\n") && !cap_python_running(), "a script the restart-loop guard bars is not started");
+    s_script_barred = false;
     test_set_and_get();
     test_set_numbers();
     test_every();

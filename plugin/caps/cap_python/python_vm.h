@@ -35,6 +35,7 @@ typedef struct {
 bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t length, const python_route_t *route,   // namecheck: ok python_vm.c's prefix
                      void (*compiled)(void));
 void python_vm_stop(void);
+void python_vm_abandon(void);     /* a call never came back: nothing runs again, and no teardown touches the interpreter */   // namecheck: ok python_vm.c's prefix
 bool python_vm_running(void);     /* up, and no handler failed since */   // namecheck: ok python_vm.c's prefix
 bool python_vm_serving(void);     /* running, with a timer or a verb handler */   // namecheck: ok python_vm.c's prefix
 bool python_vm_verb(const char *verb);

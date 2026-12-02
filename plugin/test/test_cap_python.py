@@ -3,12 +3,12 @@
 cap_python.c and python_vm.c compiled with cc, run against test_cap_python.c's fake renderer;
 then Flappy's script (plugin/plugins/flappy) played for 600 frames; then each failed check in a process of
 its own (PLG-136): stopped in compile, top level or handler; aborting on a second, in a held region, with no
-run, outside MicroPython and on another task.
+run, outside MicroPython and on another task; then a call no budget reaches, from each entry (PLG-140).
 
     python3 plugin/test/test_cap_python.py
 
 Under ASan and UBSan; HOST_SANITIZE=0 turns both off.
-@req PLG-102 @req PLG-136
+@req PLG-102 @req PLG-136 @req PLG-140
 """
 import concurrent.futures
 import os
@@ -81,6 +81,19 @@ def faults_hold(binary: Path) -> bool:
     return good
 
 
+def stalls_hold(binary: Path) -> bool:
+    """One built-in call no budget reaches, from the top level, a timer and a tap, each in its own process: the caller
+    is back inside 2 s with the script off, where it once waited for the call to end (PLG-140)."""
+    good = True
+    for where in ("start", "tick", "verb"):
+        run = run_without_core([str(binary), "--stall", where], binary.parent)
+        print(run.stdout, end="")
+        if run.returncode != 0:
+            print(f"  FAIL  --stall {where}: exit {run.returncode}\n{run.stderr[-600:]}")
+            good = False
+    return good
+
+
 def third_party(package: Path) -> list:
     return sorted((package / "py").glob("*.c")) + [package / "shared/runtime/gchelper_generic.c", package / "port/mphalport.c"]
 
@@ -130,7 +143,7 @@ def main() -> int:
         flappy.write_text((ROOT / "plugin/plugins/flappy/flappy.py").read_text())
         if subprocess.run([str(binary), str(flappy)], timeout=120).returncode:
             return 1
-        return 0 if faults_hold(binary) else 1
+        return 0 if faults_hold(binary) and stalls_hold(binary) else 1
 
 
 if __name__ == "__main__":
