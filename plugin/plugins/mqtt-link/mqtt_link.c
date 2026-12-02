@@ -184,8 +184,17 @@ static char s_line[704];
 #else
 #define MQTT_LINK_CHANNEL_MAX 0
 #endif
+/* A client with a receive limit announces it (the Android app); a board's esp-mqtt hands any size over in pieces. @req APP-3 */
+#ifdef MQTT_RECEIVE_MAX
+#define MQTT_LINK_TEXT_OF(value) #value
+#define MQTT_LINK_TEXT(value) MQTT_LINK_TEXT_OF(value)
+#define MQTT_LINK_RECEIVE_FIELD ",\"receive_max\":" MQTT_LINK_TEXT(MQTT_RECEIVE_MAX)
+#else
+#define MQTT_LINK_RECEIVE_FIELD ""
+#endif
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
-static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1 + MQTT_LINK_CHANNEL_MAX];
+static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1 + MQTT_LINK_CHANNEL_MAX
+                       + sizeof(MQTT_LINK_RECEIVE_FIELD) - 1];
 /* up/device: the object as last published, then a scratch the UI task builds
  * the next one in; one allocation, PSRAM where there is some (asm_alloc).
  * The published half is written on the UI task and copied out on the MQTT
@@ -1425,7 +1434,7 @@ static void snapshot_announce(void)
     const char *caps = cap_control_caps();
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
-                     "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s}",
+                     "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
                      s_ns, s_account, s_ns,
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
