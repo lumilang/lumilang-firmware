@@ -69,6 +69,12 @@ static bool          s_epd;
 static uint8_t      *s_packed;
 static uint32_t      s_epd_grey;
 
+/* A full-frame draw buffer's bytes: the native format's pixels (2 at the chips' 16 bits, 4 at the Android build's 32, APP-28), rounded up to LVGL's word. */
+static size_t frame_draw_bytes(int width, int height)
+{
+    return (fb_band_bytes(LV_COLOR_FORMAT_NATIVE, width, height) + 3) & ~(size_t) 3;
+}
+
 /* host_render.c's conversion (fb_format.h): an OS screenshot and a plugin screenshot are the same picture. */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
@@ -136,7 +142,7 @@ static esp_err_t bring_up_doc(int w, int h)
     const char *epd = getenv("HOST_EPD");
     s_epd = epd && !strcmp(epd, "1");
     /* LVGL rounds a buffer's size up to CONFIG_LV_DRAW_BUF_ALIGN and refuses one smaller: an odd w*h (411x731) asserted. */
-    size_t draw = s_epd ? epd_frame_bytes(w, h) : ((size_t) w * h * 2 + 3) & ~(size_t) 3;
+    size_t draw = s_epd ? epd_frame_bytes(w, h) : frame_draw_bytes(w, h);
     s_rgb = calloc((size_t) w * h, (size_t) s_frame_bytes);   // namecheck: ok the file's existing size names
     s_draw = malloc(draw);
     s_packed = s_epd ? malloc(epd_frame_packed_bytes(w, h)) : NULL;
@@ -180,12 +186,12 @@ static esp_err_t densify(void)
     s_w *= s_density;
     s_h *= s_density;
     s_rgb = calloc((size_t) s_w * s_h, (size_t) s_frame_bytes);   // namecheck: ok the file's existing size names
-    s_draw = malloc((size_t) s_w * s_h * 2);
+    s_draw = malloc(frame_draw_bytes(s_w, s_h));
     if (!s_rgb || !s_draw) {
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_resolution(s_disp, s_w, s_h);
-    lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) s_w * s_h * 2,
+    lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) frame_draw_bytes(s_w, s_h),
                            LV_DISPLAY_RENDER_MODE_FULL);
     lumilang_set_density(s_density);
     return ESP_OK;
