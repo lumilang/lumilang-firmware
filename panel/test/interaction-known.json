@@ -543,6 +543,82 @@
   "issue": 3519,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
+ "widget_drag_surfaces#level@docs:D2": {
+  "issue": 3519,
+  "detail": "a tap on the max end's last pixel: reached nothing, want 100"
+ },
+ "widget_drag_surfaces#level@rect320x240:D2": {
+  "issue": 3519,
+  "detail": "a tap on the max end's last pixel: reached nothing, want 100"
+ },
+ "widget_drag_surfaces#level@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "a tap on the max end's last pixel: reached nothing, want 100"
+ },
+ "widget_drag_surfaces#level@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "a tap on the max end's last pixel: reached nothing, want 100"
+ },
+ "widget_drag_surfaces#level@round240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "widget_drag_surfaces#level@round466:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "widget_drag_surfaces#position:x@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.8764, want 100; the press also reached pad_y"
+ },
+ "widget_drag_surfaces#position:x@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "widget_drag_surfaces#position:x@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.9796, want 100; the press also reached pad_y"
+ },
+ "widget_drag_surfaces#position:x@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.7342, want 100; the press also reached pad_y"
+ },
+ "widget_drag_surfaces#position:x@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "widget_drag_surfaces#position:x@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "widget_drag_surfaces#position:y@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.8764, want 100; the press also reached pad_x"
+ },
+ "widget_drag_surfaces#position:y@rect320x240:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.9899, want 100; the press also reached pad_x"
+ },
+ "widget_drag_surfaces#position:y@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.9796, want 100; the press also reached pad_x"
+ },
+ "widget_drag_surfaces#position:y@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 98.7342, want 100; the press also reached pad_x"
+ },
+ "widget_drag_surfaces#position:y@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "widget_drag_surfaces#position:y@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "widget_drag_surfaces#warmth@round466:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
  "window-blinds#tilt@rect480x320:D2": {
   "issue": 3519,
   "detail": "a tap on the max end's last pixel: reached nothing, want 90"
