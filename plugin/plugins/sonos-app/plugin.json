@@ -1,12 +1,12 @@
 {
   "plugin": 1,
   "id": "sonos-app",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "title": "Sonos",
   "kind": "python",
   "document": "sonos_app.lumi.json",
   "script": "sonos_app.py",
-  "summary": "Experimental. Controls the Sonos speakers in the house with no server: finds them, shows what plays in a room on a drawn record sleeve, plays, pauses, skips, sets the volume and switches rooms. A Python app granted the network.",
+  "summary": "Experimental. Controls the Sonos speakers in the house with no server: finds them, shows what plays in a room (title, artist, album and, on a phone, the cover) on a drawn record sleeve, plays, pauses, skips, sets the volume and switches rooms. A Python app granted the network.",
   "requires": [
     {
       "cap": "python",
@@ -30,9 +30,10 @@
     "request": "a store Python app for Sonos speakers on the chosen Sleeve design, installed from the panel's plugin list with one tap",
     "source": "plugin/plugins/sonos-app",
     "tested_against": [
-      "plugin/test/test_sonos_app.py"
+      "plugin/test/test_sonos_app.py",
+      "plugin/test/test_sonos_titles.py"
     ],
     "note": "The script drives the Sleeve design's state keys (EXPECTATION.md); its UPnP calls are the dev-session Sonos script's, read through lumilang.xml.stream."
   },
-  "runtime_bounds": "the python capability's app session: a 128 KB PSRAM heap on a worker task, 10 s of interpreter time per handler, waits excluded; the network through lumilang.http and lumilang.ssdp. Three SOAP calls a second to the room shown, an SSDP search at start and every 10 s while no speaker answers."
+  "runtime_bounds": "the python capability's app session: a 128 KB PSRAM heap on a worker task, 10 s of interpreter time per handler, waits excluded; the network through lumilang.http and lumilang.ssdp. Three SOAP calls a second to the room shown (a fourth to a grouped member's coordinator), one request for a cover when its address changes (the phone's picture calls only, 512 KB at most), an SSDP search at start and every 10 s while no speaker answers."
 }

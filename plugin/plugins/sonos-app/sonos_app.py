@@ -7,10 +7,14 @@ BODY = '/Envelope/Body/'
 ITEM = '/DIDL-Lite/item/'
 SLOTS = 6            # the document's room tiles
 FIND_EVERY = 10      # refreshes between searches while no speaker answers
+ART_LINK = 'https://art.invalid/sonos'   # the picture node's src, a link that names no host: the phone's picture calls fill it
+ART_BYTES_MAX = 512 * 1024      # a larger cover is not pulled: the phone decodes it down to the node's size anyway
+ART_RETRY_EVERY = 30            # refreshes before a cover that failed is asked for again
+PICTURES = hasattr(lumilang, 'picture_show')   # the Android app only; a board keeps the drawn sleeve
 
 
-def pick(source, paths, scratch=1024):
-    """Each path's last value in an XML reply or string, parsed as it streams in."""
+def pick(source, paths, scratch=1024, lenient=False):
+    """Each path's last value in an XML reply or string, parsed as it streams in; `lenient` keeps what a cut or damaged one gave."""
     stream = lumilang.xml.stream(paths, scratch=scratch)
     values = [''] * len(paths)
     try:
@@ -20,6 +24,9 @@ def pick(source, paths, scratch=1024):
                 values[index] = value
             chunk = '' if isinstance(source, str) else source.read(1024)
         stream.end()
+    except ValueError:
+        if not lenient:
+            raise
     finally:
         stream.close()
         if not isinstance(source, str):
@@ -64,13 +71,32 @@ def cover(text):
 
 
 def room_of(location):
-    name = pick(lumilang.http.request('GET', location, timeout_ms=3000), ['/root/device/roomName'])[0]
-    return [name, location[7:location.find('/', 7)]]   # http://<host:port>/...
+    name, unique_name = pick(lumilang.http.request('GET', location, timeout_ms=3000), ['/root/device/roomName', '/root/device/UDN'])
+    return [name, location[7:location.find('/', 7)], unique_name[5:]]   # http://<host:port>/..., uuid:RINCON_...
+
+
+def art_address(host, uri):
+    """The cover's URL: a service gives its own, the speaker serves its /getaa paths; '' for anything else."""
+    if uri[:7] == 'http://' or uri[:8] == 'https://':
+        return uri
+    return f'http://{host}{uri}' if uri[:1] == '/' else ''
+
+
+def radio_line(stream):
+    """(title, artist, album) of a stream's now-playing line: 'Artist - Title', or Apple Music's TYPE=SNG|TITLE t|ARTIST a|ALBUM b."""
+    if 'TYPE=SNG|' in stream:
+        tags = {}
+        for part in stream.split('|'):
+            key, _, value = part.partition(' ')
+            tags[key] = value
+        return tags.get('TITLE', ''), tags.get('ARTIST', ''), tags.get('ALBUM', '')
+    artist, found, title = stream.partition(' - ')
+    return (title, artist, '') if found else (stream, '', '')
 
 
 rooms = []
 here = [0]           # the shown room's index in rooms
-seen = {'printed': '', 'misses': 0}
+seen = {'printed': '', 'misses': 0, 'art': '', 'bad': '', 'wait': 0}
 
 
 def find():
@@ -95,16 +121,30 @@ def offline(note):
     lumilang.set(ok=0, status='Offline', play=0, switching=0, note=note)
 
 
+def position_of(host):
+    """What the room at `host` plays: (metadata, elapsed, length, uri); a grouped member's own reply is empty, so its coordinator's is read."""
+    names = ['TrackMetaData', 'RelTime', 'TrackDuration', 'TrackURI']
+    reply = soap(host, AV_TRANSPORT, 'GetPositionInfo', names=names, scratch=4096)
+    lead = reply[3][9:] if reply[3][:9] == 'x-rincon:' else ''
+    for _, coordinator, unique_name in rooms:
+        if lead and unique_name == lead:
+            return soap(coordinator, AV_TRANSPORT, 'GetPositionInfo', names=names, scratch=4096)
+    return reply
+
+
 def playing_now(name, host):
-    """The room's player as the document's keys, and a line for the log."""
-    metadata, elapsed, length = soap(host, AV_TRANSPORT, 'GetPositionInfo', names=['TrackMetaData', 'RelTime', 'TrackDuration'],
-                                     scratch=4096)
+    """The room's player as the document's keys, the cover's address, and a line for the log."""
+    metadata, elapsed, length, _ = position_of(host)
     state = soap(host, AV_TRANSPORT, 'GetTransportInfo', names=['CurrentTransportState'])[0]
     volume = int(soap(host, RENDERING, 'GetVolume', '<Channel>Master</Channel>', names=['CurrentVolume'])[0] or 0)
-    title, artist, album = pick(metadata, [ITEM + 'title', ITEM + 'creator', ITEM + 'album']) if metadata.startswith('<') else ('', '', '')
+    title, artist, album, cover_uri, stream = pick(metadata, [ITEM + 'title', ITEM + 'creator', ITEM + 'album', ITEM + 'albumArtURI',
+                                                              ITEM + 'streamContent'], lenient=True) if metadata.startswith('<') else [''] * 5
+    at, whole = seconds(elapsed), seconds(length)
+    if stream and not whole:   # a radio's title is in its stream line, the station is the DIDL's title
+        station, (title, artist, album) = title, radio_line(stream)
+        album = album or station
     playing = state == 'PLAYING'
     idle = not title and not playing
-    at, whole = seconds(elapsed), seconds(length)
     shown = {'ok': 1, 'switching': 0, 'note': '', 'idle': 1 if idle else 0, 'play': 1 if playing else 0, 'vol': volume,
              'status': 'Spielt' if playing else 'Bereit' if idle else 'Pausiert', 'cov': cover(album or title),
              'pos': at * 1000 // whole if whole else 0, 'elapsed': clock(at), 'length': clock(whole)}
@@ -112,7 +152,45 @@ def playing_now(name, host):
         shown.update(track='Nichts läuft', artist=f'{name} ist still', album='Play setzt die Warteschlange fort')
     else:
         shown.update(track=title or 'Ohne Titel', artist=artist, album=album)
-    return shown, f'{here[0] + 1} {len(name)} {state} {volume} {len(title) > 0}'
+    return shown, art_address(host, cover_uri), f'{here[0] + 1} {len(name)} {state} {volume} {len(title) > 0}'
+
+
+def fetch_cover(uri):
+    """The cover at `uri` fed to the phone's picture decoder and shown in the node: how many nodes took it."""
+    response = lumilang.http.request('GET', uri, timeout_ms=4000)
+    try:
+        if response.status != 200 or response.length > ART_BYTES_MAX:
+            raise ValueError('cover')
+        lumilang.picture_reset()
+        total, chunk = 0, response.read(1024)
+        while chunk:
+            total += len(chunk)
+            if total > ART_BYTES_MAX:
+                raise ValueError('cover')
+            lumilang.picture_feed(chunk)
+            chunk = response.read(1024)
+    finally:
+        response.close()
+    return lumilang.picture_show(ART_LINK)
+
+
+def update_cover(uri):
+    """The shown track's cover, pulled when its address changes and not at every refresh; a failure waits ART_RETRY_EVERY refreshes."""
+    if not PICTURES or uri == seen['art'] or not lumilang.picture_wanted(ART_LINK):
+        return
+    if uri == seen['bad'] and seen['wait'] > 0:
+        seen['wait'] -= 1
+        return
+    lumilang.set(has_art=0)   # the drawn sleeve stands in until the new cover is in
+    shown = 0
+    if uri:
+        try:
+            shown = fetch_cover(uri)
+        except (OSError, ValueError) as error:
+            print('cover refused', error if isinstance(error, OSError) else 'ValueError')
+    seen['art'] = uri if shown else ''
+    seen['bad'], seen['wait'] = ('', 0) if shown or not uri else (uri, ART_RETRY_EVERY)
+    lumilang.set(has_art=1 if shown else 0)
 
 
 def refresh():
@@ -121,9 +199,9 @@ def refresh():
         if seen['misses'] % FIND_EVERY == 1 and not find():
             offline('Keine Lautsprecher gefunden')
         return
-    name, host = rooms[here[0]]
+    name, host, _ = rooms[here[0]]
     try:
-        shown, printed = playing_now(name, host)
+        shown, cover_uri, printed = playing_now(name, host)
     except (OSError, ValueError) as error:
         print('unreachable', len(name), error if isinstance(error, OSError) else 'ValueError')
         offline(f'{name} antwortet nicht')
@@ -136,13 +214,14 @@ def refresh():
     if printed != seen['printed']:   # one line per change, for whoever watches the log
         print('shown', printed)
         seen['printed'] = printed
+    update_cover(cover_uri)
 
 
 def tapped(what, work):
     """A tap's call to the room shown, then a refresh; a refusal is the note, never the end of the app."""
     if not rooms:
         return
-    name, host = rooms[here[0]]
+    name, host, _ = rooms[here[0]]
     print('tap', what, len(name))
     try:
         work(host)
@@ -186,7 +265,7 @@ def room():
 
 
 lumilang.set(ok=1, n=0, sel=1, picker=0, vdrag=0, play=0, idle=1, switching=1, status='Suche …', track='Suche Lautsprecher',
-          artist='', album='', note='', vol=0, pos=0, cov=0, has_art=0, art='')
+          artist='', album='', note='', vol=0, pos=0, cov=0, has_art=0, picture=1 if PICTURES else 0, art=ART_LINK)
 if not find():
     offline('Keine Lautsprecher gefunden')
 lumilang.on('play', play)

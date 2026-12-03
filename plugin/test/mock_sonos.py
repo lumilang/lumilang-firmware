@@ -52,6 +52,7 @@ Usage:
   python mock_sonos.py
   python mock_sonos.py --zones Testzimmer:1400,Muster:1401 --ssdp-drop 0
   python mock_sonos.py --source audible        # progressive-JPEG art path
+  python mock_sonos.py --zones Muster:1400 --ssdp-same-source   # an emulated phone's search through the emulator's NAT
 """
 
 import argparse
@@ -105,11 +106,11 @@ SOURCES = {
         "encoding": "baseline",    # measured: Spotify CDN serves baseline
         "tracks": [
             ("A Made-Up Test Track", "Test Artist",
-             "A Made-Up Test Album With A Rather Long Title", 240),
-            ("Second One", "Test Artist",
-             "Another Made-Up Test Album", 270),
+             "A Made-Up Test Album With A Rather Long Title", 240, "getaa"),   # the player's own /getaa path, a JPEG
+            ("Rock 'n' Roll & Rüben – Größe", "Mötley Test & Friends",
+             "Another Made-Up Test Album", 270, "png"),   # an absolute address, a PNG
             ("Third Test Track", "Test Artist",
-             "A Made-Up Test Album With A Rather Long Title", 300),
+             "A Made-Up Test Album With A Rather Long Title", 300, "none"),   # no cover at all
         ],
     },
     # Sonos Radio: imgix art with ?w= and auto=format.
@@ -201,13 +202,18 @@ class Zone(object):
 
     def track(self):
         track = self.profile["tracks"][self.index % len(self.profile["tracks"])]
-        return {"title": track[0], "artist": track[1], "album": track[2], "duration": track[3]}
+        return {"title": track[0], "artist": track[1], "album": track[2], "duration": track[3], "art": track[4] if len(track) > 4 else ""}
 
     def track_uri(self):
         return self.profile["uri_tmpl"].format(uuid=self.uuid)
 
     def art_uri(self):
-        if self.profile["art_relative"]:
+        kind = self.track()["art"]
+        if kind == "none":
+            return ""
+        if kind in ("jpeg", "png"):
+            return "http://{0}:{1}/mockart?kind={2}".format(self.ip, self.port, kind)
+        if self.profile["art_relative"] or kind == "getaa":
             return "/getaa?s=1&u=" + urllib.parse.quote(
                 self.track_uri(), safe="")
         if self.offline_art:
@@ -302,13 +308,15 @@ def didl(zone):  # namecheck: ok DIDL-Lite is UPnP's metadata format
         'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
         'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" '
         'xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
-        '<item id="-1" parentID="-1">'
-        '<res duration="{duration}">{resource}</res>'
+        '<item id="-1" parentID="-1" restricted="true">'
+        '<res protocolInfo="sonos.com-http:*:audio/mpeg:*" duration="{duration}">{resource}</res>'
+        '<r:streamContent></r:streamContent><r:radioShowMd></r:radioShowMd>'
         '<upnp:albumArtURI>{art}</upnp:albumArtURI>'
-        '<upnp:class>object.item.audioItem.musicTrack</upnp:class>'
         '<dc:title>{title}</dc:title>'
+        '<upnp:class>object.item.audioItem.musicTrack</upnp:class>'
         '<dc:creator>{artist}</dc:creator>'
         '<upnp:album>{album}</upnp:album>'
+        '<upnp:originalTrackNumber>1</upnp:originalTrackNumber>'
         '</item></DIDL-Lite>'
     ).format(duration=clock_text(track["duration"]), resource=escape_xml(resource_uri), art=escape_xml(art),
              title=escape_xml(track["title"]), artist=escape_xml(track["artist"]),
@@ -390,10 +398,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path.startswith("/getaa"):
             # README finding 6c: only queue/service sources are proxied.
-            if not z.profile["getaa"]:
+            if not (z.profile["getaa"] or z.track()["art"] == "getaa"):
                 self._send(b"", status=404, content_type="text/html")
                 return
-            image = read_fixture("art_progressive.jpg")
+            image = read_fixture("art_square.jpg" if z.track()["art"] == "getaa" else "art_progressive.jpg")
             if image is None:
                 self._send(b"", status=404, content_type="text/html")
                 return
@@ -404,10 +412,10 @@ class Handler(BaseHTTPRequestHandler):
             # Stand-in for the external CDN, so tests need no internet.
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             kind = (query.get("kind") or ["baseline"])[0]
-            image = read_fixture("art_baseline.jpg" if kind == "baseline"
-                               else "art_progressive.jpg")
+            image = read_fixture({"baseline": "art_baseline.jpg", "jpeg": "art_square.jpg", "png": "art_square.png"}
+                                 .get(kind, "art_progressive.jpg"))
             self._send(image or b"", status=200 if image else 404,
-                       content_type="image/jpeg")
+                       content_type="image/png" if kind == "png" else "image/jpeg")
             return
 
         self._send("<html>Not Found</html>", status=404, content_type="text/html")
@@ -662,7 +670,7 @@ def make_handler(system, zone, verbose):
 # SSDP, with the measured loss behaviour
 # ---------------------------------------------------------------------------
 
-def ssdp_responder(system, stop_event, drop_rate, verbose, port=SSDP_PORT):
+def ssdp_responder(system, stop_event, drop_rate, verbose, port=SSDP_PORT, same_source=False):
     udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
@@ -715,6 +723,9 @@ def ssdp_responder(system, stop_event, drop_rate, verbose, port=SSDP_PORT):
                 "\r\n"
             ).format(ip=z.ip, port=z.port, server=SERVER_HEADER, uuid=z.uuid)
             # Each speaker answers from a socket of its own, as each real one has its own address.
+            if same_source:
+                udp_socket.sendto(reply.encode(), address)
+                continue
             if z.uuid not in senders:
                 senders[z.uuid] = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             senders[z.uuid].sendto(reply.encode(), address)
@@ -746,6 +757,8 @@ def main():
                     help="serve CDN art locally so tests need no internet")
     parser.add_argument("--no-ssdp", action="store_true")
     parser.add_argument("--ssdp-port", type=int, default=SSDP_PORT, help="the M-SEARCH port (a test's own, not 1900)")
+    parser.add_argument("--ssdp-same-source", action="store_true",
+                    help="answer every search from the responder's own socket: an emulator's NAT passes a reply only from the address and port the search went to, and an app then hears one speaker")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
@@ -784,7 +797,7 @@ def main():
     if not args.no_ssdp:
         threading.Thread(
             target=ssdp_responder,
-            args=(system, stop_event, args.ssdp_drop, not args.quiet, args.ssdp_port),
+            args=(system, stop_event, args.ssdp_drop, not args.quiet, args.ssdp_port, args.ssdp_same_source),
             daemon=True).start()
 
     try:

@@ -11,6 +11,7 @@ before the first open. No line the app printed holds a room name, a title or an 
 
 Needs libcurl's headers (libcurl4-openssl-dev). @req PLG-124 @req PLG-125
 """
+import json
 import os
 import re
 import socket
@@ -119,10 +120,15 @@ def judge(name, held, keys, line, ports):
     if name == "found":
         check("both rooms, the first by name shown first",
               keys.get("n") == "2" and keys.get("r1") == f'"{min(ROOMS)}"' and keys.get("sel") == "1", line)
-        check("with its title and volume", keys.get("track", '""') != '""' and keys.get("vol") == "23", line)
+        check("with its title, artist, album and volume", keys.get("vol") == "23" and [json.loads(keys.get(name, '""')) for name in ("track", "artist", "album")]
+              == list(mock_sonos.SOURCES["spotify"]["tracks"][0][:3]), line)
+        check("a board with no picture calls keeps the drawn sleeve: no picture node, no cover", keys.get("picture") == "0" and keys.get("has_art") == "0", line)
     elif name == "play":
         check("play sent Pause to Muster", eventually(lambda: soap(ports[0], AV_TRANSPORT, "GetTransportInfo",
                                                                   "CurrentTransportState"), "PAUSED_PLAYBACK"))
+    elif name == "next":
+        check("a title with an apostrophe, an ampersand, umlauts and an en dash, escaped twice on the wire, reads as written",
+              json.loads(keys.get("track", '""')) == mock_sonos.SOURCES["spotify"]["tracks"][1][0], line)
     elif name == "volume":
         check("a volume release set Muster to 40", eventually(lambda: soap(ports[0], RENDERING, "GetVolume", "CurrentVolume",
                                                                          "<Channel>Master</Channel>"), "40"))
@@ -163,9 +169,9 @@ def a_tap_while_the_speaker_is_asked_stands() -> None:
         exec(compile(APP.read_text(), str(APP), "exec"), script)
     finally:
         del sys.modules["lumilang"]
-    script["rooms"][:] = [["Muster", ""]]
+    script["rooms"][:] = [["Muster", "", ""]]
     script["soap"] = lambda host, service, action, *rest, **named: sent.append(action) or ["PLAYING"]
-    script["playing_now"] = lambda name, host: ({"play": 1, "status": "Spielt", "vol": 20}, "")
+    script["playing_now"] = lambda name, host: ({"play": 1, "status": "Spielt", "vol": 20}, "", "")
     script["refresh"]()
     keys.update(vol=40)   # a fader lift; a play tap too, but an older poll has put `play` back to 1
     script["refresh"]()   # before either verb is handled
@@ -182,7 +188,8 @@ def drive(panel, ports, ssdp_port, speakers, log: Path):
             continue
         name, held = line.split()[1:3]
         steps.append(name)
-        judge(name, held, dict(pair.split("=", 1) for pair in line.split()[3:] if "=" in pair), line.strip(), ports)
+        keys = dict(re.findall(r'(\w+)=("(?:[^"\\]|\\.)*"|\S*)', line.split(" ", 3)[3]))
+        judge(name, held, keys, line.strip(), ports)
         if name == "room":
             speakers.terminate()
             speakers.wait()

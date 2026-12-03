@@ -75,7 +75,7 @@ static void step(const char *name, bool held)
 {
     if (!held) s_failed++;
     printf("STEP %s %s", name, held ? "ok" : "timeout");
-    static const char *const SHOWN[] = {"n", "r1", "r2", "sel", "track", "artist", "status", "play", "vol", "ok", "note", "elapsed"};
+    static const char *const SHOWN[] = {"n", "r1", "r2", "sel", "track", "artist", "album", "picture", "has_art", "status", "play", "vol", "ok", "note", "elapsed"};
     for (size_t index = 0; index < sizeof SHOWN / sizeof SHOWN[0]; index++) printf(" %s=%s", SHOWN[index], literal(SHOWN[index]));
     printf("\n");
     fflush(stdout);

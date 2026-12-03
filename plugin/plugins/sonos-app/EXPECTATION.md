@@ -10,6 +10,14 @@ The Sleeve screen on 1280x720 (Tab5), 480x480 (86 box) and 320x240, any colour t
 - No speaker answers: dot red and breathing, "Offline", "Keine Lautsprecher gefunden"; it searches again every
   ten seconds and shows the player as soon as one answers.
 
+## What plays
+
+- Title, artist and album as the speaker names them: an apostrophe, an ampersand or an umlaut reads as written, a radio
+  shows the song and its station, a grouped room shows what its group plays, a track with no title says "Ohne Titel".
+- On a phone held upright the sleeve is over the titles, the title one line across the phone, cut with an ellipsis; the
+  Android app shows the track's cover in the sleeve (JPEG or PNG) and the drawn sleeve while there is none. A board shows
+  the drawn sleeve only.
+
 ## Taps
 
 - **Play/pause**: the glyph flips in the frame of the tap; within a second the speaker's state confirms it.
