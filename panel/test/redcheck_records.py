@@ -76,7 +76,7 @@ SHAPES_RUN_SHARED_ANY_SIZE = [(SHAPES, '    bool shared = known && known->share 
 SHAPES_RUN_TURN_FIRST = [(SHAPES, '    if (placed->ld) placed->ld->rot = run_turn(table, record, instance);', '    if (placed->ld) placed->ld->rot = run_turn(table, record, 0);')]
 SHAPES_RUN_TURN_STEP = [(SHAPES, 'TURN_LINEAR) placed->ld->rot = record->l.rot + (float) instance * known->step;\n    else if (!known || !instance || known->turn != TURN_SAME) placed->ld->rot = (float) rotate_value(context, turn, placed->i', 'TURN_LINEAR) placed->ld->rot = record->l.rot + (float) instance * known->step * 2.0f;\n    else if (!known || !instance || known->turn != TURN_SAME) placed->ld->rot = (float) rotate_value(context, turn, placed->i')]
 SHAPES_SAME_PIXELS_MOVED = [(SHAPES, '    return was->hidden != sh->hidden || memcmp(&was->box,', '    return 1 || was->hidden != sh->hidden || memcmp(&was->box,')]
-SHAPES_TRACE_EVERY_KEY = [(SHAPES, '    s_tr_bits |= i == g->n_key ? 0xFF : i < SHAPES_KEY_EXACT ? 1u << i : SHAPES_KEY_REST;', '    s_tr_bits |= i == g->n_key ? 0xFF : 0xFF;')]
+SHAPES_TRACE_EVERY_KEY = [(SHAPES, '    s_tr_bits |= (uint16_t) (i == g->n_key ? ~0u : shapes_key_bits(i));', '    s_tr_bits |= i == g->n_key ? 0xFF : 0xFF;')]
 SHAPES_COMPILE_NEVER_FOUND = [(SCOPE, '        else high = middle;\n    }\n    return low;', '        else high = middle;\n    }\n    return (uint16_t) (low * 0u + table->n_u);')]
 SHAPES_FLOATS_NOT_KEPT = [(SHAPES, '    if (!shape_points_keep((const uint16_t *) line_src(line), count)) return false;', '    if (count || !shape_points_keep((const uint16_t *) line_src(line), count)) return false;')]
 SHAPES_TURN_OFF_BY_ONE = [(SHAPES, '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL);', '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL) + 1.0f;')]
@@ -1323,8 +1323,8 @@ MUTATIONS = {
              '        if (!value_size(c, v, i, total, &s)) s = (size_val_t) { min + 1, 0, false };')]),
         ('a flag bound to a string', 'a flag bound to a string stays off', [(VALUE_USE, '    if (r.is_text) kind_refused();\n    *out = r.number;',
              '    if (r.is_text) kind_refused();\n    *out = r.is_text ? 1.0f : r.number;')]),
-        ('a bar bound to a string', 'a bar bound to a string stands at its minimum', [(KINDS, '    int32_t raw = bound_reading(bound(c, value), range, range.min);',
-             '    int32_t raw = bound_reading(bound(c, value), range, range.max);')]),
+        ('a bar bound to a string', 'a bar bound to a string stands at its minimum', [(KINDS, '    int32_t raw = bound_value_reading(c, value, range, range.min);',
+             '    int32_t raw = bound_value_reading(c, value, range, range.max);')]),
         ('an at coordinate bound to a string', 'an at coordinate bound to a string is 0 percent', [(VALUE_USE, '    if (r.is_text) kind_refused();\n    *out = r.number;',
              '    if (r.is_text) kind_refused();\n    *out = r.is_text ? 1.0f : r.number;')]),
         ('a width patched to a string', 'a width patched from a number to a string is counted and reads 0', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',

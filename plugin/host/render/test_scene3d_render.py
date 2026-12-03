@@ -6,14 +6,18 @@ PACKED   an extrusion whose profile is small positive pairs (which the parser pa
          same pixels as the same solid written with a profile it does not pack.
 MOVING   a box bound to a key that rises past a cuboid: patched from one state to the next, the glass equals that
          state built fresh, so its bounds and its place in the order follow the key.
-KEYED    a face whose corner reads one of eight keys: a patch of another key (its corner not read again) and one of
-         its own each equal the state built fresh.
+KEYED    25 faces, each reading its own key: patches of early and later keys equal the state built fresh and place only
+         the faces whose keys share a mask bit, not every face past the sixth key.
+AXES     faces and a line with a coordinate bound on one axis, on two, and on different axes of different corners, the
+         others literals that are no whole 1/256: a patch equals the state built fresh, places only what reads the key,
+         and a read of every axis right after a placing on the noted axes alone moves nothing (`@@S3STALE` stays away).
 PICKED   a face whose class is a value string takes the class it picks: a ramp's shades (`wall`) at one state, a plain
          class (`slab`) at another, a second face beside it its own ramp (`tone`), and a patch equals the state built fresh.
 FACES    a slab face written before the cuboid under it still draws over it, and a pane written after a cuboid is
          covered when turned behind it, and a pane under a tilted slab stays under it though its centroid is nearer:
          top-level faces join the sort, a face's own plane decides; two faces in one plane keep document order.
-CAMERA   pitch, scale, at and position read state: patched to a new value the glass equals it built fresh, and moves.
+CAMERA   pitch, scale, at and position read state: patched to a new value the glass equals it built fresh, and moves;
+         with a literal pitch, scale and at only the position is read again, and reading them again changes nothing.
 LAYER    a scene's `hidden` and its camera `position` (a floor raised) patched equal built fresh.
 APART    a wall's outer face stays over its inner face though a corner cap between them, above one and beside the
          other, makes a cycle of screen-box overlaps: planes that disagree mean a pair never overlaps, so no order.
@@ -126,17 +130,53 @@ def picked(exe, tmp, fails):
     check(fails, same, f"PICKED: sel 0 -> 1 patched {'=' if same else '!='} built")
 
 
+def places(renderer, doc, was, now=None, stale=None):
+    """The live items a render of state `was`, patched to `now` where given, placed again (`@@S3PLACES`); `stale` gains
+    those a read of every axis then moved (`@@S3STALE`)."""
+    extra = ["--again-state", json.dumps(now)] if now else []
+    rendered = render_at(renderer, doc, W, H, ["--partial", "--state", json.dumps(was), *extra])
+    found = re.search(r"^@@S3PLACES (\d+)$", rendered.stdout, re.M)
+    missed = re.search(r"^@@S3STALE (\d+)$", rendered.stdout, re.M)
+    if stale is not None and missed:
+        stale.append(int(missed.group(1)))
+    return int(found.group(1)) if found else 0
+
+
+def axes(binary, scratch, fails):
+    """Coordinates bound on some axes of some corners: a patch reads those axes alone and equals the state built."""
+    along = {"type": "face", "class": "slab", "points": [[read("ax"), -4.37, 0.21], [1.13, -4.37, 0.21], [1.13, -2.9, 1.77], [-0.41, -2.9, 1.77]]}
+    across = {"type": "face", "class": "pane", "points": [[-3.3, read("ay"), 0.33], [-1.7, calc("ay + 0.3"), 0.33], [-1.7, 2.61, 1.19], [-3.3, 2.61, 1.19]]}
+    mixed = {"type": "face", "class": "wall", "points": [[2.07, 0.13, read("az")], [calc("ax + 4.5"), 0.13, 0.4], [3.9, 1.83, calc("az / 2")], [2.07, 1.83, 0.4]]}
+    path_line = {"type": "polyline", "class": "pane", "points": [[-4.21, -1.3, 0.07], [-2.6, read("ay"), 0.07], [-0.9, -1.3, 0.93]]}
+    path = Path(scratch) / "axes.json"
+    path.write_text(json.dumps(scene([along, across, mixed, path_line])))
+    base = {"yaw": 30, "ax": -0.4, "ay": 0.6, "az": 2.2}
+    for change, most in (({"ax": -1.37}, 2), ({"ay": 1.91}, 2), ({"az": 0.83}, 1), ({"ax": 0.29, "ay": -0.77, "az": 3.01}, 4)):
+        stale = []
+        _, _, same = patch_step(binary, path, W, H, base, {**base, **change}, scratch, f"axes{len(change)}{sorted(change)[0]}")
+        again = places(binary, path, base, {**base, **change}, stale)
+        check(fails, same and 0 < again <= most and not stale,
+              f"AXES: {change} patched {'=' if same else '!='} built, {again} items placed again (at most {most}), stale {stale or 0}")
+
+
 def keyed(exe, tmp, fails):
-    """A corner reads `h`, seven faces read k0..k6: more keys than a key mask holds apart, so some share a bit."""
-    tiles = [{"type": "face", "class": "slab", "points": [[x, -4, 0], [x + 0.8, -4, 0], [x + 0.8, -4, read(f"k{x}")], [x, -4, read(f"k{x}")]]}
-             for x in range(7)]
+    """A corner reads `h`, 24 faces read k0..k23, 26 keys with the camera's: each has its own bit of a scene's mask. The
+    build places each face once, the first layout none again, and a patch draws the state built and places only the faces
+    that read a moved key."""
+    tiles = [{"type": "face", "class": "slab", "points": [[left, -4, 0], [left + 0.25, -4, 0], [left + 0.25, -4, read(f"k{x}")], [left, -4, read(f"k{x}")]]}
+             for x, left in ((x, x * 0.3 - 3.6) for x in range(24))]
     lifted = {"type": "face", "class": "pane", "points": [[-3, 0, 0], [-1, 0, 0], [-1, 0, read("h")], [-3, 0, 0.5]]}
     path = Path(tmp) / "keyed.json"
     path.write_text(json.dumps(scene(tiles + [lifted])))
-    base = {"yaw": 30, "h": 1, **{f"k{x}": 1 for x in range(7)}}
-    for name, change in (("another key", {"k5": 2}), ("its own key", {"h": 3}), ("both", {"k6": 0.5, "h": 0.5})):
-        _, _, same = patch_step(exe, path, W, H, base, {**base, **change}, tmp, f"keyed{len(change)}{name[0]}")
-        check(fails, same, f"KEYED: {name} {change} patched {'=' if same else '!='} built")
+    base = {"yaw": 30, "h": 1, **{f"k{x}": 1 for x in range(24)}}
+    built = places(exe, path, base)
+    check(fails, built == 0, f"KEYED: the first layout places {built} faces again (none: the build read them)")
+    for name, change, most in (("an early key", {"k2": 2}, 1), ("a later key", {"k11": 2}, 1), ("the last key", {"h": 3}, 1),
+                               ("two later keys", {"k23": 0.5, "h": 0.5}, 2)):
+        _, _, same = patch_step(exe, path, W, H, base, {**base, **change}, tmp, f"keyed{len(change)}{name[4]}{most}")
+        again = places(exe, path, base, {**base, **change}) - built
+        check(fails, same and 0 < again <= most,
+              f"KEYED: {name} {change} patched {'=' if same else '!='} built, {again} faces placed again (at most {most})")
 
 
 def camera_state(exe, tmp, fails):
@@ -152,6 +192,12 @@ def camera_state(exe, tmp, fails):
         _, _, same = patch_step(exe, path, W, H, base, now, tmp, f"cam{k}")
         moved = frame(exe, tmp, f"cam_a{k}", doc, base) != frame(exe, tmp, f"cam_b{k}", doc, now)
         check(fails, same and moved, f"CAMERA: {change} patched {'=' if same else '!='} built")
+    path = Path(tmp) / "camfixed.json"   # pitch, scale and at literals: only the position is read again
+    path.write_text(json.dumps(scene([cube], {**CAMERA, "position": [0, 0, read("lift")]})))
+    stale = []
+    _, _, same = patch_step(exe, path, W, H, {"yaw": 20, "lift": 0}, {"yaw": 20, "lift": 1.5}, tmp, "camfixed")
+    places(exe, path, {"yaw": 20, "lift": 0}, {"yaw": 20, "lift": 1.5}, stale)
+    check(fails, same and not stale, f"CAMERA: a lift under a literal pitch, scale and at patched {'=' if same else '!='} built, stale {stale or 0}")
     layer = scene([cube], STATE_CAMERA, hidden=calc("floor > 0"))
     path = Path(tmp) / "layer.json"
     path.write_text(json.dumps(layer))
@@ -338,6 +384,7 @@ def main():
             if not same:
                 fails.append(f"MOVING {was}->{now}")
         keyed(exe, tmp, fails)
+        axes(exe, tmp, fails)
         picked(exe, tmp, fails)
         faces(exe, tmp, fails)
         camera_state(exe, tmp, fails)

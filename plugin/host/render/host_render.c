@@ -1272,6 +1272,8 @@ static void bench_setup(const render_opts_t *o)
 
 static void bench_report(const render_opts_t *o)
 {
+    if (lumilang_scene_placed_again) printf("@@S3PLACES %u\n", (unsigned) lumilang_scene_placed_again);
+    if (lumilang_scene_placed_stale) printf("@@S3STALE %u\n", (unsigned) lumilang_scene_placed_stale);
     if (!o->redraw) return;
     if (!MEASURED()) return;
     printf("@@REDRAW {\"px\":%llu,\"flushes\":%u}\n",
