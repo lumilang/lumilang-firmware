@@ -1,0 +1,27 @@
+{
+  "plugin": 1,
+  "id": "world-globe",
+  "version": "0.1.0",
+  "title": "World globe",
+  "kind": "python",
+  "document": "world_globe.lumi.json",
+  "script": "world_globe.py",
+  "summary": "A world globe that turns once a minute by itself. Drag a finger across it to spin it by hand; it turns on from where you let go. No network, no setup.",
+  "requires": [
+    { "cap": "python", "range": "^0.1.0" }
+  ],
+  "provides": [],
+  "designed_for": {
+    "shape": "rect",
+    "class": "compact",
+    "min": [320, 240]
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "a world globe app that can be downloaded from the panel store and installed with one tap",
+    "source": "plugin/plugins/world-globe",
+    "tested_against": [],
+    "note": "The document is lumilang/examples/globe's with a drag that adds to its turn, edited by hand; the script only gives the drag's key a first value, because the store installs Python apps only."
+  },
+  "runtime_bounds": "the python capability's app session, idle: the script runs once at open and registers no handler. The document redraws the globe on every frame from the clock; it holds no network, file or machine grant and writes one local state key, spin."
+}

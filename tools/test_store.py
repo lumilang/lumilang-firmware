@@ -553,6 +553,30 @@ def test_the_sonos_app_is_listed_with_its_network_grant():
           f"{entry.get('targets')} / {flappy.get('targets')}")
 
 
+# @req PLG-180
+def test_the_world_globe_is_offered_where_python_runs():
+    """PLG-180: the World globe's script only gives the drag key a value; the document's every turn adds that key, in
+    degrees; apps.json offers it with no network grant on every class with PSRAM and python, and no other."""
+    app = plugc.python_apps()["world-globe"]
+    script = (app["dir"] / app["script"]).read_text()
+    code = [line for line in script.splitlines() if line.strip() and not line.startswith("#")]
+    check("its script is the one call that gives spin a value", code == ["import lumilang", "lumilang.set(spin=0)"], str(code))
+    text = (app["dir"] / app["document"]).read_text()
+    drag = json.loads(text)["root"].get("drag", {})
+    check("a relative drag on the root writes spin, 0 to 360 and cyclic", drag.get("mode") == "relative"
+          and {key: drag.get("x", {}).get(key) for key in ("set", "min", "max", "cyclic")} == {"set": "spin", "min": 0, "max": 360, "cyclic": True},
+          str(drag))
+    turns = re.findall(r"g\.uptime%60000\*0\.006([^}\"]*)", text)
+    check("all six turns of the globe add spin to the clock's angle", len(turns) == 6 and all(turn.startswith("+spin") for turn in turns), str(turns))
+    with tempfile.TemporaryDirectory() as scratch:
+        mkstore.build(Path(scratch))
+        listing = json.loads((Path(scratch) / mkstore.SLUG / "apps.json").read_text())
+    entry = next((row for row in listing["apps"] if row["id"] == "world-globe"), {})
+    check("apps.json asks for python alone: no network worker", entry.get("requires") == ["python ^0.1.0"], str(entry.get("requires")))
+    check("it targets every class with PSRAM and python, none without", entry.get("targets") == mkstore.python_runs_on(app)
+          and entry.get("targets") and all(plugc.target(name).get("psram_bytes", 0) > 0 for name in entry["targets"]), str(entry.get("targets")))
+
+
 def test_python_host_reads_the_lead_plugc_writes():
     """PLG-124: python-host's parser (HEAD, NETWORK, a 64-hex digest, TAIL) matches the lead plugc writes byte for byte;
     a test string written by hand once agreed with a parser plugc never fed."""
@@ -568,14 +592,14 @@ def test_python_host_reads_the_lead_plugc_writes():
 
 def test_a_psram_set_names_the_image_its_target_builds():
     """PLG-103: a PSRAM set's id and version are those of the image its target builds (python-host composed in),
-    and it lists Flappy and the Sonos app; a no-PSRAM set resolves exactly as before and lists no app."""
+    and it lists every python app; a no-PSRAM set resolves exactly as before and lists no app."""
     store = json.loads(mkstore.STORE.read_text())
     for row in store["sets"]:
         entry = mkstore.set_entry(row, {}, {})
         plain = plugc.set_id(plugc.resolve(row["plugins"]), row["target"])
         psram = plugc.target(row["target"]).get("psram_bytes", 0) > 0
         if psram:
-            check(f"{row['name']} ({row['target']}) lists flappy and sonos-app", entry.get("apps") == ["flappy", "sonos-app"],
+            check(f"{row['name']} ({row['target']}) lists every python app", entry.get("apps") == sorted(name for name, app in plugc.python_apps().items() if not app.get("android_only")),
                   str(entry.get("apps")))
             check(f"{row['name']} names the image python-host is composed into", entry.get("set_id") != plain
                   and "python-host" in " ".join(entry["resolved"]["plugins"]), str(entry.get("set_id")))
@@ -814,6 +838,7 @@ def main():
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
                test_the_sonos_app_is_listed_with_its_network_grant,
+               test_the_world_globe_is_offered_where_python_runs,
                test_python_host_reads_the_lead_plugc_writes,
                test_a_psram_set_names_the_image_its_target_builds,
                test_the_android_app_preinstalls_the_apps_it_can_open,
