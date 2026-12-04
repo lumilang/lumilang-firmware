@@ -60,6 +60,9 @@ static void route_line(void)
 }
 
 static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
+#if LUMILANG_LINE_FEATHER
+static int s_feather;   /* --feather AMOUNT: lumilang_set_line_feather(AMOUNT), as the phone's wallpaper path sets it */
+#endif
 static int s_ph_hash;           /* --phases-hash: flush into the panel and fold it after every frame */
 static int s_w, s_h;
 
@@ -253,6 +256,9 @@ static void display_open(int w, int h, int dpi)
     ctx_display(s_disp);
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
+#endif
+#if LUMILANG_LINE_FEATHER
+    lumilang_set_line_feather((uint8_t) LV_CLAMP(0, s_feather, 255));
 #endif
     lumilang_icons_set(&s_icons);
     lumilang_set_dpi(dpi);
@@ -782,6 +788,9 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--scale") && *i + 1 < argc) { s_scale = (float) atof(argv[++*i]); return 1; }
+#if LUMILANG_LINE_FEATHER
+    if (!strcmp(a, "--feather") && *i + 1 < argc) { s_feather = atoi(argv[++*i]); return 1; }
+#endif
 #if LUMILANG_DENSITY
     if (!strcmp(a, "--density") && *i + 1 < argc) { s_density = atoi(argv[++*i]) == 2 ? 2 : 1; return 1; }
 #endif
@@ -1796,6 +1805,19 @@ static void ph_then(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
     }
 }
 
+/* Under --phases-hash: the fold of every frame, and with --png the last steady frame as the panel holds it; nonzero when the file cannot be written. */
+static int finish_hash(const char *prefix)
+{
+    if (!s_ph_hash) return 0;
+    printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
+    if (!prefix) return 0;
+    char path[512];
+    snprintf(path, sizeof(path), "%s-%dx%d.png", prefix, s_w, s_h);
+    if (png_write_rgb(path, s_rgb, s_w, s_h)) return 0;
+    fprintf(stderr, "could not write %s\n", path);
+    return 1;
+}
+
 static int run_phases(const render_opts_t *o)
 {
     static int64_t t[PH_MAX];
@@ -1866,7 +1888,7 @@ static int run_phases(const render_opts_t *o)
     if (s_patch_draw_seen && lumilang_pixel_meter_draw_json(&s_patch_draw_pixels, lumilang_pixel_meter()->screen_px, 1, px_json, sizeof px_json))
         printf(",\"pixel_meter_patch\":%s", px_json);
 #endif
-    if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
+    if (finish_hash(o->png_prefix)) return 4;
     printf("}\n");
     fflush(stdout);
     return 0;
