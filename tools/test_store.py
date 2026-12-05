@@ -34,6 +34,7 @@ two commits differing only in panel/ look like to plugc, since it never reads
 panel/'s tree to make this decision - moves the version while the set id
 stays put (issue #54).
 """
+import base64
 import contextlib
 import datetime
 import functools
@@ -632,6 +633,36 @@ def test_every_android_package_lends_an_app_the_renderer():
           all("-DPANEL_PYTHON_SESSION=1" in flags[source] for source in (session, renderer)), str(flags[renderer]))
 
 
+# @req APP-13
+def test_the_stable_package_key_is_popped_and_in_no_committed_file():
+    """APP-13: no child process inherits the key; no tracked file holds a PKCS12 keystore; a lab template names it optional."""
+    sys.path.insert(0, str(ROOT / "android"))
+    import mkapk
+    saved = {name: os.environ.pop(name, None) for name in ("APK_SIGN_KEYSTORE_BASE64", "APK_SIGN_PASSWORD")}
+    try:
+        os.environ.update(APK_SIGN_KEYSTORE_BASE64="MIIA", APK_SIGN_PASSWORD="not-a-secret")
+        read = mkapk.signing_key()
+        check("signing_key returns the key and removes both variables from the environment",
+              read == (base64.b64decode("MIIA"), "not-a-secret") and "APK_SIGN_PASSWORD" not in os.environ
+              and "APK_SIGN_KEYSTORE_BASE64" not in os.environ)
+    finally:
+        for name, value in saved.items():
+            if value is not None:
+                os.environ[name] = value
+    keystore = re.compile(r"MII[A-Za-z0-9+/]{1500,}")
+    check("the keystore pattern matches a planted keystore line", bool(keystore.search("x" + "MII" + "A" * 1600)))
+    found = subprocess.run(["git", "-C", str(ROOT), "grep", "-I", "-l", "-E", keystore.pattern], capture_output=True, text=True)
+    check("no tracked text file holds a base64 PKCS12 keystore", found.returncode == 1, found.stdout)
+    fragment = (ROOT / "k8s" / "esp32-lab" / "lab-dev-keys.frag").read_text()
+    for variable, key in (("APK_SIGN_KEYSTORE_BASE64", "KEYSTORE_BASE64"), ("APK_SIGN_PASSWORD", "PASSWORD")):
+        check(f"the lab fragment takes {variable} from android-dev-signing {key} as an optional reference",
+              f"- name: {variable}\n              valueFrom:\n                secretKeyRef: "
+              f"{{name: android-dev-signing, key: {key}, optional: true}}" in fragment)
+    for template in ("lab-template.yml", "tiny-template.yml"):
+        check(f"{template} splices the lab fragment",
+              "#@splice lab-dev-keys.frag" in (ROOT / "k8s" / "esp32-lab" / template).read_text())
+
+
 # @req APP-9
 def test_a_published_android_library_holds_no_dev_entry():
     """APP-9, DEV-49: only a development library holds the PY* lines' entry, and it must; any other is removed and refused."""
@@ -848,6 +879,7 @@ def main():
                test_the_development_package_is_built_under_the_login_checks,
                test_the_public_package_is_built_without_the_login,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
+               test_the_stable_package_key_is_popped_and_in_no_committed_file,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
                test_the_development_channel_is_the_default_manifest):
