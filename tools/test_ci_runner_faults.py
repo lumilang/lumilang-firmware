@@ -139,6 +139,15 @@ def runner_image_cases(scratch, helper):
     yield ("the runner image never runs apt-get", not [line for line in scratch.calls()[before:] if line.startswith(("apt-get", "sudo"))])
 
 
+def image_keeps_wheels(dockerfile):
+    """(name, passed): each requirements file a job pip-installs has its wheels in the image's offline /opt/wheels."""
+    for requirements, kept in ((".github/ci-requirements.txt", "ci-requirements.txt"),
+                               ("k8s/esp32-lab/operator/requirements.txt", "operator-requirements.txt")):
+        baked = (f"COPY {requirements} /opt/wheels/{kept}\n" in dockerfile
+                 and re.search(rf"pip download [^\n]*-d /opt/wheels -r /opt/wheels/{re.escape(kept)}", dockerfile) is not None)
+        yield (f"the runner image keeps the wheels of {requirements}, which a job installs with pip offline", baked)
+
+
 def image_holds_what_ci_asks():
     """(name, passed): the ubuntu pool's image against the packages and pins its jobs name."""
     dockerfile = (ROOT / "k8s/ci-runners/Dockerfile.ubuntu-runner").read_text()
@@ -156,6 +165,7 @@ def image_holds_what_ci_asks():
     absent = sorted(version for version in used if f"/python-{version}." not in dockerfile)
     yield ("the runner image holds every CPython a workflow sets up" + (": lacks " + ", ".join(absent) if absent else ""), bool(used) and not absent)
     yield ("the runner image sets no pip variable that reaches setup-python's own pip", not re.search(r"^ENV .*PIP_NO_INDEX", dockerfile, re.MULTILINE))
+    yield from image_keeps_wheels(dockerfile)
     yield ("the runner image holds every package its jobs ask tools/ci_apt.sh for" + (": lacks " + ", ".join(missing) if missing else ""),
            bool(asked) and not missing)
     for name, argument, path, pattern in (
