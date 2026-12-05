@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_timer.h"
 #include "freertos/task.h"
@@ -32,12 +33,14 @@
 #define HOST_MAX_TASKS 8
 #endif
 
-/* SLOT_BLOCKED is a task waiting with no deadline - xQueueReceive() with
+/* SLOT_BLOCKED is a task waiting for a send - xQueueReceive() with
  * portMAX_DELAY, which is how the plugin runtime's worker parks between jobs
- * (PLG-31). It is deliberately not runnable and deliberately not pending: the
- * pump has nothing to hand it until somebody sends, and a test that settles
- * must not be held open forever by a pool that is doing nothing. Waking it is
- * host_task_unpark_all(), which xQueueSend() calls. */
+ * (PLG-31). With no deadline (wake_us 0) it is deliberately not runnable and
+ * deliberately not pending: the pump has nothing to hand it until somebody
+ * sends, and a test that settles must not be held open forever by a pool that
+ * is doing nothing. A timed wait also has a deadline, and counts as pending
+ * the way a delay does. Waking it is host_task_unpark_all(), which
+ * xQueueSend() calls. */
 typedef enum { SLOT_FREE, SLOT_NEW, SLOT_READY, SLOT_DELAYED, SLOT_BLOCKED,
                SLOT_DONE } state_t;
 
@@ -59,6 +62,11 @@ static slot_t s_slot[HOST_MAX_TASKS];
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  s_back = PTHREAD_COND_INITIALIZER;
 static __thread slot_t *s_self;      /* which task this thread is, if any */
+
+/* @req APP-11 Set by a send, a give or host_task_wake() from any thread: ends host_task_idle() early. */
+static pthread_cond_t s_wake;
+static pthread_once_t s_wake_once = PTHREAD_ONCE_INIT;
+static bool s_woken;
 
 static uint32_t s_max_stack;
 static char     s_last_name[24];
@@ -266,12 +274,43 @@ bool host_task_park(void)
     return true;
 }
 
+/* Park until somebody sends or the harness clock reaches `wake_us`. False off a task, as host_task_park(). */
+bool host_task_park_until(int64_t wake_us)
+{
+    slot_t *task = s_self;
+    if (!task) {
+        return false;
+    }
+    pthread_mutex_lock(&s_lock);
+    wait_as(task, SLOT_BLOCKED, wake_us);
+    pthread_mutex_unlock(&s_lock);
+    return true;
+}
+
+static void wake_init(void)
+{
+    pthread_condattr_t attributes;
+    pthread_condattr_init(&attributes);
+    pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+    pthread_cond_init(&s_wake, &attributes);
+    pthread_condattr_destroy(&attributes);
+}
+
+/* Called with the lock held. */
+static void wake_locked(void)
+{
+    pthread_once(&s_wake_once, wake_init);
+    s_woken = true;
+    pthread_cond_signal(&s_wake);
+}
+
 void host_task_unpark_all(void)
 {
     pthread_mutex_lock(&s_lock);
     for (int i = 0; i < HOST_MAX_TASKS; i++) {
         if (s_slot[i].state == SLOT_BLOCKED) {
             s_slot[i].state = SLOT_READY;
+            wake_locked();
         }
     }
     pthread_mutex_unlock(&s_lock);
@@ -323,8 +362,8 @@ uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks)
     pthread_mutex_lock(&s_lock);
     if (me && !me->notified && ticks) {
         me->notify_wait = true;
-        wait_as(me, ticks == portMAX_DELAY ? SLOT_BLOCKED : SLOT_DELAYED,
-                esp_timer_get_time() + (int64_t) ticks * 1000);
+        bool forever = ticks == portMAX_DELAY;
+        wait_as(me, forever ? SLOT_BLOCKED : SLOT_DELAYED, forever ? 0 : esp_timer_get_time() + (int64_t) ticks * 1000);
         me->notify_wait = false;
     }
     if (me) {
@@ -340,7 +379,10 @@ BaseType_t xTaskNotifyGive(TaskHandle_t t)
     slot_t *to = t;
     pthread_mutex_lock(&s_lock);
     to->notified++;
-    to->state = to->notify_wait ? SLOT_READY : to->state;
+    if (to->notify_wait && to->state != SLOT_READY) {
+        to->state = SLOT_READY;
+        wake_locked();
+    }
     pthread_mutex_unlock(&s_lock);
     return pdPASS;
 }
@@ -375,7 +417,7 @@ int host_task_pump(void)
     int64_t now = esp_timer_get_time();
     for (int i = 0; i < HOST_MAX_TASKS; i++) {
         slot_t *s = &s_slot[i];
-        if (s->state == SLOT_DELAYED && now >= s->wake_us) {
+        if ((s->state == SLOT_DELAYED || (s->state == SLOT_BLOCKED && s->wake_us)) && now >= s->wake_us) {
             s->state = SLOT_READY;
         }
         if (s->state == SLOT_READY) {
@@ -396,14 +438,62 @@ int host_task_pump(void)
     return ran;
 }
 
+int64_t host_timers_next_due_us(void) __attribute__((weak));   /* host_shim.c */
+
+/* @req APP-11 Called with the lock held. */
+static int64_t next_due_locked(int64_t now)
+{
+    int64_t due = host_timers_next_due_us ? host_timers_next_due_us() : INT64_MAX;
+    for (int slot_index = 0; slot_index < HOST_MAX_TASKS; slot_index++) {
+        const slot_t *task = &s_slot[slot_index];
+        if (task->state == SLOT_READY || task->state == SLOT_NEW) {
+            return now;
+        }
+        bool timed = task->state == SLOT_DELAYED || (task->state == SLOT_BLOCKED && task->wake_us);
+        if (timed && task->wake_us < due) {
+            due = task->wake_us;
+        }
+    }
+    return due;
+}
+
+bool host_task_idle(int64_t most_us, bool deadlines)
+{
+    pthread_once(&s_wake_once, wake_init);
+    pthread_mutex_lock(&s_lock);
+    int64_t now = esp_timer_get_time(), due = deadlines ? next_due_locked(now) : INT64_MAX;
+    int64_t wait_us = due - now < most_us ? due - now : most_us;
+    if (wait_us > 0 && !s_woken) {
+        struct timespec until;
+        clock_gettime(CLOCK_MONOTONIC, &until);
+        int64_t nanoseconds = until.tv_nsec + wait_us % 1000000 * 1000;
+        until.tv_sec += (time_t) (wait_us / 1000000 + nanoseconds / 1000000000);
+        until.tv_nsec = (long) (nanoseconds % 1000000000);
+        while (!s_woken && pthread_cond_timedwait(&s_wake, &s_lock, &until) == 0) {
+            continue;   /* a spurious wake: s_woken still false */
+        }
+    }
+    bool woken = s_woken;
+    s_woken = false;
+    pthread_mutex_unlock(&s_lock);
+    return woken;
+}
+
+void host_task_wake(void)
+{
+    pthread_mutex_lock(&s_lock);
+    wake_locked();
+    pthread_mutex_unlock(&s_lock);
+}
+
 int host_task_pending(void)
 {
     int n = 0;
     pthread_mutex_lock(&s_lock);
     for (int i = 0; i < HOST_MAX_TASKS; i++) {
-        /* SLOT_BLOCKED is not counted: see the state_t comment. */
+        /* SLOT_BLOCKED without a deadline is not counted: see the state_t comment. */
         if (s_slot[i].state == SLOT_READY || s_slot[i].state == SLOT_DELAYED
-            || s_slot[i].state == SLOT_NEW) {
+            || s_slot[i].state == SLOT_NEW || (s_slot[i].state == SLOT_BLOCKED && s_slot[i].wake_us)) {
             n++;
         }
     }

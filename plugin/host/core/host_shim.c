@@ -22,14 +22,7 @@
 
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"        /* for host_task_yield(); see the queue */
-
-/* The other two halves of the same mechanism, declared here rather than in
- * the shim header: they exist for this file and for host_tasks.c, which is
- * where they are defined and explained. A queue wait with no deadline parks
- * the task; a send wakes whatever parked. @req PLG-31 */
-bool host_task_park(void);
-void host_task_unpark_all(void);
+#include "freertos/task.h"        /* host_task_park(): a queue wait parks, a send unparks */
 
 /* Not hostplug.h. The merge that brought the queues in reached for it to get
  * host_clock_advance_us() for a binary take, and that function is declared in
@@ -143,6 +136,19 @@ static struct esp_timer *next_due(int64_t now)
 }
 
 void host_clock_advance_us(int64_t us) { s_now_us += us; }
+
+/* The soonest armed timer's deadline, INT64_MAX when none is armed: host_task_idle()'s. @req APP-11 */
+int64_t host_timers_next_due_us(void)
+{
+    int64_t due = INT64_MAX;
+    for (int slot = 0; slot < HOST_TIMERS; slot++) {
+        const struct esp_timer *timer = s_timer[slot];
+        if (timer && timer->armed && timer->due_us < due) {
+            due = timer->due_us;
+        }
+    }
+    return due;
+}
 
 /* Called by host_task_pump(), on the baton's thread with no task running. */
 void host_timers_run(void)
@@ -263,10 +269,9 @@ void vQueueDelete(QueueHandle_t q)
     free(q);
 }
 
-/* A blocking wait, spelled the only way this harness can spell one: give the
- * baton back and look again when it comes round. Returns false once the
- * caller has waited as long as it asked to, or at once when the caller is not
- * a task and so has nothing to yield to. See task.h on host_task_yield(). */
+/* A blocking wait: park until a send or the deadline, and look again. Returns
+ * false once the caller has waited as long as it asked to, or at once when the
+ * caller is not a task and so has nothing to yield to. */
 static bool queue_wait(TickType_t wait, int64_t *deadline_us)
 {
     if (wait == 0) return false;
@@ -277,14 +282,12 @@ static bool queue_wait(TickType_t wait, int64_t *deadline_us)
          * worker would have become. See host_tasks.c on SLOT_BLOCKED. */
         return host_task_park();
     }
-    {
-        if (*deadline_us < 0) {
-            *deadline_us = esp_timer_get_time() + (int64_t) wait * 1000;
-        } else if (esp_timer_get_time() >= *deadline_us) {
-            return false;
-        }
+    if (*deadline_us < 0) {
+        *deadline_us = esp_timer_get_time() + (int64_t) wait * 1000;
+    } else if (esp_timer_get_time() >= *deadline_us) {
+        return false;
     }
-    return host_task_yield();
+    return host_task_park_until(*deadline_us);
 }
 
 BaseType_t xQueueSend(QueueHandle_t q, const void *item, TickType_t wait)
@@ -344,8 +347,7 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
         s->depth++;
         return pdTRUE;
     }
-    /* A binary semaphore is a wait, spelled the way this harness spells one:
-     * give the baton back and look again when it comes round. */
+    /* A binary semaphore is a wait: parked until a give or the deadline. */
     int64_t deadline = esp_timer_get_time() + (int64_t) wait * 1000;
     for (;;) {
         if (s->given) {
@@ -355,13 +357,12 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
         if (esp_timer_get_time() >= deadline) {
             return pdFALSE;
         }
-        if (!host_task_yield()) {
+        if (!host_task_park_until(deadline)) {
             /* The driver's own thread. Nothing else can run, so nothing can
              * give it; spend the wait and say so. */
             host_clock_advance_us((int64_t) wait * 1000);
             return pdFALSE;
         }
-        vTaskDelay(20);
     }
 }
 
@@ -370,6 +371,7 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t s)
     if (!s) return pdFALSE;
     if (s->kind == SEM_BINARY) {
         s->given = true;
+        host_task_unpark_all();
         return pdTRUE;
     }
     if (s->depth == 0) return pdFALSE;

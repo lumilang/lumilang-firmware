@@ -81,11 +81,11 @@ int uart_read_bytes(uart_port_t uart_num, void *buf, uint32_t length,
     if (!s_installed || !buf || length == 0) {
         return -1;
     }
-    /* Blocking, the only way a blocking shim may block here: hand the baton
-     * back and re-check. A shim that decided on its own that nothing can have
-     * arrived would turn panel_setup.c's reader into a spin that never yields
-     * - the same hang plugin/host/shim/freertos/task.h warns about, arriving
-     * by a different route. */
+    /* Blocking, the only way a blocking shim may block here: park until a
+     * feed or the deadline and re-check. A shim that decided on its own that
+     * nothing can have arrived would turn panel_setup.c's reader into a spin
+     * that never yields - the same hang plugin/host/shim/freertos/task.h warns
+     * about, arriving by a different route. */
     int64_t deadline = esp_timer_get_time()
                      + (ticks_to_wait == portMAX_DELAY
                         ? (int64_t) 3600 * 1000 * 1000
@@ -101,12 +101,11 @@ int uart_read_bytes(uart_port_t uart_num, void *buf, uint32_t length,
         if (esp_timer_get_time() >= deadline) {
             return 0;
         }
-        if (!host_task_yield()) {
+        if (!host_task_park_until(deadline)) {
             /* Not on a task: nothing can feed this while we are inside the
              * call, so waiting is only a way to spend the clock. */
             return 0;
         }
-        vTaskDelay(20);
     }
 }
 
@@ -155,6 +154,7 @@ void fake_uart_feed(const char *text)
     memcpy(s_feed + s_len, text, (size_t) n);
     s_len += n;
     s_feed[s_len] = '\0';
+    host_task_unpark_all();
 }
 
 void fake_uart_install_fail(esp_err_t err) { s_install_err = err; }

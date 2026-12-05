@@ -628,13 +628,17 @@ idle to answered in one frame and the whole in-flight state was unreachable
 from a test. Separating them is what makes "the fetch has not landed yet, and
 here is what the panel shows meanwhile" a state a test can stand in.
 
-`host_task_yield()` is the primitive any *blocking* shim needs. A queue shim
-that instead returns `pdFALSE` immediately on the grounds that nothing can
-arrive while its caller is blocked was true of the inline model and is not
-true of this one: another task can now make progress between pumps, and a
-worker blocked on a receive must give the baton back and re-check.
-`plugin/host/contract/host_selftest.c` keeps all of it true, including the
-case that used to hang.
+`host_task_park()` and `host_task_park_until()` are the primitives any
+*blocking* shim needs. A queue shim that instead returns `pdFALSE` immediately
+on the grounds that nothing can arrive while its caller is blocked was true of
+the inline model and is not true of this one: another task can now make
+progress between pumps, and a worker blocked on a receive must give the baton
+back and re-check. A queue receive, a binary semaphore take, the fake UART's
+read and the fake event loop park until a send, give, feed or post
+(`host_task_unpark_all()`) or their deadline, rather than yielding every pump,
+so `host_task_idle()` can sleep the phone's hidden pump until something is due
+(APP-11). `plugin/host/contract/host_selftest.c` keeps all of it true,
+including the case that used to hang.
 
 ## The fakes, and why the boundary test grew
 

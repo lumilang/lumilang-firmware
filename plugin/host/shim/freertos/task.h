@@ -41,21 +41,7 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t);
 const char *pcTaskGetName(TaskHandle_t t);
 TaskHandle_t xTaskGetCurrentTaskHandle(void);   /* NULL off a task */
 
-/* Hand the baton back from inside a task without asking for a delay, and take
- * it again next time the test pumps. Returns false if the caller is not a
- * task, in which case there is nothing to yield to.
- *
- * This is the primitive every *blocking* shim needs. A worker written as
- *
- *     for (;;) { xQueueReceive(q, &cmd, portMAX_DELAY); handle(cmd); }
- *
- * is the normal shape on a device and it is a busy loop here unless the
- * receive gives control back when the queue is empty. A shim that returned
- * pdFALSE immediately instead would turn that worker into a spin that never
- * ends and never yields - which is the same hang that running task bodies
- * inline used to produce, arriving by a different route. Any queue or
- * semaphore shim that blocks must call this and re-check, rather than
- * deciding on its own that nothing can have changed. */
+/* Gives the baton back until the next pump; false off a task. It stays runnable: a blocking shim parks instead. */
 bool host_task_yield(void);
 
 /* ------------------------------------------------------- what a test drives */
@@ -67,6 +53,17 @@ int  host_task_pump(void);
 
 /* How many tasks exist and have not ended. */
 int  host_task_pending(void);
+
+/* Park the calling task until host_task_unpark_all() (a send, a give, a feed) or, with a deadline, the harness clock
+ * reaches it. False off a task. @req PLG-31 @req APP-11 */
+bool host_task_park(void);
+bool host_task_park_until(int64_t wake_us);
+void host_task_unpark_all(void);
+
+/* @req APP-11 Sleeps the pumping thread for `most_us` at most, until a send, a give or a wake, and with `deadlines`
+ * until a task or timer is due; true when a wake ended it. */
+bool    host_task_idle(int64_t most_us, bool deadlines);
+void    host_task_wake(void);
 
 /* Fail the next `n` xTaskCreate calls, so a plugin's "could not start the
  * fetch" path is reachable from a test. */

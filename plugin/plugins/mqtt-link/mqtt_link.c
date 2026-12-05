@@ -142,6 +142,11 @@ _Static_assert(sizeof(MQTT_LINK_URI) <= MQTT_LINK_URI_MAX &&
 #define MQTT_LINK_HEALTH_S 60
 #endif
 
+/* A phone's build sets a longer one: each ping wakes it (APP-11). @req DEV-24 */
+#ifndef MQTT_LINK_KEEPALIVE_SECONDS
+#define MQTT_LINK_KEEPALIVE_SECONDS 60
+#endif
+
 /* The broker's CA, embedded by CMakeLists.txt from the file MQTT_LINK_CA
  * names. A private CA the fleet pins rather than a public root: the broker is
  * ours, so trusting every CA on the internet to vouch for it would be strictly
@@ -1607,7 +1612,7 @@ static esp_err_t start_client(void)
              * published every minute anyway. A verb that holds this client's
              * task longer (net-scan DISCOVER of a filtered 64x8 scope, up to
              * 205 s) costs a reconnect. @req DEV-24 */
-            .keepalive = 60,
+            .keepalive = MQTT_LINK_KEEPALIVE_SECONDS,
             .disable_clean_session = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE,   /* @req PWR-2 */
         },
         .task = {

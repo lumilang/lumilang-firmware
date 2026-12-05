@@ -18,6 +18,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "cap_contract.h"
 #include "esp_timer.h"
@@ -46,6 +47,16 @@ static void finishing_worker(void *arg)
     (void) arg;
     s_finished = true;
     vTaskDelete(NULL);
+}
+
+/* What host_task_idle() slept, in real microseconds; `woken` gets whether a wake ended it. */
+static int64_t idle_measured_us(int64_t most_us, bool deadlines, bool *woken)
+{
+    struct timespec before, after;
+    clock_gettime(CLOCK_MONOTONIC, &before);
+    *woken = host_task_idle(most_us, deadlines);
+    clock_gettime(CLOCK_MONOTONIC, &after);
+    return (after.tv_sec - before.tv_sec) * 1000000 + (after.tv_nsec - before.tv_nsec) / 1000;
 }
 
 int host_selftest_run(cap_contract_report_t report)
@@ -93,6 +104,19 @@ int host_selftest_run(cap_contract_report_t report)
        s_loops == 7);
     OK("without the harness ever losing control of it",
        host_task_pending() == 1);
+
+    /* @req APP-11 The phone's hidden pump sleeps in host_task_idle(); it must neither oversleep a deadline nor miss a wake. */
+    bool woken = true;
+    int64_t measured_us = idle_measured_us(1000 * 1000, true, &woken);
+    OK("an idle pump thread sleeps until the task's delay ends, not its longest sleep",
+       measured_us >= 90 * 1000 && measured_us < 900 * 1000 && !woken);
+    host_task_wake();
+    OK("and a wake that came before the sleep ends the next one at once",
+       idle_measured_us(1000 * 1000, true, &woken) < 50 * 1000 && woken);
+    OK("resting, it sleeps past the task's delay to its longest sleep",
+       idle_measured_us(200 * 1000, false, &woken) >= 190 * 1000 && !woken);
+    host_task_wake();
+    OK("and a wake ends a rest at once", idle_measured_us(1000 * 1000, false, &woken) < 50 * 1000 && woken);
 
     OK("a second task can be started alongside it",
        xTaskCreate(finishing_worker, "once", 2048, NULL, 4, NULL) == pdPASS);

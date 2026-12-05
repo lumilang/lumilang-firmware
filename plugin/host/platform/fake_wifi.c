@@ -50,6 +50,7 @@
  * here can catch a driver bug, an authmode this build cannot negotiate, or a
  * router that answers ARP and drops TLS.
  */
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -125,6 +126,7 @@ static void post_in(esp_event_base_t base, int32_t id, int delay_ms,
     q->id = id;
     q->due_us = esp_timer_get_time() + (int64_t) delay_ms * 1000;
     q->ip.ip_info.ip.addr = ip;
+    host_task_unpark_all();
 }
 
 static void deliver(queued_t *q)
@@ -148,16 +150,22 @@ static void event_task(void *arg)
 {
     (void) arg;
     for (;;) {
-        int64_t now = esp_timer_get_time();
+        int64_t now = esp_timer_get_time(), soonest_us = INT64_MAX;
         int pick = -1;
         for (int i = 0; i < s_nqueued; i++) {
             if (s_queue[i].due_us <= now) {
                 pick = i;
                 break;
             }
+            soonest_us = s_queue[i].due_us < soonest_us ? s_queue[i].due_us : soonest_us;
         }
         if (pick < 0) {
-            vTaskDelay(10);
+            /* A post wakes it: no poll while the queue holds nothing due. @req APP-11 */
+            if (soonest_us == INT64_MAX) {
+                host_task_park();
+            } else {
+                host_task_park_until(soonest_us);
+            }
             continue;
         }
         queued_t q = s_queue[pick];
