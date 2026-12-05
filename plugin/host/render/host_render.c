@@ -60,8 +60,8 @@ static void route_line(void)
 }
 
 static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
-#if LUMILANG_LINE_FEATHER
-static int s_feather;   /* --feather AMOUNT: lumilang_set_line_feather(AMOUNT), as the phone's wallpaper path sets it */
+#if LUMILANG_EXACT_MOTION
+static bool s_exact_motion;   /* --exact-motion: moving edges drawn as at rest, as the phone's wallpaper draws them (UI-205) */
 #endif
 static int s_ph_hash;           /* --phases-hash: flush into the panel and fold it after every frame */
 static int s_w, s_h;
@@ -257,8 +257,8 @@ static void display_open(int w, int h, int dpi)
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
-#if LUMILANG_LINE_FEATHER
-    lumilang_set_line_feather((uint8_t) LV_CLAMP(0, s_feather, 255));
+#if LUMILANG_EXACT_MOTION
+    lumilang_set_exact_motion(s_exact_motion);
 #endif
     lumilang_icons_set(&s_icons);
     lumilang_set_dpi(dpi);
@@ -477,6 +477,8 @@ static void usage(void)
     fprintf(stderr,
         "usage: render --size WxH[,WxH...] [--dpi N] [--shape rect|round]\n"
         "              [--nav gesture|buttons|edge] [--scale F]\n"
+        "              [--exact-motion]  (LUMILANG_EXACT_MOTION builds: moving edges drawn\n"
+        "                            as at rest, as the phone's wallpaper draws them)\n"
         "              [--app ID] [--png PREFIX] [--raw PREFIX] [--ticks N]\n"
         "              [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
@@ -788,8 +790,8 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--scale") && *i + 1 < argc) { s_scale = (float) atof(argv[++*i]); return 1; }
-#if LUMILANG_LINE_FEATHER
-    if (!strcmp(a, "--feather") && *i + 1 < argc) { s_feather = atoi(argv[++*i]); return 1; }
+#if LUMILANG_EXACT_MOTION
+    if (!strcmp(a, "--exact-motion")) { s_exact_motion = true; return 1; }
 #endif
 #if LUMILANG_DENSITY
     if (!strcmp(a, "--density") && *i + 1 < argc) { s_density = atoi(argv[++*i]) == 2 ? 2 : 1; return 1; }
@@ -2108,6 +2110,9 @@ int lumilang_frame(void)
     s_icons_dir = NULL;
 #if LUMILANG_DENSITY
     s_density = 1;   /* a call that omits --density is d=1, as a process is */
+#endif
+#if LUMILANG_EXACT_MOTION
+    s_exact_motion = false;   /* a call that omits --exact-motion draws as a panel, as a process does */
 #endif
 
     long n = 0;
