@@ -107,8 +107,11 @@ class Phone:
             self.manifest = value
 
     def listen(self, seconds):
-        for message in self.connection.pump(seconds, flags=True):
-            self.see(message)
+        # pump returns at the first packet, often the SUBACK that comes before the retained state
+        end = time.time() + seconds
+        while (left := end - time.time()) > 0:
+            for message in self.connection.pump(min(left, 1.0), flags=True):
+                self.see(message)
 
     def clear(self, chunks):
         """The manifest and `chunks` chunks gone from the broker, the manifest first so no phone starts on a half."""

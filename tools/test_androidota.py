@@ -46,18 +46,19 @@ class Broker:
     retained = {}
 
     def __init__(self, host, port, user, password, client_id):
-        self.published, self.closed, self.inbox = [], False, []
+        self.published, self.closed, self.inbox, self.after_subscribe = [], False, [], []
         Broker.made.append(self)
 
     def subscribe(self, *topics):
         if Broker.state is not None:
-            self.inbox.append(("disp/%s/up/apk/state" % PHONE, json.dumps(Broker.state).encode(), 1))
+            self.after_subscribe.append(("disp/%s/up/apk/state" % PHONE, json.dumps(Broker.state).encode(), 1))
         old = Broker.retained.get("disp/%s/dn/apk/manifest" % PHONE)
         if old:
-            self.inbox.append(("disp/%s/dn/apk/manifest" % PHONE, old, 1))
+            self.after_subscribe.append(("disp/%s/dn/apk/manifest" % PHONE, old, 1))
 
     def pump(self, timeout=0.0, flags=False):
-        got, self.inbox = self.inbox, []
+        """As a real broker: the first pump after a subscribe sees only the SUBACK, the retained messages come next."""
+        got, self.inbox, self.after_subscribe = self.inbox, self.after_subscribe, []
         return got
 
     def publish(self, topic, payload=b"", qos=1, wait=60.0, sink=None, retain=False):
@@ -199,6 +200,7 @@ def never_held_and_clear(world):
 
 
 def main():
+    androidota.STATE_SECONDS = 0.05
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
         home = sdk(base / "home", None)
