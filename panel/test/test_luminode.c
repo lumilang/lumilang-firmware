@@ -1307,6 +1307,70 @@ static long parse_peak(const char *text, size_t len, bool pieces, luminode_doc_t
     return s_peak - base;
 }
 
+/* Names whose FNV-1a hashes share their low bits, past the table's growth: each is pooled once, so a value naming a key
+ * points at the key's own text, as class lookups by address need. @req CAP-5 */
+static void colliding_names_pool_once(void)
+{
+    enum { FILLERS = 200, NAMES = 48 };
+    static char text[16384];
+    char names[NAMES][12];
+    int length = snprintf(text, sizeof text, "{\"fill\":[");
+    for (int filler = 0; filler < FILLERS; filler++) length += snprintf(text + length, sizeof text - (size_t) length, "%s\"f%d\"", filler ? "," : "", filler);
+    length += snprintf(text + length, sizeof text - (size_t) length, "],\"keys\":{");
+    for (unsigned candidate = 0, found = 0; found < NAMES; candidate++) {
+        snprintf(names[found], sizeof names[found], "k%u", candidate);
+        uint32_t hash = 2166136261u;
+        for (const char *letter = names[found]; *letter; letter++) hash = (hash ^ (uint8_t) *letter) * 16777619u;
+        if ((hash & 1023u) == 5u) found++;
+    }
+    for (int name = 0; name < NAMES; name++) length += snprintf(text + length, sizeof text - (size_t) length, "%s\"%s\":0", name ? "," : "", names[name]);
+    length += snprintf(text + length, sizeof text - (size_t) length, "},\"values\":[");
+    for (int name = 0; name < NAMES; name++) length += snprintf(text + length, sizeof text - (size_t) length, "%s\"%s\"", name ? "," : "", names[name]);
+    length += snprintf(text + length, sizeof text - (size_t) length, "]}");
+    start("colliding names pool once");
+    luminode_doc_t *document = luminode_parse(text, (size_t) length, NULL);
+    ok(document != NULL, "the document parses");
+    if (!document) return;
+    uint16_t keys = luminode_next(document, luminode_first(document, luminode_root(document)));
+    uint16_t key = luminode_first(document, keys), value = luminode_first(document, luminode_next(document, keys));
+    int shared = 0;
+    for (; key && value; key = luminode_next(document, key), value = luminode_next(document, value)) {
+        unsigned key_length = 0, value_length = 0;
+        const char *key_text = luminode_key_span(document, key, &key_length), *value_text = luminode_span(document, value, &value_length);
+        shared += key_text && key_text == value_text;
+    }
+    ok(shared == NAMES, "%d of %d names point at one pooled copy", shared, NAMES);
+    luminode_free(document);
+}
+
+/* `count` distinct 40-byte strings in one array, parsed: NULL once the pool refuses them. */
+static luminode_doc_t *strings_parsed(int count)
+{
+    static char text[1 << 17];
+    size_t length = (size_t) snprintf(text, sizeof text, "[");
+    for (int index = 0; index < count; index++) length += (size_t) snprintf(text + length, sizeof text - length, "%s\"pad%036d\"", index ? "," : "", index);
+    length += (size_t) snprintf(text + length, sizeof text - length, "]");
+    return luminode_parse(text, length, NULL);
+}
+
+/* The pool is refused only when a string no longer fits under LUMINODE_MAX_POOL: its last block takes the room left rather
+ * than a whole doubling that would pass the limit. @req CAP-5 */
+static void the_pool_fills_to_its_limit(void)
+{
+    int low = 0, high = 3000;
+    while (low < high) {
+        int middle = (low + high + 1) / 2;
+        luminode_doc_t *document = strings_parsed(middle);
+        if (document) low = middle; else high = middle - 1;
+        luminode_free(document);
+    }
+    luminode_doc_t *document = strings_parsed(low);
+    unsigned pooled = document ? document->text_len : 0u;
+    start("the pool fills to its limit");
+    ok(pooled + 41u > LUMINODE_MAX_POOL, "%d strings fit, pool %u B: another 41 B string would still fit under %u B", low, pooled, LUMINODE_MAX_POOL);
+    luminode_free(document);
+}
+
 /* A text parsed whole takes a first pool block no longer than the text, not a whole chunk: a short state's parse
  * peaks lower by the rest of the chunk, and builds the tree the pieces build (#3139). @req CAP-6 */
 static void a_whole_text_bounds_its_pool(void)
@@ -2205,6 +2269,8 @@ int main(int argc, char **argv)
     memory();
     in_psram();
     a_whole_text_bounds_its_pool();
+    colliding_names_pool_once();
+    the_pool_fills_to_its_limit();
     reclaimed();
     fnv64_vectors();
     refusals_free_everything();
