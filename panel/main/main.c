@@ -111,6 +111,12 @@ static void theme_for_glass(void);
  * whatever triggered it. @req SEC-20 */
 static unsigned s_verbs_dropped;
 
+#if PANEL_HOST_VERBS
+/* The host's own `sys.` verbs, from its own documents only (verb_admitted() first); mkapk.py alone defines it. @req APP-37 */
+bool panel_host_verb(const char *verb);
+unsigned panel_verbs_dropped(void) { return s_verbs_dropped; }
+#endif
+
 static bool verb_admitted(const lumilang_event_t *event)
 {
     if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
@@ -210,6 +216,9 @@ static void on_emit(const char *verb, const char *from)
             ui_wifi_event(verb) || panel_gesture_verb(verb)) {
             return;
         }
+#if PANEL_HOST_VERBS
+        if (panel_host_verb(verb)) return;
+#endif
         ESP_LOGW(TAG, "system verb %s has no handler", verb);
         return;
     }
