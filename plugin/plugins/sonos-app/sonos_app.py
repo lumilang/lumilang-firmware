@@ -7,6 +7,8 @@ BODY = '/Envelope/Body/'
 ITEM = '/DIDL-Lite/item/'
 SLOTS = 6            # the document's room tiles
 FIND_EVERY = 10      # refreshes between searches while no speaker answers
+SEARCHES = 3         # spaced searches per find: one search's burst can lose every answer of a speaker (PLG-45)
+SEARCH_MS = 1000     # each search's window; a speaker answers within MX, 1 s
 ART_LINK = 'https://art.invalid/sonos'   # the picture node's src, a link that names no host: the phone's picture calls fill it
 ART_BYTES_MAX = 512 * 1024      # a larger cover is not pulled: the phone decodes it down to the node's size anyway
 ART_RETRY_EVERY = 30            # refreshes before a cover that failed is asked for again
@@ -100,13 +102,20 @@ seen = {'printed': '', 'misses': 0, 'art': '', 'bad': '', 'wait': 0}
 
 
 def find():
+    """Every room that answered any of SEARCHES searches, one tile a room name; False: none answered, the rooms kept."""
+    locations = []
+    for _ in range(SEARCHES):
+        locations += [hit[0] for hit in lumilang.ssdp.search(ZONE_PLAYER, SEARCH_MS) if hit[0] not in locations]
     found = []
-    for hit in lumilang.ssdp.search(ZONE_PLAYER, 2000):
+    for location in locations:
         try:
-            found.append(room_of(hit[0]))
+            device = room_of(location)
         except (OSError, ValueError):
-            pass
+            continue
+        if device[0] not in [known[0] for known in found]:   # a stereo pair or a sub answers under its room's name
+            found.append(device)
     found = sorted(found)[:SLOTS]
+    print('found', len(locations), len(found))
     if not found:
         return False
     rooms[:] = found

@@ -7,8 +7,9 @@ replies built as a Sonos builds them (the recorded GetPositionInfo envelope of p
 TrackMetaData replaced by DIDL-Lite escaped once more), and its picture calls take what the app feeds them. The shapes:
 escaped metadata, a relative and an absolute cover address, no cover, no title, unicode, an apostrophe, an ampersand and
 angle brackets in a title, a radio's stream line, line-in, a grouped member, a cut DIDL. DIDL shapes follow SoCo's
-get_current_track_info (soco/core.py) and the recording. Then each rule is broken in a copy of the script and the
-suite must go red.
+get_current_track_info (soco/core.py) and the recording. The room tiles come from searches that each hear some of the
+speakers and a stereo pair (PLG-125). Then each rule is broken in a copy of the script and
+the suite must go red.
 
     python3 plugin/test/test_sonos_titles.py               run, then break
     python3 plugin/test/test_sonos_titles.py --no-mutate   run only
@@ -158,13 +159,25 @@ class Speakers:
         return Response(404, b"") if cover is None else Response(*cover)
 
 
-def start(speakers, pictures=True):
-    """The script run to its first refresh against `speakers`: (its namespace, the document's keys, the pictures shown)."""
+class Heard:
+    """What each search hears, in turn: a list of speaker addresses per search, none once they run out."""
+
+    def __init__(self, rounds):
+        self.rounds = rounds
+
+    def search(self, *_):
+        return [(f"http://{host}/xml/device_description.xml",) for host in (self.rounds.pop(0) if self.rounds else [])]
+
+
+def start(speakers, pictures=True, heard=None):
+    """The script run to its first refresh against `speakers`, every search hearing all of them unless `heard` says what
+    each one hears: (its namespace, the document's keys, the pictures shown)."""
     keys, shown = {}, []
     lumilang = types.ModuleType("lumilang")
     lumilang.get, lumilang.set = keys.get, lambda **values: keys.update(values)
     lumilang.on = lumilang.every = lambda *_: None
-    lumilang.ssdp = types.SimpleNamespace(search=lambda *_: [(f"http://{host}/xml/device_description.xml",) for host in sorted(speakers.rooms)])
+    everyone = lambda *_: [(f"http://{host}/xml/device_description.xml",) for host in sorted(speakers.rooms)]
+    lumilang.ssdp = types.SimpleNamespace(search=heard.search if heard else everyone)
     lumilang.xml = types.SimpleNamespace(stream=lambda paths, scratch=1024: Stream(paths, scratch, speakers.resolve))
     lumilang.http = types.SimpleNamespace(request=speakers.request)
     if pictures:
@@ -233,6 +246,24 @@ def suite():
           f"{keys.get('track')}, {keys.get('artist')}")
     covers(cover_url)
     cover_retries(cover_url)
+    room_tiles()
+
+
+def tiles(keys):
+    return [keys.get(f"r{slot}") for slot in range(1, (keys.get("n") or 0) + 1)]
+
+
+def room_tiles():
+    """The tiles name every room any search heard, once a room."""
+    house = Speakers()
+    basement, bathroom, left, right = "192.0.2.10:1400", "192.0.2.11:1400", "192.0.2.12:1400", "192.0.2.13:1400"
+    for host, room, uuid in ((basement, "Keller", "RINCON_KELLER"), (bathroom, "Bad", "RINCON_BAD"), (left, "Wohnzimmer", "RINCON_LEFT"),
+                             (right, "Wohnzimmer", "RINCON_RIGHT")):
+        house.add(host, room, uuid, GetPositionInfo=position_reply(track_metadata("T", "A", "B")))
+    _, keys, _ = start(house, heard=Heard([[basement], [basement, bathroom], [basement]]))
+    check("a speaker the first search did not hear is found by a later one", tiles(keys) == ["Bad", "Keller"], str(tiles(keys)))
+    _, keys, _ = start(house, heard=Heard([[basement, left, right]] * 3))
+    check("a stereo pair's two speakers are one tile", tiles(keys) == ["Keller", "Wohnzimmer"], str(tiles(keys)))
 
 
 def covers(cover_url):
@@ -313,6 +344,8 @@ MUTATIONS = [
     ("a cover that grows is not stopped", "if total > ART_BYTES_MAX:", "if False:"),
     ("a cover that failed leaves the cover up", "lumilang.set(has_art=1 if shown else 0)", "lumilang.set(has_art=1)"),
     ("a board with no picture calls fetches", "PICTURES = hasattr(lumilang, 'picture_show')", "PICTURES = True"),
+    ("rooms are searched for once", "for _ in range(SEARCHES):", "for _ in range(1):"),
+    ("a pair's two speakers are two tiles", "if device[0] not in [known[0] for known in found]:", "if True:"),
 ]
 
 

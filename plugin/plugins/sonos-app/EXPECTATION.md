@@ -4,7 +4,7 @@ The Sleeve screen on 1280x720 (Tab5), 480x480 (86 box) and 320x240, any colour t
 
 ## Starting
 
-- For about two seconds: "Suche Lautsprecher", the word "Suche …", no room pill name, the sleeve pulsing.
+- For about three seconds: "Suche Lautsprecher", the word "Suche …", no room pill name, the sleeve pulsing.
 - Then the player for the first room by name: its title, artist and, on 1280x720, album and times; the volume
   in the fader; play shows pause bars while it plays.
 - No speaker answers: dot red and breathing, "Offline", "Keine Lautsprecher gefunden"; it searches again every

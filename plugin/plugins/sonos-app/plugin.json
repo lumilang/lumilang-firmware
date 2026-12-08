@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "sonos-app",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "title": "Sonos",
   "kind": "python",
   "document": "sonos_app.lumi.json",
@@ -35,5 +35,5 @@
     ],
     "note": "The script drives the Sleeve design's state keys (EXPECTATION.md); its UPnP calls are the dev-session Sonos script's, read through lumilang.xml.stream."
   },
-  "runtime_bounds": "the python capability's app session: a 128 KB PSRAM heap on a worker task, 10 s of interpreter time per handler, waits excluded; the network through lumilang.http and lumilang.ssdp. Three SOAP calls a second to the room shown (a fourth to a grouped member's coordinator), one request for a cover when its address changes (the phone's picture calls only, 512 KB at most), an SSDP search at start and every 10 s while no speaker answers."
+  "runtime_bounds": "the python capability's app session: a 128 KB PSRAM heap on a worker task, 10 s of interpreter time per handler, waits excluded; the network through lumilang.http and lumilang.ssdp. Three SOAP calls a second to the room shown (a fourth to a grouped member's coordinator), one request for a cover when its address changes (the phone's picture calls only, 512 KB at most), three one-second SSDP searches at start and every 10 s while no speaker answers."
 }
