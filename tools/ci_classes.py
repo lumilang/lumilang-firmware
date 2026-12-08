@@ -80,13 +80,19 @@ def prose_note(path):
     return path.endswith(".md") and (not path.startswith(BUILD_TREES) or path.endswith(("CLAUDE.md", "AGENTS.md")))
 
 
+def register_path(path):
+    """The register, its entries and decisions, and the surface documents `surfacecheck` reads (a script there is code, SEC-29)."""
+    surface = path.startswith("docs/security/") and not path.endswith(CODE)
+    return path.startswith(("requirements/", "decisions/")) or path in ("requirements.yml", "dependencies.yml") or surface
+
+
 def path_class(path, subs):
     """(class, groups-it-adds) for one path; class None when no rule names it."""
     if path in subs:
         return "submodule", ("sub",) + POINTER_GROUPS.get(path, ())
     if path in SHARED or path.startswith(SHARED):
         return None, ()
-    if path.startswith(("requirements/", "decisions/")) or path in ("requirements.yml", "dependencies.yml"):
+    if register_path(path):
         return "register", CLASS_GROUPS["register"]
     if DOCUMENT.match(path):
         return "document", CLASS_GROUPS["document"]
@@ -180,6 +186,9 @@ def _cases():
     yield "an agent's CLAUDE.md in a build tree is prose", ["probe/CLAUDE.md", "panel/CLAUDE.md"], "prose", set()
     yield "an image in a prose tree runs the register checks", ["research/a-shots/a.png"], "register", {"reg", "ids"}
     yield "a requirement runs the register checks", ["requirements/CI-9.md"], "register", {"reg", "ids"}
+    yield "a surface document runs the register checks", ["docs/security/README.md"], "register", {"reg", "ids"}
+    yield "a surface reproducer is lumilang code, run by the OS job", ["docs/security/repros/SURF-33/repro_navbar.c"], "lumilang", \
+        set(CLASS_GROUPS["lumilang"])
     yield "a decision runs the register checks", ["decisions/DEC-1.md"], "register", {"reg", "ids"}
     yield "a document runs its own checks and the site", ["lumilang/examples/thermostat/thermostat.lumi.json"], \
         "document", {"doc", "site", "npm", "reg"}

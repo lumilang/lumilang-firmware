@@ -271,17 +271,18 @@ def build_records():
     return 0
 
 
-def run(name, doc, env=None, cflags=(), records=False, extra=()):   # namecheck: ok cflags, as object_flags
+def run(name, doc, env=None, cflags=(), records=False, extra=(), source=None, arguments=()):   # namecheck: ok cflags, as object_flags
     """Build `name`.c with the panel and run it; `env` overlays the child's,
     `cflags` are added to the compile line (a -Wl, flag to the link alone), `records` builds it on the records build,
-    `extra` (source, its own flags) pairs are compiled and linked beside them.
+    `extra` (source, its own flags) pairs are compiled and linked beside them, `source` is another path to build under
+    that name and `arguments` what the program is run with.
     None: argv asked for help or `--where`, which it printed instead, so the caller has nothing to check."""
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         print(doc)
         return None
 
-    srcs = sources(f"{name}.c", records)
+    srcs = sources(source or f"{name}.c", records)
     if "--where" in args:
         print(f"cc     {harness.CC}")
         for s in srcs:
@@ -308,13 +309,13 @@ def run(name, doc, env=None, cflags=(), records=False, extra=()):   # namecheck:
     if linked.returncode:
         return linked.returncode
 
-    proc = subprocess.run([str(out)], env=dict(os.environ, **(env or {})))
+    finished = subprocess.run([str(out), *arguments], env=dict(os.environ, **(env or {})))
     if "--keep" in args:
         print(f"binary kept at {out}")
     elif out.exists():
         out.unlink()
         os.rmdir(out.parent)
-    return proc.returncode
+    return finished.returncode
 
 
 def case_file(tmp, lines):

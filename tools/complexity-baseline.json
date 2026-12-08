@@ -12,6 +12,10 @@
    19,
    55
   ],
+  "docs/security/repros/SURF-33/reproducer_verb_replaces.c::main": [
+   21,
+   38
+  ],
   "lumilang/engine/lumilang_value.inc::compile_binary": [
    16,
    27
@@ -433,8 +437,8 @@
    118
   ],
   "tools/otaflash.py::main": [
-   67,
-   397
+   65,
+   396
   ],
   "tools/otaflash.py::set_verdict": [
    20,
@@ -517,6 +521,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 30493,
+ "measured": 34295,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
