@@ -1180,14 +1180,9 @@ static void reply_from(int32_t id)
 /* One control line from the broker, run on esp-mqtt's task with its replies held until it returns. */
 static void run_command(const char *line)
 {
-    /* The one note this plugin still paints, and the only one NET-3
-     * ever asked for: a control line that arrived over the broker is
-     * somebody working this panel from somewhere else, and the strip
-     * exists so that cannot happen covertly. Truncated to 20 characters
-     * because what matters at a glance is that a command arrived and
-     * roughly which - the whole of it is on `up/log` for anyone who
-     * needs it. @req NET-3 */
-    cap_control_note("mqtt  %.20s", line);
+    if (!cap_control_reads_only(line)) {   /* a change is never covert; a read never sticks over the app. @req NET-3 */
+        cap_control_note("mqtt  %.20s", line);
+    }
     pump_replies();   /* replies a deferred verb queued go out before this line's */
     cap_control_replies_hold(s_sink, true);   /* nothing drains while the verb runs here, and 30 s deletes a line */
     cap_control_feed(line);

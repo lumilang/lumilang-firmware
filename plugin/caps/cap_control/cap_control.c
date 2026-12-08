@@ -746,6 +746,14 @@ void cap_control_note(const char *fmt, ...)
     net_console_log("%s", line);
 }
 
+/* Defined by the core's verb list (control_lapse.c); weak and false so an unclassed line is still noted. @req NET-3 */
+__attribute__((weak))
+bool cap_control_reads_only(const char *line)
+{
+    (void) line;
+    return false;
+}
+
 /* Long enough for the longest thing a transport has to say and short enough
  * to read on the narrowest panel this project ships: "mqtt retrying (5/5):
  * ESP_ERR_INVALID_STATE" is 41 characters, and the composed device id in

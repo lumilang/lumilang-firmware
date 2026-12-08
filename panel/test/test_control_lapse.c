@@ -1,6 +1,6 @@
-/* When an agent has taken control and when it has let go: which lines count, what extends it, when it lapses,
+/* Which lines only read the panel (NET-3), when an agent has taken control and when it has let go: which lines count, what extends it, when it lapses,
  * the clock wrapping, and a verb stamped on another task after the display task read its clock (display-fleet#2618).
- * @req DEV-41
+ * @req DEV-41 @req NET-3
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main && ./test_control_lapse
  *
@@ -60,6 +60,28 @@ static void which_lines(void)
         expect(taken_by(other[index]), false, what);
     }
     expect(taken_by("TREE"), TREE_COUNTS, "'TREE' takes control only where the image answers it");
+}
+
+/* NET-3: which lines from a transport owe the console strip a line. */
+static void which_lines_read(void)
+{
+    const char *const reads[] = { "ALIVE", "INFO", "HEALTH", "MEM", "TREE", "PLUGLIST", "HEAPTASKS", "FOLLOW", "ROTATE",
+                                  "CHAIN", "EPDVARIANT", "POWER", "PPADEV", "#pc24322-1 HEALTH", "!MEM", "#t1 !ALIVE" };
+    const char *const acts[] = { "TAP 10 20", "SWIPE 1 2 3 4 200", "NEXTAPP", "SCROLL list 40", "PLUGSTART clock",
+                                 "PLUGRM clock", "FOLLOW HOLD", "FOLLOW STABLE", "ROTATE 90", "CHAIN src=url",
+                                 "EPDVARIANT tricolour", "POWER {}", "PPADEV guard=0", "HOLD", "WAKE", "DEBUG info",
+                                 "RESTART", "LOADER src=url", "MADCTL 60", "HEAPTRACE start", "TV STATUS", "HEALTHY",
+                                 "#t2 TAP 1 1", "", "#tag" };
+    for (size_t index = 0; index < sizeof reads / sizeof reads[0]; index++) {
+        char what[80];
+        snprintf(what, sizeof what, "'%s' only reads", reads[index]);
+        expect(cap_control_reads_only(reads[index]), true, what);
+    }
+    for (size_t index = 0; index < sizeof acts / sizeof acts[0]; index++) {
+        char what[80];
+        snprintf(what, sizeof what, "'%s' is noted", acts[index]);
+        expect(cap_control_reads_only(acts[index]), false, what);
+    }
 }
 
 static void the_period(void)
@@ -162,6 +184,7 @@ static void two_tasks_race(void)
 int main(void)
 {
     which_lines();
+    which_lines_read();
     the_period();
     letting_go();
     clock_wrap();

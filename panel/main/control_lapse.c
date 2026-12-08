@@ -4,19 +4,33 @@
 #include <string.h>
 #include <strings.h>
 
-/* Verbs that act on the panel for an agent; queries (ALIVE, INFO, HEALTH, MEM, PLUGLIST) and the channel word
- * (FOLLOW STABLE, the safe direction a fleet may send to a panel nobody drives) are left out on purpose. */
-static const char *const CONTROL_WORDS[] = {
-    "TAP", "DOWN", "MOVE", "UP", "SWIPE", "NEXTAPP", "SCROLL", "SCROLLTO", "PLUGSTART", "PLUGSTOP",
 #if !defined(LUMILANG_TREE_DUMP) || LUMILANG_TREE_DUMP   /* the build says 0 where ctrl_channel.c refuses TREE */
-    "TREE",
+#define TREE_WORD " TREE"
+#else
+#define TREE_WORD ""
 #endif
-    "OTA",   /* not a verb: panel_ota_mqtt.c says it for each dn/ota message */
-};
 
-static bool word_is(const char *line, size_t length, const char *word)
+/* Verbs that act on the panel for an agent; queries (ALIVE, INFO, HEALTH, MEM, PLUGLIST) and the channel word
+ * (FOLLOW STABLE, the safe direction a fleet may send to a panel nobody drives) are left out on purpose. OTA is not a
+ * verb: panel_ota_mqtt.c says it for each dn/ota message. */
+static const char CONTROL_WORDS[] = "TAP DOWN MOVE UP SWIPE NEXTAPP SCROLL SCROLLTO PLUGSTART PLUGSTOP OTA" TREE_WORD;
+
+/* Verbs that change nothing only when bare, then with any argument; a verb that starts changing state must leave. */
+#define BARE_READ_WORDS "FOLLOW ROTATE CHAIN EPDVARIANT POWER PPADEV "
+static const char READ_WORDS[] = BARE_READ_WORDS "ALIVE INFO HEALTH MEM TREE PLUGLIST HEAPTASKS";
+
+/* True when the line's first `length` bytes are one of the space-separated `words`. */
+static bool word_in(const char *line, size_t length, const char *words)
 {
-    return strlen(word) == length && !strncmp(line, word, length);
+    while (*words) {
+        size_t span = strcspn(words, " ");
+        if (span == length && !strncmp(line, words, length)) {
+            return true;
+        }
+        words += span;
+        words += *words == ' ';
+    }
+    return false;
 }
 
 void control_lapse_see(control_lapse_t *lapse, const char *line, uint32_t now_ms)
@@ -26,17 +40,25 @@ void control_lapse_see(control_lapse_t *lapse, const char *line, uint32_t now_ms
     while (*argument == ' ') {
         argument++;
     }
-    bool control = word_is(line, length, "FOLLOW") && !strcasecmp(argument, "HOLD");
-    for (size_t index = 0; index < sizeof CONTROL_WORDS / sizeof CONTROL_WORDS[0]; index++) {
-        control = control || word_is(line, length, CONTROL_WORDS[index]);
-    }
-    if (word_is(line, length, "FOLLOW") && !strcasecmp(argument, "RELEASE")) {
+    bool follow = word_in(line, length, "FOLLOW");
+    if (follow && !strcasecmp(argument, "RELEASE")) {
         atomic_store_explicit(&lapse->taken, false, memory_order_relaxed);
     }
-    if (control) {
+    if ((follow && !strcasecmp(argument, "HOLD")) || word_in(line, length, CONTROL_WORDS)) {
         atomic_store_explicit(&lapse->last_ms, now_ms, memory_order_relaxed);
         atomic_store_explicit(&lapse->taken, true, memory_order_release);
     }
+}
+
+bool cap_control_reads_only(const char *line)
+{
+    if (line[0] == '#') {
+        line += strcspn(line, " ");
+        line += line[0] == ' ';
+    }
+    line += line[0] == '!';
+    size_t length = strcspn(line, " ");
+    return word_in(line, length, READ_WORDS + (line[length] ? sizeof BARE_READ_WORDS - 1 : 0));
 }
 
 bool control_lapse_due(const control_lapse_t *lapse, uint32_t now_ms, uint32_t limit_ms)

@@ -10,6 +10,7 @@
     "cap_control_register",
     "cap_control_dispatch",
     "cap_control_note",
+    "cap_control_reads_only",
     "cap_control_link_set",
     "cap_control_link_get",
     "cap_control_json_safe",

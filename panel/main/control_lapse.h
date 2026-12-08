@@ -1,5 +1,5 @@
 #pragma once
-/* @req DEV-41 - when an agent took control of the panel, and whether it has stopped controlling it. */
+/* @req DEV-41 @req NET-3 - when an agent took control of the panel, whether it has stopped, and which lines only read. */
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,3 +17,7 @@ void control_lapse_see(control_lapse_t *lapse, const char *line, uint32_t now_ms
 /* True once control was taken and `limit_ms` have passed since the last control verb. A stamp later than `now_ms` (a verb
  * on another task after the caller read its clock) is not due; so `limit_ms` must stay below 2^31 ms. */
 bool control_lapse_due(const control_lapse_t *lapse, uint32_t now_ms, uint32_t limit_ms);
+
+/* True when a transport's line (#tag and ! allowed) only reads the panel, so it owes the console strip no line; the
+ * definition cap_control's weak one stands in for. @req NET-3 */
+bool cap_control_reads_only(const char *line);

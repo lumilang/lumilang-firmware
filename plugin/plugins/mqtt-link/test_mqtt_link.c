@@ -200,6 +200,25 @@ static void presence_published(void)
              "retained at QoS 1 too");
 }
 
+/* The core's verb list (control_lapse.c, held by panel/test/test_control_lapse.c) stands in as it does on a board.
+ * @req NET-3 */
+bool cap_control_reads_only(const char *line);
+bool cap_control_reads_only(const char *line)
+{
+    return strstr(line, "HEALTH") || !strcmp(line, "ALIVE");
+}
+
+static void reads_not_painted(void)
+{
+    int notes = fake_control_note_count();
+    fake_mqtt_deliver(DN, "#pc24322-1 HEALTH");
+    fake_mqtt_deliver(DN, "ALIVE");
+    hp_eq_int(fake_control_note_count(), notes,
+              "a HEALTH or an ALIVE over the broker paints nothing: it is the panel being watched, not worked");
+    fake_mqtt_deliver(DN, "#t1 TAP 10 20");
+    note_contains("#t1 TAP 10 20", "a TAP over the broker still paints its line");
+}
+
 /* DEV-12's sample carries whatever ctrl_health() says - the stand-in above
  * here, ctrl_channel.c's line on a board - and UI-90's touch figures go
  * beside it, on their own retained topic. */
@@ -302,7 +321,7 @@ static void presence_follows_session(void)
               "and says offline before the client goes");
     hp_check(retain && qos == 0, "retained, at the QoS either task may send (was qos %d)", qos);
     hp_eq_int(fake_mqtt_live_clients(), 0, "and the client is destroyed");
-    hp_eq_int(fake_control_note_count(), 2, "still nothing painted for any of it");
+    hp_eq_int(fake_control_note_count(), 3, "still nothing painted for any of it");
 }
 
 /* A panel past its first boot, watched: no client id, will, subscription or publish of the whole boot may be outside
@@ -451,7 +470,7 @@ int main(void)
               "and the later pieces of that same message say nothing further");
 
     health_published();
-
+    reads_not_painted();
     capability();   /* and disconnects */
     link_contains("down", "and disconnecting is recorded, replacing what the "
                           "sheet said rather than being appended to it - a "
@@ -461,11 +480,11 @@ int main(void)
     /* Nothing has painted the strip since the fed line above, which is the
      * property worth stating as a count rather than as a last-note check:
      * the whole connect/retry/connect/disconnect story this test walks
-     * through contributed exactly one note, and it is the one somebody sent.
+     * through contributed only the notes for lines somebody sent.
      * @req NET-3 */
-    hp_eq_int(fake_control_note_count(), 2,
-              "one note per arriving control line (two this boot), and "
-              "nothing from the transport's own lifecycle");
+    hp_eq_int(fake_control_note_count(), 3,
+              "one note per arriving line that changes the panel (three this boot), "
+              "and nothing from the transport's own lifecycle or its reads");
 
     presence_follows_session();
 
