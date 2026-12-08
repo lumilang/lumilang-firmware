@@ -142,7 +142,8 @@ bool panel_setup_mqtt_data(const char *topic, int topic_len, const char *data, i
         panel_confirm_command("keep");   /* @req HW-73: a lab bench, refused on a published image */
     } else if (may_run()) {
         /* Does not return when it stores a change that restarts. */
-        panel_setup_remote(s.line ? s.text : "restore", say);
+        char restore[] = "restore";
+        panel_setup_remote(s.line ? s.text : restore, say);
     }
     return true;
 }

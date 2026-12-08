@@ -1297,17 +1297,16 @@ static void setup_restore(void)
 /* One per wire; the lock keeps two lines from dispatching at once. @req WEB-16 */
 static SemaphoreHandle_t s_dispatch_lock;
 
-void panel_setup_remote(const char *fields, void (*say)(const char *line))
+void panel_setup_remote(char *fields, void (*say)(const char *line))
 {
-    static char line[SETUP_LINE_MAX];
     if (s_dispatch_lock) {
         xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
     }
     s_say = say;
-    if (strlcpy(line, fields, sizeof(line)) >= sizeof(line)) {
+    if (strnlen(fields, SETUP_LINE_MAX) >= SETUP_LINE_MAX) {
         line_refused();
     } else {
-        cmd_setup(line);   /* does not return when it stores a change that restarts */
+        cmd_setup(fields);   /* does not return when it stores a change that restarts */
     }
     s_say = NULL;
     if (s_dispatch_lock) {

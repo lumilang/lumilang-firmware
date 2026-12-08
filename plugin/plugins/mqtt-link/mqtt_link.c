@@ -1796,12 +1796,20 @@ static bool wait_for_link(void)
  * size classes with it: an announce that no longer says what the panel lays
  * documents out in is sent again, retained, within one health interval.
  * UI task, as snapshot_announce() must be. @req DEV-25 */
+static uint32_t announce_hash(void)
+{
+    uint32_t hash = 2166136261u;   /* FNV-1a 32: a digest, not a second 838 B copy of the announce */
+    for (const char *cursor = s_announce; *cursor; cursor++) {
+        hash = (hash ^ (uint8_t) *cursor) * 16777619u;
+    }
+    return hash;
+}
+
 static void announce_if_turned(void)
 {
-    static char was[sizeof(s_announce)];
-    memcpy(was, s_announce, sizeof(was));
+    uint32_t was = announce_hash();
     snapshot_announce();
-    if (s_connected && strcmp(was, s_announce) != 0) {
+    if (s_connected && announce_hash() != was) {
         publish_announce();
     }
 }

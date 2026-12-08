@@ -37,7 +37,7 @@ bool panel_ota_mqtt_assemble_text(char *text, size_t capacity, int *length, bool
 
 static int s_runs;
 static char s_ran[512];
-void panel_setup_remote(const char *fields, void (*say_line)(const char *line))
+void panel_setup_remote(char *fields, void (*say_line)(const char *line))
 {
     (void) say_line;
     s_runs++;

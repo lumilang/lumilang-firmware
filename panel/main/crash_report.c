@@ -7,6 +7,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_app_desc.h"
@@ -52,9 +53,9 @@ static const char *const KIND[] = { "debug", "iwdt", "twdt", "abort", "fault", "
 #define KIND_RESTART 5   /* a decided restart (DEV-41), after IDF's PANIC_EXCEPTION_FAULT */
 _Static_assert(KIND_RESTART > PANIC_EXCEPTION_FAULT, "IDF's exception kinds grew into ours");
 static const char *TAG = "crash";
-/* The whole record as a line: 16 frames, an 80-byte cause and the version reach ~570 B. Static, not on the log
- * publisher's 4 KB stack; init (boot) and publish (after the broker answers) never overlap. */
-static char s_line[640];
+/* The whole record as a line: 16 frames, an 80-byte cause and the version reach ~570 B. Allocated only while a fault
+ * is printed or sent, never on the log publisher's 4 KB stack. */
+#define LINE_BYTES 640
 
 static uint32_t rec_sum(void)
 {
@@ -259,7 +260,6 @@ static bool fault_line(char *out, size_t n)
 
 #ifdef PANEL_CRASH_TEST
 /* Test builds only (PANEL_CRASH_TEST): CRASH fault|abort|overflow|twdt resets the panel on purpose. */
-#include <stdlib.h>
 #include "esp_task_wdt.h"
 
 /* Weak: cap_control is in an image only when its set composes it (any set with a transport does). */
@@ -324,9 +324,11 @@ void crash_report_init(void)
         s_rec.shown = 1;
         s_rec.reset = (uint8_t) esp_reset_reason();
         seal();
-        if (fault_line(s_line, sizeof(s_line))) {
-            ESP_LOGW(TAG, "%s", s_line);
+        char *line = malloc(LINE_BYTES);
+        if (line && fault_line(line, LINE_BYTES)) {
+            ESP_LOGW(TAG, "%s", line);
         }
+        free(line);
     }
     esp_reset_reason_t r = esp_reset_reason();
     s_unrecorded = !s_show && (r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT);
@@ -339,16 +341,21 @@ size_t crash_report_health(char *out, size_t n)
 
 void crash_report_publish(bool (*send)(const char *line))
 {
-    char *line = s_line;
-    if (rec_valid() && !s_rec.reported) {
-        if (fault_line(line, sizeof(s_line)) && send(line)) {
+    bool unreported = rec_valid() && !s_rec.reported;
+    char *line = unreported || s_unrecorded ? malloc(LINE_BYTES) : NULL;   /* NULL: tried again on the next connect */
+    if (!line) {
+        return;
+    }
+    if (unreported) {
+        if (fault_line(line, LINE_BYTES) && send(line)) {
             s_rec.reported = 1;
             seal();
         }
-    } else if (s_unrecorded) {
-        snprintf(line, sizeof(s_line), "fault: {\"reset\":%d,\"fault\":null}", (int) esp_reset_reason());
+    } else {
+        snprintf(line, LINE_BYTES, "fault: {\"reset\":%d,\"fault\":null}", (int) esp_reset_reason());
         s_unrecorded = !send(line);
     }
+    free(line);
 }
 
 #else  /* !ESP_PLATFORM: the host tier has no panic handler to wrap. */

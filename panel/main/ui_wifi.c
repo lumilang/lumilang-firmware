@@ -21,7 +21,7 @@ static const char *TAG = "ui.wifi";
 
 #define V_SCAN "sys.wifi.scan"
 #define V_SKIP "sys.wifi.skip"
-#define V_PICK "sys.wifi.pick."          /* + the index into s_aps */
+#define VERB_PICK "sys.wifi.pick."          /* + the index into s_access_points */
 #define VERB_JOIN "sys.wifi.join"           /* the password field's submit; the text arrives apart from the verb */
 #define VERB_BACK "sys.wifi.back"
 
@@ -43,11 +43,11 @@ static lv_timer_t *s_poll;
 static bool s_scanning;
 static char s_status[96] = "Looking for networks...";
 
-/* The scan, kept where a verb handler can reach it. A row's verb carries only
- * an index: the label has decorations on it, and the SSID has to reach NVS
- * exactly as the radio reported it. */
-static panel_wifi_ap_t s_aps[PANEL_WIFI_SCAN_MAX];
-static int             s_aps_n;
+/* The rows drawn, kept where a verb handler can reach it. A row's verb carries
+ * only an index: the label has decorations on it, and the SSID has to reach NVS
+ * exactly as the radio reported it. s_access_point_count counts every network the scan found. */
+static panel_wifi_ap_t s_access_points[WIFI_ROWS];
+static int             s_access_point_count;
 static char            s_ssid[33];
 
 /* ---------------------------------------------------------------- page one */
@@ -64,24 +64,24 @@ static void build_state(char *out)
     lumilang_json_escape(esc, sizeof(esc), s_status);
     int n = snprintf(out, STATE_MAX, "{\"status\":\"%s\",\"aps\":[", esc);
 
-    int rows = s_aps_n < WIFI_ROWS ? s_aps_n : WIFI_ROWS;
+    int rows = s_access_point_count < WIFI_ROWS ? s_access_point_count : WIFI_ROWS;
     for (int i = 0; i < rows && n > 0 && n < STATE_MAX; i++) {
         char label[56];
         /* Signal as three states, not as a number. -67 dBm means nothing to
          * the person holding the panel; "weak" tells them to try the other
          * one. */
-        const char *bar = s_aps[i].rssi > -60 ? ""
-                        : (s_aps[i].rssi > -75 ? "  (fair)" : "  (weak)");
+        const char *bar = s_access_points[i].rssi > -60 ? ""
+                        : (s_access_points[i].rssi > -75 ? "  (fair)" : "  (weak)");
         /* The precision is not decoration. An SSID is 32 bytes plus a
          * terminator the radio is trusted to have written, and %s on a buffer
          * whose termination the compiler cannot see is an unbounded read as
          * far as it is concerned - which is what -Werror=format-truncation
          * says when this is built for size. */
         snprintf(label, sizeof(label), "%s  %.32s%s%s", LV_SYMBOL_WIFI,
-                 s_aps[i].ssid, s_aps[i].open ? "  (open)" : "", bar);
+                 s_access_points[i].ssid, s_access_points[i].open ? "  (open)" : "", bar);
         lumilang_json_escape(esc, sizeof(esc), label);
         n += snprintf(out + n, STATE_MAX - n,
-                      "%s{\"label\":\"%s\",\"verb\":\"" V_PICK "%d\"}",
+                      "%s{\"label\":\"%s\",\"verb\":\"" VERB_PICK "%d\"}",
                       i ? "," : "", esc, i);
     }
     if (n > 0 && n < STATE_MAX) {
@@ -131,19 +131,24 @@ static void redraw(void)
 
 static void take_scan(void)
 {
-    s_aps_n = panel_wifi_scan_result(s_aps, PANEL_WIFI_SCAN_MAX);
+    panel_wifi_ap_t *found = malloc(PANEL_WIFI_SCAN_MAX * sizeof(*found));   /* strongest first: the rows keep the head */
+    s_access_point_count = found ? panel_wifi_scan_result(found, PANEL_WIFI_SCAN_MAX) : 0;
+    if (s_access_point_count) {
+        memcpy(s_access_points, found, (s_access_point_count < WIFI_ROWS ? s_access_point_count : WIFI_ROWS) * sizeof(*found));
+    }
+    free(found);
     s_scanning = false;
-    if (s_aps_n == 0) {
+    if (s_access_point_count == 0) {
         snprintf(s_status, sizeof(s_status),
                  "Nothing answered. The radio may still be starting - press "
                  "Scan again.");
-    } else if (s_aps_n > WIFI_ROWS) {
+    } else if (s_access_point_count > WIFI_ROWS) {
         snprintf(s_status, sizeof(s_status),
-                 "%d networks, strongest %d shown. Touch one.", s_aps_n,
+                 "%d networks, strongest %d shown. Touch one.", s_access_point_count,
                  WIFI_ROWS);
     } else {
         snprintf(s_status, sizeof(s_status), "%d network%s. Touch one.",
-                 s_aps_n, s_aps_n == 1 ? "" : "s");
+                 s_access_point_count, s_access_point_count == 1 ? "" : "s");
     }
     redraw();
 }
@@ -229,11 +234,11 @@ bool ui_wifi_text(const char *verb, const char *password)
 
 static void pick(int i)
 {
-    if (i < 0 || i >= s_aps_n) {
+    if (i < 0 || i >= s_access_point_count || i >= WIFI_ROWS) {
         return;
     }
-    strlcpy(s_ssid, s_aps[i].ssid, sizeof(s_ssid));
-    if (s_aps[i].open) {
+    strlcpy(s_ssid, s_access_points[i].ssid, sizeof(s_ssid));
+    if (s_access_points[i].open) {
         snprintf(s_status, sizeof(s_status), "Saving, and restarting into it...");
         redraw();
         lv_timer_create(do_join, 600, NULL);
@@ -264,8 +269,8 @@ bool ui_wifi_event(const char *verb)
         ui_wifi_show();
         return true;
     }
-    if (!strncmp(verb, V_PICK, strlen(V_PICK))) {
-        pick(atoi(verb + strlen(V_PICK)));
+    if (!strncmp(verb, VERB_PICK, strlen(VERB_PICK))) {
+        pick(atoi(verb + strlen(VERB_PICK)));
         return true;
     }
     return false;
