@@ -393,8 +393,9 @@ static void pixel_meter(lv_obj_t *screen)
 }
 #endif
 
-/* What no task kind of its own names (patch 0031): a gradient, a blend mode, a blend into a premultiplied or an A8 layer, a picture recoloured. */
-enum { GUARD_GRADIENT = 1000, GUARD_BLEND_MODE, GUARD_PREMUL_LAYER, GUARD_A8_LAYER, GUARD_RECOLOR };
+/* What no task kind of its own names (patch 0031): a gradient, a blend mode, a blend into a premultiplied or an A8 layer, a picture recoloured;
+ * and a rectangle's drop shadow and background image (patch 0036). */
+enum { GUARD_GRADIENT = 1000, GUARD_DROP_SHADOW, GUARD_BACKGROUND_IMAGE, GUARD_BLEND_MODE, GUARD_PREMUL_LAYER, GUARD_A8_LAYER, GUARD_RECOLOR };
 
 /* The task kinds this build's LUMILANG_LV_NO_ flags cut (patch 0031). */
 static const int guards_cut[] = {
@@ -418,6 +419,10 @@ static const int guards_cut[] = {
 #endif
 #if defined(LUMILANG_LV_NO_BLUR) && LUMILANG_LV_NO_BLUR
     LV_DRAW_TASK_TYPE_BLUR,
+    GUARD_DROP_SHADOW,
+#endif
+#if defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS
+    GUARD_BACKGROUND_IMAGE,
 #endif
 #if defined(LUMILANG_LV_NO_TRIANGLE) && LUMILANG_LV_NO_TRIANGLE
     LV_DRAW_TASK_TYPE_TRIANGLE,
@@ -440,6 +445,26 @@ static bool guard_cuts(lv_draw_task_type_t kind)
 
 static lv_draw_task_type_t guarded_kind;
 static bool guarded_queued;
+
+/* An 8 by 8 black picture for the guarded cases that draw one. */
+static uint16_t guard_black[8 * 8];
+static lv_image_dsc_t guard_picture = { .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = 8, .h = 8, .stride = 16 },
+                                        .data_size = sizeof guard_black, .data = (const uint8_t *) guard_black };
+
+/* 0036: a rectangle with a drop shadow or a background image, when guarded_kind is one of them; whether it was. */
+static bool guarded_rectangle(lv_layer_t *layer, lv_draw_rect_dsc_t *rectangle, const lv_area_t *box)
+{
+    if ((int) guarded_kind == GUARD_DROP_SHADOW) {
+        rectangle->base.drop_shadow_opa = LV_OPA_COVER;
+        rectangle->base.drop_shadow_ofs_x = 8;
+    } else if ((int) guarded_kind == GUARD_BACKGROUND_IMAGE) {
+        rectangle->bg_opa = LV_OPA_TRANSP;
+        rectangle->bg_image_src = &guard_picture;
+        rectangle->bg_image_opa = LV_OPA_COVER;
+    } else return false;
+    lv_draw_rect(layer, rectangle, box);
+    return true;
+}
 
 /* The screen's draw event: a black edge under a blur, then, once queued, one task of guarded_kind over it. */
 static void guarded_draw(lv_event_t *event)
@@ -481,13 +506,11 @@ static void guarded_draw(lv_event_t *event)
     } else if ((int) guarded_kind == GUARD_GRADIENT) {
         rect.bg_grad.dir = LV_GRAD_DIR_HOR;
         lv_draw_rect(layer, &rect, &box);
+    } else if (guarded_rectangle(layer, &rect, &box)) {
     } else if ((int) guarded_kind == GUARD_RECOLOR) {
-        static uint16_t black[8 * 8];
-        static lv_image_dsc_t picture = { .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = 8, .h = 8, .stride = 16 },
-                                          .data_size = sizeof black, .data = (const uint8_t *) black };
         lv_draw_image_dsc_t image;
         lv_draw_image_dsc_init(&image);
-        image.src = &picture;
+        image.src = &guard_picture;
         image.recolor = lv_color_make(255, 0, 0);
         image.recolor_opa = LV_OPA_COVER;
         lv_draw_image(layer, &image, &box);
@@ -539,6 +562,8 @@ static void guarded_kinds(void)
         { LV_DRAW_TASK_TYPE_LINE, "a line" },
         { LV_DRAW_TASK_TYPE_ARC, "an arc" },
         { (lv_draw_task_type_t) GUARD_GRADIENT, "a gradient" },
+        { (lv_draw_task_type_t) GUARD_DROP_SHADOW, "a drop shadow" },
+        { (lv_draw_task_type_t) GUARD_BACKGROUND_IMAGE, "a rectangle's background image" },
         { (lv_draw_task_type_t) GUARD_BLEND_MODE, "a blend mode" },
         { (lv_draw_task_type_t) GUARD_PREMUL_LAYER, "a premultiplied layer" },
         { (lv_draw_task_type_t) GUARD_A8_LAYER, "an A8 layer" },
@@ -554,7 +579,7 @@ static void guarded_kinds(void)
         bool drew = ended && WIFEXITED(status) && WEXITSTATUS(status) == 0;
         bool cut = guard_cuts(kinds[index].kind);
         char what[96];
-        snprintf(what, sizeof what, "%s %s (0031)", kinds[index].name,
+        snprintf(what, sizeof what, "%s %s (0031, 0036)", kinds[index].name,
                  cut ? "asserts under the trap with its flag set" : "draws with its flag unset");
         expect(cut ? trapped : drew, what);
     }
