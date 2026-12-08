@@ -912,7 +912,7 @@ static void case_json(void)
                "print(v['a'][0] + 1, v['a'][1], v['a'][2], v['a'][3], v['a'][4]['b'] == '\xc3\xa4\xf0\x9f\x98\x80', isinstance(v['n'], float))\n"
                "print(json.dumps({'k': ['x\"y\\\\', 3, None, (1, 2)]}))\nprint(json.loads(b'[\"\xc3\xa4\"]')[0] == '\xc3\xa4')\n",
                NULL, 1, 3000);
-    ok(!strcmp(c.done, "ok") && out_has("2 -2.5 True None True True\n") && out_has("{\"k\":[\"x\\\"y\\\\\",3,null,[1,2]]}\n")
+    ok(!strcmp(c.done, "ok") && out_has("2 -2.5 True None True True\n") && out_has("{\"k\": [\"x\\\"y\\\\\", 3, null, [1, 2]]}\n")
            && out_has("True\n"), "nested values, numbers and unicode both ways (%s)", c.done_detail);
     run_script("js2", "import json\njson.loads('[1, 2,]')\n", NULL, 1, 3000);
     ok(out_has("ValueError: json: breaks at byte 6"), "malformed text names its offset (%s)", c.done_detail);

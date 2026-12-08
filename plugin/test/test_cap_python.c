@@ -232,10 +232,11 @@ static void test_json(void)
                 "escaped = quote + 'a' + backslash + 'nb' + backslash + 'u0001' + backslash + 't' + backslash + 'r'\n"
                 "escaped += backslash + quote + backslash + backslash + quote\n"
                 "floats = all(json.dumps(number) == repr(number) for number in (2.5, 3.0, 1 / 3, 1e-07, 1.5e12, -0.1))\n"
-                "shapes = json.dumps([{}, [], (), {'a': (True, False, None)}]) == '[{},[],[],{\"a\":[true,false,null]}]'\n"
-                "lumilang.set(floats=floats, shapes=shapes, escaped=json.dumps(text) == escaped)\n")
-          && !strcmp(literal_of("floats"), "true") && !strcmp(literal_of("shapes"), "true") && !strcmp(literal_of("escaped"), "true"),
-          "json.dumps writes a float as repr does, empty and nested containers, and JSON's short escapes");
+                "shapes = json.dumps([{}, [], (), {'a': (True, False, None)}]) == '[{}, [], [], {\"a\": [true, false, null]}]'\n"
+                "cases = json.dumps(['\xc3\xa9', '\xe2\x86\x91', '\xf0\x9f\x98\x80', 'a\\b\\f']) == '[\"\\\\u00e9\", \"\\\\u2191\", \"\\\\ud83d\\\\ude00\", \"a\\\\b\\\\f\"]'\n"
+                "lumilang.set(floats=floats, shapes=shapes, cases=cases, escaped=json.dumps(text) == escaped)\n")
+          && !strcmp(literal_of("floats"), "true") && !strcmp(literal_of("shapes"), "true") && !strcmp(literal_of("cases"), "true") && !strcmp(literal_of("escaped"), "true"),
+          "json.dumps writes a float as repr does, empty and nested containers, JSON's short escapes and non-ASCII as \\u escapes");
 }
 
 static void test_refusals(void)

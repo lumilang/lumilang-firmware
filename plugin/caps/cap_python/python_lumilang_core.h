@@ -10,6 +10,8 @@ extern const mp_obj_fun_builtin_fixed_t python_lumilang_get_obj, python_lumilang
 extern const mp_obj_fun_builtin_var_t python_lumilang_set_obj, python_lumilang_emit_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
 /* python_json.c: a number, a boolean or a string as JSON text; raises past CAP_PYTHON_LITERAL_MAX or on any other type. */
 void python_literal_text(mp_obj_t value, vstr_t *out);
+/* python_vm.c: the bytes of the UTF-8 sequence at `at`, its code point in `point`; 0 for one cut short, overlong, a surrogate or past U+10FFFF. */
+size_t python_utf8_sequence(const byte *at, size_t left, uint32_t *point);
 /* LumiLang's number functions, which lumilang.c defines (plugin/host/python_number_host.c on a host with no renderer): `second` is read by the two-argument ones.
  * Not in cap_python.h, which publishes what the capability provides. */
 float lumilang_python_number(cap_python_number_t function, float first, float second);

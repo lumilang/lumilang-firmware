@@ -96,19 +96,19 @@ static mp_obj_t value_object(const cap_python_value_t *value)
     }
 }
 
-/* The bytes of the UTF-8 sequence at `at`; 0 for one cut short, overlong, a surrogate or past U+10FFFF. */
-static size_t utf8_sequence(const byte *at, size_t left)
+size_t python_utf8_sequence(const byte *at, size_t left, uint32_t *point)
 {
     static const uint32_t SHORTEST[] = { 0, 0x80, 0x800, 0x10000 };
     size_t follow = at[0] >= 0xF0 ? 3 : at[0] >= 0xE0 ? 2 : 1;
     if (at[0] < 0xC2 || at[0] > 0xF4 || left <= follow) return 0;
-    uint32_t point = at[0] & (0x3F >> follow);
+    uint32_t code = at[0] & (0x3F >> follow);
     for (size_t taken = 1; taken <= follow; taken++) {
         if ((at[taken] & 0xC0) != 0x80) return 0;
-        point = point << 6 | (at[taken] & 0x3F);
+        code = code << 6 | (at[taken] & 0x3F);
     }
-    bool surrogate = point >= 0xD800 && point <= 0xDFFF;
-    return point < SHORTEST[follow] || point > 0x10FFFF || surrogate ? 0 : follow + 1;
+    *point = code;
+    bool surrogate = code >= 0xD800 && code <= 0xDFFF;
+    return code < SHORTEST[follow] || code > 0x10FFFF || surrogate ? 0 : follow + 1;
 }
 
 /* The screen's JSON holds a key and a verb as written and a string value escaped (PLG-120); its parser reads
@@ -117,9 +117,10 @@ static void require_screen_text(const char *text, size_t length, bool escaped)
 {
     const byte *at = (const byte *) text;
     size_t step = 1;   /* 0 once a byte is refused, which ends the loop */
+    uint32_t point = 0;
     for (size_t used = 0; used < length && step; used += step) {
         byte lead = at[used];
-        if (lead >= 0x80) step = utf8_sequence(at + used, length - used);
+        if (lead >= 0x80) step = python_utf8_sequence(at + used, length - used, &point);
         else step = lead && (escaped || (lead >= 0x20 && lead != '"' && lead != '\\'));
     }
     if (!step)

@@ -37,30 +37,54 @@ static void bounded_put(void *data, const char *text, size_t length)
     vstr_add_strn(sink->text, text, length);
 }
 
-static void write_string(const mp_print_t *print, mp_obj_t value)
+/* WIRE: compact, UTF-8 as is (the document, lumilang.render); LITERAL: lumilang.set's scalar; PYTHON: json.dumps as CPython writes it. */
+typedef enum { STYLE_WIRE, STYLE_LITERAL, STYLE_PYTHON } style_t;
+
+/* The bytes JSON escapes short, and each one's letter at the same index. */
+static const char ESCAPED[] = "\"\\\n\r\t\b\f", LETTERS[] = "\"\\nrtbf";
+
+static void write_string(const mp_print_t *print, mp_obj_t value, style_t style)
 {
     size_t length = 0;
     const char *text = mp_obj_str_get_data(value, &length);
     size_t plain = 0;
     mp_print_str(print, "\"");
-    for (size_t index = 0; index < length; index++) {
+    for (size_t index = 0; index < length;) {
         unsigned char character = (unsigned char) text[index];
-        if (character >= 0x20 && character != '"' && character != '\\') continue;
+        bool ascii_only = style == STYLE_PYTHON && character >= 0x80;
+        if (!ascii_only && character >= 0x20 && character != '"' && character != '\\') {
+            index++;
+            continue;
+        }
         print->print_strn(print->data, text + plain, index - plain);
-        plain = index + 1;
-        const char *named = character == '"' ? "\\\"" : character == '\\' ? "\\\\" : character == '\n' ? "\\n"
-                          : character == '\r' ? "\\r" : character == '\t' ? "\\t" : NULL;
-        if (named) mp_print_str(print, named);
-        else mp_printf(print, "\\u%04x", character);
+        uint32_t point = character;
+        size_t step = ascii_only ? python_utf8_sequence((const byte *) text + index, length - index, &point) : 1;
+        const char *named = memchr(ESCAPED, character, sizeof ESCAPED - 1);
+        if (!step) {   /* not whole UTF-8: one byte as U+FFFD */
+            point = 0xFFFD;
+            step = 1;
+        }
+        if (named) {
+            mp_printf(print, "\\%c", LETTERS[named - ESCAPED]);
+        } else {
+            if (point >= 0x10000) {   /* a surrogate pair, as CPython's ensure_ascii writes it */
+                mp_printf(print, "\\u%04x", (unsigned) (0xD800 + ((point - 0x10000) >> 10)));
+                point = 0xDC00 + ((point - 0x10000) & 0x3FF);
+            }
+            mp_printf(print, "\\u%04x", (unsigned) point);
+        }
+        index += step;
+        plain = index;
     }
     print->print_strn(print->data, text + plain, length - plain);
     mp_print_str(print, "\"");
 }
 
 /* json's floats as repr prints them; lumilang.set's at the "%.6g" LumiLang compares local numbers by. */
-static void write_float(const mp_print_t *print, mp_obj_t value, bool literal)
+static void write_float(const mp_print_t *print, mp_obj_t value, style_t style)
 {
     mp_float_t number = mp_obj_get_float(value);
+    bool literal = style == STYLE_LITERAL;
     if (!isfinite(number)) {
         mp_raise_ValueError(literal ? MP_ERROR_TEXT("set: a value is a finite number") : MP_ERROR_TEXT("json: a number is finite"));
     }
@@ -73,9 +97,9 @@ static void write_float(const mp_print_t *print, mp_obj_t value, bool literal)
     mp_print_str(print, digits);
 }
 
-static void write_value(const mp_print_t *print, mp_obj_t value, int depth, bool literal);
+static void write_value(const mp_print_t *print, mp_obj_t value, int depth, style_t style);
 
-static void write_object(const mp_print_t *print, mp_map_t *map, int depth)
+static void write_object(const mp_print_t *print, mp_map_t *map, int depth, style_t style)
 {
     if (depth == DEPTH_MAX) too_deep();
     size_t written = 0;
@@ -83,15 +107,15 @@ static void write_object(const mp_print_t *print, mp_map_t *map, int depth)
     for (size_t slot = 0; slot < map->alloc; slot++) {
         if (!mp_map_slot_is_filled(map, slot)) continue;
         if (!mp_obj_is_str(map->table[slot].key)) mp_raise_TypeError(MP_ERROR_TEXT("json: an object's keys are strings"));
-        if (written++) mp_print_str(print, ",");
-        write_string(print, map->table[slot].key);
-        mp_print_str(print, ":");
-        write_value(print, map->table[slot].value, depth + 1, false);
+        if (written++) print->print_strn(print->data, ", ", 1 + (style == STYLE_PYTHON));
+        write_string(print, map->table[slot].key, style);
+        print->print_strn(print->data, ": ", 1 + (style == STYLE_PYTHON));
+        write_value(print, map->table[slot].value, depth + 1, style);
     }
     mp_print_str(print, "}");
 }
 
-static void write_array(const mp_print_t *print, mp_obj_t value, int depth)
+static void write_array(const mp_print_t *print, mp_obj_t value, int depth, style_t style)
 {
     if (depth == DEPTH_MAX) too_deep();
     size_t count = 0;
@@ -99,31 +123,31 @@ static void write_array(const mp_print_t *print, mp_obj_t value, int depth)
     mp_obj_get_array(value, &count, &items);
     mp_print_str(print, "[");
     for (size_t index = 0; index < count; index++) {
-        if (index) mp_print_str(print, ",");
-        write_value(print, items[index], depth + 1, false);
+        if (index) print->print_strn(print->data, ", ", 1 + (style == STYLE_PYTHON));
+        write_value(print, items[index], depth + 1, style);
     }
     mp_print_str(print, "]");
 }
 
-/* `literal`: a lumilang.set value, so a scalar. */
-static void write_value(const mp_print_t *print, mp_obj_t value, int depth, bool literal)
+/* STYLE_LITERAL: a lumilang.set value, so a scalar. */
+static void write_value(const mp_print_t *print, mp_obj_t value, int depth, style_t style)
 {
     if (mp_obj_is_bool(value)) {
         mp_print_str(print, mp_obj_is_true(value) ? "true" : "false");
     } else if (mp_obj_is_int(value)) {
         mp_printf(print, "%ld", (long) mp_obj_get_int(value));
     } else if (mp_obj_is_float(value)) {
-        write_float(print, value, literal);
+        write_float(print, value, style);
     } else if (mp_obj_is_str(value)) {
-        write_string(print, value);
-    } else if (literal) {
+        write_string(print, value, style);
+    } else if (style == STYLE_LITERAL) {
         mp_raise_TypeError(MP_ERROR_TEXT("set: a value is a number, a boolean or a string"));
     } else if (value == mp_const_none) {
         mp_print_str(print, "null");
     } else if (mp_obj_is_type(value, &mp_type_dict)) {
-        write_object(print, mp_obj_dict_get_map(value), depth);
+        write_object(print, mp_obj_dict_get_map(value), depth, style);
     } else if (mp_obj_is_type(value, &mp_type_list) || mp_obj_is_type(value, &mp_type_tuple)) {
-        write_array(print, value, depth);
+        write_array(print, value, depth, style);
     } else {
         mp_raise_TypeError(MP_ERROR_TEXT("json: dicts, lists, tuples, strings, numbers, booleans and None only"));
     }
@@ -136,7 +160,7 @@ size_t python_json_write(void *value, char *out, size_t room)
     bounded_t sink = { &text, room, MP_ERROR_TEXT("json: over %d bytes") };
     mp_print_t print = { &sink, bounded_put };
     out[0] = '\0';
-    write_value(&print, (mp_obj_t) value, 0, false);
+    write_value(&print, (mp_obj_t) value, 0, STYLE_WIRE);
     vstr_null_terminated_str(&text);
     return text.len;
 }
@@ -145,7 +169,7 @@ void python_literal_text(mp_obj_t value, vstr_t *out)
 {
     bounded_t sink = { out, CAP_PYTHON_LITERAL_MAX + 1, MP_ERROR_TEXT("set: a string is at most %d bytes as JSON text, escapes included") };
     mp_print_t print = { &sink, bounded_put };
-    write_value(&print, value, 0, true);
+    write_value(&print, value, 0, STYLE_LITERAL);
 }
 
 /* GC-safe only on the C stack, which the collector scans: never malloc it. */
@@ -249,7 +273,7 @@ static mp_obj_t json_dumps(mp_obj_t value)
     vstr_t text;
     mp_print_t print;
     vstr_init_print(&text, 64, &print);
-    write_value(&print, value, 0, false);
+    write_value(&print, value, 0, STYLE_PYTHON);
     return mp_obj_new_str_from_vstr(&text);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(json_dumps_obj, json_dumps);   // namecheck: ok MicroPython's macro
