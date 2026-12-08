@@ -17,6 +17,8 @@ may be off by 3 px plus 1% of itself (a space-between row floors each gap).
 FIGURES: a heap, pool, cost or timing line stands for a panel only at d=1, so d=2
 prints none of them and d=1 all, and the 1x build refuses --density
 (tools/websim/test_density.js: the same of the wasm modules and the meter). @req WEB-20
+GROUP_SIZE: a shapes group's `w` and `h`, and a point expression's `w`, `h` and `px`, read document px, so a shape
+sized from them covers 4x the pixels at d=2. @req UI-31 @req UI-43
 """
 import argparse
 import json
@@ -140,6 +142,46 @@ def figures(exe, twice):
     return bad
 
 
+def group_document(shape):
+    """A 200x100 shapes group, `across` and `down` half its `w` and `h`, holding `shape` painted red."""
+    return {"lumilang": 1, "id": "group_size", "classes": {"red": {"background-color": "#ff0000", "fill-color": "#ff0000"}},
+            "root": {"type": "box", "width": "fill", "height": "fill", "children": [
+                {"type": "shapes", "width": 200, "height": 100, "binding": {"across": "{w/2}", "down": "{h/2}"},
+                 "children": [dict(shape, **{"class": "red"})]}]}}
+
+
+# A 100x50 document px red area each, read from a group's w and h, a polygon's own w, and `Npx` in its points.
+GROUP_SIZE_CASES = {
+    "binding": group_document({"type": "box", "at": [50, 50], "width": "{across}", "height": "{down}"}),
+    "point w": group_document({"type": "polygon", "points": [[0, 0], ["{100*100/w}", 0], ["{100*100/w}", "{50*100/h}"], [0, "{50*100/h}"]]}),
+    "point px": group_document({"type": "polygon", "points": [[0, 0], ["{100px}", 0], ["{100px}", "{50px}"], [0, "{50px}"]]}),
+}
+
+
+def red_pixels(twice, document, density, scratch):
+    """The red pixels `document` draws at `density`, or None when no frame came."""
+    path, prefix = Path(scratch) / "group_size.lumi.json", Path(scratch) / f"group{density}"
+    path.write_text(json.dumps(document))
+    for old in Path(scratch).glob(f"group{density}-*.rgb"):
+        old.unlink()
+    result = run(twice, path, None, PANELS[0], ["--no-tree", "--raw", str(prefix)] + (["--density", "2"] if density == 2 else []))
+    raw = next(Path(scratch).glob(f"group{density}-*.rgb"), None)
+    if result.returncode or raw is None:
+        return None
+    data = raw.read_bytes()
+    return sum(1 for at in range(0, len(data), 3) if data[at] > 200 and data[at + 1] < 60 and data[at + 2] < 60)
+
+
+def group_size(twice, scratch):
+    """GROUP_SIZE's failures: each case's 100x50 red area at d=1, and 4x its pixels at d=2."""
+    failures = []
+    for name, document in GROUP_SIZE_CASES.items():
+        one, two = (red_pixels(twice, document, density, scratch) for density in (1, 2))
+        if one != 100 * 50 or two != 4 * 100 * 50:
+            failures.append(f"GROUP_SIZE {name}: a 100x50 shape covers {one} px at d=1 and {two} at d=2, not {100 * 50} and {400 * 50}")
+    return failures
+
+
 def check(t, exe, twice, docs, a, tmp):
     for doc in docs:
         if a.only and a.only not in doc.name:
@@ -177,11 +219,11 @@ def main():
         ex_dir = ROOT / "lumilang" / "examples"
         keep = None if a.all else set(a.examples.split() if a.examples else json.loads((ex_dir / "representative.json").read_text())["examples"])
         check(examples, exe, twice, sorted(p for p in ex_dir.glob("*/*.lumi.json") if keep is None or p.parent.name in keep), a, tmp)
-        fig = figures(exe, twice)
+        failures = figures(exe, twice) + group_size(twice, tmp)
     ok = exact.report(a.show)
     ok = examples.report(a.show) and ok
-    print("FIGURES: d=1 prints every heap/pool/cost/timing line, d=2 none" if not fig else "\n".join(fig))
-    return 0 if ok and not fig else 1
+    print("FIGURES: d=1 prints every heap/pool/cost/timing line, d=2 none; GROUP_SIZE: w and h are document px" if not failures else "\n".join(failures))
+    return 0 if ok and not failures else 1
 
 
 if __name__ == "__main__":
