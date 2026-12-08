@@ -15,6 +15,7 @@
 #define LUMILANG_SIZE_MAX 4096
 #define LUMILANG_PX(value) (value)
 #define LUMILANG_DENSITY 0
+#define LUMIV_INLINE static inline __attribute__((always_inline))   // namecheck: ok LumiLang own macro (lumilang_internal.h), as lumilang_value_number.inc reads it
 #define LUMIN_INT 1   // namecheck: ok the name lumilang_value_number.inc reads
 #define LUMIN_NUMBER 2   // namecheck: ok the name lumilang_value_number.inc reads
 typedef struct { const void *d; uint16_t h, s; } lumiv_t;   // namecheck: ok LumiLang's own type, stubbed
