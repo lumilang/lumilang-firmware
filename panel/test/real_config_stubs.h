@@ -24,7 +24,7 @@ esp_err_t panel_wifi_store(const char *ssid, const char *pass) { (void) ssid; (v
 void panel_wifi_forget(void) {}
 bool panel_wifi_scan_start(void) { return false; }
 bool panel_wifi_scan_busy(void) { return false; }
-int panel_wifi_scan_result(panel_wifi_ap_t *out, int max) { (void) out; (void) max; return 0; }
+int panel_wifi_scan_take(panel_wifi_ap_t **rows) { *rows = NULL; return 0; }
 
 #include "tab5_line.h"
 

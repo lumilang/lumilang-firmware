@@ -61,7 +61,7 @@
             "scroll-snap": "child",
             "each": {
               "$": "aps",
-              "limit": 8
+              "limit": "$WIFI_ROWS"
             },
             "children": [
               {

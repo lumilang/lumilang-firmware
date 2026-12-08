@@ -7,7 +7,7 @@
 Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
 bundle as C bytes) and inflates one entry at load through the port's ops (the ROM's tinfl on a chip). A document
 in PLAIN is no entry: builtin_plain.inc holds its minified text as a C string, loaded with no inflate. A string
-"$NAME" for a MACROS name becomes its #define's value and unit, so the C's copy is the only one. Exit 0 wrote or
+"$NAME" for a MACROS name becomes its #define's value and unit (a number when it has none), so the C's copy is the only one. Exit 0 wrote or
 printed, 2 could not (a file that is not JSON, or a macro not found, is named). @req FMT-31
 """
 import argparse
@@ -27,7 +27,7 @@ from lumibundle import Entry, pack  # noqa: E402
 OUT, PLAIN_OUT = "builtin_docs.inc", "builtin_plain.inc"
 # Inflating borrows about 11 KB of heap; a navigation bar that fails to load leaves the panel without back and home.
 PLAIN = ("sys_nav",)
-MACROS = {"NAVBAR_TARGET_MM": ("navbar.h", "mm")}
+MACROS = {"NAVBAR_TARGET_MM": ("navbar.h", "mm"), "WIFI_ROWS": ("ui_wifi.c", "")}
 
 
 def documents():
@@ -40,7 +40,8 @@ def substituted(text):
         found = re.search(rf"#define {name}\s+([\d.]+)", (HERE.parent / header).read_text(encoding="utf-8"))
         if not found:
             raise OSError(f"panel/main/{header} defines no {name}")
-        text = text.replace(f'"${name}"', f'"{float(found.group(1)):g}{unit}"')
+        value = f"{float(found.group(1)):g}"
+        text = text.replace(f'"${name}"', f'"{value}{unit}"' if unit else value)   # no unit: a JSON number
     left = re.search(r'"\$([A-Z][A-Z0-9_]*)"', text)
     if left:
         raise OSError(f"{left.group(1)} is no name in screenpack's MACROS")

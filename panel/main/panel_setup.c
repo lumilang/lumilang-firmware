@@ -1326,22 +1326,16 @@ static void wifi_scan(void)
     for (int waited = 0; panel_wifi_scan_busy() && waited < 10000; waited += 100) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
-    panel_wifi_ap_t aps[PANEL_WIFI_SCAN_MAX];   /* 576 B, on a console task of 6 KB or more */
-    int n = panel_wifi_scan_result(aps, PANEL_WIFI_SCAN_MAX);
-    for (int i = 1; i < n; i++) {                /* strongest first; n is at most 16 */
-        for (int j = i; j > 0 && aps[j].rssi > aps[j - 1].rssi; j--) {
-            panel_wifi_ap_t t = aps[j];
-            aps[j] = aps[j - 1];
-            aps[j - 1] = t;
-        }
-    }
-    for (int i = 0; i < n; i++) {
+    panel_wifi_ap_t *rows;
+    int count = panel_wifi_scan_take(&rows);
+    for (int index = 0; index < count; index++) {
         char word[3 * 32 + 1];
-        ssid_word(word, sizeof(word), aps[i].ssid);
-        emit("{\"t\":\"wifi\",\"ap\":\"%s\",\"rssi\":%d,\"open\":%s}", word, aps[i].rssi,
-             aps[i].open ? "true" : "false");
+        ssid_word(word, sizeof(word), rows[index].ssid);
+        emit("{\"t\":\"wifi\",\"ap\":\"%s\",\"rssi\":%d,\"open\":%s}", word, rows[index].rssi,
+             rows[index].open ? "true" : "false");
     }
-    emit("{\"t\":\"wifi\",\"scan\":%d}", n);
+    free(rows);
+    emit("{\"t\":\"wifi\",\"scan\":%d}", count);
 }
 
 static void cmd_wifi(char *args)

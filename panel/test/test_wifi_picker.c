@@ -1,0 +1,265 @@
+/* @req PROV-3. The network picker (ui_wifi.c) over panel_wifi.c's real scan and the Wi-Fi and NVS doubles, lumilang faked:
+ * every network a scan hears is a row a person can pick, strongest first, one per name, and the name and password
+ * reach NVS exactly; past the list's rows the status says so; Other network takes a typed name. A line "FAIL" and
+ * exit 1 on any miss. `--state COUNT FILE` writes the picker's state for COUNT networks, for the renderer.
+ * Run by panel/test/test_wifi_picker.py. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "lumilang.h"
+#include "freertos/task.h"
+#include "nvs_flash.h"
+#include "panel.h"
+#include "platform.h"
+
+#define LISTED_MAX 63   /* ui_wifi.c's NETWORK_ROWS: the list's 64 rows less Other network */
+
+static int s_failures, s_restarts;
+static char s_document[32], s_state[65536];
+static uint64_t s_document_id;
+
+#define CHECK(condition, what, of) do { if (!(condition)) { printf("  FAIL  %s: %s\n", of, what); s_failures++; } } while (0)
+
+void panel_restart_planned(void) { s_restarts++; }
+
+/* ---- lumilang, the screens and LVGL's timers, faked ------------------------------------------------------------- */
+
+char *builtin_doc(const char *name) { return strdup(name); }
+
+lumilang_err_t lumilang_load_local(const char *doc_json, const char *state_json, lumilang_report_t *report)
+{
+    memset(report, 0, sizeof(*report));
+    snprintf(s_document, sizeof(s_document), "%s", doc_json);
+    snprintf(s_state, sizeof(s_state), "%s", state_json ? state_json : "");
+    s_document_id++;
+    return LUMILANG_OK;
+}
+
+uint64_t lumilang_doc_id(void) { return s_document_id; }
+
+/* JSON's escapes, enough for the state to parse; the renderer pass reads it with the real lumilang. */
+void lumilang_json_escape(char *out, size_t room, const char *in)
+{
+    size_t at = 0;
+    for (const unsigned char *byte = (const unsigned char *) in; *byte && at + 7 < room; byte++) {
+        if (*byte == '"' || *byte == '\\' || *byte < 0x20) {
+            at += (size_t) snprintf(out + at, room - at, *byte < 0x20 ? "\\u%04x" : "\\%c", *byte);
+        } else {
+            out[at++] = (char) *byte;
+        }
+    }
+    out[at] = '\0';
+}
+
+void ui_settings_hand_off(void) {}
+void ui_settings_took_back(void) {}
+void ui_lock_show(void) {}
+
+typedef struct {
+    lv_timer_cb_t callback;
+    bool live;
+} timer_slot_t;
+static timer_slot_t s_timers[16];
+
+lv_timer_t *lv_timer_create(lv_timer_cb_t callback, uint32_t period, void *user_data)
+{
+    (void) period;
+    (void) user_data;
+    for (size_t slot = 0; slot < sizeof(s_timers) / sizeof(s_timers[0]); slot++) {
+        if (!s_timers[slot].live) {
+            s_timers[slot] = (timer_slot_t) {callback, true};
+            return (lv_timer_t *) &s_timers[slot];
+        }
+    }
+    printf("  FAIL  more than 16 timers\n");
+    exit(1);
+}
+
+void lv_timer_delete(lv_timer_t *timer) { ((timer_slot_t *) timer)->live = false; }
+
+/* Every live timer once, and the scan task its turn, until nothing is left to run. */
+static void settle(void)
+{
+    for (int round = 0; round < 200; round++) {
+        host_task_pump();
+        bool ran = false;
+        for (size_t slot = 0; slot < sizeof(s_timers) / sizeof(s_timers[0]); slot++) {
+            if (s_timers[slot].live) {
+                s_timers[slot].callback((lv_timer_t *) &s_timers[slot]);
+                ran = true;
+            }
+        }
+        if (!ran && !panel_wifi_scan_busy()) {
+            return;
+        }
+    }
+}
+
+/* ---- the radio ------------------------------------------------------------------------------------------------ */
+
+/* Network `rank` (0 strongest) of a scan: heard out of order, so the picker's order is its own. */
+static void network_name(char *out, size_t room, int rank) { snprintf(out, room, "Flat %02d", rank + 1); }
+
+static void radio_hears(int count)
+{
+    for (int heard = 0; heard < count; heard++) {
+        int rank = (heard * 37 + 11) % count;
+        char name[33];
+        network_name(name, sizeof(name), rank);
+        fake_wifi_add_ap(name, (int8_t) (-20 - rank), false);
+    }
+}
+
+static void scan(void)
+{
+    ui_wifi_show();
+    ui_wifi_event("sys.wifi.scan");
+    settle();
+}
+
+static void radio_reset(void)
+{
+    fake_wifi_reset();
+    fake_nvs_reset();
+    nvs_flash_init();
+    fake_httpd_reset();
+    panel_wifi_start(NULL);
+}
+
+static int occurrences(const char *text, const char *word)
+{
+    int count = 0;
+    for (const char *at = strstr(text, word); at; at = strstr(at + 1, word)) count++;
+    return count;
+}
+
+/* Picks row `row` of the picker; a secured row is joined with `password`. True when the name `ssid` reached NVS. */
+static bool joins(int row, const char *ssid, const char *password, const char *of)
+{
+    char verb[32];
+    snprintf(verb, sizeof(verb), "sys.wifi.pick.%d", row);
+    int restarts = s_restarts;
+    ui_wifi_event(verb);
+    if (!strcmp(s_document, "wifi_password")) {
+        ui_wifi_text("sys.wifi.join", password);
+    }
+    settle();
+    const char *got_ssid = fake_nvs_get_str("wifi", "ssid"), *got_password = fake_nvs_get_str("wifi", "pass");
+    CHECK(s_restarts == restarts + 1, "the panel did not restart into it", of);
+    return got_ssid && got_password && !strcmp(got_ssid, ssid) && !strcmp(got_password, password);
+}
+
+static void every_row_picks(int count)
+{
+    char of[64], name[33];
+    snprintf(of, sizeof(of), "%d networks", count);
+    radio_reset();
+    radio_hears(count);
+    scan();
+    int listed = count < LISTED_MAX ? count : LISTED_MAX;
+    CHECK(!strcmp(s_document, "wifi"), "the picker is not up", of);
+    CHECK(occurrences(s_state, "\"verb\":\"sys.wifi.pick.") == listed, "not every network is a row", of);
+    CHECK(occurrences(s_state, "\"verb\":\"sys.wifi.other\"}]") == 1, "Other network is not the last row", of);
+    for (int rank = 1; rank < listed; rank++) {
+        char previous[33];
+        network_name(previous, sizeof(previous), rank - 1);
+        network_name(name, sizeof(name), rank);
+        const char *before = strstr(s_state, previous), *after = strstr(s_state, name);
+        CHECK(before && after && before < after, "the rows are not strongest first", of);
+    }
+    if (count > LISTED_MAX) {
+        char said[64];
+        snprintf(said, sizeof(said), "The strongest %d of %d are listed.", LISTED_MAX, count);
+        CHECK(strstr(s_state, said), "the status does not say how many are not listed", of);
+    }
+    int rows[] = {0, 8, listed - 1};
+    for (size_t pick = 0; pick < sizeof(rows) / sizeof(rows[0]); pick++) {
+        if (rows[pick] >= listed) continue;
+        char what[96];
+        network_name(name, sizeof(name), rows[pick]);
+        snprintf(what, sizeof(what), "%s, row %d", of, rows[pick] + 1);
+        CHECK(joins(rows[pick], name, "correct horse", what), "picking the row stored another network", what);
+        ui_wifi_event("sys.wifi.back");
+    }
+}
+
+/* One name from three access points: one row, the strongest signal, and a password asked because one is secured. */
+static void one_row_per_name(void)
+{
+    const char *of = "one name from three access points";
+    radio_reset();
+    fake_wifi_add_ap("Cellar", -80, false);
+    fake_wifi_add_ap("Shared", -82, false);
+    fake_wifi_add_ap("Shared", -45, true);
+    fake_wifi_add_ap("Shared", -70, false);
+    scan();
+    CHECK(occurrences(s_state, "Shared") == 1, "the name is not one row", of);
+    CHECK(strstr(s_state, "Shared  (some open)\"") != NULL, "the row does not say its security differs", of);
+    CHECK(strstr(s_state, "Shared") < strstr(s_state, "Cellar"), "the row is not placed by its strongest signal", of);
+    ui_wifi_event("sys.wifi.pick.0");
+    CHECK(!strcmp(s_document, "wifi_password"), "no password is asked for", of);
+    CHECK(joins(0, "Shared", "", of), "an empty password did not store the name", of);
+}
+
+/* Names the radio reports with bytes JSON escapes, and of 32 bytes, reach NVS as they were heard. */
+static void names_arrive_whole(void)
+{
+    static const char *const names[] = {
+        "Home \"Net\" \\ 5G", "0123456789abcdef0123456789abcdef", "tab\there", "Caf\xc3\xa9 {}[],:",
+    };
+    radio_reset();
+    for (size_t index = 0; index < sizeof(names) / sizeof(names[0]); index++) {
+        fake_wifi_add_ap(names[index], (int8_t) (-40 - (int) index), false);
+    }
+    scan();
+    for (size_t index = 0; index < sizeof(names) / sizeof(names[0]); index++) {
+        CHECK(joins((int) index, names[index], "pw", names[index]), "the name reached NVS changed", "a name with JSON's bytes");
+        ui_wifi_event("sys.wifi.back");
+    }
+}
+
+/* Other network: the password page asks for a name, then the password; an empty or too long name is asked again. */
+static void a_hidden_network(void)
+{
+    const char *of = "Other network";
+    radio_reset();
+    fake_wifi_add_ap("Visible", -50, false);
+    scan();
+    CHECK(ui_wifi_event("sys.wifi.other") && strstr(s_state, "\"naming\":1"), "no name asked for", of);
+    ui_wifi_text("sys.wifi.name", "");
+    CHECK(strstr(s_state, "\"naming\":1"), "an empty name was taken", of);
+    ui_wifi_text("sys.wifi.name", "0123456789abcdef0123456789abcdefX");
+    CHECK(strstr(s_state, "\"naming\":1") && strstr(s_state, "32 bytes"), "a 33-byte name was taken", of);
+    ui_wifi_text("sys.wifi.name", "Hidden Lab");
+    CHECK(strstr(s_state, "\"naming\":0") && strstr(s_state, "\"ssid\":\"Hidden Lab\""), "no password asked for the name", of);
+    ui_wifi_text("sys.wifi.join", "secret");
+    settle();
+    const char *got_ssid = fake_nvs_get_str("wifi", "ssid"), *got_password = fake_nvs_get_str("wifi", "pass");
+    CHECK(got_ssid && !strcmp(got_ssid, "Hidden Lab"), "the typed name was not stored", of);
+    CHECK(got_password && !strcmp(got_password, "secret"), "the password was not stored", of);
+}
+
+int main(int argc, char **argv)
+{
+    radio_reset();
+    ui_wifi_show();
+    settle();   /* the first scan of a boot, which hears nothing */
+    if (argc == 4 && !strcmp(argv[1], "--state")) {
+        radio_reset();
+        radio_hears(atoi(argv[2]));
+        scan();
+        FILE *file = fopen(argv[3], "w");
+        return !file || fputs(s_state, file) < 0 || fclose(file);
+    }
+    static const int counts[] = {1, 8, 9, 30, 63, 64, 80};
+    for (size_t index = 0; index < sizeof(counts) / sizeof(counts[0]); index++) {
+        every_row_picks(counts[index]);
+    }
+    one_row_per_name();
+    names_arrive_whole();
+    a_hidden_network();
+    printf(s_failures ? "wifi picker: %d FAILED\n" : "wifi picker: ok\n", s_failures);
+    return s_failures != 0;
+}

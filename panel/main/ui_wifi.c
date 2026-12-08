@@ -21,34 +21,30 @@ static const char *TAG = "ui.wifi";
 
 #define V_SCAN "sys.wifi.scan"
 #define V_SKIP "sys.wifi.skip"
-#define VERB_PICK "sys.wifi.pick."          /* + the index into s_access_points */
+#define VERB_PICK "sys.wifi.pick."          /* + the index into s_rows */
+#define VERB_OTHER "sys.wifi.other"         /* a network that hides its name */
+#define VERB_NAME "sys.wifi.name"           /* the name field's submit; the text arrives apart from the verb */
 #define VERB_JOIN "sys.wifi.join"           /* the password field's submit; the text arrives apart from the verb */
 #define VERB_BACK "sys.wifi.back"
 
-/* Eight rows. `each`'s `max` is what the budget is counted against - the
- * template once per `max`, because that is what the pool sees - so this is a
- * number with a cost rather than a convenience. Eight rows is sixteen widgets
- * and covers every network a person in a flat can see; PANEL_WIFI_SCAN_MAX is
- * sixteen and the ones past eight are reported in the status line rather than
- * drawn. */
-#define WIFI_ROWS 8
-
-/* The state is the scan. Eight rows, each carrying a label and the verb its
- * button emits, both of which are strings from a radio and are escaped rather
- * than trusted. Held only for the render that parses it. */
-#define STATE_MAX 2560
+/* The list's `limit` in wifi.lumi.json, which screenpack takes from here; the
+ * list builds only the rows in view, so the pool pays for the viewport. The
+ * last row is Other network. @req PROV-3 */
+#define WIFI_ROWS 64
+#define NETWORK_ROWS (WIFI_ROWS - 1)
+#define ASK_EMPTY_IF_OPEN "Leave it empty if it is open."
 
 static uint64_t s_shown;                 /* lumilang_doc_id() of the picker's last render */
 static lv_timer_t *s_poll;
 static bool s_scanning;
 static char s_status[96] = "Looking for networks...";
 
-/* The rows drawn, kept where a verb handler can reach it. A row's verb carries
- * only an index: the label has decorations on it, and the SSID has to reach NVS
- * exactly as the radio reported it. s_access_point_count counts every network the scan found. */
-static panel_wifi_ap_t s_access_points[WIFI_ROWS];
-static int             s_access_point_count;
-static char            s_ssid[33];
+/* The scan's rows, heap held while the picker may pick one. A row's verb
+ * carries only an index: the label has decorations on it, and the SSID has to
+ * reach NVS exactly as the radio reported it. */
+static panel_wifi_ap_t *s_rows;
+static int              s_row_count;
+static char             s_ssid[33];
 
 /* ---------------------------------------------------------------- page one */
 
@@ -58,48 +54,61 @@ static bool picker_up(void)
     return s_shown && s_shown == lumilang_doc_id();
 }
 
-static void build_state(char *out)
+static int listed_rows(void)
 {
-    char esc[224];
-    lumilang_json_escape(esc, sizeof(esc), s_status);
-    int n = snprintf(out, STATE_MAX, "{\"status\":\"%s\",\"aps\":[", esc);
+    return s_row_count < NETWORK_ROWS ? s_row_count : NETWORK_ROWS;
+}
 
-    int rows = s_access_point_count < WIFI_ROWS ? s_access_point_count : WIFI_ROWS;
-    for (int i = 0; i < rows && n > 0 && n < STATE_MAX; i++) {
-        char label[56];
-        /* Signal as three states, not as a number. -67 dBm means nothing to
-         * the person holding the panel; "weak" tells them to try the other
-         * one. */
-        const char *bar = s_access_points[i].rssi > -60 ? ""
-                        : (s_access_points[i].rssi > -75 ? "  (fair)" : "  (weak)");
-        /* The precision is not decoration. An SSID is 32 bytes plus a
-         * terminator the radio is trusted to have written, and %s on a buffer
-         * whose termination the compiler cannot see is an unbounded read as
-         * far as it is concerned - which is what -Werror=format-truncation
-         * says when this is built for size. */
-        snprintf(label, sizeof(label), "%s  %.32s%s%s", LV_SYMBOL_WIFI,
-                 s_access_points[i].ssid, s_access_points[i].open ? "  (open)" : "", bar);
-        lumilang_json_escape(esc, sizeof(esc), label);
-        n += snprintf(out + n, STATE_MAX - n,
-                      "%s{\"label\":\"%s\",\"verb\":\"" VERB_PICK "%d\"}",
-                      i ? "," : "", esc, i);
+/* One row of the state, or its length when `out` is NULL. */
+static int row_json(char *out, size_t room, int index)
+{
+    char label[72], escaped[72 + 5 * 32], verb[sizeof(VERB_PICK) + 3];   /* only the name's 32 bytes may escape, to six each */
+    if (index == listed_rows()) {
+        snprintf(label, sizeof(label), "Other network...");
+        snprintf(verb, sizeof(verb), VERB_OTHER);
+    } else {
+        /* Signal as three states, not as a number: "weak" tells a person to try the other one. */
+        const panel_wifi_ap_t *row = &s_rows[index];
+        const char *bar = row->rssi > -60 ? "" : (row->rssi > -75 ? "  (fair)" : "  (weak)");
+        const char *security = row->security_differs ? "  (some open)" : (row->open ? "  (open)" : "");
+        /* %.32s: the compiler cannot see the radio's terminator, and -Werror=format-truncation reads %s as unbounded. */
+        snprintf(label, sizeof(label), "%s  %.32s%s%s", LV_SYMBOL_WIFI, row->ssid, security, bar);
+        snprintf(verb, sizeof(verb), VERB_PICK "%d", index);
     }
-    if (n > 0 && n < STATE_MAX) {
-        snprintf(out + n, STATE_MAX - n, "],\"scanning\":%d}",
-                 s_scanning ? 1 : 0);
+    lumilang_json_escape(escaped, sizeof(escaped), label);
+    return snprintf(out, room, "%s{\"label\":\"%s\",\"verb\":\"%s\"}", index ? "," : "", escaped, verb);
+}
+
+/* The state is the scan, sized from the rows it lists; NULL when the heap has no room for it. */
+static char *state_new(void)
+{
+    char escaped[6 * sizeof(s_status)];
+    lumilang_json_escape(escaped, sizeof(escaped), s_status);
+    size_t size = strlen(escaped) + sizeof("{\"status\":\"\",\"aps\":[],\"scanning\":0}");
+    for (int index = 0; index <= listed_rows(); index++) {
+        size += (size_t) row_json(NULL, 0, index);
     }
+    char *state = malloc(size);
+    if (!state) {
+        return NULL;
+    }
+    int used = snprintf(state, size, "{\"status\":\"%s\",\"aps\":[", escaped);
+    for (int index = 0; index <= listed_rows(); index++) {
+        used += row_json(state + used, size - (size_t) used, index);
+    }
+    snprintf(state + used, size - (size_t) used, "],\"scanning\":%d}", s_scanning ? 1 : 0);
+    return state;
 }
 
 static void draw(void)
 {
-    char *doc = builtin_doc("wifi"), *state = malloc(STATE_MAX);
+    char *doc = builtin_doc("wifi"), *state = state_new();
     if (!doc || !state) {
         ESP_LOGE(TAG, "no room to draw the network picker - leaving what is on the glass");
         free(doc);
         free(state);
         return;
     }
-    build_state(state);
     lumilang_report_t rep;
     esp_err_t err = lumilang_load_local(doc, state, &rep);
     free(state);
@@ -110,10 +119,6 @@ static void draw(void)
         ESP_LOGE(TAG, "the network picker did not render (%s) - leaving what "
                       "is on the glass", esp_err_to_name(err));
         return;
-    }
-    if (rep.truncated) {
-        ESP_LOGW(TAG, "%d network(s) past the %d this page draws", rep.truncated,
-                 WIFI_ROWS);
     }
     /* @lv-obj-del GS3 draw.arm: lv_obj_add_event_cb -> lumilang_doc_id */
     s_shown = lumilang_doc_id();
@@ -131,24 +136,19 @@ static void redraw(void)
 
 static void take_scan(void)
 {
-    panel_wifi_ap_t *found = malloc(PANEL_WIFI_SCAN_MAX * sizeof(*found));   /* strongest first: the rows keep the head */
-    s_access_point_count = found ? panel_wifi_scan_result(found, PANEL_WIFI_SCAN_MAX) : 0;
-    if (s_access_point_count) {
-        memcpy(s_access_points, found, (s_access_point_count < WIFI_ROWS ? s_access_point_count : WIFI_ROWS) * sizeof(*found));
-    }
-    free(found);
+    free(s_rows);
+    s_row_count = panel_wifi_scan_take(&s_rows);
     s_scanning = false;
-    if (s_access_point_count == 0) {
+    if (s_row_count == 0) {
         snprintf(s_status, sizeof(s_status),
                  "Nothing answered. The radio may still be starting - press "
                  "Scan again.");
-    } else if (s_access_point_count > WIFI_ROWS) {
-        snprintf(s_status, sizeof(s_status),
-                 "%d networks, strongest %d shown. Touch one.", s_access_point_count,
-                 WIFI_ROWS);
+    } else if (s_row_count > NETWORK_ROWS) {
+        ESP_LOGW(TAG, "%d networks, %d listed", s_row_count, NETWORK_ROWS);
+        snprintf(s_status, sizeof(s_status), "The strongest %d of %d are listed.", NETWORK_ROWS, s_row_count);
     } else {
         snprintf(s_status, sizeof(s_status), "%d network%s. Touch one.",
-                 s_access_point_count, s_access_point_count == 1 ? "" : "s");
+                 s_row_count, s_row_count == 1 ? "" : "s");
     }
     redraw();
 }
@@ -195,11 +195,12 @@ static void first_scan(lv_timer_t *t)
 
 static char s_password[64];
 
-static void show_password(const char *status)
+/* The password page; `naming` swaps its field for the name of a network that hides it. */
+static void show_password(const char *status, bool naming)
 {
     char state[6 * 32 + 80];   /* every byte of the name may escape to six */
-    int used = snprintf(state, sizeof(state), "{\"status\":\"%s\",\"ssid\":\"", status);
-    lumilang_json_escape(state + used, sizeof(state) - used - 3, s_ssid);
+    int used = snprintf(state, sizeof(state), "{\"naming\":%d,\"status\":\"%s\",\"ssid\":\"", naming, status);
+    lumilang_json_escape(state + used, sizeof(state) - used - 3, naming ? "" : s_ssid);
     strlcat(state, "\"}", sizeof(state));
     char *doc = builtin_doc("wifi_password");
     lumilang_report_t report;
@@ -219,32 +220,42 @@ static void do_join(lv_timer_t *t)
     panel_wifi_provision(s_ssid, password);
 }
 
-bool ui_wifi_text(const char *verb, const char *password)
+bool ui_wifi_text(const char *verb, const char *text)
 {
+    if (verb && !strcmp(verb, VERB_NAME)) {
+        size_t length = strlen(text ? text : "");
+        if (length == 0 || length >= sizeof(s_ssid)) {
+            show_password(length ? "It has at most 32 bytes." : "Type its name.", true);
+            return true;
+        }
+        strlcpy(s_ssid, text, sizeof(s_ssid));
+        show_password(ASK_EMPTY_IF_OPEN, false);
+        return true;
+    }
     if (!verb || strcmp(verb, VERB_JOIN)) {
         return false;
     }
-    strlcpy(s_password, password ? password : "", sizeof(s_password));
-    show_password("Saving, and restarting into it...");
+    strlcpy(s_password, text ? text : "", sizeof(s_password));
+    show_password("Saving, and restarting into it...", false);
     lv_timer_create(do_join, 600, NULL);
     return true;
 }
 
 /* --------------------------------------------------------------- the verbs */
 
-static void pick(int i)
+static void pick(int index)
 {
-    if (i < 0 || i >= s_access_point_count || i >= WIFI_ROWS) {
+    if (index < 0 || index >= listed_rows()) {
         return;
     }
-    strlcpy(s_ssid, s_access_points[i].ssid, sizeof(s_ssid));
-    if (s_access_points[i].open) {
+    strlcpy(s_ssid, s_rows[index].ssid, sizeof(s_ssid));
+    if (s_rows[index].open) {
         snprintf(s_status, sizeof(s_status), "Saving, and restarting into it...");
         redraw();
         lv_timer_create(do_join, 600, NULL);
         return;
     }
-    show_password("");
+    show_password(s_rows[index].security_differs ? ASK_EMPTY_IF_OPEN : "", false);
 }
 
 bool ui_wifi_event(const char *verb)
@@ -261,8 +272,15 @@ bool ui_wifi_event(const char *verb)
          * and says it has none. Refusing to leave this screen would make a
          * board whose router is down unusable, which is worse than what this
          * screen is here to fix. */
+        free(s_rows);
+        s_rows = NULL;
+        s_row_count = 0;
         ui_settings_took_back();
         ui_lock_show();
+        return true;
+    }
+    if (!strcmp(verb, VERB_OTHER)) {
+        show_password("Type its name.", true);
         return true;
     }
     if (!strcmp(verb, VERB_BACK)) {

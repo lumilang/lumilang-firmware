@@ -70,7 +70,7 @@ esp_event_base_t IP_EVENT   = s_ip_base;
 
 #define MAX_HANDLERS 8
 #define MAX_QUEUED   16
-#define MAX_APS      16
+#define MAX_ACCESS_POINTS 128   /* a block of flats and then some: the picker's 63 rows and past them */
 
 typedef struct {
     esp_event_base_t    base;
@@ -102,10 +102,11 @@ static wifi_sta_config_t s_station_config;   /* the whole station config last se
 static uint8_t   s_mac[6] = {0x24, 0x6F, 0x28, 0x11, 0x22, 0x33};
 
 typedef struct { char ssid[33]; int8_t rssi; bool open; } ap_t;
-static ap_t      s_ap[MAX_APS];
+static ap_t      s_access_points[MAX_ACCESS_POINTS];
 static int       s_naps;
 static esp_err_t s_scan_err;
 static bool      s_scan_done;
+static int       s_access_points_read;      /* the driver's list is read from the front, gone once read or cleared */
 
 static enum { JOIN_UNSCRIPTED, JOIN_OK, JOIN_FAIL } s_join = JOIN_UNSCRIPTED;
 static uint32_t  s_ip;
@@ -351,6 +352,42 @@ esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool block)
         return ESP_ERR_NOT_FOUND;
     }
     s_scan_done = true;
+    s_access_points_read = 0;
+    return ESP_OK;
+}
+
+static void record_fill(int index, wifi_ap_record_t *record)
+{
+    memset(record, 0, sizeof(*record));
+    /* Copied bounded rather than formatted: a formatted copy is where a scan
+     * result silently loses its last character. */
+    memcpy(record->ssid, s_access_points[index].ssid, sizeof(record->ssid));
+    record->ssid[sizeof(record->ssid) - 1] = '\0';
+    record->rssi = s_access_points[index].rssi;
+    record->authmode = s_access_points[index].open ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
+}
+
+esp_err_t esp_wifi_scan_get_ap_num(uint16_t *number)
+{
+    if (!s_scan_done) {
+        return ESP_ERR_WIFI_NOT_STARTED;
+    }
+    *number = (uint16_t) (s_naps - s_access_points_read);
+    return ESP_OK;
+}
+
+esp_err_t esp_wifi_scan_get_ap_record(wifi_ap_record_t *record)
+{
+    if (!s_scan_done || s_access_points_read >= s_naps) {
+        return ESP_ERR_WIFI_NOT_STARTED;
+    }
+    record_fill(s_access_points_read++, record);
+    return ESP_OK;
+}
+
+esp_err_t esp_wifi_clear_ap_list(void)
+{
+    s_scan_done = false;
     return ESP_OK;
 }
 
@@ -363,20 +400,11 @@ esp_err_t esp_wifi_scan_get_ap_records(uint16_t *number,
     if (!number || !ap_records) {
         return ESP_ERR_INVALID_ARG;
     }
-    int n = s_naps < (int) *number ? s_naps : (int) *number;
-    for (int i = 0; i < n; i++) {
-        memset(&ap_records[i], 0, sizeof(ap_records[i]));
-        /* The record's ssid is 33 bytes on the device and the scan list's
-         * is 33 here; copied bounded rather than formatted, because a
-         * formatted copy is where a scan result silently loses its last
-         * character and nobody notices until a network will not join. */
-        memcpy(ap_records[i].ssid, s_ap[i].ssid, sizeof(ap_records[i].ssid));
-        ap_records[i].ssid[sizeof(ap_records[i].ssid) - 1] = '\0';
-        ap_records[i].rssi = s_ap[i].rssi;
-        ap_records[i].authmode = s_ap[i].open ? WIFI_AUTH_OPEN
-                                              : WIFI_AUTH_WPA2_PSK;
+    int unread = s_naps - s_access_points_read, count = unread < (int) *number ? unread : (int) *number;
+    for (int index = 0; index < count; index++) {
+        record_fill(s_access_points_read + index, &ap_records[index]);
     }
-    *number = (uint16_t) n;
+    *number = (uint16_t) count;
     s_scan_done = false;
     return ESP_OK;
 }
@@ -406,12 +434,13 @@ void fake_wifi_set_mac(const uint8_t mac[6]) { memcpy(s_mac, mac, 6); }
 
 void fake_wifi_add_ap(const char *ssid, int8_t rssi, bool open)
 {
-    if (s_naps >= MAX_APS) {
+    if (s_naps >= MAX_ACCESS_POINTS) {
+        fprintf(stderr, "fake_wifi: at most %d networks; %s is not heard\n", MAX_ACCESS_POINTS, ssid ? ssid : "");
         return;
     }
-    snprintf(s_ap[s_naps].ssid, sizeof(s_ap[s_naps].ssid), "%s", ssid ? ssid : "");
-    s_ap[s_naps].rssi = rssi;
-    s_ap[s_naps].open = open;
+    snprintf(s_access_points[s_naps].ssid, sizeof(s_access_points[s_naps].ssid), "%s", ssid ? ssid : "");
+    s_access_points[s_naps].rssi = rssi;
+    s_access_points[s_naps].open = open;
     s_naps++;
 }
 

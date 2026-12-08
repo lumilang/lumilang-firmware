@@ -178,8 +178,8 @@ int main(int argc, char **argv)
      * screen it produces is the same one a finger would have produced,
      * rendered by the same call. */
     const char *screen = NULL;
-    const char *aps[16];
-    int n_aps = 0;
+    const char *networks[96];
+    int network_count = 0;
     /* The stated widget ceiling, as a scenario rather than as a constant.
      * @req CAP-1
      *
@@ -222,11 +222,11 @@ int main(int argc, char **argv)
              * every other double here is: an unscripted outcome is a refusal,
              * and esp_wifi_scan_start() with nothing added answers
              * ESP_ERR_NOT_FOUND rather than an empty list. */
-            if (n_aps < (int) (sizeof(aps) / sizeof(aps[0]))) {
-                aps[n_aps++] = argv[++i];
+            if (network_count < (int) (sizeof(networks) / sizeof(networks[0]))) {
+                networks[network_count++] = argv[++i];
             } else {
                 fprintf(stderr, "at most %d --ap\n",
-                        (int) (sizeof(aps) / sizeof(aps[0])));
+                        (int) (sizeof(networks) / sizeof(networks[0])));
                 return 2;
             }
         }
@@ -271,9 +271,9 @@ int main(int argc, char **argv)
     /* After the reset, not while the arguments are read: reset_all() empties
      * the scan list, so a network added during parsing would be a network the
      * radio then could not see. */
-    for (int i = 0; i < n_aps; i++) {
+    for (int network = 0; network < network_count; network++) {
         char buf[80];
-        snprintf(buf, sizeof(buf), "%s", aps[i]);
+        snprintf(buf, sizeof(buf), "%s", networks[network]);
         char *r = strchr(buf, ':');
         int rssi = -55;
         bool open = false;

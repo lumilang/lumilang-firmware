@@ -139,61 +139,70 @@ bool panel_wifi_have_creds(void)
 
 /* A scan takes seconds, so it runs on its own task and an LVGL timer picks the
  * answer up. The handover is one flag written last: `s_scanning` going false
- * publishes the result, nothing reads it while it is true, and the result is
- * heap held only until the one read that takes it. */
-static panel_wifi_ap_t *s_found;     /* PANEL_WIFI_SCAN_MAX, NULL when there is none */
+ * publishes the result, nothing reads it while it is true, and the rows are
+ * heap held only until the one read that takes them. @req PROV-3 */
+static panel_wifi_ap_t *s_found;     /* NULL when there is none */
 static int              s_found_n;
 static bool             s_scanning;  /* __atomic: the screen and the console both start scans */
 
-/* The records as choices: hidden networks dropped, one per SSID across bands. */
-static int collect(const wifi_ap_record_t *recs, int n, panel_wifi_ap_t *out)
+/* One access point into the rows: one row per name, the strongest signal, strongest first; a hidden name is none. */
+static int row_add(panel_wifi_ap_t *rows, int count, const wifi_ap_record_t *record)
 {
-    int found = 0;
-    for (int i = 0; i < n && found < PANEL_WIFI_SCAN_MAX; i++) {
-        const char *ssid = (const char *) recs[i].ssid;
-        bool seen = !ssid[0];
-        for (int j = 0; j < found && !seen; j++) {
-            seen = strcmp(out[j].ssid, ssid) == 0;
-        }
-        if (seen) {
-            continue;
-        }
-        strlcpy(out[found].ssid, ssid, sizeof(out[found].ssid));
-        out[found].rssi = recs[i].rssi;
-        out[found].open = recs[i].authmode == WIFI_AUTH_OPEN;
-        found++;
+    const char *ssid = (const char *) record->ssid;
+    bool open = record->authmode == WIFI_AUTH_OPEN;
+    if (!ssid[0]) {
+        return count;
     }
-    return found;
+    int at = 0;
+    while (at < count && strcmp(rows[at].ssid, ssid)) {
+        at++;
+    }
+    if (at == count) {
+        rows[count++] = (panel_wifi_ap_t) {.rssi = record->rssi, .open = open};
+        strlcpy(rows[at].ssid, ssid, sizeof(rows[at].ssid));
+    } else {
+        rows[at].security_differs |= rows[at].open != open;
+        rows[at].open &= open;
+        rows[at].rssi = record->rssi > rows[at].rssi ? record->rssi : rows[at].rssi;
+    }
+    for (; at > 0 && rows[at].rssi > rows[at - 1].rssi; at--) {
+        panel_wifi_ap_t swap = rows[at];
+        rows[at] = rows[at - 1];
+        rows[at - 1] = swap;
+    }
+    return count;
 }
 
 static void scan_task(void *arg)
 {
     (void) arg;
-    wifi_ap_record_t *recs = malloc(PANEL_WIFI_SCAN_MAX * sizeof(*recs));
-    panel_wifi_ap_t *found_ap = calloc(PANEL_WIFI_SCAN_MAX, sizeof(*found_ap));
-    wifi_scan_config_t sc = {0};
-    uint16_t n = PANEL_WIFI_SCAN_MAX;
-    int found = 0;
-
-    esp_err_t e = recs && found_ap ? ESP_FAIL : ESP_ERR_NO_MEM;   /* no room: no scan, said below */
-    for (int tries = 0; e != ESP_ERR_NO_MEM && tries < 5; tries++) {  /* a join in progress holds the radio */
-        e = esp_wifi_scan_start(&sc, true);
-        if (e != ESP_ERR_WIFI_STATE) {
+    wifi_scan_config_t config = {0};
+    esp_err_t outcome = ESP_FAIL;
+    for (int tries = 0; tries < 5; tries++) {  /* a join in progress holds the radio */
+        outcome = esp_wifi_scan_start(&config, true);
+        if (outcome != ESP_ERR_WIFI_STATE) {
             break;
         }
         vTaskDelay(pdMS_TO_TICKS(600));
     }
-    if (e == ESP_OK && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
-        found = collect(recs, n, found_ap);
+    uint16_t heard = 0;
+    panel_wifi_ap_t *rows = NULL;
+    int found = 0;
+    if (outcome == ESP_OK && esp_wifi_scan_get_ap_num(&heard) == ESP_OK && heard) {
+        rows = malloc(heard * sizeof(*rows));
+        wifi_ap_record_t record;
+        for (int index = 0; rows && index < heard && esp_wifi_scan_get_ap_record(&record) == ESP_OK; index++) {
+            found = row_add(rows, found, &record);
+        }
     }
-    free(recs);
+    esp_wifi_clear_ap_list();   /* the records not read stay in the driver's heap until this */
     if (!found) {
-        free(found_ap);
-        found_ap = NULL;
+        free(rows);
+        rows = NULL;
     }
     s_found_n = found;
-    s_found = found_ap;
-    ESP_LOGI(TAG, "scan found %d network(s)%s", found, e == ESP_ERR_NO_MEM ? ", no memory to scan" : "");
+    s_found = rows;
+    ESP_LOGI(TAG, "scan: %u heard, %d names%s", heard, found, heard && !rows ? ", no memory" : "");
     __atomic_store_n(&s_scanning, false, __ATOMIC_RELEASE);
     vTaskDelete(NULL);
 }
@@ -215,18 +224,10 @@ bool panel_wifi_scan_start(void)
 
 bool panel_wifi_scan_busy(void) { return __atomic_load_n(&s_scanning, __ATOMIC_ACQUIRE); }
 
-int panel_wifi_scan_result(panel_wifi_ap_t *out, int max)
+int panel_wifi_scan_take(panel_wifi_ap_t **rows)
 {
-    if (panel_wifi_scan_busy()) {
-        return 0;
-    }
-    panel_wifi_ap_t *f = __atomic_exchange_n(&s_found, NULL, __ATOMIC_ACQ_REL);
-    int n = !f ? 0 : (s_found_n < max ? s_found_n : max);
-    for (int i = 0; i < n; i++) {
-        out[i] = f[i];
-    }
-    free(f);
-    return n;
+    *rows = panel_wifi_scan_busy() ? NULL : __atomic_exchange_n(&s_found, NULL, __ATOMIC_ACQ_REL);
+    return *rows ? s_found_n : 0;
 }
 
 /* The screen's half of what the portal's POST handler does, and deliberately
