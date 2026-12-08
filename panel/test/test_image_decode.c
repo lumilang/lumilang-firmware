@@ -129,6 +129,26 @@ static void test_another_frame_kind_is_unsupported(void)
     CHECK(image_decode_probe(lossless, sizeof lossless, &info) == IMAGE_DECODE_UNSUPPORTED);
 }
 
+/* SURF-65: TEM and RST0 carry no length; a walk that reads one lands on a 16x16 frame hidden in APP1 before the real 6000x3000. */
+static void test_a_frame_hidden_behind_a_marker_without_length_is_refused(void)
+{
+    static const uint8_t hidden[] = { 0xFF, 0xC0, 0x00, 0x0B, 8, 0x00, 0x10, 0x00, 0x10, 1, 1, 0x11, 0 };
+    static const uint8_t real[] = { 0xFF, 0xC0, 0x00, 0x0B, 8, 0x0B, 0xB8, 0x17, 0x70, 1, 1, 0x11, 0 };
+    const size_t landing = 2 + 2 + 0xFFE1, real_at = 6 + 0xFFFF;
+    uint8_t *jpeg = calloc(1, real_at + sizeof real);
+    memcpy(jpeg, (const uint8_t[]) { 0xFF, 0xD8, 0xFF, 0x01, 0xFF, 0xE1, 0xFF, 0xFF }, 8);
+    memcpy(jpeg + landing, hidden, sizeof hidden);
+    memcpy(jpeg + real_at, real, sizeof real);
+    image_jpeg_info_t info;
+    image_decoded_t decoded;
+    for (unsigned marker = 0x01; marker <= 0xD7; marker = marker == 0x01 ? 0xD0 : marker + 1) {
+        jpeg[3] = (uint8_t) marker;
+        CHECK(image_decode_probe(jpeg, real_at + sizeof real, &info) == IMAGE_DECODE_UNSUPPORTED);
+        CHECK(image_decode_jpeg(jpeg, real_at + sizeof real, 8 << 20, &decoded) == IMAGE_DECODE_UNSUPPORTED);
+    }
+    free(jpeg);
+}
+
 static void test_budget_is_enforced_before_the_codec_is_asked(void)
 {
     size_t length;
@@ -167,6 +187,7 @@ int main(int argc, char **argv)
     test_a_size_the_codec_refuses_is_unsupported();
     test_a_header_that_stops_short_is_not_a_jpeg();
     test_another_frame_kind_is_unsupported();
+    test_a_frame_hidden_behind_a_marker_without_length_is_refused();
     test_budget_is_enforced_before_the_codec_is_asked();
     test_every_status_has_its_own_words();
     printf("%d checks, %d failures\n", checks, failures);

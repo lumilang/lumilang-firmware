@@ -17,10 +17,17 @@ static unsigned be16(const uint8_t *bytes)
     return (unsigned) bytes[0] << 8 | bytes[1];
 }
 
-/* SOF kinds other than 0 and 2: C4 (DHT), C8 (JPG) and CC (DAC) share the range and are not frames. */
-static bool is_other_frame_kind(unsigned marker)
+/* esp_driver_jpeg refuses any other marker; TEM and RSTn carry no length, so skipping one would read a false frame. */
+static bool is_known_marker(unsigned marker)
 {
-    return marker >= 0xC1 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC && marker != MARKER_PROGRESSIVE_FRAME;
+    return (marker >= 0xE0 && marker <= 0xEF) || marker == 0xFE || marker == 0xDB || marker == 0xC4 || marker == 0xDD
+           || marker == MARKER_BASELINE_FRAME || marker == MARKER_PROGRESSIVE_FRAME;
+}
+
+static image_decode_status_t unknown_marker(unsigned marker)
+{
+    return marker == MARKER_SCAN_START || marker == MARKER_IMAGE_END ? IMAGE_DECODE_NOT_JPEG   /* scan data before any frame */
+                                                                     : IMAGE_DECODE_UNSUPPORTED;
 }
 
 /* The frame header at `frame` (after its marker and length), `left` bytes remain. */
@@ -56,11 +63,10 @@ image_decode_status_t image_decode_probe(const uint8_t *jpeg, size_t length, ima
         if (jpeg[at] != 0xFF) return IMAGE_DECODE_NOT_JPEG;
         unsigned marker = jpeg[at + 1];
         if (marker == 0xFF) { at++; continue; }   /* fill byte before a marker */
-        if (marker == MARKER_SCAN_START || marker == MARKER_IMAGE_END) return IMAGE_DECODE_NOT_JPEG;   /* scan data before any frame */
+        if (!is_known_marker(marker)) return unknown_marker(marker);
         unsigned segment = be16(jpeg + at + 2);
         if (segment < 2 || at + 2 + segment > length) return IMAGE_DECODE_NOT_JPEG;
         if (marker == MARKER_PROGRESSIVE_FRAME) return IMAGE_DECODE_PROGRESSIVE;
-        if (is_other_frame_kind(marker)) return IMAGE_DECODE_UNSUPPORTED;
         if (marker == MARKER_BASELINE_FRAME) return read_frame(jpeg + at + 4, segment - 2, info);
         at += 2 + segment;
     }
