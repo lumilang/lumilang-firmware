@@ -68,7 +68,7 @@ images:                       # every image this panel can be running
 
 steps:
   - name: launcher
-    do: shot | tap | drag | scroll_to | key | wait | doc
+    do: shot | tap | drag | scroll_to | key | wait | doc | sntp   # `sntp`: the time server answers, so an app draws again
     target: open_calculator   # a node id, resolved in the laid-out tree
                               #   (`scroll_to` takes this and nothing else;
                               #   `key`: a role of panel.keys, held hold_ms; `hit` is

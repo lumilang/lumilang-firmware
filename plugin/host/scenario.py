@@ -260,9 +260,9 @@ KEY_ROLES = {r for s in KEY_ROLE_SETS for r in s}
 
 def _check_action(st, n, path):
     _check_serves(st, n, path)
-    if st.get("do") not in ("tap", "drag", "scroll_to", "key", "wait", "shot", "console", "doc"):
-        raise Refused(f"{path}: step {n} ({st.get('name')}) does `{st.get('do')}`; a step taps, "
-                      f"drags, scrolls to a widget, presses a key, types a console line, shows a document, waits or shoots")
+    if st.get("do") not in ("tap", "drag", "scroll_to", "key", "wait", "shot", "console", "doc", "sntp"):
+        raise Refused(f"{path}: step {n} ({st.get('name')}) does `{st.get('do')}`; a step taps, drags, scrolls to a widget, "
+                      f"presses a key, types a console line, shows a document, has the time server answer, waits or shoots")
     if (st.get("do") == "console") != bool(st.get("line")):
         raise Refused(f"{path}: step {n} ({st.get('name')}): a `console` step sends one "
                       f"`line:`, and only a console step has one")

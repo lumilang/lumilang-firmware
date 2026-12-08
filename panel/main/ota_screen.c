@@ -95,6 +95,7 @@ static void clear(void)
     s_before = memory_now();
     s_app_was_up = plug_view_on_glass();
     ui_settings_hide();   /* deleted on the next timer pass, before the memory is measured */
+    ui_settings_took_back();   /* else the app's view stays held after a failed update (SEC-32) */
     panel_gesture_enable(false);
     lumilang_unload();
     panel_display_full_next();

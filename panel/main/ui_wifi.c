@@ -256,6 +256,7 @@ bool ui_wifi_event(const char *verb)
          * and says it has none. Refusing to leave this screen would make a
          * board whose router is down unusable, which is worse than what this
          * screen is here to fix. */
+        ui_settings_took_back();
         ui_lock_show();
         return true;
     }
@@ -278,6 +279,7 @@ void ui_wifi_show(void)
      * radio on a list somebody is already looking at. The Scan button is how
      * a person asks for another one. */
     static bool s_asked;
+    ui_settings_hand_off();   /* no app's view covers it till the person leaves @req SEC-32 */
     const char *unavailable = panel_wifi_unavailable();   /* @req HW-88 */
     if (unavailable) {
         snprintf(s_status, sizeof(s_status), "%s", unavailable);

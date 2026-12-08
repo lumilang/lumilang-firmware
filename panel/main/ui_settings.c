@@ -354,6 +354,11 @@ bool ui_settings_handed_off(void)
     return s_handed_off;
 }
 
+void ui_settings_hand_off(void)
+{
+    s_handed_off = true;
+}
+
 void ui_settings_took_back(void)
 {
     s_handed_off = false;
@@ -515,7 +520,6 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
     if (!strcmp(verb, VERB_WIFI)) {
         /* The provisioning screen loads a screen of its own, so the sheet comes off first. */
         ui_settings_hide();
-        s_handed_off = true;
         ui_wifi_show();
         return true;
     }

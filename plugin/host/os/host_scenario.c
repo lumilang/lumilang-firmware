@@ -612,6 +612,16 @@ static int step_console(int32_t index, const char *name, const char *line, int32
     return 0;
 }
 
+/* The steps that only let time pass; false for an action that is none of them. */
+static bool step_pass_time(const char *action, int32_t after, int32_t wait)
+{
+    if (!strcmp(action, "sntp")) fake_sntp_answers(1893456000);   /* 2030-01-01: an app showing the time draws again */
+    else if (!strcmp(action, "wait")) after = wait;
+    else if (strcmp(action, "shot")) return false;
+    pump_ms(after);
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     const char *runfile = NULL, *outdir = ".";
@@ -825,11 +835,7 @@ int main(int argc, char **argv)
                 break;
             }
             pump_ms(after);
-        } else if (!strcmp(action, "wait")) {
-            pump_ms(num(st, "ms", 1000));
-        } else if (!strcmp(action, "shot")) {
-            pump_ms(after);
-        } else {
+        } else if (!step_pass_time(action, after, num(st, "ms", 1000))) {
             fprintf(stderr, "scenario: step %d has no such action: %s\n",
                     (int) index, action);
             rc = 2;

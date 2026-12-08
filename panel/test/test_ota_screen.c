@@ -16,7 +16,7 @@ static const char *APP_DOC =
 
 static int64_t s_clock_us;
 static bool s_epd, s_gestures = true, s_has_app = true;
-static int s_settings_hidden, s_refreshes, s_locks;
+static int s_settings_hidden, s_taken_back, s_refreshes, s_locks;
 static const plug_entry_t s_app;
 static bool s_rebuilt;
 
@@ -31,6 +31,7 @@ bool panel_display_is_epd(void) { return s_epd; }
 void panel_display_full_next(void) {}
 void panel_gesture_enable(bool on) { s_gestures = on; }
 void ui_settings_hide(void) { s_settings_hidden++; }
+void ui_settings_took_back(void) { s_taken_back++; }
 void ui_lock_show(void) { s_locks++; }
 const plug_entry_t *plug_active(void) { return s_has_app ? &s_app : NULL; }
 bool plug_view_on_glass(void) { return s_has_app; }
@@ -58,7 +59,7 @@ static void up(void)
     atomic_store(&s_updating, false);
     s_epd = false;
     s_has_app = true;
-    s_settings_hidden = s_refreshes = s_locks = 0;
+    s_settings_hidden = s_taken_back = s_refreshes = s_locks = 0;
     s_gestures = true;
     plug_refresh(NULL);
     s_refreshes = 0;
@@ -85,10 +86,10 @@ static void clear_lets_the_document_go(void)
     expect("the ground alone is the screen up, and costs less than the document did",
            rig_rows_in(false) == 0 && rig_memory_used() < before);
     expect("it says the update started", !strcmp(shown(), "Updating firmware\n0 %"));
-    snprintf(got, sizeof got, "settings hidden %d, gestures %d, layers refused %d", s_settings_hidden,
-             s_gestures, rig_layers_refused());
-    expect("the settings sheet goes, gestures stop, and no layer can go up",
-           s_settings_hidden == 1 && !s_gestures && rig_layers_refused());
+    snprintf(got, sizeof got, "settings hidden %d, taken back %d, gestures %d, layers refused %d", s_settings_hidden,
+             s_taken_back, s_gestures, rig_layers_refused());
+    expect("the settings sheet goes, a screen the person opened lets go, gestures stop, and no layer can go up",
+           s_settings_hidden == 1 && s_taken_back == 1 && !s_gestures && rig_layers_refused());
 
     lumilang_report_t report;
     uint32_t held = rig_memory_used();

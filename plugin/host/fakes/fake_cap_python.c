@@ -15,21 +15,21 @@
 #include "cap_python.h"
 #include "fakes.h"
 
-static bool s_up;
+static const cap_python_host_t *s_host;   /* what the renderer lends a script: a test calls it as one would */
 static char s_report[CAP_PYTHON_REPORT_BYTES];
 
 bool cap_python_up(const cap_python_host_t *host)
 {
-    s_up = host != NULL;
-    return s_up;
+    s_host = host;
+    return host != NULL;
 }
 
-bool cap_python_ready(void) { return s_up; }
+bool cap_python_ready(void) { return s_host != NULL; }
 
 bool cap_python_start(const char *source, size_t length)
 {
     (void) source;
-    if (!s_up) return false;
+    if (!s_host) return false;
     if (length > CAP_PYTHON_SOURCE_MAX)
         snprintf(s_report, sizeof s_report, "a script of %u bytes is refused: %u is the bound", (unsigned) length,
                  CAP_PYTHON_SOURCE_MAX);

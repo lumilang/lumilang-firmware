@@ -1,0 +1,65 @@
+# The Wi-Fi screen a person opened keeps the glass while the app under it renders again.
+#
+# a system screen is the panel's own:
+# @req SEC-32
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/system-screens-hold.yml --out /tmp/system-screens-hold
+
+scenario: system-screens-hold
+title: An app's next render does not cover the Wi-Fi screen
+
+panel:
+  size: 480x320
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: true
+
+images:
+  - name: clock
+    set: [launcher, plugin-manager, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: clock
+    do: tap
+    target: open_clock-face
+    expect:
+      open: clock-face
+  - name: sheet
+    do: drag
+    x: 240
+    y: 2
+    dy: 200
+    expect:
+      present: [set_wifi]
+  - name: wifi
+    do: tap
+    target: set_wifi
+    expect:
+      present: [wifi_skip]
+  - name: held
+    do: sntp
+    after_ms: 3000
+    expect:
+      present: [wifi_skip]
+  - name: leave
+    do: tap
+    target: wifi_skip
+  - name: home
+    do: drag
+    x: 240
+    y: 318
+    dy: -200
+    expect:
+      open: launcher
+      present: [open_clock-face]

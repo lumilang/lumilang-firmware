@@ -370,7 +370,8 @@ static bool admitted(const char *doc)
 
 static void render(const plug_entry_t *app, const char *state_json)
 {
-    if (lumilang_unloaded()) return;   /* an update holds the glass; the app keeps its view till restore (OTA-14) */
+    /* An update (OTA-14) or a screen the person opened (SEC-32) holds the glass; the app keeps its view till it is back. */
+    if (lumilang_unloaded() || ui_settings_handed_off()) return;
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     if (doc == plug_view_keep && on_glass(app)) {
         patch_kept(app, state_json);
