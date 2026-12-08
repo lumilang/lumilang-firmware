@@ -24,7 +24,7 @@ when it had not by then: rerun the `size report` job once it has). `cap` lists p
 executable sections of LumiLang and of LVGL: all data is left out, and shown on a line of its own so its growth stays visible), the head's and the
 cap of benchmarks/flash-cap.json (CI-53); its `exceptions` are {"pr", "chips", "bytes", "reason"}, `bytes` the allowance on each chip listed, added by a
 person after a critical fix. The rule on those sums: a raise on any chip needs the `flash-go` label, a `Cause:` line in the PR body and room under the
-cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A chip no image was built for (a pull request that changes only
+cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A chip saving more than 256 B lowers its cap by 40 % of the saving in the same pull request (DEC-417): `cap_base` and `cap_head` are the caps at the merge base and in the merged tree, `cap_other` another edit of the file. A chip no image was built for (a pull request that changes only
 lumilang/, CI-23) is judged on the code of its LumiLang objects, under --objects: main's sum plus the objects' change against main's published ones, LVGL's change
 taken as 0, and the `cap` row says so in `basis`. A `cap` row also holds the head's `flash` and `lumilang_objects_code` totals, for against_base. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
@@ -37,6 +37,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -58,6 +59,8 @@ DATA = ("lumilang", "lvgl")   # their flash totals: less the code, the data the 
 GO_LABEL = "flash-go"
 CRITICAL_LABEL = "critical-fix"   # the coordinator's label: allowed over the cap, each one listed for the owner
 CAP_PATH = "benchmarks/flash-cap.json"
+RATCHET_PERCENT, RATCHET_FLOOR = 40, 256   # a chip's saving above 256 B takes 40 % of itself off that chip's cap in the same pull request
+RATCHETS = "ratchets"   # the cap file's ledger of those lowerings, one entry a pull request: a second for the same one is refused
 CAP_FILE = ROOT / CAP_PATH
 COMMENT_LIMIT = 60000      # GitHub refuses a comment past 65536 characters
 SKIPPED = "CI-9: the diff reaches nothing this image reads, so its leg did not build it"
@@ -245,6 +248,49 @@ def changes(records, base_records, chips):
     return sizerecords.order(moved)
 
 
+def ratchet_bytes(change):
+    """What a change of LumiLang + LVGL code on one chip takes off that chip's cap: 40 % of a saving above 256 B, rounded down, else nothing."""
+    saving = -change
+    return saving * RATCHET_PERCENT // 100 if saving > RATCHET_FLOOR else 0
+
+
+def cap_rest(data):
+    """A cap file less its caps and its ratchet ledger: what a lowering by the saving rule leaves as it was."""
+    return {**{key: value for key, value in data.items() if key not in ("chips", RATCHETS)},
+            "chips": {chip: {key: value for key, value in row.items() if key != "cap"} for chip, row in data.get("chips", {}).items()}}
+
+
+def cap_edit(base, head):
+    """{"cap_base", "cap_head", "cap_other"}: the caps of the cap file at the merge base and in the merged tree, and whether anything but the caps
+    changed, or the ledger lost or rewrote an entry (appending is the rule's own edit)."""
+    ledger_base, ledger_head = base.get(RATCHETS, []), head.get(RATCHETS, [])
+    return {"cap_base": {chip: row["cap"] for chip, row in base["chips"].items()}, "cap_head": {chip: row["cap"] for chip, row in head["chips"].items()},
+            "cap_other": cap_rest(base) != cap_rest(head) or ledger_head[:len(ledger_base)] != ledger_base}
+
+
+def ratchet_check(report):
+    """(problems, exact) of the saving rule over a report: a chip whose saving needs its cap lowered by more than the PR lowered it is a problem
+    naming the bytes; `exact` when the caps moved, every one by exactly what the rule asks, and nothing else in the file did. A report with no
+    caps at its base (written before the rule, or the read failed) cannot say: a problem when a chip needs a lowering."""
+    rows, base, head = cap_rows(report), report.get("cap_base"), report.get("cap_head")
+    needed = {row["chip"]: (ratchet_bytes(row["change"]), row["change"]) for row in rows}
+    if base is None or head is None:
+        return [f"{chip}: a saving of {-change:,} B takes {need:,} B off the cap, and this report has no caps at its base to compare: "
+                "rerun the `size report` job" for chip, (need, change) in needed.items() if need], False
+    lowered = {chip: base[chip] - head.get(chip, base[chip]) for chip in base} | {chip: None for chip in set(head) - set(base)}
+    problems = [f"{chip}: LumiLang + LVGL code {change:+,} B takes {need:,} B off its cap ({RATCHET_PERCENT} % of a saving above {RATCHET_FLOOR} B); "
+                f"it is lowered by {lowered.get(chip) or 0:,} B, {need - (lowered.get(chip) or 0):,} B short"
+                for chip, (need, change) in needed.items() if (lowered.get(chip) or 0) < need]
+    return problems, ratchet_exact(lowered, {chip: need for chip, (need, _) in needed.items()}, report.get("cap_other"))
+
+
+def ratchet_exact(lowered, needed, other):
+    """Whether a cap edit is the saving rule's alone: some cap moved, each by what `needed` asks of its chip, and no other edit."""
+    moved = {chip: by for chip, by in lowered.items() if by != 0}
+    return bool(moved) and not other and all(needed.get(chip, 0) == by for chip, by in moved.items()) and all(
+        lowered.get(chip) == by for chip, by in needed.items())
+
+
 def main_figures(main, measured):
     """(the measured chips main has a figure for at its published commit, {chip: why not}): an older figure is no reference."""
     at = (main or {}).get("at", {})
@@ -422,6 +468,7 @@ def cap_text(rows, base_name="main"):
 def gate(report, labels, body):
     """(problems, loud): the ceiling rule on the totals, and a chip whose figures or cap are missing."""
     problems, loud = cap_check(cap_rows(report), labels, body)
+    problems += ratchet_check(report)[0] if report.get("base_branch") in (None, "main") else []   # prgate asks it of a PR into main alone
     problems += [f"{chip}: {why}" for chip, why in report["not_measured"].items() if why in (NO_FIGURES, NO_CAP)]
     return problems, loud
 
@@ -582,6 +629,7 @@ def command_report(arguments):
     labels, body = [], ""
     if arguments.pr:
         api, repository = rest_client()
+        report.update(base_cap_edit(api, repository, arguments.base, arguments.cap))
         pull = api(f"repos/{repository}/pulls/{arguments.pr}")
         labels, body = [label["name"] for label in pull.get("labels", [])], pull.get("body") or ""
     report["base_branch"] = os.environ.get("GITHUB_BASE_REF") or None   # of the run's event: a later retarget does not rerun CI
@@ -603,6 +651,18 @@ def command_report(arguments):
     for problem in report["problems"]:
         print(f"::warning::size report: {problem}")
     return 0
+
+
+def base_cap_edit(api, repository, base, path):
+    """cap_edit() of the cap file at the merge base, read from GitHub, against the merged tree's; {} when the base's cannot be read, which
+    ratchet_check() then names."""
+    import base64
+    try:
+        found = api(f"repos/{repository}/contents/{CAP_PATH}?ref={base}")
+        return cap_edit(json.loads(base64.b64decode(found["content"])), json.loads(Path(path).read_text()))
+    except Exception as error:   # noqa: BLE001 - any failed read leaves the report without base caps, never without a report
+        print(f"::warning::size report: the cap file at {base[:12]} could not be read: {error}", file=sys.stderr)
+        return {}
 
 
 def carried(previous, measured, skipped, sha, classified_from):
@@ -720,6 +780,123 @@ def command_read(arguments):
         for problem in report["problems"]:
             print(f"- {problem}")
     return 0 if state["current"] else 1
+
+
+class RatchetRefused(Exception):
+    pass
+
+
+def _refused(function):
+    try:
+        function()
+    except RatchetRefused:
+        return True
+    return False
+
+
+# --- the flash cap's saving rule ------------------------------------------------------------------------------------
+
+def write_flash_cap(data):
+    """The flash cap file's text: one line for each chip and each ledger or exception entry, as it is kept."""
+    def lines(key, value):
+        if isinstance(value, dict) and key == "chips":
+            inner = ",\n".join(f"  {json.dumps(chip)}: {json.dumps(row)}" for chip, row in value.items())
+            return f' "{key}": {{\n{inner}\n }}'
+        if isinstance(value, list) and value:
+            return f' "{key}": [\n' + ",\n".join(f"  {json.dumps(entry)}" for entry in value) + "\n ]"
+        return f" {json.dumps(key)}: {json.dumps(value)}"
+    return "{\n" + ",\n".join(lines(key, value) for key, value in data.items()) + "\n}\n"
+
+
+def ratchet(data, savings, number, base, sha=None):
+    """The cap file `data` with each chip's cap set to the base's less the saving rule's lowering over `savings` {chip: bytes saved}, and the
+    base's ledger plus one entry for pull request `number`: built from `base` (main's file), so a merge of main and a rerun never take a saving
+    twice or keep a stale one. Refused when the base's ledger already lists the PR."""
+    base_ledger = base.get(RATCHETS, [])
+    if any(entry.get("pr") == number for entry in base_ledger):
+        raise RatchetRefused(f"#{number} is already in the ratchet ledger at the base: its saving lowered the cap once")
+    unknown = sorted(set(savings) - set(base["chips"]))
+    if unknown:
+        raise RatchetRefused(f"no cap for {', '.join(unknown)} in {CAP_PATH}")
+    data = json.loads(json.dumps(data))
+    lowered = {chip: by for chip, saving in savings.items() if (by := ratchet_bytes(-saving))}
+    for chip, row in base["chips"].items():
+        if chip in data["chips"]:
+            data["chips"][chip]["cap"] = row["cap"] - lowered.get(chip, 0)
+    data[RATCHETS] = list(base_ledger) + ([{"pr": number, **({"sha": sha} if sha else {}), "saved": {chip: savings[chip] for chip in lowered},
+                                                       "lowered": lowered}] if lowered else [])
+    return data, lowered
+
+
+def report_savings(number):
+    """{chip: bytes saved} from CI's newest size report of pull request `number`, which must be for the PR's head; a chip that rose saves nothing."""
+    api, repository = rest_client()
+    report = newest_report(ours(api, f"repos/{repository}/issues/{number}/comments"))
+    head = (api(f"repos/{repository}/pulls/{number}") or {}).get("head", {}).get("sha")
+    if not report or report["head"] != head:
+        raise RatchetRefused(f"#{number} has no size report for its head {str(head)[:8]}: wait for or rerun the `size report` job")
+    return {row["chip"]: -row["change"] for row in cap_rows(report) if row["change"] < 0}
+
+
+def parse_savings(text):
+    """{chip: bytes saved} of `CHIP=BYTES,...`; refused when a pair is not that, or a figure is negative."""
+    savings = {}
+    for pair in filter(None, (part.strip() for part in text.split(","))):
+        chip, _, figure = pair.partition("=")
+        if not figure.strip().isdigit():
+            raise RatchetRefused(f"--saving takes CHIP=BYTES saved, comma-separated: {pair!r} is not that")
+        savings[chip.strip()] = int(figure)
+    return savings
+
+
+def ratchet_main(arguments):
+    try:
+        return command_ratchet(arguments)
+    except RatchetRefused as why:
+        print(f"sizereport ratchet: {why}", file=sys.stderr)
+        return 1
+
+
+def command_ratchet(arguments):
+    path = Path(arguments.cap or CAP_FILE)
+    if arguments.from_report:
+        savings = report_savings(arguments.pr)
+    else:
+        savings = parse_savings(arguments.saving)
+    shown = subprocess.run(["git", "show", f"{arguments.base}:{CAP_PATH}"], capture_output=True, text=True, cwd=ROOT)
+    if shown.returncode:
+        raise RatchetRefused(f"cannot read {CAP_PATH} at {arguments.base}: {shown.stderr.strip()}")
+    before = json.loads(path.read_text())
+    after, lowered = ratchet(before, savings, arguments.pr, json.loads(shown.stdout), arguments.sha)
+    path.write_text(write_flash_cap(after))
+    for chip in after["chips"]:
+        was, now = before["chips"][chip]["cap"], after["chips"][chip]["cap"]
+        print(f"{chip}: saved {savings.get(chip, 0):,} B, cap {was:,} -> {now:,} B ({now - was:+,} B)")
+    print(f"{path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}: {len(lowered)} cap(s) lowered for #{arguments.pr}")
+    return 0
+
+
+def selftest_ratchet_helper():
+    """The saving rule's helper: (what, held) pairs."""
+    base = {"schema": 1, "chips": {"a": {"lumilang_code": 1, "cap": 10_000}, "b": {"lumilang_code": 1, "cap": 20_000}}, "exceptions": []}
+    once, lowered = ratchet(base, {"a": 4825, "b": 256}, 5, base)
+    twice = ratchet(once, {"a": 4825, "b": 257}, 5, base)[0]
+    moved = {**base, "chips": {**base["chips"], "a": {"lumilang_code": 1, "cap": 9_000}}, "ratchets": [{"pr": 4, "lowered": {"a": 1000}}]}
+    merged = ratchet({**moved, "ratchets": moved["ratchets"] + once["ratchets"]}, {"a": 4825}, 5, moved)[0]
+    return [
+        ("a saving of 4,825 B lowers by 1,930 B, one of 256 B by nothing, and the ledger names the PR",
+         lowered == {"a": 1930} and once["chips"]["a"]["cap"] == 8070 and once["chips"]["b"]["cap"] == 20_000
+         and once["ratchets"] == [{"pr": 5, "saved": {"a": 4825}, "lowered": {"a": 1930}}]),
+        ("run again in the same tree it replaces its own entry, never lowering twice",
+         twice["chips"]["a"]["cap"] == 8070 and twice["chips"]["b"]["cap"] == 19_898 and len(twice["ratchets"]) == 1),
+        ("after a merge of main that kept main's cap line it lowers from main's cap, keeping main's ledger first",
+         merged["chips"]["a"]["cap"] == 7070 and [entry["pr"] for entry in merged["ratchets"]] == [4, 5]),
+        ("a PR the base's ledger already lists is refused: a stale saving is not applied twice", _refused(lambda: ratchet(once, {"a": 4825}, 5, once))),
+        ("a chip with no cap is refused", _refused(lambda: ratchet(base, {"c": 1000}, 5, base))),
+        ("a saving that is not CHIP=BYTES is refused, not a traceback", parse_savings("a=4825, b=10,") == {"a": 4825, "b": 10}
+         and _refused(lambda: parse_savings("a")) and _refused(lambda: parse_savings("a=4,825")) and _refused(lambda: parse_savings("a=-5"))),
+        ("the file keeps its layout: one line per chip", write_flash_cap(once).count("\n") == 11 and '  "a": {"lumilang_code": 1, "cap": 8070}' in write_flash_cap(once)),
+    ]
 
 
 # --- selftest ------------------------------------------------------------------------------------------------------
@@ -961,6 +1138,12 @@ def selftest_critical():
     ]
 
 
+def _caps_add_up(data):
+    """Each chip's cap is floor(frozen code x 1.005) less every lowering the ledger records for it, and carries its data."""
+    lowered = {chip: sum(entry["lowered"].get(chip, 0) for entry in data.get(RATCHETS, [])) for chip in data["chips"]}
+    return all((row["lumilang_code"] + row["lvgl_code"]) * 1005 // 1000 - lowered[chip] == row["cap"] and row["data"] > 0 for chip, row in data["chips"].items())
+
+
 def selftest_main_cap():
     """Main's check: each chip measured in a push against its cap plus its recorded exceptions, and the data file that holds them (CI-53)."""
     room = {"esp32s3": 35500}
@@ -981,8 +1164,8 @@ def selftest_main_cap():
         ("exceptions add to their chip's cap", excepted == ({"esp32s3": 100}, {"esp32s3": 112})),
         ("the data file reads, and every exception names a chip it caps", held and set(held_exceptions) == set(held)
          and all(isinstance(cap, int) and cap > 0 for cap in held.values())),
-        ("the file's cap of each chip is its LumiLang code plus its LVGL code plus 0.5 % room (floor), and the data beside them is no part of it",
-         all((row["lumilang_code"] + row["lvgl_code"]) * 1005 // 1000 == row["cap"] and row["data"] > 0 for row in json.loads(CAP_FILE.read_text())["chips"].values())),
+        ("the file's cap of each chip is its LumiLang code plus its LVGL code plus 0.5 % room (floor), less what its ratchet ledger lowered, and the data "
+         "beside them is no part of it", _caps_add_up(json.loads(CAP_FILE.read_text()))),
     ]
 
 
@@ -1062,8 +1245,9 @@ def selftest_proxy_gate():
          len(problems) == 1 and GO_LABEL in problems[0] and "Cause:" in problems[0]
          and _lumilang_only({"esp32s3": 10}, room, [GO_LABEL], cause)[0][0] == []
          and any("9 B over the cap" in line for line in _lumilang_only({"esp32s3": 50}, room, [GO_LABEL], cause)[0][0])),
-        ("a fall or no change in the objects passes with no label",
-         _lumilang_only({"esp32s3": -300}, room)[0][0] == [] and _lumilang_only({}, room)[0][0] == []),
+        ("a fall of 256 B or none in the objects passes with no label; a larger fall asks the saving rule's lowering",
+         _lumilang_only({"esp32s3": -256}, room)[0][0] == [] and _lumilang_only({}, room)[0][0] == []
+         and any(line.startswith("esp32s3: a saving of 300 B takes 120 B") for line in _lumilang_only({"esp32s3": -300}, room)[0][0])),
         ("main with no LumiLang objects for the chip is no figure, said so, and no problem", lacking[1]["measured"] == []
          and lacking[1]["not_measured"]["esp32s3"] == NO_MAIN_OBJECTS and lacking[0][0] == []),
     ]
@@ -1279,8 +1463,47 @@ def selftest_minimal():
     ]
 
 
+def _ratchet_report(changes, lowered=None, basis=False, base_caps=True, other=False):
+    """A report of {chip: change} against caps of 500,000 B, the merged tree's lowered by {chip: bytes}."""
+    rows = [{"chip": chip, "main": 450000, "head": 450000 + change, "cap": 500000 - (lowered or {}).get(chip, 0), **({"basis": PROXY} if basis else {})}
+            for chip, change in changes.items()]
+    base = {"chips": {chip: {"lumilang_code": 1, "cap": 500000} for chip in changes}, "exceptions": []}
+    head = {**base, "chips": {chip: {"lumilang_code": 1, "cap": row["cap"]} for chip, row in zip(changes, rows)},
+            **({"note": "edited"} if other else {}), RATCHETS: [{"pr": 7, "lowered": lowered}] if lowered else []}
+    return {"cap": rows, **(cap_edit(base, head) if base_caps else {})}
+
+
+def selftest_ratchet():
+    """The saving rule: a chip's LumiLang + LVGL code saving above 256 B takes 40 % of itself, rounded down, off that chip's cap in the same PR."""
+    saved = {"esp32s3": -4825, "esp32c3-4mb": -4312, "esp32p4": 30}
+    applied = {"esp32s3": 1930, "esp32c3-4mb": 1724}
+    return [
+        ("a saving of 256 B moves nothing, 257 B lowers by 102 B, 4,825 B by 1,930 B, and a raise by nothing",
+         [ratchet_bytes(change) for change in (-256, -257, -4825, 0, 500)] == [0, 102, 1930, 0, 0]),
+        ("a saving without the lowering is a problem naming the chip and the bytes",
+         [line.split(":")[0] for line in ratchet_check(_ratchet_report(saved))[0]] == ["esp32s3", "esp32c3-4mb"]
+         and "1,930 B short" in ratchet_check(_ratchet_report(saved))[0][0]),
+        ("...a lowering 1 B short is still one", len(ratchet_check(_ratchet_report(saved, {**applied, "esp32s3": 1929}))[0]) == 1),
+        ("with the rule's lowering it passes, and is exact", ratchet_check(_ratchet_report(saved, applied)) == ([], True)),
+        ("a lowering past the rule passes the rule but is not exact: the owner's edit", ratchet_check(_ratchet_report(saved, {**applied, "esp32s3": 2000})) == ([], False)),
+        ("a raise of a cap, or any other field edited, is never exact", ratchet_check(_ratchet_report(saved, {**applied, "esp32p4": -10}))[1] is False
+         and ratchet_check(_ratchet_report(saved, applied, other=True)) == ([], False)),
+        ("a raise of code asks nothing of the cap", ratchet_check(_ratchet_report({"esp32s3": 400})) == ([], False)),
+        ("a report on the LumiLang objects alone uses its own change", ratchet_check(_ratchet_report({"esp32s3": -1000}, basis=True))[0][0].startswith("esp32s3")
+         and ratchet_check(_ratchet_report({"esp32s3": -1000}, {"esp32s3": 400}, basis=True)) == ([], True)),
+        ("a report with no caps at its base names the rerun when a chip needs a lowering, and nothing otherwise",
+         "rerun" in ratchet_check(_ratchet_report(saved, base_caps=False))[0][0] and ratchet_check(_ratchet_report({"esp32s3": -256}, base_caps=False)) == ([], False)),
+        ("the gate carries the rule's problems into the report", any("esp32s3" in line and "short" in line
+                                                                       for line in gate({**_ratchet_report(saved), "not_measured": {}}, [], "")[0])),
+        ("a chip's cap added in the merged tree is never the rule's edit", not ratchet_exact({"a": 1930, "new": None}, {"a": 1930}, False)),
+        ("a ledger entry rewritten or dropped is another edit", cap_edit({"chips": {}, RATCHETS: [{"pr": 1}]}, {"chips": {}, RATCHETS: []})["cap_other"]
+         and not cap_edit({"chips": {}, RATCHETS: [{"pr": 1}]}, {"chips": {}, RATCHETS: [{"pr": 1}, {"pr": 2}]})["cap_other"]),
+    ]
+
+
 def selftest():
     report, cases = selftest_report()
+    cases += selftest_ratchet() + selftest_ratchet_helper()
     cases += selftest_android() + selftest_minimal()
     cases += (selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
               + selftest_proxy() + selftest_proxy_gate() + selftest_shader())
@@ -1327,10 +1550,18 @@ def main(argv=None):
     read = commands.add_parser("read")
     read.add_argument("pr", type=int)
     read.add_argument("--format", choices=("human", "json"), default="human")
+    ratchet_command = commands.add_parser("ratchet", help="lower the flash cap by the saving rule (DEC-417)")
+    ratchet_command.add_argument("--pr", type=int, required=True, help="the pull request whose saving it is")
+    source = ratchet_command.add_mutually_exclusive_group(required=True)
+    source.add_argument("--from-report", action="store_true", help="the savings of CI's size report for the PR's head")
+    source.add_argument("--saving", help="CHIP=BYTES saved,...")
+    ratchet_command.add_argument("--base", default="origin/main", help="the ref whose ledger must not list the PR yet")
+    ratchet_command.add_argument("--sha", help="the main commit the saving merged as, for the ledger; none while it is not merged")
+    ratchet_command.add_argument("--cap", help="a flash cap file other than benchmarks/flash-cap.json")
     commands.add_parser("selftest")
     arguments = parser.parse_args(argv)
     return {"report": command_report, "publish": command_publish, "base-run": command_base_run,
-            "read": command_read, "selftest": lambda _: selftest()}[arguments.command](arguments)
+            "read": command_read, "ratchet": ratchet_main, "selftest": lambda _: selftest()}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
