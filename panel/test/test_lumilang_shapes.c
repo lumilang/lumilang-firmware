@@ -1012,18 +1012,20 @@ static char *many_classes(bool late)
     return d;
 }
 
-/* Members compared resolving the flipped class of many_classes(late). */
-static uint32_t flip_probes(bool late)
+/* Members compared when `document` (freed here) goes from `v` 0 to 1. */
+static uint32_t probes_of_flip(char *document)
 {
     lumilang_report_t report;
-    char *d = many_classes(late);
-    if (!meter_laid_out(d, "{\"v\":0}")) { free(d); return UINT32_MAX; }
+    if (!meter_laid_out(document, "{\"v\":0}")) { free(document); return UINT32_MAX; }
     uint32_t before = lumilang_class_debug_probes();
-    render(d, "{\"v\":1}", &report);
-    uint32_t n = lumilang_class_debug_probes() - before;
-    free(d);
-    return n;
+    render(document, "{\"v\":1}", &report);
+    uint32_t compared = lumilang_class_debug_probes() - before;
+    free(document);
+    return compared;
 }
+
+/* Members compared resolving the flipped class of many_classes(late). */
+static uint32_t flip_probes(bool late) { return probes_of_flip(many_classes(late)); }
 
 /* @req UI-8: finding a class costs the same wherever the document's table states it (#1647). */
 static void a_class_costs_the_same_anywhere_in_the_table(void)
@@ -1031,6 +1033,32 @@ static void a_class_costs_the_same_anywhere_in_the_table(void)
     uint32_t early = flip_probes(false), late = flip_probes(true);
     start("a class flipped after 200 others compares as few names as one stated first");
     if (late > early + 4 || late > 16) broke("%u names compared stated last, %u stated first", (unsigned) late, (unsigned) early);
+    else passed();
+}
+
+/* Members compared when four repeated polygons, behind 200 unused classes, take a class their value computes: `computed`
+ * names one the table has ("lit") or none ("gone"), as a value that adds a number to a text names none. */
+static uint32_t computed_class_probes(const char *computed)
+{
+    size_t cap = 200 * 48 + 1024;
+    char *document = malloc(cap), *cursor = document;
+    cursor += sprintf(cursor, "{\"lumilang\":1,\"classes\":{");
+    for (int class_index = 0; class_index < 200; class_index++) cursor += sprintf(cursor, "\"u%d\":{\"fill-color\":\"fg\"},", class_index);
+    cursor += sprintf(cursor, "\"lit\":{\"fill-color\":\"ok\"},\"dim\":{\"fill-color\":\"danger\"}},");
+    sprintf(cursor, "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+               "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+               "{\"type\":\"repeat\",\"count\":4,\"children\":[{\"type\":\"polygon\",\"class\":\"{v == 1 ? '%s' : 'dim'}\","
+               "\"at\":[\"{i*20}\",10],\"points\":[[10,10],[20,10],[20,20]]}]}]}]}}", computed);
+    return probes_of_flip(document);
+}
+
+/* @req UI-8: a class name a value computes is found through the table's index, and so is the absence of one: neither
+ * walks the 200 classes before it each time an instance is read. */
+static void a_computed_class_name_is_found_without_a_walk(void)
+{
+    uint32_t found = computed_class_probes("lit"), missing = computed_class_probes("gone");
+    start("a computed class name, present or absent, compares few names behind 200 others");
+    if (found > 64 || missing > 64) broke("%u names compared finding it, %u finding none", (unsigned) found, (unsigned) missing);
     else passed();
 }
 
@@ -1935,6 +1963,7 @@ int main(void)
     a_class_resolves_only_when_a_branch_moves();
     repeat_instances_share_a_resolution();
     a_class_costs_the_same_anywhere_in_the_table();
+    a_computed_class_name_is_found_without_a_walk();
     a_class_named_like_a_word_applies();
     a_compile_lookup_grows_with_the_logarithm();
     a_patched_number_is_parsed_once();
