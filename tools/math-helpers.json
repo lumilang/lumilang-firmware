@@ -70,7 +70,7 @@
    "line_ext_draw": {"helpers": ["__adddf3", "__fixdfsi", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "line_flow_discs": {"helpers": ["__adddf3", "__divdf3", "__fixdfsi", "__fixunsdfsi", "__floatsidf", "__floatunsidf", "__gedf2", "__gtdf2", "__ledf2", "__ltdf2", "__muldf3", "__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "line_flow_geometry": {"helpers": ["__adddf3", "__divdf3", "__fixdfsi", "__floatsidf", "__ledf2", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964", "moved": {"__adddf3": "line_seg_len", "__muldf3": "line_seg_len"}},
-   "line_pt_put": {"helpers": ["__gesf2", "__gtsf2", "__lesf2", "__unordsf2"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
+   "line_pt_put": {"helpers": ["__gtsf2", "__lesf2", "__unordsf2"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "line_repaint": {"helpers": ["__eqdf2", "__floatsidf", "__muldf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "line_turn_q27": {"helpers": ["__addsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "look_entry": {"helpers": ["__eqdf2", "__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},

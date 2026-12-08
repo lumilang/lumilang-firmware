@@ -1004,12 +1004,12 @@ rast_opa,36
 rast_pend_flush,88
 rast_put_quarter,134
 rast_release,38
-rast_rows,7442
 rast_scratch,86
 rast_span_565,188
 rast_span_put,378
 rast_span_slow,260
 rast_stroke,898
+raster_rows,7442
 rd_bucket,32
 reach,96
 reach_after,22
