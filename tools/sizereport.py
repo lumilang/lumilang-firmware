@@ -28,6 +28,7 @@ cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A 
 lumilang/, CI-23) is judged on the code of its LumiLang objects, under --objects: main's sum plus the objects' change against main's published ones, LVGL's change
 taken as 0, and the `cap` row says so in `basis`. A `cap` row also holds the head's `flash` and `lumilang_objects_code` totals, for against_base. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
+`android` holds the Android app's native libraries per ABI against main's (tools/android_sizes.py, CAP-7): shown, gated by nothing.
 """
 import argparse
 import contextlib
@@ -131,16 +132,51 @@ def object_totals(records):
 
 # --- comparing -----------------------------------------------------------------------------------------------------
 
-def load_full_colour(directory):
-    """The 24-bit and 32-bit images every leg measured (tools/sizefigures.py full-colour): levels, in no record a gate reads. @req CAP-11"""
+def figure_entries(directory, key):
+    """The entries under `key` of every figures file in directory: levels beside the chips' records, which no gate reads."""
     return [entry for path in sorted(Path(directory).glob("*.json")) if directory and Path(directory).is_dir()
-            for entry in json.loads(path.read_text()).get("full_colour", [])]
+            for entry in json.loads(path.read_text()).get(key, [])]
+
+
+def load_full_colour(directory):
+    """The 24-bit and 32-bit images every leg measured (tools/sizefigures.py full-colour). @req CAP-11"""
+    return figure_entries(directory, "full_colour")
 
 
 def full_colour_notes(entries):
     """One line per full-colour image: its flash and LVGL bytes. Not set against the shipped image: that one carries other apps."""
     return [f"{entry['chip']} linked at {entry['depth']} bits (launcher, lumilang-remote, mqtt-link only): flash {entry['flash']:,} B, "
             f"LVGL {entry['lvgl']:,} B; a level, charged to no flash gate, and not comparable with the shipped image's apps" for entry in entries]
+
+
+def load_android(directory):
+    """The Android app's records the android job left (tools/android_sizes.py): none when it did not run. @req CAP-7"""
+    return figure_entries(directory, "android")
+
+
+def android_view(records, main):
+    """{"at": main's commit of them, "changes": what moved, "libraries": how many, "apk": its bytes}: the libraries against main's published
+    figures, a level when main has none. The APK is a level alone: main's is signed with the release key and carries its broker and update assets."""
+    published = (main or {}).get("android") or {}
+    libraries = [row for row in records if row["metric"] != "apk_file"]
+    apk = next((row["head"] for row in records if row["metric"] == "apk_file"), None)
+    found = {"at": published.get("sha"), "libraries": len({(row["chip"], row["part"]) for row in libraries}), "apk": apk}
+    if not published:
+        return {**found, "changes": libraries}
+    base = [row for row in published["records"] if row["metric"] != "apk_file"]
+    return {**found, "changes": changes(libraries, base, {row["chip"] for row in libraries + base})}
+
+
+def android_lines(view):
+    """The comment's Android section: what moved against main, or its levels when main published none; nothing when the run built none."""
+    if not view:
+        return []
+    title = f"**Android native libraries** ({view['libraries']} libraries, report-only, no gate; APK {view['apk']:,} B, a level)"
+    if view["at"] is None:
+        return ["", title + ": main has published none yet, so these are levels:", "", sizerecords.render(view["changes"])]
+    if not view["changes"]:
+        return ["", title + f": nothing moved against main `{view['at'][:8]}`."]
+    return ["", title + f" against main `{view['at'][:8]}`:", "", sizerecords.render(view["changes"])]
 
 
 def key_of(row):
@@ -416,6 +452,7 @@ def _body(report, cut):
     totals = sum("part" not in row for row in report["changes"])
     lines = [MARKER.format(head=report["head"], base=report["base"] or "none"),
              f"**size report** for `{report['head'][:8]}` against main `{(report['figures_at'] or 'none')[:8]}`", ""] + moved_table(report) + shader_table(report)
+    lines += android_lines(report.get("android"))
     lines += [""] + [f"- **{problem}**" for problem in report["problems"]]
     lines += ["", f"<details><summary>full report: {totals} total(s) and {len(report['changes']) - totals} part(s) moved on "
               f"{len(report['measured'])} measured image(s)</summary>", "",
@@ -500,7 +537,10 @@ def command_report(arguments):
     report["base_branch"] = os.environ.get("GITHUB_BASE_REF") or None   # of the run's event: a later retarget does not rerun CI
     report["problems"], loud = gate(report, labels, body)
     report["full_colour"] = load_full_colour(arguments.figures)
+    android = load_android(arguments.figures)
+    report["android"] = android_view(android, main) if android else None
     report["notes"] = base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
+    report["notes"] += [] if android else ["the Android libraries were not measured: the android job did not run or left no figures"]
     text = comment_body(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -532,6 +572,9 @@ def command_publish(arguments):
     at.update({chip: arguments.sha for chip in measured})
     records += held
     figures = {"schema": SCHEMA, "sha": arguments.sha, "at": dict(sorted(at.items())), "records": sizerecords.order(records)}
+    android = load_android(arguments.figures)
+    if android or previous.get("android"):
+        figures["android"] = {"sha": arguments.sha, "records": sizerecords.order(android)} if android else previous["android"]
     Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
     Path(arguments.out).write_text(json.dumps(figures, indent=0))
     print(f"published the figures of {len(at)} image(s) at {arguments.sha[:12]}: "
@@ -1108,8 +1151,55 @@ def selftest_shader():
     ]
 
 
+def _android(text):
+    """A made-up APK's records: libpanel2x.so with `text` B of code on arm64-v8a, libpanel.so beside it."""
+    rows = [sizerecords.record("android", "apk_file", 9_000_000)]
+    for library, code in (("libpanel.so", 1_000_000), ("libpanel2x.so", text)):
+        rows += [sizerecords.record("android-arm64-v8a", "library_text", code, part=library),
+                 sizerecords.record("android-arm64-v8a", "library_rodata", 200_000, part=library),
+                 sizerecords.record("android-arm64-v8a", "library_file", code + 400_000, part=library)]
+    return rows
+
+
+def _android_published(sizes_file, previous):
+    """(the android entry `publish` writes, its exit code) for one leg file and the previous figures."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "figures").mkdir()
+        (root / "figures" / "sizes-android.json").write_text(json.dumps(sizes_file))
+        (root / "previous.json").write_text(json.dumps(previous))
+        arguments = argparse.Namespace(figures=str(root / "figures"), previous=str(root / "previous.json"), classified_from=None, sha=HEAD,
+                                       out=str(root / "out.json"), cap=str(CAP_FILE))
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = command_publish(arguments)
+        return json.loads((root / "out.json").read_text()).get("android"), code
+
+
+def selftest_android():
+    """The Android libraries against main's: what moved shows base -> head; main publishes them, or carries its older ones. @req CAP-7"""
+    main = {**SELF_MAIN, "android": {"sha": OLDER, "records": _android(1_000_000)}}
+    grown = android_view(_android(1_000_016), main)
+    section = "\n".join(android_lines(grown))
+    unmoved, first = android_view(_android(1_000_000), main), android_view(_android(1_000_000), SELF_MAIN)
+    previous = {"schema": SCHEMA, "sha": BASE, "at": {}, "records": [], "android": {"sha": OLDER, "records": _android(5)}}
+    fresh, carried_over = _android_published({"measured": [], "android": _android(7)}, previous), _android_published({"measured": []}, previous)
+    return [
+        ("a library whose code grew 16 B shows main -> head; its unmoved neighbour does not",
+         [(row["part"], row["metric"], row["delta"]) for row in grown["changes"]]
+         == [("libpanel2x.so", "library_text", 16), ("libpanel2x.so", "library_file", 16)]),
+        ("...in the comment, against main's commit of them, with the APK as a level", "| android-arm64-v8a | library_text | libpanel2x.so | 1,000,000 B | 1,000,016 B | +16 B |"
+         in section and f"against main `{OLDER[:8]}`" in section and "APK 9,000,000 B, a level" in section),
+        ("nothing moved is one line", "nothing moved against main" in android_lines(unmoved)[1]),
+        ("main with no Android figures shows the head's levels", first["at"] is None and "levels" in android_lines(first)[1] and len(first["changes"]) == 6),
+        ("a run with no Android figures shows no Android section", android_lines(None) == []),
+        ("main publishes this push's Android figures at its commit", fresh == ({"sha": HEAD, "records": sizerecords.order(_android(7))}, 0)),
+        ("...and carries the previous ones, with their own commit, when the android job left none", carried_over == (previous["android"], 0)),
+    ]
+
+
 def selftest():
     report, cases = selftest_report()
+    cases += selftest_android()
     cases += (selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
               + selftest_proxy() + selftest_proxy_gate() + selftest_shader())
     bad = [name for name, ok in cases if not ok]
