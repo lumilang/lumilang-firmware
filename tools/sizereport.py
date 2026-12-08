@@ -165,7 +165,18 @@ def android_view(records, main):
     if not published:
         return {**found, "changes": libraries}
     base = [row for row in published["records"] if row["metric"] != "apk_file"]
-    return {**found, "changes": changes(libraries, base, {row["chip"] for row in libraries + base})}
+    moved = changes(libraries, base, {row["chip"] for row in libraries + base})
+    return {**found, "changes": moved, "warnings": android_warnings(moved)}
+
+
+def android_warnings(moved):
+    """One line per library and ABI whose .text plus .rodata grew past FLASH_GO_BYTES against main: a warning, never a failure."""
+    growth = {}
+    for row in moved:
+        if row["metric"] in ("library_text", "library_rodata"):
+            growth[(row["chip"], row["part"])] = growth.get((row["chip"], row["part"]), 0) + row["delta"]
+    return [f"{chip} {library}: .text + .rodata grew {delta:+,} B, over the {FLASH_GO_BYTES} B line (a warning, no gate)"
+            for (chip, library), delta in sorted(growth.items()) if delta > FLASH_GO_BYTES]
 
 
 def android_lines(view):
@@ -177,7 +188,8 @@ def android_lines(view):
         return ["", title + ": main has published none yet, so these are levels:", "", sizerecords.render(view["changes"])]
     if not view["changes"]:
         return ["", title + f": nothing moved against main `{view['at'][:8]}`."]
-    return ["", title + f" against main `{view['at'][:8]}`:", "", sizerecords.render(view["changes"])]
+    return (["", title + f" against main `{view['at'][:8]}`:", ""] + [f"- **{warning}**" for warning in view.get("warnings", [])]
+            + ["", sizerecords.render(view["changes"])])
 
 
 def load_minimal(directory):
@@ -1233,6 +1245,9 @@ def selftest_android():
         ("nothing moved is one line", "nothing moved against main" in android_lines(unmoved)[1]),
         ("main with no Android figures shows the head's levels", first["at"] is None and "levels" in android_lines(first)[1] and len(first["changes"]) == 6),
         ("a run with no Android figures shows no Android section", android_lines(None) == []),
+        ("a library whose .text + .rodata grew 257 B warns in the comment; 256 B and a shrink do not",
+         [len(android_view(_android(1_000_000 + delta), main)["warnings"]) for delta in (257, 256, -900)] == [1, 0, 0]
+         and "**android-arm64-v8a libpanel2x.so: .text + .rodata grew +257 B, over the 256 B line" in "\n".join(android_lines(android_view(_android(1_000_257), main)))),
         ("main publishes this push's Android figures at its commit", fresh == ({"sha": HEAD, "records": sizerecords.order(_android(7))}, 0)),
         ("...and carries the previous ones, with their own commit, when the android job left none", carried_over == (previous["android"], 0)),
     ]
