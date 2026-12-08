@@ -29,6 +29,7 @@ lumilang/, CI-23) is judged on the code of its LumiLang objects, under --objects
 taken as 0, and the `cap` row says so in `basis`. A `cap` row also holds the head's `flash` and `lumilang_objects_code` totals, for against_base. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
 `android` holds the Android app's native libraries per ABI against main's (tools/android_sizes.py, CAP-7): shown, gated by nothing.
+`minimal` holds LumiLang-minimal's three figures per chip against main's (tools/lumilangmin.py, MEA-22): shown, gated by nothing.
 """
 import argparse
 import contextlib
@@ -177,6 +178,42 @@ def android_lines(view):
     if not view["changes"]:
         return ["", title + f": nothing moved against main `{view['at'][:8]}`."]
     return ["", title + f" against main `{view['at'][:8]}`:", "", sizerecords.render(view["changes"])]
+
+
+def load_minimal(directory):
+    """LumiLang-minimal's records the panel legs left (tools/lumilangmin.py measure): none when no leg measured it. @req MEA-22"""
+    return figure_entries(directory, "minimal")
+
+
+def minimal_view(records, main):
+    """{"at": main's commit of them, "rows": each total with main's as its base, "parts": the parts that moved}: main's figure of a
+    chip this run did not measure is not shown, and a chip main has no figure for is a level."""
+    published = (main or {}).get("minimal") or {}
+    chips = {row["chip"] for row in records}
+    base = {key_of(row): row["head"] for row in published.get("records", []) if row["chip"] in chips}
+    rows = [sizerecords.record(row["chip"], row["metric"], row["head"], base=base.get(key_of(row)))
+            for row in records if "part" not in row]
+    parts = [row for row in changes(records, published.get("records", []), chips) if "part" in row] if published else []
+    return {"at": published.get("sha"), "rows": sizerecords.order(rows), "parts": parts}
+
+
+def minimal_published(records, previous, sha):
+    """{"minimal": the entry main publishes}: this push's records at its commit, with main's last figures of a chip it did not measure;
+    the previous entry, with its own commit, when no leg measured any; nothing when there never were any."""
+    if not records:
+        return {"minimal": previous} if previous else {}
+    kept = [row for row in (previous or {}).get("records", []) if row["chip"] not in {new["chip"] for new in records}]
+    return {"minimal": {"sha": sha, "records": sizerecords.order(records + kept)}}
+
+
+def minimal_lines(view):
+    """The comment's LumiLang-minimal section: every total, main -> head, and the parts that moved; nothing when no leg measured it."""
+    if not view:
+        return []
+    against = f" against main `{view['at'][:8]}`" if view["at"] else "; main has published none yet, so these are levels"
+    lines = ["", "**LumiLang-minimal** (the engine and its LVGL alone, lumilang/minimal; report-only, no gate)" + against + ":", "",
+             sizerecords.render(view["rows"])]
+    return lines + (["", sizerecords.render(view["parts"])] if view["parts"] else [])
 
 
 def key_of(row):
@@ -453,6 +490,7 @@ def _body(report, cut):
     lines = [MARKER.format(head=report["head"], base=report["base"] or "none"),
              f"**size report** for `{report['head'][:8]}` against main `{(report['figures_at'] or 'none')[:8]}`", ""] + moved_table(report) + shader_table(report)
     lines += android_lines(report.get("android"))
+    lines += minimal_lines(report.get("minimal"))
     lines += [""] + [f"- **{problem}**" for problem in report["problems"]]
     lines += ["", f"<details><summary>full report: {totals} total(s) and {len(report['changes']) - totals} part(s) moved on "
               f"{len(report['measured'])} measured image(s)</summary>", "",
@@ -539,6 +577,8 @@ def command_report(arguments):
     report["full_colour"] = load_full_colour(arguments.figures)
     android = load_android(arguments.figures)
     report["android"] = android_view(android, main) if android else None
+    minimal = load_minimal(arguments.figures)
+    report["minimal"] = minimal_view(minimal, main) if minimal else None
     report["notes"] = base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
     report["notes"] += [] if android else ["the Android libraries were not measured: the android job did not run or left no figures"]
     text = comment_body(report)
@@ -575,6 +615,7 @@ def command_publish(arguments):
     android = load_android(arguments.figures)
     if android or previous.get("android"):
         figures["android"] = {"sha": arguments.sha, "records": sizerecords.order(android)} if android else previous["android"]
+    figures.update(minimal_published(load_minimal(arguments.figures), previous.get("minimal"), arguments.sha))
     Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
     Path(arguments.out).write_text(json.dumps(figures, indent=0))
     print(f"published the figures of {len(at)} image(s) at {arguments.sha[:12]}: "
@@ -1161,8 +1202,8 @@ def _android(text):
     return rows
 
 
-def _android_published(sizes_file, previous):
-    """(the android entry `publish` writes, its exit code) for one leg file and the previous figures."""
+def _android_published(sizes_file, previous, entry="android"):
+    """(the `entry` (android, minimal) `publish` writes, its exit code) for one leg file and the previous figures."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "figures").mkdir()
@@ -1172,7 +1213,7 @@ def _android_published(sizes_file, previous):
                                        out=str(root / "out.json"), cap=str(CAP_FILE))
         with contextlib.redirect_stdout(io.StringIO()):
             code = command_publish(arguments)
-        return json.loads((root / "out.json").read_text()).get("android"), code
+        return json.loads((root / "out.json").read_text()).get(entry), code
 
 
 def selftest_android():
@@ -1197,9 +1238,35 @@ def selftest_android():
     ]
 
 
+def _minimal(flash, chip="esp32c3"):
+    return [sizerecords.record(chip, "minimal_flash", flash), sizerecords.record(chip, "minimal_flash", flash - 1000, part="LumiLang code"),
+            sizerecords.record(chip, "minimal_flash", 1000, part="LVGL code"), sizerecords.record(chip, "minimal_ram", 11_853)]
+
+
+def selftest_minimal():
+    """LumiLang-minimal's totals show main -> head on every run that measured them; main publishes them and keeps an unmeasured chip's. @req MEA-22"""
+    main = {**SELF_MAIN, "minimal": {"sha": OLDER, "records": _minimal(266_000)}}
+    grown, first = minimal_view(_minimal(266_016), main), minimal_view(_minimal(266_016), SELF_MAIN)
+    section = "\n".join(minimal_lines(grown))
+    previous = {"schema": SCHEMA, "sha": BASE, "at": {}, "records": [], "minimal": {"sha": OLDER, "records": _minimal(5, "esp32s3")}}
+    fresh, carried_over = _android_published({"measured": [], "minimal": _minimal(7)}, previous, "minimal"), _android_published({"measured": []}, previous, "minimal")
+    return [
+        ("a minimal image 16 B larger shows main -> head on its total, and the unmoved RAM with a 0 change",
+         "| esp32c3 | minimal_flash | (total) | 266,000 B | 266,016 B | +16 B |" in section
+         and "| esp32c3 | minimal_ram | (total) | 11,853 B | 11,853 B | +0 B |" in section),
+        ("...and names the part that moved, never the one that did not", [row["part"] for row in grown["parts"]] == ["LumiLang code"]),
+        ("...as report-only, against main's commit of them", "report-only, no gate" in section and f"against main `{OLDER[:8]}`" in section),
+        ("main with no minimal figures shows the head's levels", first["at"] is None and "levels" in minimal_lines(first)[1] and "base" not in first["rows"][0]),
+        ("a run with no minimal figures shows no section", minimal_lines(None) == []),
+        ("main publishes this push's minimal figures and keeps the chip it did not measure",
+         fresh[1] == 0 and fresh[0]["sha"] == HEAD and {row["chip"] for row in fresh[0]["records"]} == {"esp32c3", "esp32s3"}),
+        ("...and carries the previous ones, with their own commit, when no leg measured any", carried_over == (previous["minimal"], 0)),
+    ]
+
+
 def selftest():
     report, cases = selftest_report()
-    cases += selftest_android()
+    cases += selftest_android() + selftest_minimal()
     cases += (selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
               + selftest_proxy() + selftest_proxy_gate() + selftest_shader())
     bad = [name for name, ok in cases if not ok]

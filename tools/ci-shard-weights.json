@@ -93,6 +93,7 @@
   "An image node draws its bytes, or holds its place": 3,
   "An image scales and turns about its centre": 1,
   "An image without e-paper draws colour the same": 40,
+  "The minimal engine draws its document as the full engine does": 60,
   "An inline style is a nameless class after s": 1,
   "An update is kept only once its origin answers": 35,
   "Closed-loop sweeps retarget the short way, from where they are": 150,
