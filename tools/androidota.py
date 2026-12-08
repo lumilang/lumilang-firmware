@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from argparse import Namespace
 from pathlib import Path
 
@@ -35,13 +36,34 @@ LARGEST_BYTES = 256 << 20
 CHUNK_LARGEST = 32768          # android_apk_receive.h's ANDROID_APK_CHUNK_MAX
 STATE_SECONDS = 10
 SIGNER_LINE = re.compile(r"certificate SHA-256 digest: ([0-9a-f]{64})")
+UPDATE_ASSET = "assets/update.txt"
+
+
+def android_home():
+    return Path(os.environ.get("ANDROID_HOME_DIR", "/workspace/.andk"))
 
 
 def apksigner_path():
     """The SDK's apksigner (ANDROID_HOME_DIR as mkapk.py has it), else the one on PATH, else None."""
-    home = Path(os.environ.get("ANDROID_HOME_DIR", "/workspace/.andk"))
-    found = sorted((home / "sdk" / "build-tools").glob("*/apksigner"))
+    found = sorted((android_home() / "sdk" / "build-tools").glob("*/apksigner"))
     return str(found[-1]) if found else shutil.which("apksigner")
+
+
+def apksigner_environment():
+    """The environment with mkapk.py's JDK first on PATH: apksigner is a script that runs `java`."""
+    development_kit = Path(os.environ.get("JAVA_HOME", android_home() / "jdk"))
+    return dict(os.environ, JAVA_HOME=str(development_kit), PATH="%s%s%s" % (development_kit / "bin", os.pathsep, os.environ.get("PATH", "")))
+
+
+def update_refusal(path):
+    """Why the app installed from this APK would look for no update, or None."""
+    with zipfile.ZipFile(path) as archive:
+        line = archive.read(UPDATE_ASSET).decode("utf-8", "replace").strip() if UPDATE_ASSET in archive.namelist() else ""
+    if line.startswith("https://"):
+        return None
+    return ("refused: %s carries no %s with an https:// folder, so the phone would stop looking for updates once it is "
+            "installed. Build it with APK_UPDATE_URL set to the channel's folder (android/README.md, APK_UPDATE_URL)"
+            % (path.name, UPDATE_ASSET))
 
 
 def apk_facts(path, apksigner):
@@ -58,12 +80,17 @@ def apk_facts(path, apksigner):
         return None, "refused: %s does not describe this file (size or SHA-256)" % sidecar.name
     if facts["size"] > LARGEST_BYTES:
         return None, "refused: %d bytes is over the %d the phone takes" % (facts["size"], LARGEST_BYTES)
+    why = update_refusal(path)
+    if why:
+        return None, why
     if not apksigner:
         return None, "refused: apksigner is missing (ANDROID_HOME_DIR/sdk/build-tools or PATH), so the signer cannot be read"
-    ran = subprocess.run([apksigner, "verify", "--print-certs", str(path)], capture_output=True, text=True)
+    ran = subprocess.run([apksigner, "verify", "--print-certs", str(path)], capture_output=True, text=True,
+                         env=apksigner_environment())
     found = SIGNER_LINE.findall(ran.stdout)
     if ran.returncode or len(found) != 1:
-        return None, "refused: %s is not signed with exactly one valid key" % path.name
+        said = (ran.stderr.strip().splitlines() or ["no message"])[-1]
+        return None, "refused: apksigner does not find exactly one valid signer in %s (it said: %s)" % (path.name, said)
     facts["signer"] = found[0]
     return facts, None
 

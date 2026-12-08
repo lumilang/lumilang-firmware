@@ -9,16 +9,19 @@ A sender that sends the wrong APK is invisible from this end: the phone refuses 
 it. So what is held here is the refusal before any byte (no phone state, another signer, not newer, unsigned, a manifest
 that does not describe the file, too large, no apksigner), the chunks being otaflash's own bytes, the manifest going up
 only after every chunk, and the retained messages going once the phone holds the APK or on --clear. The broker is a
-stand-in that plays the phone's up/apk/state; apksigner is a script that reads the "signer" off the file's first line.
+stand-in that plays the phone's up/apk/state; apksigner is a script that runs `java`, found only in ANDROID_HOME_DIR/jdk as
+in a lab, and that "java" reads the signer off the file's name.
 """
 import contextlib
 import hashlib
 import io
 import json
 import os
+import random
 import stat
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,21 +76,28 @@ class Broker:
         self.closed = True
 
 
-def sdk(directory, signer_of):
-    """An ANDROID_HOME_DIR whose apksigner prints `signer_of(first line of the file)`, or fails when that is None."""
+def sdk(directory):
+    """An ANDROID_HOME_DIR whose apksigner, like the real one, runs `java`; only its jdk/bin/java prints a signer: none
+    for a name with "unsigned", another for one with "other"."""
     tool = directory / "sdk" / "build-tools" / "34.0.0" / "apksigner"
-    tool.parent.mkdir(parents=True)
-    tool.write_text("#!/bin/sh\nhead=$(head -c 2 \"$3\")\n"
-                    "case \"$head\" in\n  UN) echo 'DOES NOT VERIFY' >&2; echo 'Signer #1 certificate SHA-256 digest: %s'; exit 1;;\n"
-                    "  C2) echo 'Signer #1 certificate SHA-256 digest: %s';;\n"
-                    "  *) echo 'Signer #1 certificate SHA-256 digest: %s';;\nesac\n" % (SIGNER, "c2" * 32, SIGNER))
-    tool.chmod(tool.stat().st_mode | stat.S_IEXEC)
+    runtime = directory / "jdk" / "bin" / "java"
+    for path, text in ((tool, "#!/bin/sh\nexec java \"$@\"\n"),
+                       (runtime, "#!/bin/sh\ncase \"$3\" in\n  *unsigned*) echo 'DOES NOT VERIFY' >&2; exit 1;;\n"
+                              "  *other*) echo 'Signer #1 certificate SHA-256 digest: %s';;\n"
+                              "  *) echo 'Signer #1 certificate SHA-256 digest: %s';;\nesac\n" % ("c2" * 32, SIGNER))):
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return directory
 
 
-def apk(directory, code, size=70000, tag=b"OK", name="panel-dev"):
-    blob = tag + bytes((position * 7) % 251 for position in range(size - len(tag)))
-    (directory / (name + ".apk")).write_bytes(blob)
+def apk(directory, code, size=70000, name="panel-dev", update="https://example.invalid/store/android/dev\n"):
+    """A zip with `update` as assets/update.txt (none when None) and `size` bytes of incompressible filler."""
+    with zipfile.ZipFile(directory / (name + ".apk"), "w") as archive:
+        if update is not None:
+            archive.writestr("assets/update.txt", update)
+        archive.writestr("filler", random.Random(code).randbytes(size))
+    blob = (directory / (name + ".apk")).read_bytes()
     (directory / (name + ".json")).write_text(json.dumps({
         "versionCode": code, "versionName": "0.1.0", "size": len(blob), "sha256": hashlib.sha256(blob).hexdigest(), "file": name + ".apk"}))
     return directory / (name + ".apk"), blob
@@ -96,6 +106,7 @@ def apk(directory, code, size=70000, tag=b"OK", name="panel-dev"):
 def run(arguments, home):
     Broker.made = []
     os.environ.update(ANDROID_HOME_DIR=str(home), MQTT_HOST="broker.invalid", MQTT_USERNAME="server", MQTT_PASSWORD=PASSWORD)
+    os.environ.pop("JAVA_HOME", None)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
@@ -159,10 +170,13 @@ def refused(what, arguments, home, needle):
 def file_refusals(world):
     base, home, good_path, blob, prefix = world
     Broker.state = {"installed": 100, "held": 0, "signer": SIGNER}
-    other, _ = apk(base, 200, tag=b"C2", name="other")
+    other, _ = apk(base, 200, name="other")
     refused("an APK signed by another key than the phone's", [PHONE, str(other)], home, "signer")
-    unsigned, _ = apk(base, 200, tag=b"UN", name="unsigned")
-    refused("an unsigned APK", [PHONE, str(unsigned)], home, "not signed")
+    unsigned, _ = apk(base, 200, name="unsigned")
+    refused("an unsigned APK, with what apksigner said", [PHONE, str(unsigned)], home, "DOES NOT VERIFY")
+    for what, update in (("no assets/update.txt (built without APK_UPDATE_URL)", None), ("an http:// update folder", "http://example.invalid/\n")):
+        no_updates, _ = apk(base, 200, name="no-updates", update=update)
+        refused("an APK whose app would look for no update: " + what, [PHONE, str(no_updates)], home, "APK_UPDATE_URL")
     liar, _ = apk(base, 200, name="liar")
     liar.with_suffix(".json").write_text(liar.with_suffix(".json").read_text().replace('"size": ', '"size": 1'))
     refused("a manifest that does not describe the file", [PHONE, str(liar)], home, "does not describe")
@@ -203,7 +217,7 @@ def main():
     androidota.STATE_SECONDS = 0.05
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
-        home = sdk(base / "home", None)
+        home = sdk(base / "home")
         good_path, blob = apk(base, 200)
         prefix = "disp/%s/dn/apk/" % PHONE
         Broker.state = {"installed": 100, "held": 0, "signer": SIGNER, "have": 0, "of": 0}
