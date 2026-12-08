@@ -41,7 +41,7 @@ ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilan
                                                                      "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
 GLOBAL, TREE_LOOKS = ENGINE / "lumilang_global.inc", ENGINE / "lumilang_tree_looks.inc"
 TREE_SCROLL = ENGINE / "lumilang_tree_input_scroll.inc"
-TREE = ENGINE / "lumilang_tree.inc"
+TREE, TREE_REFRESH = ENGINE / "lumilang_tree.inc", ENGINE / "lumilang_tree_refresh.inc"
 TREE_BOUND, TREE_TOGGLE = ENGINE / "lumilang_tree_values_bound.inc", ENGINE / "lumilang_tree_toggle.inc"
 TREE_SHAPES, VALUE_USE = ENGINE / "lumilang_tree_shapes.inc", ENGINE / "lumilang_value_use.inc"
 PANEL_GLOBALS, PANEL_TIME = (ROOT / "panel" / "main" / name for name in ("panel_globals.c", "panel_time.h"))
@@ -736,9 +736,24 @@ MUTATIONS = {
         ("and is announced once it is", "and is announced once it is", [
             (LUMILANG, "    if (lumilang_python_ready()) return CAPS_NAMED(", "    if (0) return CAPS_NAMED(")]),
     ],
+    "test_lumilang_python_frame": [
+        ("a script with no timer wakes none", "a script with no timer runs its top level and wakes none", [
+            (PYTHON, "    if (!cap_python_due(now, &wait, &frame)) {", "    if (!cap_python_due(now, &wait, &frame) && 0) {"),
+            (PYTHON, "        lv_timer_set_period(s_python_timer, wait);", "        lv_timer_set_period(s_python_timer, 33);")]),
+        ("every(1000) wakes once a second", "every(1000) wakes 10 times in 10 s", [
+            (PYTHON, "        lv_timer_set_period(s_python_timer, wait);", "        lv_timer_set_period(s_python_timer, 33);")]),
+        ("a newer, shorter every() wakes early", "an every(40) registered at 1000 ms runs at 1040 ms", [
+            (PYTHON, "        lv_timer_set_period(s_python_timer, wait);",
+             "        lv_timer_set_period(s_python_timer, wait < 1000 ? 1000 : wait);")]),
+        ("each drawn frame runs the handler", "each frame drawn runs the handler once", [
+            (TREE_REFRESH, "    if (s_python_hook) s_python_hook(PYTHON_FRAME, NULL);", "    (void) 0;")]),
+        ("a handler at rest asks for no frame", "a handler that changed nothing asks for no frame", [
+            (PYTHON, "        if (cap_python_frame(lv_tick_get())) python_arm();",
+             "        if (cap_python_frame(lv_tick_get())) python_arm(), surface_frame_request();")]),
+    ],
     "test_lumilang_cc": [
         ("a source naming no test macro is one object", "is one object for every test", [
-            (LUMILANG_CC, "    made = _object(source, [flag for flag in flags if flag not in private])", "    made = _object(source, flags)")]),
+            (LUMILANG_CC, "    made = _object(source, shared)", "    made = _object(source, flags)")]),
         ("a test's macros reach only the sources that name them", "a source naming one is built with the test's flags", [
             (LUMILANG_CC, "    return _object(source, flags) if _names_any(", "    return _object(source, flags) if False and _names_any(")]),
         ("an unlisted deprecated call fails", "no row lists fails", [

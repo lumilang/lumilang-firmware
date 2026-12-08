@@ -65,6 +65,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)   // namecheck: ok 
     for (int frame = 0; frame < 4 && cap_python_running(); frame++) {
         s_now += 100;
         cap_python_tick(s_now);
+        cap_python_frame(s_now);   /* on_frame() too @req PLG-182 */
     }
     cap_python_stop();
     return 0;

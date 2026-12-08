@@ -11,9 +11,9 @@
 #define CAP_PYTHON_NESTING_MAX       48u   /* parse nodes one inside another; past it a source is not compiled */
 #define CAP_PYTHON_HEAP_BYTES     65536u   /* the interpreter's fixed heap, from PSRAM */
 #define CAP_PYTHON_START_BUDGET_MS  200u   /* the script's top level */
-#define CAP_PYTHON_CALL_BUDGET_MS    20u   /* one on() or every() handler */
+#define CAP_PYTHON_CALL_BUDGET_MS    20u   /* one on(), every() or on_frame() handler */
 #define CAP_PYTHON_STALL_MS          1000u  /* the caller waits this long past a job's budget; then the script is off until restart */
-#define CAP_PYTHON_FRAME_MS          33u   /* every()'s floor: the frame cadence */
+#define CAP_PYTHON_EVERY_MIN_MS      33u   /* every()'s shortest period: past one handler's budget, so a timer leaves the renderer time */
 #define CAP_PYTHON_TIMERS_MAX         8u
 #define CAP_PYTHON_VERBS_MAX         16u
 #define CAP_PYTHON_WRITES_MAX        16u   /* distinct keys one handler sets */
@@ -23,6 +23,7 @@
 #define CAP_PYTHON_LITERAL_MAX       1024u /* a dev session's lumilang.set value as JSON text, its NUL apart @req PLG-120 */
 #define CAP_PYTHON_VERB_BYTES        32u
 #define CAP_PYTHON_REPORT_BYTES     192u
+_Static_assert(CAP_PYTHON_EVERY_MIN_MS > CAP_PYTHON_CALL_BUDGET_MS, "a timer's handler ends before it is due again");
 
 /* UNREADABLE: present, but an object, an array or a string past CAP_PYTHON_LITERAL_BYTES. */
 typedef enum { CAP_PYTHON_NONE, CAP_PYTHON_NUMBER, CAP_PYTHON_TRUTH, CAP_PYTHON_TEXT, CAP_PYTHON_UNREADABLE } cap_python_kind_t;
@@ -71,6 +72,13 @@ bool cap_python_verb(const char *verb);
 
 /* Every every() handler due at `now_ms` run; true while the script has timers. */
 bool cap_python_tick(uint32_t now_ms);
+
+/* When the script next wants the renderer: true and `wait_ms` until its earliest every() handler is due (0: due now),
+ * false for none; `frame`: an on_frame() handler not yet run asks for a frame. @req PLG-182 */
+bool cap_python_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame);
+
+/* The on_frame() handler run before a frame is drawn, told the ms since the frame before; false: none ran. @req PLG-182 */
+bool cap_python_frame(uint32_t now_ms);
 
 /* The last refusal, stop or bound met, as the log line said it; "" for none. */
 const char *cap_python_report(void);

@@ -1,7 +1,7 @@
-/* @req PLG-102 @req PLG-136
+/* @req PLG-102 @req PLG-136 @req PLG-182
  *
  * The `python` capability, real interpreter and all, against a fake renderer's state: set and get,
- * every(), on(verb), emit, a budget overrun, the nesting bound, text the screen could not read and the bounds
+ * every() and its due time, on_frame(), on(verb), emit, a budget overrun, the nesting bound, text the screen could not read and the bounds
  * that refuse; then a failed MicroPython check, one per process (`--fault <case>`), since the second in a boot
  * aborts. Built and run by test_cap_python.py.
  */
@@ -97,8 +97,60 @@ static void test_every(void)
     check(!strcmp(literal_of("ticks"), "1"), "every(100) ran at 100 ms");
     cap_python_tick(1200);
     check(!strcmp(literal_of("ticks"), "2"), "and again at 200 ms");
-    check(start("lumilang.every(5, lambda: lumilang.set(fast=1))\n"), "every() under the frame floor starts");
-    check(strstr(cap_python_report(), "floored to 33 ms") != NULL, "every(5) is floored to the frame, and said");
+    check(start("lumilang.every(5, lambda: lumilang.set(fast=1))\n"), "every() under its shortest period starts");
+    check(strstr(cap_python_report(), "raised to 33 ms") != NULL, "every(5) is raised to 33 ms, and said");
+}
+
+/* The renderer sleeps until the earliest every() is due, one registered later included. @req PLG-182 */
+static void test_due(void)
+{
+    uint32_t wait = 0;
+    bool frame = true;
+    s_now = 1000;
+    check(start("lumilang.on('soon', lambda: lumilang.every(40, lambda: lumilang.set(soon=1)))\n") &&
+          !cap_python_due(s_now, &wait, &frame) && !frame, "a script with no every() wants no wake");
+    check(start("def soon():\n"
+                "    lumilang.every(40, lambda: lumilang.set(soon=lumilang.uptime()))\n"
+                "lumilang.every(1000, lambda: lumilang.set(slow=lumilang.uptime()))\n"
+                "lumilang.on('soon', soon)\n"), "a script with every(1000) starts");
+    check(cap_python_due(1250, &wait, &frame) && wait == 750 && !frame, "every(1000) is due in 750 ms at 250 ms");
+    s_now = 1300;
+    check(cap_python_verb("soon") && cap_python_due(1300, &wait, &frame) && wait == 40, "an every(40) registered later is due first");
+    cap_python_tick(s_now = 1340);
+    check(!strcmp(literal_of("soon"), "1340") && state_find("slow") < 0, "it ran at its due time, the longer one not yet");
+    check(cap_python_due(1340, &wait, &frame) && wait == 40, "and is due again a period on");
+    check(cap_python_due(2100, &wait, &frame) && wait == 0, "a due time passed waits 0 ms");
+    cap_python_stop();
+    check(!cap_python_due(2100, &wait, &frame), "a stopped script wants no wake");
+}
+
+/* on_frame(): run once a frame, told the ms since the frame before. @req PLG-182 */
+static void test_on_frame(void)
+{
+    uint32_t wait = 0;
+    bool frame = false;
+    s_now = 1000;
+    check(!cap_python_frame(1000), "no script runs no frame handler");
+    check(start("lumilang.set(frames=0)\n") && !cap_python_frame(1000), "a script with no on_frame() runs nothing on a frame");
+    check(start("frames = 0\n"
+                "def step(ms):\n"
+                "    global frames\n"
+                "    frames += 1\n"
+                "    lumilang.set(frames=frames, since=ms)\n"
+                "lumilang.on_frame(step)\n"
+                "lumilang.on('off', lambda: lumilang.on_frame(None))\n"), "a script with on_frame() starts");
+    check(!cap_python_due(1000, &wait, &frame) && frame, "a new frame handler asks for a frame, with no timer");
+    check(cap_python_frame(1016) && !strcmp(literal_of("frames"), "1") && !strcmp(literal_of("since"), "0"),
+          "the first frame runs it told 0 ms");
+    check(!cap_python_due(1016, &wait, &frame) && !frame, "once run it asks for no frame itself");
+    check(cap_python_frame(1049) && !strcmp(literal_of("since"), "33"), "the next frame tells it the 33 ms between them");
+    check(cap_python_frame(1149) && !strcmp(literal_of("frames"), "3") && !strcmp(literal_of("since"), "100"),
+          "a slower frame tells it so");
+    check(cap_python_verb("off") && !cap_python_frame(1200) && !strcmp(literal_of("frames"), "3"), "on_frame(None) removes it");
+    check(start("lumilang.on_frame(5)\n") == false && strstr(cap_python_report(), "callable or None") != NULL,
+          "a handler that is not callable is refused, and said");
+    check(start("lumilang.on_frame(lambda: lumilang.set(none=1))\n") && cap_python_frame(1300) && !cap_python_running(),
+          "a handler that takes no argument raises, and the script stops");
 }
 
 static void test_on_verb(void)
@@ -518,7 +570,7 @@ static void test_play(const char *path, int frames)
     snprintf(first, sizeof first, "%s", literal_of("by"));
     int moved = 0;
     for (int frame = 0; frame < frames && cap_python_running(); frame++) {
-        s_now += CAP_PYTHON_FRAME_MS;
+        s_now += CAP_PYTHON_EVERY_MIN_MS;
         cap_python_tick(s_now);
         if (frame == 50) cap_python_verb("flap");
         moved += strcmp(first, literal_of("by")) != 0;
@@ -547,6 +599,8 @@ int main(int count, char **arguments)
     test_set_and_get();
     test_set_numbers();
     test_every();
+    test_due();
+    test_on_frame();
     test_on_verb();
     test_budget();
     test_refusals();

@@ -55,6 +55,20 @@ bool cap_python_tick(uint32_t now_ms)
     return false;
 }
 
+bool cap_python_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame)
+{
+    (void) now_ms;
+    *wait_ms = 0;
+    *frame = false;
+    return false;
+}
+
+bool cap_python_frame(uint32_t now_ms)
+{
+    (void) now_ms;
+    return false;
+}
+
 const char *cap_python_report(void) { return s_report; }
 
 static uint8_t s_network[32];

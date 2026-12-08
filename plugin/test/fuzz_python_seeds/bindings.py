@@ -9,3 +9,4 @@ def tap():
 lumilang.on('tap', tap)
 lumilang.on('a', lambda: lumilang.emit('a'))
 lumilang.every(50, lambda: lumilang.set(t=lumilang.uptime(), h=lumilang.get('h'), q=lumilang.get('q'), u=lumilang.get('t')))
+lumilang.on_frame(lambda ms: lumilang.set(ms=ms, n=lumilang.get('n')))

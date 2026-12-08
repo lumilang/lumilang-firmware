@@ -27,6 +27,8 @@
     "cap_python_running",
     "cap_python_verb",
     "cap_python_tick",
+    "cap_python_due",
+    "cap_python_frame",
     "cap_python_report",
     "cap_python_lend_network",
     "cap_python_no_memory"

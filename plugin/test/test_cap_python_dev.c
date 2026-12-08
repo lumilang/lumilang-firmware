@@ -1371,7 +1371,7 @@ static void case_lumilang(void)
     run_script("f2", "import lumilang\nprint(lumilang.get('big'), type(lumilang.get('big')) is int)\nlumilang.every(5, lambda: 1 / 0)\n",
                NULL, 1, 3000);
     ok(out_has("1073741823 True\n"), "a whole number up to 2^30 reads as an int, as a document's script reads it");
-    ok(out_has("every(5) floored to 33 ms, the frame cadence\n"), "every() under the frame floor is floored and said");
+    ok(out_has("every(5) raised to 33 ms, its shortest period\n"), "every() under its shortest period is raised and said");
 }
 
 static void case_render(void)

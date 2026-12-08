@@ -166,7 +166,10 @@ def _shared_object(source, flags, private):
     """`source` built with `flags` less a test's `private` ones, one object for every test, unless a file it read names
     one of their macros; then with them all."""
     macros = [flag[2:].split("=", 1)[0] for flag in private if flag.startswith("-D")]
-    made = _object(source, [flag for flag in flags if flag not in private])
+    shared = list(flags)
+    for flag in private:   # one copy each: a test's -I may name a directory the base flags name too
+        shared.remove(flag)
+    made = _object(source, shared)
     return _object(source, flags) if _names_any(made.with_suffix(".d"), macros) else made
 
 
@@ -268,9 +271,10 @@ def build_records():
     return 0
 
 
-def run(name, doc, env=None, cflags=(), records=False):   # namecheck: ok cflags, as object_flags
+def run(name, doc, env=None, cflags=(), records=False, extra=()):   # namecheck: ok cflags, as object_flags
     """Build `name`.c with the panel and run it; `env` overlays the child's,
-    `cflags` are added to the compile line (a -Wl, flag to the link alone), `records` builds it on the records build.
+    `cflags` are added to the compile line (a -Wl, flag to the link alone), `records` builds it on the records build,
+    `extra` (source, its own flags) pairs are compiled and linked beside them.
     None: argv asked for help or `--where`, which it printed instead, so the caller has nothing to check."""
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
@@ -296,7 +300,7 @@ def run(name, doc, env=None, cflags=(), records=False):   # namecheck: ok cflags
         library = harness.build_lvgl(quiet=True)
         link = [str(library), f"-Wl,-rpath,{library.parent}"]
     try:
-        objects = _built(build, srcs)
+        objects = _built(build, srcs) + _built(lambda pair: _object(pair[0], [*flags, *pair[1]]), list(extra))
     except subprocess.CalledProcessError as error:
         return error.returncode
     out = Path(tempfile.mkdtemp(prefix=f"{name}-")) / name

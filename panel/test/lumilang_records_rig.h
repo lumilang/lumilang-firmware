@@ -25,6 +25,14 @@ int rig_inv_areas(void);
 bool rig_inv_area(int index, int32_t corners[4]);
 /* The clock at `ms` (never back), LVGL's timers run up to it in 5 ms steps, then a frame drawn. */
 void rig_run(uint32_t ms);
+/* LVGL's timers run as a pump that sleeps until their next deadline runs them, the clock jumping there, up to `ms`; the
+ * passes it took. */
+int rig_pump(uint32_t ms);
+/* Frames begun on this display since its boot; the period its refresh runs at; hidden as the Android panel hides it
+ * (its refresh period out of reach), or shown again with a frame due at once. */
+int rig_frames(void);
+uint32_t rig_refresh_period(void);
+void rig_hide(bool hidden);
 /* From now on each frame takes `ms` more to draw on the test clock (0: no longer). */
 void rig_slow_draws(uint32_t ms);
 /* The clock's present tick. */

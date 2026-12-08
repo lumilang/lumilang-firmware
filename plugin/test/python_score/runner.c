@@ -11,6 +11,7 @@
 #include "python_fake_state.h"
 
 #define VERB_LIST_BYTES 1024
+#define FRAME_MS 33u   /* a 30 Hz screen: every() checked and on_frame() run once a frame */
 
 static void fake_redraw(void) {}
 
@@ -45,8 +46,9 @@ static void run_app(const char *verb_list, int frames)
 {
     char verbs[VERB_LIST_BYTES];
     for (int frame = 0; frame < frames && cap_python_running(); frame++) {
-        s_now += CAP_PYTHON_FRAME_MS;
+        s_now += FRAME_MS;
         cap_python_tick(s_now);
+        cap_python_frame(s_now);
         if (frame != 10 && frame != 100) continue;
         snprintf(verbs, sizeof verbs, "%s", verb_list);
         for (char *verb = strtok(verbs, ","); verb && cap_python_running(); verb = strtok(NULL, ",")) cap_python_verb(verb);

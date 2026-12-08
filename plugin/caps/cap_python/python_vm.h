@@ -40,6 +40,9 @@ bool python_vm_running(void);     /* up, and no handler failed since */   // nam
 bool python_vm_serving(void);     /* running, with a timer or a verb handler */   // namecheck: ok python_vm.c's prefix
 bool python_vm_verb(const char *verb);
 bool python_vm_tick(uint32_t now_ms);
+bool python_vm_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame);   /* as cap_python_due(); reads no VM state */   // namecheck: ok python_vm.c's prefix
+bool python_vm_frame_handled(void);       /* running, with an on_frame() handler */   // namecheck: ok python_vm.c's prefix
+bool python_vm_frame(uint32_t now_ms);    /* false: no handler, or it failed */   // namecheck: ok python_vm.c's prefix
 bool python_vm_has_timers(void);
 uint32_t python_vm_handlers_run(void);   /* every handler and top level since boot */
 bool python_vm_between_calls(void);   /* no handler runs: every live object is reachable from the roots */

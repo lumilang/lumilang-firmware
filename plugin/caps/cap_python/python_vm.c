@@ -23,6 +23,7 @@
 /* The handlers live in the VM state, so the collector finds them and mp_deinit() drops them. */
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_verbs);
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_timers);
+MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_frame);
 
 static const python_route_t *s_route = &PYTHON_DOCUMENT_ROUTE;
 static bool s_up;        /* mp_init() ran and mp_deinit() has not */
@@ -30,6 +31,8 @@ static bool s_running;   /* up, and no handler failed since */
 static bool s_between;   /* see python_vm_between_calls() */
 static uint32_t s_handlers_run;
 static struct { uint32_t period, due; } s_timer_times[CAP_PYTHON_TIMERS_MAX];
+static unsigned s_timer_count;   /* s_timer_times' rows in use, read by the renderer between calls */
+static struct { bool handled, owed; uint32_t last_ms; } s_frame;   /* on_frame(): set, not yet run, its last run */
 
 /* An exception's traceback as one line, its tail kept: the innermost frame and the error. */
 typedef struct { char *text; size_t used, room; } text_sink_t;
@@ -52,8 +55,9 @@ static void exception_text(mp_obj_t exception, char *out, size_t room)
     mp_obj_print_exception(&print, exception);
 }
 
-/* `fun` run under `budget` ms; false when it raised, ran past the budget or was stopped, and the route told. */
-static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
+/* `handler` run under `budget` ms, given `argument` unless it is MP_OBJ_NULL; false when it raised, ran past the budget
+ * or was stopped, and the route told. */
+static bool call_guarded(mp_obj_t handler, mp_obj_t argument, uint32_t budget, const char *what)
 {
     nlr_buf_t *outer = nlr_get_abort();   /* the run's, restored so the error's printing stays stoppable */
     nlr_buf_t nlr;
@@ -62,7 +66,8 @@ static bool call_guarded(mp_obj_t fun, uint32_t budget, const char *what)
         nlr_set_abort(&nlr);
         s_route->begin(budget);
         s_handlers_run++;
-        mp_call_function_0(fun);
+        if (argument == MP_OBJ_NULL) mp_call_function_0(handler);
+        else mp_call_function_1(handler, argument);
         nlr_set_abort(outer);
         nlr_pop();
         return true;
@@ -198,18 +203,30 @@ static mp_obj_t lumilang_every(mp_obj_t milliseconds, mp_obj_t handler)
     if (count >= CAP_PYTHON_TIMERS_MAX)
         mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("every: %d timers is the bound"), (int) CAP_PYTHON_TIMERS_MAX);
     if (!mp_obj_is_callable(handler)) mp_raise_TypeError(MP_ERROR_TEXT("every: the handler is callable"));
-    if (period < (mp_int_t) CAP_PYTHON_FRAME_MS) {
-        char floored[64];
-        snprintf(floored, sizeof floored, "every(%ld) floored to %u ms, the frame cadence", (long) period, CAP_PYTHON_FRAME_MS);
+    if (period < (mp_int_t) CAP_PYTHON_EVERY_MIN_MS) {
+        char floored[72];
+        snprintf(floored, sizeof floored, "every(%ld) raised to %u ms, its shortest period", (long) period, CAP_PYTHON_EVERY_MIN_MS);
         s_route->say(floored);
-        period = CAP_PYTHON_FRAME_MS;
+        period = CAP_PYTHON_EVERY_MIN_MS;
     }
     s_timer_times[count].period = (uint32_t) period;
     s_timer_times[count].due = s_route->now_ms() + (uint32_t) period;
     mp_obj_list_append(MP_STATE_VM(lumilang_timers), handler);
+    s_timer_count = count + 1;
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_2(python_lumilang_every_obj, lumilang_every);
+
+/* on_frame(handler), or on_frame(None) to stop; the document's interpreter only. @req PLG-182 */
+static mp_obj_t lumilang_on_frame(mp_obj_t handler)
+{
+    bool handled = handler != mp_const_none;
+    if (handled && !mp_obj_is_callable(handler)) mp_raise_TypeError(MP_ERROR_TEXT("on_frame: the handler is callable or None"));
+    MP_STATE_VM(lumilang_frame) = handled ? handler : MP_OBJ_NULL;
+    s_frame.handled = s_frame.owed = handled;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(lumilang_on_frame_obj, lumilang_on_frame);
 
 /* emit(verb, value=None). */
 static mp_obj_t lumilang_emit(size_t count, const mp_obj_t *arguments)
@@ -241,6 +258,7 @@ MP_DEFINE_CONST_FUN_OBJ_0(python_lumilang_uptime_obj, lumilang_uptime);
 
 static const mp_rom_map_elem_t lumilang_module_globals_table[] = {
     PYTHON_LUMILANG_CORE_ENTRIES
+    { MP_ROM_QSTR(MP_QSTR_on_frame), MP_ROM_PTR(&lumilang_on_frame_obj) },
 };
 static MP_DEFINE_CONST_DICT(lumilang_module_globals, lumilang_module_globals_table);
 
@@ -360,6 +378,9 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
     mp_init();
     MP_STATE_VM(lumilang_verbs) = mp_obj_new_dict(0);
     MP_STATE_VM(lumilang_timers) = mp_obj_new_list(0, NULL);
+    MP_STATE_VM(lumilang_frame) = MP_OBJ_NULL;
+    s_timer_count = 0;
+    memset(&s_frame, 0, sizeof s_frame);
     /* `import lumilang` and the bare name both find this route's module. */
     mp_obj_t module = MP_OBJ_FROM_PTR(route->module);
     mp_obj_dict_store(MP_OBJ_FROM_PTR(&MP_STATE_VM(mp_loaded_modules_dict)), MP_OBJ_NEW_QSTR(MP_QSTR_lumilang), module);
@@ -380,15 +401,18 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
         return false;
     }
     if (compiled) compiled();
-    return call_guarded(top, CAP_PYTHON_START_BUDGET_MS, "the script's top level");
+    return call_guarded(top, MP_OBJ_NULL, CAP_PYTHON_START_BUDGET_MS, "the script's top level");
 }
 
 void python_vm_stop(void)
 {
     if (!s_up) return;
     s_up = s_running = false;
+    s_timer_count = 0;
+    s_frame.handled = s_frame.owed = false;
     MP_STATE_VM(lumilang_verbs) = MP_OBJ_NULL;
     MP_STATE_VM(lumilang_timers) = MP_OBJ_NULL;
+    MP_STATE_VM(lumilang_frame) = MP_OBJ_NULL;
     mp_deinit();
 }
 
@@ -401,7 +425,7 @@ bool python_vm_verb(const char *verb)
     if (!handler) return false;
     char what[CAP_PYTHON_VERB_BYTES + 12];
     snprintf(what, sizeof what, "on(\"%s\")", verb);
-    return call_guarded(handler->value, CAP_PYTHON_CALL_BUDGET_MS, what);
+    return call_guarded(handler->value, MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, what);
 }
 
 /* @cost O(timers) per tick; timers <= CAP_PYTHON_TIMERS_MAX */
@@ -421,8 +445,35 @@ bool python_vm_tick(uint32_t now_ms)
         snprintf(what, sizeof what, "every(%u)", (unsigned) period);
         collect_between();
         mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
-        if (!call_guarded(handlers[timer], CAP_PYTHON_CALL_BUDGET_MS, what)) return false;
+        if (!call_guarded(handlers[timer], MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, what)) return false;
         if (s_running) mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
     }
     return python_vm_has_timers();
+}
+
+/* @cost O(timers) per call; timers <= CAP_PYTHON_TIMERS_MAX */
+bool python_vm_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame)   // namecheck: ok python_vm.c's prefix
+{
+    *frame = s_running && s_frame.owed;
+    unsigned timers = s_running ? s_timer_count : 0;
+    int32_t shortest_wait = INT32_MAX;
+    for (unsigned timer = 0; timer < timers; timer++) {
+        int32_t wait = (int32_t) (s_timer_times[timer].due - now_ms);
+        if (wait < shortest_wait) shortest_wait = wait;
+    }
+    *wait_ms = shortest_wait < 0 ? 0 : (uint32_t) shortest_wait;
+    return timers > 0;
+}
+
+bool python_vm_frame_handled(void) { return s_running && s_frame.handled; }   // namecheck: ok python_vm.c's prefix
+
+bool python_vm_frame(uint32_t now_ms)   // namecheck: ok python_vm.c's prefix
+{
+    if (!python_vm_frame_handled()) return false;
+    uint32_t since = s_frame.owed ? 0 : now_ms - s_frame.last_ms;
+    s_frame.owed = false;
+    s_frame.last_ms = now_ms;
+    collect_between();
+    return call_guarded(MP_STATE_VM(lumilang_frame), MP_OBJ_NEW_SMALL_INT((mp_int_t) (since & 0x3FFFFFFFu)), CAP_PYTHON_CALL_BUDGET_MS,
+                        "on_frame()");
 }

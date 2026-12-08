@@ -6,7 +6,8 @@
 
 #include "lvgl.h"
 #include "core/lv_global.h"
-#include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
+#include "misc/lv_anim_private.h"
+#include "misc/lv_timer_private.h"   /* the refresh timer's period */   /* the running list: a sweep's frames taken by hand */
 #include "lumilang.h"
 #include "lumilang_colors.h"
 #include "lumilang_icons.h"
@@ -39,10 +40,26 @@ static void area_marked(lv_event_t *event)
     s_marked++;
 }
 
+static int s_frames;
+static uint32_t s_shown_period;
+
 static void slow_draw(lv_event_t *event)
 {
     (void) event;
+    s_frames++;
     s_now += s_slow;
+}
+
+int rig_frames(void) { return s_frames; }
+
+uint32_t rig_refresh_period(void) { return lv_display_get_refr_timer(s_display)->period; }
+
+void rig_hide(bool hidden)
+{
+    lv_timer_t *refresh = lv_display_get_refr_timer(s_display);
+    if (hidden) s_shown_period = refresh->period;
+    lv_timer_set_period(refresh, hidden ? UINT32_MAX / 2 : s_shown_period);
+    if (!hidden) lv_timer_ready(refresh);
 }
 
 void rig_slow_draws(uint32_t ms) { s_slow = ms; }
@@ -76,6 +93,7 @@ void rig_boot(int32_t width, int32_t height)
         setvbuf(stdout, NULL, _IONBF, 0);   /* else its buffer is malloc'd at the first print, inside a memory read */
     }
     if (s_display) lv_display_delete(s_display);
+    s_frames = 0;
     free(s_pixels);
     uint32_t bytes = (uint32_t) width * (uint32_t) height * 2u;
     s_pixels = malloc(bytes);
@@ -112,6 +130,19 @@ void rig_run(uint32_t ms)
     lumilang_refresh_now();
     s_asked = 0;
     s_asked_from = lumilang_frames_asked_debug();
+}
+
+int rig_pump(uint32_t ms)
+{
+    int passes = 0;
+    for (;;) {
+        uint32_t next = lv_timer_handler();   /* LV_NO_TIMER_READY: nothing is due, ever */
+        passes++;
+        if (next >= ms - s_now) break;
+        s_now += next ? next : 1;   /* a pump never spins: a timer due at once waits a tick */
+    }
+    s_now = ms > s_now ? ms : s_now;
+    return passes;
 }
 
 static bool row_of(bool top, const char *id, lumilang_dump_record_t *row)

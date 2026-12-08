@@ -24,6 +24,8 @@
 #define cap_python_running doc_python_running
 #define cap_python_verb doc_python_verb
 #define cap_python_tick doc_python_tick
+#define cap_python_due doc_python_due
+#define cap_python_frame doc_python_frame
 #define python_budget_poll doc_python_budget_poll
 #define cap_python_report doc_python_report
 const char *doc_python_report(void);
@@ -32,6 +34,8 @@ void doc_python_stop(void);
 bool doc_python_running(void);
 bool doc_python_verb(const char *verb);
 bool doc_python_tick(uint32_t now_ms);
+bool doc_python_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame);
+bool doc_python_frame(uint32_t now_ms);
 void doc_python_budget_poll(void);
 #endif
 
@@ -218,7 +222,7 @@ const char *python_document_emit(const char *verb, const double *value)
 
 /* ------------------------------------------------------- the interpreter's stack -- */
 
-typedef enum { JOB_START, JOB_STOP, JOB_VERB, JOB_TICK } job_kind_t;
+typedef enum { JOB_START, JOB_STOP, JOB_VERB, JOB_TICK, JOB_FRAME } job_kind_t;
 static struct {
     job_kind_t kind;
     const char *text;
@@ -238,6 +242,7 @@ static void run_job(void)
         case JOB_STOP:  python_vm_stop(); break;
         case JOB_VERB:  s_job.result = python_vm_verb(s_job.text); break;
         case JOB_TICK:  s_job.result = python_vm_tick(s_job.now_ms); break;
+        case JOB_FRAME: s_job.result = python_vm_frame(s_job.now_ms); break;
         }
         python_run_leave();
         nlr_pop();
@@ -626,6 +631,23 @@ bool cap_python_tick(uint32_t now_ms)
     run_and_apply(true);
     return s_job.result;
 }
+
+/* @req PLG-182 */
+bool cap_python_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame)
+{
+    *frame = false;
+    return cap_python_running() && python_vm_due(now_ms, wait_ms, frame);
+}
+
+/* Every frame calls it: with no handler it dispatches nothing. @req PLG-182 */
+bool cap_python_frame(uint32_t now_ms)
+{
+    if (!cap_python_running() || !python_vm_frame_handled()) return false;
+    s_job.kind = JOB_FRAME;
+    s_job.now_ms = now_ms;
+    run_and_apply(false);
+    return true;
+}
 #if CAP_PYTHON_SESSION
 
 /* ------------------------------------------------------------- the session's seams -- @req DEV-49 @req PLG-124 */
@@ -634,6 +656,8 @@ bool cap_python_tick(uint32_t now_ms)
 #undef cap_python_running
 #undef cap_python_verb
 #undef cap_python_tick
+#undef cap_python_due
+#undef cap_python_frame
 #undef python_budget_poll
 #undef cap_python_report
 
@@ -747,7 +771,7 @@ bool cap_python_verb(const char *verb)
 /* The interpreter is one, so the document runs only while no session owns it. */
 bool cap_python_running(void) { return python_app_running() || s_doc_waiting || (!python_dev_owns_vm() && doc_python_running()); }
 
-/* The frame timer: an app's sets applied here while it runs. */
+/* The script's timer: an app's sets applied here while it runs. */
 bool cap_python_tick(uint32_t now_ms)
 {
     if (python_app_running()) {
@@ -759,6 +783,28 @@ bool cap_python_tick(uint32_t now_ms)
     bool timers = doc_python_tick(now_ms);
     python_dev_doc_leave();
     return timers;
+}
+
+/* An app's worker sets keys on its own task, which cannot wake the renderer's timer: the renderer asks this often. */
+#define APP_POLL_MS 33u
+
+bool cap_python_due(uint32_t now_ms, uint32_t *wait_ms, bool *frame)
+{
+    *frame = false;
+    *wait_ms = APP_POLL_MS;
+    if (python_app_running() || s_doc_waiting) return true;
+    if (!python_dev_doc_enter()) return false;
+    bool timed = doc_python_due(now_ms, wait_ms, frame);
+    python_dev_doc_leave();
+    return timed;
+}
+
+bool cap_python_frame(uint32_t now_ms)
+{
+    if (!python_dev_doc_enter()) return false;
+    bool ran = doc_python_frame(now_ms);
+    python_dev_doc_leave();
+    return ran;
 }
 
 void python_budget_poll(void)
