@@ -38,3 +38,7 @@ CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
 
 # @req HW-107: every touch driver board_io has, on every chip, for boards nobody has listed.
 CONFIG_BOARD_IO_TOUCH_SPI=y
+
+# @req CI-59: no date, time or build path in the image, so the same inputs build the same bytes and ELF sha256.
+CONFIG_APP_REPRODUCIBLE_BUILD=y
+CONFIG_APP_COMPILE_TIME_DATE=n

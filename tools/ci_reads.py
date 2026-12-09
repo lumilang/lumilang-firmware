@@ -56,6 +56,8 @@ DECLARED = {
     # build.yml names it and ci_when reads build.yml as text, so every gated job would reach its band and probe documents; only the os-e2e step runs it (its ci_when paths).
     "lumilang/test_full_colour.py": (),
     "lumilang/full_colour_golden.json": (),
+    # It hashes the probe's inputs as bytes and runs none of them, so what those inputs name is no read of the probe job.
+    "tools/probe_version.py": ("tools/firstflash.py",),
     # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
     "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
     "tools/localgate_scope.py": (),
