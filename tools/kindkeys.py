@@ -126,7 +126,7 @@ PENDING_CELLS = {}   # the same, for one cell: a `kind.place.key` pattern (fnmat
 # Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
 PROBES = {
     "align": ["center", "end"], "justify": ["center", "end", "space-between"], "wrap": [True], "gap": [12],
-    "padding": [10], "columns": [2], "span": [2], "scroll": ["y", "x"], "scroll-snap": ["child"],
+    "padding": [10], "columns": [2], "span": [2], "scroll": ["y", "x"], "scroll-snap": ["child"], "overscroll": ["bounce"],
     "width": [60, "fill"], "height": [40, "fill"], "min-width": [200, 290], "min-height": [150],
     "shadow-x": [6], "shadow-y": [6], "shadow-blur": [4], "shadow-spread": [4], "shadow-color": ["accent"], "shadow-opacity": [90],
     "max-width": [30], "max-height": [8], "grow": [1],
@@ -167,7 +167,7 @@ PROBES = {
 # Keys that change nothing alone: each is probed beside these, written in the plain drawing too.
 COMPANIONS = {
     **{key: [{"shadow-x": 6}] for key in ("shadow-blur", "shadow-spread", "shadow-color", "shadow-opacity")},   # a shadow under its node shows nothing
-    "scroll-snap": [{"scroll": "y"}], "wrap": [{"gap": 50}], "transition-duration": [{"transition-property": "opacity"}],
+    "scroll-snap": [{"scroll": "y"}], "overscroll": [{"scroll": "y"}], "wrap": [{"gap": 50}], "transition-duration": [{"transition-property": "opacity"}],
     "background-opacity": [{"background-color": "accent"}], "border-color": [{"border-width": 3}],
     "fill-color": [{"fill-pattern": "lines"}],
     **{key: [{"fill-pattern": "lines", "background-color": "accent"}]
