@@ -43,12 +43,10 @@ CODE = (".py", ".js", ".mjs", ".sh", ".cmake")
 # Files whose reads were settled by reading them, not by scanning their
 # strings: what they name is what they read, nothing more.
 DECLARED = {
-    # `check` scans every manifest and workflow for a second copy of the
-    # toolchain pin (tools/idfcheck.py PIN_*): k8s/**/*.yml, the workflows and
-    # k8s/esp32-lab/bin/*, plus the record itself. Its other path strings are
-    # messages.
-    "tools/idfcheck.py": ("k8s/*.yml", "k8s/*/*.yml", "k8s/esp32-lab/bin/*",
-                          ".github/workflows/*.yml", "k8s/esp32-lab/idf-image.yml"),
+    # `pins` scans every manifest, workflow and k8s/esp32-lab/bin/* for a second copy of the
+    # toolchain pin (tools/idfcheck.py PIN_*). Only validate, which no flag gates, runs `pins`; a gated job runs `check`,
+    # which reads the record alone.
+    "tools/idfcheck.py": ("k8s/esp32-lab/idf-image.yml",),
     # A hint in an error message names idfcheck; the suite never runs it.
     "panel/test/lvglcmp/suite.py": (),
     # idfcheck scans it for the pin as text; no gated job runs it, so its template paths are no job's reads.
@@ -89,6 +87,8 @@ ONLY_READ_BY = {
     "lumilang-ha": ("lvglcmp", "os-e2e", "os-e2e-web"),
     # ci_when imports it for --traced, which panel never passes.
     "tools/localgate_scope.py": ("os-e2e", "os-e2e-web"),
+    # The APK packs it and android/native's selftest draws it; lumilang/test_lumilangcheck.mjs (validate) names it; no image reads it.
+    "android/app/assets/launcher.lumi.json": ("android", "lvglcmp", "os-e2e", "os-e2e-web"),
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
