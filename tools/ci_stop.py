@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""ci_stop - what CI does once something is red: the OS job stops for logic or validate, and each gate job names its red steps.
+"""ci_stop - what CI does once something is red: the OS and panel jobs stop for logic or validate, and each gate job names its red steps.
 
     nohup python3 tools/ci_stop.py watch >/dev/null 2>&1 &    from a step; returns at once
     python3 tools/ci_stop.py red       the last step of the RUN_ALL jobs: one ::error:: line per red step of this job, exit 1
     python3 tools/ci_stop.py check     exit 1 naming each step that breaks a rule below
     python3 tools/ci_stop.py selftest
 
-The OS job no longer waits for those two jobs. `watch` polls this run attempt's jobs ($JOBS_URL,
+The OS job no longer waits for those two jobs, and a panel leg builds beside them. `watch` polls this run attempt's jobs ($JOBS_URL,
 $GH_TOKEN) and, when either ends failed, cancelled or timed out, writes the reason to
 $RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each fails at
 once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log. A step
@@ -44,7 +44,7 @@ SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
 OS_JOBS = ("os-e2e", "os-e2e-web")
 RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "lvglcmp")
 RED_STEPS = "./.github/actions/red-steps"
-STOP_ACTION = ".github/actions/os-host-tier/action.yml"   # starts `watch`
+STOP_ACTION = ".github/actions/stop-on-red/action.yml"   # starts `watch`; the OS jobs (through os-host-tier) and the panel job use it
 EXEMPT_BRANCH = "lv-obj-records-poc"   # its pull request runs every step, so every red shows
 # Each job's last setup step: the steps up to it stop at a red one, the steps after it run whatever it said.
 SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "lvglcmp": "Take the parked host build tree back (CI-12)"}
@@ -186,6 +186,22 @@ def run_all_findings(job_id, steps):
                   [f"{job_id}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"])
 
 
+def park_findings(workflow):
+    """A job that starts the stop keeps its build tree: each step that moves one out of or into the park names it, so `watch` spares it. @req CI-12"""
+    stop = "./" + STOP_ACTION.rsplit("/", 1)[0]
+    out = []
+    for job_id, job in workflow["jobs"].items():
+        steps = ci_workflow.steps(job)
+        if not any(step.get("uses") == stop for step in steps):
+            continue
+        parks = [step for step in steps if "parked build tree" in str(step.get("name", "")) or str(step.get("name", "")).startswith("Park the build tree")]
+        out += [f"{job_id}/{step['name']}: its script does not name `ci-trees`, so the stop kills it and the build tree is lost"
+                for step in parks if "ci-trees" not in str(step.get("run", ""))]
+        if len(parks) < 2:
+            out.append(f"{job_id}: it starts the stop and has no step that takes its build tree back and one that parks it")
+    return out
+
+
 def stop_findings(action_text):
     """The step that starts `watch` must skip itself on the exempt head branch, or a red cheap job hides that pull request's OS steps. @req CI-9"""
     want = f"github.head_ref != '{EXEMPT_BRANCH}'"
@@ -204,6 +220,7 @@ def findings(workflow):
     """run_all_findings for each RUN_ALL job, the stop step's exception, then each step of any job with no timeout of its own within its job's."""
     out = [finding for job_id in RUN_ALL for finding in run_all_findings(job_id, ci_workflow.steps(workflow["jobs"][job_id]))]
     out += stop_findings(Path(ci_workflow.ROOT, STOP_ACTION).read_text())
+    out += park_findings(workflow)
     action = Path(ci_workflow.ROOT, RED_STEPS, "action.yml")
     if "run: python3 tools/ci_stop.py red\n" not in (action.read_text() if action.exists() else ""):
         out.append(f"{RED_STEPS}/action.yml does not run `python3 tools/ci_stop.py red`")
@@ -560,6 +577,7 @@ def selftest_red(check):
         check(f"`red` exits 1 and says so when the steps are {name}", code == 1 and want in out.getvalue())
     check("`red` reads this run attempt's jobs", asked[0] == "a/repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100")
     selftest_dropped(check)
+    selftest_park(check)
 
 
 def selftest_exempt(check):
@@ -570,6 +588,17 @@ def selftest_exempt(check):
     check("the step that runs `watch` skips the exempt head branch", not stop_findings(real))
     check("a mutant without that `if:` fails, and so does one that names another branch",
           unguarded != real and elsewhere != real and len(stop_findings(unguarded)) == 1 and len(stop_findings(elsewhere)) == 1)
+
+
+def selftest_park(check):
+    """A job that starts the stop: its park steps named for the park pass, one that does not name it or a job without them is found."""
+    stop = {"uses": "./" + STOP_ACTION.rsplit("/", 1)[0]}
+    take, park = {"name": "Take the parked build trees back (CI-12)", "run": "mv ../ci-trees/x ."}, {"name": "Park the build trees (CI-12)", "run": "mv x ../ci-trees/"}
+    job = lambda *steps: {"jobs": {"panel": {"steps": list(steps)}}}   # namecheck: ok a two-line fixture builder
+    check("a stopping job whose take-back and park steps name ci-trees passes, and a job that never stops is not judged",
+          not park_findings(job(stop, take, park)) and not park_findings(job(take)))
+    check("a park step that does not name ci-trees is found, and so is a stopping job with no park step",
+          len(park_findings(job(stop, take, dict(park, run="mv x /elsewhere")))) == 1 and len(park_findings(job(stop))) == 1)
 
 
 def selftest_dropped(check):
