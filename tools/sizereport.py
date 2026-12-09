@@ -206,13 +206,15 @@ def load_minimal(directory):
 
 def minimal_view(records, main):
     """{"at": main's commit of them, "rows": each total with main's as its base, "parts": the parts that moved}: main's figure of a
-    chip this run did not measure is not shown, and a chip main has no figure for is a level."""
+    chip or a metric this run did not measure (a pull request's link-only leg) is not shown, and a chip main has no figure for is a level."""
     published = (main or {}).get("minimal") or {}
     chips = {row["chip"] for row in records}
-    base = {key_of(row): row["head"] for row in published.get("records", []) if row["chip"] in chips}
+    measured = {(row["chip"], row["metric"]) for row in records}
+    against = [row for row in published.get("records", []) if (row["chip"], row["metric"]) in measured]
+    base = {key_of(row): row["head"] for row in against}
     rows = [sizerecords.record(row["chip"], row["metric"], row["head"], base=base.get(key_of(row)))
             for row in records if "part" not in row]
-    parts = [row for row in changes(records, published.get("records", []), chips) if "part" in row] if published else []
+    parts = [row for row in changes(records, against, chips) if "part" in row] if published else []
     return {"at": published.get("sha"), "rows": sizerecords.order(rows), "parts": parts}
 
 
@@ -1517,6 +1519,8 @@ def selftest_minimal():
     """LumiLang-minimal's totals show main -> head on every run that measured them; main publishes them and keeps an unmeasured chip's. @req MEA-22"""
     main = {**SELF_MAIN, "minimal": {"sha": OLDER, "records": _minimal(266_000)}}
     grown, first = minimal_view(_minimal(266_016), main), minimal_view(_minimal(266_016), SELF_MAIN)
+    with_ram_part = {**SELF_MAIN, "minimal": {"sha": OLDER, "records": _minimal(266_000) + [sizerecords.record("esp32c3", "minimal_ram", 900, part="LVGL pool peak")]}}
+    linked = minimal_view([row for row in _minimal(266_000) if row["metric"] == "minimal_flash"], with_ram_part)
     section = "\n".join(minimal_lines(grown))
     previous = {"schema": SCHEMA, "sha": BASE, "at": {}, "records": [], "minimal": {"sha": OLDER, "records": _minimal(5, "esp32s3")}}
     fresh, carried_over = _android_published({"measured": [], "minimal": _minimal(7)}, previous, "minimal"), _android_published({"measured": []}, previous, "minimal")
@@ -1526,6 +1530,8 @@ def selftest_minimal():
          and "| esp32c3 | minimal_ram | (total) | 11,853 B | 11,853 B | +0 B |" in section),
         ("...and names the part that moved, never the one that did not", [row["part"] for row in grown["parts"]] == ["LumiLang code"]),
         ("...as report-only, against main's commit of them", "report-only, no gate" in section and f"against main `{OLDER[:8]}`" in section),
+        ("a link-only leg's flash records show no RAM row and no RAM part as gone",
+         [row["metric"] for row in linked["rows"]] == ["minimal_flash"] and linked["parts"] == []),
         ("main with no minimal figures shows the head's levels", first["at"] is None and "levels" in minimal_lines(first)[1] and "base" not in first["rows"][0]),
         ("a run with no minimal figures shows no section", minimal_lines(None) == []),
         ("main publishes this push's minimal figures and keeps the chip it did not measure",

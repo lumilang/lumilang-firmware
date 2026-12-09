@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """lumilangmin - LumiLang-minimal: what the LumiLang engine and the LVGL it needs cost alone, per chip. @req MEA-22
 
-    python3 tools/lumilangmin.py measure [--chip esp32c3 esp32s3] [--out FILE] [--details FILE] [--picture DIR]
+    python3 tools/lumilangmin.py measure [--chip esp32c3 esp32s3] [--arm shipped size] [--link-only] [--out FILE] [--details FILE] [--picture DIR]
     python3 tools/lumilangmin.py parts [--chip esp32c3]      what each part costs: the minimal image with that part alone kept
     python3 tools/lumilangmin.py check [--pictures DIR]      [host] lumilang/test_minimal.py: the minimal engine draws the document as the
                                                           full engine does; DIR holds pictures of measure --picture to hold to it too
@@ -26,6 +26,9 @@ is LumiLang's or LVGL's. The program's own static RAM (its band buffer) and the 
 record. Figures are deterministic for one checkout path: a link map, and QEMU with -icount. Another path moves the flash
 by tens of bytes (file names in assert strings: 56 B between a lab's /workspace and CI's runner), so figures are compared
 within CI's size report, or within one lab.
+
+`measure --link-only` links and reads the map, with no QEMU run: the flash records alone. A pull request's panel leg uses it
+(`--chip esp32c3 --arm shipped`); push, the scheduled run and a pull request touching lumilang/minimal/ measure in full.
 """
 import argparse
 import glob
@@ -214,11 +217,15 @@ def ram(tree, steps):
             "stack_used": steps["init"]["stack_free_lowest"] - last["stack_free_lowest"]}
 
 
-def measure_chip(chip, arms, picture=None, engine="minimal"):
-    """{arm: {"optimisation", "flash", "ram", "steps"}} of one chip."""
+def measure_chip(chip, arms, picture=None, engine="minimal", link_only=False):
+    """{arm: {"optimisation", "flash", "ram", "steps"}} of one chip; link_only: {arm: {"optimisation", "flash"}}, nothing booted."""
     found = {}
     for arm in arms:
         tree = build(chip, arm, engine=engine)
+        if link_only:
+            found[arm] = {"optimisation": optimisation(tree), "flash": flash(tree)}
+            shutil.rmtree(tree)
+            continue
         steps, rows = boot(chip, tree)
         found[arm] = {"optimisation": optimisation(tree), "flash": flash(tree), "ram": ram(tree, steps),
                       "steps": {name: {key: step[key] for key in ("instructions", "hash") if key in step}
@@ -238,13 +245,13 @@ FLASH_PARTS = (("lumilang_code", "LumiLang code"), ("lumilang_data", "LumiLang d
 
 
 def records_of(chip, found):
-    """The three records of one chip and their parts; the RAM record is the shipped arm's."""
+    """The three records of one chip and their parts; the RAM record is the shipped arm's, absent from a link-only measure."""
     rows = []
     for metric, arm in (("minimal_flash", "shipped"), ("minimal_flash_size", "size")):
         if arm in found:
             rows += sizerecords.part_records(chip, metric, {title: found[arm]["flash"][key] for key, title in FLASH_PARTS})
     for metric, arm in (("minimal_ram", "shipped"), ("minimal_ram_size", "size")):
-        if arm in found:
+        if "ram" in found.get(arm, {}):
             rows += sizerecords.part_records(chip, metric, {title: found[arm]["ram"][key] for key, title in RAM_PARTS})
     return rows
 
@@ -271,9 +278,11 @@ def headline(records):
 
 
 def command_measure(arguments):
+    if arguments.link_only and arguments.picture:
+        raise Refused("--link-only boots nothing, so it draws no picture")
     records, details = [], {}
     for chip in arguments.chip:
-        details[chip] = measure_chip(chip, arguments.arm, arguments.picture, arguments.engine)
+        details[chip] = measure_chip(chip, arguments.arm, arguments.picture, arguments.engine, arguments.link_only)
         records += records_of(chip, details[chip])
     if arguments.out and arguments.engine != "minimal":
         raise Refused("--out is the minimal engine's records: the full engine's figures go to --details")
@@ -317,9 +326,12 @@ def selftest():
              "size": {"flash": {"lumilang_code": 90, "lumilang_data": 20, "lumilang_faces": 7, "lvgl_code": 40, "lvgl_data": 5, "lvgl_faces": 0},
                       "ram": {"lumilang_static": 10, "lvgl_static": 20, "pool_peak": 30, "lumilang_heap_internal": 41, "lumilang_heap_external": 0}}}
     totals = {row["metric"]: row["head"] for row in headline(records_of("esp32c3", found))}
+    linked = {"shipped": {"flash": found["shipped"]["flash"]}}
+    link_only = {row["metric"]: row["head"] for row in headline(records_of("esp32c3", linked))}
     rows = {1: row_pixels(2, " f800*2 1f*1")}
     cases = [
         ("the three records are the sums of their parts", totals == {"minimal_flash": 182, "minimal_flash_size": 162, "minimal_ram": 100}),
+        ("a link-only measure is the shipped flash record alone", link_only == {"minimal_flash": 182}),
         ("a row of runs is its pixels, from its first column", rows[1] == [0, 0, 0xF800, 0xF800, 0x1F]),
         ("a .bss section is RAM, a .rodata one is not", bool(RAM_SECTION.match(".bss.s_tree")) and not RAM_SECTION.match(".rodata.CHAIN")),
         ("a face is told from the engine's code", bool(FACE.match("hearth_caption_12.c")) and not FACE.match("lumilang_fonts.c")),
@@ -340,6 +352,7 @@ def main():
     measure.add_argument("--details", help="every figure of every arm, as JSON")
     measure.add_argument("--picture", help="a directory for the picture QEMU drew, per chip and arm")
     measure.add_argument("--all", action="store_true", help="print the parts of each record too")
+    measure.add_argument("--link-only", action="store_true", help="link and read the map only: the flash records, no QEMU run")
     measure.add_argument("--engine", choices=("minimal", "full"), default="minimal",
                          help="full: the engine with every part, in the same program, to set the minimal one against")
     sizerecords.add_format(measure)
