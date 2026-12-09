@@ -156,16 +156,24 @@ static void write_one(mp_obj_t key, mp_obj_t value)
                                    MP_ERROR_TEXT("set: %s"), refused);
 }
 
+/* A string past the value's inline text, in a GC-heap buffer the host's bound sizes. */
+static mp_obj_t long_text(const char *key)
+{
+    size_t bound = s_route->read_text ? s_route->read_text(key, NULL, 0) : (size_t) -1;
+    if (bound == (size_t) -1) mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("get: '%s' is not a number, a boolean or a string"), key);
+    char *text = m_new(char, bound + 1);
+    mp_obj_t object = mp_obj_new_str(text, s_route->read_text(key, text, bound + 1));
+    m_del(char, text, bound + 1);
+    return object;
+}
+
 static mp_obj_t lumilang_get(mp_obj_t key)
 {
     char key_buffer[CAP_PYTHON_KEY_BYTES];
     cap_python_value_t value;
     key_text(key, key_buffer);
     if (!s_route->read(key_buffer, &value)) return mp_const_none;
-    if (value.kind == CAP_PYTHON_UNREADABLE)
-        mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("get: '%s' is not a number, a boolean or a string under %d bytes"),
-                          key_buffer, (int) CAP_PYTHON_LITERAL_BYTES - 1);
-    return value_object(&value);
+    return value.kind == CAP_PYTHON_UNREADABLE ? long_text(key_buffer) : value_object(&value);
 }
 MP_DEFINE_CONST_FUN_OBJ_1(python_lumilang_get_obj, lumilang_get);
 
@@ -284,7 +292,7 @@ static void document_say(const char *text) { python_say("%s", text); }
 
 const python_route_t PYTHON_DOCUMENT_ROUTE = {
     python_read, python_write, python_document_emit, python_now_ms, python_budget_begin, document_failed, document_say,
-    &lumilang_module,
+    &lumilang_module, python_read_text,
 };
 
 /* ------------------------------------------------------- the compiler's stack -- */

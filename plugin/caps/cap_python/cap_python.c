@@ -73,7 +73,7 @@ _Static_assert(2048u + PYTHON_COMPILE_BASE_BYTES + CAP_PYTHON_NESTING_MAX * PYTH
 /* The heap and one handler's effects, applied after it returned; in PSRAM. */
 typedef struct {
     python_queue_t queue;
-    char literals[CAP_PYTHON_WRITES_MAX][CAP_PYTHON_LITERAL_BYTES];
+    char literals[CAP_PYTHON_WRITES_MAX][PYTHON_LITERAL_ROOM];
     uint32_t timed_calls, longest_us;   /* the running script's handler calls and what they cost */
     uint64_t interpreter_us, renderer_us;
     char report[CAP_PYTHON_REPORT_BYTES];
@@ -130,9 +130,10 @@ uint32_t python_now_ms(void) { return s_host->now_ms(); }
 
 /* ------------------------------------------------------- the queue both interpreters write into -- */
 
-const char PYTHON_QUEUE_FULL[] = "16 distinct keys per handler is the bound";
+_Static_assert(CAP_PYTHON_WRITES_MAX == 64u, "the refusal below names the bound");
+const char PYTHON_QUEUE_FULL[] = "64 distinct keys per handler is the bound";
 
-const char *python_queue_literal(const python_queue_t *queue, unsigned slot) { return queue->literals + slot * queue->literal_room; }
+const char *python_queue_literal(const python_queue_t *queue, unsigned slot) { return queue->literals + slot * PYTHON_LITERAL_ROOM; }
 
 const char *python_queue_write(python_queue_t *queue, const char *key, const char *literal)
 {
@@ -145,12 +146,8 @@ const char *python_queue_write(python_queue_t *queue, const char *key, const cha
     unsigned write = 0;
     while (write < queue->write_count && strcmp(queue->writes[write].key, key)) write++;
     if (write == CAP_PYTHON_WRITES_MAX) return PYTHON_QUEUE_FULL;
-    if (strlen(literal) >= queue->literal_room) {
-        snprintf(refused, sizeof refused, "a script sets a value of at most %u bytes as JSON text", (unsigned) queue->literal_room - 1);
-        return refused;
-    }
     snprintf(queue->writes[write].key, CAP_PYTHON_KEY_BYTES, "%s", key);
-    memcpy(queue->literals + write * queue->literal_room, literal, strlen(literal) + 1);
+    memcpy(queue->literals + write * PYTHON_LITERAL_ROOM, literal, strlen(literal) + 1);
     if (write == queue->write_count) queue->write_count++;
     return NULL;
 }
@@ -178,17 +175,42 @@ void python_queue_apply(python_queue_t *queue, const cap_python_host_t *host)
 
 /* ------------------------------------------------------- the document's route -- */
 
+size_t python_decode_literal(const char *literal, char *out, size_t room)
+{
+    size_t length = 0;
+    for (const char *at = literal + 1; *at && *at != '"'; at++) {   /* the writer escapes every quote inside */
+        char byte = *at;
+        if (byte == '\\' && *++at == 'u') {   /* the writer's \u00XX, for a control character */
+            char digits[3] = { at[3], at[4], '\0' };
+            byte = (char) strtoul(digits, NULL, 16);
+            at += 4;
+        } else if (byte == '\\') {
+            byte = *at == 'n' ? '\n' : *at == 'r' ? '\r' : *at == 't' ? '\t' : *at;
+        }
+        if (length + 1 < room) out[length] = byte;
+        length++;
+    }
+    if (length < room) out[length] = '\0';
+    return length;
+}
+
+/* The literal this handler last set for `key`, NULL for none. */
+static const char *queued_literal(const char *key)
+{
+    const python_queue_t *queue = &s_room->queue;
+    for (unsigned write = queue->write_count; write-- > 0;)
+        if (!strcmp(queue->writes[write].key, key)) return python_queue_literal(queue, write);
+    return NULL;
+}
+
 /* A key this handler set reads as set. */
 bool python_read(const char *key, cap_python_value_t *out)
 {
-    const python_queue_t *queue = &s_room->queue;
-    for (unsigned write = queue->write_count; write-- > 0;) {
-        if (strcmp(queue->writes[write].key, key)) continue;
-        const char *literal = python_queue_literal(queue, write);
+    const char *literal = queued_literal(key);
+    if (literal) {
         memset(out, 0, sizeof *out);
         if (literal[0] == '"') {
-            out->kind = CAP_PYTHON_TEXT;
-            snprintf(out->text, sizeof out->text, "%.*s", (int) strlen(literal) - 2, literal + 1);
+            out->kind = python_decode_literal(literal, out->text, sizeof out->text) < sizeof out->text ? CAP_PYTHON_TEXT : CAP_PYTHON_UNREADABLE;
         } else if (!strcmp(literal, "true") || !strcmp(literal, "false")) {
             out->kind = CAP_PYTHON_TRUTH;
             out->truth = literal[0] == 't';
@@ -199,6 +221,13 @@ bool python_read(const char *key, cap_python_value_t *out)
         return true;
     }
     return s_host->get(key, out);
+}
+
+size_t python_read_text(const char *key, char *out, size_t room)
+{
+    const char *literal = queued_literal(key);
+    if (literal) return literal[0] == '"' ? python_decode_literal(literal, out, room) : (size_t) -1;
+    return s_host->get_text ? s_host->get_text(key, out, room) : (size_t) -1;
 }
 
 static char s_no_memory[CAP_PYTHON_KEY_BYTES];   /* the renderer's task only */
@@ -585,7 +614,6 @@ bool cap_python_start(const char *source, size_t length)
     if (!s_host || s_stalled || (!s_room && !make_room()) || !doc_guard_script_allowed()) return false;
     s_room->report[0] = s_room->queue.no_memory[0] = '\0';
     s_room->queue.literals = s_room->literals[0];
-    s_room->queue.literal_room = sizeof s_room->literals[0];
     if (length > CAP_PYTHON_SOURCE_MAX) {
         cap_python_stop();
         python_say("a script of %u bytes is refused: %u is the bound", (unsigned) length, CAP_PYTHON_SOURCE_MAX);

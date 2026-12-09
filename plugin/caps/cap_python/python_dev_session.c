@@ -725,7 +725,7 @@ typedef struct { const char *key, *literal, *verb; const double *value; } queued
 static const char *write_put(const queued_t *item)
 {
     if (session.applying) return PYTHON_QUEUE_FULL;
-    if (!session.queue.literals) session.queue.literals = python_dev_alloc(CAP_PYTHON_WRITES_MAX * session.queue.literal_room);
+    if (!session.queue.literals) session.queue.literals = python_dev_alloc(CAP_PYTHON_WRITES_MAX * PYTHON_LITERAL_ROOM);
     if (!session.queue.literals) return PYTHON_QUEUE_FULL;   /* no PSRAM block: the wait ends in its "did not take them" error */
     return python_queue_write(&session.queue, item->key, item->literal);
 }
@@ -1171,7 +1171,6 @@ static bool session_make_locked(bool workers)
 {
     session_t *made = python_dev_alloc(sizeof *made);
     if (made) memset(made, 0, sizeof *made);
-    if (made) made->queue.literal_room = CAP_PYTHON_LITERAL_MAX + 1;
     bool locked = made && lock_make(&made->lock);
     if (locked && (!workers || workers_make(made))) {
         __atomic_add_fetch(&s_seams, 1, __ATOMIC_SEQ_CST);

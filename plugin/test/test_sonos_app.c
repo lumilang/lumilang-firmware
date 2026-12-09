@@ -58,7 +58,7 @@ static bool host_get(const char *key, cap_python_value_t *out)
 
 static void host_redraw(void) {}
 static void host_emit(const char *verb, const double *value) { (void) verb, (void) value; }
-static const cap_python_host_t HOST = { host_get, host_set, host_redraw, host_emit, python_dev_now_ms };
+static const cap_python_host_t HOST = { host_get, host_set, host_redraw, host_emit, python_dev_now_ms, NULL };
 
 /* Frames until `key` reads `value` (or, with `differs`, anything else), `ms` at most. */
 static bool frames_until(const char *key, const char *value, bool differs, uint32_t ms)

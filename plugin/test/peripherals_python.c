@@ -30,7 +30,7 @@ static void ok(int cond, const char *what)
 static void fake_redraw(void) {}
 static void fake_emit(const char *verb, const double *value) { (void) verb, (void) value; }
 
-static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, fake_now };
+static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, fake_now, fake_get_text };
 
 static const cap_i2c_grant_t I2C_GRANT = {"peripherals-python", 0, 1, {0x44}};
 static const cap_uart_grant_t UART_GRANT = {"peripherals-python", 0, 115200, 256};

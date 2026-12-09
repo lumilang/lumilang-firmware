@@ -51,7 +51,7 @@ static void fuzz_emit(const char *verb, const double *value)
 
 static uint32_t fuzz_now(void) { return s_now; }
 
-static const cap_python_host_t FUZZ_HOST = { fuzz_get, fuzz_set, fuzz_redraw, fuzz_emit, fuzz_now };
+static const cap_python_host_t FUZZ_HOST = { fuzz_get, fuzz_set, fuzz_redraw, fuzz_emit, fuzz_now, NULL };
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)   // namecheck: ok libFuzzer's name
 {

@@ -64,4 +64,24 @@ static void a_scripts_key_is_named_in_no_log_line(void)
     expect("no line names the key", strstr(logged, "secret") == NULL);
 }
 
-RUN_ALL(announced_once_it_is_up, a_scripts_key_is_named_in_no_log_line)
+/* A script reads back a string past the 23 bytes python_get lends, decoded, through get_text. @req PLG-173 */
+static void a_long_string_reads_back_whole(void)
+{
+    static char written[1100], read[1100];
+    lumilang_report_t report;
+    world();
+    rig_load("{\"lumilang\":1,\"id\":\"m\",\"root\":{\"type\":\"label\",\"text\":\"x\"}}", "{}", &report);
+    snprintf(written, sizeof written, "\"%s\\\"q\\n%s\"", "a", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    s_lent->set("long", written);
+    s_lent->set("number", "7");
+    s_lent->redraw();
+    size_t bound = s_lent->get_text("long", NULL, 0);
+    size_t length = s_lent->get_text("long", read, sizeof read);
+    expect("a long string's bound covers it", bound != (size_t) -1 && bound >= length);
+    expect("it reads back decoded: a quote and a newline", length == strlen(read) && !strncmp(read, "a\"q\nbbb", 7) && length == 106);
+    expect("a number and a missing key are no string", s_lent->get_text("number", NULL, 0) == (size_t) -1 && s_lent->get_text("none", read, sizeof read) == (size_t) -1);
+    cap_python_value_t value;
+    expect("a string past the inline text reads as unreadable there", s_lent->get("long", &value) && value.kind == CAP_PYTHON_UNREADABLE);
+}
+
+RUN_ALL(announced_once_it_is_up, a_scripts_key_is_named_in_no_log_line, a_long_string_reads_back_whole)

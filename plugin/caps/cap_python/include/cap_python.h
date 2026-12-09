@@ -15,17 +15,17 @@
 #define CAP_PYTHON_STALL_MS          1000u  /* the caller waits this long past a job's budget; then the script is off until restart */
 #define CAP_PYTHON_EVERY_MIN_MS      33u   /* every()'s shortest period: past one handler's budget, so a timer leaves the renderer time */
 #define CAP_PYTHON_TIMERS_MAX         8u
-#define CAP_PYTHON_VERBS_MAX         16u
-#define CAP_PYTHON_WRITES_MAX        16u   /* distinct keys one handler sets */
+#define CAP_PYTHON_VERBS_MAX         64u
+#define CAP_PYTHON_WRITES_MAX        64u   /* distinct keys one handler sets; no more than the renderer holds (LUMILANG_LOCAL_SCRIPT_KEYS) */
 #define CAP_PYTHON_EMITS_MAX          8u   /* emits one handler sends */
 #define CAP_PYTHON_KEY_BYTES         32u   /* a key and its NUL */
-#define CAP_PYTHON_LITERAL_BYTES     24u   /* a value as JSON text and its NUL, as a document's script sets it and get() reads */
-#define CAP_PYTHON_LITERAL_MAX       1024u /* a dev session's lumilang.set value as JSON text, its NUL apart @req PLG-120 */
+#define CAP_PYTHON_LITERAL_BYTES     24u   /* a text a get() returns inside cap_python_value_t; a longer one comes through get_text */
+#define CAP_PYTHON_LITERAL_MAX       1024u /* a lumilang.set value as JSON text, its NUL apart @req PLG-120 @req PLG-173 */
 #define CAP_PYTHON_VERB_BYTES        32u
 #define CAP_PYTHON_REPORT_BYTES     192u
 _Static_assert(CAP_PYTHON_EVERY_MIN_MS > CAP_PYTHON_CALL_BUDGET_MS, "a timer's handler ends before it is due again");
 
-/* UNREADABLE: present, but an object, an array or a string past CAP_PYTHON_LITERAL_BYTES. */
+/* UNREADABLE: present, but an object, an array or a string past CAP_PYTHON_LITERAL_BYTES (the text is then read by get_text). */
 typedef enum { CAP_PYTHON_NONE, CAP_PYTHON_NUMBER, CAP_PYTHON_TRUTH, CAP_PYTHON_TEXT, CAP_PYTHON_UNREADABLE } cap_python_kind_t;
 
 typedef struct {
@@ -43,6 +43,8 @@ typedef struct {
     void (*redraw)(void);                                            /* after a handler's sets */
     void (*emit)(const char *verb, const double *value);             /* upstream; value NULL for none */
     uint32_t (*now_ms)(void);
+    /* Decoded text into `out` (`room` bytes with its NUL), its length returned; `out` NULL: a bound; -1: not a string; NULL: none past 23. */
+    size_t (*get_text)(const char *key, char *out, size_t room);
 } cap_python_host_t;
 
 /* The number functions python_math.c takes from LumiLang's lumilang_python_number() (lumilang_value_number.inc); trig in degrees, as LumiLang has it. */

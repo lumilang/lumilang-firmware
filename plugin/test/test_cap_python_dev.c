@@ -53,7 +53,7 @@ static void fake_emit(const char *verb, const double *value)
     snprintf(s_last_emit, sizeof s_last_emit, value ? "%s=%g" : "%s", verb, value ? *value : 0.0);
 }
 static uint32_t host_now(void) { (void) fake_now; return python_dev_now_ms(); }
-static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, host_now };
+static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, host_now, fake_get_text };
 
 /* A screen: the last document that "passed", as text. A document with no "type" is refused like lumilang_load would. */
 static char s_screen[8192];

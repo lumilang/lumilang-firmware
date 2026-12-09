@@ -45,7 +45,7 @@ static void fake_emit(const char *verb, const double *value)
     else snprintf(s_last_emit, sizeof s_last_emit, "%s", verb);
 }
 
-static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, fake_now };
+static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, fake_now, fake_get_text };
 
 static bool start(const char *source) { return cap_python_start(source, strlen(source)); }
 
@@ -263,8 +263,18 @@ static void test_refusals(void)
     check(refused_with("list.append(1, 2)\n", "TypeError"), "a builtin method given another type's self raises, it does not stop on an assert");   /* @req PLG-171 */
     check(!start("def broken(:\n"), "a syntax error is refused");
     check(strstr(cap_python_report(), "does not compile") != NULL, "the syntax error is reported");
-    check(!start("lumilang.set(s='a long string past the literal bound')\n"), "an oversized value is refused");
-    check(strstr(cap_python_report(), "at most 23 bytes as JSON text") != NULL, "the value bound is named");
+    check(!start("lumilang.set(s='x' * 1023)\n"), "a value whose JSON text passes 1024 bytes is refused");
+    check(strstr(cap_python_report(), "at most 1024 bytes as JSON text") != NULL, "the value bound is named");
+    check(start("lumilang.set(s='x' * 1022)\nlumilang.set(n=len(lumilang.get('s')))\n") && !strcmp(literal_of("n"), "1022"),
+          "a value whose JSON text is 1024 bytes is set and read whole");   /* @req PLG-173 */
+    check(start("t = 'a\\nb\"c\\\\' + chr(1) + 'x' * 30\nlumilang.set(s=t)\nlumilang.set(same=lumilang.get('s') == t)\n") && !strcmp(literal_of("same"), "true"),
+          "a long text with a quote, a backslash and a control character reads back as set");   /* @req PLG-173 */
+    check(start("for slot in range(64):\n    lumilang.set('k' + str(slot), slot)\n") && !strcmp(literal_of("k63"), "63"), "64 keys are set in one run");
+    check(!start("for slot in range(65):\n    lumilang.set('k' + str(slot), slot)\n") && strstr(cap_python_report(), "64 distinct keys") != NULL,
+          "the 65th key is refused, naming the bound");
+    check(start("for slot in range(64):\n    lumilang.on('v' + str(slot), print)\n"), "64 verbs register");
+    check(!start("for slot in range(65):\n    lumilang.on('v' + str(slot), print)\n") && strstr(cap_python_report(), "64 verbs is the bound") != NULL,
+          "the 65th verb is refused, naming the bound");
     check(start("lumilang.set(s='a\\nb\"c' + chr(1))\n") && !strcmp(literal_of("s"), "\"a\\nb\\\"c\\u0001\""),
           "a control character and a quote are escaped as json.dumps escapes them, not refused");   /* @req PLG-120 */
     check(!start("lumilang.emit('v', float('nan'))\n"), "a non-finite emit is refused");

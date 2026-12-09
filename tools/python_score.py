@@ -685,7 +685,7 @@ def render(result: dict, row: dict, before: dict | None, top: int) -> str:
                         "old_probes_ok", "old_probes_total", "old_probes_ceiling"))
     counts = collections.Counter(item["status"] for item in apps)
     lines.append(f"APPS THAT DO NOT RUN, of {len(apps)}: {counts['raises']} raise, {counts['limit']} stop on a bound of the document build "
-                 f"(23-byte value, 16 keys a handler, 16 verbs; a network app's differ, unproved), {counts['differs']} end different, {counts['cpython']} CPython rejects")
+                 f"(1024-byte value as JSON text, 64 keys a handler, 64 verbs; a network app's differ, unproved), {counts['differs']} end different, {counts['cpython']} CPython rejects")
     lines += [f"  {item['app']}: {item['status']}: {item['detail']}" for item in apps if item["status"] != "ok"]
     lines.append(f"FAILING CONSTRUCTS GROUPED BY THE FIX THAT PASSES THEM, by distinct apps using any of them (top {top} of {len(by_fix(result))}):")
     lines += [f"  {len(users):3d} apps  {fix}: {', '.join(keys)}  [{detail}]" for fix, users, keys, detail in by_fix(result)[:top]]

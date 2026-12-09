@@ -29,6 +29,7 @@ typedef struct {
     void (*failed)(void *exception, const char *what, uint32_t budget_ms);
     void (*say)(const char *text);                                /* a bound met and floored, not a fault */
     const void *module;                                           /* the mp_obj_module_t a script knows as `lumilang` */
+    size_t (*read_text)(const char *key, char *out, size_t room);   /* as cap_python_host_t's get_text; NULL: no long text */
 } python_route_t;
 
 /* python_vm.c, called on the interpreter's stack. `compiled` (or NULL) runs between the compile and the top level. */
@@ -56,12 +57,16 @@ void python_budget_poll(void);   /* the VM hook (port/mpconfigport.h) */
 void python_say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 bool python_read(const char *key, cap_python_value_t *out);
 const char *python_write(const char *key, const char *literal);   /* NULL: queued, else why not */
+size_t python_read_text(const char *key, char *out, size_t room);
+/* The text of a string literal as lumilang.set queues it (JSON, escaped) into `out` as get_text says; the length it has. */
+size_t python_decode_literal(const char *literal, char *out, size_t room);
 const char *python_document_emit(const char *verb, const double *value);
 uint32_t python_now_ms(void);
 
 /* ---------------------------------------------------- one queue for both interpreters' writes and emits -- */
 
-typedef struct { char key[CAP_PYTHON_KEY_BYTES]; } python_write_t;   /* its literal: literals + slot x literal_room */
+#define PYTHON_LITERAL_ROOM (CAP_PYTHON_LITERAL_MAX + 1u)   /* a literal and its NUL, the writer's own bound */
+typedef struct { char key[CAP_PYTHON_KEY_BYTES]; } python_write_t;   /* its literal: literals + slot x PYTHON_LITERAL_ROOM */
 typedef struct { char verb[CAP_PYTHON_VERB_BYTES]; double value; bool valued; } python_emit_t;
 
 /* What a script set and emitted, until the renderer's task applies it. */
@@ -69,13 +74,12 @@ typedef struct {
     python_write_t writes[CAP_PYTHON_WRITES_MAX];
     python_emit_t emits[CAP_PYTHON_EMITS_MAX];
     unsigned write_count, emit_count;
-    char *literals;        /* CAP_PYTHON_WRITES_MAX slots of literal_room bytes, the owner's */
-    size_t literal_room;   /* a literal and its NUL */
+    char *literals;        /* CAP_PYTHON_WRITES_MAX slots of PYTHON_LITERAL_ROOM bytes, the owner's */
     char no_memory[CAP_PYTHON_KEY_BYTES];   /* the renderer had no memory for this key; the next set raises */
 } python_queue_t;
 
 extern const char PYTHON_QUEUE_FULL[];   /* the refusal of a full queue, compared by address */
-/* NULL: taken; PYTHON_QUEUE_FULL; or why not (the last no-memory key, a literal past literal_room). */
+/* NULL: taken; PYTHON_QUEUE_FULL; or why not (the last no-memory key). */
 const char *python_queue_write(python_queue_t *queue, const char *key, const char *literal);
 const char *python_queue_emit(python_queue_t *queue, const char *verb, const double *value);
 const char *python_queue_literal(const python_queue_t *queue, unsigned slot);

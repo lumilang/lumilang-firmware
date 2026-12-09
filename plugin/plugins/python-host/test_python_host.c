@@ -31,7 +31,7 @@ static bool no_state(const char *key, cap_python_value_t *out)
     return false;
 }
 
-static const cap_python_host_t PYTHON = { no_state, NULL, NULL, NULL, NULL };
+static const cap_python_host_t PYTHON = { no_state, NULL, NULL, NULL, NULL, NULL };
 
 int main(void)
 {

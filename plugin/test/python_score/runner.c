@@ -32,7 +32,7 @@ static bool get_with_truth(const char *key, cap_python_value_t *out)
     return true;
 }
 
-static const cap_python_host_t HOST = { get_with_truth, fake_set, fake_redraw, print_emit, fake_now };
+static const cap_python_host_t HOST = { get_with_truth, fake_set, fake_redraw, print_emit, fake_now, fake_get_text };
 
 static size_t read_script(const char *path, char *source)
 {

@@ -8,9 +8,10 @@
 #include <string.h>
 
 #include "cap_python.h"
+#include "python_vm.h"
 
-#define STATE_KEYS 64
-static struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } s_state[STATE_KEYS];
+#define STATE_KEYS 128
+static struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_MAX + 1]; } s_state[STATE_KEYS];
 static int s_state_count;
 static uint32_t s_now;
 
@@ -26,12 +27,19 @@ static bool fake_get(const char *key, cap_python_value_t *out)
     int slot = state_find(key);
     if (slot < 0) return false;
     const char *literal = s_state[slot].literal;
-    size_t length = strlen(literal);
     memset(out, 0, sizeof *out);
     out->kind = literal[0] == '"' ? CAP_PYTHON_TEXT : CAP_PYTHON_NUMBER;   /* the fake holds no booleans */
-    if (out->kind == CAP_PYTHON_TEXT) memcpy(out->text, literal + 1, length - 2);
-    else out->number = atof(literal);
+    if (out->kind == CAP_PYTHON_TEXT && python_decode_literal(literal, out->text, sizeof out->text) >= sizeof out->text)
+        out->kind = CAP_PYTHON_UNREADABLE;
+    else if (out->kind == CAP_PYTHON_NUMBER) out->number = atof(literal);
     return true;
+}
+
+static size_t fake_get_text(const char *key, char *out, size_t room)
+{
+    int slot = state_find(key);
+    if (slot < 0 || s_state[slot].literal[0] != '"') return (size_t) -1;
+    return python_decode_literal(s_state[slot].literal, out, room);
 }
 
 static bool fake_set(const char *key, const char *literal)

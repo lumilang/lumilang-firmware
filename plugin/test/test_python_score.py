@@ -24,7 +24,7 @@ import python_score as score  # noqa: E402
 PLANTED = {
     "fine": ("import lumilang\nlumilang.on('go', lambda: lumilang.set(b=2))\nlumilang.set(a=1)\n", "ok"),
     "raises": ("import lumilang\nimport math\nlumilang.set(a=math.gcd(12, 18))\n", "raises"),
-    "bound": ("import lumilang\nlumilang.set(a='x' * 30)\n", "limit"),
+    "bound": ("import lumilang\nlumilang.set(a='x' * 2000)\n", "limit"),
     "different": ("import lumilang\nlumilang.set(n=len('é'))\n", "differs"),
     "rejected": ("import lumilang\nraise ValueError('x')\n", "cpython"),
 }
