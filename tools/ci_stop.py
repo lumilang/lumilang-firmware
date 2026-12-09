@@ -3,6 +3,8 @@
 
     nohup python3 tools/ci_stop.py watch >/dev/null 2>&1 &    from a step; returns at once
     python3 tools/ci_stop.py red       the last step of the RUN_ALL jobs: one ::error:: line per red step of this job, exit 1
+    python3 tools/ci_stop.py await JOB a required job's step: waits for this run's job named JOB (its newest attempt), exit 1 unless
+                                       it passed; panel-kernels, which `panel app (esp32s3)` awaits, starts no `watch`
     python3 tools/ci_stop.py check     exit 1 naming each step that breaks a rule below
     python3 tools/ci_stop.py selftest
 
@@ -25,7 +27,9 @@ workflow or composite action can a test fail and leave its step green: a test be
 the script's last, one whose `||` neither exits nor records it, a pipe stage without pipefail, a background one, one in an
 `sh -c` without -e or a ci_par member, and one handed a program's output by `$( )` (`dropped`). @req CI-49
 """
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
@@ -33,6 +37,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -42,17 +47,22 @@ LOGIC, VALIDATE = "probe logic and board data", "lumilang documents"
 FAILED = {"failure", "cancelled", "timed_out"}
 SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
 OS_JOBS = ("os-e2e", "os-e2e-web")
-RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "lvglcmp")
+RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "panel-kernels", "lvglcmp")
 RED_STEPS = "./.github/actions/red-steps"
 STOP_ACTION = ".github/actions/stop-on-red/action.yml"   # starts `watch`; the OS jobs (through os-host-tier) and the panel job use it
 EXEMPT_BRANCH = "lv-obj-records-poc"   # its pull request runs every step, so every red shows
 # Each job's last setup step: the steps up to it stop at a red one, the steps after it run whatever it said.
-SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "lvglcmp": "Take the parked host build tree back (CI-12)"}
+SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "panel-kernels": "./.github/actions/submodules",
+               "lvglcmp": "Take the parked host build tree back (CI-12)"}
 # A command that is a test: a script named test_*, or one given `check` or `selftest`; `ci_when.py ... -- CMD` runs CMD.
 TEST = re.compile(r"^(?:\[[^]]*\] *\|\| *)?(?:\w+=\S* +)*(?:python3|node|bash)(?: +-\w+)* +(\S+)(?: +(\S+))?")
 STATUS = re.compile(r"\b(?:success|failure|always|cancelled)\(\)")
 JOBS = "{GITHUB_API_URL}/repos/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}/attempts/{GITHUB_RUN_ATTEMPT}/jobs?per_page=100"
 GROUP = "Parallel group"   # the block's own row in the jobs API; its members are rows of their own
+# Every job's newest attempt: a re-run of failed jobs re-runs the awaited one beside its waiter, or carries its earlier pass.
+LATEST = "{GITHUB_API_URL}/repos/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}/jobs?filter=latest&per_page=100&page={page}"
+AWAIT_PAUSE, AWAIT_FAILURES = 20, 10   # ten failed reads in a row (over 10 minutes with the back-off) end the wait, red
+AWAIT_FATAL = {401, 404}   # a token or a run that will not come back: red at once
 
 
 def verdict(jobs):
@@ -124,11 +134,15 @@ def victims(table, temp, read=lambda p: open(p).read()):
     return sorted(set(out))
 
 
-def poll(url=None):
-    request = urllib.request.Request(url or os.environ["JOBS_URL"], headers={
-        "Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"})
+def fetch(url):
+    """The JSON at a GitHub API url, read with $GH_TOKEN."""
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=20) as reply:
-        return json.load(reply)["jobs"]
+        return json.load(reply)
+
+
+def poll(url=None):
+    return fetch(url or os.environ["JOBS_URL"])["jobs"]
 
 
 def watch():
@@ -421,6 +435,60 @@ def other_workflows(root=ci_workflow.ROOT):
         yield f"{path.parent.name}/action.yml: ", {"jobs": {"action": {"steps": steps}}}
 
 
+def awaited(jobs, name):
+    """None while the job called `name` runs; else (passed, why). A run without it fails: a renamed job must not pass unseen."""
+    mine = [job for job in jobs if job.get("name") == name]
+    if not mine:
+        return False, f"this run has no job named {name!r}"
+    if any(job.get("status") != "completed" for job in mine):
+        return None
+    bad = [str(job.get("conclusion")) for job in mine if job.get("conclusion") != "success"]
+    return (False, f"{name}: {', '.join(bad)}") if bad else (True, f"{name}: success")
+
+
+def all_jobs(read=fetch, environ=os.environ):
+    """Every job of this run, its newest attempt, page by page."""
+    jobs, page = [], 1
+    while True:
+        found = read(LATEST.format_map({**environ, "page": page}))["jobs"]
+        jobs += found
+        if len(found) < 100:
+            return jobs
+        page += 1
+
+
+def await_poll(name, read, environ, job_url, failures):
+    """One poll of await: (found, what it saw, the job's URL once known, failed reads in a row)."""
+    try:
+        jobs = [read(job_url)] if job_url else all_jobs(read, environ)
+    except Exception as error:   # urllib, json or a missing variable
+        code, now = getattr(error, "code", None), f"this run's jobs could not be read ({type(error).__name__}: {error})"
+        if code in AWAIT_FATAL:
+            return (False, now), now, job_url, failures + 1
+        if failures + 1 >= AWAIT_FAILURES:
+            return (False, f"{now}, {failures + 1} times in a row"), now, job_url, failures + 1
+        return None, now, job_url, failures + 1
+    found = awaited(jobs, name)
+    mine = [job for job in jobs if job.get("name") == name]
+    job_url = mine[0].get("url") if len(mine) == 1 and found is None else job_url
+    return found, "running" if found is None else found[1], job_url, 0
+
+
+def await_job(name, read=fetch, environ=os.environ, wait=time.sleep):
+    """Wait for this run's job `name` to end: the run's job list once, then that one job; 0 when it passed, else 1 with the reason."""
+    job_url, said, failures = None, None, 0
+    while True:
+        found, now, job_url, failures = await_poll(name, read, environ, job_url, failures)
+        if now != said:
+            print(f"await {name}: {now}", flush=True)
+            said = now
+        if found is not None:
+            if not found[0]:
+                print(f"::error::{found[1]}: this required job stands for it, so it fails too; read that job's red steps")
+            return 0 if found[0] else 1
+        wait(AWAIT_PAUSE * (1 + min(failures, 3)))   # a failed read backs off: a rate limit is not hammered
+
+
 def red_steps(jobs, runner, stopped_since=None):
     """(names of the red steps, how many started after the CI-9 stop) of the running job on `runner`; None if none is."""
     mine = [job for job in jobs if job.get("runner_name") == runner and job.get("status") != "completed"]
@@ -498,7 +566,45 @@ def selftest():
     check("the stopped step's own stdout receives the line", "failed first (CI-9 stop)" in got)
     selftest_red(check)
     selftest_exempt(check)
+    selftest_await(check)
     return 0 if ok else 1
+
+
+def selftest_await(check):
+    """await: waits while the job runs, passes on its success alone, fails on any other end, on its absence and on reads that keep failing."""
+    job = lambda status, conclusion=None, name="k": {"name": name, "status": status, "conclusion": conclusion, "url": "job/7"}
+    check("a running job is waited for", awaited([job("in_progress"), job("completed", "success", "x")], "k") is None)
+    check("a queued job is waited for", awaited([job("queued")], "k") is None)
+    check("success passes", awaited([job("completed", "success")], "k") == (True, "k: success"))
+    check("failure, cancelled, timed out and skipped fail", all(not awaited([job("completed", end)], "k")[0]
+                                                               for end in ("failure", "cancelled", "timed_out", "skipped")))
+    check("a run without the job fails, naming it", awaited([job("completed", "success", "x")], "k") == (False, "this run has no job named 'k'"))
+    environ = {"GITHUB_API_URL": "a", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1"}
+    pages = {"1": {"jobs": [job("completed", "success", "x")] * 100}, "2": {"jobs": [job("completed", "failure")]}}
+    check("the second page is read", len(all_jobs(lambda url: pages[url.rsplit("=", 1)[1]], environ)) == 101)
+
+    def replying(*replies):
+        asked, queue = [], list(replies)
+
+        def read(url):
+            asked.append(url)
+            reply = queue.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        return read, asked
+
+    def quiet(read):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return await_job("k", read, environ, wait=lambda _: None)
+
+    read, asked = replying(OSError("HTTP 502"), {"jobs": [job("in_progress")]}, job("in_progress"), job("completed", "success"))
+    check("a failed read and a running job are polls; its success then passes", quiet(read) == 0)
+    check("once found, the one job is read, not the run's list", asked[2:] == ["job/7", "job/7"])
+    check("its failure fails", quiet(replying({"jobs": [job("completed", "failure")]})[0]) == 1)
+    gone = urllib.error.HTTPError("u", 404, "Not Found", None, None)
+    check("a 404 fails at once", quiet(replying(gone)[0]) == 1)
+    check("reads that keep failing fail, not hang", quiet(replying(*[OSError("HTTP 403")] * AWAIT_FAILURES)[0]) == 1)
 
 
 def selftest_red(check):
@@ -631,6 +737,8 @@ if __name__ == "__main__":
         sys.exit(watch())
     if cmd == "red":
         sys.exit(red())
+    if cmd == "await" and len(sys.argv) == 3:
+        sys.exit(await_job(sys.argv[2]))
     if cmd == "check":
         found = findings(ci_workflow.load()) + [finding for label, workflow in other_workflows() for finding in drop_findings(label, workflow)]
         print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} (of {' and '.join(SETUP_UNTIL)} after their setup) "

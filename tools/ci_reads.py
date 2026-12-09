@@ -107,6 +107,7 @@ FIRMWARE_TREES = ("panel/", "plugin/", "lumilang/")
 HOMES = {
     "probe": ("probe/",),
     "panel": FIRMWARE_TREES,
+    "panel-kernels": FIRMWARE_TREES,
     "os-e2e": FIRMWARE_TREES + ("docs/",),
     "os-e2e-web": FIRMWARE_TREES + ("docs/",),
     "lvglcmp": FIRMWARE_TREES,
