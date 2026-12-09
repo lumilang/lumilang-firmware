@@ -57,6 +57,8 @@ DECLARED = {
     # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
     "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
     "tools/localgate_scope.py": (),
+    # No CI job runs it; localgate_scope imports its step names, and the paths it names are what a lab trace runs.
+    "tools/ci_trace.py": ("tools/ci_workflow.py",),
     # The dependency manifest (SEC-6): no build opens it; the files it names are depinventory's.
     "dependencies.yml": (),
     # Its long strings are the pages it writes; these are the files it opens.
@@ -86,7 +88,7 @@ ONLY_READ_BY = {
     # lumilang/test_ha_look.py opens its compiled-screen fixtures; other jobs' lumilang/ scan only sees the name.
     "lumilang-ha": ("lvglcmp", "os-e2e", "os-e2e-web"),
     # ci_when imports it for --traced, which panel never passes.
-    "tools/localgate_scope.py": ("os-e2e", "os-e2e-web"),
+    "tools/localgate_scope.py": ("os-e2e", "os-e2e-web", "android"),
     # The APK packs it and android/native's selftest draws it; lumilang/test_lumilangcheck.mjs (validate) names it; no image reads it.
     "android/app/assets/launcher.lumi.json": ("android", "lvglcmp", "os-e2e", "os-e2e-web"),
 }
