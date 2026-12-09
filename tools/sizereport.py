@@ -10,6 +10,9 @@
                                                         and its figure was current there
     sizereport.py base-run --sha SHA [--exclude-run ID] this run's main base, and the main run whose figures it compares with (waits for a base main is still building)
     sizereport.py read PR [--format human|json]         the PR's report as the comment holds it, and whether it is current
+    sizereport.py wait-artifact --run ID --name NAME --job JOB
+                                                        waits while run ID has no artifact NAME and its job JOB has not ended: the
+                                                        report reads the android job's figures without waiting for that job's tests
     sizereport.py selftest
 
 A pull request into a branch other than main is compared with that branch by `tools/prgate.py` (against_base), from two of
@@ -76,6 +79,7 @@ SHADER = "shader"   # sizerecords' metric of the paint shader per kind (tools/sh
 OLD_MAIN_FIGURE = "main's figure for this image is from {sha}: its leg left none at the published commit, so a change is not read against it"
 MAIN_EVENTS = ("push", "schedule", "workflow_dispatch")
 WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's run of its base to publish; main's run takes about 8 minutes
+ARTIFACT_WAIT_SECONDS = 1320   # the android job's queue and its 15-minute timeout; 6 minutes under the wait step's own, for the calls
 
 
 def load_figures(directory):
@@ -733,13 +737,51 @@ def building(api, repository, sha):
     return any(run.get("name") == "build" and run.get("status") != "completed" for run in runs)
 
 
-def wait_for_base(api, repository, base, pause=time.sleep):
-    """Seconds waited for main's figures of `base`: only while its run is still building, and for at most WAIT_SECONDS."""
+def wait_until(ready, limit, pause=time.sleep):
+    """Seconds waited, WAIT_STEP at a time, until ready() or `limit`."""
     waited = 0
-    while waited < WAIT_SECONDS and not figures_runs(api, repository, base) and building(api, repository, base):
+    while waited < limit and not ready():
         pause(WAIT_STEP)
         waited += WAIT_STEP
     return waited
+
+
+def wait_for_base(api, repository, base, pause=time.sleep):
+    """Seconds waited for main's figures of `base`: only while its run is still building, and for at most WAIT_SECONDS."""
+    return wait_until(lambda: figures_runs(api, repository, base) or not building(api, repository, base), WAIT_SECONDS, pause)
+
+
+def artifact_ready(api, repository, run, name, job):
+    """True once run's artifact `name` exists or its job `job` has ended; a job the run lacks is warned of, since a renamed job would
+    otherwise drop its figures from the report unnoticed."""
+    found = (api(f"repos/{repository}/actions/runs/{run}/artifacts?name={name}&per_page=10") or {}).get("artifacts", [])
+    if any(not artifact.get("expired") for artifact in found):
+        return True
+    jobs = [found_job for found_job in (api(f"repos/{repository}/actions/runs/{run}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
+            if found_job.get("name") == job]
+    if not jobs:
+        print(f"::warning::size report: run {run} has no job named {job!r}, so {name} is not waited for", file=sys.stderr)
+    return all(found_job.get("status") == "completed" for found_job in jobs)
+
+
+def wait_for_artifact(api, repository, run, name, job, pause=time.sleep):
+    """Seconds waited for run's artifact `name`: while job `job` is queued or running, at most ARTIFACT_WAIT_SECONDS."""
+    def ready():
+        try:
+            return artifact_ready(api, repository, run, name, job)
+        except Exception as error:   # noqa: BLE001 - one failed read is a poll that saw nothing yet, never a lost report
+            print(f"::warning::size report: reading run {run}'s {name} failed, polling on: {error}", file=sys.stderr)
+            return False
+    return wait_until(ready, ARTIFACT_WAIT_SECONDS, pause)
+
+
+def command_wait_artifact(arguments):
+    api, repository = rest_client()
+    waited = wait_for_artifact(api, repository, arguments.run, arguments.name, arguments.job)
+    print(f"waited {waited} s for {arguments.name} of run {arguments.run} ({arguments.job})")
+    if waited >= ARTIFACT_WAIT_SECONDS:
+        print(f"::warning::size report: {arguments.job} left no {arguments.name} within {ARTIFACT_WAIT_SECONDS} s; the report goes without it")
+    return 0
 
 
 def command_base_run(arguments):
@@ -1273,6 +1315,35 @@ def selftest_wait():
     ]
 
 
+def selftest_wait_artifact():
+    """wait_for_artifact: until the artifact appears or its job ends, never for a job that is absent, never past ARTIFACT_WAIT_SECONDS."""
+    def failing(path):
+        raise OSError("HTTP 502")
+
+    def quiet(call):   # its warnings would be annotations on the CI run that runs this selftest
+        with contextlib.redirect_stderr(io.StringIO()):
+            return call()
+
+    def waited(appears_after, job_status="in_progress", ends_after=None):
+        polls, pauses = [], []
+
+        def api(path):
+            if "/artifacts" in path:
+                polls.append(path)
+                return {"artifacts": [{"name": "sizes-android", "expired": False}] if len(polls) > appears_after else []}
+            status = "completed" if ends_after is not None and len(polls) > ends_after else job_status
+            return {"jobs": [{"name": "android app (POC)", "status": status}, {"name": "other", "status": "in_progress"}]}
+        return wait_for_artifact(api, "o/r", 1, "sizes-android", "android app (POC)", pause=pauses.append), pauses
+    return [
+        ("an artifact already uploaded is not waited for", waited(0) == (0, [])),
+        ("a running job is waited for until its artifact appears", waited(2) == (2 * WAIT_STEP, [WAIT_STEP, WAIT_STEP])),
+        ("a job that ended without the artifact ends the wait", waited(99, ends_after=1) == (WAIT_STEP, [WAIT_STEP])),
+        ("a skipped or absent job is not waited for", waited(99, job_status="completed") == (0, [])),
+        ("the wait ends at ARTIFACT_WAIT_SECONDS", waited(10 ** 6)[0] == ARTIFACT_WAIT_SECONDS),
+        ("a failed read is a poll that saw nothing, not an end", quiet(lambda: wait_for_artifact(failing, "o/r", 1, "sizes-android", "android app (POC)", pause=lambda _: None)) == ARTIFACT_WAIT_SECONDS),
+    ]
+
+
 def selftest_comment(report):
     """The comment's cases: its round trip and the one comment per pull request."""
     body = comment_body(report)
@@ -1505,7 +1576,7 @@ def selftest():
     report, cases = selftest_report()
     cases += selftest_ratchet() + selftest_ratchet_helper()
     cases += selftest_android() + selftest_minimal()
-    cases += (selftest_comment(report) + selftest_wait() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
+    cases += (selftest_comment(report) + selftest_wait() + selftest_wait_artifact() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
               + selftest_proxy() + selftest_proxy_gate() + selftest_shader())
     bad = [name for name, ok in cases if not ok]
     for name in bad:
@@ -1547,6 +1618,10 @@ def main(argv=None):
     base_run = commands.add_parser("base-run")
     base_run.add_argument("--sha", required=True)
     base_run.add_argument("--exclude-run")
+    wait_artifact = commands.add_parser("wait-artifact")
+    wait_artifact.add_argument("--run", required=True)
+    wait_artifact.add_argument("--name", required=True)
+    wait_artifact.add_argument("--job", required=True)
     read = commands.add_parser("read")
     read.add_argument("pr", type=int)
     read.add_argument("--format", choices=("human", "json"), default="human")
@@ -1560,7 +1635,7 @@ def main(argv=None):
     ratchet_command.add_argument("--cap", help="a flash cap file other than benchmarks/flash-cap.json")
     commands.add_parser("selftest")
     arguments = parser.parse_args(argv)
-    return {"report": command_report, "publish": command_publish, "base-run": command_base_run,
+    return {"report": command_report, "publish": command_publish, "base-run": command_base_run, "wait-artifact": command_wait_artifact,
             "read": command_read, "ratchet": ratchet_main, "selftest": lambda _: selftest()}[arguments.command](arguments)
 
 
