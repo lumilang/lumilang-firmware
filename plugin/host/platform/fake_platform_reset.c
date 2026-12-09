@@ -55,10 +55,15 @@ void fake_platform_reset_all(void)
 static int  s_restarts;
 static char s_reason[64];
 
+static void (*s_restart_hook)(void);
+
+void fake_restart_on(void (*hook)(void)) { s_restart_hook = hook; }
+
 void esp_restart(void)
 {
     s_restarts++;
     snprintf(s_reason, sizeof(s_reason), "%s", "the OS asked");
+    if (s_restart_hook) s_restart_hook();   /* a phone restarts its process: ending the task alone leaves a frozen panel */
     vTaskDelete(NULL);              /* does not return, on a task */
 }
 

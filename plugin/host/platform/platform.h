@@ -213,4 +213,6 @@ void fake_chip_model(int model);
  * calling task, so the code after it does not run - which is the property
  * every caller was written against. */
 int         fake_restart_count(void);
+/* Called by esp_restart() before it ends the task: the Android app asks Java to restart the process. @req APP-11 */
+void        fake_restart_on(void (*hook)(void));
 const char *fake_restart_reason(void);
