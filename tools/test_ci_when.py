@@ -12,18 +12,23 @@ TOOL = Path(__file__).resolve().parent / "ci_when.py"
 ROOT = TOOL.parent.parent
 
 
+def arguments(base, paths, command, steps, traced, performance, kept):
+    """ci_when's command line: the options, PATHs, then --check or `-- COMMAND`."""
+    options = (["--performance"] if performance else []) + (["--base", base] if base else []) + (["--traced"] if traced else [])
+    options += [word for named in steps if named for word in ("--step", named)] + [word for tree in kept for word in ("--kept", tree)]
+    return [sys.executable, str(TOOL), *options, *paths, *(["--check"] if command == "--check" else ["--", *command.split()])]
+
+
 def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path="", event="", performance=False, environment=None,
         both=False, kept=()):
-    """(status, stdout), or stdout and stderr with both. `environment` adds to the env, which has no CI event of its own."""
-    tail = ["--check"] if command == "--check" else ["--", *command.split()]
-    result = subprocess.run([sys.executable, str(TOOL), *(["--performance"] if performance else []), *(["--base", base] if base else []),
-                             *(["--step", step] if step else []), *(["--traced"] if traced else []),
-                             *[word for tree in kept for word in ("--kept", tree)], *paths, *tail],
-                            capture_output=True, text=True, cwd=directory,
-                            env={**{name: value for name, value in os.environ.items()
-                                    if name not in ("CI_BASE_SHA", "GITHUB_EVENT_PATH", "GITHUB_EVENT_NAME")},
-                                 **({"PYTHONPATH": path} if path else {}), **({"GITHUB_EVENT_PATH": event} if event else {}),
-                                 **(environment or {})})
+    """(status, stdout), or stdout and stderr with both. `step` is one JOB/NAME or a tuple of them. `environment` adds to the env,
+    which has no CI event of its own."""
+    steps = (step,) if isinstance(step, str) else step
+    plain = {name: value for name, value in os.environ.items() if name not in ("CI_BASE_SHA", "GITHUB_EVENT_PATH", "GITHUB_EVENT_NAME")}
+    plain.update({"PYTHONPATH": path} if path else {})
+    plain.update({"GITHUB_EVENT_PATH": event} if event else {})
+    result = subprocess.run(arguments(base, paths, command, steps, traced, performance, kept), capture_output=True, text=True, cwd=directory,
+                            env={**plain, **(environment or {})})
     return result.returncode, result.stdout + (result.stderr if both else "")
 
 
@@ -56,6 +61,13 @@ def step_cases():
         commit(FLOW.replace('name: p, run: "true"', 'name: p, run: "false"'), on=base)
         yield "a parallel member edited: runs", run(base, ["x/"], step="a/p", directory=scratch), lambda status, out: out.strip() == "ran"
         yield "a step build.yml no longer has: exits 2", run(base, ["x/"], step="a/gone", directory=scratch), lambda status, out: status == 2
+        yield ("two steps named, one edited: runs", run(base, ["x/"], step=("a/s", "a/p"), directory=scratch),
+               lambda status, out: out.strip() == "ran")
+        yield ("two steps named, neither edited: skips, naming both", run(base, ["x/"], step=("a/s", "a/t"), directory=scratch),
+               lambda status, out: out.startswith("skipped:") and "a/s, the step a/t as it was" in out)
+        yield "its job edited: runs", run(base, ["x/", "--job", "a"], directory=scratch), lambda status, out: out.strip() == "ran"
+        yield "a job build.yml no longer has: exits 2", run(base, ["x/", "--job", "gone"], directory=scratch), lambda status, out: status == 2
+        yield ("two steps named, one gone: exits 2", run(base, ["x/"], step=("a/s", "a/gone"), directory=scratch), lambda status, out: status == 2)
         yield ("--check on a step build.yml no longer has: exits 0, so the step runs",
                run(base, ["x/"], "--check", step="a/gone", directory=scratch), lambda status, out: status == 0)
         blocker = Path(scratch, "noyaml")
@@ -69,6 +81,15 @@ def git_in(scratch, *args):
     """git in a throwaway repository, as an identity of its own; its stdout."""
     return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=scratch, check=True,
                           capture_output=True, text=True).stdout.strip()
+
+
+def commit_file(scratch, path, text):
+    """Write `text` to `path` in a throwaway repository and commit it; the new HEAD."""
+    Path(scratch, path).parent.mkdir(exist_ok=True)
+    Path(scratch, path).write_text(text)
+    git_in(scratch, "add", "-A")
+    git_in(scratch, "commit", "-q", "-m", path)
+    return git_in(scratch, "rev-parse", "HEAD")
 
 
 def merge_cases():
@@ -106,16 +127,36 @@ def merge_cases():
                run(stale, ["main/"], directory=scratch), lambda status, out: out.strip() == "ran")
 
 
+def reads_cases():
+    """--reads FILE: the paths it lists are reads, and so is FILE itself."""
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        in_scratch = functools.partial(git_in, scratch)
+        commit = functools.partial(commit_file, scratch)
+        in_scratch("init", "-q")
+        first = commit("reads.txt", "# the shared list\nsrc/   # what the step reads\n")
+        second = commit("src/a.c", "a change")
+        yield "--reads: a path its file lists is a read", run(first, ["--reads", "reads.txt", "y/"], directory=scratch), lambda status, out: out.strip() == "ran"
+        commit("docs/x.md", "a change elsewhere")
+        yield ("--reads: a change outside its paths skips", run(second, ["--reads", "reads.txt", "y/"], directory=scratch),
+               lambda status, out: out.startswith("skipped:"))
+        third = in_scratch("rev-parse", "HEAD")
+        commit("reads.txt", "src/\nlib/\n")
+        yield "--reads: an edit of its file runs", run(third, ["--reads", "reads.txt", "y/"], directory=scratch), lambda status, out: out.strip() == "ran"
+        output, fourth = Path(scratch, "output"), in_scratch("rev-parse", "HEAD")
+        for base, written in ((fourth, "run=false\n"), (third, "run=false\nrun=true\n")):
+            status, _ = run(base, ["--reads", "reads.txt", "--github-output", "y/"], "--check", directory=scratch,
+                            environment={"GITHUB_OUTPUT": str(output)})
+            yield (f"--check --github-output: exits 0 and appends {written.splitlines()[-1]}",
+                   (status, output.read_text()), lambda status, got, written=written: status == 0 and got == written)
+        yield ("--reads naming no file: --check exits 0, so the step runs", run(third, ["--reads", "gone.txt", "y/"], "--check", directory=scratch),
+               lambda status, out: status == 0)
+
+
 def kept_cases():
     """--kept: a tree a runner kept from another branch's job is rebuilt although the diff leaves the step's reads alone."""
     with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
         in_scratch = functools.partial(git_in, scratch)
-        def commit(path, text):
-            Path(scratch, path).parent.mkdir(exist_ok=True)
-            Path(scratch, path).write_text(text)
-            in_scratch("add", "-A")
-            in_scratch("commit", "-q", "-m", path)
-            return in_scratch("rev-parse", "HEAD")
+        commit = functools.partial(commit_file, scratch)
         def job(base, notes, check=True):
             """One job's build step on this slot: (status, stdout and stderr), the step noted under `notes`."""
             return run(base, ["src/"], "--check" if check else "echo ran", step="j/build", directory=scratch, both=True,
@@ -207,6 +248,7 @@ if parent and changed:
 cases += list(step_cases())
 cases += list(merge_cases())
 cases += list(kept_cases())
+cases += list(reads_cases())
 cases += list(performance_cases(head))
 cases += list(crash_cases(head))
 TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
