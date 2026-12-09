@@ -48,6 +48,7 @@ PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
                     "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
 EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies", "Drag maths",
+                        "The host tests compile through ccache when the runner has the volume (CI-12)", "The host tests' ccache hits (CI-12)",
                         "Every red step of this part is named at its end")}   # no line: Knob sweep runs Drag maths' binary
 
 
