@@ -28,7 +28,7 @@ static int32_t size_in_range_int(int32_t value, int32_t low) { (void) low; retur
 
 #include "cap_python.h"
 #include "lumilang_math.h"
-/* The opcodes number_unary() and number_binary() read, in lumilang_value.inc's order (the ranges they test); test_python_math.py holds the results. */
+/* The opcodes number_function() and number_binary() read, in lumilang_value.inc's order (the ranges they test); test_python_math.py holds the results. */
 enum {
     OP_LESS = 1, OP_GREATER, OP_LESS_EQUAL, OP_GREATER_EQUAL, OP_ADD, OP_SUBTRACT, OP_MULTIPLY, OP_DIVIDE, OP_REMAINDER,
     OP_MIN, OP_MAX, OP_POWER, OP_ATAN2, OP_HYPOT, OP_WRAP,

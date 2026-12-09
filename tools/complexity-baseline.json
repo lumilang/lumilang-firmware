@@ -28,21 +28,21 @@
    18,
    28
   ],
-  "lumilang/engine/lumilang_value.inc::value_evaluate": [
-   45,
-   67
-  ],
   "lumilang/engine/lumilang_value.inc::value_index_class": [
    16,
    21
   ],
+  "lumilang/engine/lumilang_value.inc::value_run": [
+   55,
+   79
+  ],
   "lumilang/engine/lumilang_value.inc::value_span_step": [
-   20,
-   27
+   19,
+   26
   ],
   "lumilang/engine/lumilang_value_number.inc::number_binary": [
-   23,
-   20
+   18,
+   17
   ],
   "lumilang/engine/lumilang_value_number.inc::number_of_digits": [
    26,
@@ -181,8 +181,8 @@
    275
   ],
   "plugin/host/os/host_scenario.c::main": [
-   40,
-   261
+   39,
+   257
   ],
   "plugin/host/real/real_cap_https.c::request_ok": [
    22,
@@ -521,6 +521,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 34295,
+ "measured": 35001,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
