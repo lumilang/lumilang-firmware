@@ -250,6 +250,10 @@
    "fill-alpha": 40,
    "fill-level": 10,
    "fill-pitch": "1.4mm"
+  },
+  "spin": {
+   "stroke-color": "accent",
+   "stroke-width": "0.6mm"
   }
  },
  "root": {
@@ -1387,6 +1391,113 @@
         "text": "Welcher Raum?"
        },
        {
+        "type": "box",
+        "id": "scanning",
+        "width": "5mm",
+        "height": "5mm",
+        "hidden": "{scan == 0}",
+        "children": [
+         {
+          "type": "line",
+          "class": "spin",
+          "width": "100%",
+          "height": "100%",
+          "at": [
+           50,
+           50
+          ],
+          "points": [
+           [
+            90,
+            50
+           ],
+           [
+            89,
+            60
+           ],
+           [
+            85,
+            70
+           ],
+           [
+            78,
+            78
+           ],
+           [
+            70,
+            85
+           ],
+           [
+            60,
+            89
+           ],
+           [
+            50,
+            90
+           ],
+           [
+            40,
+            89
+           ],
+           [
+            30,
+            85
+           ],
+           [
+            22,
+            78
+           ],
+           [
+            15,
+            70
+           ],
+           [
+            11,
+            60
+           ],
+           [
+            10,
+            50
+           ],
+           [
+            11,
+            40
+           ],
+           [
+            15,
+            30
+           ],
+           [
+            22,
+            22
+           ],
+           [
+            30,
+            15
+           ],
+           [
+            40,
+            11
+           ],
+           [
+            50,
+            10
+           ]
+          ],
+          "style": {
+           "while": [
+            {
+             "state": "{scan == 1}",
+             "rotate": 360,
+             "repeat": -1,
+             "duration": 900
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
         "type": "spacer"
        },
        {
@@ -1474,6 +1585,15 @@
       "columns": 2,
       "gap": "2mm",
       "scroll": "y",
+      "refreshing": "{scan == 1}",
+      "on": {
+       "pull": {
+        "set": {
+         "scan": 1
+        },
+        "emit": "rooms.scan"
+       }
+      },
       "when": {
        "regular": {
         "gap": "3mm"

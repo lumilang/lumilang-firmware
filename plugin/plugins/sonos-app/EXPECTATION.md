@@ -24,6 +24,9 @@ The Sleeve screen on 1280x720 (Tab5), 480x480 (86 box) and 320x240, any colour t
 - **Previous / next**: the title changes within a second.
 - **Room pill**, then a tile: the pill names the new room at once, "Wechsle …" and the titles fade until that room's
   title arrives.
+- **Room list pulled down** past about 2 cm of finger and let go: a spinner turns beside "Welcher Raum?" for about three
+  seconds, then the list names every room that answered, the room shown still marked "Hier aktiv". A shorter pull, or
+  another pull while the spinner turns, does nothing.
 - **Volume fader**: the knob follows the finger; lifting it sets the speaker's volume once, and the next refresh
   shows the speaker's value.
 - **The speaker stops answering**: "Offline", "<room> antwortet nicht", keys and fader faded and dead; it comes back

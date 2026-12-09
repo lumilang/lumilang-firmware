@@ -388,6 +388,16 @@ static void stay(uint32_t ms)
 
 static void lift(void) { sample(false, s_finger_x, s_finger_y); }
 
+/* The finger drawn straight down by `pixels` in 8 px reads 16 ms apart, as a finger moves. */
+static void drag_down(int32_t pixels)
+{
+    int32_t x = s_finger_x, y = s_finger_y;
+    for (int32_t moved = 8; moved <= pixels; moved += 8) {
+        finger_to(x, y + moved);
+        stay((uint32_t) (2 * moved));
+    }
+}
+
 static void heard_is(const char *what, const char *want)
 {
     snprintf(got, sizeof got, "heard '%s'; want '%s'", s_heard, want);
@@ -422,20 +432,51 @@ static void a_tap_comes_at_the_lift(void)
     uint16_t after = fill_of("tap");
     snprintf(got, sizeof got, "the fill reads %04x at rest, %04x down, %04x after the lift", rest, down, after);
     expect("the button looks pressed from touch-down and not after the lift", down != rest && after == rest);
+    int32_t x, y;
+    middle_of("tap", &x, &y);
     land("tap");
-    finger_to(470, 310);
+    finger_to(470, y);   /* sideways: no scroll takes it */
     uint16_t off = fill_of("tap");
     snprintf(got, sizeof got, "the fill reads %04x with the finger slid off; want %04x", off, down);
     expect("a finger slid off the button leaves it looking pressed", off == down);
     lift();
     heard_is("and the lift off the button still taps", "button.tap@40");
+    middle_of("tap", &x, &y);
+    land("hold");
+    finger_to(x + 200, y);   /* across more than down: the list scrolls down only, so no scroll takes it */
+    stay(100);
+    lift();
+    heard_is("a finger slid across onto another button stays the first one's press", "button.short@120");
+}
+
+/* The list of buttons pulls: a drag down from a button at its top past the slop is the list's, never a press. @req UI-207 */
+static void a_drag_down_from_a_button_pulls_the_list(void)
+{
+    boot_example();
+    uint16_t rest = fill_of("tap");
+    land("tap");
+    drag_down(40);
+    stay(500);   /* the pressed look eases out */
+    uint16_t pulled = fill_of("tap");
+    snprintf(got, sizeof got, "the fill reads %04x at rest, %04x pulled", rest, pulled);
+    expect("a button the pull starts on stops looking pressed", pulled == rest);
+    lift();
+    heard_is("a short pull down from a button reports neither the button nor the pull", "");
     int32_t x, y;
     middle_of("hold", &x, &y);
     land("tap");
-    finger_to(x, y);
-    stay(600);
+    drag_down(y - s_finger_y);
     lift();
-    heard_is("a finger slid onto another button stays the first one's press", "button.tap@620");
+    heard_is("a finger slid down onto another button presses neither", "");
+    settle();
+    land("tap");
+    drag_down(240);
+    lift();
+    heard_is("a long pull down from a button reports the pull once and no tap", "button.pull@620 button.pull@620");
+    reads("and the list counts it", "pulled", "Pulled: 1");
+    land("tap");
+    lift();
+    heard_is("a tap without movement while it refreshes still taps", "button.tap@20");
 }
 
 static void a_hold_ends_the_press(void)
@@ -578,6 +619,6 @@ static void only_a_button_runs_and_epaper_runs_slower(void)
     lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 }
 
-RUN_ALL(kept, restored_and_cleared, taken_away, given_to_the_scroll, tapped, shapes_drag, held_to_act, a_tap_comes_at_the_lift,
+RUN_ALL(kept, restored_and_cleared, taken_away, given_to_the_scroll, tapped, shapes_drag, held_to_act, a_tap_comes_at_the_lift, a_drag_down_from_a_button_pulls_the_list,
         a_hold_ends_the_press, a_held_button_runs, the_talk_key_says_only_that_a_finger_is_there, a_press_taken_away_delivers_nothing,
         a_scroll_or_a_drag_takes_a_press_that_moves, only_a_button_runs_and_epaper_runs_slower)

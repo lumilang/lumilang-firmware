@@ -8,7 +8,7 @@ TrackMetaData replaced by DIDL-Lite escaped once more), and its picture calls ta
 escaped metadata, a relative and an absolute cover address, no cover, no title, unicode, an apostrophe, an ampersand and
 angle brackets in a title, a radio's stream line, line-in, a grouped member, a cut DIDL. DIDL shapes follow SoCo's
 get_current_track_info (soco/core.py) and the recording. The room tiles come from searches that each hear some of the
-speakers and a stereo pair (PLG-125). Then each rule is broken in a copy of the script and
+speakers, a stereo pair, and a pull on the list (PLG-125, UI-207). Then each rule is broken in a copy of the script and
 the suite must go red.
 
     python3 plugin/test/test_sonos_titles.py               run, then break
@@ -254,7 +254,7 @@ def tiles(keys):
 
 
 def room_tiles():
-    """The tiles name every room any search heard, once a room."""
+    """The tiles name every room any search heard, once a room, and a pull searches again keeping the room shown."""
     house = Speakers()
     basement, bathroom, left, right = "192.0.2.10:1400", "192.0.2.11:1400", "192.0.2.12:1400", "192.0.2.13:1400"
     for host, room, uuid in ((basement, "Keller", "RINCON_KELLER"), (bathroom, "Bad", "RINCON_BAD"), (left, "Wohnzimmer", "RINCON_LEFT"),
@@ -264,6 +264,19 @@ def room_tiles():
     check("a speaker the first search did not hear is found by a later one", tiles(keys) == ["Bad", "Keller"], str(tiles(keys)))
     _, keys, _ = start(house, heard=Heard([[basement, left, right]] * 3))
     check("a stereo pair's two speakers are one tile", tiles(keys) == ["Keller", "Wohnzimmer"], str(tiles(keys)))
+    heard = Heard([[basement]] * 3)
+    script, keys, _ = start(house, heard=heard)
+    shown = (tiles(keys), keys.get("sel"), keys.get("scan"))
+    heard.rounds += [[basement, bathroom]] * 3
+    keys["scan"] = 1   # the pull's own `set`
+    script["rescan"]()
+    check("a pull adds the room that answers now, keeps the room shown and ends the spinner",
+          shown == (["Keller"], 1, 0) and (tiles(keys), keys.get("sel"), keys.get("scan")) == (["Bad", "Keller"], 2, 0),
+          f"{shown} -> {tiles(keys)}, sel {keys.get('sel')}, scan {keys.get('scan')}")
+    keys["scan"] = 1
+    script["rescan"]()
+    check("a pull that hears nobody keeps the rooms and ends the spinner",
+          (tiles(keys), keys.get("ok"), keys.get("scan")) == (["Bad", "Keller"], 1, 0), f"{tiles(keys)}, ok {keys.get('ok')}, scan {keys.get('scan')}")
 
 
 def covers(cover_url):
@@ -346,6 +359,9 @@ MUTATIONS = [
     ("a board with no picture calls fetches", "PICTURES = hasattr(lumilang, 'picture_show')", "PICTURES = True"),
     ("rooms are searched for once", "for _ in range(SEARCHES):", "for _ in range(1):"),
     ("a pair's two speakers are two tiles", "if device[0] not in [known[0] for known in found]:", "if True:"),
+    ("a pull loses the room shown", "        if device[2] == shown:", "        if False:"),
+    ("a pull's spinner never stops", "        offline('Keine Lautsprecher gefunden')\n    lumilang.set(scan=0)", "        offline('Keine Lautsprecher gefunden')"),
+    ("a pull that hears nobody empties the list", "    if not found:\n        return False", "    if False:\n        return False"),
 ]
 
 

@@ -90,9 +90,9 @@ is esp32c3-4mb 98,297 B and esp32s3-4mb 133,824 B. The savings of the flags are 
 
 ## PANEL_OVERSCROLL
 
-- **Keeps:** the LumiLang scroll option `overscroll: bounce`: an elastic end and a coasting flick on a scroller that does not snap. Not an LVGL flag (`PANEL_LVGL_*` above).
+- **Keeps:** the LumiLang scroll option `overscroll: bounce`: an elastic end and a coasting flick on a scroller that does not snap, and its pull to refresh, `on.pull` (UI-207). Not an LVGL flag (`PANEL_LVGL_*` above).
 - **Default:** on, set 0 by `plugin/targets.json` for esp32c3-4mb, esp32s3-4mb, esp32s3-4mb-quad and esp32-4mb.
-- **Needed by:** a document that states `overscroll: bounce`; with the flag off it scrolls as `clamp`, the key's default.
+- **Needed by:** a document that states `overscroll: bounce` or `on.pull`; with the flag off it scrolls as `clamp`, the key's default, and never pulls.
 - **Costs:** LumiLang plus LVGL code, [chip link, CI size report of display-fleet#5114, main f1fb3e2c to head 4393e681]: with the option in esp32s3 +104 B, esp32p4 +192 B; with it off esp32c3-4mb, esp32s3-4mb and esp32s3-4mb-quad +0 B, esp32-4mb +4 B; every image +50 B rodata (two vocabulary words).
-- **Held by:** `lumilang/test_scroll_elastic.py`.
-- **Requirement:** UI-198.
+- **Held by:** `lumilang/test_scroll_elastic.py`, `lumilang/test_scroll_pull.py`.
+- **Requirement:** UI-198, UI-207.

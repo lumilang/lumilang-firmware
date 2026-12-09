@@ -102,7 +102,7 @@ seen = {'printed': '', 'misses': 0, 'art': '', 'bad': '', 'wait': 0}
 
 
 def find():
-    """Every room that answered any of SEARCHES searches, one tile a room name; False: none answered, the rooms kept."""
+    """Every room that answered any of SEARCHES searches, one tile a room name, the shown room kept; False: none answered, the rooms kept."""
     locations = []
     for _ in range(SEARCHES):
         locations += [hit[0] for hit in lumilang.ssdp.search(ZONE_PLAYER, SEARCH_MS) if hit[0] not in locations]
@@ -118,12 +118,24 @@ def find():
     print('found', len(locations), len(found))
     if not found:
         return False
+    shown = rooms[here[0]][2] if rooms else ''
+    here[0] = 0
+    for slot, device in enumerate(found):
+        if device[2] == shown:
+            here[0] = slot
     rooms[:] = found
-    named = {'n': len(rooms), 'sel': 1}
+    named = {'n': len(rooms), 'sel': here[0] + 1}
     for slot in range(SLOTS):
         named[f'r{slot + 1}'] = rooms[slot][0] if slot < len(rooms) else ''
     lumilang.set(**named)
     return True
+
+
+def rescan():
+    """A pull on the room list: the search again, while `scan` shows the spinner and holds the next pull."""
+    if not find() and not rooms:
+        offline('Keine Lautsprecher gefunden')
+    lumilang.set(scan=0)
 
 
 def offline(note):
@@ -274,14 +286,16 @@ def room():
 
 
 lumilang.set(ok=1, n=0, sel=1, picker=0, vdrag=0, play=0, idle=1, switching=1, status='Suche …', track='Suche Lautsprecher',
-          artist='', album='', note='', vol=0, pos=0, cov=0, has_art=0, picture=1 if PICTURES else 0, art=ART_LINK)
+          artist='', album='', note='', vol=0, pos=0, cov=0, has_art=0, picture=1 if PICTURES else 0, art=ART_LINK, scan=1)
 if not find():
     offline('Keine Lautsprecher gefunden')
+lumilang.set(scan=0)
 lumilang.on('play', play)
 lumilang.on('next', next_track)
 lumilang.on('prev', previous_track)
 lumilang.on('vol.set', volume)
 lumilang.on('room', room)
+lumilang.on('rooms.scan', rescan)
 refresh()
 lumilang.every(1000, refresh)
 print(f'sonos app up: {len(rooms)} rooms')
