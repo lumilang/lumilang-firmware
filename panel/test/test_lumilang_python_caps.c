@@ -64,6 +64,36 @@ static void a_scripts_key_is_named_in_no_log_line(void)
     expect("no line names the key", strstr(logged, "secret") == NULL);
 }
 
+/* Every key is read by one parse of LUMINODE_MAX_POOL bytes: the write that would pass it is refused, the others stay. @req UI-57 */
+static void values_past_the_parsers_pool_blank_no_key(void)
+{
+    static char value[1025];
+    lumilang_report_t report;
+    world();
+    rig_load("{\"lumilang\":1,\"id\":\"k\",\"root\":{\"type\":\"label\",\"id\":\"kept\",\"text\":\"{first}\"}}", "{}", &report);
+    s_lent->set("first", "\"kept\"");
+    int taken = 0;
+    for (int written = 1; written < 64; written++) {
+        char key[32];
+        snprintf(key, sizeof key, "long-%02d", written);
+        memset(value, 'v', sizeof value - 1);
+        value[0] = value[sizeof value - 2] = '"';
+        for (size_t at = 1; at < sizeof value - 8; at += 6) snprintf(value + at, 7, "%02d%04d", written, (int) at);   /* alike values share their bytes */
+        for (size_t at = 1; at < sizeof value - 2; at++) if (!value[at]) value[at] = 'v';
+        taken += s_lent->set(key, value);
+    }
+    s_lent->redraw();
+    rig_run(rig_now() + 5);
+    cap_python_value_t read = { 0 };
+    bool held = s_lent->get("first", &read);
+    bool short_taken = s_lent->set("first", "\"again\"");
+    s_lent->redraw();
+    rig_run(rig_now() + 5);
+    snprintf(got, sizeof got, "%d of 63 taken, first read %d, then '%s'", taken, held, rig_text("kept"));
+    expect("long values stop at the parser's pool and every key still reads", taken > 35 && taken < 63 && held);
+    expect("a short value is still written", short_taken && !strcmp(rig_text("kept"), "again"));
+}
+
 /* A script reads back a string past the 23 bytes python_get lends, decoded, through get_text. @req PLG-173 */
 static void a_long_string_reads_back_whole(void)
 {
@@ -84,4 +114,4 @@ static void a_long_string_reads_back_whole(void)
     expect("a string past the inline text reads as unreadable there", s_lent->get("long", &value) && value.kind == CAP_PYTHON_UNREADABLE);
 }
 
-RUN_ALL(announced_once_it_is_up, a_scripts_key_is_named_in_no_log_line, a_long_string_reads_back_whole)
+RUN_ALL(announced_once_it_is_up, a_scripts_key_is_named_in_no_log_line, a_long_string_reads_back_whole, values_past_the_parsers_pool_blank_no_key)
