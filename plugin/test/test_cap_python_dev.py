@@ -250,7 +250,8 @@ def renderer_parts(package: Path) -> tuple:
     includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
                 ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
-                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", *stream_includes()]
+                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", CAPS / "cap_control" / "include",
+                ROOT / "plugin/plugins/mqtt-link/include", *stream_includes()]
     library = harness.build_lvgl(quiet=True)
     # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
     return (engine, includes, ("-DLUMILANG_RECORDS=1", "-DLUMILANG_TEST_HOOKS=1", *harness.lv_flags()),
@@ -258,12 +259,14 @@ def renderer_parts(package: Path) -> tuple:
 
 
 def build_render(out: Path) -> Path | None:
-    """test_cap_python_dev_render.c: a dev session over the real renderer."""
+    """test_cap_python_dev_render.c: a dev session over the real renderer, with the plugin runtime and dev-python as a
+    panel links them."""
     package = dev_package()
     if not package:
         return None
     engine, includes, defines, libraries = renderer_parts(package)
-    ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c"]
+    ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c", COMPONENTS / "plug" / "plug.c",
+                                ROOT / "plugin/plugins/dev-python/dev_python.c"]
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
                             defines=defines, libraries=libraries)
 

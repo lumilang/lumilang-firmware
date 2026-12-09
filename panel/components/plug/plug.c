@@ -342,6 +342,15 @@ static void end_loan(void)
     }
 }
 
+/* The jobs are cancelled after stop(), which still sees plug_working() and takes back what it lent them. @req PLG-31 */
+static void close_app(const plug_entry_t *app)
+{
+    if (app->api->stop) {
+        app->api->stop();
+    }
+    plug_conc_stopped(app);
+}
+
 /* Swap the screen from whatever holds it to `next`, and announce it.
  *
  * The outgoing app's stop() runs before the incoming view is asked for, which
@@ -353,15 +362,7 @@ static const plug_entry_t *enter(const plug_entry_t *next)
         return NULL;
     }
     if (s_active && s_active != next) {
-        if (s_active->api->stop) {
-            s_active->api->stop();
-        }
-        /* After the plugin's own stop(), so that stop() still sees a truthful
-         * plug_working() and can take back anything it lent the job. From here
-         * the job is cancelled: it runs to completion and its result is
-         * dropped rather than delivered into an app that has left the screen.
-         * @req PLG-31 */
-        plug_conc_stopped(s_active);
+        close_app(s_active);
     }
     /* After stop(), so the host has let go of the loaned bytes. */
     end_loan();
@@ -502,6 +503,21 @@ const plug_entry_t *plug_home(void)
     return enter(find_home());
 }
 
+/* @req DEV-49 */
+void plug_leave_front(void)
+{
+    const plug_entry_t *left = s_active, *caller = s_starting;
+    if (!left) {
+        return;
+    }
+    nav_push(left);    /* before end_loan(): a lent host is not pushed */
+    s_active = NULL;   /* before stop(): a refresh it asks for draws nothing */
+    s_starting = left;
+    close_app(left);
+    s_starting = caller;
+    end_loan();
+}
+
 void plug_set_front(void (*fn)(const char *id)) { s_front = fn; }
 
 /* @req PLG-101 */
@@ -628,12 +644,9 @@ esp_err_t plug_stop(const plug_entry_t *p)
          * plugin cannot be torn down two different ways. */
         plug_home();
     } else {
-        if (p->api->stop) {
-            s_starting = p;          /* whose call the runtime is inside */
-            p->api->stop();
-            s_starting = NULL;
-        }
-        plug_conc_stopped(p);
+        s_starting = p;          /* whose call the runtime is inside */
+        close_app(p);
+        s_starting = NULL;
         refresh_if_home();
     }
     /* After its stop(), which may still close its own; a job still in flight can open one after this. */

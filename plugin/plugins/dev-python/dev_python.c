@@ -12,7 +12,8 @@
 
 static bool publish(const char *json, size_t length) { return cap_mqtt_publish("py", json, length, 1, false); }
 
-static const cap_python_dev_host_t TRANSPORT = { publish };
+/* A rendered document keeps the screen: the app in front would draw over it on its next refresh. */
+static const cap_python_dev_host_t TRANSPORT = { publish, plug_leave_front };
 
 static bool handle(const char *line) { return cap_python_dev_line(line); }
 

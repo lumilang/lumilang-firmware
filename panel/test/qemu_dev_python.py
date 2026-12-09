@@ -3,14 +3,15 @@
 
     python3 panel/test/qemu_dev_python.py [--no-build]
 
-Builds launcher and mqtt-link for esp32s3 with PANEL_DEV_PYTHON=1, PANEL_SIM=1, PANEL_PSRAM=quad and the OpenCores
-NIC, dialling a recording broker that is this process (10.0.2.2 from the guest), and drives the wire contract of
+Builds launcher, clock-faces and mqtt-link for esp32s3 with PANEL_DEV_PYTHON=1, PANEL_SIM=1, PANEL_PSRAM=quad and the
+OpenCores NIC, dialling a recording broker that is this process (10.0.2.2 from the guest), and drives the wire contract of
 docs/architecture/dev-python-session.md over disp/<id>/dn/ctrl and disp/<id>/up/py: unarmed refusal, PYARM and the
 console's devpy=, PYRUN/PYSRC/PYGO with the source window, PYIN/PYEOF into lumilang.stdin, out events PYACKed with no
 gap, json.loads and lumilang.json.stream at the edge of the target's 31-bit small int, a traceback, an output larger
 than the 128 KB ring, lumilang.http GET and a streamed POST against a server on the lab's loopback, PYSTOP of a running
-loop, PYSTATE, lumilang.render()/lumilang.document() read back from the widget tree, and lumilang.i2c's refusal without a
-grant (this board has no plugin bus to grant). No pixels: a tinylab runs it.
+loop, PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read back from
+the widget tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab
+runs it.
 
 @req DEV-49 @req PLG-119 @req PLG-121
 """
@@ -30,7 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "test"))
 from mqtt_recorder import Recorder  # noqa: E402
-from qemu_python import Panel, check, fails, merged  # noqa: E402  - the QEMU esp32s3 console harness
+from qemu_python import Panel, check, fails, label_text, merged, node_centre  # noqa: E402  - the QEMU esp32s3 console harness
 
 SET = "devpy"
 BROKER_PORT = 18849
@@ -48,7 +49,7 @@ def build():
     environment.update(PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_DEV_PYTHON="1",
                        MQTT_LINK_URI=uri, MQTT_LINK_ID="admin", MQTT_LINK_PASS="recorder", MQTT_LINK_BUILD_WINS="1")
     subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
-                    "mqtt-link", "--name", SET], env=environment, check=True)
+                    "clock-faces", "mqtt-link", "--name", SET], env=environment, check=True)
 
 
 class Upload(http.server.BaseHTTPRequestHandler):
@@ -383,6 +384,30 @@ def prove_stop(wire):
     check(b"after stop" in out, "a new session runs after PYSTOP")
 
 
+def prove_front(panel, wire):
+    """The clock redraws itself every second; a rendered document must stay up over it, and BACK returns to it."""
+    centre = node_centre(panel.tree(), "open_clock-faces")
+    check(centre is not None, "the home screen has the clock's tile")
+    if centre is None:
+        return
+    panel.send(f"TAP {centre[0]} {centre[1]}")
+    check(panel.wait(r'@@OPEN \{"id":"clock-faces"', 30) is not None, "the tile opens the clock")
+    panel.drain(10)
+    seen = label_text(panel.tree(), "time")
+    check(seen not in (None, "--:--"), f"the clock has the time, so it redraws every second ({seen})")
+    _, out, _ = wire.run("s12", "lumilang.render({'lumilang': 1, 'id': 'held', 'root': {'type': 'label', 'id': 'held_label', "
+                                "'text': 'stays'}})\nprint('rendered')\n")
+    check(b"rendered" in out, f"lumilang.render() succeeds over the clock ({out!r})")
+    panel.drain(4)
+    widgets = panel.tree()
+    print("  tree 4 s later:", [line[:120] for line in widgets if '"name":"held_label"' in line or '"name":"time"' in line])
+    check(label_text(widgets, "held_label") == "stays" and label_text(widgets, "time") is None,
+          "4 s after the run the rendered document is still the screen: the clock did not draw over it")
+    panel.send("SWIPE 1 120 140 120 200")   # the back gesture, from the left edge
+    panel.drain(4)
+    check(label_text(panel.tree(), "time") is not None, "BACK returns to the clock")
+
+
 def prove_render(panel, wire):
     source = ("lumilang.render({'lumilang': 1, 'id': 'devdoc', 'root': {'type': 'col', 'id': 'root', 'children': ["
               "{'type': 'label', 'id': 'dev_label', 'text': 'from python'}]}})\n"
@@ -423,6 +448,7 @@ def proofs(panel, wire):
     prove_big_output(wire)
     prove_http(wire)
     prove_stop(wire)
+    prove_front(panel, wire)
     prove_render(panel, wire)
     prove_i2c(panel, wire)
     print(f"  link: {len(wire.recorder.clients)} broker connections, {wire.unsent} lines found no subscriber, "

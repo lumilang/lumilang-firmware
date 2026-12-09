@@ -18,9 +18,11 @@
 #define CAP_PYTHON_DEV_LINE_MAX       704u   /* the longest PY* line: PYIN with a ten-digit offset and a tag */
 
 /* What the transport lends the session: one `up/py` event out (QoS 1), false when it could not be queued (the
- * session keeps it and tries again); any task. */
+ * session keeps it and tries again); any task. `rendered`, or NULL: a dev run's lumilang.render() put its document up;
+ * the UI task, before render() returns to the script. */
 typedef struct {
     bool (*publish)(const char *json, size_t length);
+    void (*rendered)(void);
 } cap_python_dev_host_t;
 
 /* Once, from the transport's init(). */

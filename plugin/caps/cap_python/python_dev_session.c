@@ -1341,6 +1341,10 @@ static void tick_render(void)
 #if PANEL_PYTHON_SESSION
     s_app_rendering = false;
 #endif
+#if PANEL_DEV_PYTHON
+    /* An app that renders is the app in front itself: only a dev run's document takes the screen from it. */
+    if (loaded && !session.app && session.host && session.host->rendered) session.host->rendered();
+#endif
     python_dev_lock();
     session.render_loaded = loaded;
     session.render_done = true;

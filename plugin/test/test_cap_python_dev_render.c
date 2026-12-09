@@ -1,9 +1,8 @@
 /* @req DEV-49
  *
- * lumilang.render() and lumilang.document() against the real renderer: the records build of lumilang.c (lumilang_python.inc's dev
- * renderer, the one a PANEL_DEV_PYTHON=1 image links) over the real host LVGL, the real MicroPython and the dev session.
- * The screen is read back from its record rows (each row's id and text) after every step: a document a script rendered
- * is on it, a refused one is not, and the one before it stays.
+ * lumilang.render() and lumilang.document() against the records build of lumilang.c over the real host LVGL and MicroPython: the
+ * screen is read back from its rows after every step. Last, under the real plugin runtime and dev-python, a clock in
+ * front must not draw over a rendered document.
  *
  *     test_cap_python_dev_render
  */
@@ -12,8 +11,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cap_control.h"
+#include "cap_mqtt.h"
 #include "cap_python_dev.h"
 #include "lumilang_records_rig.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "plug.h"
 #include "python_dev.h"
 #include "python_dev_event.h"
 
@@ -48,7 +52,7 @@ static bool publish(const char *json, size_t length)
     }
     return true;
 }
-static const cap_python_dev_host_t TRANSPORT = { publish };
+static const cap_python_dev_host_t TRANSPORT = { .publish = publish };
 
 static void say(const char *format, ...)
 {
@@ -60,12 +64,15 @@ static void say(const char *format, ...)
     cap_python_dev_line(line);
 }
 
+static void (*s_ui_tick)(void) = cap_python_dev_tick;   /* plug_tick() once the plugin runtime is up */
+static unsigned s_pass_ms = 1;
+
 /* One UI pass: the session's tick (lumilang.render() runs here, on this task, as on a panel) and an ack of all seen. */
 static void pass(void)
 {
-    cap_python_dev_tick();
+    s_ui_tick();
     if (s_last_seq > 0) say("PYACK %s %ld", s_sid, s_last_seq);
-    python_dev_sleep_ms(1);
+    python_dev_sleep_ms(s_pass_ms);
 }
 
 static void run(const char *sid, const char *source)
@@ -270,6 +277,88 @@ static void tap_then_answer(void)
     for (int spin = 0; spin < 50 && !s_done[0]; spin++) pass();
 }
 
+/* ------------------------------------------------ the plugin runtime with a clock in front -- @req DEV-49 */
+
+static unsigned s_clock_ticks, s_clock_taps;
+
+static const char *clock_view(void) { return "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"clock\",\"text\":\"{now}\"}}"; }
+
+/* As clock-faces: a new state every time, through plug_refresh(). */
+static void clock_tick(void)
+{
+    char state[24];
+    snprintf(state, sizeof state, "{\"now\":\"%u\"}", ++s_clock_ticks);
+    plug_refresh(state);
+}
+
+static void clock_event(const char *verb) { s_clock_taps += !strcmp(verb, "tap"); }
+
+static const plug_api_t CLOCK = { .view = clock_view, .event = clock_event, .tick = clock_tick };
+extern const plug_api_t dev_python_api;
+const plug_entry_t g_plug_set[] = {
+    { "dev-python", "1", "Dev", "", "any", PLUG_LIBRARY, false, &dev_python_api },
+    { "clock", "1", "Clock", "", "any", PLUG_APP, true, &CLOCK },
+};
+const size_t g_plug_count = sizeof g_plug_set / sizeof g_plug_set[0];
+const char g_plug_set_id[] = "test", g_plug_set_canon[] = "test";
+void plug_release_owner(const char *owner) { (void) owner; }
+
+/* What plug.c and dev-python link on a panel: the transport used here, and jobs nothing here submits. */
+bool cap_control_register(const char *prefix, cap_control_fn handler) { (void) prefix, (void) handler; return true; }
+bool cap_mqtt_connected(void) { return true; }
+bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t length, int qos, bool retain)
+{
+    (void) leaf, (void) qos, (void) retain;
+    return publish(bytes, length);
+}
+QueueHandle_t xQueueCreate(UBaseType_t length, UBaseType_t item_size) { (void) length, (void) item_size; return NULL; }
+BaseType_t xQueueSend(QueueHandle_t queue, const void *item, TickType_t wait) { (void) queue, (void) item, (void) wait; return pdFALSE; }
+BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t wait) { (void) queue, (void) item, (void) wait; return pdFALSE; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return NULL; }   /* plug.c's stack watch, idle here */
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void) task; return 0; }   // namecheck: ok FreeRTOS names it
+BaseType_t xTaskCreate(TaskFunction_t body, const char *name, uint32_t stack, void *context, UBaseType_t priority, TaskHandle_t *task)
+{
+    (void) body, (void) name, (void) stack, (void) context, (void) priority, (void) task;
+    return pdFALSE;
+}
+
+/* main.c's render(), as far as these two plugins reach it. */
+static void draw(const plug_entry_t *app, const char *state_json)
+{
+    lumilang_report_t report;
+    lumilang_load(app->api->view(), state_json, &report);
+}
+
+/* The fault on glass: lumilang.render() succeeded and the clock in front drew over it on its next refresh. */
+static void rendered_document_keeps_the_screen(void)
+{
+    plug_set_render(draw);
+    plug_start_all();   /* dev-python's init() lends the session its own transport, as on a panel */
+    plug_home();
+    s_ui_tick = plug_tick;
+    s_pass_ms = 21;   /* dev-python's 20 ms wakeup is due on every pass */
+    pass();
+    plug_dispatch("tap");
+    check("the clock is in front: drawn, and a tap reaches it", strstr(screen(), "[clock:") && s_clock_taps == 1, screen());
+    run("f1", "import lumilang\n"
+              "try:\n    lumilang.render({'lumilang': 1, 'root': {'type': 'no-such-node', 'id': 'bad'}})\n"
+              "except ValueError:\n    pass\n");
+    check("a refused render leaves the clock in front", plug_active() && strstr(screen(), "[clock:"), screen());
+    static const char APP[] = "import lumilang\nlumilang.render({'lumilang': 1, 'root': {'type': 'label', 'id': 'own', 'text': 'x'}})\n";
+    python_app_start(APP, sizeof APP - 1);
+    for (int spin = 0; python_app_running() && spin < 5000; spin++) pass();
+    check("an app's own render() closes no app", plug_active() != NULL, screen());
+    run("f2", "import lumilang\nlumilang.render({'lumilang': 1, 'root': {'type': 'label', 'id': 'py', 'text': 'held'}})\n");
+    for (int spin = 0; spin < 20; spin++) pass();
+    check("a dev run's document stays up after the run: the clock does not draw over it",
+          !strcmp(s_done, "ok") && strstr(screen(), "[py:held]"), screen());
+    plug_dispatch("tap");
+    check("and its taps do not reach the clock", s_clock_taps == 1, screen());
+    plug_back_t back = plug_back(false);
+    pass();
+    check("BACK returns to the clock, which draws again", back == PLUG_BACK_POPPED && strstr(screen(), "[clock:"), screen());
+}
+
 int main(void)
 {
     world();
@@ -285,5 +374,6 @@ int main(void)
     many_keys();
     script_bound();
     tap_then_answer();
+    rendered_document_keeps_the_screen();
     return tally();
 }

@@ -106,7 +106,7 @@ static bool publish(const char *json, size_t length)
 
 static size_t published(void) { return __atomic_load_n(&s_event_count, __ATOMIC_ACQUIRE); }
 
-static const cap_python_dev_host_t TRANSPORT = { publish };
+static const cap_python_dev_host_t TRANSPORT = { .publish = publish };
 
 static void line(const char *format, ...)
 {

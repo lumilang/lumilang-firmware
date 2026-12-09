@@ -299,6 +299,9 @@ bool plug_at_home(void);
  * in order to boot. */
 const plug_entry_t *plug_home(void);
 
+/* A document no app drew has the screen: no app is in front until a navigation, and BACK returns. @req DEV-49 */
+void plug_leave_front(void);
+
 /* Boot: open the app `saved` names, or home. @req PLG-101
  * `reason` is why the chip reset: a panic or watchdog opens home. A leading
  * '!' on `saved` marks an app that never proved itself, which only our own
