@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""ci_stop - what CI does once something is red: the OS and panel jobs stop for logic or validate, and each gate job names its red steps.
+"""ci_stop - what CI does once something is red: a pull request's heavy jobs stop at its first red required step, and each gate job names its red steps.
 
-    nohup python3 tools/ci_stop.py watch >/dev/null 2>&1 &    from a step; returns at once
     python3 tools/ci_stop.py red       the last step of the RUN_ALL jobs: one ::error:: line per red step of this job, exit 1
     python3 tools/ci_stop.py await JOB a required job's step: waits for this run's job named JOB (its newest attempt), exit 1 unless
-                                       it passed; panel-kernels, which `panel app (esp32s3)` awaits, starts no `watch`
+                                       it passed (`panel app (esp32s3)` awaits panel-kernels)
     python3 tools/ci_stop.py check     exit 1 naming each step that breaks a rule below
     python3 tools/ci_stop.py selftest
 
-The OS job no longer waits for those two jobs, and a panel leg builds beside them. `watch` polls this run attempt's jobs ($JOBS_URL,
-$GH_TOKEN) and, when either ends failed, cancelled or timed out, writes the reason to
-$RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each fails at
-once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log. A step
-whose script names `ci-trees`, `ci9-stop` or `ci_stop.py red` (taking back and parking the build trees,
-the reports) is left to run. A job that ends first is untouched: its result is its own. The step that starts `watch` is skipped on the pull request
-whose head branch is EXEMPT_BRANCH, so that one runs every step.
+No heavy job waits for logic or validate: each WATCHED job starts tools/ci_stop_watch.py (the stop, its rule in its docstring)
+through STOP_ACTION, whose step is skipped on the pull request whose head branch is EXEMPT_BRANCH, so that one runs every step.
 
 GitHub skips a step whose `if:` names no status function once an earlier step failed, so in the RUN_ALL
 jobs every step but the gate names one (`!cancelled()` for a check; in the panel and lvglcmp jobs only the steps after
@@ -30,10 +24,8 @@ the script's last, one whose `||` neither exits nor records it, a pipe stage wit
 import contextlib
 import datetime
 import io
-import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -42,14 +34,19 @@ import urllib.request
 from pathlib import Path
 
 import ci_workflow
+import ci_stop_watch
+from ci_stop_watch import (GROUP, LOGIC, VALIDATE, announce, announcement, feeds_required, fetch, first_red, limited_pause, poll,
+                           pull_request_verdict, verdict, victims)
 
-LOGIC, VALIDATE = "probe logic and board data", "lumilang documents"
-FAILED = {"failure", "cancelled", "timed_out"}
-SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
+# Jobs that must start the stop on a pull request: every heavy one (lumilang-objects is a minute's compile no rule requires).
+# os-e2e and os-e2e-web start it through os-host-tier.
+WATCHED = ("probe", "panel", "panel-kernels", "logic", "validate", "os-e2e", "os-e2e-web", "docs-editor", "owner-flows", "lvglcmp",
+           "android")
+HOST_TIER = "./.github/actions/os-host-tier"
 OS_JOBS = ("os-e2e", "os-e2e-web")
 RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "panel-kernels", "lvglcmp")
 RED_STEPS = "./.github/actions/red-steps"
-STOP_ACTION = ".github/actions/stop-on-red/action.yml"   # starts `watch`; the OS jobs (through os-host-tier) and the panel job use it
+STOP_ACTION = ".github/actions/stop-on-red/action.yml"   # starts `watch`; every WATCHED job uses it
 EXEMPT_BRANCH = "lv-obj-records-poc"   # its pull request runs every step, so every red shows
 # Each job's last setup step: the steps up to it stop at a red one, the steps after it run whatever it said.
 SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "panel-kernels": "./.github/actions/submodules",
@@ -58,117 +55,10 @@ SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", 
 TEST = re.compile(r"^(?:\[[^]]*\] *\|\| *)?(?:\w+=\S* +)*(?:python3|node|bash)(?: +-\w+)* +(\S+)(?: +(\S+))?")
 STATUS = re.compile(r"\b(?:success|failure|always|cancelled)\(\)")
 JOBS = "{GITHUB_API_URL}/repos/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}/attempts/{GITHUB_RUN_ATTEMPT}/jobs?per_page=100"
-GROUP = "Parallel group"   # the block's own row in the jobs API; its members are rows of their own
 # Every job's newest attempt: a re-run of failed jobs re-runs the awaited one beside its waiter, or carries its earlier pass.
 LATEST = "{GITHUB_API_URL}/repos/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}/jobs?filter=latest&per_page=100&page={page}"
 AWAIT_PAUSE, AWAIT_FAILURES = 20, 10   # ten failed reads in a row (over 10 minutes with the back-off) end the wait, red
 AWAIT_FATAL = {401, 404}   # a token or a run that will not come back: red at once
-
-
-def verdict(jobs):
-    """The reason to stop, or None while both are running or passed."""
-    bad = [f"{j['name']}: {j['conclusion']}" for j in jobs
-           if str(j.get("name")).split(":")[0] in (LOGIC, VALIDATE) and j.get("conclusion") in FAILED]   # both run as parts (CI-23)
-    return ", ".join(sorted(bad)) or None
-
-
-def announcement(why):
-    """The log line a killed step would otherwise lack: only 'exit code 137' shows there."""
-    names = " and ".join(sorted({part.split(":")[0] for part in why.split(", ")}))
-    return f"::error::cancelled because {names} failed first (CI-9 stop)\n"
-
-
-def announce(table, victim_pids, text):
-    """Write text to the stdout of each stopped step's own script, once; a closed or full pipe is not an error."""
-    for pid in victim_pids:
-        if table[pid][1] in ("bash", "sh") and table.get(table[pid][0], (0, "", []))[1].startswith("Runner.Worker"):
-            try:
-                with open(os.open(f"/proc/{pid}/fd/1", os.O_WRONLY | os.O_NONBLOCK), "w") as out:
-                    out.write(text)
-            except OSError:
-                pass
-
-
-def procs(root="/proc"):
-    """{pid: (ppid, comm, argv)} for every process visible here."""
-    out = {}
-    for d in os.listdir(root):
-        if not d.isdigit():
-            continue
-        try:
-            stat = open(f"{root}/{d}/stat").read()
-            argv = open(f"{root}/{d}/cmdline", "rb").read().decode(errors="replace").split("\0")
-        except OSError:
-            continue
-        comm = stat[stat.index("(") + 1:stat.rindex(")")]
-        out[int(d)] = (int(stat[stat.rindex(")") + 2:].split()[1]), comm, [a for a in argv if a])
-    return out
-
-
-def subtree(table, pid):
-    kids, todo = [], [pid]
-    while todo:
-        p = todo.pop()
-        kids.append(p)
-        todo += [c for c, (pp, _, _) in table.items() if pp == p]
-    return kids
-
-
-def victims(table, temp, read=lambda p: open(p).read()):
-    """Every process under a `run:` step's script in `temp` that does not name SPARE."""
-    def script(p):
-        return next((a for a in table[p][2] if a.startswith(temp + "/") and a.endswith(".sh")), None)
-
-    out = []
-    for w in [p for p, (_, comm, _) in table.items() if comm.startswith("Runner.Worker")]:
-        for p in subtree(table, w):
-            s = script(p)
-            if not s or script(table[p][0]):
-                continue
-            try:
-                if any(m in read(s) for m in SPARE):
-                    continue
-            except OSError:
-                pass
-            out += subtree(table, p)
-    return sorted(set(out))
-
-
-def fetch(url):
-    """The JSON at a GitHub API url, read with $GH_TOKEN."""
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(request, timeout=20) as reply:
-        return json.load(reply)
-
-
-def poll(url=None):
-    return fetch(url or os.environ["JOBS_URL"])["jobs"]
-
-
-def watch():
-    temp = os.environ["RUNNER_TEMP"]
-    why = None
-    while why is None:
-        time.sleep(15)
-        try:
-            why = verdict(poll())
-        except Exception:   # a blip in the API is not a reason to stop or to give up
-            continue
-    with open(f"{temp}/ci9-stop", "w") as f:
-        f.write(f"CI-9: {why}, so this job stopped its remaining work; this commit is red either way. "
-                "Fix that job and re-run failed jobs, which re-runs this one too.\n")
-    told = set()
-    while True:
-        table = procs()
-        found = victims(table, temp)
-        announce(table, [pid for pid in found if pid not in told], announcement(why))
-        told.update(found)
-        for pid in found:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-        time.sleep(1)
 
 
 def tests(run):
@@ -200,6 +90,18 @@ def run_all_findings(job_id, steps):
                   [f"{job_id}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"])
 
 
+PARK = re.compile(r"\b[Pp]ark(?:ed)? (?:the )?(?:host )?build tree")
+
+
+def watched_findings(workflow):
+    """Each heavy job that does not start the stop: a red required step would leave it running. @req CI-9"""
+    stop = "./" + STOP_ACTION.rsplit("/", 1)[0]
+    jobs = workflow.get("jobs") or {}
+    return [f"{job_id}: it never starts the stop ({stop}), so a pull request's first red required step leaves it running"
+            for job_id in WATCHED
+            if not any(step.get("uses") in (stop, HOST_TIER) for step in ci_workflow.steps(jobs.get(job_id) or {"steps": []}))]
+
+
 def park_findings(workflow):
     """A job that starts the stop keeps its build tree: each step that moves one out of or into the park names it, so `watch` spares it. @req CI-12"""
     stop = "./" + STOP_ACTION.rsplit("/", 1)[0]
@@ -208,11 +110,11 @@ def park_findings(workflow):
         steps = ci_workflow.steps(job)
         if not any(step.get("uses") == stop for step in steps):
             continue
-        parks = [step for step in steps if "parked build tree" in str(step.get("name", "")) or str(step.get("name", "")).startswith("Park the build tree")]
+        parks = [step for step in steps if PARK.search(str(step.get("name", "")))]
         out += [f"{job_id}/{step['name']}: its script does not name `ci-trees`, so the stop kills it and the build tree is lost"
                 for step in parks if "ci-trees" not in str(step.get("run", ""))]
-        if len(parks) < 2:
-            out.append(f"{job_id}: it starts the stop and has no step that takes its build tree back and one that parks it")
+        if len(parks) == 1:
+            out.append(f"{job_id}: it starts the stop and has a park step without the one that takes its build tree back, or the reverse")
     return out
 
 
@@ -220,9 +122,9 @@ def stop_findings(action_text):
     """The step that starts `watch` must skip itself on the exempt head branch, or a red cheap job hides that pull request's OS steps. @req CI-9"""
     want = f"github.head_ref != '{EXEMPT_BRANCH}'"
     steps = (ci_workflow.parse(action_text).get("runs") or {}).get("steps") or []
-    if [step.get("if") for step in steps if "ci_stop.py watch" in str(step.get("run", ""))] == [want]:
+    if [step.get("if") for step in steps if "ci_stop_watch.py" in str(step.get("run", ""))] == [want]:
         return []
-    return [f"{STOP_ACTION}: the one step that runs `ci_stop.py watch` lacks `if: {want}`, so a red cheap job stops the {EXEMPT_BRANCH} pull request's OS steps"]
+    return [f"{STOP_ACTION}: the one step that runs `ci_stop_watch.py` lacks `if: {want}`, so a red cheap job stops the {EXEMPT_BRANCH} pull request's OS steps"]
 
 
 def ends_red(last):
@@ -551,7 +453,7 @@ def selftest():
              11: (10, "bash", ["bash", "-e", f"{t}/a.sh"]), 12: (11, "python3", ["python3", "x.py"]),
              13: (12, "node", ["node"]), 14: (10, "bash", ["bash", "-e", f"{t}/park.sh"]),
              15: (10, "node", ["node", "/w/_actions/upload/dist/index.js"]),
-             16: (1, "python3", ["python3", "tools/ci_stop.py", "watch"])}
+             16: (1, "python3", ["python3", "tools/ci_stop_watch.py"])}
     body = {f"{t}/a.sh": "python3 x.py", f"{t}/park.sh": 't="$GITHUB_WORKSPACE/../../ci-trees/os"'}
     v = victims(table, t, read=body.__getitem__)
     check("a running step and all it started are stopped", v == [11, 12, 13])
@@ -564,10 +466,50 @@ def selftest():
     got = os.read(step.stdout.fileno(), 200).decode()
     step.kill()
     check("the stopped step's own stdout receives the line", "failed first (CI-9 stop)" in got)
+    selftest_pull_request(check)
     selftest_red(check)
     selftest_exempt(check)
     selftest_await(check)
     return 0 if ok else 1
+
+
+def selftest_pull_request(check):
+    """A pull request stops at its first red required step, except in the job that holds it; other events keep the old rule."""
+    def job(name, runner, *steps, conclusion=None):
+        return {"name": name, "runner_name": runner, "conclusion": conclusion,
+                "steps": [{"name": step, "conclusion": end, "completed_at": when} for step, end, when in steps]}
+    jobs = [job(f"{LOGIC}: part 2", "r1", ("lint", "success", "10:00"), ("names", "failure", "10:02")),
+            job(f"{VALIDATE}: part 1", "r2", ("docs", "failure", "10:01"), (GROUP, "failure", "10:00")),
+            job("android app (POC)", "r3", ("build", "failure", "09:00")),
+            job("panel app (esp32c3-4mb)", "r4", ("compose", "failure", "09:30"))]
+    check("the earliest red step of a required job is the cause; a job no required check reads and the block's own row are not",
+          first_red(jobs) == ("10:01", f"{VALIDATE}: part 1", "docs", "r2"))
+    check("every other job stops, naming it", pull_request_verdict(jobs, "r1") == f"{VALIDATE}: part 1: docs: failure"
+          and announcement(pull_request_verdict(jobs, "r1")) == f"::error::cancelled because {VALIDATE} failed first (CI-9 stop)\n")
+    check("the job holding it runs on", pull_request_verdict(jobs, "r2") is None)
+    check("only red in jobs no required check reads: go on", pull_request_verdict(jobs[2:], "r1") is None)
+    lost = [job("probe (esp32s3)", "", conclusion="failure"), job("probe (esp32c3)", "r5", conclusion="failure")]
+    lost[0]["completed_at"] = "11:00"
+    check("a red required job with no steps (a lost runner) is the cause too; a probe chip no rule requires is not",
+          pull_request_verdict(lost, "r1") == "probe (esp32s3): the job: failure")
+    check("a shard of the OS job and the kernels the panel awaits feed a required check, a look-alike does not",
+          feeds_required("the OS, booted on a host: the host renderer (shard 3)") and feeds_required("panel kernels on QEMU")
+          and not feeds_required("probe (esp32c3)") and not feeds_required(f"{LOGIC}X"))
+    check("a pull request judges by the first red step in every job; a push or schedule only in the OS and panel jobs, by logic and validate",
+          ci_stop_watch.judge({"GITHUB_EVENT_NAME": "pull_request", "RUNNER_NAME": "r1", "GITHUB_JOB": "android"})(jobs) == f"{VALIDATE}: part 1: docs: failure"
+          and ci_stop_watch.judge({"GITHUB_EVENT_NAME": "push", "GITHUB_JOB": "panel"}) is verdict
+          and ci_stop_watch.judge({"GITHUB_EVENT_NAME": "schedule", "GITHUB_JOB": "logic"}) is None)
+    limited = urllib.error.HTTPError("u", 403, "rate limited", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1060"}, None)
+    denied = urllib.error.HTTPError("u", 403, "forbidden", {"X-RateLimit-Remaining": "12"}, None)
+    check("a rate-limited read waits for the reset, at most two minutes, another error does not; polls slow as the hour's reads run low",
+          limited_pause(limited, now=lambda: 1000) == 60 and limited_pause(limited, now=lambda: 0) == 120
+          and ci_stop_watch.pause("4000") == ci_stop_watch.POLL_SECONDS and ci_stop_watch.pause("900") == 60
+          and ci_stop_watch.pause("12") == 120 and ci_stop_watch.pause(None) == ci_stop_watch.POLL_SECONDS
+          and limited_pause(denied) == 0 and limited_pause(OSError("blip")) == 0
+          and limited_pause(urllib.error.HTTPError("u", 429, "slow down", {"Retry-After": "Wed, 09 Dec 2026 18:00:00 GMT"}, None)) == 120)
+    comma = [job("probe (esp32)", "r6", ("Build, then merge", "failure", "08:00"))]
+    check("a step name with a comma still names its job alone", announcement(pull_request_verdict(comma, "r1"))
+          == "::error::cancelled because probe (esp32) failed first (CI-9 stop)\n")
 
 
 def selftest_await(check):
@@ -643,7 +585,8 @@ def selftest_red(check):
           len(findings(job_with("!cancelled()", minutes=None))) == (5 + len(SETUP_UNTIL)) * len(RUN_ALL)
           and findings(job_with("!cancelled()", minutes=11))[0] == "os-e2e/true: no `timeout-minutes` at most its job's 10")
     try:
-        real = findings(ci_workflow.load())
+        workflow = ci_workflow.load()
+        real = findings(workflow) + watched_findings(workflow)
     except (ValueError, KeyError) as error:
         real = [f"build.yml: {error}"]
     check("build.yml keeps every rule: each step runs after a red one, hides no test and has its timeout; each job names its reds",
@@ -703,8 +646,16 @@ def selftest_park(check):
     job = lambda *steps: {"jobs": {"panel": {"steps": list(steps)}}}   # namecheck: ok a two-line fixture builder
     check("a stopping job whose take-back and park steps name ci-trees passes, and a job that never stops is not judged",
           not park_findings(job(stop, take, park)) and not park_findings(job(take)))
-    check("a park step that does not name ci-trees is found, and so is a stopping job with no park step",
-          len(park_findings(job(stop, take, dict(park, run="mv x /elsewhere")))) == 1 and len(park_findings(job(stop))) == 1)
+    check("a park step that does not name ci-trees is found, and so is a stopping job with a take-back and no park; one with no tree passes",
+          len(park_findings(job(stop, take, dict(park, run="mv x /elsewhere")))) == 1 and len(park_findings(job(stop, take))) == 1
+          and not park_findings(job(stop)))
+    check("the host tree's steps count as park steps", all(PARK.search(name) for name in (
+        "Take the parked host build tree back (CI-12)", "Park the host build tree (CI-12)", "Park the build tree (CI-12)")))
+    watched = {"jobs": {job_id: {"steps": [stop]} for job_id in WATCHED}}
+    check("every heavy job starting the stop passes, through os-host-tier too; one that does not is named",
+          not watched_findings(watched) and not watched_findings({"jobs": dict(watched["jobs"], **{"os-e2e": {"steps": [{"uses": HOST_TIER}]}})})
+          and watched_findings({"jobs": dict(watched["jobs"], android={"steps": [take]})}) == [
+              f"android: it never starts the stop ({stop['uses']}), so a pull request's first red required step leaves it running"])
 
 
 def selftest_dropped(check):
@@ -733,18 +684,18 @@ def selftest_dropped(check):
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd == "watch":
-        sys.exit(watch())
     if cmd == "red":
         sys.exit(red())
     if cmd == "await" and len(sys.argv) == 3:
         sys.exit(await_job(sys.argv[2]))
     if cmd == "check":
-        found = findings(ci_workflow.load()) + [finding for label, workflow in other_workflows() for finding in drop_findings(label, workflow)]
+        workflow = ci_workflow.load()
+        found = findings(workflow) + watched_findings(workflow) + [finding for label, workflow in other_workflows() for finding in drop_findings(label, workflow)]
         print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} (of {' and '.join(SETUP_UNTIL)} after their setup) "
               "runs after a red one, and each job ends "
               f"naming them; no step of {', '.join(OS_JOBS)} hides a test behind a red one; every step has its timeout; no run block "
-              "of any workflow drops a test's failure; the step that starts the stop skips the exempt pull request")
+              "of any workflow drops a test's failure; the step that starts the stop skips the exempt pull request; "
+              f"{', '.join(WATCHED)} start the stop")
         sys.exit(1 if found else 0)
     if cmd == "selftest":
         sys.exit(selftest())

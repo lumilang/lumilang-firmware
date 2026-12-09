@@ -222,5 +222,27 @@ class Affected(unittest.TestCase):
         self.assertEqual(list(documents), ["d.lumi.json"])
 
 
+
+class ForcedMeasurementCap(unittest.TestCase):
+    """A run over the forced-measurement ledger's row cap stops before it measures anything (MEA-23)."""
+
+    def test_a_planted_profile_of_eleven_documents_is_refused_before_it_measures(self):
+        options = benchset.arguments(["profile", "--out", "/nonexistent/out.json.gz", "--only", ",".join(f"d{index}" for index in range(11))])
+        with self.assertRaises(SystemExit) as refusal:
+            benchset.sweep_marker(Path("/nonexistent"), options)
+        self.assertIn("11 documents, over 10", str(refusal.exception))
+
+    def test_ten_documents_pass_and_a_deep_reason_lets_eleven_past(self):
+        ten = benchset.arguments(["profile", "--out", "x", "--only", ",".join(f"d{index}" for index in range(10))])
+        self.assertIsNone(benchset.sweep_marker(Path("/nonexistent"), ten))
+        deep = benchset.arguments(["profile", "--out", "x", "--deep", "a corpus-wide pixel question", "--only", ",".join(f"d{index}" for index in range(11))])
+        self.assertIsNone(benchset.sweep_marker(Path("/nonexistent"), deep))
+
+    def test_an_affected_limit_over_ten_is_refused(self):
+        with self.assertRaises(SystemExit) as refusal:
+            benchset.command_affected(benchset.arguments(["affected", "HEAD..HEAD", "--limit", "25", "--profile", "/nonexistent"]))
+        self.assertIn("25 documents, over 10", str(refusal.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

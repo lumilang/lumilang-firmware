@@ -18,7 +18,8 @@ steps: a drag frame (`--drag-xy`), a scroll step (`--sweep`), an animation frame
 frame that drew). An Ir count divided by 2,500,000 is a proto frame. With `--base FILE` (a file `bench --out` wrote at
 the base) it prints the band's report form: every row slower than base, in Ir and in its share of the row. MEASURING.md
 says how the sets are chosen and what a replay shows. `bench` and `profile` look every row up in tools/benchcache.py's store
-first (`--no-cache`: measure every row fresh); a `profile` of the whole corpus needs `--ready` and runs once per build.
+first (`--no-cache`: measure every row fresh); a `profile` of the whole corpus needs `--ready` and runs once per build;
+`profile --only` and `affected --limit` take at most 10 documents unless `--deep REASON` (tools/measurecheck.py).
 @req MEA-13 @req MEA-21
 """
 import argparse
@@ -38,6 +39,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import benchnode  # noqa: E402
 import lvbase  # noqa: E402  the band's own builds, documents, patches and report lines
 import benchcache  # noqa: E402
+import measurecheck  # noqa: E402  the forced-measurement ledger's row caps (MEA-23)
 
 SET_DIRECTORY = ROOT / "benchmarks" / "bench-set"
 TIERS = ("quick", "benchmark")
@@ -258,6 +260,7 @@ def sweep_marker(tree, options):
     """The marker of a whole-corpus profile of this build (the tracked tree and its native renderer), or None for a part of the
     corpus; exits when --ready is missing or the build was swept already."""
     if options.only:
+        measurecheck.guard("host-affected", len(lvbase.parse_only(options.only)), deep=options.deep)
         return None
     if not options.ready:
         sys.exit("benchset profile: a profile of the whole corpus runs once per pull request head, before ready: pass --ready, "
@@ -1037,6 +1040,7 @@ def coverage_path(git_tree):
 
 
 def command_affected(options):
+    measurecheck.guard("host-affected", options.limit, deep=options.deep)
     tree = Path(options.tree).resolve()
     base, _, head = options.range.partition("..")
     head = head or "HEAD"
@@ -1466,6 +1470,9 @@ def arguments(argv=None):
     affected.add_argument("--tree", default=str(ROOT))
     affected.add_argument("--profile", help="a `profile` file of BASE (default: the coverage map its --ready sweep stored)")
     affected.add_argument("--limit", type=int, default=10)
+    for command in (profile, affected):
+        command.add_argument("--deep", metavar="REASON", help="go past the forced-measurement cap (more than 10 documents); "
+                             "name the printed Deep line in the PR body")
     for command in (profile, variants, replay, bench):
         command.add_argument("--no-cache", action="store_true", help="measure every row fresh and store nothing (benchcache.py)")
     return parser.parse_args(argv)
