@@ -4,6 +4,7 @@
  * supplied here by something that remembers instead of drawing.
  */
 #include "hostplug.h"
+#include "lumilang_json.h"
 #include "plug_doc.h"
 
 #include <stdarg.h>
@@ -233,7 +234,7 @@ static unsigned text_stamp_emit(const char *from, char *origin)
 
 static const plug_doc_ops_t s_text_ops = { text_begin, text_feed, text_end, text_free, text_name, text_bytes,
                                            text_merge, text_json, text_admit, text_stamp_emit, text_prefixed,
-                                           text_state_fits };
+                                           text_state_fits, lumilang_json_escape };
 
 /* A parsed view's text, taken from the core: tier 1's stand-in for a tree. */
 static char *parsed_text(void)
@@ -355,6 +356,13 @@ const char *hp_doc(void)
 }
 
 const char *hp_state(void)      { return s_have_state ? s_state : NULL; }
+bool hp_state_parses(void)   // namecheck: ok hp_ prefixes every name of this harness
+{
+    const plug_doc_t text = { s_state, strlen(s_state) };
+    plug_doc_t *core = s_have_state ? core_of(&text) : NULL;
+    if (core) plug_doc_luminode_ops.free_doc(core);
+    return core != NULL;
+}
 const char *hp_active_id(void)  { return s_app ? s_app->id : NULL; }
 int  hp_render_count(void)      { return s_renders; }
 void hp_render_reset(void)      { s_renders = 0; }

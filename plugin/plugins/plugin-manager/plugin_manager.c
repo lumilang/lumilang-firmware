@@ -47,7 +47,6 @@ static const char *TAG = "plugins";
 #define PLUGS_MAX ((int) CAP_PLUGINS_MAX)
 
 static plug_doc_writer_t *s_w;   /* the view being written into the parser; no text is held (CAP-6) */
-static char s_state[192];
 
 typedef enum { IDLE, FETCHING, READY, FAILED } phase_t;
 
@@ -162,9 +161,29 @@ static void rebuild(void);
 
 /* --------------------------------------------------------------- the fetch */
 
+/* A store string that is safe in a verb, a widget id and a JSON document: [A-Za-z0-9._+-], below `room`. */
+static bool plain_text(const char *text, size_t room)
+{
+    static const char ALLOWED[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-";
+    size_t length = strlen(text);
+    return length > 0 && length < room && strspn(text, ALLOWED) == length;
+}
+
 /* device.json's members this reads; a member named twice is its first (PLG-133). */
 static const char *const CATALOGUE_PATHS[] = {"/sets", "/sets/^", "/sets/^/id", "/sets/^/title", "/sets/^/state", "/sets/^/target"};
 enum { CATALOGUE_SETS, CATALOGUE_SET, SET_ID, SET_TITLE, SET_STATE, SET_TARGET, CATALOGUE_PATH_COUNT };
+
+/* The id goes into a widget id and the channel's URL. @req SEC-30 */
+static void add_set(cat_t *job, const char *set_id, const char *title)
+{
+    if (!plain_text(set_id, sizeof job->sets->id)) {
+        ESP_LOGW(TAG, "left out a set whose id is not a plain name");
+        return;
+    }
+    set_row_t *row = &job->sets[job->nsets++];
+    snprintf(row->id, sizeof(row->id), "%s", set_id);
+    snprintf(row->title, sizeof(row->title), "%s", title ? title : set_id);
+}
 
 static void parse(const char *doc, cat_t *job)
 {
@@ -212,9 +231,7 @@ static void parse(const char *doc, cat_t *job)
 #else
         (void) target;
 #endif
-        set_row_t *row = &job->sets[job->nsets++];
-        snprintf(row->id, sizeof(row->id), "%s", set_id);
-        snprintf(row->title, sizeof(row->title), "%s", title ? title : set_id);
+        add_set(job, set_id, title);
     }
     json_pick_close(catalogue);
 
@@ -298,14 +315,6 @@ typedef struct {
     bool           found;          /* finding: the wanted row is closed, its verdict in `refused` */
     const char    *refused;
 } apps_reader_t;
-
-/* A store string that is safe in a verb, a widget id and a JSON document: [A-Za-z0-9._+-], below `room`. */
-static bool plain_text(const char *text, size_t room)
-{
-    static const char ALLOWED[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-";
-    size_t length = strlen(text);
-    return length > 0 && length < room && strspn(text, ALLOWED) == length;
-}
 
 /* A JSON string member into `field`; a value of another type or too long for it marks `broken`. */
 static void take_text(char *field, size_t room, const char *text, bool is_text, bool *broken)
@@ -1028,9 +1037,9 @@ static void build(void)
     for (int i = 0; i < s_ui.nsets; i++) {
         plug_doc_writef(s_w,
                       "{\"type\":\"button\",\"id\":\"set_%s\",\"width\":\"fill\","
-                      "\"height\":46,\"class\":\"row\",\"text\":\"%s\","
-                      "\"on\":{\"tap\":{\"emit\":\"follow.%d\"}}},",
-                      s_ui.sets[i].id, s_ui.sets[i].title, i);
+                      "\"height\":46,\"class\":\"row\",\"text\":\"", s_ui.sets[i].id);
+        plug_doc_write_text(s_w, s_ui.sets[i].title);   /* the store's words @req SEC-30 */
+        plug_doc_writef(s_w, "\",\"on\":{\"tap\":{\"emit\":\"follow.%d\"}}},", i);
     }
 
     build_apps();
@@ -1043,8 +1052,13 @@ static void redraw(void)
     /* The note is the only thing that changes between most redraws, so it
      * travels as state, patched against the document already up. The list
      * changes only through plug_open(), which asks view() again. */
-    snprintf(s_state, sizeof(s_state), "{\"note\":\"%s\"}", s_ui.note);
-    plug_patch(s_state);
+    plug_doc_writer_t *state = plug_doc_write_begin();
+    if (!state) return;
+    plug_doc_write(state, "{\"note\":\"");
+    plug_doc_write_text(state, s_ui.note);   /* may quote the store or an error @req SEC-30 */
+    plug_doc_write(state, "\"}");
+    plug_doc_t *parsed = plug_doc_write_end(state, NULL);
+    if (parsed) plug_patch_doc(parsed);
 }
 
 static const char *view(void)

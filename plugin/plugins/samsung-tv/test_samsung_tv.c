@@ -637,6 +637,20 @@ static void what_a_composed_set_spends_on_stacks(void)
               "job, and created on the first submit anywhere in the image");
 }
 
+/* A TV names itself as it likes: the name stays text in the state, cut or not. @req SEC-30 */
+static void a_television_name_stays_text(const char *name, const char *shown)
+{
+    char info[256];
+    bring_a_real_tv_online();
+    snprintf(info, sizeof info, "{\"device\":{\"modelName\":\"QE65\",\"PowerState\":\"on\",\"name\":\"%s\"}}", name);
+    fake_https_reply("/api/v2/", info);
+    fake_https_reply("/api/v2/applications/", "{\"status\":404}");
+    hp_emit("search");
+    advance_past_cadence_and_drain();
+    hp_check(hp_state_parses(), "the state with this TV's name parses: %s", hp_state() ? hp_state() : "(none)");
+    status_has(shown, "the screen shows the name the TV gave");
+}
+
 int main(void)
 {
     opening_it_starts_no_task_of_its_own();
@@ -652,6 +666,8 @@ int main(void)
     a_fifth_command_past_capacity_is_refused();
     a_command_left_queued_at_close_does_not_replay_on_reopen();
     a_second_queued_pair_tap_does_not_undo_the_first();
+    a_television_name_stays_text("Den \\\"A\\\\B\\\" \xff TV", "Den \"A\\B\" ? TV is on");
+    a_television_name_stays_text("Wohnzimmer-Fernseher-oben-Gast\xc3\xa9", "Wohnzimmer-Fernseher-oben-Gast is on");   /* its last letter does not fit */
     what_a_composed_set_spends_on_stacks();
     return hp_done("samsung-tv");
 }

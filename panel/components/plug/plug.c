@@ -850,6 +850,7 @@ struct plug_doc_writer {
     plug_doc_reader_t *r;
     bool               comma;   /* one held back until the next byte says it may stand */
     bool               lost;    /* a piece could not be formatted: the document is refused */
+    bool               view;    /* a string holding a brace is read as a value */
 };
 
 static plug_doc_writer_t *writer_begin(bool view)
@@ -859,6 +860,7 @@ static plug_doc_writer_t *writer_begin(bool view)
         free(w);
         return NULL;
     }
+    if (w) w->view = view;
     return w;
 }
 
@@ -902,6 +904,41 @@ bool plug_doc_writef(plug_doc_writer_t *w, const char *fmt, ...)
     va_end(ap);
     bool ok = plug_doc_write(w, big);
     free(big);
+    return ok;
+}
+
+/* `text` as a value string's letters (FMT-29): a backslash before each brace and backslash. NULL when there is no room. */
+static char *as_letters(const char *text)
+{
+    char *letters = malloc(2 * strlen(text) + 1), *end = letters;
+    if (!letters) return NULL;
+    for (; *text; text++) {
+        if (strchr("{}\\", *text)) *end++ = '\\';
+        *end++ = *text;
+    }
+    *end = '\0';
+    return letters;
+}
+
+bool plug_doc_write_text(plug_doc_writer_t *writer, const char *text)
+{
+    if (!writer || writer->lost) return false;
+    char *letters = NULL;
+    if (writer->view && strchr(text, '{')) {
+        if (!(letters = as_letters(text))) {
+            writer->lost = true;
+            return false;
+        }
+        text = letters;
+    }
+    bool ok = !writer->comma || plug_doc_read(writer->r, ",", 1);
+    writer->comma = false;
+    while (ok && *text) {   /* not plug_doc_write(): a comma that is part of the text is never held back or dropped */
+        char piece[64];
+        text += s_doc_ops->escape(piece, sizeof piece, text);
+        ok = plug_doc_read(writer->r, piece, strlen(piece));
+    }
+    free(letters);
     return ok;
 }
 

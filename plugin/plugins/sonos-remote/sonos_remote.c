@@ -160,8 +160,6 @@ static ctx_t *volatile s_ctx;   /* volatile only because the job clears it */
 static snap_t s_ui;             /* what is on the glass */
 static bool   s_open;           /* this app owns the screen */
 static cmd_t  s_pending;        /* a tap that arrived mid-poll, waiting its turn */
-static char s_state[960];       /* the state document for redraw(): every
-                                 * field at its escaped worst still fits */
 
 /* ------------------------------------------------------------ small tools */
 
@@ -206,30 +204,6 @@ static void report(const char *what, const char *change, int code)
     printf("@@FAIL {\"id\":\"sonos-remote\",\"what\":\"%s\","
            "\"change\":\"%s\",\"code\":%d}\n", what, change, code);
 }
-
-/* Put `s` into a JSON string, escaping what JSON requires and cutting at a
- * UTF-8 boundary. The renderer builds the document from this; a title with a
- * quote in it must not be able to break the whole screen. */
-static int jstr(char *out, size_t cap, const char *s)
-{
-    size_t n = 0;
-    for (; *s && n + 6 < cap; s++) {
-        unsigned char ch = (unsigned char) *s;
-        if (ch == '"' || ch == '\\') {
-            out[n++] = '\\';
-            out[n++] = (char) ch;
-        } else if (ch < 0x20) {
-            n += (size_t) snprintf(out + n, cap - n, "\\u%04x", ch);
-        } else {
-            out[n++] = (char) ch;
-        }
-    }
-    out[n] = '\0';
-    return (int) n;
-}
-
-/* Copy at most `cap` bytes of `s` and never split a multibyte character; a
- * cut UTF-8 sequence renders as a box, or worse, as the next glyph. */
 
 /* ---------------------------------------------------------- the speaker */
 
@@ -584,22 +558,24 @@ done:
 
 static void redraw(void)
 {
-    const snap_t s = s_ui;
-
-    char zone[80], title[112], artist[144], nt[240], art[144];
-    jstr(zone, sizeof(zone), s.zone);
-    jstr(title, sizeof(title), s.title);
-    jstr(artist, sizeof(artist), s.artist);
-    jstr(nt, sizeof(nt), s.note);
-    jstr(art, sizeof(art), s.art);
-    snprintf(s_state, sizeof(s_state),
-             "{\"zone\":\"%s\",\"track\":\"%s\",\"artist\":\"%s\","
-             "\"note\":\"%s\",\"art\":\"%s\",\"vol\":%d,\"voltxt\":\"%d%s\","
-             "\"play\":\"%s\",\"live\":%s}",
-             zone, title, artist, nt, art, s.volume, s.volume,
-             s.muted ? " muted" : "", s.playing ? "\\uf04c" : "\\uf04b",
-             s.reachable ? "true" : "false");
-    plug_refresh(s_state);
+    const snap_t *shown = &s_ui;
+    /* The speaker's words, so they go in as text. @req SEC-30 */
+    const char *const texts[][2] = {
+        { "{\"zone\":\"", shown->zone },       { "\",\"track\":\"", shown->title },
+        { "\",\"artist\":\"", shown->artist }, { "\",\"note\":\"", shown->note },
+        { "\",\"art\":\"", shown->art },
+    };
+    plug_doc_writer_t *state = plug_doc_write_begin();
+    if (!state) return;
+    for (size_t member = 0; member < sizeof texts / sizeof texts[0]; member++) {
+        plug_doc_write(state, texts[member][0]);
+        plug_doc_write_text(state, texts[member][1]);
+    }
+    plug_doc_writef(state, "\",\"vol\":%d,\"voltxt\":\"%d%s\",\"play\":\"%s\",\"live\":%s}",
+                    shown->volume, shown->volume, shown->muted ? " muted" : "", shown->playing ? "\\uf04c" : "\\uf04b",
+                    shown->reachable ? "true" : "false");
+    plug_doc_t *parsed = plug_doc_write_end(state, NULL);
+    if (parsed) plug_refresh_doc(parsed);
 }
 
 static esp_err_t init(void)

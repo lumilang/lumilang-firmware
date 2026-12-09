@@ -396,13 +396,15 @@ function helpFormHtml(tx, escapeHtml, photos, consent, said) {
     '<p><button class="mini" id="ssHelpMake" disabled>' + tx('ss.help.make') + '</button> <span class="hint" id="ssHelpSaid" role="status">' + escapeHtml(said) + '</span></p>';
 }
 const postText = post => (post ? post.title + '\n\n' + post.body : '');
+// A link the service names is followed only when it is https: another scheme could run as this page. @req SEC-30
+const secureLink = (url, escapeHtml) => (String(url).startsWith('https://') ? ' href="' + escapeHtml(url) + '"' : '');
 function helpLinkHtml(tx, escapeHtml, live, view, said) {
   return '<h3>' + tx('ss.help.title') + '</h3>' +
-    '<p>' + tx('ss.help.link') + ' <a id="ssHelpLink" href="' + escapeHtml(live.url) + '" target="_blank" rel="noopener">' + escapeHtml(live.url) + '</a></p>' +
+    '<p>' + tx('ss.help.link') + ' <a id="ssHelpLink"' + secureLink(live.url, escapeHtml) + ' target="_blank" rel="noopener">' + escapeHtml(live.url) + '</a></p>' +
     '<p class="hint">' + tx('ss.help.until', {date: String(live.expires).slice(0, 10)}) + '</p>' +
     '<label for="ssHelpPost">' + tx('ss.help.post') + '</label><textarea id="ssHelpPost" rows="8" readonly spellcheck="false" style="width:100%">' + escapeHtml(postText(view.post)) + '</textarea>' +
     '<p><button class="mini" id="ssHelpCopy">' + tx('ss.help.copy') + '</button> <span class="hint" id="ssHelpCopied" role="status"></span> ' +
-    '<a id="ssHelpForum" href="' + escapeHtml(view.forum.url) + '" target="_blank" rel="noopener">' + tx('ss.help.forum', {category: view.forum.name}) + '</a></p>' +
+    '<a id="ssHelpForum"' + secureLink(view.forum.url, escapeHtml) + ' target="_blank" rel="noopener">' + tx('ss.help.forum', {category: view.forum.name}) + '</a></p>' +
     '<details><summary class="hint">' + tx('ss.help.more') + '</summary>' +
     '<label for="ssHelpImages">' + tx('ss.help.images') + '</label><input id="ssHelpImages" type="file" accept="image/*" multiple>' +
     '<label class="hint"><input type="checkbox" id="ssHelpImageConsent" style="width:auto"> ' + escapeHtml(view.consent.text) + '</label>' +

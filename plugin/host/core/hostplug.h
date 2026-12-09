@@ -104,6 +104,8 @@ void hp_refuse_next_task(int n);
  * tick() exists to fix and therefore a case worth being able to see. */
 const char *hp_doc(void);
 const char *hp_state(void);
+/* Whether the panel's parser takes that state: refused there, a screen keeps what it showed before. @req SEC-30 */
+bool hp_state_parses(void);   // namecheck: ok hp_ prefixes every name of this harness
 const char *hp_active_id(void);
 
 /* How many times the plugin asked for the screen. A plugin that redraws on

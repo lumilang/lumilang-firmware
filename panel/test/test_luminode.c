@@ -23,6 +23,7 @@
 #include <time.h>
 
 #include "cJSON.h"
+#include "lumilang_json.h"
 #include "luminode.h"
 #include "lumilang_imath.h"   /* lumilang_fnv64 */
 
@@ -490,6 +491,53 @@ static void escapes(void)
     };
     for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
         one_literal(CASES[i], "escapes, which no document in this tree has");
+}
+
+/* `text` through lumilang_json_escape() into exactly `room` bytes, on the heap so a byte past it is caught: it parses. */
+static void escaped_text(const char *text, size_t room)
+{
+    char *piece = malloc(room), json[96];
+    lumilang_json_escape(piece, room, text);
+    int length = snprintf(json, sizeof json, "{\"k\":\"%s\"}", piece);
+    luminode_err_t refusal = LUMINODE_OK;
+    luminode_doc_t *doc = luminode_parse(json, (size_t) length, &refusal);
+    ok(doc != NULL, "%02x %02x %02x in %zu bytes of room: %s", (unsigned char) text[0],
+       text[0] ? (unsigned char) text[1] : 0, text[0] && text[1] ? (unsigned char) text[2] : 0, room, luminode_strerror(refusal));
+    if (doc) luminode_free(doc);
+    free(piece);
+}
+
+/* What the escape writes, the parser takes, whatever the bytes and however little the room. @req SEC-30 */
+static void escaped_text_parses(void)
+{
+    static const char *const CASES[] = {
+        "a\"b\\c\n\x01{}", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", "\xc0\xaf", "\xc1\xbf", "\xe0\x80\x80", "\xed\xa0\x80",
+        "\xf0\x80\x80\x80", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "ab\xc3", "ab\xe2\x82", "ab\xf0\x9f\x98", "\x80\xbf\"",
+    };
+    start("escaped text");
+    for (size_t index = 0; index < sizeof CASES / sizeof *CASES; index++)
+        for (size_t room = 1; room <= 40; room++) escaped_text(CASES[index], room);
+    for (unsigned first = 1; first < 256; first++) {
+        for (unsigned second = 0; second < 256; second++) {
+            const char pair[3] = { (char) first, (char) second, 0 };
+            escaped_text(pair, 16);
+        }
+    }
+    /* A longer text taken a small piece at a time is the same text, and valid UTF-8 comes back as it was. */
+    const char *longer = "K\xc3\xbc""che \"links\" \\ {1} \xf0\x9f\x98\x80, \xe2\x82\xac 5";
+    char whole[160], pieced[160] = "", json[192], back[160] = "";
+    ok(lumilang_json_escape(whole, sizeof whole, longer) == strlen(longer), "all of it was taken");
+    for (const char *rest = longer; *rest;) {
+        char piece[8];
+        rest += lumilang_json_escape(piece, sizeof piece, rest);
+        strcat(pieced, piece);
+    }
+    ok(!strcmp(whole, pieced), "in pieces: %s, whole: %s", pieced, whole);
+    snprintf(json, sizeof json, "{\"k\":\"%s\"}", whole);
+    luminode_doc_t *doc = luminode_parse(json, strlen(json), NULL);
+    if (doc) luminode_str_copy(doc, luminode_first(doc, luminode_root(doc)), back, sizeof back);
+    ok(doc && !strcmp(back, longer), "read back as %s", back);
+    if (doc) luminode_free(doc);
 }
 
 static void shapes(void)
@@ -2259,6 +2307,7 @@ int main(int argc, char **argv)
     values_compare_across_documents();
     compact_string_tags();
     escapes();
+    escaped_text_parses();
     shapes();
     strictness();
     duplicates();

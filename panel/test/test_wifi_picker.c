@@ -40,10 +40,11 @@ lumilang_err_t lumilang_load_local(const char *doc_json, const char *state_json,
 uint64_t lumilang_doc_id(void) { return s_document_id; }
 
 /* JSON's escapes, enough for the state to parse; the renderer pass reads it with the real lumilang. */
-void lumilang_json_escape(char *out, size_t room, const char *in)
+size_t lumilang_json_escape(char *out, size_t room, const char *in)
 {
     size_t at = 0;
-    for (const unsigned char *byte = (const unsigned char *) in; *byte && at + 7 < room; byte++) {
+    const unsigned char *byte = (const unsigned char *) in;
+    for (; *byte && at + 7 < room; byte++) {
         if (*byte == '"' || *byte == '\\' || *byte < 0x20) {
             at += (size_t) snprintf(out + at, room - at, *byte < 0x20 ? "\\u%04x" : "\\%c", *byte);
         } else {
@@ -51,6 +52,7 @@ void lumilang_json_escape(char *out, size_t room, const char *in)
         }
     }
     out[at] = '\0';
+    return (size_t) (byte - (const unsigned char *) in);
 }
 
 void ui_settings_hand_off(void) {}

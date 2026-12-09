@@ -868,6 +868,32 @@ static void a_full_board_still_lists_every_set(void)
               "sets out of the document");
 }
 
+/* A set's title is the store's words, and its id goes into a URL. @req SEC-30 */
+static void the_stores_words_stay_text(void)
+{
+    hp_settle(5000);    /* the previous case can leave a fetch in flight */
+    hp_tick();
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", "{\"sets\":["
+                     "{\"id\":\"a/../b\",\"title\":\"Not listed\",\"state\":\"published\"},"
+                     "{\"id\":\"home\",\"title\":\"Den \\\"A\\\\B\\\" {x} \xff\",\"state\":\"published\"}]}");
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    doc_shows("\"text\":\"Den \\\"A\\\\\\\\B\\\" \\\\{x\\\\} ?\"", "a title is listed as the letters the store sent");
+    doc_hides("Not listed", "a set whose id is not a plain name is left out");
+    hp_emit("follow.0");
+    hp_eq_str(fake_store_followed(), "https://store.example/sets/home/firmware.json", "the listed row follows its own set");
+
+    fake_store_refuse_follow("the origin \"x\" \\ is not trusted");
+    hp_emit("follow.0");
+    hp_check(hp_state_parses(), "a note quoting a reason parses: %s", hp_state() ? hp_state() : "(none)");
+    note_has("the origin \"x\" \\ is not trusted", "and shows the reason as given");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -912,6 +938,7 @@ int main(void)
     a_tap_on_a_row_that_has_moved();
     every_control_is_big_enough_to_hit();
     a_full_board_still_lists_every_set();
+    the_stores_words_stay_text();
 
     return hp_done("plugin-manager");
 }

@@ -50,7 +50,7 @@ function watched(method, url, reply) {
 
 const ROOT = path.resolve(__dirname, '..');
 // @req WEB-108 - every card a published page reaches in any scenario, by what it shows; tools/test_page_budget.js judges them.
-const {parse: parseMarkup, cardSeen} = require('./cardview');
+const {parse: parseMarkup, cardSeen, decode} = require('./cardview');
 const cardsShown = new Map();
 // CARD_LOG=file: one JSON line per distinct state of the page's elements after each clock step, for tools/page_census.js to replay in a browser.
 const cardLog = process.env.CARD_LOG, cardLanguage = process.env.CARD_LANGUAGE, cardsSeen = new Set(), UNLOGGED = new Set(['boardList', 'pickUnsupported', 'flashLog']);
@@ -73,7 +73,7 @@ function logCards(document, byId, initial, language) {
 // As RegExp objects, not literals: lizard (tools/complexcheck.py) reads a regex literal as division and misparses.
 const RE = {id: new RegExp('id="([\\w:-]+)"', 'g'), data: new RegExp('data-(send|copy|forget|pick|help|photo)="([^"]*)"', 'g'),  // namecheck: ok an existing name; this line only adds two data attributes
             tag: new RegExp('[.\\[ ]'), dataSel: new RegExp('^\\[data-(\\w+)\\]$'), tags: new RegExp('<[^>]*>', 'g'),
-            space: new RegExp('\\s+', 'g'), hash: new RegExp('^#'), cr: new RegExp('\\r$')};
+            space: new RegExp('\\s+', 'g'), hash: new RegExp('^#'), cr: new RegExp('\\r$'), quote: new RegExp('&quot;', 'g'), apostrophe: new RegExp('&#39;', 'g')};
 
 // ---------------------------------------------------------------- the clock
 //
@@ -127,7 +127,7 @@ function makeClock() {
 // it then writes into them, not that a selector engine agrees.
 // The markup's own data-* attributes, `hidden` and `disabled`, as a browser reads them when it parses the tag; `readTag` takes the tag an id sits in.
 function readAttrs(el, attrs) {
-  for (const data of attrs.matchAll(new RegExp('\\sdata-([\\w-]+)="([^"]*)"', 'g'))) el.dataset[data[1].replace(new RegExp('-(\\w)', 'g'), (whole, letter) => letter.toUpperCase())] = data[2];
+  for (const data of attrs.matchAll(new RegExp('\\sdata-([\\w-]+)="([^"]*)"', 'g'))) el.dataset[data[1].replace(new RegExp('-(\\w)', 'g'), (whole, letter) => letter.toUpperCase())] = decode(data[2]);
   if (new RegExp('\\shidden(?=\\s|$|=)').test(attrs)) el.hidden = true;
   if (new RegExp('\\sdisabled(?=\\s|$|=)').test(attrs)) el.disabled = true;
 }
@@ -183,7 +183,7 @@ function makeDom(clock) {
       }
       for (const m of this._html.matchAll(RE.data)) {
         const el = new El('button', this.doc);
-        el.dataset[m[1]] = m[2];
+        el.dataset[m[1]] = decode(m[2]);
         el.parent = this;
         this.children.push(el);
       }
@@ -231,7 +231,7 @@ function makeDom(clock) {
   return {document, El, byId, strip};
 }
 
-const strip = h => String(h).replace(RE.tags, ' ').replace(RE.space, ' ').trim();
+const strip = html => decode(String(html).replace(RE.tags, ' ')).replace(RE.space, ' ').trim();   // textContent, entities read as a browser reads them
 
 // The document: elements by id, the installer's dialog, and the rail the page reads by selector.
 function makeDocument(El, byId) {
@@ -1147,7 +1147,7 @@ function loadPage(opts = {}) {
     screen: () => ['banner', 'boardPick', 'sendBox', 'fpConfirm', ...STEP_PARTS, 'stageNow', 'question', 'log']
         .map(id => $(id).textContent + ' ' + $(id).innerHTML).join('\n'),
     // The run's step card as it reads top to bottom: heading, summary, body, then the primary, secondary and link slots (WEB-59).
-    step: () => STEP_PARTS.map(id => $(id).innerHTML).join('\n'),
+    step: () => STEP_PARTS.map(id => $(id).innerHTML).join('\n').replace(RE.quote, '"').replace(RE.apostrophe, "'"),   // quotes read as shown
     stepText: () => STEP_PARTS.map(id => $(id).textContent).join(' '),
     // The safety card's own parts: the line under the bullets and its slots, where Start detection sits.
     choice: () => ['fpChoice', 'slotPrimary', 'slotSecondary', 'slotLink'].map(id => $(id).innerHTML).join(''),

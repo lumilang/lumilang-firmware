@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "lumilang_imath.h"
+#include "lumilang_json.h"
 #include "luminode.h"
 #include "plug.h"
 #include "plug_doc.h"
@@ -132,7 +133,8 @@ static bool admit(const plug_doc_t *msg)
 }
 
 const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes, merge, json, admit,
-                                            lumilang_stamp_emit, prefixed, state_fits };
+                                            lumilang_stamp_emit, prefixed, state_fits,
+                                            lumilang_json_escape };
 
 uint64_t plug_doc_fingerprint(const plug_doc_t *doc)
 {

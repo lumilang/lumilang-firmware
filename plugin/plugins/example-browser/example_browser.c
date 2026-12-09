@@ -391,26 +391,11 @@ static void try_job(void *argument)
 
 /* ------------------------------------------------------------------- the screen */
 
-/* `text` as the inside of a JSON string. */
-static void put(plug_doc_writer_t *writer, const char *text)
-{
-    char piece[2] = { 0, 0 };
-    for (; *text; text++) {
-        unsigned char character = (unsigned char) *text;
-        if (character == '"' || character == '\\') plug_doc_writef(writer, "\\%c", character);
-        else if (character < 0x20) plug_doc_writef(writer, "\\u%04x", character);
-        else {
-            piece[0] = (char) character;
-            plug_doc_write(writer, piece);
-        }
-    }
-}
-
 static void write_label(plug_doc_writer_t *writer, const char *id, const char *class_name, const char *text)
 {
     plug_doc_writef(writer, "{\"type\":\"label\",\"id\":\"%s\",\"class\":\"%s\",\"width\":\"fill\",\"max-lines\":3,"
                     "\"text-align\":\"center\",\"text\":\"", id, class_name);
-    put(writer, text);
+    plug_doc_write_text(writer, text);   /* the store's titles and notes @req SEC-30 */
     plug_doc_write(writer, "\"},");
 }
 
@@ -421,7 +406,7 @@ static void write_key(plug_doc_writer_t *writer, const char *id, const char *ver
         "\"when\":{\"round\":{\"min-width\":\"7mm\"},\"regular\":{\"height\":\"12mm\"}},\"class\":\"tile\","
         "\"on\":{\"tap\":{\"emit\":\"%s\"}},\"children\":[{\"type\":\"label\",\"class\":\"name\",\"text\":\"",
         id, wide ? "fill" : "hug", verb);
-    put(writer, text);
+    plug_doc_write_text(writer, text);
     plug_doc_write(writer, "\"}]},");
 }
 
@@ -478,7 +463,7 @@ static plug_doc_t *rows_state(void)
             snprintf(label, sizeof label, "%s%s", item->no ? "! " : item->unchecked ? "? " : "", item->title);
         }
         plug_doc_writef(writer, "%s{\"v\":\"%s%u\",\"t\":\"", index ? "," : "", s_topic < 0 ? TOPIC_PREFIX : TRY_PREFIX, index);
-        put(writer, label);
+        plug_doc_write_text(writer, label);
         plug_doc_write(writer, "\"}");
     }
     plug_doc_write(writer, "]}");

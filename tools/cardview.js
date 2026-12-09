@@ -96,4 +96,4 @@ function cardSeen(template, byId) {
   return {card, heading: textOf(current(heading, byId)), body, bodyWords: words(body), actions: seen.actions};
 }
 
-module.exports = {parse, cardSeen, words};
+module.exports = {parse, cardSeen, words, decode};

@@ -1108,7 +1108,7 @@ scenario('"Delete this setup’s record" deletes it by its key, says so, and not
   const dels = sent(P).slice(n0);
   check(dels.length === 1 && dels[0].method === 'DELETE' && dels[0].url === API + '/v1/identify/s1' &&
         dels[0].headers.authorization === 'Bearer k1', 'DELETE /v1/identify/s1 with its key: ' + bodies({requests: dels}));
-  check(P.$('banner').innerHTML.includes("Deleted this setup's record"), 'confirmed on screen: ' + P.$('banner').innerHTML);
+  check(P.$('banner').textContent.includes("Deleted this setup's record"), 'confirmed on screen: ' + P.$('banner').innerHTML);
   check(JSON.parse(P.store.get('df.identify')).length === 0 && P.$('fpDelete').hidden === true, 'nothing left to delete');
   await fpAccept(P);
   const proof = await fpFinish(P, null);

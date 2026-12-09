@@ -1328,7 +1328,7 @@ function untestableCause(seen, map, drawn) {
 // The consent is the offer card: the board in the heading, one fact line, the pins behind Details. The primary slot holds the step for a strong candidate, Not this board for a weak one.
 function showConsent({$, environment, tx, draw}, shown, handlers) {
   const {candidate, card, commands, step} = shown, pins = drivenPins(commands), weak = weakOf(candidate);
-  const facts = [card.inch && tx('consent.size', {inch: card.inch}), ['round', 'rect'].includes(card.shape) && tx('consent.shape.' + card.shape), card.controller].filter(Boolean);
+  const facts = [card.inch && tx('consent.size', {inch: card.inch}), ['round', 'rect'].includes(card.shape) && tx('consent.shape.' + card.shape), card.controller && environment.esc(card.controller)].filter(Boolean);   // @req SEC-30 - the list's own words
   const tryButton = '<button class="btn' + (weak ? ' ghost' : '') + '" id="fpTry">' + tx(consentAction(step)) + '</button>', notButton = '<button class="btn' + (weak ? '' : ' ghost') + '" id="fpNotThis">' + tx('consent.no') + '</button>';
   environment.waiting(true);
   draw('offer', '<div id="fpConsent" data-board="' + shown.board + '">' + (facts.length ? '<p id="fpConsentFacts">' + facts.join(', ') + '</p>' : '') +
@@ -1717,6 +1717,7 @@ const BAR_COLOURS = ['red', 'green', 'blue', 'white'], FILL_COLOURS = {'fill-blu
 const RAMPS = [['R', '#ff0000'], ['G', '#00ff00'], ['B', '#0000ff']];
 function previewHtml(preview, tx) {
   const frame = (kind, description, inner, extra) => '<div class="fpprev" data-preview="' + kind + '"' + (extra || '') + ' role="img" aria-label="' + description + '">' + inner + '</div>';
+  preview = Object.assign({}, preview, {rate: Number(preview.rate) || 0});   // @req SEC-30 - a service's step may name any value
   if (preview.kind === 'steady') return frame('steady', tx('preview.steady.alt'), '<span class="fpsw" data-colour="white"></span>');
   if (preview.kind === 'glow') return frame('glow', tx('preview.glow.alt'), '<span class="fpsw" data-glow="1">' + tx('preview.glow.lit') + '</span><span class="fpsw" data-colour="black">' + tx('preview.glow.dark') + '</span>');
   if (preview.kind === 'blink') {
@@ -2078,7 +2079,7 @@ function stepOf(reply) { return reply.step || {kind: 'unconfirmed', why: ''}; }
 function questionParts(question, unsure, tx, escapeHtml, tagLength) {
   const choices = question.options.length
     ? '<div class="fpaskgrid" data-options="' + question.options.length + '">' + question.options.map((option, index) =>
-      '<button class="btn ghost" id="fpAnswer' + index + '" data-value="' + escapeHtml(option.value) + '"' + (option.colour ? ' data-colour="' + option.colour + '"' : '') + '>' + (option.shape ? orientGlyph(option.shape) : '') + escapeHtml(option.label) + '</button>').join('') + '</div>'
+      '<button class="btn ghost" id="fpAnswer' + index + '" data-value="' + escapeHtml(option.value) + '"' + (option.colour ? ' data-colour="' + escapeHtml(option.colour) + '"' : '') + '>' + (option.shape ? orientGlyph(option.shape) : '') + escapeHtml(option.label) + '</button>').join('') + '</div>'
     : '<p><input id="fpAnswerText" type="text" maxlength="' + (QUESTION_LINE_MAX - tagLength) + '" placeholder="' + tx('loop.answer.placeholder') +
       '"> <button class="btn" id="fpAnswerSend">' + tx('loop.answer.send') + '</button></p>';
   return {body: '<p><strong>' + escapeHtml(question.text) + '</strong></p>' + (question.preview ? previewHtml(question.preview, tx) : '') + choices +

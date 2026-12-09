@@ -39,7 +39,7 @@ module.exports = async function testModeScenarios({check, scenario}) {
     const page = await run(page => page.$('testMethod').click());
     page.$('boardPick').innerHTML = '';   // the person ends the run by choosing a board and installing it
     await fpFinish(page);
-    check(page.$('testResult') && page.$('testResult').innerHTML.includes('"rank": 2'), 'the done card shows the result: ' + (page.$('testResult') && page.$('testResult').innerHTML));
+    check(page.$('testResult') && page.$('testResult').textContent.includes('"rank": 2'), 'the done card shows the result: ' + (page.$('testResult') && page.$('testResult').innerHTML));
   });
 
   await scenario('the published page has no test button, label or code, and the scan fails on a planted trace (WEB-66)', async function published() {

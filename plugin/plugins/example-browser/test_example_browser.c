@@ -35,6 +35,7 @@ static const char *s_doc = DOC;   /* what every example's document is, and the b
 static char s_topics[2048], s_topic_file[2][2048], s_index[1024];
 
 static const char *const TOPIC_TITLES[TOPICS] = { "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta" };
+static const char *s_first_title = "Alpha";   /* the first topic's title as the store sends it */
 
 /* The screen is a document (the title, the line, Retry, one template key) and its rows, the state the list is built from. */
 static bool has(const char *needle)
@@ -84,7 +85,7 @@ static void serve(unsigned bytes_claimed_extra, const char *glass)
     for (int number = 0; number < TOPICS; number++) {
         size_t bytes = number < 2 ? strlen(s_topic_file[number]) : strlen(other);
         used += (size_t) snprintf(s_topics + used, sizeof s_topics - used, "%s{\"title\":\"%s\",\"file\":\"t%015d\",\"bytes\":%zu,\"count\":%d}",
-                                  number ? "," : "", TOPIC_TITLES[number], number, bytes, number == 0 ? ALPHA_ITEMS : number == 1 ? 3 : 1);
+                                  number ? "," : "", number ? TOPIC_TITLES[number] : s_first_title, number, bytes, number == 0 ? ALPHA_ITEMS : number == 1 ? 3 : 1);
     }
     snprintf(s_topics + used, sizeof s_topics - used, "]}");
     /* The harness's double holds eight rules, the latest matching one answering: the topics other than the first two share one. */
@@ -376,6 +377,17 @@ static void tile(void)
     hp_check(plug_back(false) != PLUG_BACK_APP && !strcmp(hp_active_id(), "launcher"), "and back once more is Home");
 }
 
+/* A title is a view's text here: its braces are the store's letters and read no state. @req SEC-30 */
+static void a_titles_braces_are_letters(void)
+{
+    s_first_title = "Set {n}";
+    serve(0, "320x240-colour");
+    opened();   /* a set with a launcher left that app in front */
+    relist();
+    into("topic.0");
+    hp_check(has("\"text\":\"Set \\\\{n\\\\}\""), "the topic's title is drawn as written (%s)", hp_doc() ? hp_doc() : "(none)");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -390,5 +402,6 @@ int main(void)
     failures();
     psram_board();
     tile();
+    a_titles_braces_are_letters();
     return hp_done("example-browser (plugin)");
 }

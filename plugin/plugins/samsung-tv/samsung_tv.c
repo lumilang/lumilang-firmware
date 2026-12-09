@@ -224,8 +224,7 @@ typedef struct { cmd_kind_t kind; int arg; } cmd_t;
 /* Everything the screen shows. There are two of these and they are not a
  * lock: s_tv is written only inside a job, s_ui only on the UI task, and the
  * only thing that crosses is one plug_publish() the runtime copies. Kept small
- * because plug_refresh() takes a static buffer - and because it is now copied
- * across a boundary rather than read through a mutex. */
+ * because it is copied across a boundary rather than read through a mutex. */
 typedef struct {
     phase_t  phase;
     char     name[32];
@@ -319,8 +318,6 @@ static volatile cmd_kind_t s_ctrl_kind[CTRL_MBOX_MAX];
 static volatile int        s_ctrl_arg[CTRL_MBOX_MAX];
 static volatile uint8_t    s_ctrl_head;   /* next slot tick() drains */
 static volatile uint8_t    s_ctrl_n;      /* how many are waiting */
-
-#define STATE_MAX 1024
 
 /* ----------------------------------------------------------- keeping ----- */
 
@@ -1074,47 +1071,30 @@ static const char *which_page(void)
     return tv_keys_start;
 }
 
-/* `text` at state + used as the inside of a JSON string, for at most twice its length; the TV's name is in it. */
-static int put_string_inside(char *state, int used, const char *text)
-{
-    for (; *text; text++) {
-        if (*text == '"' || *text == '\\') {
-            state[used++] = '\\';
-        }
-        state[used++] = (unsigned char) *text < 0x20 ? ' ' : *text;
-    }
-    return used;
-}
-
-/* The state text is heap for the one refresh that parses it. */
+/* Written straight into its reader; `status` carries the TV's own name, so it goes in as text. */
 static void send_state(const tv_t *t, const char *status, const char *pairwhy, const char *why,
                        const char *pw, const char *sw)
 {
-    char *state = malloc(STATE_MAX);
+    plug_doc_writer_t *state = plug_doc_write_begin();
     if (!state) return;
-    int used = put_string_inside(state, snprintf(state, STATE_MAX, "{\"status\":\""), status);
-    used += snprintf(state + used, STATE_MAX - (size_t) used,
-                     "\",\"pairing\":%d,"
-                     "\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\","
-                     "\"pw\":\"%s\",\"sw\":\"%s\"",
-                     t->pair == PAIR_WAITING ? 1 : 0,
-                     pairwhy, t->has_mac ? 1 : 0, why, pw, sw);
+    plug_doc_write(state, "{\"status\":\"");
+    plug_doc_write_text(state, status);
+    plug_doc_writef(state, "\",\"pairing\":%d,\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\",\"pw\":\"%s\",\"sw\":\"%s\"",
+                    t->pair == PAIR_WAITING ? 1 : 0, pairwhy, t->has_mac ? 1 : 0, why, pw, sw);
     /* Installed apps take the slots in catalogue order, so the first row is
      * the ones people actually open. */
     int slot = 1;
     for (size_t i = 0; i < N_APPS && slot <= N_SLOTS; i++) {
         if (!(t->installed & (1u << i))) continue;
-        used += snprintf(state + used, STATE_MAX - (size_t) used,
-                         ",\"app%d\":\"%s\",\"a%d\":1", slot, APPS[i].label, slot);
+        plug_doc_writef(state, ",\"app%d\":\"%s\",\"a%d\":1", slot, APPS[i].label, slot);
         slot++;
     }
     for (; slot <= N_SLOTS; slot++) {
-        used += snprintf(state + used, STATE_MAX - (size_t) used,
-                         ",\"app%d\":\"\",\"a%d\":0", slot, slot);
+        plug_doc_writef(state, ",\"app%d\":\"\",\"a%d\":0", slot, slot);
     }
-    snprintf(state + used, STATE_MAX - (size_t) used, "}");
-    plug_refresh(state);
-    free(state);
+    plug_doc_write(state, "}");
+    plug_doc_t *parsed = plug_doc_write_end(state, NULL);
+    if (parsed) plug_refresh_doc(parsed);
 }
 
 static void redraw(void)
@@ -1125,7 +1105,6 @@ static void redraw(void)
      * answering the number moves down into the note with its age (PLG-16:
      * never present a stale value as live). */
     char status[128];
-    _Static_assert(2 * sizeof(status) + 16 < STATE_MAX, "put_string_inside() writes up to twice the status");
     if (t.phase == PH_ONLINE) {
         snprintf(status, sizeof(status), t.muted ? "%s - muted (%d)" : "%s - vol %d",
                  t.note, t.volume);

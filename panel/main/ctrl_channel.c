@@ -385,7 +385,7 @@ static void run_plug_list(void)
          * version is length-checked only, so a `"` or `\` in it is exactly
          * the pushed bytes, not this image's. Both escaped the same way
          * every other caller-supplied string reaches a @@ line
-         * (lumilang_json_escape, lumilang/engine/lumilang_theme.inc). */
+         * (lumilang_json_escape(), lumilang_json.h). */
         char esc_id[PLUGINFS_PLUGIN_ID_LEN * 6 + 1];
         char esc_version[PLUGINFS_VERSION_LEN * 6 + 1];
         lumilang_json_escape(esc_id, sizeof(esc_id), installed[i].id);

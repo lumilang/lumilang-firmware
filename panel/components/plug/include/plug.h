@@ -389,6 +389,9 @@ plug_doc_writer_t *plug_view_write_begin(void);
 bool               plug_doc_writef(plug_doc_writer_t *w, const char *fmt, ...)
                    __attribute__((format(printf, 2, 3)));
 bool               plug_doc_write(plug_doc_writer_t *w, const char *s);
+/* Text from outside (a device's name, a store's title), between quotes the producer writes: it stays text. In a view the
+ * rest of that string must hold no brace, since this text's braces are written as letters (FMT-29). @req SEC-30 */
+bool               plug_doc_write_text(plug_doc_writer_t *writer, const char *text);
 plug_doc_t        *plug_doc_write_end(plug_doc_writer_t *w, plug_doc_err_t *err);
 /* view()'s ending for a written document: plug_view_parsed(), or NULL (and a
  * log line saying where it broke) when it was refused. */
@@ -449,6 +452,7 @@ typedef struct {
     unsigned           (*stamp_emit)(const char *from, char *origin);    /* NULL: nothing is stamped */
     plug_doc_t        *(*prefixed)(const plug_doc_t *doc, const char *name, plug_doc_err_t *error);
     bool               (*state_fits)(const plug_doc_t *doc);
+    size_t             (*escape)(char *output, size_t room, const char *text);   /* lumilang_json_escape() */
 } plug_doc_ops_t;
 /* PRO-7, the stamp rule for a document's `shared` keys. Whether a received state or patch is to be applied (false: it
  * names a shared key older than this panel holds; drop it); and the counter and origin an emit reporting `from`
