@@ -1270,6 +1270,25 @@ static void a_nested_repeat_draws_its_grid(void)
     else passed();
 }
 
+/* The same grid whose outer repeat names no `as`: both rows draw where row 0's formula puts them. */
+#define SAME_ROW(X) CELL(X, "25", "0")
+static const char *DOC_UNNAMED = GRID_DOC("{\"type\":\"repeat\",\"count\":2,\"children\":["
+    "{\"type\":\"repeat\",\"count\":4,\"children\":[" SAME_ROW("\"{(i + 0.5) * 100 / total}\"") "]}]}");
+static const char *DOC_UNNAMED_WRITTEN = GRID_DOC(
+    SAME_ROW("12.5") "," SAME_ROW("37.5") "," SAME_ROW("62.5") "," SAME_ROW("87.5") ","
+    SAME_ROW("12.5") "," SAME_ROW("37.5") "," SAME_ROW("62.5") "," SAME_ROW("87.5"));
+
+/* @req UI-59: a nested repeat without `as`, which lumilangcheck refuses, draws every instance, not a run of none. */
+static void a_nested_repeat_without_as_draws_its_instances(void)
+{
+    char nested[512], written[512];
+    drawn_boxes(DOC_UNNAMED, "{\"lvl\":2}", NULL, nested, sizeof nested);
+    drawn_boxes(DOC_UNNAMED_WRITTEN, "{\"lvl\":2}", NULL, written, sizeof written);
+    start("a 2x4 nested repeat without `as` draws the 8 boxes written out draws");
+    if (rect_draws() != 8 || strcmp(nested, written)) broke("nested %s, written out %s", nested, written);
+    else passed();
+}
+
 /* Line k runs from (x0 + 20k, 10) to (x0 + 20k + 5, 50); in the repeat, its y is `10 + 40 * i`, `i` the point. The group
  * is the state's `side` square (100 px; 60 px resized), every state naming it. */
 #define LINE_AS(X, Y0, Y1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[\"{" X "}\"," Y0 "]," \
@@ -1970,6 +1989,7 @@ int main(void)
     a_shared_turn_is_computed_once();
     turned_records_project_once();
     a_nested_repeat_draws_its_grid();
+    a_nested_repeat_without_as_draws_its_instances();
     points_read_a_flat_repeats_as();
     points_of_the_index_alone_are_records();
     a_line_keeps_only_the_points_that_read();
