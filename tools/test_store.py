@@ -631,6 +631,10 @@ def test_every_android_package_lends_an_app_the_renderer():
     flags = mkapk.phone_defines({"components": []}, [session, renderer], [session], {session: []}, False)
     check("the APK builds the session and the renderer with PANEL_PYTHON_SESSION",
           all("-DPANEL_PYTHON_SESSION=1" in flags[source] for source in (session, renderer)), str(flags[renderer]))
+    listed = [path for tree in ("panel", "plugin", "lumilang") for path in subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", f"{tree}/**CMakeLists.txt", f"{tree}/**.cmake"], capture_output=True, text=True, check=True).stdout.split()]
+    naming = [path for path in listed if "PANEL_PYTHON_SESSION" in (ROOT / path).read_text()]
+    check("and no board build names it", listed and not naming, f"{naming} of {len(listed)} build files")
 
 
 # @req APP-13

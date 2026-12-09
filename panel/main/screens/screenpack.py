@@ -2,6 +2,7 @@
 """screenpack - the panel's own screen documents as one FMT-14 bundle, each entry minified and deflated.
 
     python3 panel/main/screens/screenpack.py <directory>   write <directory>/builtin_docs.inc and builtin_plain.inc
+        [--without NAME ...]                              leave those screens out (an image that never shows them)
     python3 panel/main/screens/screenpack.py --cached      print a cached directory holding them, for the host tiers
 
 Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
@@ -48,17 +49,19 @@ def substituted(text):
     return text
 
 
-def texts():
+def texts(without=()):
     """Each document's name and its minified text."""
     for path in documents():
+        if path.name.removesuffix(".lumi.json") in without:
+            continue
         try:
             yield path.name.removesuffix(".lumi.json"), minified(json.loads(substituted(path.read_text(encoding="utf-8"))))
         except ValueError as error:
             raise OSError(f"{path.relative_to(ROOT)} is not JSON: {error}") from None
 
 
-def bundle() -> bytes:
-    return pack([Entry(name, "document", text, "deflate") for name, text in texts() if name not in PLAIN])
+def bundle(without=()) -> bytes:
+    return pack([Entry(name, "document", text, "deflate") for name, text in texts(without) if name not in PLAIN])
 
 
 def string_literal(text: bytes) -> str:
@@ -76,8 +79,11 @@ def plain() -> str:
     return "".join(f'{{"{name}", {string_literal(text)}}},\n' for name, text in texts() if name in PLAIN)
 
 
-def generate(directory) -> None:
-    data, rows = bundle(), plain()
+def generate(directory, without=()) -> None:
+    unknown = set(without) - {path.name.removesuffix(".lumi.json") for path in documents()}
+    if unknown:
+        raise OSError(f"--without names no screen: {', '.join(sorted(unknown))}")
+    data, rows = bundle(without), plain()
     lines = (", ".join(str(byte) for byte in data[start:start + 24]) for start in range(0, len(data), 24))
     Path(directory).mkdir(parents=True, exist_ok=True)
     (Path(directory) / OUT).write_text(",\n".join(lines) + "\n")
@@ -96,11 +102,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", nargs="?", help=f"write {OUT} and {PLAIN_OUT} here")
     parser.add_argument("--cached", action="store_true", help="print a cached directory holding them")
+    parser.add_argument("--without", action="append", default=[], metavar="NAME", help="leave this screen out")
     args = parser.parse_args(argv)
     if not args.cached and not args.directory:
         parser.error("name a directory, or --cached")
     try:
-        print(cached()) if args.cached else generate(args.directory)
+        print(cached()) if args.cached else generate(args.directory, args.without)
     except (fetchdep.FetchError, OSError) as error:
         print(f"screenpack: {error}", file=sys.stderr)
         return 2

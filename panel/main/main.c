@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "builtin_doc.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -484,6 +485,7 @@ static void plug_hooks(void)
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);
+    plug_set_builtin(builtin_doc);
     plug_set_quiet(panel_quiet_ms);
     plug_set_theme(lumilang_theme_view);
     plug_set_front(on_front);

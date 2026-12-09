@@ -17,7 +17,8 @@ plugin manager; a tap on Install against a file whose bytes differ from apps.jso
 tap against the real file installs it, the home screen gets the tile, Flappy opens and its score moves, from the
 bundle the store serves (PLG-126), unpacked once on open; the panel's own screens inflate from their bundle (FMT-31);
 the internal RAM free at the fetch is read from the log. The Sonos app (PLG-125), on a fresh flash and a boot of its
-own, installs from the same list with one tap, opens as a network-granted app, and one tap removes it. The no-PSRAM boot lists no store app and never asks for apps.json. Under
+own, installs from the same list with one tap, asks for the network at its first open (PLG-150), runs as a
+network-granted app after a yes, and one tap removes it. The no-PSRAM boot lists no store app and never asks for apps.json. Under
 -icount shift=3 a microsecond is 125 instructions; a board's time is not measured here. `--cycles N` runs only this
 instead: the Sonos app installed, then opened and closed N times, HEALTH's internal and PSRAM free read before the first
 open and after each close: the first close gives back what the open took, and the later closes hold steady (PLG-124).
@@ -31,7 +32,7 @@ naming the code that asserted; and the image's assert wrapper is in IRAM. CI's s
 `--redraw` boots only SEC-28's proof: taps on a screen whose script handler redraws it (lumilang.set) each reach the script, in
 order, with the panel answering and no panic.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req FMT-31 @req SEC-28
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req PLG-150 @req FMT-31 @req SEC-28
 """
 import argparse
 import json
@@ -229,7 +230,7 @@ def json_proof(panel):
     check(panel.push(JSON_APP) is not None, "a document whose script uses json goes up")
     panel.drain(2)
     text = label_text(panel.tree(), "out")
-    check(text == "[1,2.5,2,null,32]", f"loads then dumps on the panel: {text!r}")
+    check(text == "[1, 2.5, 2, null, 32]", f"loads then dumps on the panel: {text!r}")
 
 
 def redraw_proof(panel):
@@ -534,7 +535,10 @@ def open_plugin_manager(panel, listed=True):
             if any('"name":"pm_get_' in line for line in widgets):
                 return widgets
         elif sum("device.json" in line for line in store_requests()) > asked:
-            panel.drain(6)
+            for _ in range(30):   # until the reply replaces "asking the store...": a fixed 6 s was shorter than a loaded node's answer
+                panel.drain(2)
+                if not any("asking the store" in line for line in panel.tree()):
+                    break
             return panel.tree()
     return panel.tree()
 
@@ -619,21 +623,51 @@ def unpack_lines(panel):
     return [json.loads(line.split("@@UNPACK ", 1)[1]) for line in panel.log if "@@UNPACK {" in line]
 
 
+def open_sonos(panel):
+    """The Sonos tile on the home screen tapped; True once python-host has it open."""
+    if not tap_node(panel, go_home(panel), "open_sonos-app"):
+        return False
+    opened = panel.wait(r'@@OPEN \{"id":"sonos-app","stored":true,"host":"python-host"', 30) is not None
+    check(opened, "its tile opens it on python-host")
+    panel.drain(3)
+    return opened
+
+
+def asks(panel):
+    return any('"name":"python_host_ask_title"' in line and '"hidden":false' in line for line in panel.tree())
+
+
+def consent_proof(panel):
+    """The installed Sonos app opened three times: refused, then allowed, then unasked. @req PLG-150"""
+    if open_sonos(panel):
+        check(asks(panel), "the first open asks for the network")
+        if tap_node(panel, panel.tree(), "python_host_deny"):
+            panel.drain(10)
+            check(any('"name":"python_host_refused_title"' in line and '"hidden":false' in line for line in panel.tree())
+                  and not asks(panel) and not any("pyapp: " in line for line in panel.log),
+                  "after Deny the panel's note is shown and no session worker runs the app")
+    if open_sonos(panel):
+        check(asks(panel), "a refused app asks again")
+        if tap_node(panel, panel.tree(), "python_host_allow"):
+            check(panel.wait(r"pyapp: sonos app up: 0 rooms", 60) is not None, "after Allow it runs on the session worker")
+            panel.drain(3)
+            check(any("Keine Lautsprecher gefunden" in line for line in panel.tree()), "and shows that no speaker answers")
+    if tap_node(panel, go_home(panel), "open_sonos-app"):
+        check(panel.wait(r"pyapp: sonos app up", 60) is not None, "the yes is kept: the next open runs it")
+        check(not asks(panel), "and asks nothing")
+
+
 def sonos_proof(panel):
-    """The Sonos app from the store with one tap: it opens on python-host as a network-granted app, runs on the session
-    worker (no speaker answers under QEMU: the offline state), and one tap removes it. @req PLG-124 @req PLG-125"""
+    """The Sonos app from the store: the list names its reach, the first open asks, a no shows the panel's note, a yes
+    runs it on the session worker (no speaker answers under QEMU: the offline state) and is kept, and one tap removes it.
+    @req PLG-124 @req PLG-125 @req PLG-150"""
     widgets = open_plugin_manager(panel)
     check(any('"name":"pm_get_sonos-app"' in line for line in widgets), "the plugin manager lists the Sonos app")
+    check(any("can reach your home network and internet" in line for line in widgets), "and says what it may reach")
     if tap_node(panel, widgets, "pm_get_sonos-app"):
         check(panel.wait(r"plugstore: install done", 180) is not None, "one tap installs it")
     panel.drain(3)
-    widgets = go_home(panel)
-    if tap_node(panel, widgets, "open_sonos-app"):
-        check(panel.wait(r'@@OPEN \{"id":"sonos-app","stored":true,"host":"python-host"', 30) is not None,
-              "its tile opens it on python-host")
-        check(panel.wait(r"pyapp: sonos app up: 0 rooms", 60) is not None, "its script runs on the session worker")
-        panel.drain(3)
-        check(any("Keine Lautsprecher gefunden" in line for line in panel.tree()), "and shows that no speaker answers")
+    consent_proof(panel)
     widgets = open_plugin_manager(panel)
     panel.send("TAP 160 8")   # the panel dims while the store loads; a tap on the header wakes it, not on a button
     panel.drain(2)
@@ -665,8 +699,14 @@ def cycles_proof(panel, cycles):
     go_home(panel)
     panel.drain(5)
     before, after = free_figures(panel), []
-    for _ in range(cycles):
-        if not tap_node(panel, go_home(panel), "open_sonos-app") or panel.wait(r"pyapp: sonos app up", 90) is None:
+    for cycle in range(cycles):
+        if not tap_node(panel, go_home(panel), "open_sonos-app"):
+            break
+        if cycle == 0:   # asked once (PLG-150); no drain on later opens, it would eat the line waited for
+            panel.drain(3)
+            if not tap_node(panel, panel.tree(), "python_host_allow"):
+                break
+        if panel.wait(r"pyapp: sonos app up", 90) is None:
             break
         ended = ends_said(panel)
         go_home(panel)   # its document goes, and with it the app

@@ -804,6 +804,10 @@ static void test_trusted_default_roundtrip_and_verify_clears_it(void) {
     CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
     CHECK(pluginfs_is_trusted(&fs2, "t")); /* survives a remount */
 
+    CHECK_EQ(write_whole(&fs2, "t", "t.bin", data, sizeof(data), "2", NULL), PLUGINFS_OK);
+    CHECK(!pluginfs_is_trusted(&fs2, "t")); /* @req PLG-150: a new copy of an id was never allowed */
+    CHECK_EQ(pluginfs_set_trusted(&fs2, "t", true), PLUGINFS_OK);
+
     const struct plugstore_entry *e = pluginfs_find(&fs2, "t");
     m.storage[(size_t)e->start_block * PLUGINFS_BLOCK_SIZE] ^= 0x01;
     CHECK_EQ(pluginfs_verify(&fs2, "t"), PLUGINFS_ERR_CORRUPT);

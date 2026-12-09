@@ -1,0 +1,112 @@
+{
+  "lumilang": 1,
+  "id": "python_host_ask",
+  "classes": {
+    "heading": {
+      "font": "title",
+      "color": "fg"
+    },
+    "reach": {
+      "font": "label",
+      "color": "fg"
+    },
+    "answer": {
+      "font": "label",
+      "color": "fg",
+      "background-color": "surface-3",
+      "border-radius": 6
+    }
+  },
+  "root": {
+    "type": "col",
+    "width": "fill",
+    "height": "fill",
+    "scroll": "y",
+    "children": [
+      {
+        "type": "col",
+        "id": "python_host_ask_box",
+        "margin-left": "2.5mm",
+        "width": "fill",
+        "min-height": "100%",
+        "gap": "1mm",
+        "justify": "center",
+        "align": "center",
+        "children": [
+          {
+            "type": "label",
+            "id": "python_host_ask_title",
+            "class": "heading",
+            "width": "fill",
+            "text-align": "center",
+            "max-lines": 2,
+            "text-overflow": "wrap",
+            "text": "Allow network access?",
+            "hidden": "{refused}"
+          },
+          {
+            "type": "label",
+            "id": "python_host_refused_title",
+            "class": "heading",
+            "width": "fill",
+            "text-align": "center",
+            "max-lines": 2,
+            "text-overflow": "wrap",
+            "text": "This app has no network access",
+            "hidden": "{!refused}"
+          },
+          {
+            "type": "label",
+            "id": "python_host_ask_reach",
+            "class": "reach",
+            "width": "fill",
+            "text-align": "center",
+            "max-lines": 5,
+            "text-overflow": "wrap",
+            "text": "{refused ? 'The panel asks again when you next open it.' : 'This app can then reach any device on your home network and any server on the internet.'}"
+          },
+          {
+            "type": "row",
+            "width": "fill",
+            "justify": "center",
+            "wrap": false,
+            "gap": "1.5mm",
+            "children": [
+              {
+                "type": "button",
+                "id": "python_host_deny",
+                "class": "answer",
+                "height": "8mm",
+                "padding": "0.5mm",
+                "text": "Deny",
+                "on": {
+                  "tap": {
+                    "emit": "network.deny"
+                  }
+                },
+                "width": "fill",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "python_host_allow",
+                "class": "answer",
+                "height": "8mm",
+                "padding": "0.5mm",
+                "text": "Allow",
+                "on": {
+                  "tap": {
+                    "emit": "network.allow"
+                  }
+                },
+                "width": "fill",
+                "grow": 1
+              }
+            ],
+            "hidden": "{refused}"
+          }
+        ]
+      }
+    ]
+  }
+}

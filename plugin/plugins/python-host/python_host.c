@@ -3,9 +3,9 @@
  * capability runs. Lent one by the runtime's store (plug.h), this shows that document as its own view; the
  * renderer starts the script when it goes up and stops it when it goes. No app is named here, and no binding
  * is added: the script reaches only what cap_python's `lumilang` module gives every script, and the network only under
- * the grant the app's stored bytes lead with (plugc's python_app_bytes), lent while the app is. Experimental.
+ * the grant the app's stored bytes lead with (plugc's python_app_bytes), after a yes (PLG-150). Experimental.
  */
-/* @req PLG-103 @req PLG-124 @req PLG-134 */
+/* @req PLG-103 @req PLG-124 @req PLG-134 @req PLG-150 */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,8 +27,29 @@ static bool lend_network(const uint8_t digest[32])
 }
 
 #define PYTHON_HOST_DOC_MAX (CAP_PYTHON_SOURCE_MAX * 4u)   /* the script and the scene it draws */
+#ifndef PANEL_NETWORK_CONSENT
+#ifdef ESP_PLATFORM
+#define PANEL_NETWORK_CONSENT 0   /* no worker: a granted app is refused, so the question is not linked */
+#else
+#define PANEL_NETWORK_CONSENT 1
+#endif
+#endif
+#define CAN_ASK (PANEL_NETWORK_CONSENT != 0)   /* 0 in the APK too: only an app it carries has the network (APP-16) */
 
 static char *s_doc;   /* the lent app's document, NUL-terminated; NULL while none is lent */
+static uint8_t s_digest[32];   /* the grant a yes lends */
+
+/* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
+typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED } panel_view_t;
+static panel_view_t s_panel;
+static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, or when it could not be read */
+
+static void show_panel(panel_view_t shown)
+{
+    free(s_panel_doc);
+    s_panel = shown;
+    s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
+}
 
 static const char NONE_VIEW[] =
     "{\"lumilang\":1,\"id\":\"python_host\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
@@ -74,11 +95,21 @@ static grant_shape_t lead_grant(const uint8_t *bytes, size_t length, uint8_t dig
     return GRANT_LENT;
 }
 
+/* Lends a granted app's network on a kept yes, else asks for it; any other app is lent none. @req PLG-150 */
+static void settle_grant(bool granted, const uint8_t digest[32])
+{
+    bool allowed = granted && plug_loan_allowed();
+    show_panel(CAN_ASK && granted && !allowed ? PANEL_ASK : PANEL_NONE);
+    if (s_panel) memcpy(s_digest, digest, sizeof s_digest);   /* held for the answer */
+    lend_network(allowed ? digest : NULL);
+}
+
 /* plug.h's reload(): NULL gives the lent document back; bytes are copied, so the caller keeps its own. */
 static esp_err_t reload(const uint8_t *bytes, size_t len)
 {
     if (bytes == NULL) {
         lend_network(NULL);
+        show_panel(PANEL_NONE);
         heap_caps_free(s_doc);
         s_doc = NULL;
         return ESP_OK;
@@ -100,6 +131,10 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         ESP_LOGW(TAG, "a Python app's hardware grant is not the shape plugc writes: not opened");
         return ESP_ERR_INVALID_ARG;
     }
+    if (shape == GRANT_LENT && !cap_python_lend_network) {
+        ESP_LOGW(TAG, "a Python app granted the network, and this image runs no such app: not opened");
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     /* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. */
     uint32_t caps = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
     size_t head = shape == GRANT_LENT ? 1 : 0, kept = head + len - rest;   /* a grant is cut: "{" and the members after it */
@@ -108,11 +143,7 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
         return ESP_ERR_NO_MEM;
     }
-    if (!lend_network(shape == GRANT_LENT ? digest : NULL)) {
-        ESP_LOGW(TAG, "a Python app granted the network, and this image runs no such app: not opened");
-        heap_caps_free(copy);
-        return ESP_ERR_NOT_SUPPORTED;
-    }
+    settle_grant(shape == GRANT_LENT, digest);
     copy[0] = '{';
     memcpy(copy + head, bytes + rest, len - rest);
     copy[kept] = '\0';
@@ -128,13 +159,29 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
+    if (s_panel) return s_panel_doc ? s_panel_doc : NONE_VIEW;   /* never the app while the panel speaks */
     return s_doc ? s_doc : NONE_VIEW;
 }
 
-/* The script heard the verb from the renderer already (lumilang.on); the host has nothing to add. */
+/* An app's verbs reach its script from the renderer (lumilang.on); the host takes only the question's answer. @req PLG-150 */
 static void event(const char *verb)
 {
-    (void) verb;
+    if (s_panel != PANEL_ASK || verb == NULL) return;   /* only the question takes an answer */
+    bool allowed = !strcmp(verb, "network.allow");
+    if (!allowed && strcmp(verb, "network.deny")) return;
+    bool kept = false;
+    if (allowed) {
+        lend_network(s_digest);
+        kept = plug_loan_allow();
+    }
+    ESP_LOGI(TAG, "network %s%s", allowed ? "allowed" : "denied", allowed && !kept ? ", not kept" : "");
+    if (!allowed) {
+        s_panel = PANEL_REFUSED;   /* the same screen, which then says the app has no network */
+        plug_refresh("{\"refused\":1}");   /* a number: a place that reads a truth takes 0 or 1 */
+        return;
+    }
+    show_panel(PANEL_NONE);
+    plug_refresh(NULL);
 }
 
 const plug_api_t python_host_api = {

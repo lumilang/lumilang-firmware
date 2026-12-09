@@ -322,17 +322,22 @@ void plug_set_render(plug_render_fn fn)
 static const plug_store_t *s_store;
 #define PLUG_STORED_ID_BYTES 16   /* PluginFS's id bound (PLUGINFS_PLUGIN_ID_LEN), its NUL included */
 static const plug_entry_t *s_lent;
+static bool s_loan_open;   /* false while give() runs: a store may call reload() there under its own lock */
 
 void plug_set_store(const plug_store_t *store)
 {
     s_store = store;
 }
 
+bool plug_loan_allowed(void) { return s_loan_open && s_store->allowed && s_store->allowed(); }
+bool plug_loan_allow(void) { return s_loan_open && s_store->allow && s_store->allow(); }
+
 static void end_loan(void)
 {
     if (s_lent) {
         const plug_entry_t *host = s_lent;
         s_lent = NULL;
+        s_loan_open = false;
         s_store->give(host);
     }
 }
@@ -425,6 +430,7 @@ static const plug_entry_t *open_stored(const char *id)
     }
     char opened[PLUG_STORED_ID_BYTES];   /* enter() stops the caller, which may own `id` */
     snprintf(opened, sizeof opened, "%s", id);
+    s_loan_open = true;
     for (size_t entry_index = 0; entry_index < g_plug_count; entry_index++) {
         const plug_entry_t *host = &g_plug_set[entry_index];
         if (!openable(host) || !host->api->reload || host->api->reload(bytes, length) != ESP_OK) {
@@ -442,6 +448,7 @@ static const plug_entry_t *open_stored(const char *id)
         fflush(stdout);
         return host;
     }
+    s_loan_open = false;
     s_store->give(NULL);
     return refuse_open(id, "no app in this image runs its bytes");
 }
@@ -736,6 +743,12 @@ void plug_set_glass(plug_glass_fn fn)
 {
     s_glass = fn;
 }
+
+static plug_builtin_function s_builtin;
+
+void plug_set_builtin(plug_builtin_function function) { s_builtin = function; }
+
+char *plug_builtin(const char *name) { return s_builtin ? s_builtin(name) : NULL; }
 
 bool plug_view_on_glass(void)
 {

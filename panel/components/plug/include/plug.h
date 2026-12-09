@@ -230,8 +230,14 @@ const plug_entry_t *plug_open(const char *id);
 typedef struct {
     const uint8_t *(*take)(const char *id, size_t *len, char *why, size_t whyn);
     void (*give)(const plug_entry_t *host);
+    bool (*allowed)(void);   /* whether a person allowed what the taken copy asks for; NULL: never */
+    bool (*allow)(void);     /* keeps that they did; NULL or false: not kept */
 } plug_store_t;
 void plug_set_store(const plug_store_t *store);
+
+/* The store's allowed() and allow() while an app is on loan, from its host's reload() on; false otherwise. @req PLG-150 */
+bool plug_loan_allowed(void);
+bool plug_loan_allow(void);
 
 /* --------------------------------------------------------------- navigation
  *
@@ -340,6 +346,11 @@ extern const char plug_view_keep[];
 bool plug_view_on_glass(void);
 typedef bool (*plug_glass_fn)(const plug_entry_t *app);
 void plug_set_glass(plug_glass_fn fn);
+
+/* One of the panel's own screens (panel/main/screens), inflated into memory the caller frees; NULL without one. @req FMT-31 */
+typedef char *(*plug_builtin_function)(const char *name);
+void plug_set_builtin(plug_builtin_function function);
+char *plug_builtin(const char *name);
 
 /* What stays free of internal RAM for WiFi, TLS and LVGL whatever a document
  * or message asks for: mbedtls_ssl_setup()'s internal DRAM, measured at

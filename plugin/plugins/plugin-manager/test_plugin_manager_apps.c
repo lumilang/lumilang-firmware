@@ -189,6 +189,9 @@ static void a_network_app_is_offered_only_where_python_network_is_announced(void
     fake_plugins_announce("python,python-net");
     reload();
     hp_check(shows("pm_get_flappy") && shows("pm_get_sonos-app"), "announcing python-net offers both");
+    const char *reach = strstr(hp_doc(), "home network and internet");
+    hp_check(reach && reach > strstr(hp_doc(), "\"text\":\"sonos-app\"") && !strstr(reach + 1, "home network and internet"),
+             "and only the app that asks for the network says before Install what it may reach");
 }
 
 static void a_store_that_changed_after_the_list_is_checked_again(void)
@@ -376,6 +379,29 @@ static void one_install_at_a_time(void)
     hp_eq_int(fake_plugins_install_count(), 1, "and the installer ran once");
 }
 
+static void no_apps(void) { apps_of(""); }
+
+static void a_list_left_while_it_loads_is_asked_for_again(void)
+{
+    if (!plug_find("launcher")) {
+        hp_skip("the set has no launcher to leave for: run with --with launcher");
+        return;
+    }
+    open_with(no_apps);
+    flappy_only();
+    hp_emit("reload");
+    hp_tick();
+    hp_home();
+    hp_settle(5000);        /* the store answers a screen that is gone */
+    hp_open("plugin-manager");
+    for (int pass = 0; pass < 3; pass++) {
+        hp_tick();
+        hp_settle(5000);
+    }
+    hp_tick();
+    hp_check(shows("pm_get_flappy"), "a screen left while the store answered lists its apps when it is opened again");
+}
+
 /* Flappy with its former file and, beside it, its bundle (PLG-126). */
 static void flappy_with_bundle(void)
 {
@@ -423,6 +449,7 @@ int main(void)
     a_panel_that_cannot_run_python_asks_nothing_more();
     a_store_app_is_removed_by_a_tap();
     one_install_at_a_time();
+    a_list_left_while_it_loads_is_asked_for_again();
     a_panel_that_opens_bundles_installs_the_bundle();
     return hp_done("plugin-manager apps");
 }

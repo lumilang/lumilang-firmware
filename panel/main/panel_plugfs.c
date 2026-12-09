@@ -218,7 +218,31 @@ static void give_stored(const plug_entry_t *host)
     panel_plugfs_unlock();
 }
 
-static const plug_store_t STORE = { take_stored, give_stored };
+#if PANEL_NETWORK_CONSENT
+/* The yes is the entry's trusted bit, which a new copy lacks; the open entry is pinned, so it names what was asked about. @req PLG-150 */
+static bool open_allowed(void)
+{
+    panel_plugfs_lock();
+    bool allowed = pluginfs_is_trusted(&pf.fs, pf.open_id);
+    panel_plugfs_unlock();
+    return allowed;
+}
+
+static bool allow_open(void)
+{
+    panel_plugfs_lock();
+    pluginfs_err_t result = pluginfs_set_trusted(&pf.fs, pf.open_id, true);
+    panel_plugfs_unlock();
+    return result == PLUGINFS_OK;
+}
+#endif
+
+static const plug_store_t STORE = {
+    .take = take_stored, .give = give_stored,
+#if PANEL_NETWORK_CONSENT
+    .allowed = open_allowed, .allow = allow_open,
+#endif
+};
 
 void panel_plugfs_mount(void)
 {

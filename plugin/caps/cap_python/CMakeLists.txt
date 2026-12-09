@@ -39,6 +39,9 @@ endif()
 # main cannot name an optional component in its requirements.
 idf_build_set_property(COMPILE_DEFINITIONS "-DPANEL_PYTHON=1" APPEND)
 idf_build_set_property(INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/include" APPEND)
+if(session)   # panel_plugfs.c keeps a network app's yes only in an image with a worker to lend the network to (PLG-150)
+    idf_build_set_property(COMPILE_DEFINITIONS "-DPANEL_NETWORK_CONSENT=1" APPEND)
+endif()
 if("$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
     # The renderer's lumilang.render() hook, mqtt-link's longer line and the setup line's devpy= read it. @req DEV-49
     idf_build_set_property(COMPILE_DEFINITIONS "-DPANEL_DEV_PYTHON=1" APPEND)

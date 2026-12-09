@@ -80,7 +80,9 @@ typedef struct {
     char      apps_note[64];  /* why the store's apps are not listed, or "" */
     int       app_count;
     app_row_t apps[APPS_MAX];
+    uint8_t   network_apps;   /* bit n: apps[n] asks for the network */
 } cat_t;
+_Static_assert(APPS_MAX <= 8, "network_apps holds a bit per row");
 
 /* The file an apps.json entry names: its own url, bytes and sha256, or its bundle's. */
 typedef struct {
@@ -96,6 +98,7 @@ typedef struct {
     char         kind[12];
     char         version[CAP_PLUGINS_VERSION_LEN];
     char         caps[48];
+    bool         network;     /* requires python-net: a network-granted app, PLG-124 */
     store_file_t file;
 } app_t;
 
@@ -361,6 +364,7 @@ static void take_required(apps_reader_t *reader, const char *need, bool is_text)
         return;
     }
     snprintf(caps + used, sizeof reader->row.caps - used, "%s%.*s", used ? "," : "", (int) length, need);
+    reader->row.network = reader->row.network || !strcmp(caps + used + (used ? 1 : 0), "python-net");
 }
 
 /* The row's file: its `bundle` where this panel opens bundles (PLG-126), else the entry's own. */
@@ -431,6 +435,7 @@ static void close_row(apps_reader_t *reader)
     snprintf(listed->id, sizeof listed->id, "%s", reader->row.id);
     snprintf(listed->version, sizeof listed->version, "%s", reader->row.version);
     listed->bytes = reader->row.file.bytes;
+    job->network_apps |= (uint8_t) (reader->row.network << (job->app_count - 1));
 }
 
 /* An id: close the row before it, then start this one unless the closed row was the wanted one. */
@@ -545,6 +550,7 @@ static void fetch_apps(cat_t *job)
     }
     if (refused != NULL) {
         job->app_count = 0;           /* rows read before the failure are not the list */
+        job->network_apps = 0;
         snprintf(job->apps_note, sizeof job->apps_note, "%s", refused);
         ESP_LOGW(TAG, "apps.json: %s", refused);
     } else if (reader->beyond > 0) {
@@ -957,12 +963,16 @@ static void build_apps(void)
         char detail[40], button[160];
         app_detail(app, on_board, &status, detail, sizeof detail);
         app_button(app->id, on_board, button, sizeof button);
+        bool network = (s_ui.network_apps >> index) & 1;   /* @req PLG-150 */
         plug_doc_writef(s_w,
-                        "{\"type\":\"row\",\"width\":\"fill\",\"height\":58,\"align\":\"center\",\"gap\":6,\"class\":\"row\","
+                        "{\"type\":\"row\",\"width\":\"fill\",%s\"align\":\"center\",\"gap\":6,\"class\":\"row\","
                         "\"children\":[{\"type\":\"col\",\"width\":\"fill\",\"children\":["
                         "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"name\"},"
-                        "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"sub\"}]}%s]},",
-                        app->id, detail, button);
+                        "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"sub\"}%s]}%s]},",
+                        network ? "" : "\"height\":58,", app->id, detail,   /* a fixed row clips a wrapped third line */
+                        network ? ",{\"type\":\"label\",\"width\":\"fill\",\"max-lines\":2,\"text-overflow\":\"wrap\","
+                                  "\"text\":\"can reach your home network and internet\",\"class\":\"sub\"}" : "",
+                        button);
     }
 }
 
@@ -1164,6 +1174,10 @@ static void tick(void)
         s_installing[0] = '\0';
         snprintf(s_ui.note, sizeof(s_ui.note), "the install ended while this screen was closed");
         rebuild();
+        return;
+    }
+    if (!got && s_ui.phase == FETCHING && !plug_working()) {
+        s_ui.phase = IDLE;   /* the screen was left while the store answered, so the list was dropped: the next pass asks again */
         return;
     }
     follow_the_install();

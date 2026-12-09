@@ -722,10 +722,8 @@ pluginfs_err_t pluginfs_read(const pluginfs_t *fs, const char *plugin_id, void *
  * non-const `pluginfs_t *` for exactly that reason. */
 pluginfs_err_t pluginfs_verify(pluginfs_t *fs, const char *plugin_id);
 
-/* Sets or clears an entry's trusted bit and commits it (one table write).
- * PluginFS stores this decision, it does not make it - see the file header;
- * the caller (the install capability, via plug_origin() or whatever
- * provenance check it uses) decides when to call this. */
+/* Sets or clears an entry's trusted bit and commits it (one table write). Hazard: panel_plugfs.c reads the bit as a
+ * person's yes to what the app asks for (PLG-150), so nothing else sets it. */
 pluginfs_err_t pluginfs_set_trusted(pluginfs_t *fs, const char *plugin_id, bool trusted);
 
 /* Current value of an entry's trusted bit. False for a plugin_id that is

@@ -281,12 +281,31 @@ static void record_patch(const plug_entry_t *app, const char *state_json)
     }
 }
 
+/* plug_builtin() on this tier: the screen's file in panel/main/screens (HOST_SCREENS_DIR, set by harness.py). */
+static char *host_builtin(const char *name)
+{
+#ifndef HOST_SCREENS_DIR
+    (void) name;
+    return NULL;
+#else
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.lumi.json", HOST_SCREENS_DIR, name);
+    FILE *file = fopen(path, "rb");
+    char *text = file ? malloc(16384) : NULL;
+    size_t got = text ? fread(text, 1, 16383, file) : 0;
+    if (file) fclose(file);
+    if (text) text[got] = '\0';
+    return text;
+#endif
+}
+
 int hp_boot(void)
 {
     if (!hp_render_hook) plug_set_doc_ops(&s_text_ops);   /* tier 2 set the core's */
     plug_set_render(record_render);
     plug_set_patch(record_patch);
     plug_set_glass(host_glass);
+    plug_set_builtin(host_builtin);
     plug_set_quiet(quiet);
     plug_start_all();
     /* plug_start_all() reports each plugin on stdout; the count of failures is

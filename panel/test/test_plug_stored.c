@@ -25,6 +25,9 @@ static const char JUNK[] = "#!lua";
 static const uint8_t *host_bytes;
 static int host_stops, host_reloads;
 
+/* Whether plug_loan_allowed() answered inside the last reload(): for a loan, never while it is given back. */
+static bool host_saw_allowed;
+
 static esp_err_t host_reload(const uint8_t *b, size_t n)
 {
     if (b && (n < 4 || memcmp(b, "\0asm", 4))) {
@@ -32,6 +35,7 @@ static esp_err_t host_reload(const uint8_t *b, size_t n)
     }
     host_reloads++;
     host_bytes = b;
+    host_saw_allowed = plug_loan_allowed();
     return ESP_OK;
 }
 static const char *doc(void) { return "{}"; }
@@ -85,7 +89,31 @@ static void give(const plug_entry_t *host)
     pinned_id[0] = '\0';
 }
 
-static const plug_store_t STORE = { take, give };
+static int allows;
+static bool yes(void) { return true; }
+static bool keep(void) { allows++; return true; }
+
+static const plug_store_t STORE = { take, give, yes, keep };
+static const plug_store_t FORGETFUL = { .take = take, .give = give };
+
+/* PLG-150: the store's answer reaches the host of a loan and nobody else. */
+static void consent_checks(void)
+{
+    plug_home();
+    CHECK(!plug_loan_allowed() && !plug_loan_allow() && allows == 0, "no loan: nothing allowed, nothing kept");
+    plug_open("mod");
+    CHECK(host_saw_allowed && plug_loan_allowed(), "the host of a loan reads the yes from its reload() on");
+    CHECK(plug_loan_allow() && allows == 1, "and can keep one");
+    plug_home();
+    CHECK(!host_saw_allowed, "the reload() that gives the loan back reads no yes");
+    CHECK(!plug_loan_allowed() && !plug_loan_allow() && allows == 1, "and an ended loan has none");
+    CHECK(plug_open("junk") == NULL && !plug_loan_allowed(), "nor a refused one");
+    plug_set_store(&FORGETFUL);
+    plug_open("mod");
+    CHECK(!plug_loan_allowed() && !plug_loan_allow(), "a store that keeps nothing never says yes");
+    plug_home();
+    plug_set_store(&STORE);
+}
 
 static const plug_entry_t *entry(const char *id) { return plug_find(id); }
 
@@ -234,6 +262,7 @@ int main(void)
     resume_checks();
     wake_cycle_checks();
     open_line_checks();
+    consent_checks();
 
     printf("%d passed, %d failed\n", s_pass, s_fail);
     return s_fail ? 1 : 0;
