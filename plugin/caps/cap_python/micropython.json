@@ -1,9 +1,9 @@
 {
   "url": "https://github.com/micropython/micropython.git",
-  "commit": "78ff170de9e32c79db6e64d3e33d2bd60002bdcd",
-  "note": "v1.27.0; ports/embed's embed.mk writes the self-contained package cap_python compiles (genembed.py)",
+  "commit": "0fd6c573ea815774668bbb16b8e197c8822368b2",
+  "note": "v1.29.0; ports/embed's embed.mk writes the self-contained package cap_python compiles (genembed.py)",
   "patches": [],
   "license": "MIT",
-  "source": "https://github.com/micropython/micropython/releases/tag/v1.27.0",
+  "source": "https://github.com/micropython/micropython/releases/tag/v1.29.0",
   "why": "the interpreter a LumiLang document's `script` runs in"
 }

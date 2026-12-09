@@ -63,6 +63,8 @@ static void test_set_and_get(void)
     check(!strcmp(literal_of("dotted.key"), "42"), "get() reads the renderer's state");
     check(!strcmp(literal_of("b"), "2.5"), "get() reads a key this handler set before the renderer has it");
     check(s_redraws == 1, "one redraw after a handler's sets");
+    check(start("lumilang.set(listed='emit' in dir(lumilang))\n") && !strcmp(literal_of("listed"), "true"),
+          "dir() lists the lumilang module");
 }
 
 /* lumilang.set's numbers as LumiLang compares local ones: a whole number whole, a float at "%.6g". @req PLG-120 */
@@ -451,7 +453,7 @@ scope_t *__wrap_scope_new(scope_kind_t kind, mp_parse_node_t node, mp_uint_t emi
 /* One MicroPython check failed in `phase` stops that script, said with file and line; the next script runs. */
 static void fail_one_check(const char *phase)
 {
-    const char *where = "py/objtype.c:1358";   /* super() over a tuple of classes reaches it (MicroPython v1.27) */
+    const char *where = "py/objtype.c:1358";   /* super() over a tuple of classes reaches it (MicroPython v1.29) */
     if (!strcmp(phase, "compile")) {
         s_on_compile = fail_check;
         check(!start("lumilang.set(compiled=1)\n"), "a script whose compile fails a check does not start");

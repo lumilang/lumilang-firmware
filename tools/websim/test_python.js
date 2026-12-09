@@ -97,7 +97,7 @@ check(talkVerbs() === "talk.start talk.stop talk.start talk.stop", `leaving the 
 await finger(160, 40, false);
 check(talkVerbs() === "talk.start talk.stop talk.start talk.stop", `and the lift after it says nothing (${talkVerbs()})`);
 
-// super() over a tuple of classes fails MicroPython v1.27's own check at py/objtype.c:1358.
+// super() over a tuple of classes fails MicroPython v1.29's own check at py/objtype.c:1358.
 const scripted = (script) => JSON.stringify({ lumilang: 1, id: "scripted", script, root: { type: "label", id: "word", text: "{word}" } });
 const word = () => panel.tree().find((w) => w.name === "word")?.text;
 let trapped = "";

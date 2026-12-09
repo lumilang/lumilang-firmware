@@ -600,15 +600,15 @@ dependencies:
   pin https://github.com/micropython/micropython.git:
     match: {cpe: "cpe:2.3:a:micropython:micropython"}
     advisories:
-      CVE-2023-7152: &micropython_older {verdict: fixed, version: "78ff170de9e32c79db6e64d3e33d2bd60002bdcd", checked: 2026-11-30,
-        reason: "affects releases older than the pinned v1.27.0"}
+      CVE-2023-7152: &micropython_older {verdict: fixed, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
+        reason: "affects releases older than v1.27.0; the pin is v1.29.0"}
       CVE-2023-7158: *micropython_older
       CVE-2024-8946: *micropython_older
       CVE-2024-8947: *micropython_older
       CVE-2024-8948: *micropython_older
-      CVE-2026-1998: {verdict: not-reached, version: "78ff170de9e32c79db6e64d3e33d2bd60002bdcd", checked: 2026-11-30,
+      CVE-2026-1998: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "no script can put a non-module where import finds it: no __import__ override and no sys at ROM level MINIMUM"}
-      GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "78ff170de9e32c79db6e64d3e33d2bd60002bdcd", checked: 2026-11-30,
+      GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "framebuf is not built at ROM level MINIMUM"}
   pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}
   pin https://github.com/mpaland/printf.git: {match: {keyword: mpaland printf}}

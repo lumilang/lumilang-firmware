@@ -77,7 +77,7 @@ REDRAW = {"lumilang": 1, "id": "pyredraw",
           "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "bump"},
                    "children": [{"type": "label", "id": "count", "text": "{word}"}]}}
 
-# super() over a tuple of classes fails MicroPython v1.27's own check at py/objtype.c:1358 (PLG-136).
+# super() over a tuple of classes fails MicroPython v1.29's own check at py/objtype.c:1358 (PLG-136).
 FAULTY_TOP = {"lumilang": 1, "id": "pyfaulttop", "script": "lumilang.set(word='before')\nsuper((object,), 1).x\n",
               "root": {"type": "label", "id": "count", "text": "{word}"}}
 RAISING_TOP = {**FAULTY_TOP, "id": "pyraisetop", "script": "lumilang.set(word='before')\nraise ValueError('x')\n"}
