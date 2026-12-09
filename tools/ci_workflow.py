@@ -4,6 +4,7 @@
 A step layout change (a generated file, step groups) is learned here and nowhere else.
     python3 tools/ci_workflow.py flat [--revision REV]   one JSON line per job header and step, in run order
     python3 tools/ci_workflow.py same REV                exits 1 unless REV's flat list equals this tree's
+    python3 tools/ci_workflow.py checkouts               exits 1 on a full-history checkout that clones file contents
     python3 tools/ci_workflow.py selftest
 `PyYAML` is imported on use: the IDF image has none, and a caller there must degrade, not crash.
 """
@@ -69,6 +70,20 @@ def lines(doc):
     return [json.dumps({"job": job_id, "step": index, **item}, sort_keys=True) for job_id, index, item in flat(doc)]
 
 
+def full_clones(label, doc):
+    """Each actions/checkout with `fetch-depth: 0` and no `filter`: a cold pod clones every blob of 1,000+ branches (~210 s)."""
+    return [f"{label}{job_id}/{step_key(step)}: `fetch-depth: 0` without `filter: blob:none` clones every file of the history"
+            for job_id, index, step in flat(doc) if index is not None
+            and str(step.get("uses", "")).startswith("actions/checkout@")
+            and str((step.get("with") or {}).get("fetch-depth", "")) == "0" and not (step.get("with") or {}).get("filter")]
+
+
+def checkouts(root=ROOT):
+    """full_clones over every workflow under .github/workflows/."""
+    return [finding for path in sorted(Path(root, WORKFLOW).parent.glob("*.y*ml"))
+            for finding in full_clones(f"{path.name}: ", parse(path.read_text()))]
+
+
 def selftest():
     sample = parse("jobs:\n  a:\n    name: A\n    steps:\n      - {name: s, run: x}\n      - parallel:\n          - {name: p, run: y, if: z}\n")
     failures = []
@@ -76,6 +91,11 @@ def selftest():
         failures.append("flat lists the header, then steps with a parallel block's members in place")
     if lines(sample)[2] == lines(parse("jobs:\n  a:\n    steps:\n      - {name: s, run: x}\n      - {name: p, run: y}\n"))[2]:
         failures.append("a dropped `if:` changes the flat list")
+    clones = parse("jobs:\n  a:\n    steps:\n      - {uses: actions/checkout@v4, with: {fetch-depth: 0}}\n"
+                   "      - {uses: actions/checkout@v4, with: {fetch-depth: 0, filter: blob:none}}\n"
+                   "      - {uses: actions/checkout@v4, with: {fetch-depth: '0'}}\n      - {uses: actions/checkout@v4}\n")
+    if len(full_clones("", clones)) != 2:
+        failures.append("full_clones names the two depth-0 checkouts without a filter, and only them")
     for bad in ("- a\n", "a: [\n"):
         try:
             parse(bad)
@@ -94,9 +114,14 @@ def main():
     same_parser = sub.add_parser("same", help="exit 1 unless REV's flat list equals this tree's")
     same_parser.add_argument("revision")
     sub.add_parser("selftest")
+    sub.add_parser("checkouts", help="exit 1 on a checkout with fetch-depth: 0 and no filter")
     args = parser.parse_args()
     if args.command == "selftest":
         return selftest()
+    if args.command == "checkouts":
+        found = checkouts()
+        print("\n".join(found) or "ci_workflow checkouts: every full-history checkout skips file contents")
+        return 1 if found else 0
     if args.command == "flat":
         print("\n".join(lines(load(ROOT, args.revision))))
         return 0
