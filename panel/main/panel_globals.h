@@ -16,6 +16,9 @@ void panel_globals_init(panel_globals_clock_t clock);
 /* From the UI loop: feeds what is wanted when it is due and patches once if any moved. True: it fed. */
 bool panel_globals_service(void);
 
+/* The next service feeds now, if a key is declared: the zone changed, which moves the local time but not the clock. */
+void panel_globals_due_now(void);
+
 /* The feed period now: 0 none, 1000 while g.time.second or a system key is declared, else to the next minute. */
 uint32_t panel_globals_period(void);
 

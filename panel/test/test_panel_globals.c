@@ -510,6 +510,18 @@ static void a_clock_stepped_back_still_feeds(void)
     expect("a clock stepped back is fed again at once", s_fires - before >= 1);
 }
 
+/* A zone set while a minute document runs moves the hour without moving the clock: it is fed at the next service. */
+static void a_zone_change_feeds_at_once(void)
+{
+    open_doc(DECL("\"g.time.hour\":0", "g.time.hour"));
+    run_clock(2);
+    int before = s_fires;
+    panel_globals_due_now();
+    run_clock(1);
+    snprintf(got, sizeof got, "%d feeds in the second after the zone changed", s_fires - before);
+    expect("a zone change is fed at once, not at the next minute", s_fires - before == 1);
+}
+
 /* The zone from Home Assistant reaches setenv(): only a POSIX rule's characters, under 64 bytes. @req HA-40 */
 static void a_zone_is_a_posix_rule_or_refused(void)
 {
@@ -542,7 +554,7 @@ RUN_ALL(an_hour_document_patches_once_an_hour, a_document_without_globals_runs_n
         an_unmoved_figure_makes_no_patch, a_figure_this_board_lacks_stays_cleared,
         health_and_the_screen_keep_their_own_load, health_carries_only_what_the_board_reads,
         health_starts_a_sensor_only_no_document_holds, a_sensor_that_does_not_answer_is_dropped_for_the_boot,
-        a_zone_is_a_posix_rule_or_refused, a_clock_stepped_back_still_feeds,
+        a_zone_is_a_posix_rule_or_refused, a_clock_stepped_back_still_feeds, a_zone_change_feeds_at_once,
         a_discharge_on_an_lcd_patches_a_step_at_a_time, a_discharge_on_epaper_draws_a_step_at_a_time,
         a_document_without_battery_keys_moves_nothing, a_board_without_a_cell_feeds_present_zero_only,
         an_adc_pin_with_no_cell_draws_no_battery,

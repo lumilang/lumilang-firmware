@@ -306,6 +306,11 @@ void panel_globals_health(panel_health_figures_t *figures, bool published)
 
 uint32_t panel_globals_period(void) { return s_period; }
 
+void panel_globals_due_now(void)
+{
+    if (s_due) s_due = 1;
+}
+
 bool panel_globals_service(void)
 {
     int64_t ms;
