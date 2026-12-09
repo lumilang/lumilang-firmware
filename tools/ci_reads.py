@@ -76,6 +76,9 @@ ALSO_READS = {
     "os-e2e-web": ("panel/test/lvglcmp/baseline.json", "tools/os-e2e-reads.json", "tools/localgate_scope.py"),
 }
 
+# Imports made inside a function no gated job calls: mqtt_recorder's own selftest is run by hand alone.
+NOT_IMPORTED = {"panel/test/mqtt_recorder.py": ("tools/otaflash.py",)}
+
 # Files whose readers were settled by reading them: a chain of mentions through
 # tests or messages that reaches them from another job (harness.py's error text
 # names test_boundaries.py, an include dir sits under panel/test/) is not a read.
@@ -355,7 +358,7 @@ def mentions(repo, name, seen):
 def _follow(repo, f, add):
     if f in TEXT_ONLY:
         return
-    add(imports(repo, f) | js_imports(repo, f), f, "import by ")
+    add((imports(repo, f) - set(NOT_IMPORTED.get(f, ()))) | js_imports(repo, f), f, "import by ")
     if f in DECLARED:
         add({x for g in DECLARED[f] for x in repo.resolve(g)}, f, "declared for ")
         return
