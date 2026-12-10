@@ -99,11 +99,23 @@ static int64_t clock_us(void)
 #endif
 }
 
-void python_budget_begin(uint32_t milliseconds) { s_deadline_us = clock_us() + (int64_t) milliseconds * 1000; }
+/* A native host times the budget in thread CPU time: a busy CI machine's preemption must not stop a script. */
+static int64_t budget_clock_us(void)
+{
+#if defined(ESP_PLATFORM) || defined(__wasm__)
+    return clock_us();
+#else
+    struct timespec now;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now)) return clock_us();
+    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+#endif
+}
+
+void python_budget_begin(uint32_t milliseconds) { s_deadline_us = budget_clock_us() + (int64_t) milliseconds * 1000; }
 
 void python_budget_poll(void)
 {
-    if (clock_us() > s_deadline_us) mp_sched_vm_abort();
+    if (budget_clock_us() > s_deadline_us) mp_sched_vm_abort();
 }
 
 /* The report as one log line: a warning for a refusal, a stop or a bound; information otherwise. */

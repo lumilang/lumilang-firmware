@@ -1024,7 +1024,7 @@ static void case_app(void)
     ok(cap_python_lend_network(digest), "a grant is lent");
     ok(cap_python_start(source, strlen(source)) && cap_python_running(), "the granted script starts on the worker");
     ok(frames_until("state", "\"PLAYING\"", 5000), "its blocking request and stream ran there, its set applied by a frame");
-    ok(!strcmp(literal_of("stdin"), "0"), "an app's stdin is empty (%s)", literal_of("stdin"));
+    ok(frames_until("stdin", "0", 3000), "an app's stdin is empty (%s)", literal_of("stdin"));   /* each key of a set is queued alone: it may land a frame after `state` */
     ok(cap_python_verb("tap") && frames_until("tapped", "5", 3000), "a tap reaches its on() and lumilang.get() answers");
     cap_python_stop();
     ok(app_gone(3000), "the app ends when its document goes");
