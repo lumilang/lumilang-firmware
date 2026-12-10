@@ -105,7 +105,7 @@ check(counted > 0, `a metered d=1 frame still counts (${counted} wasm instructio
             "--doc", "/doc.lumi.json", "--state", rstate, "--raw", "/f"];
         const o = await run(m, { args: a, env: ["LUMILANG_THEME=hearth-dark"], files: new Map([["doc.lumi.json", rdoc]]) });
         const line = o.stdout.split("\n").find((l) => l.startsWith("@@LUMILANG ") && l.includes("ignored_props"));
-        const ignored = line ? JSON.stringify(JSON.parse(line.slice(8)).ignored_props ?? []) : "no report";
+        const ignored = line ? JSON.stringify(JSON.parse(line.slice("@@LUMILANG ".length)).ignored_props ?? []) : "no report";
         return { frame: o.files.get(`f-${320 * d}x${240 * d}.rgb`), ignored };
     };
     const [a1, b1, a2, b2] = [await cold(one, 1, 1000), await cold(one, 1, 2000), await cold(mod, 2, 1000), await cold(mod, 2, 2000)];

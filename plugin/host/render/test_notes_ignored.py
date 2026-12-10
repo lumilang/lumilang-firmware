@@ -38,7 +38,7 @@ def render(binary, where, name, doc, state):
     log = []
     extra = ["--state", json.dumps(state)] if state is not None else []
     frame = render_raw(binary, where, name, path, W, H, ["--tick", "1000"] + extra, log)
-    lumilang = next((json.loads(l[8:]) for l in log[0].splitlines() if l.startswith("@@LUMILANG ")), None)
+    lumilang = next((json.loads(l[len("@@LUMILANG "):]) for l in log[0].splitlines() if l.startswith("@@LUMILANG ")), None)
     if not lumilang or not lumilang.get("ok"):
         sys.exit(f"render {name}: refused: {lumilang}")
     return {k: lumilang.get(k) for k in ("nodes", "unknown_types", "ignored_props", "truncated")}, frame

@@ -55,16 +55,15 @@
 
 static const char *TAG = "ota";
 
-/* Where to look. Overridable in NVS so a fork does not need a rebuild, and so
- * a panel can be pointed at a staging page without one either.
+/* Where to look: the firmware site of the build setting PANEL_FIRMWARE_ORIGIN (store_url.h). Overridable in NVS
+ * so a panel can be pointed at a staging page without a rebuild.
  *
  * The path segment before firmware/ is the site slug from tools/mksite.py: the
  * whole site sits behind an unguessable directory rather than at the root. It
  * keeps the feed off crawlers, and that is all it does - the slug ships inside
  * every binary, so anyone holding an image holds the path. Confidentiality of
  * the feed is not what protects a panel; signing is, and that is OTA-2. */
-#define DEFAULT_MANIFEST \
-    "https://OWNER.github.io/lumilang/cvsfl/firmware/firmware.json"
+#define DEFAULT_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"
 
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;

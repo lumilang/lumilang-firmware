@@ -1281,7 +1281,7 @@ static void a_refused_document_says_where(void)
     world();
     esp_err_t err = lumilang_load("{\n\"lumilang\":1,}", NULL, &rep);
     start("a document that does not parse is refused at its line and column");
-    if (err == ESP_OK || rep.err_line != 2 || rep.err_col != 11) broke("%s at %d:%d, want a refusal at 2:11.", esp_err_to_name(err), rep.err_line, rep.err_col);
+    if (err == ESP_OK || rep.err_line != 2 || rep.err_col != 14) broke("%s at %d:%d, want a refusal at 2:14.", esp_err_to_name(err), rep.err_line, rep.err_col);
     else passed();
 }
 

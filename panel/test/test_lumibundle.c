@@ -128,10 +128,10 @@ static void api(const char *path, const char *sha_src)
     lumibundle_t b;
     CHECK(bytes && lumibundle_open(&b, bytes, len, s_ops, NULL) == LUMIBUNDLE_OK);
     if (failures) { free(bytes); return; }
-    int doc = lumibundle_find(&b, "main.lumi.json", 15);
+    int doc = lumibundle_find(&b, "main.lumi.json", 14);
     CHECK(doc >= 0);
-    CHECK(lumibundle_find(&b, "main.lumilang.jso", 14) < 0);
-    CHECK(lumibundle_find(&b, "main.lumi.json!", 16) < 0);
+    CHECK(lumibundle_find(&b, "main.lumi.jso", 13) < 0);
+    CHECK(lumibundle_find(&b, "main.lumi.json!", 15) < 0);
     CHECK(lumibundle_find(&b, "", 0) < 0);
     CHECK(lumibundle_find(&b, "zzz", 3) < 0 && lumibundle_find(&b, "A", 1) < 0);
     int img = lumibundle_find_sha(&b, sha_src, strlen(sha_src));

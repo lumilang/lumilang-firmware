@@ -136,7 +136,7 @@ def read_variant(argument, work, index):
         if not path.is_file():
             fail(f"variant {argument!r}: no such file")
         text = Path(libdoc.resolved_path(path, work)).read_text()
-        label = label or path.name.removesuffix(".json").removesuffix(".lumilang")
+        label = label or path.name.removesuffix(".json").removesuffix(".lumi")
     try:
         return label, minified(text)
     except ValueError as why:

@@ -10,31 +10,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Where the store is published. This is the deliberate half of "ship the store
- * with the firmware": the image carries the store's *location*, not its
- * catalogue, so a withdrawal or a newly composed set is visible to a panel
- * without an image having to be shipped to tell it - which would be circular,
- * since the image is the thing being announced.
+/* Where the store is published. The image carries the store's *location*, not its catalogue, so a withdrawal or a
+ * newly composed set is visible to a panel without an image having to be shipped to tell it.
  *
- * The slug is tools/mkstore.py's SLUG, and tools/test_store.py fails if the
- * two ever disagree. Publishing under an unguessable path is WEB-1's pattern
- * and worth exactly what it is worth: this string ships inside every binary,
- * so anyone holding an image holds the path. */
-#ifdef PANEL_STORE_ORIGIN_OVERRIDE
-/* The bench. panel/main/CMakeLists.txt sets this from the PANEL_STORE_ORIGIN
- * environment variable when a set is composed, so the emulator can be pointed
- * at a store served next to QEMU on 10.0.2.2. There is no public certificate
- * there and no published catalogue, and without this the store plugin could
- * only ever be tested in its failure path.
- *
- * It is a compile-time override rather than a runtime setting on purpose: a
- * panel whose store origin can be moved after it ships is a panel that can be
- * moved to somebody else's store, which is the thing store_url_ok() exists to
- * prevent. */
-#define PANEL_STORE_ORIGIN PANEL_STORE_ORIGIN_OVERRIDE
+ * The address is a build setting, never code: panel/main/CMakeLists.txt passes PANEL_STORE_ORIGIN from the
+ * environment variable of that name (CI: the repository's Actions variable; a lab: its environment; a bench: the store
+ * it serves next to QEMU on 10.0.2.2) and refuses an image without it. It stays compile-time on purpose: a panel whose
+ * store origin can be moved after it ships can be moved to somebody else's store, which store_url_ok() prevents. The
+ * address ships inside every binary, so anyone holding an image holds it. */
+#ifndef PANEL_STORE_ORIGIN
+#ifdef ESP_PLATFORM
+#error "PANEL_STORE_ORIGIN is not set: panel/main/CMakeLists.txt passes the build setting of that name"
 #else
-#define PANEL_STORE_ORIGIN \
-    "https://OWNER.github.io/lumilang/q3wnp/"
+#define PANEL_STORE_ORIGIN "https://origin.example.invalid/q3wnp/"   /* host builds and tests only */
+#endif
 #endif
 
 /* May this panel follow `url`? HTTPS, under the store's own origin, and no ".."
@@ -42,11 +31,14 @@
  * `why` holds a sentence for the operator; on success it is cleared. */
 bool store_url_ok(const char *url, char *why, size_t whyn);
 
-/* The dev firmware site (tools/mksite.py SLUG; panel_ota.c's DEFAULT_MANIFEST lives under it). */
-#ifdef PANEL_STORE_ORIGIN_OVERRIDE
-#define PANEL_FW_ORIGIN PANEL_STORE_ORIGIN_OVERRIDE
+/* The firmware site (the dev manifest and images; panel_ota.c's DEFAULT_MANIFEST lives under it): the build setting
+ * PANEL_FIRMWARE_ORIGIN, passed and checked like PANEL_STORE_ORIGIN. */
+#ifndef PANEL_FW_ORIGIN
+#ifdef ESP_PLATFORM
+#error "PANEL_FW_ORIGIN is not set: panel/main/CMakeLists.txt passes the build setting PANEL_FIRMWARE_ORIGIN"
 #else
-#define PANEL_FW_ORIGIN "https://OWNER.github.io/lumilang/cvsfl/"
+#define PANEL_FW_ORIGIN "https://origin.example.invalid/cvsfl/"   /* host builds and tests only */
+#endif
 #endif
 
 /* May a chain loader fetch an image from `url`? store_url_ok()'s rules, under

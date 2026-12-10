@@ -4,6 +4,7 @@
 Imported by plugc, mksite and otaflash; it reads no repository file, so a job that runs plugc reads nothing more."""
 import hashlib
 import json
+import os
 import re
 import subprocess
 import urllib.parse
@@ -19,7 +20,8 @@ def block_key(block):
     return hashlib.sha256(block[KEY_AT:KEY_AT + KEY_LEN]).hexdigest()[:16]
 
 
-FIRMWARE_ORIGIN = "https://OWNER.github.io/lumilang/cvsfl/"   # store_url.h PANEL_FW_ORIGIN; mksite.SLUG
+# The firmware site: the build setting PANEL_FIRMWARE_ORIGIN (store_url.h PANEL_FW_ORIGIN), "" when it is unset.
+FIRMWARE_ORIGIN = os.environ.get("PANEL_FIRMWARE_ORIGIN", "")
 DEV_MANIFEST = "firmware/firmware.json"                                        # store_url.h PANEL_DEV_MANIFEST, under it
 MODULUS_BYTES = 384   # namecheck: ok the RSA modulus is a whole word
 SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")

@@ -146,7 +146,7 @@ async function holds() {
 async function heap() {
   const live = async (hit, pressless) => {
     const p = await panel(doc({ type: "col", children: [node("k", hit, { width: 100, height: 100, ...(pressless ? { on: undefined } : {}) })] }));
-    const lumilang = p.frame(1000, null, false).out.split("\n").filter((l) => l.startsWith("@@LUMILANG ")).map((l) => JSON.parse(l.slice(8)));
+    const lumilang = p.frame(1000, null, false).out.split("\n").filter((l) => l.startsWith("@@LUMILANG ")).map((l) => JSON.parse(l.slice("@@LUMILANG ".length)));
     return lumilang[lumilang.length - 1].heap_live;
   };
   const press = await live(undefined) - await live(undefined, true);

@@ -56,7 +56,7 @@ const t0 = Date.now();
 
 for (const doc of index.documents) {
     /* wasmsim names the directory after the document's stem, which is the
-     * file name with ".json" taken off - "each.lumilang". */
+     * file name with ".json" taken off - "each.lumi". */
     const dir = join(refs, basename(doc.id).replace(/\.json$/, ""));
     const bytes = new Uint8Array(readFileSync(join(bundle, "docs", doc.file)));
     /* WORD_SIZE_VERDICTS records the page the wasm32 build refuses (F111, exit 3): no PNG exists to hold to the

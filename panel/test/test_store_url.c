@@ -48,7 +48,7 @@ static void urls(void)
        "no url is refused, with a reason");
     ok(!allowed(""), "an empty url is refused");
 
-    ok(!allowed("http://OWNER.github.io/lumilang/q3wnp/"
+    ok(!allowed("http://origin.example.invalid/q3wnp/"
                 "sets/1cb10bdc/firmware.json"),
        "http is refused: a manifest anyone on the path can rewrite is an "
        "image anyone on the path can choose");
@@ -57,10 +57,10 @@ static void urls(void)
        "a channel somewhere else is refused - a panel a console line can "
        "point anywhere can be pointed at somebody else's build");
 
-    ok(!allowed("https://OWNER.github.io/lumilang/q3wnp/"
+    ok(!allowed("https://origin.example.invalid/q3wnp/"
                 "../../elsewhere/firmware.json"),
        "a relative segment that climbs out of the origin is refused");
-    ok(!allowed("https://OWNER.github.io/lumilang/q3wnp/"
+    ok(!allowed("https://origin.example.invalid/q3wnp/"
                 "sets/../../x/firmware.json"),
        "and so is one buried in the middle of the path");
 
@@ -245,7 +245,7 @@ static void fw_urls(void)
     ok(store_fw_url_ok(PANEL_FW_ORIGIN "firmware/panel-esp32c3.bin", why, sizeof(why)) && !why[0], "fw: the firmware site");
     ok(store_fw_url_ok(PANEL_STORE_ORIGIN "c/abc/panel.bin", why, sizeof(why)), "fw: the store");
     ok(!store_fw_url_ok("https://evil.example/panel.bin", why, sizeof(why)) && why[0], "fw: elsewhere refused, with a reason");
-    ok(!store_fw_url_ok("http://OWNER.github.io/lumilang/cvsfl/x.bin", why, sizeof(why)), "fw: plaintext refused");
+    ok(!store_fw_url_ok("http://origin.example.invalid/cvsfl/x.bin", why, sizeof(why)), "fw: plaintext refused");
     ok(!store_fw_url_ok(PANEL_FW_ORIGIN "../../x.bin", why, sizeof(why)), "fw: .. refused");
     ok(!store_fw_url_ok("", why, sizeof(why)), "fw: empty refused");
 }
@@ -280,8 +280,8 @@ static void channel_urls(void)
     ok(store_channel_url(STORE_CHANNEL_STABLE, "1cb10bdc", out, sizeof(out))
            && !strcmp(out, PANEL_STORE_ORIGIN "sets/1cb10bdc/stable/firmware.json") && store_url_ok(out, why, sizeof(why)),
        "url: stable is the store's manifest for the running set, and passes the store's pin");
-#ifndef PANEL_STORE_ORIGIN_OVERRIDE
-    ok(!strcmp(PANEL_DEV_MANIFEST, "https://OWNER.github.io/lumilang/cvsfl/firmware/firmware.json")
+#ifndef ESP_PLATFORM
+    ok(!strcmp(PANEL_DEV_MANIFEST, "https://origin.example.invalid/cvsfl/firmware/firmware.json")
            && !allowed(PANEL_DEV_MANIFEST),
        "url: dev is Pages' manifest, and the store's pin still refuses a pinned address there");
 #endif

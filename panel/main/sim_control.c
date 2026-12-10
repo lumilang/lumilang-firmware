@@ -190,8 +190,8 @@ bool sim_control_verb(const char *line)
         s_theme_ready = true;
         return true;
     }
-    if (strncmp(line, "LUMILANG ", 6) == 0) {
-        snprintf(s_doc, s_line_max, "%s", line + 6);
+    if (strncmp(line, "LUMILANG ", 9) == 0) {
+        snprintf(s_doc, s_line_max, "%s", line + 9);
         s_doc_ready = true;
         return true;
     }

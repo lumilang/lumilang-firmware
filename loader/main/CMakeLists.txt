@@ -6,10 +6,15 @@ idf_component_register(
     PRIV_REQUIRES chainload app_update esp_http_client esp-tls mbedtls nvs_flash
                   esp_netif esp_event esp_wifi esp_eth esp_partition espressif__mqtt
     EMBED_TXTFILES "${CMAKE_CURRENT_BINARY_DIR}/broker_ca.pem")
-# Same compile-time store origin as the panel: a bench may serve http next to QEMU, a release only https. @req OTA-13
-if(DEFINED ENV{PANEL_STORE_ORIGIN})
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_STORE_ORIGIN_OVERRIDE="$ENV{PANEL_STORE_ORIGIN}")
-endif()
+# The same origins as the panel (panel/main/CMakeLists.txt): a bench may serve http next to QEMU, a release only https. @req OTA-13
+foreach(origin PANEL_STORE_ORIGIN PANEL_FIRMWARE_ORIGIN)
+    if(NOT "$ENV{${origin}}" MATCHES "^https?://[^ \"]+/$")
+        message(FATAL_ERROR "set ${origin} in the environment (an https URL ending in /, http only for a bench); "
+                            "it is '$ENV{${origin}}'")
+    endif()
+endforeach()
+target_compile_definitions(${COMPONENT_LIB}
+    PRIVATE PANEL_STORE_ORIGIN="$ENV{PANEL_STORE_ORIGIN}" PANEL_FW_ORIGIN="$ENV{PANEL_FIRMWARE_ORIGIN}")
 # The broker CA (fleet-wide, not a device credential): MQTT_LINK_CA, as mqtt-link embeds it.
 if(DEFINED ENV{MQTT_LINK_CA})
     configure_file("$ENV{MQTT_LINK_CA}" "${CMAKE_CURRENT_BINARY_DIR}/broker_ca.pem" COPYONLY)

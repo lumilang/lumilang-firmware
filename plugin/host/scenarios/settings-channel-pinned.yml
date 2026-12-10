@@ -24,7 +24,7 @@ wifi:
   join: true
 
 store:
-  pin: https://OWNER.github.io/lumilang/q3wnp/sets/abc123/firmware.json
+  pin: https://origin.example.invalid/q3wnp/sets/abc123/firmware.json
 
 images:
   - name: sheet

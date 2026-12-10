@@ -1,5 +1,11 @@
+[submodule "lumilang-engine"]
+	path = lumilang-engine
+	url = https://github.com/lumilang/lumilang-engine.git
+[submodule "lumilang-tools"]
+	path = lumilang-tools
+	url = https://github.com/lumilang/lumilang-tools.git
 [submodule "specs"]
 	path = specs
-	url = https://github.com/OWNER/display-fleet-display-specs.git
+	url = https://github.com/lumilang/private-specs.git
 	update = none
 	shallow = true

@@ -178,7 +178,7 @@ def parse_output(text):
                 m = json.loads(line[6:])
                 mem[m["tag"]] = m
             elif line.startswith("@@LUMILANG ") and lumilang is None:
-                lumilang = json.loads(line[8:])
+                lumilang = json.loads(line[len("@@LUMILANG "):])
             elif line.startswith("@@W "):
                 widgets += 1
         except ValueError:
