@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """lumilangobjects - the LumiLang code each chip compiles, held to a baseline that only rises with a named reason. @req CI-23 @req CI-53
 
-A pull request that changes only lumilang/ builds no firmware image (tools/ci_changes.py, `build_lumilang_objects`). Its flash
-census is this one: `plugc.py` with PLUGC_LUMILANG_OBJECTS=1 configures a set and compiles the `lumilang` component's own objects
+No pull request starts this census since #5444: one that changes what the firmware compiles of lumilang/ builds its images
+(tools/ci_changes.py narrow_lumilang), and #5443 retires the rest. It was the census of one that built no image: `plugc.py` with PLUGC_LUMILANG_OBJECTS=1 configures a set and compiles the `lumilang` component's own objects
 with that chip's compiler and flags, and their section sizes are measured here. The exact census
 (lumilangcensus.py, after the linker has dropped what no image calls) runs on the push after the merge. The size report
 (tools/sizereport.py) also reads these figures: main's come from each image's own build tree (tools/sizefigures.py), and a

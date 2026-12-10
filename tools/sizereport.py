@@ -2,7 +2,9 @@
 """sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52 @req CI-53
 
     sizereport.py report --figures DIR [--objects DIR] [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json] [--absent SETS]
-                                                        what moved against main's figures; --comment writes the PR's one comment
+                         [--carried DIR --carried-from SHA]
+                                                        what moved against main's figures; --comment writes the PR's one comment; --carried
+                                                        fills the chips this head skipped from an earlier head's figures (CI-9 Layer B)
     sizereport.py publish --figures DIR [--previous FILE] [--classified-from SHA] [--cap FILE] --sha SHA --out FILE
                                                         main: the figures every pull request compares with (artifact size-figures); exit 1
                                                         when a chip measured in this push is over its cap plus its recorded exceptions; a leg
@@ -94,6 +96,20 @@ def load_figures(directory, absent=""):
     return measured, [chip for chip in skipped if chip not in measured], records
 
 
+def carry(figures, carried, sha):
+    """(figures, notes): each chip `figures` skipped that `carried` (load_figures of the run Layer B reused the panel job from, tools/ci_changes.py
+    size_from) measured takes that run's records, current at `sha` because this head changes nothing its image reads; a note names it."""
+    measured, skipped, records = figures
+    sha = sha or ""
+    taken = [chip for chip in carried[0] if chip in skipped]
+    notes = [f"{', '.join(taken)}: figures carried from {sha[:12]}, an earlier head of this pull request whose panel job passed: this head changes "
+             f"nothing its images read (CI-9 Layer B)"] if taken else []
+    lost = skipped if sha and not carried[0] else []   # nothing arrived (an expired artifact): no chip may read as skipped by the diff
+    notes += [f"{', '.join(lost)}: the figures of {sha[:12]} could not be carried, so these chips have no figure for this head"] if lost else []
+    return (measured + taken, [chip for chip in skipped if chip not in taken and chip not in lost],
+            records + [row for row in carried[2] if row["chip"] in taken]), notes
+
+
 def load_objects(directory):
     """The records of the LumiLang objects CI compiled for a pull request that built no image: every chip of the JSON files under directory."""
     records = []
@@ -143,8 +159,8 @@ def object_totals(records):
 
 def figure_entries(directory, key):
     """The entries under `key` of every figures file in directory: levels beside the chips' records, which no gate reads."""
-    return [entry for path in sorted(Path(directory).glob("*.json")) if directory and Path(directory).is_dir()
-            for entry in json.loads(path.read_text()).get(key, [])]
+    paths = sorted(Path(directory).glob("*.json")) if directory and Path(directory).is_dir() else []
+    return [entry for path in paths for entry in json.loads(path.read_text()).get(key, [])]
 
 
 def load_full_colour(directory):
@@ -204,9 +220,10 @@ def android_lines(view):
             + ["", sizerecords.render(view["changes"])] + ([""] + unbuilt if unbuilt else []))
 
 
-def load_minimal(directory):
-    """LumiLang-minimal's records the panel legs left (tools/lumilangmin.py measure): none when no leg measured it. @req MEA-22"""
-    return figure_entries(directory, "minimal")
+def load_minimal(directory, carried=None):
+    """LumiLang-minimal's records the panel legs left (tools/lumilangmin.py measure), else those of the run whose figures this head carries
+    (--carried): none when no leg measured it. @req MEA-22"""
+    return figure_entries(directory, "minimal") or figure_entries(carried, "minimal")
 
 
 def minimal_view(records, main):
@@ -633,7 +650,7 @@ def rest_client():
 
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
-    figures = load_figures(arguments.figures, arguments.absent)
+    figures, carried_notes = carry(load_figures(arguments.figures, arguments.absent), load_figures(arguments.carried), arguments.carried_from)
     report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0],
                           objects=load_objects(arguments.objects))
     api = repository = None
@@ -648,9 +665,9 @@ def command_report(arguments):
     report["full_colour"] = load_full_colour(arguments.figures)
     android = load_android(arguments.figures)
     report["android"] = android_view(android, main) if android else None
-    minimal = load_minimal(arguments.figures)
+    minimal = load_minimal(arguments.figures, arguments.carried)
     report["minimal"] = minimal_view(minimal, main) if minimal else None
-    report["notes"] = base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
+    report["notes"] = carried_notes + base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
     report["notes"] += [] if android else ["the Android libraries were not measured: the android job did not run or left no figures"]
     text = comment_body(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -1013,6 +1030,14 @@ def selftest_report():
         ("a leg with no figures says so", report["not_measured"]["esp32-4mb"] == NO_FIGURES),
         ("a leg the pull request's matrix left out is skipped, not missing",
          load_figures(None, "esp32-4mb esp32s3") == ([], ["esp32-4mb", "esp32s3"], [])),
+        ("a skipped chip takes the figures of the run Layer B reused the panel job from, and a note names that head",
+         carry(([], ["esp32s3", "esp32p4"], []), (["esp32s3"], [], _figures("esp32s3")), OLDER)[0] == (["esp32s3"], ["esp32p4"], _figures("esp32s3"))
+         and OLDER[:12] in carry(([], ["esp32s3"], []), (["esp32s3"], [], _figures("esp32s3")), OLDER)[1][0]),
+        ("...a carry that found no figures says so and leaves the chip with no figure, never skipped, and a measured chip is never replaced",
+         "could not be carried" in carry(([], ["esp32s3"], []), ([], [], []), OLDER)[1][0]
+         and carry(([], ["esp32s3"], []), ([], [], []), OLDER)[0] == ([], [], [])
+         and carry((["esp32s3"], [], _figures("esp32s3", lumilang_engine=1)), (["esp32s3"], [], _figures("esp32s3")), OLDER)[0]
+         == (["esp32s3"], [], _figures("esp32s3", lumilang_engine=1))),
         ("a part delta never fails", not gate(unmoved, [], "")[0]),
         ("a 24-bit image 20,000 B above the 16-bit one is a note: no change row, no problem", _full_colour_is_a_level(_self_head(), SELF_MAIN)),
     ] + selftest_report_cap(report) + selftest_base() + selftest_against_base() + selftest_log()
@@ -1627,6 +1652,8 @@ def main(argv=None):
     report.add_argument("--comment", action="store_true")
     report.add_argument("--format", choices=("human", "json"), default="human")
     report.add_argument("--absent", default="", help="the sets of the panel legs this pull request's matrix left out: skipped, not missing")
+    report.add_argument("--carried", help="the figures of the run whose panel job this head reused (CI-9 Layer B): they stand for the chips it skipped")
+    report.add_argument("--carried-from", help="the head that run measured")
     publish = commands.add_parser("publish")
     publish.add_argument("--figures", required=True)
     publish.add_argument("--previous")
