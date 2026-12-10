@@ -502,9 +502,10 @@ def selftest_pull_request(check):
     check("a shard of the OS job and the kernels the panel awaits feed a required check, a look-alike does not",
           feeds_required("the OS, booted on a host: the host renderer (shard 3)") and feeds_required("panel kernels on QEMU")
           and not feeds_required("probe (esp32c3)") and not feeds_required(f"{LOGIC}X"))
-    check("a pull request judges by the first red step in every job; a push or schedule only in the OS and panel jobs, by logic and validate",
+    check("a pull request judges by the first red step in every job; a push or schedule only in the OS jobs, by logic and validate, never in panel, whose legs publish main's size figures",
           ci_stop_watch.judge({"GITHUB_EVENT_NAME": "pull_request", "RUNNER_NAME": "r1", "GITHUB_JOB": "android"})(jobs) == f"{VALIDATE}: part 1: docs: failure"
-          and ci_stop_watch.judge({"GITHUB_EVENT_NAME": "push", "GITHUB_JOB": "panel"}) is verdict
+          and (ci_stop_watch.judge({"GITHUB_EVENT_NAME": "push", "GITHUB_JOB": "os-e2e"}),
+               ci_stop_watch.judge({"GITHUB_EVENT_NAME": "push", "GITHUB_JOB": "panel"})) == (verdict, None)
           and ci_stop_watch.judge({"GITHUB_EVENT_NAME": "schedule", "GITHUB_JOB": "logic"}) is None)
     limited = urllib.error.HTTPError("u", 403, "rate limited", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1060"}, None)
     denied = urllib.error.HTTPError("u", 403, "forbidden", {"X-RateLimit-Remaining": "12"}, None)

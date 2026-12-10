@@ -5,7 +5,8 @@
 
 It polls this run attempt's jobs ($JOBS_URL, $GH_TOKEN). On a pull request it stops at the first red step (or stepless red job) of
 a job a required check reads (REQUIRED, AWAITED), unless that step is this job's own: the red job runs on and names every red step.
-Elsewhere only the OS and panel jobs watch (LEGACY_JOBS), and only for logic or validate ending failed, cancelled or timed out.
+Elsewhere only the OS jobs watch (LEGACY_JOBS), and only for logic or validate ending failed, cancelled or timed out: main's panel legs
+publish the size figures every pull request compares with, so they always run to the end.
 Once it stops, it writes the reason to $RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each
 fails at once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log. A step whose script names
 `ci-trees`, `ci9-stop` or `ci_stop.py red` (taking back and parking the build trees, the reports) is left to run. A job that ends
@@ -22,7 +23,7 @@ LOGIC, VALIDATE = "probe logic and board data", "lumilang documents"
 # The ruleset's required contexts (rules API, branch main), and the job a required one awaits: their parts and shards share the root.
 REQUIRED = ("probe (esp32)", "probe (esp32s3)", "panel app (esp32s3)", LOGIC, VALIDATE, "the OS, booted on a host")
 AWAITED = ("panel kernels on QEMU",)
-LEGACY_JOBS = ("os-e2e", "os-e2e-web", "panel")   # off a pull request, these alone stop, for logic or validate
+LEGACY_JOBS = ("os-e2e", "os-e2e-web")   # off a pull request, these alone stop, for logic or validate; never panel (CI-52)
 POLL_SECONDS = 30   # the token's 5,000 reads an hour are shared by every job of every run
 FAILED = {"failure", "cancelled", "timed_out"}
 SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
