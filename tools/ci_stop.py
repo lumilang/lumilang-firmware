@@ -38,7 +38,7 @@ import ci_stop_watch
 from ci_stop_watch import (GROUP, LOGIC, VALIDATE, announce, announcement, feeds_required, fetch, first_red, limited_pause, poll,
                            pull_request_verdict, verdict, victims)
 
-# Jobs that must start the stop on a pull request: every heavy one (lumilang-objects is a minute's compile no rule requires).
+# Jobs that must start the stop on a pull request: every heavy one.
 # os-e2e and os-e2e-web start it through os-host-tier.
 WATCHED = ("probe", "panel", "panel-kernels", "logic", "validate", "os-e2e", "os-e2e-web", "docs-editor", "owner-flows", "lvglcmp",
            "android")

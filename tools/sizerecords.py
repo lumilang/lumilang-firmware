@@ -7,8 +7,7 @@
 A record is {"chip", "metric", "part"?, "base"?, "head", "delta"?, "object_bytes"?}: keys in that order, every size an
 integer number of bytes, no units or separators in the JSON. No `part` is a total. Metrics, in this order: flash (code
 plus read-only data), flash_code, flash_rodata, lumilang (the engine, liblumilang: tools/lumilangcensus.py) and lumilang_code (its
-executable sections alone, a total: the rest of lumilang is data), lumilang_objects_code (the code of the `lumilang` component's
-objects compiled alone, a part is an object: tools/lumilangobjects.py), firmware (the lumilang-remote plugin and main's plug glue:
+executable sections alone, a total: the rest of lumilang is data), firmware (the lumilang-remote plugin and main's plug glue:
 tools/firmwarecensus.py), lvgl (tools/lvglcensus.py) and lvgl_code (the same), other (flash less the three), iram_code,
 dram_static, image_bytes (tools/imagebudget.py); shader is the paint shader, a part per kind (tools/shader_census.py); lvgl_unreached is the LVGL flash no caller outside LVGL reaches
 (lvglcensus measure only). The Android app's are library_text, library_rodata and library_file (a native library's `.text`, `.rodata` and whole
@@ -24,7 +23,7 @@ import sys
 from pathlib import Path
 
 KEYS = ("chip", "metric", "part", "base", "head", "delta", "object_bytes")
-METRICS = ("flash", "flash_code", "flash_rodata", "lumilang", "lumilang_code", "lumilang_objects_code", "firmware", "lvgl", "lvgl_code", "lvgl_unreached",
+METRICS = ("flash", "flash_code", "flash_rodata", "lumilang", "lumilang_code", "firmware", "lvgl", "lvgl_code", "lvgl_unreached",
            "other", "iram_code", "dram_static", "image_bytes", "shader", "library_text", "library_rodata", "library_file", "apk_file",
            "minimal_flash", "minimal_flash_size", "minimal_ram", "minimal_ram_size")
 CHIPS = ("esp32s3", "esp32p4", "esp32c3-4mb", "esp32s3-4mb", "esp32s3-4mb-quad", "esp32-4mb")

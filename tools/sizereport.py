@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52 @req CI-53
 
-    sizereport.py report --figures DIR [--objects DIR] [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json] [--absent SETS]
+    sizereport.py report --figures DIR [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json] [--absent SETS]
                          [--carried DIR --carried-from SHA]
                                                         what moved against main's figures; --comment writes the PR's one comment; --carried
                                                         fills the chips this head skipped from an earlier head's figures (CI-9 Layer B)
@@ -29,9 +29,7 @@ when it had not by then: rerun the `size report` job once it has). `cap` lists p
 executable sections of LumiLang and of LVGL: all data is left out, and shown on a line of its own so its growth stays visible), the head's and the
 cap of benchmarks/flash-cap.json (CI-53); its `exceptions` are {"pr", "chips", "bytes", "reason"}, `bytes` the allowance on each chip listed, added by a
 person after a critical fix. The rule on those sums: a raise on any chip needs the `flash-go` label, a `Cause:` line in the PR body and room under the
-cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A chip saving more than 256 B lowers its cap by 40 % of the saving in the same pull request (DEC-417): `cap_base` and `cap_head` are the caps at the merge base and in the merged tree, `cap_other` another edit of the file. A chip no image was built for (a pull request that changes only
-lumilang/, CI-23) is judged on the code of its LumiLang objects, under --objects: main's sum plus the objects' change against main's published ones, LVGL's change
-taken as 0, and the `cap` row says so in `basis`. A `cap` row also holds the head's `flash` and `lumilang_objects_code` totals, for against_base. Per-part entries never fail. Until the per-file baselines go
+cap on every chip; `critical-fix` with a `Critical:` line replaces all three. A chip saving more than 256 B lowers its cap by 40 % of the saving in the same pull request (DEC-417): `cap_base` and `cap_head` are the caps at the merge base and in the merged tree, `cap_other` another edit of the file. A `cap` row also holds the head's `flash` total, for against_base. Per-part entries never fail. Until the per-file baselines go
 (QUALITY-GATES.md), a broken rule is reported, not failed (prgate fails it). The schema lives in tools/sizerecords.py.
 `android` holds the Android app's native libraries per ABI against main's (tools/android_sizes.py, CAP-7): shown, gated by nothing.
 `minimal` holds LumiLang-minimal's three figures per chip against main's (tools/lumilangmin.py, MEA-22): shown, gated by nothing.
@@ -73,11 +71,8 @@ NO_FIGURES = "its leg left no figures: the build or the measure failed, or the j
 NO_MAIN_FIGURE = "main has no published figures for this image"
 NO_MAIN_CODE = "main's published figures for this image carry no code totals yet: main publishes them from its first run after the code ceiling lands, then rerun the `size report` job"
 NO_CAP = f"{CAP_PATH} holds no cap for this image"
-NO_MAIN_OBJECTS = "main has published no LumiLang objects for this image yet"
-OBJECTS = "lumilang_objects_code"   # sizerecords' metric of the code of the `lumilang` component's objects compiled alone (tools/lumilangobjects.py)
-LINKED = "linked image"
-PROXY = "LumiLang objects, not the linked image"   # a chip no image was built for: the change is the objects' alone, LVGL's taken as 0
-SHADER = "shader"   # sizerecords' metric of the paint shader per kind (tools/shader_census.py), measured alike from an image's build and the LumiLang objects
+OBJECTS = "lumilang_objects_code"   # a metric main published until #5443 retired the LumiLang objects job: never compared
+SHADER = "shader"   # sizerecords' metric of the paint shader per kind (tools/shader_census.py)
 OLD_MAIN_FIGURE = "main's figure for this image is from {sha}: its leg left none at the published commit, so a change is not read against it"
 MAIN_EVENTS = ("push", "schedule", "workflow_dispatch")
 WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's run of its base to publish; main's run takes about 8 minutes
@@ -110,15 +105,6 @@ def carry(figures, carried, sha):
             records + [row for row in carried[2] if row["chip"] in taken]), notes
 
 
-def load_objects(directory):
-    """The records of the LumiLang objects CI compiled for a pull request that built no image: every chip of the JSON files under directory."""
-    records = []
-    for path in sorted(Path(directory).rglob("*.json")) if directory and Path(directory).is_dir() else []:
-        for chip, members in json.loads(path.read_text()).items():
-            records += sizerecords.part_records(chip, OBJECTS, {name: row["code"] for name, row in members.items() if name != "total"})
-    return records
-
-
 def read_cap(path=CAP_FILE):
     """({chip: cap}, {chip: cap plus the bytes of the exceptions recorded for it}): what a pull request and main are held to."""
     data = json.loads(Path(path).read_text())
@@ -148,11 +134,6 @@ def data_figures(records):
     """{chip: (LumiLang data, LVGL data)}: each census's flash total less its code, which the cap does not hold."""
     return {chip: (found["lumilang"] - found["lumilang_code"], found["lvgl"] - found["lvgl_code"])
             for chip, found in totals_of(records, DATA + GATED).items() if len(found) == len(DATA + GATED)}
-
-
-def object_totals(records):
-    """{chip: the code of its LumiLang objects} of the records that are totals of that metric."""
-    return {row["chip"]: row["head"] for row in records if row["metric"] == OBJECTS and "part" not in row}
 
 
 # --- comparing -----------------------------------------------------------------------------------------------------
@@ -327,63 +308,55 @@ def main_figures(main, measured):
     return [chip for chip in measured if chip not in unread], unread
 
 
-def cap_figures(chips, records, main_records, caps, objects=()):
+def cap_figures(chips, records, main_records, caps):
     """([{chip, main, head, cap, ...} of each chip with all the figures: the data is the flash the cap leaves out, main's and the head's LumiLang and LVGL
-    parts of it; `basis` when the chip is judged on its LumiLang objects], {chip: why} of the others). A chip with no linked head figure but LumiLang objects is
-    judged on those: main's code sum plus the objects' change, so LVGL's change counts as 0, and no data is shown for it."""
+    parts of it], {chip: why} of the others)."""
     heads, mains = chip_sums(records), chip_sums(main_records)
-    built, before = object_totals(objects), object_totals(main_records)
     data, data_main = data_figures(records), data_figures(main_records)
-    flashes, own_objects = totals_of(records, ("flash",)), object_totals(records)
+    flashes = totals_of(records, ("flash",))
     predates = totals_of(main_records, DATA)
     found, missing = [], {}
     for chip in chips:
-        proxy = chip not in heads and chip in built
         if chip not in caps:
             missing[chip] = NO_CAP
         elif chip not in mains:
             missing[chip] = NO_MAIN_CODE if chip in predates else NO_MAIN_FIGURE
-        elif proxy and chip not in before:
-            missing[chip] = NO_MAIN_OBJECTS
-        elif chip not in heads and not proxy:
+        elif chip not in heads:
             missing[chip] = NO_FIGURES
-        elif proxy:
-            found.append({"chip": chip, "main": mains[chip], "head": mains[chip] + built[chip] - before[chip], "cap": caps[chip], OBJECTS: built[chip], "basis": PROXY})
         else:
             found.append({"chip": chip, "main": mains[chip], "head": heads[chip], "cap": caps[chip], "data_main": sum(data_main.get(chip, (0, 0))),
                           "lumilang_data": data.get(chip, (0, 0))[0], "lvgl_data": data.get(chip, (0, 0))[1],
-                          "flash": flashes.get(chip, {}).get("flash"), OBJECTS: own_objects.get(chip)})
+                          "flash": flashes.get(chip, {}).get("flash")})
     return found, missing
 
 
-def proxy_views(records, objects, main_records, by_objects):
-    """(the head's records, main's records) to compare: the LumiLang objects only for a chip no image was built for, never beside a linked chip's;
-    the shader kinds only of a chip both measured, so a side that left none reads as unmeasured, not as a fall to 0 or a rise from it."""
-    head = [row for row in records if row["metric"] != OBJECTS] + [row for row in objects if row["chip"] in by_objects]
+def compared_views(records, main_records):
+    """(the head's records, main's records) to compare: the shader kinds only of a chip both measured, so a side that left none reads as unmeasured,
+    not as a fall to 0 or a rise from it; never the LumiLang objects main published before #5443."""
+    head = [row for row in records if row["metric"] != OBJECTS]
     shaded = {row["chip"] for row in head if row["metric"] == SHADER} & {row["chip"] for row in main_records if row["metric"] == SHADER}
     head = [row for row in head if row["metric"] != SHADER or row["chip"] in shaded]
-    main = [row for row in main_records if (row["chip"] in shaded if row["metric"] == SHADER else (row["metric"] == OBJECTS) == (row["chip"] in by_objects))]
+    main = [row for row in main_records if (row["chip"] in shaded if row["metric"] == SHADER else row["metric"] != OBJECTS)]
     return head, main
 
 
-def build_report(figures, main, head, base, expected=sizerecords.CHIPS, caps=None, objects=()):
+def build_report(figures, main, head, base, expected=sizerecords.CHIPS, caps=None):
     """The report: what moved, chip by chip, against main's published figures (None: none could be found), and each chip's sums against its cap."""
     measured, skipped, records = figures
     main_records = (main or {}).get("records", [])
-    by_objects = sorted(set(object_totals(objects)) - set(measured))
-    compared, unread = main_figures(main, measured + by_objects)
-    cap, unjudged = cap_figures(sorted(compared, key=_chip_order), records, main_records, read_cap()[0] if caps is None else caps, objects)
+    compared, unread = main_figures(main, measured)
+    cap, unjudged = cap_figures(sorted(compared, key=_chip_order), records, main_records, read_cap()[0] if caps is None else caps)
     judged = [row["chip"] for row in cap]
     not_measured = {**dict.fromkeys(skipped, SKIPPED), **{chip: NO_FIGURES for chip in expected if chip not in measured and chip not in skipped},
                     **unread, **unjudged}
-    head_view, main_view = proxy_views(records, objects, main_records, by_objects)
+    head_view, main_view = compared_views(records, main_records)
     return {"schema": SCHEMA, "head": head, "base": base, "figures_at": (main or {}).get("sha"),
             "measured": judged, "not_measured": {chip: why for chip, why in sorted(not_measured.items()) if chip not in judged}, "cap": cap,
             "changes": changes(head_view, main_view, set(judged)), "notes": [], "problems": []}
 
 
 def head_total(report, row, metric):
-    """The head's total of `metric` ("flash" or OBJECTS) on the chip of cap row `row`: the row's own, else, in a report written before the row held it,
+    """The head's total of `metric` on the chip of cap row `row`: the row's own, else, in a report written before the row held it,
     the head of its change against main; None when neither says."""
     if row.get(metric) is not None:
         return row[metric]
@@ -391,17 +364,12 @@ def head_total(report, row, metric):
 
 
 def row_against_base(report, row, base_report, base_row):
-    """(the cap row of `row`'s head against `base_row`'s head, the change of its firmware flash), or (None, why there is no comparison). A chip judged on
-    its LumiLang objects is compared on those, and its firmware flash, which no image says, counts as unmoved, as against main."""
-    proxy = "basis" in row
-    if "basis" in base_row and not proxy:
-        return None, "the base's run built no image of it: it judged the chip on its LumiLang objects"
-    metric = OBJECTS if proxy else "flash"
-    now, was = head_total(report, row, metric), head_total(base_report, base_row, metric)
+    """(the cap row of `row`'s head against `base_row`'s head, the change of its firmware flash), or (None, why there is no comparison)."""
+    if "basis" in base_row or "basis" in row:
+        return None, "a report before #5443 judged the chip on its LumiLang objects, not the linked image"
+    now, was = head_total(report, row, "flash"), head_total(base_report, base_row, "flash")
     if now is None or was is None:
-        return None, f"{'this report' if now is None else 'the base report'} holds no {metric} total of it"
-    if proxy:
-        return ({**row, "main": base_row["head"], "head": base_row["head"] + now - was}, 0), None
+        return None, f"{'this report' if now is None else 'the base report'} holds no flash total of it"
     library, base_library = (side["head"] + side["lumilang_data"] + side["lvgl_data"] for side in (row, base_row))
     compared = {**row, "main": base_row["head"], "data_main": base_row["lumilang_data"] + base_row["lvgl_data"]}
     return (compared, (now - library) - (was - base_library)), None
@@ -449,7 +417,7 @@ def cap_rows(report):
     data the cap leaves out (main's, the head's LumiLang part and LVGL part)."""
     return [{"chip": row["chip"], "main": row["main"], "change": row["head"] - row["main"], "after": row["head"], "cap": row["cap"],
              "room_before": row["cap"] - row["main"], "room_after": row["cap"] - row["head"], "data_main": row.get("data_main", 0),
-             "lumilang_data": row.get("lumilang_data", 0), "lvgl_data": row.get("lvgl_data", 0), **({"basis": row["basis"]} if "basis" in row else {})}
+             "lumilang_data": row.get("lumilang_data", 0), "lvgl_data": row.get("lvgl_data", 0)}
             for row in report.get("cap", [])]
 
 
@@ -481,14 +449,13 @@ def data_lines(rows, base_name="main"):
 
 
 def cap_text(rows, base_name="main"):
-    """The rows as a markdown table, in bytes, and under it the data the cap leaves out: what the comment and prgate's row both print. A `basis` column appears when a chip is not the linked image."""
-    proxy = any("basis" in row for row in rows)
-    heads = ("chip", base_name, "change", "after", "cap", "room before", "room after") + (("basis",) if proxy else ())
-    lines = ["| " + " | ".join(heads) + " |", "|---|" + "---:|" * 6 + "---|" * proxy]
+    """The rows as a markdown table, in bytes, and under it the data the cap leaves out: what the comment and prgate's row both print."""
+    heads = ("chip", base_name, "change", "after", "cap", "room before", "room after")
+    lines = ["| " + " | ".join(heads) + " |", "|---|" + "---:|" * 6]
     for row in rows:
         cells = [sizerecords.bytes_text(row["main"]), sizerecords.bytes_text(row["change"], row["change"] != 0), sizerecords.bytes_text(row["after"]),
                  sizerecords.bytes_text(row["cap"])] + [sizerecords.bytes_text(row[key], row[key] < 0) for key in ("room_before", "room_after")]
-        lines.append(f"| {row['chip']} | " + " | ".join(cells + [row.get("basis", LINKED)] * proxy) + " |")
+        lines.append(f"| {row['chip']} | " + " | ".join(cells) + " |")
     data = data_lines(rows, base_name)
     return "\n".join(lines + [""] * bool(data) + [f"- {line}" for line in data])
 
@@ -509,13 +476,6 @@ def base_notes(report):
         return [f"compared with main at {report['figures_at'][:12]}, not the merge base {report['base'][:12]}: main's run for it "
                 "had not published yet; rerun the `size report` job once it has"]
     return []
-
-
-def proxy_notes(report):
-    """What a figure judged on the LumiLang objects is not, said in the comment so that it never reads as the linked image."""
-    chips = [row["chip"] for row in report.get("cap", []) if "basis" in row]
-    return [f"{', '.join(chips)}: no image was built (CI-23), so the change is that of the code of the LumiLang objects compiled alone with the chip's flags: "
-            "not the linked image, and LVGL's change is taken as 0"] if chips else []
 
 
 # --- the comment ---------------------------------------------------------------------------------------------------
@@ -651,8 +611,7 @@ def rest_client():
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
     figures, carried_notes = carry(load_figures(arguments.figures, arguments.absent), load_figures(arguments.carried), arguments.carried_from)
-    report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0],
-                          objects=load_objects(arguments.objects))
+    report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0])
     api = repository = None
     labels, body = [], ""
     if arguments.pr:
@@ -667,7 +626,7 @@ def command_report(arguments):
     report["android"] = android_view(android, main) if android else None
     minimal = load_minimal(arguments.figures, arguments.carried)
     report["minimal"] = minimal_view(minimal, main) if minimal else None
-    report["notes"] = carried_notes + base_notes(report) + proxy_notes(report) + loud + full_colour_notes(report["full_colour"])
+    report["notes"] = carried_notes + base_notes(report) + loud + full_colour_notes(report["full_colour"])
     report["notes"] += [] if android else ["the Android libraries were not measured: the android job did not run or left no figures"]
     text = comment_body(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -979,7 +938,7 @@ def _figures(chip, lumilang_engine=22899, lvgl_label=4000, extra=None, lumilang_
 
 
 def _objects(chip, code):
-    """The LumiLang objects' records of a chip: `code` B in all, 17,000 B of it in luminode.c.obj."""
+    """The LumiLang objects' records main published for a chip before #5443: `code` B in all, 17,000 B of it in luminode.c.obj."""
     return sizerecords.part_records(chip, OBJECTS, {"lumilang.c.obj": code - 17000, "luminode.c.obj": 17000})
 
 
@@ -1076,30 +1035,30 @@ def selftest_base():
 FEATURE, OTHER_MAIN = "d" * 40, "e" * 40
 
 
-def _feature_figures(engine, flash=0, objects=30000):
-    """An esp32s3 leg whose LumiLang engine part is `engine` B, with `flash` B of flash beside what the engine adds and LumiLang objects of `objects` B."""
-    records = _figures("esp32s3", lumilang_engine=engine, lumilang_data=700) + _objects("esp32s3", objects)
+def _feature_figures(engine, flash=0):
+    """An esp32s3 leg whose LumiLang engine part is `engine` B, with `flash` B of flash beside what the engine adds."""
+    records = _figures("esp32s3", lumilang_engine=engine, lumilang_data=700)
     for row in records:
         if row["metric"] == "flash":
             row["head"] += flash
     return records
 
 
-def _report_against(records, main_records, head, base, main_sha, objects=()):
-    """The report of a leg with `records` (none when lumilang/ alone changed: `objects` then) against main's `main_records` published at `main_sha`."""
+def _report_against(records, main_records, head, base, main_sha):
+    """The report of a leg with `records` against main's `main_records` published at `main_sha`."""
     built = (["esp32s3"], [], records) if records else ([], ["esp32s3"], [])
-    return build_report(built, {"sha": main_sha, "at": {"esp32s3": main_sha}, "records": main_records}, head, base, ["esp32s3"], {"esp32s3": 40000}, objects)
+    return build_report(built, {"sha": main_sha, "at": {"esp32s3": main_sha}, "records": main_records}, head, base, ["esp32s3"], {"esp32s3": 40000})
 
 
 def _older_rows(report):
-    """`report` as one written before its cap rows held the head's flash and LumiLang objects totals."""
-    return {**report, "cap": [{key: value for key, value in row.items() if key not in ("flash", OBJECTS)} for row in report["cap"]]}
+    """`report` as one written before its cap rows held the head's flash total."""
+    return {**report, "cap": [{key: value for key, value in row.items() if key != "flash"} for row in report["cap"]]}
 
 
 def selftest_against_base():
     """A pull request into a branch, through two reports against two different mains, must read as its head read directly against the branch. @req CI-52"""
     first_main, later_main = _feature_figures(22000), _feature_figures(22100, flash=5000)
-    branch, head = _feature_figures(23000, flash=900, objects=31000), _feature_figures(23030, flash=1300, objects=31050)
+    branch, head = _feature_figures(23000, flash=900), _feature_figures(23030, flash=1300)
     base_report = _report_against(branch, first_main, FEATURE, OLDER, OLDER)
     report = _report_against(head, later_main, HEAD, FEATURE, OTHER_MAIN)
     direct = _report_against(head, branch, HEAD, FEATURE, FEATURE)
@@ -1110,8 +1069,7 @@ def selftest_against_base():
         compared, firmware, missing = found
         return ({key: compared["cap"][0][key] for key in ("main", "head", "data_main")}, firmware["esp32s3"]) if not missing else missing
 
-    proxy = _report_against([], later_main, HEAD, FEATURE, OTHER_MAIN, _objects("esp32s3", 31200))
-    on_objects = against_base(proxy, base_report)
+    on_objects = {**base_report, "cap": [{**base_report["cap"][0], "basis": "LumiLang objects, not the linked image"}]}
     unbuilt = {**base_report, "cap": [], "not_measured": {"esp32s3": SKIPPED}}
     unmoved = _older_rows(_report_against(later_main, later_main, HEAD, FEATURE, OTHER_MAIN))
     return [
@@ -1119,11 +1077,9 @@ def selftest_against_base():
          read(against_base(report, base_report)) == wanted and wanted[0]["head"] - wanted[0]["main"] == 30 and wanted[1] == 400),
         ("...and so do reports written before their rows held the head's totals", read(against_base(_older_rows(report), _older_rows(base_report))) == wanted),
         ("main's own comparison reads +930 B of code for the same head, so the base is what is compared", report["cap"][0]["head"] - report["cap"][0]["main"] == 930),
-        ("a lumilang/-only head is the base's code plus the change of its objects: +200 B, no firmware flash", not on_objects[2]
-         and on_objects[0]["cap"][0]["head"] - on_objects[0]["cap"][0]["main"] == 200 and on_objects[1] == {"esp32s3": 0}),
         ("a chip the base's run did not build has no comparison, and its reason is the base's",
          against_base(report, unbuilt)[2] == [f"esp32s3: no figure in the base's report: {SKIPPED}"]),
-        ("a linked head is not read against a base judged on its LumiLang objects", "built no image" in against_base(report, proxy)[2][0]),
+        ("a linked head is not read against a base report judged on its LumiLang objects", "LumiLang objects" in against_base(report, on_objects)[2][0]),
         ("an older report whose flash did not move against its main holds no flash total: no comparison", "no flash total" in against_base(unmoved, base_report)[2][0]),
     ]
 
@@ -1278,55 +1234,10 @@ def selftest_data():
     ]
 
 
-def _lumilang_only(moves, caps, labels=(), body="", chips=None, main_objects=True):
-    """gate() and the report of a pull request that built no image: LumiLang objects compiled for `chips`, each `moves[chip]` B off main's."""
-    chips = chips or list(caps)
-    objects = [row for chip in chips for row in _objects(chip, 30000 + moves.get(chip, 0))]
-    records = [row for chip in chips for row in _figures(chip) + (_objects(chip, 30000) if main_objects else [])]
-    report = build_report(([], chips, []), {**SELF_MAIN, "at": dict.fromkeys(chips, BASE), "records": records}, HEAD, BASE, chips, caps, objects)
-    return gate(report, labels, body), report
-
-
-def selftest_proxy():
-    """A chip no image was built for is judged on its LumiLang objects: main's sum plus their change, LVGL's taken as 0, said in the report (CI-53)."""
-    report = _lumilang_only({"esp32s3": 10}, {"esp32s3": 35500})[1]
-    image_figures = _figures("esp32s3") + _objects("esp32s3", 30100)   # a leg that built the image holds its objects too
-    both = build_report((["esp32s3"], [], image_figures), SELF_MAIN, HEAD, BASE, ["esp32s3"], SELF_CAPS, _objects("esp32s3", 30100))
-    with tempfile.TemporaryDirectory() as directory:
-        Path(directory, "lumilang-objects-esp32s3").mkdir()
-        Path(directory, "lumilang-objects-esp32s3", "lumilang-objects.json").write_text(json.dumps({"esp32s3": {"a.obj": {"flash": 9, "code": 7, "ram": 1}, "total": {"flash": 9, "code": 7, "ram": 1}}}))
-        loaded = object_totals(load_objects(directory))
-    return [
-        ("the figure is main's sum plus the objects' change, and says it is the proxy",
-         report["cap"] == [{"chip": "esp32s3", "main": 35459, "head": 35469, "cap": 35500, OBJECTS: 30010, "basis": PROXY}]
-         and report["measured"] == ["esp32s3"] and "esp32s3" not in report["not_measured"]),
-        ("a linked figure wins over the objects of the same chip, and no object row is listed", "basis" not in both["cap"][0]
-         and not any(row["metric"] == OBJECTS for row in both["changes"])),
-        ("what moved is the objects alone: no linked figure of main reads as gone",
-         {row["metric"] for row in report["changes"]} == {OBJECTS} and report["changes"][0]["delta"] == 10),
-        ("the comment names the figure as the LumiLang objects, in a column and in a note",
-         "| esp32s3 | 35,459 B | +10 B | 35,469 B | 35,500 B | 41 B | 31 B | LumiLang objects, not the linked image |" in comment_body(report)
-         and proxy_notes(report) and not proxy_notes(both)),
-        ("the objects of a chip are read from the job's file, a total without the file's own total row", loaded == {"esp32s3": 7}),
-    ]
-
-
-def selftest_proxy_gate():
-    """The ceiling over the LumiLang objects' figure: the rules of a linked raise, and no figure where main has no objects (CI-53)."""
-    room, cause = {"esp32s3": 35500}, "x\nCause: CI-53: the room the cleanup freed\n"
-    problems = _lumilang_only({"esp32s3": 10}, room)[0][0]
-    lacking = _lumilang_only({"esp32s3": 10}, room, main_objects=False)
-    return [
-        ("a raise by the objects needs the label and a Cause: line, and room, as a linked raise does",
-         len(problems) == 1 and GO_LABEL in problems[0] and "Cause:" in problems[0]
-         and _lumilang_only({"esp32s3": 10}, room, [GO_LABEL], cause)[0][0] == []
-         and any("9 B over the cap" in line for line in _lumilang_only({"esp32s3": 50}, room, [GO_LABEL], cause)[0][0])),
-        ("a fall of 256 B or none in the objects passes with no label; a larger fall asks the saving rule's lowering",
-         _lumilang_only({"esp32s3": -256}, room)[0][0] == [] and _lumilang_only({}, room)[0][0] == []
-         and any(line.startswith("esp32s3: a saving of 300 B takes 120 B") for line in _lumilang_only({"esp32s3": -300}, room)[0][0])),
-        ("main with no LumiLang objects for the chip is no figure, said so, and no problem", lacking[1]["measured"] == []
-         and lacking[1]["not_measured"]["esp32s3"] == NO_MAIN_OBJECTS and lacking[0][0] == []),
-    ]
+def selftest_legacy_objects():
+    """Main's figures from before #5443 hold LumiLang objects records: never compared, so none reads as gone."""
+    report = build_report((["esp32s3"], [], _figures("esp32s3")), SELF_MAIN, HEAD, BASE, ["esp32s3"], SELF_CAPS)
+    return [("main's LumiLang objects rows are left out of what moved", not any(row["metric"] == OBJECTS for row in report["changes"]))]
 
 
 def selftest_wait():
@@ -1472,12 +1383,11 @@ def _shader(chip, radial):
 
 
 def selftest_shader():
-    """The paint shader's kinds main -> head against a made-up budget, for a linked chip and one judged on its LumiLang objects (CAP-14)."""
+    """The paint shader's kinds main -> head against a made-up budget (CAP-14)."""
     budget = {"total": {"esp32s3": 11500, "esp32p4": 11500}, "kinds": {"radial": {"budget": {"esp32s3": 2048, "esp32p4": 2048}}}}
     main = {**SELF_MAIN, "records": SELF_MAIN["records"] + _shader("esp32s3", 2000) + _shader("esp32p4", 2000)}
     linked = build_report((["esp32s3"], [], _figures("esp32s3") + _shader("esp32s3", 2300)), main, HEAD, BASE, ["esp32s3"], SELF_CAPS)
     table = shader_table(linked, budget)
-    proxy = build_report(([], [], _shader("esp32p4", 1900)), main, HEAD, BASE, ["esp32p4"], SELF_CAPS, _objects("esp32p4", 30000))
     unmeasured = build_report((["esp32s3"], [], _figures("esp32s3")), main, HEAD, BASE, ["esp32s3"], SELF_CAPS)
     unpublished = build_report((["esp32s3"], [], _figures("esp32s3") + _shader("esp32s3", 2300)), SELF_MAIN, HEAD, BASE, ["esp32s3"], SELF_CAPS)
     return [
@@ -1485,8 +1395,6 @@ def selftest_shader():
          "| esp32s3 | radial | 2,000 -> 2,300 B (+300 B) | 2,048 B, **252 B over** |" in table),
         ("the shader total shows against the chip's total budget", "| esp32s3 | **total** | 11,000 -> 11,300 B (+300 B) | 11,500 B |" in table),
         ("a kind that did not move is not listed", not any("pipeline" in line for line in table)),
-        ("a chip judged on its LumiLang objects compares its kinds with main's",
-         [(row["part"], row["delta"]) for row in proxy["changes"] if row["metric"] == SHADER and "part" in row] == [("radial", -100)]),
         ("a leg that measured no shader shows no fall to 0", not any(row["metric"] == SHADER for row in unmeasured["changes"])),
         ("a main that published no shader shows no rise from 0", not any(row["metric"] == SHADER for row in unpublished["changes"])),
         ("the comment carries the table", "**Paint shader per kind**" in _body(linked, 0)),
@@ -1577,9 +1485,9 @@ def selftest_minimal():
     ]
 
 
-def _ratchet_report(changes, lowered=None, basis=False, base_caps=True, other=False):
+def _ratchet_report(changes, lowered=None, base_caps=True, other=False):
     """A report of {chip: change} against caps of 500,000 B, the merged tree's lowered by {chip: bytes}."""
-    rows = [{"chip": chip, "main": 450000, "head": 450000 + change, "cap": 500000 - (lowered or {}).get(chip, 0), **({"basis": PROXY} if basis else {})}
+    rows = [{"chip": chip, "main": 450000, "head": 450000 + change, "cap": 500000 - (lowered or {}).get(chip, 0)}
             for chip, change in changes.items()]
     base = {"chips": {chip: {"lumilang_code": 1, "cap": 500000} for chip in changes}, "exceptions": []}
     head = {**base, "chips": {chip: {"lumilang_code": 1, "cap": row["cap"]} for chip, row in zip(changes, rows)},
@@ -1603,8 +1511,6 @@ def selftest_ratchet():
         ("a raise of a cap, or any other field edited, is never exact", ratchet_check(_ratchet_report(saved, {**applied, "esp32p4": -10}))[1] is False
          and ratchet_check(_ratchet_report(saved, applied, other=True)) == ([], False)),
         ("a raise of code asks nothing of the cap", ratchet_check(_ratchet_report({"esp32s3": 400})) == ([], False)),
-        ("a report on the LumiLang objects alone uses its own change", ratchet_check(_ratchet_report({"esp32s3": -1000}, basis=True))[0][0].startswith("esp32s3")
-         and ratchet_check(_ratchet_report({"esp32s3": -1000}, {"esp32s3": 400}, basis=True)) == ([], True)),
         ("a report with no caps at its base names the rerun when a chip needs a lowering, and nothing otherwise",
          "rerun" in ratchet_check(_ratchet_report(saved, base_caps=False))[0][0] and ratchet_check(_ratchet_report({"esp32s3": -256}, base_caps=False)) == ([], False)),
         ("the gate carries the rule's problems into the report", any("esp32s3" in line and "short" in line
@@ -1620,7 +1526,7 @@ def selftest():
     cases += selftest_ratchet() + selftest_ratchet_helper()
     cases += selftest_android() + selftest_minimal()
     cases += (selftest_comment(report) + selftest_wait() + selftest_wait_artifact() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
-              + selftest_proxy() + selftest_proxy_gate() + selftest_shader())
+              + selftest_legacy_objects() + selftest_shader())
     bad = [name for name, ok in cases if not ok]
     for name in bad:
         print(f"BAD {name}")
@@ -1643,7 +1549,6 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report")
     report.add_argument("--figures", required=True)
-    report.add_argument("--objects", help="the directory the LumiLang objects jobs' artifacts were downloaded to: a pull request that built no image is judged on them")
     report.add_argument("--main")
     report.add_argument("--cap", default=str(CAP_FILE))
     report.add_argument("--head", required=True)

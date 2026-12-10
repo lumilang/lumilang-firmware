@@ -4,7 +4,7 @@
     python3 tools/sizeadvisory.py -- python3 tools/lumilangcensus.py check --built FILE ...
     python3 tools/sizeadvisory.py selftest
 
-The per-file size baselines (imagebudget, lvglcensus, lumilangcensus, firmwarecensus, lumilangobjects, the lvglcmp ratchet) are
+The per-file size baselines (imagebudget, lvglcensus, lumilangcensus, firmwarecensus, the lvglcmp ratchet) are
 advisory until the size report comment replaces them (QUALITY-GATES.md, CAP-9): a figure past its baseline, one with no
 baseline, a raise without its record or its `Budget:` line is printed as it always was, as a `::warning::` and in the step
 summary, and passes. Everything else a check refuses stays red: a debug part linked in an image, a module listed dead or
@@ -18,11 +18,11 @@ import re
 import subprocess
 import sys
 
-# A baseline finding: the byte ratchets' own words (tools/imagebudget.py, lvglcensus.py, lumilangcensus.py, lumilangobjects.py,
+# A baseline finding: the byte ratchets' own words (tools/imagebudget.py, lvglcensus.py, lumilangcensus.py,
 # panel/test/lvglcmp/suite.py). Anything not matched here keeps its `::error::` and its failure.
 ADVISORY = re.compile(r" grew [+-]\d+ B to \d+ and its baseline holds \d+| \d+ has no baseline: record it"
                       r"| raised [+-]\d+ B(:| past its \d+ B line)| is in the baseline and no longer measured"
-                      r"|^FAIL \d+ LumiLang object figure|^::error::lvglcmp (regressed|no longer measured):")
+                      r"|^::error::lvglcmp (regressed|no longer measured):")
 ERROR = "::error::"
 SAVING = re.compile(r" shrank [+-]?\d+ B to \d+: record the saving")
 HINT = re.compile(r"record what moved\b|\s+python3 tools/\S+\.py (record|update)\b")   # the fix a check prints for its findings
@@ -92,7 +92,6 @@ def selftest():
         ("a grown part only warns", rewrite("::error::esp32s3/lumilang.c grew +4 B to 22899 and its baseline holds 22895: x"),
          ("::warning::esp32s3/lumilang.c grew +4 B to 22899 and its baseline holds 22895: x", True, False)),
         ("a raise past its line only warns", rewrite("::error::esp32s3/total raised +300 B past its 256 B line: y")[1], True),
-        ("lumilangobjects' line only warns", rewrite("FAIL 2 LumiLang object figure(s) rose past 256 B")[1], True),
         ("an lvglcmp regression only warns", rewrite("::error::lvglcmp regressed: a/b/bytes: 1 -> 2")[1], True),
         ("differing framebuffers stay red", rewrite("::error::lvglcmp framebuffers differ: s1"), ("::error::lvglcmp framebuffers differ: s1", False, True)),
         ("a debug part stays red", rewrite("::error::esp32s3/lumilang_dump.c links 768 B of debug code: build it out")[2], True),
