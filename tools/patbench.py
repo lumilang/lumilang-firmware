@@ -257,7 +257,7 @@ def radar(n, over=False):
     cover, kids = scope["children"][0], scope["children"][1:]
     trail = next(filter(is_trail, kids))
     moving = [k for k in kids if k is not trail and "g.uptime" in json.dumps(k)]   # the beam and the blips
-    static = [sh for k in range(1, n + 1) for sh in ring(ex.R * k / (n + 1), "ring")]
+    static = [ring(ex.R * step / (n + 1), "ring") for step in range(1, n + 1)]
     static += [k for k in kids if k is not trail and k not in moving and not is_ring(k)]
     scope["children"] = [cover, *static, trail, *moving] if over else [cover, trail, *static, *moving]
     if over:

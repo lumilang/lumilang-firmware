@@ -3,12 +3,12 @@ with the pixels a direct draw gives (#1660).
 
     python3 plugin/host/render/test_static_layer_cache.py
 
-The carrier is patbench's radar_sweep_over@3, the radar with its trail over the rings (#1690): 28 static shapes
+The carrier is patbench's radar_sweep_over@3, the radar with its trail over the rings (#1690): 23 static shapes
 (the field of view, rings, spokes, rim and marks) under the `tick`-turned trail, beam and blips, one ring's class
 reading state so a patch changes the cached layer, and the group carries `cache` as #1690's radar does. The oracle is
 the same document with a transparent box under the group: nothing visible, but the group no longer lies over one flat
 colour, so it draws every shape directly. Over the first draw, the patch and its frames and 30 steady frames, the
-cached frames must hash as the oracle's, and a steady frame must rasterise exactly the 28 static shapes fewer than the
+cached frames must hash as the oracle's, and a steady frame must rasterise exactly the 23 static shapes fewer than the
 same group without `cache`, which caches nothing.
 """
 import json
@@ -43,7 +43,7 @@ def doc(defeat, cache=True):
 STATE = patbench.radar_state(3)
 
 
-STATIC = 28
+STATIC = 23
 
 
 def phases(exe, tmp, d, name, partial=True):
