@@ -134,12 +134,14 @@ def places(renderer, doc, was, now=None, stale=None):
     """The live items a render of state `was`, patched to `now` where given, placed again (`@@S3PLACES`); `stale` gains
     those a read of every axis then moved (`@@S3STALE`)."""
     extra = ["--again-state", json.dumps(now)] if now else []
-    rendered = render_at(renderer, doc, W, H, ["--partial", "--state", json.dumps(was), *extra])
+    rendered = render_at(renderer, doc, W, H, ["--partial", "--scene-counts", "--state", json.dumps(was), *extra])
     found = re.search(r"^@@S3PLACES (\d+)$", rendered.stdout, re.M)
     missed = re.search(r"^@@S3STALE (\d+)$", rendered.stdout, re.M)
-    if stale is not None and missed:
+    if not found or not missed:
+        sys.exit(f"--scene-counts printed no @@S3PLACES/@@S3STALE:\n{rendered.stdout[-400:]}{rendered.stderr[-400:]}")
+    if stale is not None and int(missed.group(1)):
         stale.append(int(missed.group(1)))
-    return int(found.group(1)) if found else 0
+    return int(found.group(1))
 
 
 def axes(binary, scratch, fails):
@@ -234,15 +236,17 @@ def whole(exe, tmp, fails):
 
 
 def s3_stats(r):
-    """A render's 3D settle repaints and faces filled below full quality (`@@S3`); none printed is none."""
+    """A render's 3D settle repaints and faces filled below full quality (`@@S3`, printed under --scene-counts)."""
     m = re.search(r"^@@S3 (\{.*\})$", r.stdout, re.M)
-    return json.loads(m.group(1)) if m else {"settles": 0, "moving_fills": 0}
+    if not m:
+        sys.exit(f"--scene-counts printed no @@S3:\n{r.stdout[-400:]}{r.stderr[-400:]}")
+    return json.loads(m.group(1))
 
 
 def final(exe, tmp, fails):
     house = ROOT / "lumilang/examples/turntable_house_3d/turntable_house_3d.lumi.json"
-    drag = ["--partial", "--board-loop", "--drag-xy", f"{W // 2},{H // 2},{W // 2 + W // 4},{H // 2},8,400"]
-    first = s3_stats(render_at(exe, house, W, H, ["--raw", f"{tmp}/first"]))
+    drag = ["--partial", "--scene-counts", "--board-loop", "--drag-xy", f"{W // 2},{H // 2},{W // 2 + W // 4},{H // 2},8,400"]
+    first = s3_stats(render_at(exe, house, W, H, ["--scene-counts", "--raw", f"{tmp}/first"]))
     render_at(exe, house, W, H, ["--scene-moving", "0", "--raw", f"{tmp}/first0"])
     same = read_rgb(Path(f"{tmp}/first-{W}x{H}.rgb"), W, H) == read_rgb(Path(f"{tmp}/first0-{W}x{H}.rgb"), W, H)
     check(fails, same and first == {"settles": 0, "moving_fills": 0}, f"FINAL: a first draw is full quality ({first})")
@@ -250,7 +254,7 @@ def final(exe, tmp, fails):
     for label, extra in (("one patch", ["--again-state", json.dumps({"yaw": 31})]),
                          ("patches 300 ms apart", ["--again-state", json.dumps({"yaw": 31}), "--again2-state",
                                                    json.dumps({"yaw": 32}), "--again2-ms", "300"])):
-        got = s3_stats(render_at(exe, house, W, H, ["--partial", "--board-loop", "--state", st] + extra))
+        got = s3_stats(render_at(exe, house, W, H, ["--partial", "--scene-counts", "--board-loop", "--state", st] + extra))
         check(fails, got == {"settles": 0, "moving_fills": 0}, f"FINAL: {label} without a finger is full quality ({got})")
     rgb = s3_stats(render_at(exe, house, W, H, drag))
     epd = s3_stats(render_at(exe, house, W, H, ["--color", "epd"] + drag))

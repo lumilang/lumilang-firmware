@@ -90,10 +90,12 @@ class Group:
 
 
 def scene_stats(renderer, *switch):
-    """turntable_house_3d turned by a finger: faces filled below full quality and settle repaints (`@@S3`; none printed is none)."""
-    out = render(renderer, HOUSE, "--no-tree", "--board-loop", *switch, "--drag-xy", f"{WIDTH // 2},{HEIGHT // 2},{WIDTH * 3 // 4},{HEIGHT // 2},8,400")
+    """turntable_house_3d turned by a finger: faces filled below full quality and settle repaints (`@@S3`)."""
+    out = render(renderer, HOUSE, "--no-tree", "--scene-counts", "--board-loop", *switch, "--drag-xy", f"{WIDTH // 2},{HEIGHT // 2},{WIDTH * 3 // 4},{HEIGHT // 2},8,400")
     found = re.search(r"^@@S3 (\{.*\})$", out, re.M)
-    return json.loads(found.group(1)) if found else {"settles": 0, "moving_fills": 0}
+    if not found:
+        sys.exit(f"--scene-counts printed no @@S3:\n{out[-400:]}")
+    return json.loads(found.group(1))
 
 
 def checks(renderer, scratch):

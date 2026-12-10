@@ -514,13 +514,15 @@ static void usage(void)
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
         "              [--phases N]  (parse, build, draw, patch and N frames, timed, for rendercost)\n"
         "              [--inval]  (with --phases, native: each refresh's invalidated areas against\n"
-        "                            the pixels it changed, on stderr - host_inval.inc)\n"        "              [--inval-script FILE]  (with --phases, native: events a line, each one's\n"
+        "                            the pixels it changed, on stderr - host_inval.inc)\n"
+        "              [--inval-script FILE]  (with --phases, native: events a line, each one's\n"
         "                            invalidation summed and stale-checked - invalscan)\n"
         "              [--band-lines N]  (--partial's band height, 40; 0 the whole frame)\n"
         "              [--join-slack N]  (px a band costs: areas apart join to save a band; 0 only areas that overlap)\n"
         "              [--scaled-cache BYTES]  (the cache policy's budget for scaled images; 0 turns them off)\n"
         "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
         "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
+        "              [--scene-counts]  (native: the 3D scene's test counters, @@S3 and @@S3PLACES/@@S3STALE)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
@@ -719,7 +721,7 @@ typedef struct {
     int same_doc;
     const char *scrolls[8];
     int n_scrolls;
-    int redraw, keys;
+    int redraw, keys, scene_counts;
 #ifndef __WASMSIM__
     int gesture_drag;
     const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS], several joined by ';' */
@@ -957,7 +959,8 @@ static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
  * Native only: render.wasm (__WASMSIM__, served by the docs site) gets the
  * no-op stubs below, so no shipped build carries them. --redraw counts what
  * LVGL asked to flush; --keys-verify (UI-57) reads what a finger's write
- * passed over: @@KEYS. */
+ * passed over: @@KEYS; --scene-counts prints the 3D scene's counters
+ * (@@S3, @@S3PLACES, @@S3STALE), which a plain render never does. */
 #ifndef __WASMSIM__
 static uint64_t s_flushed_px;
 static uint32_t s_flushes;
@@ -982,6 +985,7 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (strcmp(argv[*i], "--redraw") == 0) return o->redraw = 1;
     if (strcmp(argv[*i], "--keys-verify") == 0) return o->keys = 1;
+    if (strcmp(argv[*i], "--scene-counts") == 0) return o->scene_counts = 1;
     if ((!strcmp(argv[*i], "--tap") || !strcmp(argv[*i], "--drag") || !strcmp(argv[*i], "--drag-xy")) && *i + 1 < argc) {
         o->gesture = argv[*i + 1];
         o->gesture_drag = argv[*i][2] != 'd' ? 0 : argv[*i][6] ? 2 : 1;
@@ -1274,7 +1278,7 @@ static void bench_setup(const render_opts_t *o)
     lumilang_keys_debug_verify(o->keys);
     if (o->sweep) bench_sweep(o);
     if (o->gesture) bench_gesture(o);
-    if (lumilang_s3_settles || lumilang_s3_moving_fills)
+    if (o->scene_counts)
         printf("@@S3 {\"settles\":%u,\"moving_fills\":%u}\n", (unsigned) lumilang_s3_settles, (unsigned) lumilang_s3_moving_fills);
     uint32_t skipped, missed;
     lumilang_keys_debug_counts(&skipped, &missed);
@@ -1283,8 +1287,8 @@ static void bench_setup(const render_opts_t *o)
 
 static void bench_report(const render_opts_t *o)
 {
-    if (lumilang_scene_placed_again) printf("@@S3PLACES %u\n", (unsigned) lumilang_scene_placed_again);
-    if (lumilang_scene_placed_stale) printf("@@S3STALE %u\n", (unsigned) lumilang_scene_placed_stale);
+    if (o->scene_counts)
+        printf("@@S3PLACES %u\n@@S3STALE %u\n", (unsigned) lumilang_scene_placed_again, (unsigned) lumilang_scene_placed_stale);
     if (!o->redraw) return;
     if (!MEASURED()) return;
     printf("@@REDRAW {\"px\":%llu,\"flushes\":%u}\n",
