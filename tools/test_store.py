@@ -611,6 +611,27 @@ def test_python_host_reads_the_lead_plugc_writes():
           f"{expected!r} vs {written!r}")
 
 
+# @req PLG-181
+def test_the_sailboat_is_offered_where_python_runs():
+    """PLG-181: the Sailboat's script runs no code and its stored file fits python-host's bound; apps.json offers it
+    with no network grant on every class with PSRAM and python, and no other."""
+    app = plugc.python_apps()["sailboat"]
+    script = (app["dir"] / app["script"]).read_text()
+    code = [line for line in script.splitlines() if line.strip() and not line.startswith("#")]
+    check("its script runs no code", code == [], str(code))
+    bound = int(re.search(r"CAP_PYTHON_SOURCE_MAX\s+(\d+)u", (mkstore.ROOT / "plugin/caps/cap_python/include/cap_python.h").read_text())[1]) * 4
+    check("its stored file is under python-host's document bound", len(plugc.python_app_bytes("sailboat")) < bound,
+          f"{len(plugc.python_app_bytes('sailboat'))} of {bound} B")
+    with tempfile.TemporaryDirectory() as scratch:
+        mkstore.build(Path(scratch))
+        listing = json.loads((Path(scratch) / mkstore.SLUG / "apps.json").read_text())
+    entry = next((row for row in listing["apps"] if row["id"] == "sailboat"), {})
+    check("apps.json asks for python alone: no network worker", entry.get("requires") == ["python ^0.1.0"], str(entry.get("requires")))
+    check("it targets every class with PSRAM and python, none without", entry.get("targets") == mkstore.python_runs_on(app)
+          and {"esp32s3", "esp32s3-4mb", "esp32s3-4mb-quad", "esp32p4"} <= set(entry["targets"])
+          and all(plugc.target(name).get("psram_bytes", 0) > 0 for name in entry["targets"]), str(entry.get("targets")))
+
+
 def test_a_psram_set_names_the_image_its_target_builds():
     """PLG-103: a PSRAM set's id and version are those of the image its target builds (python-host composed in),
     and it lists every python app; a no-PSRAM set resolves exactly as before and lists no app."""
@@ -895,6 +916,7 @@ def main():
                test_the_sonos_app_is_listed_with_its_network_grant,
                test_the_world_globe_is_offered_where_python_runs,
                test_python_host_reads_the_lead_plugc_writes,
+               test_the_sailboat_is_offered_where_python_runs,
                test_a_psram_set_names_the_image_its_target_builds,
                test_the_android_app_preinstalls_the_apps_it_can_open,
                test_every_android_package_lends_an_app_the_renderer,

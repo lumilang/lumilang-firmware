@@ -1,0 +1,35 @@
+{
+  "plugin": 1,
+  "id": "sailboat",
+  "version": "0.1.0",
+  "title": "Sailboat",
+  "kind": "python",
+  "document": "sailboat.lumi.json",
+  "script": "sailboat.py",
+  "summary": "A wireframe sailboat at sunset that tacks and turns in 3D on a calm, moving sea. Draws itself: it needs nothing from the network or from you.",
+  "requires": [
+    {
+      "cap": "python",
+      "range": "^0.1.0"
+    }
+  ],
+  "provides": [],
+  "designed_for": {
+    "shape": "rect",
+    "class": "compact",
+    "min": [
+      320,
+      240
+    ]
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "a store app that shows an animated wireframe sailboat which turns properly in 3D and moves while standing still, installed from the panel's plugin list with one tap",
+    "source": "plugin/plugins/sailboat",
+    "tested_against": [
+      "plugin/host/render/test_sailboat_render.py"
+    ],
+    "note": "The document is the paged wallpaper boat's 3D variant with one sky and a clock-driven heading in place of the launcher's page globals. The script is empty because the store installs only Python apps (PLG-107)."
+  },
+  "runtime_bounds": "the python capability's app session with no grant: the script runs no code. The document redraws its 3D scene every frame from g.uptime (UI-104), about 33 KB of document, no state keys and no emits."
+}
