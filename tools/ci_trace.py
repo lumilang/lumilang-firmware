@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ci_trace - which tracked files each step of a build.yml job reads, measured, and the OS job's table of them. @req CI-9
 
-    python3 tools/ci_trace.py run JOB OUT.jsonl [--skip TEXT]...   in a lab with the job's toolchain
+    python3 tools/ci_trace.py run JOB OUT.jsonl [--skip TEXT]... [--only TEXT]... [--env NAME=VALUE]...   in a lab with the job's toolchain
     python3 tools/ci_trace.py run os-e2e-web OUT.jsonl && python3 tools/ci_trace.py run os-e2e OUT.jsonl
     python3 tools/ci_trace.py table OUT.jsonl > tools/os-e2e-reads.json
     python3 tools/ci_trace.py audit OUT.jsonl READS.json          exit 1 and list each file a step read that its entry lacks
@@ -73,18 +73,33 @@ def trace_step(step, environment, files):
     return {**line, "error": result.stderr[-2000:]} if result.returncode else line
 
 
-def trace_job(job_name, out_path, skip):
-    job = ci_workflow.load(ROOT)["jobs"][job_name]
+def job_environment(flow, job, settings):
+    """A runner's environment for `job`: the workflow's plain env, the job's, the GitHub files, and the NAME=VALUE `settings`."""
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=ROOT).stdout.strip()
-    environment = {**os.environ, **{key: str(value) for key, value in (job.get("env") or {}).items()},
-           "GITHUB_SHA": head, "GITHUB_WORKSPACE": str(ROOT), "CI_BASE_SHA": head, "CI_PR_BASE": "",
-           "RUNNER_TEMP": tempfile.mkdtemp(prefix="ci-trace-")}
+    temporary = tempfile.mkdtemp(prefix="ci-trace-")
+    return {**os.environ, **{key: str(value) for key, value in (flow.get("env") or {}).items() if "${{" not in str(value)},
+            **{key: str(value) for key, value in (job.get("env") or {}).items()},
+            "GITHUB_SHA": head, "GITHUB_WORKSPACE": str(ROOT), "CI_BASE_SHA": head, "CI_PR_BASE": "",
+            "RUNNER_TEMP": temporary, "GITHUB_ENV": temporary + "/env", "GITHUB_OUTPUT": temporary + "/output",
+            "GITHUB_STEP_SUMMARY": temporary + "/summary", **dict(setting.split("=", 1) for setting in settings)}
+
+
+def chosen(name, skip, only):
+    return not any(text in name for text in skip) and (not only or any(text in name for text in only))
+
+
+def trace_job(job_name, out_path, skip, only=(), settings=()):
+    """Traces JOB's `run:` steps; `only`, when given, keeps the steps whose name holds one of its texts, and `settings` are
+    NAME=VALUE pairs a matrix leg sets. What a step appends to $GITHUB_ENV reaches the steps after it, as on a runner."""
+    flow = ci_workflow.load(ROOT)
+    job = flow["jobs"][job_name]
+    environment = job_environment(flow, job, settings)
     files = tracked()
     with open(out_path, "a") as out:
-        for step in steps(job):
-            if any(text in step["name"] for text in skip):
-                continue
+        for step in (step for step in steps(job) if chosen(step["name"], skip, only)):
             line = {"job": job_name, **trace_step(step, environment, files)}
+            if os.path.exists(environment["GITHUB_ENV"]):
+                environment.update(entry.split("=", 1) for entry in Path(environment["GITHUB_ENV"]).read_text().splitlines() if "=" in entry)
             out.write(json.dumps(line) + "\n")
             out.flush()
             print("%3d %6.1fs %4d reads  %s" % (line["rc"], line["secs"], len(line["reads"]), line["step"]), flush=True)
@@ -206,8 +221,8 @@ def main(argv):
     if command == ["selftest"]:
         return selftest()
     if command == ["run"] and len(argv) >= 3:
-        skip = [value for flag, value in zip(argv, argv[1:]) if flag == "--skip"]
-        return trace_job(argv[1], argv[2], skip)
+        given = {name: [value for flag, value in zip(argv, argv[1:]) if flag == name] for name in ("--skip", "--only", "--env")}
+        return trace_job(argv[1], argv[2], given["--skip"], given["--only"], given["--env"])
     if command == ["audit"] and len(argv) == 3:
         return audit(read_lines(argv[1]), json.loads(Path(argv[2]).read_text()))
     if command == ["table"] and len(argv) == 2:
