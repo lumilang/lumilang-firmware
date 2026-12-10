@@ -3,6 +3,7 @@
  *
  *     python3 panel/test/test_lumilang_shapes.py
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1318,6 +1319,112 @@ static uint32_t pixels_hashed(const lv_area_t *area, int *inked)
     return hash;
 }
 
+/* #5346's documents: a component's run of boxes whose values read params `k` and `m`, each param a number or a value
+ * naming the run's index `q` or the state; placed with them and with the defaults. A body reads the state as `/lv`: a
+ * plain name in a component is the instance's own key. A param's `i` or `w` is the instance's, so no written-out form
+ * draws it. */
+static const char *const PARAMETER_VALUES[] = { "3", "{q*2}", "{q%3}", "{lv}", "{q%4+lv}", "{q+lv}", "{lv-q}" };
+static const char *const PARAMETER_BODIES[][4] = {   /* at x, at y, the side, hidden */
+    { "{q*6+4}", "{50+k*(q%3)}", "{m+q}", "{q==k}" },
+    { "{(q*6+4)*100/w}", "{50+k*3+i}", "{m*2+k}", "" },
+    { "{q*6+k}", "{h/10+m}", "{max(k,m)+/lv}", "{k>m+q}" },
+};
+
+/* `text` put at *at of `out` with the names `k` and `m` written out as `(first_value)` and `(second_value)`, a value's braces
+ * dropped, and the global `/lv` as `lv`; NULL values leave it as it stands. */
+static void parameters_written(char *out, size_t *at, size_t cap, const char *text, const char *first_value, const char *second_value)
+{
+    for (const char *from = text; *from && *at + 40 < cap; from++) {
+        const char *value = *from == 'k' ? first_value : *from == 'm' ? second_value : NULL;
+        if (first_value && *from == '/' && from[1] == 'l') continue;   /* a body reads the document's key as `/lv` */
+        if (!value || (from > text && isalnum((unsigned char) from[-1])) || isalnum((unsigned char) from[1])) {
+            out[(*at)++] = *from;
+            continue;
+        }
+        int braced = value[0] == '{';
+        *at += (size_t) snprintf(out + *at, cap - *at, "(%.*s)", (int) strlen(value) - 2 * braced, value + braced);
+    }
+    out[*at] = '\0';
+}
+
+/* `key` (after `lead`) and its value `text` written out into `out` at *at. */
+static void parameter_put(char *out, size_t *at, size_t cap, const char *lead, const char *key, const char *text, const char *first_value,
+                          const char *second_value)
+{
+    *at += (size_t) snprintf(out + *at, cap - *at, "%s\"%s\":\"", lead, key);
+    parameters_written(out, at, cap, text, first_value, second_value);
+    *at += (size_t) snprintf(out + *at, cap - *at, "\"");
+}
+
+/* A shapes group of body `body` run `count` times (nested: each a run of 3), its params written out where `first_value` is
+ * given. */
+static void parameter_group(char *out, size_t *at, size_t cap, int body, int count, bool nested, const char *first_value, const char *second_value)
+{
+    const char *const *values = PARAMETER_BODIES[body];
+    *at += (size_t) snprintf(out + *at, cap - *at, "{\"type\":\"shapes\",\"width\":\"fill\",\"height\":120,\"children\":[{\"type\":"
+                             "\"repeat\",\"count\":%d,\"as\":\"q\",\"children\":[%s{\"type\":\"box\",\"class\":\"{q%%2==0?'a':'b'}\"",
+                             count, nested ? "{\"type\":\"repeat\",\"count\":3,\"children\":[" : "");
+    parameter_put(out, at, cap, ",\"at\":{", "x", values[0], first_value, second_value);
+    parameter_put(out, at, cap, ",", "y", values[1], first_value, second_value);
+    parameter_put(out, at, cap, "},", "width", values[2], first_value, second_value);
+    parameter_put(out, at, cap, ",", "height", values[2], first_value, second_value);
+    if (*values[3]) parameter_put(out, at, cap, ",", "hidden", values[3], first_value, second_value);
+    *at += (size_t) snprintf(out + *at, cap - *at, "}%s]}]}", nested ? "]}" : "");
+}
+
+#define PARAMETER_CLASSES "{\"lumilang\":1,\"classes\":{\"a\":{\"background-color\":\"#ff0000\"},\"b\":{\"background-color\":\"#00ff00\"}},"
+
+/* A hash of the whole screen after `doc` loaded under the state where `lv` is 5, then where it is 9. */
+static uint32_t parameter_pictures(const char *doc)
+{
+    lv_area_t screen = { 0, 0, lv_display_get_horizontal_resolution(NULL) - 1, lv_display_get_vertical_resolution(NULL) - 1 };
+    lumilang_report_t report;
+    int inked;
+    rig_load(doc, "{\"lv\":5,\"q\":7}", &report);
+    uint32_t first = pixels_hashed(&screen, &inked);
+    rig_load(doc, "{\"lv\":9,\"q\":7}", &report);
+    return first * 16777619u ^ pixels_hashed(&screen, &inked);
+}
+
+#define QUOTED(value) *(value) == '{' ? "\"" : "", value, *(value) == '{' ? "\"" : ""   /* a value string quoted, a number bare */
+
+/* The document of params `first_value` and `second_value` into `doc` (an instance takes its component's params only with an id), and the same with them written out into `written`. */
+static void parameter_documents(char *doc, char *written, size_t cap, int body, int count, bool nested, const char *first_value,
+                                const char *second_value)
+{
+    size_t at = (size_t) snprintf(doc, cap, PARAMETER_CLASSES "\"components\":{\"dots\":{\"params\":{\"k\":3,\"m\":2},\"root\":");
+    parameter_group(doc, &at, cap, body, count, nested, NULL, NULL);
+    snprintf(doc + at, cap - at, "}},\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[{\"type\":"
+             "\"dots\",\"id\":\"d1\",\"k\":%s%s%s,\"m\":%s%s%s},{\"type\":\"dots\",\"id\":\"d2\"}]}}", QUOTED(first_value), QUOTED(second_value));
+    at = (size_t) snprintf(written, cap, PARAMETER_CLASSES "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[");
+    parameter_group(written, &at, cap, body, count, nested, first_value, second_value);
+    at += (size_t) snprintf(written + at, cap - at, ",");
+    parameter_group(written, &at, cap, body, count, nested, "3", "2");
+    snprintf(written + at, cap - at, "]}}");
+}
+
+/* @req UI-59 - a run whose values read a component's params draws as the run with its params written into its values,
+ * a param naming the run's index too: 588 documents, runs shorter and longer than the length that is traced (#5346). */
+static void parameters_draw_as_written_out(void)
+{
+    static char doc[4096], written[4096];
+    enum { VALUES = sizeof PARAMETER_VALUES / sizeof *PARAMETER_VALUES };
+    int documents = 0, differ = 0;
+    char first[160] = "";
+    for (int combination = 0; combination < VALUES * VALUES * 12; combination++) {
+        const char *first_value = PARAMETER_VALUES[combination / (VALUES * 12)], *second_value = PARAMETER_VALUES[combination / 12 % VALUES];
+        int body = combination % 3, count = combination / 3 % 2 ? 12 : 6;
+        bool nested = combination / 6 % 2;
+        parameter_documents(doc, written, sizeof doc, body, count, nested, first_value, second_value);
+        documents++;
+        if (parameter_pictures(doc) == parameter_pictures(written)) continue;
+        if (!differ++) snprintf(first, sizeof first, "k %s, m %s, body %d, %d instances%s", first_value, second_value, body, count, nested ? ", nested" : "");
+    }
+    start("588 runs reading params draw as their params written out");
+    if (documents != 588 || differ) broke("%d of %d documents differ, the first: %s", differ, documents, first);
+    else passed();
+}
+
 /* A whole frame's pixels over the group into `out` as "hash/inked;": a records build strokes a line itself, with no draw
  * call to count. Inked pixels, -1 no group. */
 static int stroked_segments(char *out, size_t cap)
@@ -1990,6 +2097,7 @@ int main(void)
     turned_records_project_once();
     a_nested_repeat_draws_its_grid();
     a_nested_repeat_without_as_draws_its_instances();
+    parameters_draw_as_written_out();
     points_read_a_flat_repeats_as();
     points_of_the_index_alone_are_records();
     a_line_keeps_only_the_points_that_read();
