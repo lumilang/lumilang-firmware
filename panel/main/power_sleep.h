@@ -24,6 +24,8 @@ void power_key_activity(void);
 void power_key_answer(bool wake_key);
 /* A pin the panel drives to power a rail: its hold from the last sleep is released, and it is latched at the next. */
 void power_hold_note(int gpio);
+/* The transport's link event (ctrl_channel.c's core_link_event passes it on). */
+void power_link_event(int event);
 /* The channel and access point the last wake joined, from the record; false on a first wake or once a join with it failed. */
 bool power_join_hint(uint8_t access_point[6], uint8_t *channel);
 /* Joined: keep them for the next wake. A join with the hint failed: the next one scans. */
@@ -55,7 +57,6 @@ bool power_update_install_allowed(void);
 bool power_update_midway_ok(void);
 /* What cap_control's weak hooks ask the core (cap_control.c), answered here. */
 int core_sleep_kind(void);
-void core_link_event(int event);
 bool core_power_config(const char *json, size_t length);
 bool core_rev_known(uint64_t *document, uint64_t *state);
 void core_rev_note(uint32_t revision, uint64_t document, uint64_t state);
@@ -64,6 +65,7 @@ void core_rev_skip(void);
 static inline void power_boot(const panel_config_t *config) { (void) config; }
 static inline void power_service(bool network_ready) { (void) network_ready; }
 static inline bool power_wake_key_consumed(void) { return false; }
+static inline void power_link_event(int event) { (void) event; }
 static inline void power_key_activity(void) {}
 static inline void power_key_answer(bool wake_key) { (void) wake_key; }
 static inline void power_hold_note(int gpio) { (void) gpio; }

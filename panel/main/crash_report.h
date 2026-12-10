@@ -3,6 +3,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "esp_system.h"
+
+/* A panic or a watchdog: the reset the image caused. A brownout is the supply's and a software restart was asked for. @req OTA-21 */
+static inline bool reset_was_fault(esp_reset_reason_t why)
+{
+    return why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT;
+}
+
 /* At the top of app_main: validates the record and prints it on the console. */
 void crash_report_init(void);
 

@@ -393,7 +393,7 @@ int core_sleep_kind(void)
     return !s_active ? SLEEP_KIND_NONE : s_resumed ? SLEEP_KIND_RESUMED : SLEEP_KIND_FIRST;
 }
 
-void core_link_event(int event)   /* UP, SUBSCRIBED, MESSAGE: power_link_event_t's order, cap_control_link_event_t's too */
+void power_link_event(int event)   /* UP, SUBSCRIBED, MESSAGE: power_link_event_t's order, cap_control_link_event_t's too */
 {
     power_link_note(&s_link, (power_link_event_t) event, now_ms());
     if (event == POWER_LINK_UP && !s_mqtt_ms) s_mqtt_ms = wake_ms();

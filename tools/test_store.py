@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # @req OTA-5
+# @req OTA-20
 # @req PLG-5
 # @req PLG-104
 # @req PLG-105
@@ -91,7 +92,8 @@ def first_resolvable_set():
     return name, plugc.set_id(res, target)
 
 
-def publish(images, require=None):
+def publish(images, require=None, follows=None):
+    """mkstore on `images`; `follows`, when given, is filled with {set id: (the address the page sends as `follow`, the file the store wrote there)}."""
     with tempfile.TemporaryDirectory() as t:
         img = Path(t) / "img"
         img.mkdir()
@@ -108,6 +110,10 @@ def publish(images, require=None):
         for f in (out / mkstore.SLUG / "sets").glob("*/firmware.json") \
                 if (out / mkstore.SLUG / "sets").exists() else []:
             channels[f.parent.name] = mkstore.mksite.manifest_json(f.read_text())
+        if follows is not None and (out / mkstore.SLUG / "catalogue.json").exists():
+            for entry in json.loads((out / mkstore.SLUG / "catalogue.json").read_text())["sets"]:
+                if entry.get("follow"):
+                    follows[entry["set_id"]] = (entry["follow"], (out / mkstore.SLUG / entry["follow"].removeprefix(mkstore.ORIGIN)).is_file())
         return r, channels
 
 
@@ -414,6 +420,20 @@ def test_a_hardware_grant_is_compiled_and_shown():
     except plugc.Refused as refusal:
         why = str(refusal)
     check("a port granted twice is refused", why is not None and "twice" in why, why or "returned")
+
+
+def test_the_page_follow_address_is_served_and_accepted():
+    """OTA-20: `follow <url>` pins a panel to the page's address; it must be inside the store origin compiled into the panel,
+    within the 240 bytes the pin is stored in, free of `..`, and a manifest the store wrote, or the pin answers 404."""
+    name, set_id = first_resolvable_set()
+    follows = {}
+    result, _ = publish({set_id: f"{plugc.base_version()}+{set_id}.4dfa0c7"}, require=set_id, follows=follows)
+    address, written = follows.get(set_id, ("", False))
+    header = (ROOT / "panel" / "main" / "store_url.h").read_text()
+    check(f"the store publishes {name} ({set_id})", result.returncode == 0, (result.stderr or result.stdout).strip()[-300:])
+    check("its follow address is under the origin store_url.h compiles in", address.startswith(mkstore.ORIGIN) and f'"{mkstore.ORIGIN}"' in header, address)
+    check("is https, under 240 bytes and has no `..`", address.startswith("https://") and len(address) < 240 and ".." not in address, address)
+    check("and names the manifest file the store wrote", written, address)
 
 
 def test_the_development_channel_is_the_default_manifest():
@@ -886,7 +906,8 @@ def main():
                test_the_stable_package_key_is_popped_and_in_no_committed_file,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
-               test_the_development_channel_is_the_default_manifest):
+               test_the_development_channel_is_the_default_manifest,
+               test_the_page_follow_address_is_served_and_accepted):
         print(f"{fn.__name__}:")
         fn()
     print()

@@ -9,7 +9,7 @@ the PROBE_QEMU image. Two runs on the 8 MB A/B table:
      after 60 s, the second boot reverts, and the old configuration runs (QEMU delivers no task-watchdog interrupt, so the
      timer's path is the one seen here, not the watchdog's);
   b. the sequence that left the 86 box black: the probe hands a page install over, its trial is kept by four corner taps, a restart within 60 s
-     boots the panel, not the probe; the same restart without the taps boots the probe, so the check can fail.
+     boots the panel, not the probe; the same restart without the taps boots the panel too (OTA-20: the handover is kept at its first frame; on main it boots the probe).
 Exit 0 when every check passed. A full lab only (QEMU, the toolchains).
 @req HW-195 @req HW-196 @req OTA-19
 """
@@ -123,7 +123,7 @@ def boots_after_reset(board, flash, taps):
         said = board.wait(r'"t":"panel"', 30)
         check(said is not None and '"id":"qemu-new"' in said, f"on the confirmed configuration: {said}")
     else:
-        check(up is not None and probe_booted and not panel_booted, "without the taps the same reset boots the probe (the check can fail)")
+        check(up is not None and panel_booted and not probe_booted, "without the taps the same reset boots the panel too: the install was kept at its first frame (OTA-20)")
     return board
 
 

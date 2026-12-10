@@ -204,6 +204,18 @@ bool cap_control_backlight_set(int level)
     return ctrl_backlight_set(level);
 }
 
+__attribute__((weak)) bool ctrl_confirm_image(char *reply, size_t size)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    (void) reply;
+    (void) size;
+    return false;
+}
+
+bool cap_control_confirm(char *reply, size_t size)
+{
+    return ctrl_confirm_image(reply, size);
+}
+
 /* The board's relays and RGB LED; weak like ctrl_env(). @req DEV-42 */
 __attribute__((weak)) bool control_outputs_document(char *out, size_t size)
 {

@@ -330,8 +330,7 @@ void crash_report_init(void)
         }
         free(line);
     }
-    esp_reset_reason_t r = esp_reset_reason();
-    s_unrecorded = !s_show && (r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT);
+    s_unrecorded = !s_show && reset_was_fault(esp_reset_reason());
 }
 
 size_t crash_report_health(char *out, size_t n)

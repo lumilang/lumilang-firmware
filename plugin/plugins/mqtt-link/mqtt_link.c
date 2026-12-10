@@ -17,6 +17,7 @@
 /* @req NET-3 */
 /* @req PWR-2 */
 /* @req PLG-13 @req DEV-40 */
+/* @req OTA-20 */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1043,6 +1044,24 @@ static void on_brightness_piece(const char *leaf, const char *piece, size_t leng
     }
 }
 
+/* dn/confirm: the owner's word that the image works, answered on up/confirm. The broker's ACL lets only the owner's account
+ * write it (tools/brokercheck.py); dn/ctrl, which a lab or the dev MCP may write, has no such verb. MQTT task only. @req OTA-20 */
+#define CONFIRM_COMMAND_MAX 16
+#define CONFIRM_REPLY_MAX 48
+static void on_confirm_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
+{
+    (void) leaf;
+    if (!piece || offset + length != total) {
+        return;
+    }
+    char reply[CONFIRM_REPLY_MAX];
+    if (cap_mqtt_retained()) {
+        ESP_LOGW(TAG, "a retained confirm was ignored; it is sent unretained");
+    } else if (cap_control_confirm(reply, sizeof reply)) {
+        cap_mqtt_publish("confirm", reply, strlen(reply), 1, false);
+    }
+}
+
 /* dn/out/<name>: the pieces of one command, handed to the core with the broker's retained flag; MQTT task only. @req DEV-42 */
 static void on_output_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
 {
@@ -1963,6 +1982,7 @@ static esp_err_t init(void)
 
     cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
     cap_mqtt_subscribe_pieces("brightness", BRIGHTNESS_COMMAND_MAX - 1, on_brightness_piece);   /* @req DEV-47 */
+    cap_mqtt_subscribe_pieces("confirm", CONFIRM_COMMAND_MAX, on_confirm_piece);   /* @req OTA-20 */
     char *declared = heap_caps_malloc(CAP_CONTROL_OUTPUTS_MAX, MALLOC_CAP_8BIT);   /* a panel with no output subscribes to nothing */
     if (declared && cap_control_outputs(declared, CAP_CONTROL_OUTPUTS_MAX)) {
         cap_mqtt_subscribe_pieces("out/+", OUT_COMMAND_MAX - 1, on_output_piece);
@@ -2037,6 +2057,7 @@ static void stop(void)
     drop_identity();
     cap_mqtt_unsubscribe(on_power_config);
     cap_mqtt_unsubscribe_pieces(on_brightness_piece);
+    cap_mqtt_unsubscribe_pieces(on_confirm_piece);
     cap_mqtt_unsubscribe_pieces(on_output_piece);
     cap_control_watch_outputs(NULL);
     cap_control_goodbye_set(NULL);

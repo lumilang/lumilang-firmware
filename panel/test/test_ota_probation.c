@@ -1,6 +1,6 @@
-/* @req OTA-4 @req OTA-2 @req PWR-5
+/* @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21
  *
- *     cc -Wall -Wextra -Werror -o test_ota_probation test_ota_probation.c ../main/ota_probation.c -I../main
+ *     cc -Wall -Wextra -Werror -o test_ota_probation test_ota_probation.c ../main/ota_probation.c -I../main -I../../plugin/host/shim
  *
  * The rule on a fake clock, then a two-slot board driven through installs, probation, rollbacks and a power cut at
  * every step, in the order panel_ota.c and main.c take them: the try is counted in NVS before the download.
@@ -26,14 +26,31 @@ static void ok(int cond, const char *what)
 
 static void verdicts(void)
 {
-    ok(ota_probation_verdict(MINUTE - 1, true, true) == OTA_PROBATION_WAIT, "an answer in the first minute waits for it");
-    ok(ota_probation_verdict(MINUTE, true, true) == OTA_PROBATION_CONFIRM, "the origin answered and a minute ran: kept");
-    ok(ota_probation_verdict(MINUTE, false, false) == OTA_PROBATION_CONFIRM, "no credentials: nothing to answer with, kept");
-    ok(ota_probation_verdict(MINUTE, true, false) == OTA_PROBATION_WAIT, "an address alone is not an answer");
-    ok(ota_probation_verdict(10 * MINUTE - 1, true, false) == OTA_PROBATION_WAIT, "no answer yet, before the deadline: wait");
-    ok(ota_probation_verdict(10 * MINUTE, true, false) == OTA_PROBATION_ROLL_BACK, "no answer at ten minutes: rolled back");
-    ok(ota_probation_verdict(10 * MINUTE - 1, true, true) == OTA_PROBATION_CONFIRM, "an answer at the last second still keeps it");
-    ok(ota_probation_verdict(UINT32_MAX, true, true) == OTA_PROBATION_CONFIRM, "an answer always outranks the deadline");
+    ok(ota_probation_verdict(MINUTE - 1, true, true, false) == OTA_PROBATION_WAIT, "an answer in the first minute waits for it");
+    ok(ota_probation_verdict(MINUTE, true, true, false) == OTA_PROBATION_CONFIRM, "the origin answered and a minute ran: kept");
+    ok(ota_probation_verdict(MINUTE, false, false, false) == OTA_PROBATION_CONFIRM, "no credentials: nothing to answer with, kept");
+    ok(ota_probation_verdict(MINUTE, true, false, false) == OTA_PROBATION_WAIT, "an address alone is not an answer");
+    ok(ota_probation_verdict(10 * MINUTE - 1, true, false, false) == OTA_PROBATION_WAIT, "no answer yet, before the deadline: wait");
+    ok(ota_probation_verdict(10 * MINUTE, true, false, false) == OTA_PROBATION_ROLL_BACK, "no answer at ten minutes: rolled back");
+    ok(ota_probation_verdict(10 * MINUTE - 1, true, true, false) == OTA_PROBATION_CONFIRM, "an answer at the last second still keeps it");
+    ok(ota_probation_verdict(UINT32_MAX, true, true, false) == OTA_PROBATION_CONFIRM, "an answer always outranks the deadline");
+    /* OTA-20: the store answers 404 or nothing, a broker session was accepted */
+    ok(ota_probation_verdict(MINUTE - 1, true, false, true) == OTA_PROBATION_WAIT, "a broker session in the first minute waits for the minute");
+    ok(ota_probation_verdict(MINUTE, true, false, true) == OTA_PROBATION_CONFIRM, "no store answer, a broker session and a minute: kept");
+    ok(ota_probation_verdict(10 * MINUTE, true, false, true) == OTA_PROBATION_CONFIRM, "a broker session outranks the deadline too");
+    ok(ota_probation_verdict(20 * SECOND, true, false, false) == OTA_PROBATION_WAIT, "a reset at 20 s with no network is still a rollback");
+}
+
+static void crashes(void)
+{
+    ok(ota_crashes_after(0, ESP_RST_PANIC) == 1 && ota_crashes_after(1, ESP_RST_INT_WDT) == 2 && ota_crashes_after(2, ESP_RST_TASK_WDT) == 3
+       && ota_crashes_after(0, ESP_RST_WDT) == 1, "a panic or a watchdog adds one");
+    ok(ota_crashes_after(2, ESP_RST_SW) == 2 && ota_crashes_after(2, ESP_RST_POWERON) == 2, "a restart or a power cycle leaves the count as it was");
+    uint8_t count = 0;
+    for (int boot = 0; boot < OTA_CRASHES_MAX; boot++) count = ota_crashes_after(count, ESP_RST_BROWNOUT);
+    ok(count == 0 && !ota_crash_loop(count), "brownouts in a row are the supply's: a weak one never ends a good release");
+    ok(ota_crashes_after(UINT8_MAX, ESP_RST_PANIC) == UINT8_MAX, "the count stops at its ceiling");
+    ok(!ota_crash_loop(OTA_CRASHES_MAX - 1) && ota_crash_loop(OTA_CRASHES_MAX), "the third crash in a row ends the image");
 }
 
 static void tries(void)
@@ -97,7 +114,7 @@ static void probation(board_t *board, uint32_t answers_ms, uint32_t cut_ms)
             bootloader_returns(board);
             return;
         }
-        ota_probation_t verdict = ota_probation_verdict(now, true, now >= answers_ms);
+        ota_probation_t verdict = ota_probation_verdict(now, true, now >= answers_ms, false);
         if (verdict == OTA_PROBATION_CONFIRM) {
             board->pending = 0;
             board->tried[0] = 0;
@@ -165,6 +182,7 @@ int main(void)
 {
     verdicts();
     tries();
+    crashes();
     power_cut_at_each_step();
     dark_release_is_refused_after_three_tries();
     three_cut_downloads_refuse();

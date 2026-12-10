@@ -444,6 +444,12 @@ __attribute__((weak)) const char *ctrl_link_state(void)
     return cap_control_link_get();
 }
 
+/* No broker session on the host tier: the origin alone ends an update's probation here. @req OTA-20 */
+__attribute__((weak)) bool panel_broker_session_seen(void)
+{
+    return false;
+}
+
 /* The board's own watermarks, as board_qemu.c answers them: flushes are real
  * here, the timing gaps are not modelled. */
 void panel_perf_read(panel_perf_t *out)

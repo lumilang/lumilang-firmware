@@ -2,7 +2,7 @@
  * ctrl_health() cut out of ctrl_channel.c, every source it reads faked: `widest` fills each field to its widest, `bench` is an
  * esp32s3 or esp32p4 after an agent-control restart (DEV-41) with PSRAM and five NVS namespaces, as display-fleet#4748 saw it.
  * Prints the line ctrl_health() gives a buffer of `size`, or FALSE. test_control_health.py parses every size.
- * @req DEV-12 @req DEV-56 @req UI-21
+ * @req DEV-12 @req DEV-56 @req UI-21 @req OTA-21
  */
 #include <stdarg.h>
 #include <stdbool.h>
@@ -58,6 +58,8 @@ static void panel_perf_read(panel_perf_t *figures) { *figures = (panel_perf_t) {
 static int panel_time_state(void) { return PANEL_TIME_SYNCED; }
 __attribute__((unused)) static const char *panel_ota_channel(void) { return text("dev", "experimental-ab"); }
 static const char *panel_ota_rolled_back(void) { return text("", "0.1.2+18fe0b2a.dev-1234567890123"); }
+static const char *panel_ota_rolled_back_why(void) { return text("", "not confirmed in time"); }
+static bool panel_ota_crash_loop(void) { return s_wide; }
 static const char *panel_ota_key(void) { return s_wide ? "0123456789abcdef" : NULL; }
 static void plug_override_summary(char *out, size_t size)
 {

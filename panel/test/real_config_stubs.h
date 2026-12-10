@@ -16,6 +16,7 @@ void panel_setup_mqtt_connected(void) {}
 const char *panel_confirm_firmware(void) { return s_firmware; }
 bool panel_ota_unconfirmed(void) { return s_unconfirmed; }
 void panel_ota_confirm(void) {}
+void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
 void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 7, size); }
 #include "store_stubs.h"
 void panel_wifi_provision(const char *ssid, const char *pass) { (void) ssid; (void) pass; }

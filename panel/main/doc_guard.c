@@ -6,6 +6,7 @@
 #include "doc_guard.h"
 
 #ifdef ESP_PLATFORM
+#include "crash_report.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -29,12 +30,6 @@ static bool watchdog(esp_reset_reason_t why)
     return why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT;
 }
 
-static bool reset_was_a_fault(esp_reset_reason_t why)
-{
-    if (why == ESP_RST_SW) return panel_lv_assert_restarted == GUARD_MAGIC;
-    return why == ESP_RST_PANIC || watchdog(why);
-}
-
 __attribute__((noinline)) static void say(uint64_t id, const char *what)   /* one log call site, not three */
 {
     ESP_LOGE(TAG, "document %016llx %s", (unsigned long long) id, what);
@@ -52,7 +47,8 @@ void doc_guard_boot(void)
 {
     esp_reset_reason_t why = esp_reset_reason();
     if (s_rec.magic != GUARD_MAGIC || why == ESP_RST_POWERON) s_rec = (guard_rec_t) { .magic = GUARD_MAGIC };
-    if (s_rec.armed && reset_was_a_fault(why)) {
+    bool fault = reset_was_fault(why) || (why == ESP_RST_SW && panel_lv_assert_restarted == GUARD_MAGIC);   /* or an LVGL assert's restart */
+    if (s_rec.armed && fault) {
         /* Strikes are the document's, whatever else went up since: the home screen comes first on every boot. */
         blame(s_rec.armed_id);
         if (++s_rec.strikes >= DOC_GUARD_STRIKES) {

@@ -541,6 +541,32 @@ static void on_wifi(bool connected)
     }
 }
 
+/* The probe booted this image: a USB install with a person present, not an update pushed over the air. screen_confirm_boot() erases the
+ * probe's mark, so it is read first; the image is kept at its first frame (lvgl_task), so no restart of the panel's own rolls it back. @req OTA-20 */
+static bool s_handover;
+
+static confirm_boot_t boot_trial(void)
+{
+    s_handover = panel_nvs_byte_get("setuprvt", "fresh", 0) != 0 && panel_ota_unconfirmed();
+    return screen_confirm_boot();
+}
+
+/* Each pass of the loop, once it has drawn: a handover is kept (a sleeper confirms for itself), and a stable run clears the crash count. @req OTA-20 @req OTA-21 */
+static void image_step(void)
+{
+    static int64_t first_us;
+    static bool stable;
+    if (!first_us) first_us = esp_timer_get_time();
+    if (s_handover && !power_confirm_deferred()) {
+        s_handover = false;
+        panel_ota_keep_handover();
+    }
+    if (!stable && esp_timer_get_time() - first_us >= (int64_t) OTA_STABLE_MS * 1000) {
+        stable = true;
+        panel_ota_ran_stable();
+    }
+}
+
 #if PANEL_SIM
 /* The bench has no Wi-Fi event: its connection reaches on_wifi through the default event loop, on that task's stack, as a board's does. @req OTA-22 */
 ESP_EVENT_DEFINE_BASE(BENCH_CONNECTION_EVENT);
@@ -569,8 +595,9 @@ static void bench_connection_post(void)
 /* One look at an image on probation; true once nothing is left to decide. @req OTA-4 */
 static bool probation_step(uint32_t loop_ms)
 {
+    if (!panel_ota_unconfirmed()) return true;   /* kept at its first frame, or by a verdict or setup */
     static bool said;
-    ota_probation_t verdict = ota_probation_verdict(loop_ms, panel_wifi_have_creds(), panel_ota_origin_answered());
+    ota_probation_t verdict = ota_probation_verdict(loop_ms, panel_wifi_have_creds(), panel_ota_origin_answered(), panel_broker_session_seen());
     if (verdict == OTA_PROBATION_CONFIRM) {
         panel_ota_confirm();
     } else if (verdict == OTA_PROBATION_ROLL_BACK) {
@@ -661,8 +688,7 @@ static void lvgl_task(void *arg)
     panel_gesture_enable(true);
 #endif
 
-    /* Kept only once its update origin answers, since an address is not reachability; else rolled back at the
-     * deadline, because on mains nothing else would ever reset a brick that boots. @req OTA-4 */
+    /* An update is kept once its origin answers or a broker session is accepted (an address is not reachability), else rolled back at the deadline. @req OTA-4 @req OTA-20 */
     panel_wdog_start();   /* @req DEV-27 */
     bool settled = !panel_ota_unconfirmed();
     int64_t loop_start_us = esp_timer_get_time();
@@ -677,6 +703,7 @@ static void lvgl_task(void *arg)
 #endif
         panel_wdog_tick();
         uint32_t wait = lv_timer_handler();
+        image_step();
         /* The active plugin's chance to notice work that finished on another
          * task. On the UI thread by construction, which is the whole point. */
         plug_tick();
@@ -762,7 +789,7 @@ static void bench_density(void)
  * configuration has to know which board answered before it sends a pin map to it. @req WEB-3 */
 static void console_up(const panel_config_t *config)
 {
-    display_options_boot(screen_confirm_boot());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
+    display_options_boot(boot_trial());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
     panel_config_report(config);
     if (!config->unset_why) {
         power_boot(config);   /* @req PWR-1: why the panel woke, before anything is driven */
@@ -799,14 +826,14 @@ void app_main(void)
      * matters and what is still outside the window. @req MEA-2 */
     ctrl_heaptrace_boot();
     crash_report_init(), doc_guard_boot();   /* @req DEV-21 @req SEC-22 */
-    panel_nvs_start();   /* @req DEV-21: before anything reads NVS; a failure leaves the panel running */
+    panel_nvs_start(), panel_ota_crash_boot();   /* @req DEV-21: before anything reads NVS; a failure leaves the panel running. @req OTA-21 */
 
 #if PANEL_SIM
     /* The bench target. There is no probe, no pin map and nobody at a console
      * holding one: the machine's panel is a fixed virtual framebuffer, so the
      * whole configuration handshake below is not merely skipped but absent -
      * there is no hardware here it could be describing. */
-    display_options_boot(screen_confirm_boot());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
+    display_options_boot(boot_trial());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
 
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);

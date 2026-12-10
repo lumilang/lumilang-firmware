@@ -1,10 +1,10 @@
 {
   "capability": 1,
   "name": "control",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "component": "cap_control",
   "header": "cap_control.h",
-  "summary": "Answer verbs on the device's control channel, supply the channel with lines from another transport, take that transport's replies back off the task that printed them and hold them while it cannot take more, read what the device has left, how far its glass trails a drag, the temperature and humidity its board file declares, and what glass and board it is and which LumiLang features it carries, write to the panel's console strip, record where a transport's own link has got to for the settings sheet to show, reduce a foreign string to what a plugin's own hand-built JSON may hold unescaped, hand over the board's fingerprint record and show a setup's screen proof, say how far a wake has got and say goodbye before a sleep, hand over the power report of a panel that stays awake, and report whether the retained document and state are the ones the glass shows (PWR-2), report and command the relays and RGB LED the board declares, read and ask for the backlight level where the board dims, and lend a short critical section to a plugin that cannot let two tasks tear the same handful of stores.",
+  "summary": "Answer verbs on the device's control channel, supply the channel with lines from another transport, take that transport's replies back off the task that printed them and hold them while it cannot take more, read what the device has left, how far its glass trails a drag, the temperature and humidity its board file declares, and what glass and board it is and which LumiLang features it carries, write to the panel's console strip, record where a transport's own link has got to for the settings sheet to show, reduce a foreign string to what a plugin's own hand-built JSON may hold unescaped, hand over the board's fingerprint record and show a setup's screen proof, say how far a wake has got and say goodbye before a sleep, hand over the power report of a panel that stays awake, and report whether the retained document and state are the ones the glass shows (PWR-2), report and command the relays and RGB LED the board declares, read and ask for the backlight level where the board dims, confirm the running image on the owner's word, and lend a short critical section to a plugin that cannot let two tasks tear the same handful of stores.",
   "requires": [],
   "exposes": [
     "cap_control_register",
@@ -31,6 +31,7 @@
     "cap_control_env",
     "cap_control_backlight",
     "cap_control_backlight_set",
+    "cap_control_confirm",
     "cap_control_display",
     "cap_control_board",
     "cap_control_device",

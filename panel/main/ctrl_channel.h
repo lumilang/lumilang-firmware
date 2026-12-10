@@ -122,6 +122,9 @@ const char *ctrl_caps(void);
  * see the entry's note. */
 const char *ctrl_link_state(void);
 
+/* True once a broker session was accepted in this boot, and stays true. @req OTA-20 */
+bool panel_broker_session_seen(void);
+
 /* Open the heap-trace window, from the first line of app_main(). @req MEA-2
  *
  * A build that has not turned `CONFIG_HEAP_TRACING_STANDALONE` on compiles

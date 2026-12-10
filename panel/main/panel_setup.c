@@ -1546,6 +1546,15 @@ static void cmd_restart(char *args)
     panel_restart_planned();
 }
 
+/* @req OTA-20. `confirm`: the person at the cable says the running image works, so a reset boots it and not the probe. */
+static void cmd_confirm(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here
+{
+    (void) args;
+    char reply[48];
+    panel_ota_confirm_by_hand(reply, sizeof reply);
+    emit("{\"t\":\"image\",\"note\":\"%s\"}", reply);
+}
+
 static void cmd_screen(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here
 {
     panel_confirm_command(args);   /* @req HW-72 */
@@ -1593,6 +1602,7 @@ static void cmd_help(char *args)
          "short is refused, not stored\"}");   /* @req HW-147 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
          "replaced, back; again undoes it\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"confirm            the running image works: ends its probation, so a reset boots it\"}");   /* @req OTA-20 */
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
          "configuration\"}");
     emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
@@ -1625,7 +1635,7 @@ static const struct {
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
-    {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help},
+    {"follow", cmd_follow}, {"restart", cmd_restart}, {"confirm", cmd_confirm}, {"help", cmd_help},
     {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
 };
 

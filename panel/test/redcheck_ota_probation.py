@@ -5,7 +5,7 @@
 
 Each mutant breaks one rule in a copy of the core under a temporary directory, builds the test against it and expects
 it red. A mutant the test does not see prints NOT RED, one that does not build prints BROKEN MUTATION; either exits
-non-zero, as does a test that is not green on the unbroken core. The tree is never written. @req OTA-4
+non-zero, as does a test that is not green on the unbroken core. The tree is never written. @req OTA-4 @req OTA-21
 """
 
 import argparse
@@ -16,19 +16,28 @@ from pathlib import Path
 
 TEST_DIRECTORY = Path(__file__).resolve().parent
 MAIN_DIRECTORY = TEST_DIRECTORY.parent / "main"
+SHIM_DIRECTORY = TEST_DIRECTORY.parents[1] / "plugin" / "host" / "shim"   # esp_system.h's reset reasons
 
 # (rule, old text, new text): old occurs once in ota_probation.c.
 MUTANTS = [
     ("an address alone does not confirm (the old rule)",
-     "if (!has_credentials || origin_answered) return OTA_PROBATION_CONFIRM;",
-     "(void) has_credentials; (void) origin_answered; return OTA_PROBATION_CONFIRM;"),
+     "if (!has_credentials || origin_answered || broker_seen) return OTA_PROBATION_CONFIRM;",
+     "(void) has_credentials; (void) origin_answered; (void) broker_seen; return OTA_PROBATION_CONFIRM;"),
+    ("a broker session keeps the image whatever the store says (OTA-20)",
+     "|| broker_seen) return", "|| (broker_seen && false)) return"),
     ("the loop runs a minute first",
      "if (loop_ms < OTA_PROBATION_MINIMUM_MS) return OTA_PROBATION_WAIT;", ""),
     ("an image that never answers is rolled back",
      "return loop_ms >= OTA_PROBATION_DEADLINE_MS ? OTA_PROBATION_ROLL_BACK : OTA_PROBATION_WAIT;",
      "return OTA_PROBATION_WAIT;"),
     ("a board with no credentials is not refused",
-     "if (!has_credentials || origin_answered)", "(void) has_credentials; if (origin_answered)"),
+     "if (!has_credentials || origin_answered || broker_seen)", "(void) has_credentials; if (origin_answered || broker_seen)"),
+    ("a crash reset is counted (OTA-21)",
+     "return reset_was_fault(why) && count < UINT8_MAX ?", "return (reset_was_fault(why) && false) && count < UINT8_MAX ?"),
+    ("a brownout is not counted (OTA-21)",
+     "return reset_was_fault(why) && count < UINT8_MAX ?", "return (reset_was_fault(why) || why == ESP_RST_BROWNOUT) && count < UINT8_MAX ?"),
+    ("the loop ends at the third crash (OTA-21)",
+     "return count >= OTA_CRASHES_MAX;", "return count > OTA_CRASHES_MAX + 5;"),
     ("a rollback costs a try, not the release",
      "return count > OTA_TRIES_MAX;", "return count > 1;"),
     ("a version is refused after its tries",
@@ -44,7 +53,7 @@ def verdict(source, work):
     core.write_text(source)
     binary = work / "test_ota_probation"
     built = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-o", str(binary), str(TEST_DIRECTORY / "test_ota_probation.c"),
-                            str(core), f"-I{MAIN_DIRECTORY}"], capture_output=True, text=True)
+                            str(core), f"-I{MAIN_DIRECTORY}", f"-I{SHIM_DIRECTORY}"], capture_output=True, text=True)
     if built.returncode:
         return "broken"
     return "green" if subprocess.run([str(binary)], capture_output=True).returncode == 0 else "red"

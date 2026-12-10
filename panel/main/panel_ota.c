@@ -27,6 +27,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "plug.h"
 #include "freertos/FreeRTOS.h"
@@ -102,6 +103,7 @@ static void manifest_url(char *out, size_t n);
  * watch start, so FOLLOW can answer before the network is up; kept in RAM
  * only, so a reboot returns to the rule. */
 static int s_hold = -1;             /* -1: not yet read off the version */
+static bool s_hold_asked;           /* FOLLOW HOLD: the unattended checks wait too, not only the install */
 static bool s_hold_said;
 
 static bool held(void)
@@ -139,6 +141,7 @@ bool panel_ota_held(void)
 void panel_ota_hold(bool hold)
 {
     s_hold = hold ? 1 : 0;
+    s_hold_asked = hold;
     s_hold_said = false;
     if (!hold) s_forget_etag = true;   /* a 304 would repeat the held verdict */
     if (hold) {
@@ -176,6 +179,10 @@ static void report(int pct, const char *state)
  * boots at every wake and RAM would forget it. @req OTA-4 */
 static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
 static char s_rolled_back[sizeof(s_refused)];
+enum { ROLLBACK_UNSAID, ROLLBACK_DEADLINE, ROLLBACK_CRASH_LOOP };   /* ota/rbwhy: the index into ROLLBACK_REASONS */
+static const char *const ROLLBACK_REASONS[] = {"", "not confirmed in time", "crash loop"};
+static uint8_t s_rolled_back_why;
+static bool s_crash_loop;
 #define OTA_SPACE "ota"
 
 static void refusal_save(const char *version)
@@ -201,6 +208,7 @@ static bool tries_spent(const char *version)
     count = ota_tries_after(tried, count, version);
     nvs_set_str(handle, "tried", version);
     nvs_set_u8(handle, "tries", count);
+    nvs_erase_key(handle, "rbwhy");   /* else a bootloader rollback of this install reports an earlier one's reason */
     nvs_commit(handle);
     nvs_close(handle);
     return ota_tries_spent(count);
@@ -371,14 +379,64 @@ void panel_ota_confirm(void)
     }
 }
 
+void panel_ota_confirm_by_hand(char *reply, size_t size)
+{
+    if (!panel_ota_unconfirmed()) {
+        snprintf(reply, size, "already confirmed");
+        return;
+    }
+    panel_ota_confirm();
+    snprintf(reply, size, "confirmed %s", panel_ota_running_version());
+}
+
 /* No refusal here: the install already counted a try, and a power cut on probation must not cost the release. */
 void panel_ota_rollback(void)
 {
     ESP_LOGW(TAG, "%s did not confirm in time - going back to the image before it", panel_ota_running_version());
+    panel_nvs_byte_set(OTA_SPACE, "rbwhy", ROLLBACK_DEADLINE);
     esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
 const char *panel_ota_rolled_back(void) { return s_rolled_back; }
+const char *panel_ota_rolled_back_why(void) { return ROLLBACK_REASONS[s_rolled_back_why]; }
+bool panel_ota_crash_loop(void) { return s_crash_loop; }
+
+/* A probe handover is kept at its first frame and remembered, so a crash loop never sends it back to the probe. @req OTA-20 @req OTA-21 */
+void panel_ota_keep_handover(void)
+{
+    panel_nvs_text_set(OTA_SPACE, "hand", panel_ota_running_version());
+    panel_ota_confirm();
+}
+
+/* The image has run OTA_STABLE_MS without a reset: its earlier crashes no longer count. @req OTA-21 */
+void panel_ota_ran_stable(void)
+{
+    panel_nvs_erase(OTA_SPACE, "crashes");
+}
+
+/* Early in app_main, once NVS is up. A panic or watchdog reset adds to a count that only a stable run clears; at
+ * OTA_CRASHES_MAX an image that was installed over the air is marked invalid and the slot before it boots, and its version is
+ * refused so the store does not bring it back. A handover is final: it logs the loop and reports it. @req OTA-21 */
+void panel_ota_crash_boot(void)
+{
+    int stored = panel_nvs_byte_get(OTA_SPACE, "crashes", 0);
+    uint8_t count = ota_crashes_after((uint8_t) stored, esp_reset_reason());
+    if (count != stored) panel_nvs_byte_set(OTA_SPACE, "crashes", count);
+    if (!ota_crash_loop(count)) return;
+    char hand[sizeof s_refused] = "";
+    panel_nvs_text_get(OTA_SPACE, "hand", hand, sizeof hand);
+    if (!strcmp(hand, panel_ota_running_version())) {
+        s_crash_loop = true;
+        ESP_LOGE(TAG, "%u resets by crash in a row: this image was installed from the page, so it stays; flash it again from the page", count);
+        return;
+    }
+    ESP_LOGE(TAG, "%u resets by crash in a row: %s is marked invalid and refused, the image before it boots", count, panel_ota_running_version());
+    panel_nvs_erase(OTA_SPACE, "crashes");
+    refusal_save(panel_ota_running_version());
+    panel_nvs_byte_set(OTA_SPACE, "rbwhy", ROLLBACK_CRASH_LOOP);
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+    ESP_LOGE(TAG, "there is no image before it to boot");   /* returns only when none is valid */
+}
 
 static volatile bool s_origin_answered;
 
@@ -392,6 +450,8 @@ static void rolled_back_note(void)
     if (!left || esp_ota_get_partition_description(left, &described) != ESP_OK) return;
     if (!strcmp(described.version, panel_ota_running_version())) return;
     strlcpy(s_rolled_back, described.version, sizeof s_rolled_back);
+    int why = panel_nvs_byte_get(OTA_SPACE, "rbwhy", ROLLBACK_UNSAID);
+    s_rolled_back_why = why > ROLLBACK_UNSAID && why <= ROLLBACK_CRASH_LOOP ? (uint8_t) why : ROLLBACK_UNSAID;
     ESP_LOGW(TAG, "%s was rolled back; it is tried again until it has failed %d tries", s_rolled_back, OTA_TRIES_MAX);
 #if PANEL_UPDATE_CHANNEL
     char name[8] = "";   /* @req OTA-18: a switch to dev whose image rolled back leaves the panel on stable */
@@ -872,7 +932,7 @@ static __attribute__((noinline)) ota_check_t watch_pass(ota_rhythm_t *rhythm)
     /* Wi-Fi first because it takes nothing back: the claim is what has to
      * be released again, so it is taken last and only once this pass is
      * actually going to use the partition. */
-    if (!panel_wifi_is_connected() || !panel_ota_claim()) {
+    if (s_hold_asked || !panel_wifi_is_connected() || !panel_ota_claim()) {   /* a hold's TLS handshake would cost RAM it asked to save */
         return OTA_CHECK_SKIPPED;
     }
     if (s_forget_etag) {

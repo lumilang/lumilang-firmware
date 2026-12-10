@@ -72,6 +72,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "power_link.h"
 #include "power_sleep.h"
 #include "power_store.h"
 
@@ -148,6 +149,26 @@ __attribute__((weak)) const char *cap_control_link_get(void)
 const char *ctrl_link_state(void)
 {
     return cap_control_link_get();
+}
+
+bool ctrl_confirm_image(char *reply, size_t size)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    panel_ota_confirm_by_hand(reply, size);
+    return true;
+}
+
+static volatile bool s_broker_seen;   /* written by the transport's task, read by the LVGL task */
+
+bool panel_broker_session_seen(void)
+{
+    return s_broker_seen;
+}
+
+/* The transport's link events, overriding cap_control.c's weak hook. @req OTA-20 */
+void core_link_event(int event)
+{
+    if (event == POWER_LINK_UP) s_broker_seen = true;   /* cap_control_link_event_t's UP, the same order */
+    power_link_event(event);
 }
 
 /* The bench's own verbs — LUMILANG and FSTATE, which push a whole LumiLang document
@@ -971,6 +992,17 @@ static void health_append_presence(char *out, size_t size, size_t *at)
 size_t frame_figures_health(char *out, size_t room);
 #endif
 
+/* The over-the-air fields of the health line. */
+static void health_ota(char *out, size_t room, size_t *at)
+{
+    if (panel_ota_rolled_back()[0]) {   /* @req OTA-4: the version the bootloader left behind */
+        health_append(out, room, at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
+        if (panel_ota_rolled_back_why()[0]) health_append(out, room, at, ",\"rolled_back_why\":\"%s\"", panel_ota_rolled_back_why());
+    }
+    if (panel_ota_crash_loop()) health_append(out, room, at, ",\"crash_loop\":true");   /* @req OTA-21: a handover that keeps crashing stays; the page reflashes it */
+    if (panel_ota_key()) health_append(out, room, at, ",\"ota_key\":\"%s\"", panel_ota_key());   /* @req DEV-14: otaflash pushes only an image signed by this key */
+}
+
 /* The health line; `published`: up/health's, whose cpu counts from the previous up/health. */
 static bool health_build(char *out, size_t size, bool published)
 {
@@ -1014,13 +1046,7 @@ static bool health_build(char *out, size_t size, bool published)
 #if PANEL_UPDATE_CHANNEL
     health_append(out, room, &at, ",\"ch\":\"%s\"", panel_ota_channel());   /* @req OTA-18: early, so the announce's short copy holds it */
 #endif
-    if (panel_ota_rolled_back()[0]) {   /* @req OTA-4: the version the bootloader left behind */
-        health_append(out, room, &at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
-    }
-    if (panel_ota_key()) {
-        /* @req DEV-14 - otaflash pushes only an image signed by this key. */
-        health_append(out, room, &at, ",\"ota_key\":\"%s\"", panel_ota_key());
-    }
+    health_ota(out, room, &at);
     health_append(out, room, &at,
                   ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,\"flushes\":%u",
                   (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,
@@ -1843,8 +1869,9 @@ static void restart_verb(const char *args)
                     "restart is a rollback: the bootloader would boot the "
                     "slot it replaced and this image would be gone. Let it "
                     "confirm - it needs the network and about a minute of "
-                    "the screen running - or say RESTART %s %s to do it on "
-                    "purpose.\n",
+                    "the screen running - or say CONFIRM at the cable or "
+                    "on the owner's dn/confirm if it works, or say RESTART "
+                    "%s %s to do it on purpose.\n",
                     panel_ota_running_version(), s_board_name,
                     RESTART_OVERRIDE);
         return;

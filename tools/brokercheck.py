@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The broker manifests keep every listener that shipped images dial (display-fleet#213). @req DEV-12
+"""The broker manifests keep every listener that shipped images dial (display-fleet#213). @req DEV-12 @req OTA-20
 
-    python3 tools/brokercheck.py check      every mqtt(s)://host:<nodePort> in build.yml reaches a listener of its scheme
+    python3 tools/brokercheck.py check      every mqtt(s)://host:<nodePort> in build.yml reaches a listener of its scheme,
+                                            and only the owner's accounts may write disp/<id>/dn/confirm (OTA-20)
     python3 tools/brokercheck.py selftest   check fails with the 1883 listener, its Service port or TLS removed
     python3 tools/brokercheck.py live       read-only, run before any apply: the cluster against k8s/mosquitto/
 """
@@ -60,6 +61,40 @@ def problems(configuration, service, workflow):
     return out
 
 
+def topic_matches(rule, topic):
+    """Whether an ACL topic filter (+ and #) covers a concrete topic."""
+    wanted, levels = rule.split("/"), topic.split("/")
+    for index, level in enumerate(wanted):
+        if level == "#":
+            return True
+        if index >= len(levels) or level not in ("+", levels[index]):
+            return False
+    return len(wanted) == len(levels)
+
+
+def writers(rules, topic):
+    """The users the acl lets publish `topic`; a `pattern` rule is every user's, so it counts as `*` (@req OTA-20)."""
+    found, user = set(), None
+    for line in rules.splitlines():
+        words = line.split()
+        if words[:1] == ["user"]:
+            user = words[1]
+        elif words[:2] in (["topic", "write"], ["topic", "readwrite"]) and user and topic_matches(words[2], topic):
+            found.add(user)
+        elif words[:1] == ["topic"] and len(words) == 2 and user and topic_matches(words[1], topic):
+            found.add(user)   # a bare `topic X` is read and write
+        elif words[:2] in (["pattern", "write"], ["pattern", "readwrite"]) and topic_matches(words[2].replace("%u", "+"), topic):
+            found.add("*")
+    return found
+
+
+def confirm_problems(rules):
+    """dn/confirm confirms an image on probation, so only the owner's accounts write it: never the dev MCP, a lab or a device."""
+    allowed = writers(rules, "disp/ident/dn/confirm")   # mqttid: ok a stand-in id: the rule is matched against the topic filter, no panel is named
+    out = [f"{user} may write disp/<id>/dn/confirm, which confirms an image" for user in sorted(allowed) if user in ("lumilang-mcp", "*") or user.startswith("lab-")]
+    return out if "server" in allowed else out + ["no account but a device may write disp/<id>/dn/confirm: the owner's `server` cannot"]
+
+
 def manifests():
     """{kind: document} of deployment.yml."""
     return {document["kind"]: document for document in yaml.safe_load_all(DEPLOYMENT.read_text()) if document}
@@ -70,8 +105,12 @@ def repository():
     return configuration, manifests()["Service"], WORKFLOW.read_text()
 
 
+def access_rules():
+    return yaml.safe_load(CONFIGMAP.read_text())["data"]["acl"]
+
+
 def check():
-    found = problems(*repository())
+    found = problems(*repository()) + confirm_problems(access_rules())
     for line in found:
         print(f"brokercheck: {line}")
     print(f"brokercheck: {'FAIL' if found else 'ok'}")
@@ -88,6 +127,15 @@ def selftest():
         "TLS removed from 8883": (re.sub(r"(?m)^certfile .*$", "", configuration), service, workflow),
     }
     quiet = [name for name, mutant in mutants.items() if not problems(*mutant)]
+    rules = access_rules()
+    rule_mutants = {
+        "lumilang-mcp may write dn/#": rules.replace("topic write disp/+/dn/ctrl", "topic write disp/+/dn/#"),
+        "a lab account may write dn/#": rules + "\nuser lab-x\ntopic write disp/+/dn/#\n",
+        "every device may write dn/#": rules + "\npattern write disp/%u/dn/#\n",
+        "the server may not": rules.replace("topic write disp/+/dn/#", "topic write disp/+/dn/ctrl", 1),
+    }
+    quiet += [name for name, mutant in rule_mutants.items() if not confirm_problems(mutant)]
+    mutants = {**mutants, **rule_mutants}
     for name in quiet:
         print(f"brokercheck selftest: no finding when {name}")
     print(f"brokercheck selftest: {'FAIL' if quiet else 'ok'} ({len(mutants)} mutants)")

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The first flash in QEMU (WEB-39): the image tools/firstflash.py composes, with the page's NVS image holding typed Wi-Fi
 at the table's `nvs` (WEB-57, made by tools/nvsimage.js as the page makes it), boots the probe, `boot panel` boots the
-panel holding that Wi-Fi, and a reset before the panel confirms itself boots the probe again. esp32c3 and esp32 on the 4 MB chain table;
+panel holding that Wi-Fi, and a power cycle after its first frame boots the panel again, not the probe (OTA-20); a panel
+that draws nothing (the classic ESP32's) still rolls back. esp32c3 and esp32 on the 4 MB chain table;
 esp32s3 on the 8 MB A/B table, its 16 MB bootloader told 8 MB. A lab has the toolchains and QEMU; nothing is fetched.
 
     python3 panel/test/qemu_first_flash.py [esp32c3] [esp32s3] [esp32] [--work DIR] [--no-build]
@@ -88,6 +89,18 @@ def build(chip):
     subprocess.run(command, cwd=ROOT, check=True, env=dict(os.environ, **environment))
 
 
+def power_cycle(chip, board, restart, loaded_line):
+    """A power cycle once the panel has drawn: it was kept at its first frame (OTA-20), so the panel boots; the classic ESP32's draws nothing and rolls back."""
+    drawn = chip != "esp32"
+    if drawn:
+        board.drain(5)
+    check(board.seen(CONFIRMED) == drawn, "the image is kept at its first drawn frame" if drawn else "and is still on probation")
+    board = restart()
+    check(board.wait(r"@@READY|" + PROBE_UP, 240) is not None and board.seen(loaded_line),
+          "a power cycle after the first frame boots the panel" if drawn else "a reset before the panel confirms boots the probe again")
+    return board
+
+
 def with_page_nvs(flash, panel):
     """The page's NVS image with the typed Wi-Fi, written into the flash file at the panel table's `nvs` partition."""
     table = firstflash.partitions((panel / "partition_table" / "partition-table.bin").read_bytes())
@@ -129,10 +142,7 @@ def prove(chip, work):
         board.send("id")
         check(board.wait(r'"t":"panel".*"wifi":true', 60) is not None and not board.seen(FAKE_PASS),
               "it holds the Wi-Fi the page's NVS image carried through the probe, and never prints the password")
-        check(not board.seen(CONFIRMED), "and is still on probation")
-        board = restart()                           # a reset on probation, before panel_ota_confirm()
-        back = board.wait(PROBE_UP, 240)
-        check(back is not None and board.seen(loaded.format(ota_1)), "a reset before the panel confirms boots the probe again")
+        board = power_cycle(chip, board, restart, loaded.format(ota_0 if chip != "esp32" else ota_1))
         if chip == "esp32":                         # waiting for a line: one over the cable keeps the image through its restart
             board.send("boot panel")
             board.wait(PANEL_UP[chip], 300)

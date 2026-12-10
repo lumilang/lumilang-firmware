@@ -115,6 +115,7 @@ int panel_setup_line(const panel_config_t *config, char *out, size_t size)
 static bool s_updated;   /* the image is on probation: an update over the air */
 bool panel_ota_unconfirmed(void) { return s_updated; }
 void panel_ota_confirm(void) { s_confirms++; s_updated = false; }
+void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
 void panel_trial_guard_start(void) { s_guard_on = true; s_guard_starts++; }
 void panel_trial_guard_stop(void) { s_guard_on = false; s_guard_stops++; }
 void panel_confirm_wake(void) { s_wakes++; }

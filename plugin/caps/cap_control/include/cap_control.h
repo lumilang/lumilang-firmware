@@ -131,6 +131,11 @@ bool cap_control_env(char *out, size_t n);
 int  cap_control_backlight(void);
 bool cap_control_backlight_set(int level);
 
+/* The owner's word that the running image works (1.21): ends its probation. `reply` gets "confirmed <version>" or
+ * "already confirmed"; false on an image with no core to ask. A transport calls it only from a topic the broker's ACL
+ * keeps to the owner's account, never from the shared control channel. @req OTA-20 */
+bool cap_control_confirm(char *reply, size_t size);
+
 /* {"w","h","dpi","shape","touch","color"}; UI task only, reads LVGL. @req DEV-18 */
 bool cap_control_display(char *out, size_t n);
 
