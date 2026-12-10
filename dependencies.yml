@@ -770,6 +770,7 @@ dependencies:
 # --- downloads and web assets --------------------------------------------------------------------------------------
   download nodejs.org/dist: {source: "https://nodejs.org/dist", license: MIT, why: Node.js for CI runners and labs}
   download github.com/cli/cli: {source: "https://github.com/cli/cli", license: MIT, why: the gh command in the lab and runner images}
+  download github.com/ccache/ccache: {source: "https://github.com/ccache/ccache", license: GPL-3.0-or-later, why: "the compiler cache of the lab and runner images, 4.10 or later for -fcallgraph-info", ships: false}
   download github.com/actions/runner: {source: "https://github.com/actions/runner", license: MIT, why: the self-hosted CI runner}
   download github.com/actions: {source: "https://github.com/actions", license: MIT, why: the actions the lab image caches, covers: [download codeload.github.com/actions]}
   download github.com/actions/python-versions: {source: "https://github.com/actions/python-versions", license: PSF-2.0, why: the CPython that CI's setup-python uses}

@@ -50,7 +50,7 @@ STOP_ACTION = ".github/actions/stop-on-red/action.yml"   # starts `watch`; every
 EXEMPT_BRANCH = "lv-obj-records-poc"   # its pull request runs every step, so every red shows
 # Each job's last setup step: the steps up to it stop at a red one, the steps after it run whatever it said.
 SETUP_UNTIL = {"panel": "Flash, internal RAM and LVGL held to their baselines", "panel-kernels": "./.github/actions/submodules",
-               "lvglcmp": "Take the parked host build tree back (CI-12)"}
+               "lvglcmp": "The host builds go through ccache when the runner has the volume (CI-12)"}
 # A command that is a test: a script named test_*, or one given `check` or `selftest`; `ci_when.py ... -- CMD` runs CMD.
 TEST = re.compile(r"^(?:\[[^]]*\] *\|\| *)?(?:\w+=\S* +)*(?:python3|node|bash)(?: +-\w+)* +(\S+)(?: +(\S+))?")
 STATUS = re.compile(r"\b(?:success|failure|always|cancelled)\(\)")

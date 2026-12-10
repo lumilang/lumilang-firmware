@@ -32,13 +32,17 @@ list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components/board_
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # @req UI-90. PANEL_STACK_GRAPH=1 has every object write its call graph with
 # each function's stack frame (<obj>.ci), which tools/stackbound.py walks to
-# bound a task's worst-case stack. Code generation is unchanged. Not through
-# ccache: a cache hit restores the object and never writes its .ci, so a warm
-# cache leaves the graph with holes (project() is a macro, so this shadows the
-# -DCCACHE_ENABLE idf.py passes).
+# bound a task's worst-case stack. Code generation is unchanged. A ccache hit
+# before 4.10 restores the object without its .ci, so below 4.10 this build
+# skips ccache (project() is a macro, so this shadows idf.py's -DCCACHE_ENABLE);
+# stackbound fails on a missing or stale .ci either way.
 if(DEFINED ENV{PANEL_STACK_GRAPH})
     idf_build_set_property(COMPILE_OPTIONS "-fcallgraph-info=su" APPEND)
-    set(CCACHE_ENABLE OFF)
+    execute_process(COMMAND ccache --version OUTPUT_VARIABLE ccache_banner ERROR_QUIET)
+    string(REGEX MATCH "version ([0-9]+\\.[0-9]+)" ccache_banner "${ccache_banner}")
+    if(NOT CMAKE_MATCH_1 OR CMAKE_MATCH_1 VERSION_LESS 4.10)
+        set(CCACHE_ENABLE OFF)
+    endif()
 endif()
 project(panel)
 include(${CMAKE_CURRENT_LIST_DIR}/../tools/ccache_namespace.cmake)

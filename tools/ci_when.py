@@ -22,8 +22,10 @@ merge commit at HEAD was built on (`merged_onto`).
 `run-perf-gates` when it was pushed runs it whatever the diff, and so does a push, a scheduled run and a dispatch
 (whatever --base says); otherwise the diff decides, as for any step. A decision that crashes runs the step, says so,
 and for --check exits 0: a crash is never read as a skip (CI-12).
+On a pull request, a step its job's look-up step lists that must run by the diff is still skipped when it passed on an
+earlier head on exactly these inputs (tools/ci_verdict.py); otherwise the job's keep step keeps this pass if the job passes.
 --kept DIR: the step builds into DIR, kept on the runner for the next job of any branch; a skip also needs DIR's record
-to say it was built from this checkout's bytes on every path the step reads (tools/ci_kept.py), otherwise it runs.
+to say it was built from this checkout's bytes on every path the step reads, and every DIR to exist (tools/ci_kept.py), otherwise it runs.
 """
 import argparse
 import json
@@ -204,6 +206,19 @@ def decide(options, check):
         return ""
 
 
+def reuse(options):
+    """Why the step need not run on a pull request: it passed on these exact inputs on an earlier head (ci_verdict.py), or ""."""
+    if len(options.step) != 1 or options.performance or options.kept or options.job or options.github_output:
+        return ""
+    try:
+        import ci_verdict
+        base = merged_onto(options.base) if options.base else ""
+    except Exception as error:   # noqa: BLE001 - whatever broke, the step runs
+        print(f"ci_when: the reuse look-up could not start ({type(error).__name__}: {error}), so this step runs", file=sys.stderr)
+        return ""
+    return ci_verdict.reused(options.step[0], {"traced": options.traced, "paths": options.paths, "reads": options.reads}, base)
+
+
 def answer(options, command, reason):
     """Run COMMAND, or say why not; under --check the exit status (or, with --github-output, the run= line) is the answer."""
     where = f"main, the nightly run, a dispatch and the {PERFORMANCE_LABEL} label run it" if options.performance else \
@@ -233,7 +248,7 @@ def main():
         print("ci_when: name a PATH, or --traced with one --step, and a command after --; --kept needs one --step", file=sys.stderr)
         return 2
     options, command = parsed
-    reason = decide(options, command == ["--check"])
+    reason = decide(options, command == ["--check"]) or reuse(options)
     if options.kept:
         import ci_kept
         ci_kept.note(options.step[0], options.kept)   # ran or vouched for: the park step records it

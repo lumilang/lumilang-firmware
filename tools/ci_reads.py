@@ -61,6 +61,10 @@ DECLARED = {
     # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
     "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
     "tools/localgate_scope.py": (),
+    # A step's reuse of an earlier pass (CI-61): what it imports; its strings are step names, patterns and the steps it writes.
+    "tools/ci_verdict.py": ("tools/localgate_scope.py", "tools/ci_workflow.py"),
+    ".github/actions/verdict-look-up/action.yml": ("tools/ci_verdict.py",),
+    ".github/actions/verdict-keep/action.yml": ("tools/ci_verdict.py",),
     # No CI job runs it; localgate_scope imports its step names, and the paths it names are what a lab trace runs.
     "tools/ci_trace.py": ("tools/ci_workflow.py",),
     # The dependency manifest (SEC-6): no build opens it; the files it names are depinventory's.

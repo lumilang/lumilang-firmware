@@ -8,6 +8,8 @@
 The sources are every .part file, concatenated in path order: 00-header.part, then each job's directory
 (NN-job/00-job.part is the job up to `steps:`, the files after it are its steps in name order). A file may end
 anywhere between two steps, or two members of a `parallel:` block. Add a step as a new file between two numbers.
+A line `#@ci-verdict look-up` (after a job's checkout) or `#@ci-verdict keep` (at its end) becomes the steps that let
+the job's steps reuse a pass on identical inputs (tools/ci_verdict.py).
 """
 import argparse
 import sys
@@ -21,8 +23,8 @@ MARKERS = ("<<<<<<< ", ">>>>>>> ")
 FIX = "python3 tools/ci_generate.py resolve"
 
 
-def generate(root=ROOT):
-    """The text of build.yml from the .part files; ValueError names a file that holds a merge conflict marker."""
+def generate_parts(root=ROOT):
+    """The .part files joined, markers unexpanded; ValueError names a file that holds a merge conflict marker."""
     parts = sorted(Path(root, SOURCES).rglob("*.part"), key=lambda part: part.relative_to(root).as_posix())
     if not parts:
         raise ValueError(f"no .part file under {SOURCES}")
@@ -33,6 +35,13 @@ def generate(root=ROOT):
             raise ValueError(f"{part.relative_to(root)} holds an unresolved merge conflict: resolve it, then run `{FIX}`")
         text.append(body)
     return "".join(text)
+
+
+def generate(root=ROOT):
+    """The text of build.yml: the .part files joined, each `#@ci-verdict` marker expanded into its steps (ci_verdict.py)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ci_verdict
+    return ci_verdict.expand(generate_parts(root))
 
 
 def check(root=ROOT):

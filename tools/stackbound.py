@@ -660,8 +660,34 @@ def rom_elf(cfg):
 
 def missing_ci(build):
     """C and C++ sources compiled for a call graph whose .ci is not there: an
-    object restored from a compiler cache writes none."""
+    object restored from a compiler cache before ccache 4.10 writes none."""
     return [src for src, obj in compiled(build) if not obj.with_suffix(".ci").exists()]
+
+
+def compile_seconds(build):
+    """{object path: seconds its last compile took}, from ninja's log (format 5 and later)."""
+    log = Path(build) / ".ninja_log"
+    took = {}
+    for line in log.read_text(errors="replace").splitlines()[1:] if log.exists() else []:
+        fields = line.split("\t")
+        if len(fields) >= 4 and fields[0].isdigit() and fields[1].isdigit():
+            took[os.path.abspath(Path(build) / fields[3])] = (int(fields[1]) - int(fields[0])) / 1000
+    return took
+
+
+def stale_ci(build, slack=2.0):
+    """Sources whose .ci predates the compile that wrote their object: a cache hit that
+    restores no .ci leaves the last build's graph beside a new object. GCC writes the .ci
+    before the assembler writes the object, so the compile's own time is allowed."""
+    took = compile_seconds(build)
+    stale = []
+    for source, object_file in compiled(build):
+        call_graph = object_file.with_suffix(".ci")
+        if object_file.exists() and call_graph.exists():
+            started = object_file.stat().st_mtime - took.get(os.path.abspath(object_file), 0) - slack
+            if call_graph.stat().st_mtime < started:
+                stale.append(source)
+    return stale
 
 
 def graph(build, elf, objdump, cfg):
@@ -673,7 +699,12 @@ def graph(build, elf, objdump, cfg):
     missing = missing_ci(build)
     if missing:
         print(f"stackbound: {len(missing)} objects have no .ci (first: {missing[0]}) - "
-              "built through a compiler cache? A cache hit writes none")
+              "built through a compiler cache? A hit before ccache 4.10 writes none")
+        return None
+    stale = stale_ci(build)
+    if stale:
+        print(f"stackbound: {len(stale)} objects have a .ci older than their compile (first: {stale[0]}) - "
+              "a compiler cache hit that restored the object and not its call graph?")
         return None
     rom = rom_elf(cfg)
     if cfg.get("rom_elf") and not (rom and rom.exists()):
@@ -880,6 +911,34 @@ def selftest_resync():
     return bad
 
 
+def selftest_cache(base):
+    """How many of the checks fail that a compiled object without its .ci, or with an older one, fails `check`."""
+    bad = 0
+    with tempfile.TemporaryDirectory() as build:
+        directory = Path(build)
+        (directory / "compile_commands.json").write_text(json.dumps([{
+            "directory": build, "file": f"{name}.c", "command": f"cc -fcallgraph-info=su -o {name}.c.obj -c {name}.c"}
+            for name in ("a", "b")]))
+        (directory / "a.c.ci").write_text(SELFTEST_CI)
+        (directory / "b.c.ci").write_text("graph: {\n}\n")
+        for name in ("a", "b"):
+            (directory / f"{name}.c.obj").write_bytes(b"")
+        (directory / ".ninja_log").write_text("# ninja log v5\n0\t30000\t0\tb.c.obj\t0\n")   # a 30 s compile
+        now = os.path.getmtime(directory / "b.c.obj")
+        for what, ci_age, want in (
+                ("a .ci written while its object compiled is read", 31, 0),
+                ("a .ci older than its object's compile fails", 33, 2)):
+            os.utime(directory / "b.c.ci", (now - ci_age, now - ci_age))
+            got = check(os.path.relpath(build), None, None, base)   # relative, as CI names it
+            bad += got != want
+            print(f"  {'ok  ' if got == want else 'FAIL'}  {what}")
+        (directory / "b.c.ci").unlink()
+        got = check(build, None, None, base)
+        bad += got != 2
+        print(f"  {'ok  ' if got == 2 else 'FAIL'}  an object compiled for a call graph with no .ci fails")
+    return bad
+
+
 def selftest():
     base = {"context_bytes": 10, "margin": 0.25,
             "tasks": {"t": {"stack": 1000, "root": "a.c:task"}},
@@ -941,6 +1000,7 @@ def selftest():
             got = check(d3, None, None, base)
             bad += got != 0
             print(f"  {'ok  ' if got == 0 else 'FAIL'}  a .ci no compile of this build wrote is not read")
+        bad += selftest_cache(base)
     bad += selftest_stale(base)
     bad += selftest_resync()
     print("stackbound selftest:", "FAIL" if bad else "ok")

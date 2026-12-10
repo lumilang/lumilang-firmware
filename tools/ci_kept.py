@@ -61,6 +61,9 @@ def files(trees):
 
 def mismatch(step, trees, reads):
     """Why TREES do not hold what `step` builds from this checkout, or "" when they do; `reads(path)` says what it reads."""
+    absent = [tree for tree in trees if not Path(tree).is_dir()]
+    if absent:
+        return f"{' '.join(absent)} is not on this runner (a fresh workspace keeps no tree)"
     try:
         record = json.loads(record_file(trees, step).read_text())
     except (OSError, ValueError):

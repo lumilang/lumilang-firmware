@@ -189,6 +189,13 @@ def kept_cases():
         yield ("--kept: a failed job drops the record: runs", job(head, Path(scratch, "t4")),
                lambda status, out: status == 0 and "no record" in out)
         yield ("--kept without --step: exits 2", run(head, ["src/"], directory=scratch, kept=["out"]), lambda status, out: status == 2)
+        def both(notes):   # a step that builds into out/ and reads lib/, which no job on this runner made
+            return run(head, ["src/"], "--check", step="j/build", directory=scratch, both=True,
+                       environment={"RUNNER_TEMP": str(notes)}, kept=["out", "lib"])
+        both(Path(scratch, "t5"))
+        park(Path(scratch, "t5"))   # a record of this checkout that holds lib/ as absent
+        yield ("--kept: a tree not on this runner, though its record says so too: runs, says why", both(Path(scratch, "t6")),
+               lambda status, out: status == 0 and "lib is not on this runner" in out)
 
 
 def performance_cases(head):
@@ -229,6 +236,67 @@ def crash_cases(head):
            lambda status, out: status == 0 and "ran" in out.splitlines())
 
 
+def reuse_cases():
+    """On a pull request a step that passed on these exact inputs reports that pass (ci_verdict.py); a read changed since,
+    a producer's read changed, a failed cache look-up, or a push runs it."""
+    step = "logic/Plugin logic"
+    with tempfile.TemporaryDirectory(prefix="ci-when-reuse-") as scratch:
+        git_in(scratch, "init", "-q")
+        first = commit_file(scratch, "x/a", "1")
+        commit_file(scratch, "p/a", "1")
+        runner_temporary = Path(scratch, "temp")
+        verdicts = runner_temporary / "ci-verdict"
+        context = {"job": "logic", "matrix": "null", "runner": "r", "run": "RUN-1", "job_url": "JOB-1",
+                   "steps": {"Plugin logic": ["logic/Producer"]}, "producers": {"logic/Producer": {"traced": False, "paths": ["p/"], "reads": []}}}
+        verdicts.mkdir(parents=True)
+        (verdicts / "context.json").write_text(json.dumps(context))
+        pull = {"RUNNER_TEMP": str(runner_temporary), "GITHUB_EVENT_NAME": "pull_request"}
+
+        def again(environment=pull, base=""):
+            return run(base, ["x/"], step=step, directory=scratch, environment=environment, both=True)
+
+        def keep():
+            """What the keep step does after a job that passed: the pending passes become the restored file."""
+            records = {json.loads(path.read_text())["step"]: json.loads(path.read_text()) for path in (verdicts / "pending").glob("*.json")}
+            (verdicts / "kept").mkdir(exist_ok=True)
+            (verdicts / "kept" / "bundle.json").write_text(json.dumps({"steps": records}))
+            for path in (verdicts / "pending").glob("*.json"):
+                path.unlink()
+
+        yield "reuse: nothing kept yet, so it runs", again(), lambda status, out: out.splitlines()[0] == "ran"
+        keep()
+        yield "reuse: the same inputs on the next head report the kept pass", again(), \
+            lambda status, out: out.startswith("skipped: it passed on these exact inputs in RUN-1")
+        commit_file(scratch, "elsewhere", "1")
+        commit_file(scratch, "tools/ci_unrelated.py", "1")
+        yield "reuse: a file it does not read changed, a CI tool outside the gate too, so it still reports the pass", again(), \
+            lambda status, out: out.startswith("skipped: it passed")
+        commit_file(scratch, "tools/ci_when.py", "1")
+        yield "reuse: the gate's own code changed, so it runs", again(), lambda status, out: out.splitlines()[0] == "ran"
+        keep()
+        second = commit_file(scratch, "x/a", "2")
+        yield "reuse: a file it reads changed, so it runs", again(), lambda status, out: out.splitlines()[0] == "ran"
+        keep()
+        commit_file(scratch, "p/a", "2")
+        yield "reuse: a producer before it read a changed file, so it runs", again(), lambda status, out: out.splitlines()[0] == "ran"
+        keep()
+        yield "reuse: kept again, it reports the pass", again(), lambda status, out: out.startswith("skipped: it passed")
+        commit_file(scratch, "x/b", "1")
+        yield "reuse: against a base its reads differ from, it runs", again(base=first), lambda status, out: out.splitlines()[0] == "ran"
+        keep()
+        yield "reuse: the same base again reports the pass", again(base=first), lambda status, out: out.startswith("skipped: it passed")
+        yield "reuse: a base whose reads differ from the kept one runs it", again(base=second), lambda status, out: out.splitlines()[0] == "ran"
+        keep()
+        yield "reuse: kept on that base, it reports the pass", again(base=second), lambda status, out: out.startswith("skipped: it passed")
+        yield "reuse: a push never reads a kept pass", again({**pull, "GITHUB_EVENT_NAME": "push"}, base=second), \
+            lambda status, out: out.splitlines()[0] == "ran"
+        (verdicts / "kept" / "bundle.json").write_text("")
+        yield "reuse: a failed cache look-up (nothing restored) runs it", again(base=second), lambda status, out: out.splitlines()[0] == "ran"
+    yield ("ci_verdict, which keeps and reads the passes, is shown able to fail",
+           (subprocess.run([sys.executable, str(ROOT / "tools/ci_verdict.py"), "selftest"], capture_output=True, text=True).returncode, ""),
+           lambda status, out: status == 0)
+
+
 def git(*args):
     r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT)
     return r.stdout.split() if r.returncode == 0 else []
@@ -251,6 +319,7 @@ cases += list(kept_cases())
 cases += list(reads_cases())
 cases += list(performance_cases(head))
 cases += list(crash_cases(head))
+cases += list(reuse_cases())
 TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
 cases += [("--check on a diff outside its traced reads: exits 1, says why", run(head, [], "--check", step=TRACED, traced=True),
            lambda status, out: status == 1 and out.startswith("skipped:")),
