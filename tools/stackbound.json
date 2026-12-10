@@ -536,7 +536,7 @@
     "lumilang.c:tree_draw": {
       "depth": 14,
       "bytes": 320,
-      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, 208 B, a scaled look's adds tree_draw_layered's 112 B (320 B); every rect, label, ring and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level, and so does the cached copy's draw (tree_copy_show 224 B), which with cache_draw 144 B and tree_copy_draw 48 B is open once on a path, not once a level (`reentry` below). Inlined, a level was 384 B plain and 576 B through a copy (esp32s3 ship build, 2026-11-17). A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
+      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused by the build (tree_add) and a record's children draw one level under it. A plain level is tree_draw's frame, 208 B, a scaled look's adds tree_draw_layered's 112 B (320 B); every rect, label, ring and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level, and so does the cached copy's draw (tree_copy_show 224 B), which with cache_draw 144 B and tree_copy_draw 48 B is open once on a path, not once a level (`reentry` below). Inlined, a level was 384 B plain and 576 B through a copy (esp32s3 ship build, 2026-11-17). A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
     },
     "lumilang.c:tree_layout": {
       "depth": 14,
@@ -551,12 +551,12 @@
     "lumilang.c:tree_add_child": {
       "depth": 14,
       "bytes": 464,
-      "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child 128 B -> tree_add 64 B -> tree_children 96 B -> tree_add_rows 176 B once a document level (cost_walk refuses deeper at load); a repeat's children are one direct tree_add_child call inside the level its repeat counts (esp32s3 ship build, 2026-11-17)."
+      "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child 128 B -> tree_add 80 B -> tree_children 96 B -> tree_add_rows 160 B once a document level (tree_add refuses deeper, its instance hops counted in the leaf tree_level_enter); a repeat's children are one direct tree_add_child call inside the level its repeat counts (esp32s3 lumilang.c with the ship build's flags, 2026-12-08)."
     },
     "lumilang.c:tree_walk": {
       "depth": 14,
       "bytes": 96,
-      "why": "LUMILANG_MAX_DEPTH levels of the walk before a build over the document's nodes, an instance read as its definition's root, one level as cost_walk counts it; a node's own keys are read off the recursion (tree_walk_own, a leaf)."
+      "why": "LUMILANG_MAX_DEPTH levels of the walk before a build over the document's nodes, an instance read as its definition's root, one level as tree_add counts it; a node's own keys are read off the recursion (tree_walk_own, a leaf)."
     },
     "lumilang.c:tree_shift": {
       "depth": 14,

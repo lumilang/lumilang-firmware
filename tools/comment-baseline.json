@@ -38,187 +38,187 @@
   },
   ".github/actions/os-host-tier/action.yml::083e5bbf86": {
    "file": ".github/actions/os-host-tier/action.yml",
-   "line": 26,
+   "line": 19,
    "lines": 13,
    "words": 138
   },
   ".github/actions/os-host-tier/action.yml::71431abd1a": {
    "file": ".github/actions/os-host-tier/action.yml",
-   "line": 168,
+   "line": 123,
    "lines": 13,
    "words": 142
   },
   ".github/actions/os-host-tier/action.yml::74c96e7a37": {
    "file": ".github/actions/os-host-tier/action.yml",
-   "line": 193,
+   "line": 144,
    "lines": 13,
    "words": 142
   },
   ".github/workflows/build.yml::03cbd1ddff": {
    "file": ".github/workflows/build.yml",
-   "line": 1040,
+   "line": 1021,
    "lines": 25,
    "words": 244
   },
   ".github/workflows/build.yml::0970e52391": {
    "file": ".github/workflows/build.yml",
-   "line": 498,
+   "line": 523,
    "lines": 63,
    "words": 580
   },
   ".github/workflows/build.yml::0d146eb384": {
    "file": ".github/workflows/build.yml",
-   "line": 3702,
+   "line": 3952,
    "lines": 14,
    "words": 133
   },
   ".github/workflows/build.yml::144e914255": {
    "file": ".github/workflows/build.yml",
-   "line": 160,
+   "line": 164,
    "lines": 18,
    "words": 181
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 6226,
+   "line": 6551,
    "lines": 18,
    "words": 167
   },
   ".github/workflows/build.yml::1da3d9a121": {
    "file": ".github/workflows/build.yml",
-   "line": 343,
+   "line": 363,
    "lines": 8,
    "words": 106
   },
   ".github/workflows/build.yml::3184036df6": {
    "file": ".github/workflows/build.yml",
-   "line": 5514,
+   "line": 5805,
    "lines": 17,
    "words": 166
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 6071,
+   "line": 6382,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::3d6e854998": {
    "file": ".github/workflows/build.yml",
-   "line": 595,
+   "line": 620,
    "lines": 38,
    "words": 370
   },
   ".github/workflows/build.yml::4caaf4272e": {
    "file": ".github/workflows/build.yml",
-   "line": 1678,
+   "line": 1833,
    "lines": 11,
    "words": 116
   },
   ".github/workflows/build.yml::5897ec26dc": {
    "file": ".github/workflows/build.yml",
-   "line": 1382,
+   "line": 1523,
    "lines": 19,
    "words": 239
   },
   ".github/workflows/build.yml::5bb3e3d879": {
    "file": ".github/workflows/build.yml",
-   "line": 4773,
+   "line": 5047,
    "lines": 15,
    "words": 168
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 5313,
+   "line": 5610,
    "lines": 9,
    "words": 106
   },
   ".github/workflows/build.yml::6b65e2db91": {
    "file": ".github/workflows/build.yml",
-   "line": 959,
+   "line": 940,
    "lines": 24,
    "words": 229
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 6104,
+   "line": 6415,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 6021,
+   "line": 6332,
    "lines": 15,
    "words": 137
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 6000,
+   "line": 6311,
    "lines": 20,
    "words": 213
   },
   ".github/workflows/build.yml::9bb7c29840": {
    "file": ".github/workflows/build.yml",
-   "line": 227,
+   "line": 230,
    "lines": 22,
    "words": 256
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 3286,
+   "line": 3464,
    "lines": 12,
    "words": 129
   },
   ".github/workflows/build.yml::bb082fc8f7": {
    "file": ".github/workflows/build.yml",
-   "line": 948,
+   "line": 929,
    "lines": 9,
    "words": 101
   },
   ".github/workflows/build.yml::bf8720566b": {
    "file": ".github/workflows/build.yml",
-   "line": 3371,
+   "line": 3550,
    "lines": 29,
    "words": 296
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 5460,
+   "line": 5751,
    "lines": 14,
    "words": 181
   },
   ".github/workflows/build.yml::c31152348c": {
    "file": ".github/workflows/build.yml",
-   "line": 2272,
+   "line": 2427,
    "lines": 11,
    "words": 121
   },
   ".github/workflows/build.yml::c4667fb213": {
    "file": ".github/workflows/build.yml",
-   "line": 1024,
+   "line": 1005,
    "lines": 12,
    "words": 114
   },
   ".github/workflows/build.yml::ea424a278b": {
    "file": ".github/workflows/build.yml",
-   "line": 5193,
+   "line": 5490,
    "lines": 41,
    "words": 432
   },
   ".github/workflows/build.yml::ed788d65f7": {
    "file": ".github/workflows/build.yml",
-   "line": 301,
+   "line": 308,
    "lines": 10,
    "words": 133
   },
   ".github/workflows/build.yml::fd4839730e": {
    "file": ".github/workflows/build.yml",
-   "line": 566,
+   "line": 591,
    "lines": 10,
    "words": 106
   },
   ".github/workflows/build.yml::fe971d995f": {
    "file": ".github/workflows/build.yml",
-   "line": 268,
+   "line": 275,
    "lines": 22,
    "words": 234
   },
@@ -248,13 +248,13 @@
   },
   "android/native/android_os.c::6fc34bbfe5": {
    "file": "android/native/android_os.c",
-   "line": 189,
+   "line": 195,
    "lines": 7,
    "words": 101
   },
   "android/native/android_os.c::93982cc672": {
    "file": "android/native/android_os.c",
-   "line": 439,
+   "line": 445,
    "lines": 14,
    "words": 111
   },
@@ -329,12 +329,6 @@
    "line": 101,
    "lines": 37,
    "words": 403
-  },
-  "lumilang/include/lumilang.h::b8a5e67824": {
-   "file": "lumilang/include/lumilang.h",
-   "line": 293,
-   "lines": 30,
-   "words": 337
   },
   "lumilang/include/lumilang_fonts.h::484e1fd117": {
    "file": "lumilang/include/lumilang_fonts.h",
@@ -476,13 +470,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::35d3e46b6a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 224,
+   "line": 241,
    "lines": 20,
    "words": 200
   },
   "k8s/esp32-lab/lab-template.yml::fef22e59a4": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 213,
+   "line": 230,
    "lines": 10,
    "words": 103
   },
@@ -500,19 +494,19 @@
   },
   "panel/components/plug/include/plug.h::21e33ea324": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 354,
+   "line": 368,
    "lines": 9,
    "words": 109
   },
   "panel/components/plug/include/plug.h::6258303a2d": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 576,
+   "line": 594,
    "lines": 11,
    "words": 107
   },
   "panel/components/plug/include/plug.h::6e39e139f0": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 642,
+   "line": 660,
    "lines": 24,
    "words": 261
   },
@@ -530,31 +524,31 @@
   },
   "panel/components/plug/include/plug.h::7e9b40fc6f": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 705,
+   "line": 723,
    "lines": 19,
    "words": 203
   },
   "panel/components/plug/include/plug.h::83fc9990fa": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 727,
+   "line": 745,
    "lines": 13,
    "words": 157
   },
   "panel/components/plug/include/plug.h::8ebe109f58": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 512,
+   "line": 530,
    "lines": 31,
    "words": 313
   },
   "panel/components/plug/include/plug.h::b19a4abe99": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 266,
+   "line": 272,
    "lines": 13,
    "words": 149
   },
   "panel/components/plug/include/plug.h::b74fcf5258": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 667,
+   "line": 685,
    "lines": 19,
    "words": 209
   },
@@ -566,19 +560,19 @@
   },
   "panel/components/plug/include/plug.h::f32c8a1225": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 613,
+   "line": 631,
    "lines": 18,
    "words": 199
   },
   "panel/components/plug/plug.c::1b38236b24": {
    "file": "panel/components/plug/plug.c",
-   "line": 1038,
+   "line": 1101,
    "lines": 8,
    "words": 107
   },
   "panel/components/plug/plug.c::2032c597a0": {
    "file": "panel/components/plug/plug.c",
-   "line": 565,
+   "line": 588,
    "lines": 12,
    "words": 114
   },
@@ -590,7 +584,7 @@
   },
   "panel/components/plug/plug.c::6f54d5931e": {
    "file": "panel/components/plug/plug.c",
-   "line": 1078,
+   "line": 1141,
    "lines": 35,
    "words": 365
   },
@@ -950,37 +944,37 @@
   },
   "panel/main/main.c::03336725f6": {
    "file": "panel/main/main.c",
-   "line": 522,
+   "line": 524,
    "lines": 8,
    "words": 109
   },
   "panel/main/main.c::5f1f8f5cf9": {
    "file": "panel/main/main.c",
-   "line": 259,
+   "line": 260,
    "lines": 13,
    "words": 178
   },
   "panel/main/main.c::cb88583233": {
    "file": "panel/main/main.c",
-   "line": 617,
+   "line": 619,
    "lines": 15,
    "words": 184
   },
   "panel/main/main.c::d12310156c": {
    "file": "panel/main/main.c",
-   "line": 713,
+   "line": 715,
    "lines": 14,
    "words": 145
   },
   "panel/main/main.c::d9a9a62e3e": {
    "file": "panel/main/main.c",
-   "line": 883,
+   "line": 885,
    "lines": 11,
    "words": 128
   },
   "panel/main/main.c::da0d1bedee": {
    "file": "panel/main/main.c",
-   "line": 645,
+   "line": 647,
    "lines": 10,
    "words": 142
   },
@@ -1610,7 +1604,7 @@
   },
   "panel/test/test_pluginfs.c::9df9b99047": {
    "file": "panel/test/test_pluginfs.c",
-   "line": 1035,
+   "line": 1039,
    "lines": 14,
    "words": 170
   },
@@ -2438,7 +2432,7 @@
   },
   "plugin/host/platform/fake_platform_reset.c::6c6e10d391": {
    "file": "plugin/host/platform/fake_platform_reset.c",
-   "line": 68,
+   "line": 73,
    "lines": 14,
    "words": 112
   },
@@ -2450,7 +2444,7 @@
   },
   "plugin/host/platform/fake_platform_reset.c::e21f08a87a": {
    "file": "plugin/host/platform/fake_platform_reset.c",
-   "line": 96,
+   "line": 101,
    "lines": 15,
    "words": 134
   },
@@ -3098,49 +3092,49 @@
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::183cbe1f9c": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 750,
+   "line": 765,
    "lines": 9,
    "words": 125
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::36c182f5d1": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 879,
+   "line": 894,
    "lines": 11,
    "words": 102
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::7d6cdcd6de": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 54,
+   "line": 53,
    "lines": 8,
    "words": 108
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::8aecca6b3b": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 237,
+   "line": 257,
    "lines": 11,
    "words": 114
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::95f8f4506b": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 1012,
+   "line": 1031,
    "lines": 9,
    "words": 112
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::b6847413b5": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 611,
+   "line": 626,
    "lines": 15,
    "words": 173
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::c20a58e3e2": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 1068,
+   "line": 1092,
    "lines": 19,
    "words": 182
   },
   "plugin/plugins/plugin-manager/plugin_manager.c::ced40ff6cc": {
    "file": "plugin/plugins/plugin-manager/plugin_manager.c",
-   "line": 192,
+   "line": 214,
    "lines": 9,
    "words": 115
   },
@@ -3326,49 +3320,49 @@
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::01abbccfd5": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 281,
+   "line": 280,
    "lines": 36,
    "words": 398
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::2a56f52164": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 327,
+   "line": 324,
    "lines": 19,
    "words": 209
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::3046302137": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 372,
+   "line": 369,
    "lines": 9,
    "words": 106
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::415dd044fd": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 1056,
+   "line": 1053,
    "lines": 11,
    "words": 132
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::44e949c0ef": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 1290,
+   "line": 1269,
    "lines": 9,
    "words": 113
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::bad7e693d0": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 480,
+   "line": 477,
    "lines": 16,
    "words": 191
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::be334d8c42": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 880,
+   "line": 877,
    "lines": 12,
    "words": 139
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::c128386c17": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 267,
+   "line": 266,
    "lines": 10,
    "words": 132
   },
@@ -3380,7 +3374,7 @@
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::db945246b8": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 1509,
+   "line": 1488,
    "lines": 17,
    "words": 193
   },
@@ -3452,19 +3446,19 @@
   },
   "plugin/plugins/sonos-remote/sonos_remote.c::87a4300b15": {
    "file": "plugin/plugins/sonos-remote/sonos_remote.c",
-   "line": 616,
+   "line": 592,
    "lines": 21,
    "words": 263
   },
   "plugin/plugins/sonos-remote/sonos_remote.c::a1a45a952a": {
    "file": "plugin/plugins/sonos-remote/sonos_remote.c",
-   "line": 168,
+   "line": 166,
    "lines": 15,
    "words": 198
   },
   "plugin/plugins/sonos-remote/sonos_remote.c::a69a19d78d": {
    "file": "plugin/plugins/sonos-remote/sonos_remote.c",
-   "line": 499,
+   "line": 473,
    "lines": 11,
    "words": 114
   },
@@ -4238,6 +4232,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5194,
+ "measured": 5189,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

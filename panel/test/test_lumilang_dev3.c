@@ -720,6 +720,37 @@ static void a_render_reports_its_depth(void)
     else passed();
 }
 
+/* `levels` columns nested, the innermost holding a label; with `repeat`, the label stands in a repeat, a level more. */
+static const char *nested(int levels, bool repeat)
+{
+    static char doc[2048];
+    int at = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":");
+    for (int level = 0; level < levels; level++) at += snprintf(doc + at, sizeof doc - (size_t) at, "{\"type\":\"col\",\"children\":[");
+    at += snprintf(doc + at, sizeof doc - (size_t) at, repeat ? "{\"type\":\"repeat\",\"count\":2,\"children\":[{\"type\":\"text\",\"text\":\"x\"}]}"
+                                                              : "{\"type\":\"text\",\"text\":\"x\"}");
+    for (int level = 0; level < levels; level++) at += snprintf(doc + at, sizeof doc - (size_t) at, "]}");
+    snprintf(doc + at, sizeof doc - (size_t) at, "}");
+    return doc;
+}
+
+/* @req DEV-21 @req CAP-1 */
+static void the_build_refuses_past_the_depth_limit_and_keeps_the_screen(void)
+{
+    lumilang_report_t report;
+    world();
+    esp_err_t at_limit = lumilang_load(nested(LUMILANG_MAX_DEPTH - 1, false), NULL, &report);
+    int depth = report.depth;
+    uint64_t up = lumilang_doc_id();
+    esp_err_t past = lumilang_load(nested(LUMILANG_MAX_DEPTH, false), NULL, &report);
+    esp_err_t repeated = lumilang_load(nested(LUMILANG_MAX_DEPTH - 1, true), NULL, &report);
+    esp_err_t repeated_fits = lumilang_load(nested(LUMILANG_MAX_DEPTH - 2, true), NULL, &report);
+    start("the build takes LUMILANG_MAX_DEPTH widget levels, refuses one more, a repeat counting as one, and keeps the screen");
+    if (at_limit != ESP_OK || depth != LUMILANG_MAX_DEPTH || past != ESP_ERR_INVALID_SIZE || repeated != ESP_ERR_INVALID_SIZE || repeated_fits != ESP_OK || !up)
+        broke("%d levels %s reporting depth %d, one more %s, a repeat at the limit %s, a repeat under it %s.", LUMILANG_MAX_DEPTH,
+              esp_err_to_name(at_limit), depth, esp_err_to_name(past), esp_err_to_name(repeated), esp_err_to_name(repeated_fits));
+    else passed();
+}
+
 /* @req UI-20 */
 static void the_overlay_takes_a_state_without_a_load(void)
 {
@@ -1334,6 +1365,7 @@ int main(void)
     a_layer_goes_with_its_screens_document();
     a_layer_load_leaves_the_screens_patch_recording();
     a_render_reports_its_depth();
+    the_build_refuses_past_the_depth_limit_and_keeps_the_screen();
     the_overlay_takes_a_state_without_a_load();
     a_layer_patch_moves_only_the_keys_it_names();
     a_layer_patch_reads_its_looks_in_its_own_state();

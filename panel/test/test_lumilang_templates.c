@@ -159,11 +159,13 @@ static int ceiling(const char *doc, const char *st)
     int lo = 1, hi = 2048;
     world();
     lumilang_set_max_nodes(hi);
+    s_n_reads = 0;   /* a build under a ceiling reads state until the record past it: each traced from the start */
     if (lumilang_load(doc, st, &rep) != ESP_OK) return -1;
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         world();
         lumilang_set_max_nodes(mid);
+        s_n_reads = 0;
         if (lumilang_load(doc, st, &rep) == ESP_OK) hi = mid;
         else lo = mid + 1;
     }

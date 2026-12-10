@@ -2,8 +2,6 @@
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
 forward: bound_group
-forward: cost_node
-forward: cost_walk
 forward: expr_reads_in
 forward: focus_return
 forward: focus_want

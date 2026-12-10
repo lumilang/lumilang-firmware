@@ -212,7 +212,7 @@ CONFIG_LV_USE_CLIB_STRING=y
 # tags, and LV_USE_ASSERT is a new 9.6.0 master switch for the others).
 # Explicit now rather than riding a silent default flip. Real: LVGL's own
 # allocations (draw buffers, the style cache) are not covered by
-# lumilang.c's budget_check() pre-check (CAP-1), so LV_ASSERT_MALLOC's loud
+# lumilang.c's pool_room() check before a load (CAP-1), so LV_ASSERT_MALLOC's loud
 # halt-on-OOM stays the backstop for those, not a silent NULL.
 CONFIG_LV_USE_ASSERT=y
 CONFIG_LV_USE_ASSERT_NULL=y

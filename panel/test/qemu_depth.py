@@ -63,7 +63,7 @@ def push(doc, timeout=60.0):
     """LUMILANG `doc`; its @@LUMILANG reply as a dict, and the console text after it."""
     off = espsim.log_size()
     espsim.send("LUMILANG " + json.dumps(doc, separators=(",", ":")))
-    said = espsim.wait_for(r"@@LUMILANG ", off, timeout) or ""
+    said = espsim.wait_for(r"@@LUMILANG \{.*\}", off, timeout) or ""   # the whole line: the answer is read out of it
     m = re.search(r"@@LUMILANG (\{.*\})", said)
     return (json.loads(m[1]) if m else None), said
 
@@ -74,15 +74,19 @@ def alive():
     return bool(espsim.wait_for(r"@@HERE", off, 10.0))
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--no-build", action="store_true", help="boot the last build")
-    a = ap.parse_args()
-    if not a.no_build:
+def boot(description):
+    """The launcher image built (unless --no-build) and booted in the emulator."""
+    parser = argparse.ArgumentParser(description=description.split("\n\n")[0])
+    parser.add_argument("--no-build", action="store_true", help="boot the last build")
+    if not parser.parse_args().no_build:
         subprocess.run(["espsim", "build", "launcher"], check=True)
     subprocess.run(["espsim", "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # none may be running
     subprocess.run(["espsim", "start"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["espsim", "wait-boot", "--timeout", "120"], check=True, stdout=subprocess.DEVNULL)
+
+
+def main():
+    boot(__doc__)
 
     r, said = push(chain(4, 6, {"type": "polygon"}))
     check(r is not None and not r["ok"] and "F66" in said, "4 nested instances of 6 boxes are refused (F66), no overflow")

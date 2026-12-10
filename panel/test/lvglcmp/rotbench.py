@@ -152,7 +152,7 @@ def _render(render_binary, doc, tick, *more):
     """render's stdout; Refused when the build refuses the document, else the run ends saying why."""
     argv = rate.render_argv(render_binary, doc, SPIN_STATE, tick) + list(more)
     done = subprocess.run(argv, capture_output=True, text=True)
-    refusal = re.search(r"refusing a .*?: (\S+) in this records-only build", done.stderr)
+    refusal = re.search(r"refusing the document: (\S+) in this records-only build", done.stderr)
     if refusal:
         raise Refused(refusal.group(1))
     if done.returncode:

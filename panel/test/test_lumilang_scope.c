@@ -17,7 +17,6 @@
 int lumilang_scope_debug(const luminode_doc_t *d, const luminode_doc_t *state, unsigned at,
                       const char *name, char *out, size_t cap);
 int lumilang_scope_depth(const luminode_doc_t *d);
-int lumilang_doc_depth(const luminode_doc_t *d);
 
 static const char *DOC_TWO =
     "{\"lumilang\":1,\"id\":\"t\",\"components\":{"
@@ -240,9 +239,8 @@ static void fixtures(void)
         if (f) { fwrite(dump, 1, (size_t) w, f); fclose(f); }
         else { printf("  FAIL  %s: no scopes (%d)\n", path, w); fails++; }
         snprintf(out, sizeof out, "%s/%u.depth", dir, nth++);   /* by position: two documents can share a name @req DEV-21 */
-        if ((f = fopen(out, "wb"))) {   /* -1 -1: it did not parse, which the comparison reports */
-            if (d) fprintf(f, "%d %d\n", lumilang_scope_depth(d), lumilang_doc_depth(d));
-            else fprintf(f, "-1 -1\n");
+        if ((f = fopen(out, "wb"))) {
+            fprintf(f, "%d\n", d ? lumilang_scope_depth(d) : -1);   /* -1: it did not parse, which the comparison reports */
             fclose(f);
         }
         luminode_free(d);

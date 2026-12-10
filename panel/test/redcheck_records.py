@@ -30,7 +30,7 @@ TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.
 STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
-REPORT, DISPLAY, BUDGET = (ENGINE / name for name in ("lumilang_report.inc", "lumilang_display.inc", "lumilang_budget.inc"))
+REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc"
 SHAPES, SCENE, TREE_ISLAND = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc", ENGINE / "lumilang_tree_island.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
@@ -711,16 +711,16 @@ MUTATIONS = {
     ],
     "test_lumilang_oom": [
         ("a document with room builds", "with room, the big document builds", [
-            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark && nodes < 0) return LUMILANG_OK;")]),
+            (LUMILANG, "    if (s_memory_refused == mark) return LUMILANG_OK;", "    if (s_memory_refused == mark && 0) return LUMILANG_OK;")]),
         ("the reserve is never touched", "refused for memory, the reserve never touched", [
             (LUMINODE, "    size_t want = n + LUMINODE_HEAP_RESERVE, free_now", "    size_t want = n, free_now")]),
         ("a refusal does not stick", "with the memory back, the same document builds", [
-            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark && !s_mem_refused) return LUMILANG_OK;")]),
+            (LUMILANG, "    if (s_memory_refused == mark) return LUMILANG_OK;", "    if (s_memory_refused == mark && !s_memory_refused) return LUMILANG_OK;")]),
         ("a failed allocation refuses the document", "failed in turn, refuses the document whole", [
-            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark || nodes > 1) return LUMILANG_OK;")]),
-        ("a sheet short of memory is refused", "a sheet is refused the same", [
-            (LUMILANG, "        style_ground(parent);\n        parsed_free(p);\n        return err;",
-             "        style_ground(parent);\n        (void) p;\n        return err;")]),
+            (LUMILANG, "    if (s_memory_refused == mark) return LUMILANG_OK;", "    if (s_memory_refused == mark || 1) return LUMILANG_OK;")]),
+        ("a sheet short of memory is refused", "a layer is refused the same", [
+            (LUMILANG, "        tree_layers_drop();   /* never records pointing into the document freed next */\n        parsed_free(&p);",
+             "        tree_layers_drop();   /* never records pointing into the document freed next */\n        (void) p;")]),
     ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [
@@ -781,9 +781,6 @@ MUTATIONS = {
         ("the written-out document nests at most 32", "and one a level deeper is refused", [
             (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
-        ("a widget nests as deep as lumilangcheck counts it", "cost_walk()'s widget depth is lumilangcheck's widgetDepth()", [
-            (BUDGET, "    if (++s_cost_depth > s_cost_most) s_cost_most = s_cost_depth;",
-             "    if (++s_cost_depth > s_cost_most) s_cost_most = s_cost_depth + 1;")]),
         ("at most 12 files name a component scope", "file(s) name a component scope (at most", [
             (MATH, "#ifndef LUMILANG_MATH_H\n", "#ifndef LUMILANG_MATH_H\n/* lumis_build() */\n")]),
         ("at most 5 places read a state name", "lumis_state call(s) (at most", [
@@ -1083,8 +1080,13 @@ MUTATIONS = {
             (LUMILANG, '    sheet_clear(parent, true);\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);',
              '    sheet_clear(parent, true);\n    s_fp_describes_screen = false;\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);')]),
         ('a render reports its depth', 'a render reports the widget levels the document nests', [
-            (LUMILANG, '    report->depth = parsed->depth;',
-             '    report->depth = parsed->depth / 4;')]),
+            (LUMILANG, '    report->depth = s_tree_deepest;',
+             '    report->depth = s_tree_deepest / 4;')]),
+        ('the build holds the depth limit', 'the build takes LUMILANG_MAX_DEPTH widget levels, refuses one more, a repeat counting as one, and keeps the screen', [
+            (TREE_BUILD, '    if (s_tree_depth > LUMILANG_MAX_DEPTH) {', '    if (s_tree_depth > LUMILANG_MAX_DEPTH + 1) {')]),
+        ('a repeat is a level', 'the build takes LUMILANG_MAX_DEPTH widget levels, refuses one more, a repeat counting as one, and keeps the screen', [
+            (TREE_SHAPES, '        s_tree_depth++;   /* a repeat is a level of LUMILANG_MAX_DEPTH, as lumilangcheck counts it */', '        /* a repeat is a level of LUMILANG_MAX_DEPTH, as lumilangcheck counts it */'),
+            (TREE_SHAPES, '        s_tree_depth--;\n        return copied;', '        return copied;')]),
         ('a foreign screen is refused', 'lumilang_patch() refuses a screen lumilang_load() did not build', [
             (LUMILANG, '    if (!retained_up() || s_doc_local) return LUMILANG_ERR_INVALID_STATE;',
              '    if (s_doc_local) return LUMILANG_ERR_INVALID_STATE;')]),
