@@ -949,14 +949,21 @@ static void sha_of(const char *source, uint8_t digest[32])
     python_dev_sha256(source, strlen(source), digest);
 }
 
-/* The renderer's frame timer, as lumilang_python.inc runs it, until `key` reads `literal` or `ms` pass. */
-static bool frames_until(const char *key, const char *literal, uint32_t ms)
+/* The renderer's frame timer, as lumilang_python.inc runs it, until `key` reads `literal` or `ms` pass; with `ended_is_no`,
+ * an app that ended (a compile out of heap) answers no at once. Its writes count as running until they are applied. */
+static bool frames_until_unless(const char *key, const char *literal, uint32_t ms, bool ended_is_no)
 {
     for (uint32_t began = python_dev_now_ms(); python_dev_now_ms() - began < ms; python_dev_sleep_ms(1)) {
         cap_python_tick(python_dev_now_ms());
         if (!strcmp(literal_of(key), literal)) return true;
+        if (ended_is_no && !cap_python_running()) return false;
     }
     return false;
+}
+
+static bool frames_until(const char *key, const char *literal, uint32_t ms)
+{
+    return frames_until_unless(key, literal, ms, false);
 }
 
 static bool app_gone(uint32_t ms)
@@ -1057,7 +1064,7 @@ static void case_app(void)
         fake_set("compiled", "0");
         cap_python_lend_network(digest);
         bool started = cap_python_start(heavy, strlen(heavy));
-        if (started && frames_until("compiled", "1", 2000)) {
+        if (started && frames_until_unless("compiled", "1", 2000, true)) {
             compiled++;
             cap_python_stop();
         }

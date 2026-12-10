@@ -1974,6 +1974,7 @@ learns
 leaves
 leaving
 leftover
+leg
 lends
 lengths
 lent
@@ -3856,6 +3857,7 @@ treated
 treating
 treats
 trees
+triage
 trials
 triangles
 tricks

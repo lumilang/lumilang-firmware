@@ -23,8 +23,8 @@ tools/benchcache.py's store by the booted image's bytes and QEMU's own (`--no-ca
 import argparse
 import hashlib
 import json
+import os
 import re
-import resource
 import shutil
 import statistics
 import struct
@@ -98,21 +98,32 @@ def boot(image, timeout):
     finally:
         timer.cancel()
         process.terminate()
-        try:
-            process.wait(30)
-        except subprocess.TimeoutExpired:
+        seconds = reaped(process)
+    return "".join(lines), seconds
+
+
+def reaped(process, grace=30):
+    """The CPU seconds of `process` alone, reaped by wait4 and killed after `grace` seconds: RUSAGE_CHILDREN would mix the boots
+    that threads (tools/vectorframes.py) run side by side."""
+    deadline = time.monotonic() + grace
+    while True:
+        pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+        if pid:
+            process.returncode = os.waitstatus_to_exitcode(status)
+            if process.stdout:
+                process.stdout.close()
+            return usage.ru_utime + usage.ru_stime
+        if time.monotonic() > deadline:
             process.kill()
-            process.wait()
-    return "".join(lines)
+            deadline = float("inf")
+        time.sleep(0.05)
 
 
 def booted(image, timeout):
     """One boot's result (done, windows, the bench's own lines), from the store when this image was booted on this QEMU before."""
     def measure(_):
-        before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        text = boot(image, timeout)
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        benchcache.add_cost(after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime)
+        text, seconds = boot(image, timeout)
+        benchcache.add_cost(seconds)
         return {"status": "ok" if "@@PSRT done ok" in text else "unfinished", "windows": parse(text),
                 "psrt": [json.loads(line) for line in re.findall(r"^@@PSRT (\{.*\})\s*$", text, re.M)]}
     inputs = {"image": benchcache.file_digest(image), "qemu": qemu_digest(), "flags": QEMU_FLAGS, "tier": "QEMU esp32s3 icount",
@@ -167,15 +178,15 @@ def documents(names):
     return out
 
 
-def measure(module, document, patches, size, settle, band, out, timeout):
-    """The bench's serial text from one boot of DOCUMENT at SIZE with these patches."""
+def measure(module, document, patches, size, settle, band, out, timeout, build=None):
+    """The bench's serial text from one boot of DOCUMENT at SIZE with these patches, on BUILD's image (module.BUILD's by default)."""
     width, height = (int(part) for part in size.split("x"))
     module.WORK[Path(document).name.removesuffix(".lumi.json")] = {"patch": patches}
     namespace = argparse.Namespace(arm="A", cmin=0, w=width, h=height, dpi=150, band=band, idle=0, static=1,
                                    settle=settle, reserve=16384, track=False)
     _, blob = module.pair(str(document), namespace, out)
     image = out / "flash.pair.bin"
-    shutil.copyfile(module.BUILD / "flash.bin", image)
+    shutil.copyfile(Path(build or module.BUILD) / "flash.bin", image)
     with open(image, "r+b") as handle:
         handle.seek(module.OTA1)
         handle.write(blob)
@@ -454,6 +465,12 @@ def selftest(_arguments=None):
     window = parse("@@W 4 draw 0 100 2 5 2073600 230400\n")[0]
     assert (window["flush_work"], window["pixels"]) == (2073600, 230400), "the window parser drops the flush work or the pixels"
     assert phases([window])["bench_flush_work"] == {"draw": 2073600, "step": 0}, "the draw's flush work is not summed on its own"
+    busy = subprocess.Popen([sys.executable, "-c", "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                             "end = time.process_time() + 0.2\nwhile time.process_time() < end: pass\ntime.sleep(60)"])
+    time.sleep(0.5)
+    busy.terminate()
+    seconds = reaped(busy, grace=0.3)
+    assert busy.returncode is not None and 0.15 < seconds < 5, f"a boot's own CPU reads {seconds:.2f} s, or one that ignores SIGTERM is not killed"
     print("pixelbench selftest: ok")
 
 

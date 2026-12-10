@@ -13,13 +13,17 @@ link that is not what the flag says. Needs IDF_PATH and Espressif's qemu-system-
 """
 import argparse
 import json
+import os
 import re
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pixelbench  # noqa: E402
 import psramtrace  # noqa: E402
+from labcpu import cpu_quota  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OFF_FRAGMENT = ROOT / "tools" / "psramtrace" / "variants" / "vector-off.sdkconfig"
@@ -36,12 +40,21 @@ def fail(message):
 
 
 def images(build):
-    """{arm: build directory}, built unless `build` is false."""
+    """{arm: build directory}, built unless `build` is false; one after the other, since both build the panel project."""
     directories = {"on": psramtrace.BUILD, "off": psramtrace.SETDIR / "build.vector-off"}
     if build:
+        started = time.monotonic()
         psramtrace.build()
+        print(f"vectorframes: the on image built in {time.monotonic() - started:.0f} s", flush=True)
+        started = time.monotonic()
         psramtrace.build(psramtrace.FRAGMENTS + [str(OFF_FRAGMENT)], directories["off"], psramtrace.SETDIR / "sdkconfig.vector-off")
+        print(f"vectorframes: the off image built in {time.monotonic() - started:.0f} s", flush=True)
     return directories
+
+
+def pair_directory(out, document, arm):
+    """Where one (document, arm) boot writes its resolved document and flash image: its own, since boots run side by side."""
+    return Path(out) / arm / Path(document).name.removesuffix(".lumi.json")
 
 
 def link_problems(arm, map_text, sdkconfig_text):
@@ -79,23 +92,40 @@ def run(arguments):
     for arm, directory in directories.items():
         sdk = psramtrace.SDK if arm == "on" else psramtrace.SETDIR / "sdkconfig.vector-off"
         problems += link_problems(arm, (directory / "panel.map").read_text(errors="replace"), sdk.read_text())
-    for document in DOCUMENTS:
+    def boot(document, arm):
         path, name = ROOT / document, Path(document).name.removesuffix(".lumi.json")
         state_path = path.with_name(f"{name}.state.json")
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
-        boots = {}
-        for arm, directory in directories.items():
-            (out / arm).mkdir(exist_ok=True)
-            psramtrace.BUILD = directory   # pixelbench.measure boots psramtrace.BUILD's flash.bin
-            boots[arm] = frames(pixelbench.measure(psramtrace, path, pixelbench.numeric_patches(state, STEPS), SIZE, SETTLE, BAND, out / arm,
-                                                   arguments.timeout))
-        found = differences(name, boots["on"], boots["off"])
-        print(f"{name}: {len(boots['on'][0])} frames, {'identical' if not found else f'{len(found)} problem(s)'}", flush=True)
+        directory = pair_directory(out, document, arm)
+        directory.mkdir(parents=True, exist_ok=True)
+        return frames(pixelbench.measure(psramtrace, path, pixelbench.numeric_patches(state, STEPS), SIZE, SETTLE, BAND, directory,
+                                         arguments.timeout, build=directories[arm]))
+
+    workers = min(cpu_quota(), len(DOCUMENTS) * len(directories))
+    started = time.monotonic()
+    with ThreadPoolExecutor(workers) as pool:   # each boot is one QEMU process; -icount keeps its frames apart from the load
+        futures = {(document, arm): pool.submit(boot, document, arm) for document in DOCUMENTS for arm in directories}
+        boots = {key: future.result() for key, future in futures.items()}
+    print(f"vectorframes: {len(boots)} boots in {time.monotonic() - started:.0f} s, {workers} at a time", flush=True)
+    for document in DOCUMENTS:
+        name = Path(document).name.removesuffix(".lumi.json")
+        found = differences(name, boots[(document, "on")], boots[(document, "off")])
+        print(f"{name}: {len(boots[(document, 'on')][0])} frames, {'identical' if not found else f'{len(found)} problem(s)'}", flush=True)
         problems += found
     for problem in problems:
         print(f"FAIL {problem}")
     print(f"vectorframes [QEMU esp32s3, {SIZE}]: {len(DOCUMENTS)} documents, " + ("vector bodies off draw the same frames" if not problems else "FAILED"))
     return 1 if problems else 0
+
+
+def quota_cases():
+    import tempfile
+    with tempfile.TemporaryDirectory() as scratch:
+        limited, unlimited = Path(scratch, "limited"), Path(scratch, "unlimited")
+        limited.write_text("300000 100000\n")
+        unlimited.write_text("max 100000\n")
+        return cpu_quota(limited) == 3 and cpu_quota(unlimited) == len(os.sched_getaffinity(0)) \
+            and cpu_quota(Path(scratch, "gone")) == len(os.sched_getaffinity(0))
 
 
 def selftest(_arguments=None):
@@ -114,6 +144,9 @@ def selftest(_arguments=None):
         ("each image as its arm says passes", link_problems("off", "", OFF_LINE) == [] and link_problems("on", "(pixel_blend_cover_pie.S.obj)", "") == []),
         ("the fragment turns the flag off", OFF_LINE in OFF_FRAGMENT.read_text().splitlines()),
         ("the documents exist", all((ROOT / document).is_file() for document in DOCUMENTS)),
+        ("each (document, arm) boot writes to its own directory",
+         len({pair_directory("o", document, arm) for document in DOCUMENTS for arm in ("on", "off")}) == 2 * len(DOCUMENTS)),
+        ("the pool follows the cgroup's quota, not the node's CPUs", quota_cases()),
     ]
     bad = [name for name, ok in cases if not ok]
     for name in bad:

@@ -236,6 +236,123 @@ def crash_cases(head):
            lambda status, out: status == 0 and "ran" in out.splitlines())
 
 
+def logic_step(listing):
+    """A traced logic step (tools/logic-reads.json) that reads no build.yml, with a listed directory when `listing`: (name, reads)."""
+    reads = json.loads((ROOT / "tools/logic-reads.json").read_text())["steps"]
+    for name, patterns in reads.items():
+        quiet = "*" not in patterns and not any(read.startswith((".github/", "+")) for read in patterns)
+        listed = [read[:-2] for read in patterns if read.endswith("/+") and read.count("/") >= 2]
+        if quiet and (listed or not listing):
+            return name, patterns, (listed[0] if listed else "")
+    raise SystemExit("test_ci_when: tools/logic-reads.json has no logic step to test with")
+
+
+def listing_cases():
+    """A logic step's listed directory: an entry added to it runs the step, an edit of a file the step did not read does not."""
+    name, patterns, folder = logic_step(True)
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        commit = functools.partial(commit_file, scratch)
+        git_in(scratch, "init", "-q")
+        Path(scratch, folder).mkdir(parents=True)
+        base = commit(f"{folder}/zz-unread.txt", "one")
+        step = f"logic/{name}"
+        commit(f"{folder}/zz-unread.txt", "two")
+        yield (f"a logic step whose trace listed {folder}/: an edit of a file it never read skips",
+               run(base, [], "--check", step=step, traced=True, directory=scratch), lambda status, out: status == 1)
+        commit(f"{folder}/zz-new.txt", "new")
+        yield (f"a logic step whose trace listed {folder}/: a file added there runs it",
+               run(base, [], "--check", step=step, traced=True, directory=scratch), lambda status, out: status == 0)
+        middle = git_in(scratch, "rev-parse", "HEAD")
+        Path(scratch, folder, "zz-sub").mkdir()
+        commit(f"{folder}/zz-sub/x.txt", "deeper")
+        yield (f"a logic step whose trace listed {folder}/: a directory added there runs it",
+               run(middle, [], "--check", step=step, traced=True, directory=scratch), lambda status, out: status == 0)
+        deeper = git_in(scratch, "rev-parse", "HEAD")
+        git_in(scratch, "rm", "-q", f"{folder}/zz-sub/x.txt")
+        git_in(scratch, "commit", "-q", "-m", "x")
+        yield (f"a logic step whose trace listed {folder}/: a directory emptied there by a removal runs it",
+               run(deeper, [], "--check", step=step, traced=True, directory=scratch), lambda status, out: status == 0)
+
+
+def frame_cases():
+    """A traced logic step judges a build.yml edit by its own text and its job's frame: settings, ungated steps, workflow env."""
+    name, _, _ = logic_step(False)
+    flow = {"env": {"TOP": "1"}, "jobs": {"logic": {"env": {"JOB": "1"}, "steps": [
+        {"name": "set-up", "run": "true"},
+        {"name": name, "run": f"python3 tools/ci_when.py --step 'logic/{name}' --traced --check || exit 0"},
+        {"name": "another traced step", "run": "python3 tools/ci_when.py --step 'logic/another traced step' --traced --check || exit 0"}]}}}
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        git_in(scratch, "init", "-q")
+        Path(scratch, ".github/workflows").mkdir(parents=True)
+        base = commit_file(scratch, ".github/workflows/build.yml", json.dumps(flow))
+        step = f"logic/{name}"
+        def edited(change):
+            git_in(scratch, "checkout", "-q", base)
+            changed = json.loads(json.dumps(flow))
+            change(changed)
+            commit_file(scratch, ".github/workflows/build.yml", json.dumps(changed))
+            return run(base, [], "--check", step=step, traced=True, directory=scratch)
+        yield ("a traced logic step: another traced step's edit skips it",
+               edited(lambda flow: flow["jobs"]["logic"]["steps"][2].update(run=flow["jobs"]["logic"]["steps"][2]["run"] + "; false")),
+               lambda status, out: status == 1)
+        yield ("a traced logic step: another step that loses its gate is the job's frame, and runs it",
+               edited(lambda flow: flow["jobs"]["logic"]["steps"][2].update(run="false")), lambda status, out: status == 0)
+        yield ("a traced logic step: its own edit runs it",
+               edited(lambda flow: flow["jobs"]["logic"]["steps"][1].update(run="false")), lambda status, out: status == 0)
+        yield ("a traced logic step: an edit of an ungated step before it runs it",
+               edited(lambda flow: flow["jobs"]["logic"]["steps"][0].update(run="false")), lambda status, out: status == 0)
+        yield ("a traced logic step: an edit of the job's env runs it",
+               edited(lambda flow: flow["jobs"]["logic"]["env"].update(JOB="2")), lambda status, out: status == 0)
+        yield ("a traced logic step: an edit of the workflow's env runs it",
+               edited(lambda flow: flow["env"].update(TOP="2")), lambda status, out: status == 0)
+        yield ("a traced logic step: an edit of another job skips it",
+               edited(lambda flow: flow["jobs"].update(other={"steps": [{"name": "x", "run": "true"}]})), lambda status, out: status == 1)
+
+
+def os_frame_cases():
+    """A traced OS step judges a build.yml edit by its own text and its job's frame, which holds every step that builds what the
+    tests use; an edit of an action the job uses runs it."""
+    test, other = "Nine documents at five geometries lay out the way they did", "An arc's style classes reach the pixel"
+    gate = "python3 tools/ci_when.py --step 'os-e2e/{}' --traced --check || exit 0; true"
+    flow = {"jobs": {"os-e2e": {"env": {"JOB": "1"}, "steps": [
+        {"name": "set-up", "uses": "./.github/actions/os-host-tier"},
+        {"name": "The records build the records drivers share is compiled once", "run": gate.format("The records build the records drivers share is compiled once")},
+        {"name": "lumilang render_harness builds", "run": gate.format("lumilang render_harness builds")},
+        {"name": test, "run": gate.format(test)}, {"name": other, "run": gate.format(other)}]},
+        "android": {"steps": [{"name": "a", "run": "true"}]}}}
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        git_in(scratch, "init", "-q")
+        Path(scratch, ".github/workflows").mkdir(parents=True)
+        Path(scratch, ".github/actions/os-host-tier").mkdir(parents=True)
+        commit_file(scratch, ".github/actions/os-host-tier/action.yml", "runs: {}")
+        base = commit_file(scratch, ".github/workflows/build.yml", json.dumps(flow))
+        step = f"os-e2e/{test}"
+
+        def edited(change):
+            git_in(scratch, "checkout", "-q", base)
+            changed = json.loads(json.dumps(flow))
+            change(changed["jobs"])
+            commit_file(scratch, ".github/workflows/build.yml", json.dumps(changed))
+            return run(base, [], "--check", step=step, traced=True, directory=scratch)
+        steps = lambda jobs: jobs["os-e2e"]["steps"]   # noqa: E731
+        yield ("an OS step: an edit of another job skips it", edited(lambda jobs: jobs["android"]["steps"][0].update(run="false")),
+               lambda status, out: status == 1)
+        yield ("an OS step: another test step's edit skips it", edited(lambda jobs: steps(jobs)[4].update(run=steps(jobs)[4]["run"] + "; false")),
+               lambda status, out: status == 1)
+        yield ("an OS step: its own edit runs it", edited(lambda jobs: steps(jobs)[3].update(run=steps(jobs)[3]["run"] + "; false")),
+               lambda status, out: status == 0)
+        yield ("an OS step: an edit of a producer it uses runs it", edited(lambda jobs: steps(jobs)[1].update(run=steps(jobs)[1]["run"] + "; false")),
+               lambda status, out: status == 0)
+        yield ("an OS step: an edit of a shared build it uses runs it", edited(lambda jobs: steps(jobs)[2].update(run=steps(jobs)[2]["run"] + "; false")),
+               lambda status, out: status == 0)
+        yield ("an OS step: an edit of the job's env runs it", edited(lambda jobs: jobs["os-e2e"]["env"].update(JOB="2")),
+               lambda status, out: status == 0)
+        git_in(scratch, "checkout", "-q", base)
+        commit_file(scratch, ".github/actions/os-host-tier/action.yml", "runs: {using: composite}")
+        yield ("an OS step: an edit of the action the job sets up with runs it", run(base, [], "--check", step=step, traced=True, directory=scratch),
+               lambda status, out: status == 0)
+
+
 def reuse_cases():
     """On a pull request a step that passed on these exact inputs reports that pass (ci_verdict.py); a read changed since,
     a producer's read changed, a failed cache look-up, or a push runs it."""
@@ -319,6 +436,9 @@ cases += list(kept_cases())
 cases += list(reads_cases())
 cases += list(performance_cases(head))
 cases += list(crash_cases(head))
+cases += list(listing_cases())
+cases += list(frame_cases())
+cases += list(os_frame_cases())
 cases += list(reuse_cases())
 TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
 cases += [("--check on a diff outside its traced reads: exits 1, says why", run(head, [], "--check", step=TRACED, traced=True),

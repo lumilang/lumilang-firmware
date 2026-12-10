@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sizereport - one size report comment per pull request, current for its head: what the change moves against main. @req CAP-9 @req CI-52 @req CI-53
 
-    sizereport.py report --figures DIR [--objects DIR] [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json]
+    sizereport.py report --figures DIR [--objects DIR] [--main FILE] [--cap FILE] --head SHA --base SHA [--pr N --comment] [--format human|json] [--absent SETS]
                                                         what moved against main's figures; --comment writes the PR's one comment
     sizereport.py publish --figures DIR [--previous FILE] [--classified-from SHA] [--cap FILE] --sha SHA --out FILE
                                                         main: the figures every pull request compares with (artifact size-figures); exit 1
@@ -82,9 +82,10 @@ WAIT_SECONDS, WAIT_STEP = 240, 15   # a pull request waits this long for main's 
 ARTIFACT_WAIT_SECONDS = 1320   # the android job's queue and its 15-minute timeout; 6 minutes under the wait step's own, for the calls
 
 
-def load_figures(directory):
-    """(measured chips, skipped chips, records) of every leg's file under directory."""
-    measured, skipped, records = [], [], []
+def load_figures(directory, absent=""):
+    """(measured chips, skipped chips, records) of every leg's file under directory; `absent` names the sets of legs the
+    pull request's matrix left out (ci_changes.py legs), skipped as a leg's own file would say."""
+    measured, skipped, records = [], absent.split(), []
     for path in sorted(Path(directory).glob("*.json")) if directory and Path(directory).is_dir() else []:
         data = json.loads(path.read_text())
         measured += data.get("measured", [])
@@ -172,8 +173,11 @@ def android_view(records, main):
     if not published:
         return {**found, "changes": libraries}
     base = [row for row in published["records"] if row["metric"] != "apk_file"]
-    moved = changes(libraries, base, {row["chip"] for row in libraries + base})
-    return {**found, "changes": moved, "warnings": android_warnings(moved)}
+    built = {row["chip"] for row in libraries}
+    moved = changes(libraries, base, built)
+    # A pull request that leaves Android's own C alone builds arm64-v8a only (.github/android-both-abis.txt): no drop to 0.
+    unbuilt = sorted({row["chip"] for row in base} - built)
+    return {**found, "changes": moved, "warnings": android_warnings(moved), "unbuilt": unbuilt}
 
 
 def android_warnings(moved):
@@ -193,10 +197,11 @@ def android_lines(view):
     title = f"**Android native libraries** ({view['libraries']} libraries, report-only, no gate; APK {view['apk']:,} B, a level)"
     if view["at"] is None:
         return ["", title + ": main has published none yet, so these are levels:", "", sizerecords.render(view["changes"])]
+    unbuilt = [f"{chip.removeprefix('android-')}: not built on this pull request." for chip in view.get("unbuilt", [])]
     if not view["changes"]:
-        return ["", title + f": nothing moved against main `{view['at'][:8]}`."]
+        return ["", title + f": nothing moved against main `{view['at'][:8]}`."] + unbuilt
     return (["", title + f" against main `{view['at'][:8]}`:", ""] + [f"- **{warning}**" for warning in view.get("warnings", [])]
-            + ["", sizerecords.render(view["changes"])])
+            + ["", sizerecords.render(view["changes"])] + ([""] + unbuilt if unbuilt else []))
 
 
 def load_minimal(directory):
@@ -628,7 +633,7 @@ def rest_client():
 
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
-    figures = load_figures(arguments.figures)
+    figures = load_figures(arguments.figures, arguments.absent)
     report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0],
                           objects=load_objects(arguments.objects))
     api = repository = None
@@ -1006,6 +1011,8 @@ def selftest_report():
          and not any(row["chip"] == "esp32p4" for row in report["changes"])),
         ("a skipped leg says why", report["not_measured"]["esp32c3-4mb"] == SKIPPED),
         ("a leg with no figures says so", report["not_measured"]["esp32-4mb"] == NO_FIGURES),
+        ("a leg the pull request's matrix left out is skipped, not missing",
+         load_figures(None, "esp32-4mb esp32s3") == ([], ["esp32-4mb", "esp32s3"], [])),
         ("a part delta never fails", not gate(unmoved, [], "")[0]),
         ("a 24-bit image 20,000 B above the 16-bit one is a note: no change row, no problem", _full_colour_is_a_level(_self_head(), SELF_MAIN)),
     ] + selftest_report_cap(report) + selftest_base() + selftest_against_base() + selftest_log()
@@ -1492,6 +1499,8 @@ def selftest_android():
     section = "\n".join(android_lines(grown))
     unmoved, first = android_view(_android(1_000_000), main), android_view(_android(1_000_000), SELF_MAIN)
     previous = {"schema": SCHEMA, "sha": BASE, "at": {}, "records": [], "android": {"sha": OLDER, "records": _android(5)}}
+    narrow = [{**row, "chip": "android-armeabi-v7a"} for row in _android(900_000) if row["metric"] != "apk_file"]
+    both = {**SELF_MAIN, "android": {"sha": OLDER, "records": _android(1_000_000) + narrow}}
     fresh, carried_over = _android_published({"measured": [], "android": _android(7)}, previous), _android_published({"measured": []}, previous)
     return [
         ("a library whose code grew 16 B shows main -> head; its unmoved neighbour does not",
@@ -1505,6 +1514,9 @@ def selftest_android():
         ("a library whose .text + .rodata grew 257 B warns in the comment; 256 B and a shrink do not",
          [len(android_view(_android(1_000_000 + delta), main)["warnings"]) for delta in (257, 256, -900)] == [1, 0, 0]
          and "**android-arm64-v8a libpanel2x.so: .text + .rodata grew +257 B, over the 256 B line" in "\n".join(android_lines(android_view(_android(1_000_257), main)))),
+        ("an ABI main has and the pull request did not build shows as not built, with no drop to 0",
+         not android_view(_android(1_000_000), both)["changes"]
+         and "armeabi-v7a: not built on this pull request." in android_lines(android_view(_android(1_000_000), both))),
         ("main publishes this push's Android figures at its commit", fresh == ({"sha": HEAD, "records": sizerecords.order(_android(7))}, 0)),
         ("...and carries the previous ones, with their own commit, when the android job left none", carried_over == (previous["android"], 0)),
     ]
@@ -1614,6 +1626,7 @@ def main(argv=None):
     report.add_argument("--pr", type=int)
     report.add_argument("--comment", action="store_true")
     report.add_argument("--format", choices=("human", "json"), default="human")
+    report.add_argument("--absent", default="", help="the sets of the panel legs this pull request's matrix left out: skipped, not missing")
     publish = commands.add_parser("publish")
     publish.add_argument("--figures", required=True)
     publish.add_argument("--previous")

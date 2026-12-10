@@ -458,6 +458,13 @@ def selftest():
     v = victims(table, t, read=body.__getitem__)
     check("a running step and all it started are stopped", v == [11, 12, 13])
     check("the park step, an action, the runner and the watcher are not", not {1, 9, 10, 14, 15, 16} & set(v))
+    wrapper = ["bash", "--noprofile", "--norc", "-c", "TIMEFORMAT=...; time bash -e $1", "ci-cpu"]
+    members = {**table, 21: (10, "bash", [*wrapper, f"{t}/m1.sh"]), 22: (21, "bash", ["bash", "-e", f"{t}/m1.sh"]),
+               23: (22, "qemu-system-xte", ["qemu-system-xtensa"]), 24: (10, "bash", [*wrapper, f"{t}/m2.sh"]),
+               25: (24, "bash", ["bash", "-e", f"{t}/m2.sh"]), 26: (25, "python3", ["python3", "y.py"])}
+    stopped = set(victims(members, t, read={**body, f"{t}/m1.sh": "python3 y.py", f"{t}/m2.sh": "python3 z.py"}.__getitem__))
+    check("every member of a `parallel:` block running under its CPU shell is stopped, with all it started",
+          {21, 22, 23, 24, 25, 26} <= stopped and not {14, 15, 16} & stopped)
     check("the line names the job that failed first", announcement(f"{LOGIC}: failure") ==
           f"::error::cancelled because {LOGIC} failed first (CI-9 stop)\n")
     step = subprocess.Popen(["bash", "-c", "sleep 30"], stdout=subprocess.PIPE)

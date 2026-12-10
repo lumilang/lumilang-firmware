@@ -8,11 +8,14 @@ the harness, the tier-2 renders, the toolchain checks) carry no such line and ru
 
     python3 tools/ci_shard.py --step JOB/NAME --check     exit 0: run it (also with CI_SHARD unset, and on any error); 1: another shard's
     python3 tools/ci_shard.py table [SHARDS]              the assignment, shard by shard, with the weight each carries
+    python3 tools/ci_shard.py idle JOB --base SHA                 the shards of JOB with nothing to run on this pull request, as ",2,4,"
     python3 tools/ci_shard.py selftest
 
 The assignment is longest-weight-first onto the least_loaded shard, from tools/ci-shard-weights.json (seconds a step took in
 one measured run, for a `parallel:` member its CPU seconds over 3.3; a step it does not list weighs 3), deterministic in the checkout, so every shard
-computes the same table from the same commit. A step the table does not know runs (fails closed): a renamed or new step
+computes the same table from the same commit. `idle` asks each step's own ci_when gate exactly as the step would (ci_when.decide), so
+the changes job can skip a shard's checkout and set-up; a shared step that would run keeps shard 1 busy, and any error prints
+nothing, so every shard runs. A step the table does not know runs (fails closed): a renamed or new step
 is run by every shard until the weights are refreshed, never by none. `selftest` and the register check (ci_changes.py check)
 fail when a step carrying the line is assigned to no shard.
 """
@@ -45,11 +48,12 @@ RECORDS_LANE = ("The records build the records drivers share is compiled once", 
                 "What a built widget carries on the records build")   # one lumilang_cc cache per job
 PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
           "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
-                    "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
+                    "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3,
+                    "Drag maths": 2, "Knob sweep on every board": 2}}   # the make lane in three parts; the site's upload reads docs/dist; the knob sweep runs Drag maths' binary
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
-EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies", "Drag maths",
+EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies",
                         "The host tests compile through ccache when the runner has the volume (CI-12)", "The host tests' ccache hits (CI-12)",
-                        "Every red step of this part is named at its end")}   # no line: Knob sweep runs Drag maths' binary
+                        "Every red step of this part is named at its end")}
 
 
 def sharded_steps(workflow, job):
@@ -111,6 +115,35 @@ def table(shards):
             for name in own:
                 print(f"    {weights.get(name, DEFAULT_WEIGHT):4d}  {name}")
     return 0
+
+
+def step_runs(step, base):
+    """False only when the step cannot run on a pull request (`if:` says so) or its one gate, ci_when.py at the top of its
+    script deciding the whole step, says on this diff that it need not; a step with no such gate runs."""
+    import ci_verdict
+    import ci_when
+    if "github.event_name != 'pull_request'" in str(step.get("if", "")):
+        return False
+    line = ci_verdict.gate_line(str(step.get("run", "")))
+    parsed = ci_verdict.gate_words(line) if line else None
+    if parsed is None or not parsed[1]:
+        return True
+    words = [base if word in ("$CI_PR_BASE", "${CI_PR_BASE}") else word for word in parsed[0]]
+    options = None if any("$" in word for word in words) else ci_when.parse(words + ["--", "--check"])
+    return options is None or not ci_when.decide(options[0], True)
+
+
+def idle(job, base):
+    """The shard numbers of `job` none of whose steps would run on this diff; shard 1 also holds the shared steps."""
+    workflow = ci_workflow.load(ROOT)
+    found = workflow["jobs"][job]
+    shards = len(found["strategy"]["matrix"]["shard"])
+    owner, busy = job_assignment(job, shards), set()
+    for step in ci_workflow.steps(found):
+        run, name = str(step.get("run", "")), step.get("name")
+        if name and (MARK in run or "tools/ci_when.py" in run) and step_runs(step, base):
+            busy.add(owner.get(name, 0) if MARK in run else 1)
+    return [] if 0 in busy else [number for number in range(1, shards + 1) if number not in busy]
 
 
 class Checks:
@@ -178,6 +211,8 @@ def selftest_every_part(check, workflow):
     steps = ci_workflow.steps(workflow["jobs"][job])
     unsharded = {step["name"] for step in steps if "run" in step and step.get("name") and MARK not in step["run"]}
     check(f"a {job} step without the shard line is one every part must run", unsharded == set(EVERY_PART[job]))
+    check(f"each {job} step that runs another's output runs in that step's part (ci_trace.LOGIC_PAIRS)",
+          all(job_assignment(job, 3).get(consumer) == job_assignment(job, 3).get(producer) is not None for consumer, producer in ci_trace.LOGIC_PAIRS))
     check(f"the steps that make into probe/test/host/build run in {len(MAKE_LANE)} different parts", len({job_assignment(job, 3)[name] for name in MAKE_LANE}) == len(MAKE_LANE))
     named = {int(number) for step in steps for number in re.findall(r"matrix\.shard == (\d+)", str(step.get("if", "")))}
     check(f"the {job} steps that `if: matrix.shard == N` name the shards its fixed work and its site build sit on",
@@ -187,26 +222,57 @@ def selftest_every_part(check, workflow):
         for step in steps))
 
 
+def selftest_idle(check):
+    """idle: on an empty diff every gated step skips, so a shard holding only gated steps is idle; each step's answer is the one
+    ci_when.py gives that step's own gate line; an unreadable base keeps every shard."""
+    import ci_verdict
+    import subprocess
+    found = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT)
+    check("the selftest reads this checkout's HEAD", found.returncode == 0)
+    head = found.stdout.strip()
+    workflow = ci_workflow.load(ROOT)
+    steps = [step for step in ci_workflow.steps(workflow["jobs"]["os-e2e"]) if MARK in str(step.get("run", "")) and ci_verdict.gate_line(step["run"])]
+    sample = steps[:: max(1, len(steps) // 6)]
+    for step in sample:
+        words = ci_verdict.gate_words(ci_verdict.gate_line(step["run"]))[0]
+        alone = subprocess.run([sys.executable, str(ROOT / "tools/ci_when.py"), *[head if word == "$CI_PR_BASE" else word for word in words], "--check"],
+                               capture_output=True, text=True, cwd=ROOT).returncode
+        check(f"idle asks {step['name'][:50]} as its own gate does", step_runs(step, head) == (alone == 0))
+    shards = idle("os-e2e", head)
+    gated = {job_assignment("os-e2e", 5)[step["name"]] for step in ci_workflow.steps(workflow["jobs"]["os-e2e"])
+             if MARK in str(step.get("run", "")) and step_runs(step, head)}
+    check("on an empty diff the idle shards are the ones whose every step its gate skips", set(shards) == set(range(2, 6)) - gated)
+    check("an unreadable base keeps every shard", idle("os-e2e", "0" * 40) == [])
+    quoted = ci_verdict.gate_words("""python3 tools/ci_when.py --step "os-e2e/a || b" --traced --check || exit 0""")
+    check("a gate whose step name holds || is still one gate", quoted == (["--step", "os-e2e/a || b", "--traced"], True))
+
+
 def selftest():
     check = Checks()
     selftest_assignment(check)
     selftest_error(check)
     selftest_workflow(check)
+    selftest_idle(check)
     print("ci_shard selftest: " + ("ok" if check.ok else "failed"))
     return 0 if check.ok else 1
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", nargs="?", choices=["table", "selftest"])
-    parser.add_argument("count", nargs="?", type=int, default=4)
+    parser.add_argument("command", nargs="?", choices=["table", "selftest", "idle"])
+    parser.add_argument("count", nargs="?", default="4")
     parser.add_argument("--step", default="")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--base", default="")
     args = parser.parse_args(argv)
     if args.command == "selftest":
         return selftest()
+    if args.command == "idle":
+        found = idle(args.count, args.base) if args.base else []   # no base (a push): every shard runs
+        print("," + "".join(f"{number}," for number in found) if found else "")
+        return 0
     if args.command == "table":
-        return table(args.count)
+        return table(int(args.count))
     if not (args.step and args.check):
         print(__doc__)
         return 2

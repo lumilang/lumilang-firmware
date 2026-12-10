@@ -44,6 +44,7 @@ sources at another depth, not a second opinion of what the panel shows.
     tools/websim/mkwebsim.py [OUTDIR]        (default tools/websim/build/sim)
     tools/websim/mkwebsim.py --no-build      reuse tools/wasmsim/build/render.wasm
     tools/websim/mkwebsim.py --no-ref32      skip the colour-depth reference module
+    tools/websim/mkwebsim.py --no-2x         skip render-2x.wasm (a pull request whose docs editor job will not run)
     tools/websim/mkwebsim.py --bundle FW     only pack OUTDIR's render.wasm into virtual-panel-FW.tgz
 
 @req CI-3
@@ -271,6 +272,27 @@ def bundle(sim, fw):
     print(f"wrote {tgz} - {tgz.stat().st_size:,} B")
 
 
+def published_variants(args):
+    """{name: build_wasm flags} of the modules this run publishes; --no-2x and --no-ref32 leave theirs out."""
+    variants = {"py": {"python": True}, "debug": {"debug": True}, "2x": {"density": True}, "ref32": {"depth": 32}}
+    for name, left_out in (("2x", args.no_two_x), ("ref32", args.no_ref32)):
+        if left_out:
+            del variants[name]
+    return variants
+
+
+def place_two_x(future, out):
+    """render-2x.wasm into OUT from its build, or none at all under --no-2x (never one left from an earlier build); its bytes."""
+    (out / "render-2x.wasm").unlink(missing_ok=True)
+    if future is None:
+        print("mkwebsim: render-2x.wasm not built (--no-2x)")
+        return None
+    two_x = future.result()
+    print(f"mkwebsim: render-2x.wasm rebuilt from the current sources ({two_x.stat().st_size:,} B)")
+    shutil.copy2(two_x, out / "render-2x.wasm")
+    return two_x.stat().st_size
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bundle", metavar="FW",
@@ -280,6 +302,8 @@ def main():
                         help="reuse the checks' twin, render.wasm, in tools/wasmsim/build (the published variants are always rebuilt)")
     parser.add_argument("--no-ref32", action="store_true",
                         help="skip the full-colour-depth reference module")
+    parser.add_argument("--no-2x", dest="no_two_x", action="store_true",
+                        help="skip render-2x.wasm, which only the docs site and its editor check load")
     args = parser.parse_args()
     out = Path(args.out).resolve()
     if args.bundle is not None:
@@ -292,9 +316,7 @@ def main():
     if not args.no_build:
         build_wasm(rebuild=True)   # the checks' twin, which render.meter.wasm is metered from
     # Rebuilt even with --no-build: CI parks tools/wasmsim/build (CI-12), so a module there can predate the sources. @req PLG-103 @req WEB-20
-    variants = {"py": {"python": True}, "2x": {"density": True}, "debug": {"debug": True}}
-    if not args.no_ref32:
-        variants["ref32"] = {"depth": 32}
+    variants = published_variants(args)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(variants)) as pool:
         built = {name: pool.submit(build_wasm, rebuild=True, **flags) for name, flags in variants.items()}
     shutil.copy2(built["py"].result(), out / "render.wasm")
@@ -302,9 +324,7 @@ def main():
     # Stripping keeps the data segment where the map put it, so the unstripped module's table holds. @req WEB-23
     shutil.copy2(wasmsim.BUILD / "render-py.ctx.json", out / "render.ctx.json")
     # Not in BUNDLE. A failure stops the publish. @req WEB-20
-    two_x = built["2x"].result()
-    print(f"mkwebsim: render-2x.wasm rebuilt from the current sources ({two_x.stat().st_size:,} B)")
-    shutil.copy2(two_x, out / "render-2x.wasm")
+    two_x_bytes = place_two_x(built.get("2x"), out)
     meter_bytes = build_meter(out / "render.meter.wasm")
     # Beside the site, never in it: pages copies OUT only (UI-65).
     debug = out.parent / f"{out.name}-debug"
@@ -338,7 +358,7 @@ def main():
     index = {
         "commit": os.environ.get("GITHUB_SHA", "")[:7],
         "wasm_bytes": (out / "render.wasm").stat().st_size,
-        "wasm_2x_bytes": (out / "render-2x.wasm").stat().st_size,
+        "wasm_2x_bytes": two_x_bytes,
         "wasm_ref32_bytes": ref32_bytes,
         "wasm_meter_bytes": meter_bytes,
         "meter": json.loads((HERE.parent / "wasmsim" / "meter-calibration.json")

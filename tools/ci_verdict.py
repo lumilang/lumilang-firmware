@@ -84,9 +84,12 @@ def gate_words(line):
     Only the words before ` -- ` are split, since the command after it may open a quote the next lines close."""
     head, cut, _ = line.partition(" -- ")
     try:
-        words = shlex.split(head.split("||")[0])
+        lexer = shlex.shlex(head, posix=True, punctuation_chars=True)   # a `||` inside a quoted step name stays in the name
+        lexer.whitespace_split = True
+        tokens = list(lexer)
     except ValueError:
         return None
+    words = tokens[: next((index for index, token in enumerate(tokens) if token in ("||", "&&", ";", "|", ">")), len(tokens))]
     words = words[words.index("tools/ci_when.py") + 1:] if "tools/ci_when.py" in words else []
     if cut:
         return words, True

@@ -14,7 +14,9 @@ whole job: an edit of any step or setting of build.yml's job JOB runs COMMAND. -
 run=false to $GITHUB_OUTPUT and exits 0, for a gate step whose `id` the job's other steps read.
 --reads FILE adds the PATHs FILE lists, one a line (# starts a comment), and FILE itself: one list several steps share.
 --traced takes the step's reads from tools/localgate_scope.py, where they were traced, instead of PATH;
-a step it has none for runs, and says so (`localgate.py selftest` fails on it). --check runs nothing: it
+a step it has none for runs, and says so (`localgate.py selftest` fails on it). A traced logic step reads `DIR/+` for a
+directory it listed (an entry added or removed there runs it), and judges a build.yml edit by its own text and its job's
+frame (job_frame), not by every edit under .github/ (localgate_scope.self_of); so does a traced OS or Android step. --check runs nothing: it
 exits 0 when the step must run, an error included, and 1, having said why, when it need not, so a script
 can start `ci_when.py ... --check || exit 0`. A pull request event's base.sha is read as the commit its
 merge commit at HEAD was built on (`merged_onto`).
@@ -28,6 +30,7 @@ earlier head on exactly these inputs (tools/ci_verdict.py); otherwise the job's 
 to say it was built from this checkout's bytes on every path the step reads, and every DIR to exist (tools/ci_kept.py), otherwise it runs.
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -65,18 +68,46 @@ def step_named(workflow, job, name):
     return None
 
 
-def workflow_edited(base, steps, jobs=()):
-    """True when one of build.yml's steps JOB/NAME, or one of its jobs JOB (any step or setting of it), differs between base
-    and HEAD; exits 2 on one HEAD's build.yml no longer has."""
+def builds_for_others(job, step):
+    """True when a later step of the job uses what this step makes or sets: a shared build (ci_trace.SHARED), a producer
+    (ci_verdict.PRODUCERS), a tree it keeps (--kept) or state it writes for the steps after it."""
+    import ci_trace
+    import ci_verdict
+    run, name = str(step.get("run", "")), step.get("name") or ""
+    return name in ci_trace.SHARED or f"{job}/{name}" in ci_verdict.PRODUCERS or "--kept" in run or bool(ci_verdict.WRITES_STATE.search(run))
+
+
+def job_frame(workflow, job):
+    """What a traced step of `job` runs inside besides its own text: the job's settings, every step its gate does not decide
+    (checkout, installs, the derived headers), every step that builds what the others use, and the workflow's env and defaults."""
+    found = (workflow.get("jobs") or {}).get(job)
+    if found is None:
+        return None
+    import ci_workflow
+    settings = {key: value for key, value in found.items() if key != "steps"}
+    around = [step for step in ci_workflow.steps(found) if "--traced" not in str(step.get("run", "")) or builds_for_others(job, step)]
+    return {"settings": settings, "around": around, "env": workflow.get("env"), "defaults": workflow.get("defaults")}
+
+
+@functools.lru_cache(maxsize=None)
+def workflows(base):
+    """build.yml parsed at base and at HEAD ({} where it is missing); once per base, since tools/ci_shard.py idle asks per step."""
+    import ci_workflow
+    shown = [subprocess.run(["git", "show", f"{rev}:{WORKFLOW}"], capture_output=True, text=True) for rev in (base, "HEAD")]
+    return tuple(ci_workflow.parse(show.stdout) if show.returncode == 0 else {} for show in shown)
+
+
+def workflow_edited(base, steps, jobs=(), frames=()):
+    """True when one of build.yml's steps JOB/NAME, one of its jobs JOB (any step or setting of it), or the frame of a job in
+    `frames` (job_frame) differs between base and HEAD; exits 2 on one HEAD's build.yml no longer has."""
     try:
         import yaml  # noqa: F401
     except ImportError:
         return True   # no PyYAML on this runner (the IDF image): the step cannot be compared, so it runs
-    import ci_workflow
-    shown = [subprocess.run(["git", "show", f"{rev}:{WORKFLOW}"], capture_output=True, text=True) for rev in (base, "HEAD")]
-    then, now = (ci_workflow.parse(show.stdout) if show.returncode == 0 else {} for show in shown)
+    then, now = workflows(base)
     pairs = [(f"step {step}", lambda flow, step=step: step_named(flow, *step.partition("/")[::2])) for step in steps]
     pairs += [(f"job {job}", lambda flow, job=job: (flow.get("jobs") or {}).get(job)) for job in jobs]
+    pairs += [(f"job {job}", lambda flow, job=job: job_frame(flow, job)) for job in frames]
     edited = False
     for what, find in pairs:
         current = find(now)
@@ -87,14 +118,45 @@ def workflow_edited(base, steps, jobs=()):
     return edited
 
 
-def untraced(step, changed):
+def untraced(step, changed, added=None):
     """The localgate_scope group whose traced reads this diff leaves alone, or None when it touches them or has none."""
     import localgate_scope
     job, _, name = step.partition("/")
     if (job, name) not in localgate_scope.STEPS:
         print(f"ci_when: no traced reads for {step}, so it runs; {localgate_scope.retrace(job)}", file=sys.stderr)
         return None
-    return localgate_scope.unaffected(job, name, changed)
+    return localgate_scope.unaffected(job, name, changed, added, frame_compared=True)
+
+
+def framed(step, traced):
+    """The job whose frame a traced step's build.yml check compares too (localgate_scope.self_of narrowed what starts it)."""
+    if not traced:
+        return ()
+    import localgate_scope
+    job, _, name = step.partition("/")
+    return (job,) if localgate_scope.self_of(job, name, True) is not localgate_scope.SELF else ()
+
+
+@functools.lru_cache(maxsize=None)
+def diff_of(base):
+    """(changed, added) between base and HEAD, or None when git cannot say. `added` holds the paths added or removed, and each
+    directory only one side has (made by an added path, emptied by a removed one): what a listing of its parent would see.
+    Both carry those directories."""
+    diff = subprocess.run(["git", "diff", "--name-status", "--no-renames", base, "HEAD"], capture_output=True, text=True)
+    if diff.returncode != 0:
+        return None
+    rows = [line.split("\t") for line in diff.stdout.splitlines() if "\t" in line]
+    changed = [row[-1] for row in rows]
+    added = {row[-1] for row in rows if not row[0].startswith("M")}
+    if added:
+        listed = [subprocess.run(["git", "ls-tree", "-r", "-d", "--name-only", rev], capture_output=True, text=True) for rev in (base, "HEAD")]
+        if any(listing.returncode != 0 for listing in listed):
+            return None
+        then, now = (set(listing.stdout.splitlines()) for listing in listed)
+        new = {path.rsplit("/", depth)[0] for path in added for depth in range(1, path.count("/") + 1)} - (then & now)
+        changed += sorted(new)
+        added |= new
+    return tuple(changed), frozenset(added)
 
 
 def reads_of(step, paths, traced):
@@ -127,14 +189,16 @@ def skip_said(paths, steps, group, jobs=()):
 def skip_reason(base, paths, steps, traced=False, kept=(), jobs=()):
     """Why COMMAND need not run, or "" when it must; exits 2 on a --step or --job build.yml no longer has."""
     step = steps[0] if len(steps) == 1 else ""
-    diff = subprocess.run(["git", "diff", "--name-only", base, "HEAD"], capture_output=True, text=True)
-    changed = diff.stdout.split()
-    if diff.returncode != 0 or any(path.startswith(tuple(paths)) for path in changed):
+    diff = diff_of(base)
+    if diff is None:
         return ""
-    group = untraced(step, changed) if traced else None
+    changed, added = diff
+    if any(path.startswith(tuple(paths)) for path in changed):
+        return ""
+    group = untraced(step, changed, added) if traced else None
     if traced and group is None:
         return ""
-    if (steps or jobs) and WORKFLOW in changed and workflow_edited(base, steps, jobs):
+    if (steps or jobs) and WORKFLOW in changed and workflow_edited(base, steps, jobs, framed(step, traced)):
         return ""
     if kept and kept_foreign(step, kept, paths, traced):
         return ""
