@@ -1,12 +1,13 @@
-/* @req PLG-102 @req PLG-136 @req PLG-182
+/* @req PLG-102 @req PLG-136 @req PLG-139 @req PLG-182
  *
  * The `python` capability, real interpreter and all, against a fake renderer's state: set and get,
  * every() and its due time, on_frame(), on(verb), emit, a budget overrun, the nesting bound, text the screen could not read and the bounds
- * that refuse; then a failed MicroPython check, one per process (`--fault <case>`), since the second in a boot
- * aborts. Built and run by test_cap_python.py.
+ * that refuse, and sequence repetition with its size check (PLG-139); then a failed MicroPython check, one per process
+ * (`--fault <case>`), since the second in a boot aborts. Built and run by test_cap_python.py.
  */
 #include <assert.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -379,6 +380,34 @@ static void test_replace(void)
     check(!cap_python_running(), "stop stops");
 }
 
+/* Called from this file, so the link's --wrap redirects it: the size check raises before anything is touched. */
+static bool repetition_refused(size_t item_size, size_t length, size_t times)
+{
+    nlr_buf_t raised;
+    if (!nlr_push(&raised)) {
+        mp_seq_multiply(NULL, item_size, length, times, NULL);
+        nlr_pop();
+        return false;
+    }
+    return mp_obj_exception_match(MP_OBJ_FROM_PTR(raised.ret_val), MP_OBJ_FROM_PTR(&mp_type_MemoryError));
+}
+
+/* `sequence * count` (PLG-139): ordinary ones come out as before, one larger than any object raises MemoryError. */
+static void test_repetition(void)
+{
+    check(start("lumilang.set(text='ab' * 3, left=3 * 'ab', raw=len(b'ab' * 3), listed=len([1, 2] * 3), fixed=len(3 * (1, 2)))\n"
+                "grown = [7]\n"
+                "grown *= 3\n"
+                "lumilang.set(grown=grown[2], none=len([1] * -1))\n"
+                "lumilang.on('idle', lambda: 0)\n"), "a script that repeats sequences runs");
+    check(!strcmp(literal_of("text"), "\"ababab\"") && !strcmp(literal_of("left"), "\"ababab\""), "a string repeats from either side");
+    check(!strcmp(literal_of("raw"), "6") && !strcmp(literal_of("listed"), "6") && !strcmp(literal_of("fixed"), "6"),
+          "bytes, a list and a tuple repeat");
+    check(!strcmp(literal_of("grown"), "7") && !strcmp(literal_of("none"), "0"), "`*=` repeats, and a negative count is empty");
+    check(repetition_refused(1, (size_t) PTRDIFF_MAX + 1, 1), "a repetition larger than any object raises MemoryError");
+    check(repetition_refused(sizeof(mp_obj_t), PTRDIFF_MAX, 4), "so does one whose size does not fit size_t");
+}
+
 /* An error the script cannot catch, found outside every handler: each stops the script, and the panel goes on. */
 static void test_stops_outside_handlers(void)
 {
@@ -621,6 +650,7 @@ int main(int count, char **arguments)
     test_json();
     test_plain_text();
     test_nesting();
+    test_repetition();
     test_replace();
     test_stops_outside_handlers();
     test_pending_abort();

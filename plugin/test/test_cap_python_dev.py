@@ -38,7 +38,7 @@ CAP = CAPS / "cap_python"
 HOST = ROOT / "plugin" / "host"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_cap_python import (COMPILE_WRAP, STOP_LINK, aborted_in_assert, compile_and_link as link_python,  # noqa: E402
+from test_cap_python import (MICROPYTHON_WRAPS, STOP_LINK, aborted_in_assert, compile_and_link as link_python,  # noqa: E402
                              run_without_core, sanitize, stop_flags, third_party)
 
 BIG = 5 * 1024 * 1024
@@ -213,7 +213,7 @@ def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: 
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DPANEL_DEV_PYTHON=1", "-DCAP_PYTHON_BLE=1",
              *BOUNDS, *SSDP_TARGET, *defines, *stop_flags(package),
              *sanitize(), *[f"-I{include}" for include in includes]]
-    return link_python(out, ours, theirs, flags, name, link=["-pthread", COMPILE_WRAP, *STOP_LINK, *link],
+    return link_python(out, ours, theirs, flags, name, link=["-pthread", MICROPYTHON_WRAPS, *STOP_LINK, *link],
                        libs=[*libraries, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
 
@@ -283,7 +283,7 @@ def build_app_render(out: Path) -> Path | None:
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DCAP_PYTHON_SESSION=1", "-DPANEL_PYTHON_SESSION=1",
              *SSDP_TARGET, *defines, *stop_flags(package), *sanitize(), *[f"-I{include}" for include in includes]]
     return link_python(out, ours, engine + third_party(package), flags, "test_cap_python_app_render",
-                       link=["-pthread", COMPILE_WRAP, *STOP_LINK], libs=[*libraries, "-lcurl", "-lm"],
+                       link=["-pthread", MICROPYTHON_WRAPS, *STOP_LINK], libs=[*libraries, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
 
 

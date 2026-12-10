@@ -2,6 +2,7 @@
  * routed by the python_route_t it started with; its handlers rooted in the VM state, every call guarded by a
  * budget and an abort point. @req PLG-102 @req PLG-124 */
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -340,6 +341,19 @@ mp_obj_t __wrap_mp_compile(mp_parse_tree_t *parse_tree, qstr source_file, bool i
     size_t allowed = fits < CAP_PYTHON_NESTING_MAX ? fits : CAP_PYTHON_NESTING_MAX;
     refuse_nesting_past(parse_tree->root, allowed, allowed);
     return __real_mp_compile(parse_tree, source_file, interactive);   // namecheck: ok ld's --wrap
+}
+
+/* -------------------------------------------------------- a repetition's size -- */
+
+__typeof__(mp_seq_multiply) __real_mp_seq_multiply, __wrap_mp_seq_multiply;   // namecheck: ok ld's --wrap names, held to its signature
+
+/* Every `sequence * count`: ld's --wrap redirects calls from other files only, which test_cap_python.py holds. @req PLG-139 */
+void __wrap_mp_seq_multiply(const void *items, size_t item_size, size_t length, size_t times, void *destination)   // namecheck: ok ld's --wrap
+{
+    size_t bytes;
+    if (__builtin_mul_overflow(item_size, length, &bytes) || __builtin_mul_overflow(bytes, times, &bytes) || bytes > PTRDIFF_MAX)
+        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("the repeated sequence is too long"));
+    __real_mp_seq_multiply(items, item_size, length, times, destination);   // namecheck: ok ld's --wrap
 }
 
 /* --------------------------------------------------------------- the lifetime -- */

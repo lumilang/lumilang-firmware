@@ -28,7 +28,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import mock_sonos  # noqa: E402
 import test_cap_python_dev as dev  # noqa: E402
-from test_cap_python import COMPILE_WRAP, STOP_LINK, compile_and_link, sanitize, stop_flags, third_party  # noqa: E402
+from test_cap_python import MICROPYTHON_WRAPS, STOP_LINK, compile_and_link, sanitize, stop_flags, third_party  # noqa: E402
 
 APP = ROOT / "plugin" / "plugins" / "sonos-app" / "sonos_app.py"
 ROOMS = ("Muster", "Testzimmer")   # test_sonos_app.c and the printed lengths count on these
@@ -97,7 +97,7 @@ def build(out: Path, ssdp_port: int) -> Path | None:
                 dev.ROOT / "lumilang" / "engine", dev.ROOT / "lumilang" / "include", *dev.stream_includes()]
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DCAP_PYTHON_SESSION=1", '-DCAP_SSDP_ADDR="127.0.0.1"',
              f"-DCAP_SSDP_PORT={ssdp_port}", *sanitize(), *stop_flags(package), *[f"-I{include}" for include in includes]]
-    return compile_and_link(out, ours, third_party(package), flags, "test_sonos_app", link=["-pthread", COMPILE_WRAP, *STOP_LINK],
+    return compile_and_link(out, ours, third_party(package), flags, "test_sonos_app", link=["-pthread", MICROPYTHON_WRAPS, *STOP_LINK],
                             libs=["-lcurl", "-lm"], threads=min(4, os.cpu_count() or 4))
 
 

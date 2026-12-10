@@ -64,6 +64,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     set_source_files_properties(${third_party} PROPERTIES COMPILE_OPTIONS "-w")
     # python_vm.c's __wrap_mp_compile() bounds the nesting before MicroPython's compiler sees it. @req PLG-102
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_compile")
+    # python_vm.c's __wrap_mp_seq_multiply() refuses a repetition larger than any object. @req PLG-139
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_seq_multiply")
     # IDF's assert passes only a base name: the mark tells cap_python.c's wrap a MicroPython file from ours. @req PLG-136
     target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${package}/py/=micropython-py-")
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=__assert_func")

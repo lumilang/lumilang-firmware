@@ -3,15 +3,17 @@
 cap_python.c and python_vm.c compiled with cc, run against test_cap_python.c's fake renderer;
 then Flappy's script (plugin/plugins/flappy) played for 600 frames; then each failed check in a process of
 its own (PLG-136): stopped in compile, top level or handler; aborting on a second, in a held region, with no
-run, outside MicroPython and on another task; then a call no budget reaches, from each entry (PLG-140).
+run, outside MicroPython and on another task; then a call no budget reaches, from each entry (PLG-140). The linked binary and
+CMakeLists.txt are read for the link-time redirects: every sequence repetition goes through the size check (PLG-139).
 
     python3 plugin/test/test_cap_python.py
 
 Under ASan and UBSan; HOST_SANITIZE=0 turns both off.
-@req PLG-102 @req PLG-136 @req PLG-140
+@req PLG-102 @req PLG-136 @req PLG-139 @req PLG-140
 """
 import concurrent.futures
 import os
+import re
 import resource
 import signal
 import subprocess
@@ -34,7 +36,11 @@ def lwjson_include() -> Path:
     return fetchdep.source_dir(ROOT / "lumilang/engine/deps/lwjson.json") / "lwjson/src/include"
 
 
-COMPILE_WRAP = "-Wl,--wrap=mp_compile"   # as CMakeLists.txt links; test_cap_python_dev.py links it too
+MICROPYTHON_WRAPS = "-Wl,--wrap=mp_compile,--wrap=mp_seq_multiply"   # as CMakeLists.txt links; test_cap_python_dev.py links it too
+# What CMakeLists.txt redirects for the image (plugin/CLAUDE.md lists each).
+IMAGE_WRAPS = ("mp_compile", "mp_seq_multiply", "__assert_func")
+# MicroPython's `sequence * count`: str and bytes, list, tuple.
+REPETITIONS = {"mp_obj_str_binary_op", "list_binary_op", "mp_obj_tuple_binary_op"}
 
 
 def sanitize() -> list:
@@ -82,6 +88,37 @@ def faults_hold(binary: Path) -> bool:
             print(f"  FAIL  --fault {case}: exit {run.returncode}\n{run.stderr[-600:]}")
             good = False
     return good
+
+
+def repetition_gaps(disassembly: str) -> list:
+    """What `objdump -d` of a linked binary or image shows against every repetition going through
+    __wrap_mp_seq_multiply; qemu_python.py reads the panel image with it too. @req PLG-139"""
+    callers = {"mp_seq_multiply": set(), "__wrap_mp_seq_multiply": set()}
+    inside = None
+    for line in disassembly.splitlines():
+        function = re.match(r"[0-9a-f]+ <([^>]+)>:$", line)
+        if function:
+            inside = function[1].split(".")[0]   # a compiler's clone keeps the name before the dot
+            continue
+        for target in re.findall(r"<(mp_seq_multiply|__wrap_mp_seq_multiply)>", line):
+            if inside != target:
+                callers[target].add(inside)
+    gaps = []
+    if callers["mp_seq_multiply"] != {"__wrap_mp_seq_multiply"}:
+        gaps.append(f"mp_seq_multiply is called by {sorted(map(str, callers['mp_seq_multiply']))}, not by its wrapper alone")
+    missing = sorted(REPETITIONS - callers["__wrap_mp_seq_multiply"])
+    if missing:
+        gaps.append(f"{missing} no longer call __wrap_mp_seq_multiply")
+    return gaps
+
+
+def redirect_gaps(binary: Path) -> list:
+    """The image's link flags, and this binary's calls."""
+    build_file = (CAP / "CMakeLists.txt").read_text()
+    gaps = [f"CMakeLists.txt no longer links the image with --wrap={symbol}" for symbol in IMAGE_WRAPS
+            if not re.search(rf'^[ \t]*target_link_libraries\([^#\n]*"-Wl,--wrap={symbol}"', build_file, re.M)]
+    listed = subprocess.run(["objdump", "-d", "--no-show-raw-insn", str(binary)], capture_output=True, text=True, check=True)
+    return gaps + repetition_gaps(listed.stdout)
 
 
 def stalls_hold(binary: Path) -> bool:
@@ -139,8 +176,13 @@ def main() -> int:
             JSON_STREAM / "json_stream.c", ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
         binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
-                                  link=(*address, COMPILE_WRAP, *STOP_LINK, "-Wl,--wrap=scope_new"))
-        if not binary or subprocess.run([str(binary)], timeout=120).returncode:
+                                  link=(*address, MICROPYTHON_WRAPS, *STOP_LINK, "-Wl,--wrap=scope_new"))
+        if not binary:
+            return 1
+        gaps = redirect_gaps(binary)
+        for gap in gaps:
+            print(f"  FAIL  {gap}")
+        if gaps or subprocess.run([str(binary)], timeout=120).returncode:
             return 1
         flappy = Path(out) / "flappy.py"
         flappy.write_text((ROOT / "plugin/plugins/flappy/flappy.py").read_text())

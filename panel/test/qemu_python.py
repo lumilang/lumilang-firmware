@@ -27,12 +27,13 @@ level, a timer or a tap: the display loop keeps passing and nothing restarts the
 and the same document is put up again, as a retained one is, to show whether it loops (this QEMU keeps no RTC memory across the reset: the guard's strikes are unseen).
 `--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
 with a line naming file and line while the panel answers and the next script runs; a second in one boot reboots, its report
-naming the code that asserted; and the image's assert wrapper is in IRAM. CI's scheduled run runs it.
+naming the code that asserted; the image's assert wrapper is in IRAM, and every sequence repetition in the image goes
+through cap_python's size check (PLG-139). CI's scheduled run runs it.
 
 `--redraw` boots only SEC-28's proof: taps on a screen whose script handler redraws it (lumilang.set) each reach the script, in
 order, with the panel answering and no panic.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req PLG-150 @req FMT-31 @req SEC-28
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req PLG-139 @req PLG-150 @req FMT-31 @req SEC-28
 """
 import argparse
 import json
@@ -52,6 +53,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "test"))
 sys.path.insert(0, str(ROOT / "plugin"))
 from test_blend_pie import qemu_bin, sh  # noqa: E402  - the QEMU esp32s3 harness
 from test_qemu import mqtt_env_missing, mqtt_push  # noqa: E402  - the plugin push, as the stored-app case drives it
+from test_cap_python import repetition_gaps  # noqa: E402  - the host test's reading of a linked binary
 import plugc  # noqa: E402
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402
@@ -390,6 +392,12 @@ def wrapper_in_iram():
     found = re.search(r"^([0-9a-f]+) T __wrap___assert_func$", toolchain_output("nm", BUILD / "panel.elf"), re.M)
     check(bool(found) and 0x40370000 <= int(found[1], 16) < 0x403E0000,
           f"the assert wrapper is in IRAM (at {found and found[1]})")
+
+
+def repetition_checked():
+    """A linker redirect covers calls between object files only, so the image itself is read. @req PLG-139"""
+    gaps = repetition_gaps(toolchain_output("objdump", f"-d --no-show-raw-insn {BUILD / 'panel.elf'}"))
+    check(not gaps, f"every sequence repetition in the image goes through the size check {gaps}")
 
 
 def names_asserting_code(report):
@@ -770,6 +778,7 @@ def main():
     flash = merged()
     if arguments.faults:
         wrapper_in_iram()
+        repetition_checked()
         fault_proofs(flash)
         print(f"qemu_python --faults: {len(fails)} failed (console in /tmp/qemu_python_faults.log)")
         return 1 if fails else 0
