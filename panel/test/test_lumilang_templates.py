@@ -113,14 +113,14 @@ def bumped(st):
 def cases(tmp):
     """(name, template, written out, [state0, state1]) for every fixture and example with `components`."""
     out = [(n, FIXTURES / f"{n}.lumi.json", FIXTURES / f"{n}.expanded.json", list(st)) for n, st in CASES.items()]
-    rest = [f for f in sorted(FIXTURES.glob("components_*.lumi.json")) if f.name[:-11] not in CASES]
+    rest = [f for f in sorted(FIXTURES.glob("components_*.lumi.json")) if f.name.removesuffix(".lumi.json") not in CASES]
     rest += fc.example_docs()
     resolved = fc.resolved_docs(rest, tmp)
     fc.node(EXPAND, tmp, *resolved)
     for i, (f, d) in enumerate(zip(rest, resolved)):
         side = f.with_name(f.name.replace(".lumi.json", ".state.json"))
         st = json.loads(side.read_text()) if side.exists() else {}
-        out.append((f.name[:-11], d, tmp / f"{i}.json", [st, bumped(st)]))
+        out.append((f.name.removesuffix(".lumi.json"), d, tmp / f"{i}.json", [st, bumped(st)]))
     return out
 
 

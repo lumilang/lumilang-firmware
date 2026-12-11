@@ -635,30 +635,18 @@ dependencies:
     match: {keyword: terminus-font}
 
 # --- submodules: our own repositories; each keeps its own dependencies ----------------------------------------------
-  submodule https://github.com/OWNER/lumilang-tools.git:
+  submodule https://github.com/lumilang/lumilang-engine.git:
     license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/lumilang-tools.git
+    source: https://github.com/lumilang/lumilang-engine.git
+    why: the engine that draws a document, linked into the panel through the `lumilang` link
+  submodule https://github.com/lumilang/lumilang-tools.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/lumilang-tools.git
     why: the schema, language server and board packages
     covers: [import board_fingerprint, import board_rank, import board_setup]
-  submodule https://github.com/OWNER/lumilang-ha.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/lumilang-ha.git
-    why: the Home Assistant integration
-  submodule https://github.com/OWNER/display-fleet-private.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/display-fleet-private.git
-    why: private services and tools
-  submodule https://github.com/OWNER/lumilang-fleet-api.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/lumilang-fleet-api.git
-    why: the fleet service
-  submodule https://github.com/OWNER/lumilang-business.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/lumilang-business.git
-    why: private documents
-  submodule https://github.com/OWNER/display-fleet-display-specs.git:
+  submodule https://github.com/lumilang/private-specs.git:
     license: LicenseRef-third-party-documents
-    source: https://github.com/OWNER/display-fleet-display-specs.git
+    source: https://github.com/lumilang/private-specs.git
     why: board documents, fetched one board at a time and never published
 
 # --- npm: direct dependencies; a lockfile entry covers what its lockfile resolves ----------------------------------
@@ -776,10 +764,8 @@ dependencies:
   download github.com/actions/python-versions: {source: "https://github.com/actions/python-versions", license: PSF-2.0, why: the CPython that CI's setup-python uses}
   download github.com/WebAssembly/binaryen: {source: "https://github.com/WebAssembly/binaryen", license: Apache-2.0, why: wasm-opt for the wasm builds}
   download github.com/espressif/qemu: {source: "https://github.com/espressif/qemu", license: GPL-2.0-only, why: "tools/psramtrace.py builds it with plugins to trace cache use", ships: false}
-  download github.com/DaveGamble/cJSON: {source: "https://github.com/DaveGamble/cJSON", license: MIT, why: cloned for the host and Android builds}
+  download github.com/DaveGamble/cJSON: {source: "https://github.com/DaveGamble/cJSON", license: MIT, why: cloned for the host builds}
   download github.com/lvgl/lvgl: {source: "https://github.com/lvgl/lvgl", license: MIT, why: cloned for the host and fuzz builds}
-  download dl.google.com/android/repository: {source: "https://developer.android.com/studio", license: LicenseRef-Android-SDK, why: the Android SDK and NDK}
-  download github.com/adoptium/temurin17-binaries: {source: "https://github.com/adoptium/temurin17-binaries", license: GPL-2.0-only WITH Classpath-exception-2.0, why: the JDK of the Android build}
   download dl.k8s.io/release: {source: "https://github.com/kubernetes/kubernetes", license: Apache-2.0, why: kubectl}
   download storage.googleapis.com/chrome-for-testing-public: {source: "https://github.com/GoogleChromeLabs/chrome-for-testing", license: BSD-3-Clause, why: headless Chrome for page tests}
   download github.com/OWNER/lumilang-ha: {source: "https://github.com/OWNER/lumilang-ha", license: LicenseRef-LumiLang, why: "our own repository, cloned by the add-on's deploy script"}

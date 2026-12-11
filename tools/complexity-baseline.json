@@ -16,42 +16,6 @@
    21,
    38
   ],
-  "lumilang/engine/lumilang_value.inc::compile_binary": [
-   16,
-   27
-  ],
-  "lumilang/engine/lumilang_value.inc::compile_primary": [
-   25,
-   26
-  ],
-  "lumilang/engine/lumilang_value.inc::compile_template": [
-   18,
-   28
-  ],
-  "lumilang/engine/lumilang_value.inc::value_index_class": [
-   16,
-   21
-  ],
-  "lumilang/engine/lumilang_value.inc::value_run": [
-   55,
-   79
-  ],
-  "lumilang/engine/lumilang_value.inc::value_span_step": [
-   19,
-   26
-  ],
-  "lumilang/engine/lumilang_value_number.inc::number_binary": [
-   18,
-   17
-  ],
-  "lumilang/engine/lumilang_value_number.inc::number_of_digits": [
-   26,
-   34
-  ],
-  "lumilang/fuzz/lumilang_mutation.c::expression_text": [
-   17,
-   64
-  ],
   "mcp/device.py::ask": [
    16,
    45
@@ -521,6 +485,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 35001,
+ "measured": 25050,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

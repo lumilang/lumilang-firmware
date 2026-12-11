@@ -62,7 +62,7 @@ def report():
             for k in (1, 10, 50):
                 doc = Path(tmp) / f"{kind}_{k}.lumi.json"
                 doc.write_text(json.dumps(document(kind, k)))
-                sc = {"id": doc.name[:-11], "screen": "value", "n": 1, "op": "build", "doc": str(doc),
+                sc = {"id": doc.name.removesuffix(".lumi.json"), "screen": "value", "n": 1, "op": "build", "doc": str(doc),
                       "state": json.dumps(state(kind, k))}
                 out[sc["id"]] = suite.measure(sc, "lumilang", bindir, tmp, "--no-ir" in flags)
     text = json.dumps(out, indent=1, sort_keys=True)

@@ -13,11 +13,9 @@
 /* Where the store is published. The image carries the store's *location*, not its catalogue, so a withdrawal or a
  * newly composed set is visible to a panel without an image having to be shipped to tell it.
  *
- * The address is a build setting, never code: panel/main/CMakeLists.txt passes PANEL_STORE_ORIGIN from the
- * environment variable of that name (CI: the repository's Actions variable; a lab: its environment; a bench: the store
- * it serves next to QEMU on 10.0.2.2) and refuses an image without it. It stays compile-time on purpose: a panel whose
- * store origin can be moved after it ships can be moved to somebody else's store, which store_url_ok() prevents. The
- * address ships inside every binary, so anyone holding an image holds it. */
+ * The address is a build setting: panel/main/CMakeLists.txt passes PANEL_STORE_ORIGIN from the environment variable
+ * of that name and refuses an image without it. It is compile-time on purpose: an origin movable after shipping could
+ * be moved to somebody else's store, which store_url_ok() prevents. Anyone holding an image holds the address. */
 #ifndef PANEL_STORE_ORIGIN
 #ifdef ESP_PLATFORM
 #error "PANEL_STORE_ORIGIN is not set: panel/main/CMakeLists.txt passes the build setting of that name"

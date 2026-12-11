@@ -35,7 +35,6 @@ two commits differing only in panel/ look like to plugc, since it never reads
 panel/'s tree to make this decision - moves the version while the set id
 stays put (issue #54).
 """
-import base64
 import contextlib
 import datetime
 import functools
@@ -56,7 +55,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "plugin"))
 import plugc  # noqa: E402
 import mkstore  # noqa: E402
-import ci_workflow  # noqa: E402
 import mksite  # noqa: E402
 from test_mksite import app_image  # noqa: E402
 
@@ -650,121 +648,6 @@ def test_a_psram_set_names_the_image_its_target_builds():
                   entry.get("set_id") == plain and "apps" not in entry, str(entry.get("apps")))
 
 
-# @req OTA-1
-def test_the_android_app_preinstalls_the_apps_it_can_open():
-    """PLG-103, APP-9: every Android build carries the app session worker, so a network app is preinstalled too."""
-    sys.path.insert(0, str(ROOT / "android"))
-    import mkapk
-    with tempfile.TemporaryDirectory() as scratch:
-        mkapk.BUILD = Path(scratch)
-        carried = mkapk.seed_apps_source(plugc.resolve(["python-host"]), "seed").read_text()
-    seeded = sorted(re.findall(r'^    \{"([a-z0-9-]+)", ', carried, re.MULTILINE))
-    check("the APK preinstalls every python app, the network-granted Sonos among them",
-          "sonos-app" in seeded and seeded == sorted(plugc.python_apps()), f"preinstalled {seeded}")
-
-
-# @req APP-21
-def test_every_android_package_lends_an_app_the_renderer():
-    """APP-21: the flag reaches the session and the renderer alike; without it an app has no lumilang.render()."""
-    sys.path.insert(0, str(ROOT / "android"))
-    import mkapk
-    session, renderer = mkapk.CAPS / "cap_python" / "cap_python.c", ROOT / "lumilang" / "engine" / "lumilang.c"
-    flags = mkapk.phone_defines({"components": []}, [session, renderer], [session], {session: []}, False)
-    check("the APK builds the session and the renderer with PANEL_PYTHON_SESSION",
-          all("-DPANEL_PYTHON_SESSION=1" in flags[source] for source in (session, renderer)), str(flags[renderer]))
-    listed = [path for tree in ("panel", "plugin", "lumilang") for path in subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", f"{tree}/**CMakeLists.txt", f"{tree}/**.cmake"], capture_output=True, text=True, check=True).stdout.split()]
-    naming = [path for path in listed if "PANEL_PYTHON_SESSION" in (ROOT / path).read_text()]
-    check("and no board build names it", listed and not naming, f"{naming} of {len(listed)} build files")
-
-
-# @req APP-13
-def test_the_stable_package_key_is_popped_and_in_no_committed_file():
-    """APP-13: no child process inherits the key; no tracked file holds a PKCS12 keystore; a lab template names it optional."""
-    sys.path.insert(0, str(ROOT / "android"))
-    import mkapk
-    saved = {name: os.environ.pop(name, None) for name in ("APK_SIGN_KEYSTORE_BASE64", "APK_SIGN_PASSWORD")}
-    try:
-        os.environ.update(APK_SIGN_KEYSTORE_BASE64="MIIA", APK_SIGN_PASSWORD="not-a-secret")
-        read = mkapk.signing_key()
-        check("signing_key returns the key and removes both variables from the environment",
-              read == (base64.b64decode("MIIA"), "not-a-secret") and "APK_SIGN_PASSWORD" not in os.environ
-              and "APK_SIGN_KEYSTORE_BASE64" not in os.environ)
-    finally:
-        for name, value in saved.items():
-            if value is not None:
-                os.environ[name] = value
-    keystore = re.compile(r"MII[A-Za-z0-9+/]{1500,}")
-    check("the keystore pattern matches a planted keystore line", bool(keystore.search("x" + "MII" + "A" * 1600)))
-    found = subprocess.run(["git", "-C", str(ROOT), "grep", "-I", "-l", "-E", keystore.pattern], capture_output=True, text=True)
-    check("no tracked text file holds a base64 PKCS12 keystore", found.returncode == 1, found.stdout)
-    fragment = (ROOT / "k8s" / "esp32-lab" / "lab-dev-keys.frag").read_text()
-    for variable, key in (("APK_SIGN_KEYSTORE_BASE64", "KEYSTORE_BASE64"), ("APK_SIGN_PASSWORD", "PASSWORD")):
-        check(f"the lab fragment takes {variable} from android-dev-signing {key} as an optional reference",
-              f"- name: {variable}\n              valueFrom:\n                secretKeyRef: "
-              f"{{name: android-dev-signing, key: {key}, optional: true}}" in fragment)
-    for template in ("lab-template.yml", "tiny-template.yml"):
-        check(f"{template} splices the lab fragment",
-              "#@splice lab-dev-keys.frag" in (ROOT / "k8s" / "esp32-lab" / template).read_text())
-
-
-# @req APP-9
-def test_a_published_android_library_holds_no_dev_entry():
-    """APP-9, DEV-49: only a development library holds the PY* lines' entry, and it must; any other is removed and refused."""
-    sys.path.insert(0, str(ROOT / "android"))
-    import mkapk
-    with tempfile.TemporaryDirectory() as scratch:
-        for development, held, refused in ((False, b"cap_python_dev_line", True), (False, b"cap_python_lend_network", False),
-                                           (True, b"cap_python_dev_line cap_python_dev_arm", False), (True, b"cap_python_lend_network", True)):
-            library = Path(scratch) / "libpanel.so"
-            library.write_bytes(b"\x7fELF " + held + b" ")
-            was, mkapk.DEV = mkapk.DEV, development
-            try:
-                mkapk.check_library(library)
-                said = False
-            except mkapk.Refused:
-                said = True
-            finally:
-                mkapk.DEV = was
-            check(f"a {'development' if development else 'published'} library holding {held.decode()} is "
-                  f"{'refused and removed' if refused else 'kept'}", said == refused and library.exists() != refused)
-
-
-# @req APP-9 CI-29
-def test_no_android_package_is_published_or_kept_twice():
-    """An APK holds the broker credential or runs what the broker sends: one day, and not again in pages-inputs."""
-    workflow = ci_workflow.load(ROOT)
-    uploads = [step["with"] for job in workflow["jobs"].values() for step in ci_workflow.steps(job)
-               if str(step.get("uses", "")).startswith("actions/upload-artifact")]
-    packages = {upload["name"]: upload.get("retention-days") for upload in uploads if str(upload.get("path", "")).endswith(".apk")}
-    check("both APKs are one-day artifacts", packages == {"android-panel-apk": 1, "android-panel-dev-apk": 1}, str(packages))
-    public = [upload for upload in uploads if upload["name"] == "android-public-apk"]
-    kept = next(upload["path"] for upload in uploads if upload["name"] == "pages-inputs")
-    check("pages-inputs leaves every APK out", all(f"!artifacts/{name}/" in kept.split() for name in [*packages, "android-public-apk"]), kept)
-    check("the one other APK artifact is the public channel's", len(public) == 1 and "panel-dev-public.apk" in public[0]["path"], str(public))
-
-
-# @req APP-22 CI-29
-def test_the_public_package_is_built_without_the_login():
-    """The public site gets the APK built with --public, in an environment with every APK_MQTT_* variable removed."""
-    workflow = ci_workflow.load(ROOT)
-    builds = [step["run"] for job in workflow["jobs"].values() for step in ci_workflow.steps(job) if "--public" in str(step.get("run", ""))]
-    command = next((line for line in builds[0].splitlines() if "mkapk.py" in line and "--public" in line), "") if builds else ""
-    check("one step builds the public APK", len(builds) == 1, f"{len(builds)} steps")
-    check("without any APK_MQTT_* variable", all(f"-u {name}" in builds[0] for name in ("APK_MQTT_URI", "APK_MQTT_CN", "APK_MQTT_ID", "APK_MQTT_PASS")), command)
-    check("and searches the result for the passwords", 'grep -rlaF -f - "$unpacked"' in builds[0])
-
-
-# @req CI-29
-def test_the_development_package_is_built_under_the_login_checks():
-    """The step that masks the login and reads the build's log is the only one that builds panel-dev.apk."""
-    workflow = ci_workflow.load(ROOT)
-    builds = [step["run"] for job in workflow["jobs"].values() for step in ci_workflow.steps(job)
-              if "PANEL_DEV_PYTHON=" in str(step.get("run", "")) and "android/mkapk.py" in step["run"]]
-    check("one step builds the development APK, masks the login and reads the build's log", len(builds) == 1 and all(
-        part in builds[0] for part in ('::add-mask::$APK_MQTT_PASS', '>> "$log"', 'grep -qF -f - "$log"')), f"{len(builds)} steps")
-
-
 def test_an_esp32p4_channel_names_its_table_and_no_other_does():
     """OTA-11: a set channel for the P4 names the P4's table, so a P4 on the S3's table refuses it before any download;
     every other target's names none, as every channel did before."""
@@ -918,14 +801,7 @@ def main():
                test_python_host_reads_the_lead_plugc_writes,
                test_the_sailboat_is_offered_where_python_runs,
                test_a_psram_set_names_the_image_its_target_builds,
-               test_the_android_app_preinstalls_the_apps_it_can_open,
-               test_every_android_package_lends_an_app_the_renderer,
-               test_a_published_android_library_holds_no_dev_entry,
-               test_no_android_package_is_published_or_kept_twice,
-               test_the_development_package_is_built_under_the_login_checks,
-               test_the_public_package_is_built_without_the_login,
                test_an_esp32p4_channel_names_its_table_and_no_other_does,
-               test_the_stable_package_key_is_popped_and_in_no_committed_file,
                test_apps_json_is_bounded_and_matches_the_bundle_bytes,
                test_a_native_row_is_signed_and_verify_checks_it,
                test_the_development_channel_is_the_default_manifest,

@@ -7,6 +7,8 @@ A new way of naming a dependency gets a reader here and a case in `depinventory.
 """
 import ast
 import json
+import os
+import posixpath
 import re
 import shlex
 import subprocess
@@ -119,23 +121,53 @@ def git(root, *arguments, accepted=(0,)):
     return done.stdout
 
 
-def tracked(root):
-    """{path: (mode, object id)} of every tracked file outside the prose trees."""
+def listed(root, *pathspec):
+    """{path: (mode, object id)} of the files git tracks at root."""
     files = {}
-    for record in git(root, "ls-files", "-s", "-z").split("\0"):
+    for record in git(root, "ls-files", "-s", "-z", "--", *pathspec).split("\0"):
         if record:
             facts, path = record.split("\t", 1)
-            if not path.startswith(SKIPPED_TREES):
-                files[path] = tuple(facts.split()[:2])
+            files[path] = tuple(facts.split()[:2])
+    return files
+
+
+def links(root, files):
+    """(link, submodule, path inside it) of each tracked link into a checked-out submodule: the build reads through it."""
+    gitlinks = [path for path, (mode, _) in files.items() if mode == "160000"]
+    out = []
+    for link, (mode, _) in files.items():
+        if mode != "120000" or not (root / link).is_symlink():
+            continue
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(link), os.readlink(root / link)))
+        module = next((g for g in gitlinks if target.startswith(g + "/")), None)
+        if module and (root / module / ".git").exists():
+            out.append((link, module, target[len(module) + 1:]))
+    return out
+
+
+def tracked(root):
+    """{path: (mode, object id)} of every tracked file outside the prose trees, links into submodules followed."""
+    files = listed(root)
+    for link, module, inside in links(root, files):
+        files.update({link + path[len(inside):]: facts for path, facts in listed(root / module, inside).items()})
+    files = {path: facts for path, facts in files.items() if not path.startswith(SKIPPED_TREES)}
     if not files:
         raise Unreadable(f"{root} tracks no file")
     return files
 
 
+def grep(root, *arguments):
+    """`git grep` output lines at root and through its links into submodules, each path as the build reads it."""
+    lines = git(root, "grep", *arguments, accepted=(0, 1)).split("\0" if "-z" in arguments else "\n")
+    for link, module, inside in links(root, listed(root)):
+        found = git(root / module, "grep", *arguments, accepted=(0, 1)).split("\0" if "-z" in arguments else "\n")
+        lines += [link + line[len(inside):] for line in found if line.startswith(inside + "/")]
+    return [line for line in lines if line and not line.startswith(SKIPPED_TREES)]
+
+
 def matching(root, pattern, globs):
     """The tracked files among `globs` holding `pattern`, so that only candidates are opened."""
-    out = git(root, "grep", "-z", "-l", "-I", "-E", pattern, "--", *globs, accepted=(0, 1))
-    return [path for path in out.split("\0") if path and not path.startswith(SKIPPED_TREES)]
+    return grep(root, "-z", "-l", "-I", "-E", pattern, "--", *globs)
 
 
 def read(root, path):
@@ -241,12 +273,10 @@ def requirement_references(root, files, found):
 def import_candidates(root):
     """{path: top-level module names} of every line that reads like an absolute import."""
     candidates = {}
-    out = git(root, "grep", "-n", "-I", "-E", r"^[[:space:]]*(import|from)[[:space:]]+[A-Za-z_]", "--", "*.py",
-              accepted=(0, 1))
-    for line in out.splitlines():
+    for line in grep(root, "-n", "-I", "-E", r"^[[:space:]]*(import|from)[[:space:]]+[A-Za-z_]", "--", "*.py"):
         path, _, statement = line.split(":", 2)
         match = IMPORT_STATEMENT.match(statement)
-        if match and not path.startswith(SKIPPED_TREES):
+        if match:
             names = match.group(1) or match.group(2)
             candidates.setdefault(path, set()).update(name.split()[0].split(".")[0] for name in names.split(","))
     return candidates

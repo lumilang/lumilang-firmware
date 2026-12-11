@@ -1,10 +1,5 @@
 {
   "findings": {
-    "android/mkapk.py::py-run-status::62d10c75cd": {
-      "detector": "py-run-status",
-      "file": "android/mkapk.py",
-      "snippet": "r = subprocess.run([str(bt / \"apksigner\"), \"verify\", \"--print-certs\","
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::2d63dd67cc": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
