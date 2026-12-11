@@ -236,7 +236,7 @@ static void add_role(truth_t *truth, int gpio, pin_role_t role)
  * reads it: `backtest golden ID`. */
 bool truth_fingerprint_profile(const char *id, truth_t *truth)
 {
-    if (!strcmp(id, "lumip_esp32_classic")) {
+    if (!strcmp(id, "fp_esp32_classic")) {
         static const int HELD_HIGH[] = {5, 12, 13, 14, 19, 23, 25, 32};
         blank(truth);
         truth->source = "modelled on DEV session 35984978's ESP32 classic rev 1.1, 4 MB, no PSRAM, behind a CH340";
@@ -251,14 +251,14 @@ bool truth_fingerprint_profile(const char *id, truth_t *truth)
         }
         add_role(truth, 26, PR_BL_GATE);
         add_role(truth, 27, PR_CS);
-    } else if (!strcmp(id, "lumip_t_display_s3")) {
+    } else if (!strcmp(id, "fp_t_display_s3")) {
         truth_rail_board("t_display_s3_rail_bus", truth);   /* rail off: the touch pair clamps into its dead net */
         add_role(truth, 4, PR_DIVIDER);                       /* the battery divider LilyGO puts on GPIO 4 */
-    } else if (!strcmp(id, "lumip_gt911_s3")) {
+    } else if (!strcmp(id, "fp_gt911_s3")) {
         truth_i2c_case("i2c_gt911", truth);
         truth->bl_pin = 38;
         add_role(truth, 2, PR_LED);
-    } else if (!strcmp(id, "lumip_expander_s3")) {
+    } else if (!strcmp(id, "fp_expander_s3")) {
         truth_expander_case("exp_tca9554", truth);
     } else {
         return false;

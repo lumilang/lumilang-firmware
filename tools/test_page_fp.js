@@ -26,8 +26,8 @@ const SOME = {temp_dc: 318, decay: {sweep: 'full', cap_us: 20000, pull_cap_us: 1
 const BOARD = Object.assign({record: RECORD, pins: pins('HFFFAAXHLFFHHLLAFFHLHHXLFFHLF')}, SOME);          // esp32-4848s040c's, one pin off
 const TWINS = Object.assign({record: RECORD, pins: pins('HFHFFLXFFHHLLFFAFFHLXFFHHLFXL')}, SOME);          // between dlc35010r and nm-epd-420
 const STRANGER = {record: RECORD, pins: pins('LLLLLLLLLLLLLLLLLLLLLLLLLLLLL')};      // like nothing in the library
-// A record v4 as the probe's host build prints it (probe/test/lumip_host/captures), in the sections ProbeSim answers.
-const PRINTED = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'probe', 'test', 'lumip_host', 'captures', 'probe-esp32s3.console'), 'utf8')
+// A record v4 as the probe's host build prints it (probe/test/fp_host/captures), in the sections ProbeSim answers.
+const PRINTED = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'probe', 'test', 'fp_host', 'captures', 'probe-esp32s3.console'), 'utf8')
   .split('\n').filter(line => line.startsWith('{"t":"fp"')).at(-1));
 const {t: _type, adc: _adc, pins: printedPins, decay: printedDecay, temp_dc: printedTemperature, race: printedRace, i2c: printedI2c, ...printedRecord} = PRINTED;   // adc needs pins: left out
 const PROBED = {record: printedRecord, pins: printedPins, decay: printedDecay, temp_dc: printedTemperature, race: printedRace, i2c: printedI2c};

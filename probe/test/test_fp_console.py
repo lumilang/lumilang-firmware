@@ -3,7 +3,7 @@
 
     BOARD_FINGERPRINT_DIR=<the package's directory> python3 probe/test/test_fp_console.py [--regen]
 
-Builds probe/main/fingerprint.c and panel/main/panel_fp.c unchanged on the host (probe/test/lumip_host/
+Builds probe/main/fingerprint.c and panel/main/panel_fp.c unchanged on the host (probe/test/fp_host/
 supplies the silicon, pads and bus around them), runs both for three chip families and feeds each
 console to the package's JavaScript parser and its Python twin: they must give identical results,
 every field must be known to the parser, no seeded credential may appear in any output, the panel
@@ -12,7 +12,7 @@ ranks the host model's loads (probe_host.c) in order on every repeat, leaving ou
 alone with no decay; the package derives the pins whose decay never crossed from decayEligible alone.
 
 The host has no pad capacitance: the decay values are a formula, so only the line format and the
-field set are the firmware's own. lumip_host/captures/ is what this prints, written by --regen and
+field set are the firmware's own. fp_host/captures/ is what this prints, written by --regen and
 never by hand; a firmware change that moves it fails here until it is regenerated and reviewed.
 The recorded probe runs (runs/, fp_runs/) are real boards' consoles and are held to the same rules.
 
@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-FPH = HERE / "lumip_host"
+FPH = HERE / "fp_host"
 CAPTURES = FPH / "captures"
 COMP = ROOT / "probe" / "components" / "board_fp"
 PKG = Path(os.environ["BOARD_FINGERPRINT_DIR"]).resolve()   # the package's directory, from the caller
@@ -236,7 +236,7 @@ def check_golden_race(fails):
     sys.path.insert(0, str(PKG / "python"))
     import board_fingerprint as package  # noqa: E402
     checked = 0
-    for path in sorted(golden for golden in (PKG / "fixtures" / "golden").glob("fp_*.console") if not golden.name.startswith("lumip_host")):
+    for path in sorted(golden for golden in (PKG / "fixtures" / "golden").glob("fp_*.console") if not golden.name.startswith("fp_host")):
         for line in fp_lines(path.read_text()):
             record = json.loads(line)
             if record.get("v") != 4 or "race" not in record or "decay" not in record:
@@ -256,7 +256,7 @@ def check_inventory(fails):
     sys.path.insert(0, str(PKG / "python"))
     import board_rank as rank  # noqa: E402
     records = {path.name: json.loads(fp_lines(path.read_text())[-1]) for path in sorted((PKG / "fixtures" / "golden").glob("*.console"))
-               if fp_lines(path.read_text()) and not path.name.startswith("lumip_host")}
+               if fp_lines(path.read_text()) and not path.name.startswith("fp_host")}
     names = [name for name, record in records.items() if record.get("pins")]
     for name, from_js in zip(names, node_json([records[name] for name in names], "inventory")):
         record = records[name]

@@ -90,7 +90,7 @@ typedef struct {
     const char *t_chip;
     bool touch_rotated;       /* reserved: touch axes as the glass, for now */
     /* everything else measurable on the board */
-    struct { int gpio; pin_role_t role; } extra[10];   /* lumip_esp32_classic's ten */
+    struct { int gpio; pin_role_t role; } extra[10];   /* fp_esp32_classic's ten */
     int n_extra;
     /* what the fingerprint reads off the silicon (bfp_stub.c) */
     struct {

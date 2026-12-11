@@ -31,8 +31,8 @@ GATES = {   # cheapest first
     "backtest": ["make", "-C", "probe/test/host", "backtest"],
     "page": ["node", "tools/test_page_fp.js"],
     "replay": ["python3", "tools/e2e_identify.py", "--replay"],
-    "decay": ["python3", "tools/e2e_identify.py", "--host", "lumip_esp32_classic"],   # a client placed outside the US: the decay runs
-    "race": ["python3", "tools/e2e_identify.py", "--host", "lumip_gt911_s3"],   # a client placed in the US: the race runs, the decay does not
+    "decay": ["python3", "tools/e2e_identify.py", "--host", "fp_esp32_classic"],   # a client placed outside the US: the decay runs
+    "race": ["python3", "tools/e2e_identify.py", "--host", "fp_gt911_s3"],   # a client placed in the US: the race runs, the decay does not
     "console": ["python3", "probe/test/test_fp_console.py"],
 }
 FAST_GATES = ("linecheck", "golden", "backtest")

@@ -102,7 +102,8 @@ ONLY_READ_BY = {
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
-BARE_NOT_READS = ("plugin/host/shim/", "probe/test/host/idf/", "android/broker_ca.pem", "android/native/websocket_shim/")
+# The LSP fixture's library.json: a bare `library.json` names lumilang-tools' generated file, which is not in this tree.
+BARE_NOT_READS = ("plugin/host/shim/", "probe/test/host/idf/", "tools/lumilang-lsp/fixtures/lib/demo/library.json")
 
 # A step that runs only after the job failed cannot change its verdict: not a read.
 AFTER_FAILURE = ("failure()", "${{ failure() }}")
@@ -160,7 +161,7 @@ class Repo:
                 out.add(c)
             elif c in self.dirs:
                 out.add(c + "/")
-        if not out and "/" not in tok and len(self.byname.get(tok, [])) == 1:
+        if not out and "/" not in tok and len(self.byname.get(tok, [])) == 1 and not self.byname[tok][0].startswith(BARE_NOT_READS):
             out.add(self.byname[tok][0])
         return out
 

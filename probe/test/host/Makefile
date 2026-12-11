@@ -14,8 +14,8 @@ BFP     := ../../components/board_fp
 TARGET  ?= esp32s3
 BUILD   := build$(if $(filter esp32,$(TARGET)),/esp32)$(if $(filter esp32p4,$(TARGET)),/esp32p4)
 GOLDEN  := ../../../lumilang-tools/packages/board-fingerprint/fixtures/golden
-GOLDEN_esp32s3 := lumip_t_display_s3 lumip_gt911_s3 lumip_expander_s3
-GOLDEN_esp32   := lumip_esp32_classic
+GOLDEN_esp32s3 := fp_t_display_s3 fp_gt911_s3 fp_expander_s3
+GOLDEN_esp32   := fp_esp32_classic
 TARGET_FLAGS_esp32s3 := -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
 TARGET_FLAGS_esp32   := -DCONFIG_IDF_TARGET_ESP32=1
 TARGET_FLAGS_esp32p4 := -DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_SPIRAM=1

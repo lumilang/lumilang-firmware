@@ -82,7 +82,7 @@ def needs_release_signature(name, blob, public, digest):
             raise Refused(f"{name} is not signed: its build had no dev key, so a board would check no update")
         return False
     if not public:
-        raise Refused(f"{name} is signed by its build and there is no release key: it would publish as the release image")
+        raise Refused(f"{name} is signed by its build and there is no release key ({KEY_VARIABLE} empty: the release environment's secret OTA_SIGNING_KEY is not set): it would publish as the release image")
     if signer_at(blob, len(blob) - SECTOR) == digest:
         return False    # reused from the last publish
     if name.name != LOADER and public not in blob:

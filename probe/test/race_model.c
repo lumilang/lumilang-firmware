@@ -1,5 +1,5 @@
 /* @req HW-96
- * The pin race's pads on the host, shared by the lumip_host harness and the backtest: a parked pin flips once its
+ * The pin race's pads on the host, shared by the fp_host harness and the backtest: a parked pin flips once its
  * harness's race_model_samples() have passed since the stores. The sample count is the model's own clock and never
  * reaches the firmware. */
 #include "probe.h"
