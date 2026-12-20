@@ -1772,13 +1772,6 @@ static void id_bus_open(const lamp_map_t *map, id_path_t path, const display_id_
     }
 }
 
-static void hex_bytes(char *out, const uint8_t bytes[ID_BYTES])
-{
-    for (int index = 0; index < ID_BYTES; index++) {
-        snprintf(out + index * 2, 3, "%02x", bytes[index]);
-    }
-}
-
 /* Both id commands read; the row they name, the map's own first, and the bytes as `"04":"..","d3":".."` in `read`. */
 static const display_id_row_t *id_read_all(const lamp_map_t *map, id_path_t path, const display_id_row_t *own, char *read, size_t size)
 {
@@ -1791,7 +1784,7 @@ static const display_id_row_t *id_read_all(const lamp_map_t *map, id_path_t path
         id_read(map, path, ID_COMMANDS[index], bytes);
         const display_id_row_t *named = row_named(ID_COMMANDS[index], bytes);
         found = named && (!found || named == own) ? named : found;
-        hex_bytes(hex, bytes);
+        pl_hex(hex, bytes, ID_BYTES);
         snprintf(read + strlen(read), size - strlen(read), "%s\"%02x\":\"%s\"", index ? "," : "", ID_COMMANDS[index], hex);
     }
     for (int index = 0; index < count; index++) {

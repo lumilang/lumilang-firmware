@@ -44,6 +44,28 @@ async function ownersDetectRun({dev = false, wifi = true, restart = false, mutat
   return {page, door, offered, writes: page.writes.length, parts: page.parts, sent,
           ordered: inOrder(sent, ['boot panel', 'setup mac=']), wifiLine: sent.some(line => line.startsWith('setup ssid=')), asked: sent.includes('wifi scan')};
 }
+// A page opened afresh on a board whose probe already runs, beside the published first flash's panel when `named`; the
+// person takes the detected board, or with `fromList` picks it from the list and presses the card's button.
+async function reloadRun(named = true, fromList = false) {
+  const looked = await detectPage({builds: BUILDS, rom: FLASH_16_MB, probe: {mode: 'boot-report', fp: BOARD, hello: HELLO}, service: fpSession.service({candidates: [CANDIDATE]})});
+  const first = JSON.parse(looked.files.get('first-manifest.json')).builds.find(build => build.chipFamily === 'ESP32-S3');
+  const hello = Object.assign({}, HELLO, named ? {beside: {slot: 'ota_0', version: '0.1.0', build: first.panelBuild}} : {});
+  const door = {up: false, cfg: 'none', wifi: false};
+  const page = await fpSession({fp: BOARD, identify: true, hello, steps: panelDoor(door), page: {builds: BUILDS, rom: FLASH_16_MB}, svc: fpSession.service({candidates: [CANDIDATE]})});
+  let offered = page.step();
+  if (fromList) {
+    page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === CANDIDATE.board).click();
+    await page.clock.advance(3000);
+    offered = page.$('installGo').textContent;
+    page.$('installGo').click();
+    for (let tick = 0; tick < 50; tick++) {   // the person skips the display and touch tests (WEB-61)
+      await page.clock.advance(100);
+      for (const id of ['testSkip', 'touchSkip']) if (page.choice().includes('id="' + id + '"')) page.click(id);
+    }
+  } else page.click('fpUse');
+  await page.clock.advance(20000);
+  return {writes: page.writes.length, offered, booted: page.sim.sent.includes('boot panel'), door};
+}
 const problems = run => [].concat(run.writes === 1 ? [] : ['writes: ' + run.writes], run.ordered ? [] : ['no boot panel then settings: ' + run.sent.slice(-6).join(' | ')],
   run.door.wifi && !run.wifiLine ? [] : ['the panel holds no Wi-Fi from the one write (wifi ' + run.door.wifi + ', a line ' + run.wifiLine + ')'],
   run.door.cfg === 'stored' ? [] : ['no settings stored'], run.asked ? ['the Wi-Fi is asked again after the glass'] : [],
@@ -73,6 +95,20 @@ module.exports = async function onePathScenarios({check, scenario}) {
   await scenario('a restart of detection on the port this visit wrote still offers Apply and runs the same steps: the panel beside the probe is not forgotten (WEB-39)', async function restart() {
     const run = await ownersDetectRun({restart: true});
     check(!problems(run).length, 'one path after a restart: ' + problems(run).join('; '));
+  });
+  await scenario('a reloaded page meets a probe that names the panel beside it: Apply, `boot panel`, nothing written (WEB-105)', async function reload() {
+    const probe = await reloadRun();
+    check(probe.writes === 0 && /Apply the settings/.test(probe.offered) && probe.booted && probe.door.cfg === 'stored',
+          'no write, Apply, the panel started with its settings: ' + probe.writes + ' ' + probe.booted + ' ' + probe.door.cfg + ' | ' + probe.offered.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 120));
+    const silent = await reloadRun(false);
+    check(!/Apply the settings/.test(silent.offered), 'a probe that names nothing beside it keeps Install');
+  });
+  await scenario('a reloaded page, mid-setup, where the person picks the board from the list and skips the tests: Use this board starts the panel beside the probe, nothing written (WEB-105)', async function reloadList() {
+    const listed = await reloadRun(true, true);
+    check(listed.writes === 0 && /Use this board/.test(listed.offered) && listed.booted && listed.door.cfg === 'stored',
+          'no write, Use this board, the panel started with its settings: ' + listed.writes + ' ' + listed.booted + ' ' + listed.door.cfg + ' | ' + listed.offered);
+    const unnamed = await reloadRun(false, true);
+    check(unnamed.writes === 1 && !/Use this board/.test(unnamed.offered), 'a probe that names nothing beside it keeps the install, one write: ' + unnamed.writes + ' | ' + unnamed.offered);
   });
 };
 

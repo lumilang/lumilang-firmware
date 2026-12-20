@@ -70,6 +70,14 @@ def probe_app(blob):
     return blob[apps[0]:apps[0] + image_length(blob, apps[0])]
 
 
+def app_build(blob):
+    """The first 8 bytes of an app image's ELF hash in hex, as the probe's hello names the panel beside it (WEB-105); None
+    when the image carries no app description (esp_app_desc_t follows the image and first segment headers)."""
+    if len(blob) < 32 + 208 or struct.unpack_from("<I", blob, 32)[0] != 0xABCD5432:
+        return None
+    return blob[176:184].hex()
+
+
 def otadata(slot):
     """otadata's two sectors, the first holding one VALID entry for ota_<slot>: the bootloader boots (seq - 1) % slots."""
     sequence = slot + 1

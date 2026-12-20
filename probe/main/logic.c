@@ -108,6 +108,13 @@ bool pl_json_escape_fits(size_t n, const char *src)
     return true;
 }
 
+void pl_hex(char *out, const unsigned char *bytes, size_t count)   // namecheck: ok pl_ is logic.c's prefix
+{
+    for (size_t byte_index = 0; byte_index < count; byte_index++) {
+        snprintf(out + 2 * byte_index, 3, "%02x", bytes[byte_index]);
+    }
+}
+
 int pl_join_bits(char *out, size_t capacity, unsigned long long bits)   // namecheck: ok pl_ is logic.c's prefix
 {
     int pins[64], count = 0;

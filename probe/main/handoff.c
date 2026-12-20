@@ -1,4 +1,6 @@
 /* @req HW-1. The probe's NVS, mounted at boot: the expander blacklist (HW-84) lives there. */
+#include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_log.h"
@@ -9,6 +11,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include "logic.h"
 #include "probe.h"
 
 static const char *TAG = "handoff";
@@ -30,6 +33,38 @@ bool probe_handoff_init(void)
         return false;
     }
     return true;
+}
+
+/* The app description follows the image header and the first segment's header in an app partition. */
+#define APP_DESCRIPTION_OFFSET (sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t))
+#define BESIDE_FORMAT ",\"beside\":{\"slot\":\"ota_0\",\"version\":\"%s\",\"build\":\"%s\"}"
+
+/* @req WEB-105. The hello's `,"beside":{...}` for the panel in ota_0 beside this probe: its version and the first 8 bytes of
+ * its ELF hash, as hex the way the probe's own `build` is printed; "" with no other app there. Reads only those fields. */
+void probe_panel_beside(char *out, size_t size)
+{
+    const esp_partition_t *panel = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+    struct description_head {
+        uint32_t magic_word, secure_version, reserved[2];
+        char version[sizeof ((esp_app_desc_t *) 0)->version + 1];
+    } head;
+    _Static_assert(offsetof(esp_app_desc_t, magic_word) == 0 &&
+                   offsetof(struct description_head, version) == offsetof(esp_app_desc_t, version),
+                   "the head read must match esp_app_desc_t's layout");
+    const size_t head_size = offsetof(struct description_head, version) + sizeof head.version - 1;
+    unsigned char hash[8];
+    char version[2 * sizeof head.version], build[2 * sizeof hash + 1];
+    out[0] = '\0';
+    head.version[sizeof head.version - 1] = '\0';
+    if (!panel || panel == esp_ota_get_running_partition() ||
+        esp_partition_read(panel, APP_DESCRIPTION_OFFSET, &head, head_size) != ESP_OK || head.magic_word != ESP_APP_DESC_MAGIC_WORD ||
+        esp_partition_read(panel, APP_DESCRIPTION_OFFSET + offsetof(esp_app_desc_t, app_elf_sha256), hash, sizeof hash) != ESP_OK) {
+        return;
+    }
+    pl_hex(build, hash, sizeof hash);
+    _Static_assert(sizeof BESIDE_FORMAT - 4 + sizeof version - 1 + sizeof build - 1 < PROBE_BESIDE_SIZE,
+                   "a cut fragment would end the hello as invalid JSON");
+    snprintf(out, size, BESIDE_FORMAT, pl_json_escape(version, sizeof version, head.version), build);
 }
 
 /* @req WEB-39. The first flash puts the panel in ota_0 beside this probe; a panel that never confirms rolls back here. */

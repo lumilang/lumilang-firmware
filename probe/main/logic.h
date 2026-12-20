@@ -104,6 +104,9 @@ int pl_join_ints(char *out, size_t n, const int *v, int count);
 /* The same, for the set bits of a pin mask, lowest first. */
 int pl_join_bits(char *out, size_t capacity, unsigned long long bits);   // namecheck: ok pl_ is logic.c's prefix
 
+/* `count` bytes as lowercase hex into `out`, which holds 2 * count + 1. */
+void pl_hex(char *out, const unsigned char *bytes, size_t count);   // namecheck: ok pl_ is logic.c's prefix
+
 int pl_unusable_pins(const int *pins, int n, unsigned long long reserved,
                      int *out, int max);
 

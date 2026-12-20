@@ -17,6 +17,7 @@
     "en ask You said it has touch, but the probe could not read its touc": "to shorten: Touch cannot be checked",
     "en ask You said it has touch, but the probe found nothing on its to": "to shorten: Your answer and the measurement disagree",
     "en board #.#″ · #×# · ESP#-S# · touch Unverified. Not yet seen on a s": "to shorten: M5Stack Dial unverified",
+    "en board #″ · #×# · ESP#-S# · touch Unverified. Not yet seen on a scr": "to shorten: Guition ESP32-4848S040 4.0\" 480x480 unve",
     "en board #×# · ESP#-S# Only its pin mapping is used; the screen check": "to shorten: Imported configuration",
     "en board Board in flash mode: ESP#-S#, # MB of flash. Use it? Install": "to shorten: Guition ESP32-4848S040 4.0\" 480x480 unve",
     "en board Do you see the code on the screen? Type it: No hurry: the pa": "to shorten: Guition ESP32-4848S040 4.0\" 480x480 unve",

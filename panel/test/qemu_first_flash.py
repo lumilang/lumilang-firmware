@@ -15,6 +15,7 @@ Exit 0 when every check passed.
 
 @req WEB-39
 @req WEB-57
+@req WEB-105
 """
 import argparse
 import json
@@ -113,6 +114,14 @@ def with_page_nvs(flash, panel):
     flash.write_bytes(bytes(blob))
 
 
+def check_beside(hello, flash, ota_0):
+    """The hello names the panel in ota_0 by the build the site publishes for it (WEB-105)."""
+    panel_build = firstflash.app_build(flash.read_bytes()[ota_0:ota_0 + 0x1000])
+    beside = json.loads(hello[hello.index("{"):]).get("beside", {}) if hello else {}
+    check(panel_build is not None and beside.get("slot") == "ota_0" and beside.get("build") == panel_build,
+          f"and names the panel beside it, ota_0 build {panel_build}: {beside}")
+
+
 def prove(chip, work):
     size, panel, _, _, ota_0, ota_1 = CHIPS[chip]
     print(f"{chip}, {size} MB:", flush=True)
@@ -131,7 +140,9 @@ def prove(chip, work):
         up = board.wait(PROBE_UP, 240)
         check(up is not None and board.seen(loaded.format(ota_1)), f"the image boots the probe, from ota_1 at {ota_1:#x}")
         board.send("hello")
-        check(board.wait(r'"t":"hello","fwk":"probe"', 60) is not None, "and the probe answers hello")
+        hello = board.wait(r'"t":"hello","fwk":"probe"', 60)
+        check(hello is not None, "and the probe answers hello")
+        check_beside(hello, flash, ota_0)
         board.send("boot panel")
         check(board.wait(r'"t":"boot","to":"panel"', 60) is not None, "boot panel points otadata at ota_0 and restarts")
         if chip == "esp32c3":                       # -no-reboot: the restart ends QEMU, and the run goes on cold
