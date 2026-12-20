@@ -1,0 +1,21 @@
+# The panel sets its icon store at boot: a compiled icon draws as the icon, not as its `alt`
+# (LumiLang asks no store until the firmware sets one). Panel, time and Wi-Fi keep scenario.py's defaults.
+#
+# @req UI-71
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/icon-store-boot.yml --out /tmp/icon-store-boot
+
+scenario: icon-store-boot
+title: A compiled icon draws after boot
+images:
+  - name: x1
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+steps:
+  - name: show
+    do: doc
+    doc: plugin/host/scenarios/icon-store-boot.lumi.json
+    expect:
+      text: {bulb: ""}
