@@ -106,6 +106,7 @@ def link_tree(source, target, files):
             shutil.copy2(source / name, target / name)
     for name in ("node_modules", "lumilang-fleet-api/node_modules", f"{PACKAGE}/node_modules"):
         if (source / name).is_dir():
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
             os.symlink((source / name).resolve(), target / name)
 
 

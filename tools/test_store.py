@@ -429,7 +429,8 @@ def test_the_page_follow_address_is_served_and_accepted():
     address, written = follows.get(set_id, ("", False))
     header = (ROOT / "panel" / "main" / "store_url.h").read_text()
     check(f"the store publishes {name} ({set_id})", result.returncode == 0, (result.stderr or result.stdout).strip()[-300:])
-    check("its follow address is under the origin store_url.h compiles in", address.startswith(mkstore.ORIGIN) and f'"{mkstore.ORIGIN}"' in header, address)
+    check("its follow address is under the origin the build setting compiles in", address.startswith(mkstore.ORIGIN), address)
+    check("and a host build's origin is store_url.h's", f'"{mkstore.TEST_STORE_ORIGIN}"' in header, mkstore.TEST_STORE_ORIGIN)
     check("is https, under 240 bytes and has no `..`", address.startswith("https://") and len(address) < 240 and ".." not in address, address)
     check("and names the manifest file the store wrote", written, address)
 
@@ -440,11 +441,10 @@ def test_the_development_channel_is_the_default_manifest():
     header = (ROOT / "panel" / "main" / "store_url.h").read_text()
     site = (header.split("#else", 2)[2].split("PANEL_FW_ORIGIN", 1)[1].split('"')[1]
             if "PANEL_FW_ORIGIN" in header else "")
-    default = (ROOT / "panel" / "main" / "panel_ota.c").read_text().split("#define DEFAULT_MANIFEST", 1)[1]
-    default = "".join(part.split('"')[1] for part in default.split("\n")[:2] if '"' in part)
+    ota = (ROOT / "panel" / "main" / "panel_ota.c").read_text()
     check("the development manifest is the firmware site's firmware.json", '#define PANEL_DEV_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"' in header)
     check("under the slug mksite publishes it at", site.endswith(f"/{mksite.SLUG}/"), site)
-    check("and panel_ota.c's default is that address", default == site + "firmware/firmware.json", default)
+    check("and panel_ota.c's default is that address", '#define DEFAULT_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"' in ota)
 
 
 def _write(path, obj):

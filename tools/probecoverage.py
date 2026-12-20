@@ -30,7 +30,7 @@ TOUCH_SOURCE = ROOT / "probe/main/touch.c"
 LINKED_FROM = ("tools/PAGE-SPEC.md", "CLAUDE.md", "probe/CLAUDE.md")
 STATUSES = ("covered", "partly", "gap")
 TIERS = ("host sim", "page harness", "e2e", "QEMU", "glass")
-ISSUE = r"LumiLang#\d+"
+ISSUE = r"display-fleet#\d+"
 
 
 def called_bodies(source, function):

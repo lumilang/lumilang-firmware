@@ -117,9 +117,9 @@ static void pieces(void)
     int before = published();
     fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,,", 400, 0);
     hp_check(published() == before + 1 &&
-             strstr(last(), "\"why\":\"parse\",\"bytes\":400,\"line\":1,\"col\":12}") != NULL,
+             strstr(last(), "\"why\":\"parse\",\"bytes\":400,\"line\":1,\"col\":15}") != NULL,
              "a document that breaks on its first piece is refused on it, saying where");
-    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"}", 400, 12);
+    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"}", 400, 15);
     hp_eq_int(published(), before + 1, "and its later pieces say nothing further");
     fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,", 400, 0);
     fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"", 400, 50);

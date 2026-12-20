@@ -124,8 +124,11 @@ def selftest():
     mutants = {
         "listener 1883 removed": (re.sub(r"(?m)^listener 1883$", "", configuration), service, workflow),
         "Service port 1883 removed": (configuration, without_port, workflow),
-        "TLS removed from 8883": (re.sub(r"(?m)^certfile .*$", "", configuration), service, workflow),
     }
+    if any(scheme == "mqtts" for scheme, _ in dialed(workflow)):
+        mutants["TLS removed from 8883"] = (re.sub(r"(?m)^certfile .*$", "", configuration), service, workflow)
+    else:   # nothing dials TLS here, so a plain listener dialed as mqtts:// stands in for the TLS mismatch
+        mutants["a plain listener dialed as mqtts://"] = (configuration, service, workflow.replace("mqtt://", "mqtts://"))
     quiet = [name for name, mutant in mutants.items() if not problems(*mutant)]
     rules = access_rules()
     rule_mutants = {

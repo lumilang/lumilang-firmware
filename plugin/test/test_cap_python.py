@@ -29,6 +29,13 @@ NUMBER_HOST = ROOT / "plugin" / "host" / "python_number_host.c"
 LUMILANG_INCLUDES = [f"-I{ROOT / 'lumilang' / 'engine'}", f"-I{ROOT / 'lumilang' / 'include'}"]
 
 
+def harness_jobs() -> int:
+    """The compile pool: the CPUs this container is granted, as the host harness counts them."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from labcpu import cpu_quota
+    return int(os.environ.get("HOST_JOBS", cpu_quota()))
+
+
 def lwjson_include() -> Path:
     """json_stream.c's lwjson tree, at its pin (REG-7)."""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -148,7 +155,7 @@ def compile_and_link(out: Path, ours: list, theirs: list, flags: list, name: str
         run = subprocess.run(["cc", *flags, *strict, "-c", str(source), "-o", str(obj)], capture_output=True, text=True)
         return obj, run.stderr if run.returncode else ""
 
-    with concurrent.futures.ThreadPoolExecutor(threads or os.cpu_count() or 4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(threads or harness_jobs()) as pool:
         results = list(pool.map(compile_one, theirs + ours))
     errors = [text for _, text in results if text]
     if errors:

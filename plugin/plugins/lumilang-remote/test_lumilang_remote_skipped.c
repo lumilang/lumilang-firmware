@@ -27,7 +27,7 @@ int main(void)
     fake_mqtt_deliver(STATE_LEAF, repeat);
     wake(500);
     hp_eq_str(hp_state_str("n"), "two", "the state after the patch is skipped");
-    hp_check(s_notes > 0 && s_noted_document == 0x935d76a378915a4dULL && s_noted_state == fnv1a64(repeat),
+    hp_check(s_notes > 0 && s_noted_document == 0x211f22eda90ee0b3ULL && s_noted_state == fnv1a64(repeat),
              "and the core is told its hash, as rev names it");
     return hp_done("lumilang-remote wake, a skipped state is noted (plugin)");
 }

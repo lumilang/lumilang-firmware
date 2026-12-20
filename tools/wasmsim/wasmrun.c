@@ -60,7 +60,7 @@ static uint32_t get32(const void *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
 static bool wanted_env(const char *e)
 {
-    return strncmp(e, "LUMILANG_", 6) == 0;
+    return strncmp(e, "LUMILANG_", sizeof "LUMILANG_" - 1) == 0;
 }
 
 static int env_count(void)

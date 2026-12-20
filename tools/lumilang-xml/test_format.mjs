@@ -17,8 +17,9 @@ const fail = [];
 const ok = (cond, msg) => { if (!cond) fail.push(msg); if (!cond || process.env.VERBOSE) console.log(`${cond ? "ok  " : "FAIL"} ${msg}`); };
 const read = (p) => readFileSync(`${REPO}${p}`, "utf8");
 
-const files = execFileSync("git", ["ls-files", "*.lumi.json", "lumilang/fixtures/*.json", "tools/lumilang-lsp/fixtures/*.json"], { cwd: REPO })
-  .toString().trim().split("\n");
+// The engine is a submodule that lumilang/ links into: its files are listed through the link.
+const files = execFileSync("git", ["ls-files", "--recurse-submodules", "*.lumi.json", "lumilang-engine/lumilang/fixtures/*.json", "tools/lumilang-lsp/fixtures/*.json"], { cwd: REPO })
+  .toString().trim().split("\n").map((path) => path.replace(/^lumilang-engine\/lumilang\//, "lumilang/"));
 const docs = [];
 for (const f of files) {
   const v = JSON.parse(read(f));

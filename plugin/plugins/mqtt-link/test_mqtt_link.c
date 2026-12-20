@@ -560,7 +560,7 @@ static void capability(void)
     hp_eq_int(fake_mqtt_subscribe_count(), subs + 1,
               "on the next pass, because the session is already up");
     hp_eq_str(fake_mqtt_last_subscribe_topic(), DOC, "under this device's dn/");
-    hp_check(!cap_mqtt_subscribe("a-leaf-longer-than-the-table-holds", 64, on_msg),
+    hp_check(!cap_mqtt_subscribe("a-leaf-much-longer-than-the-table-holds", 64, on_msg),
              "a leaf past CAP_MQTT_LEAF_MAX is refused, not truncated");
 
     int pubs = fake_mqtt_publish_count();

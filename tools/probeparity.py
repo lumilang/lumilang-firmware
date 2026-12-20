@@ -231,7 +231,7 @@ def judge(rows, gaps):
         if gap.get("policy"):
             if not gap.get("why"):
                 problems.append(f"gap {gap['id']} is a policy and says no why")
-        elif not re.fullmatch(r"LumiLang#\d+", str(gap.get("issue", ""))):
+        elif not re.fullmatch(r"display-fleet#\d+", str(gap.get("issue", ""))):
             problems.append(f"gap {gap['id']} has no LumiLang issue")
     return problems
 

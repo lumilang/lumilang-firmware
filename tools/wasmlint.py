@@ -96,6 +96,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from labcpu import cpu_quota  # the CPUs this container is granted, not the node's
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ROOT / "plugin" / "plugins"
@@ -362,7 +363,7 @@ def run_clang_tidy(plugin_dirs, bridge_headers):
     with tempfile.TemporaryDirectory(prefix="wasmlint-") as tmp:
         jobs = _clang_tidy_jobs(plugin_dirs, bridge_headers, Path(tmp))
         with concurrent.futures.ThreadPoolExecutor(
-                max_workers=os.cpu_count() or 4) as pool:
+                max_workers=cpu_quota()) as pool:
             results = pool.map(
                 lambda job: subprocess.run(job[1], capture_output=True,
                                            text=True),

@@ -397,12 +397,12 @@ def record_pixels(scenario, results, scratch):
     arms = results["scenarios"][scenario["id"]]["arms"]
     if scenario.get("pixels") and {"lumilang", "stock"} <= set(arms):
         results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
-            f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.stock.fb")
+            f"{scratch}/{scenario['id']}.lumilang.fb", f"{scratch}/{scenario['id']}.stock.fb")
     elif scenario.get("gap") and len(arms) > 1:
         native = NATIVE.with_name(NATIVE.stem) / f"{arms['raw'].get('fb')}.fb.gz"
         Path(f"{scratch}/{scenario['id']}.raw.fb").write_bytes(gzip.decompress(native.read_bytes()))
         results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
-            f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.raw.fb")
+            f"{scratch}/{scenario['id']}.lumilang.fb", f"{scratch}/{scenario['id']}.raw.fb")
 
 
 def ladder(binary, plan):
@@ -468,7 +468,7 @@ def run(bindir, quick=False, no_ir=False):
         print(f"  {sc['id']}", file=sys.stderr)
     res["gaps"] = gap_rows(res, plan)
     steps = {screen: counts for screen, counts in json.loads(SCENARIOS.read_text())["ladder"].items() if screen != "why"}
-    res["ladder"] = {"lumilang": ladder(bindir / "cmp.lumi.os", steps), "raw": json.loads(NATIVE.read_text())["ladder"]}
+    res["ladder"] = {"lumilang": ladder(bindir / "cmp.lumilang.os", steps), "raw": json.loads(NATIVE.read_text())["ladder"]}
     print(f"  ladder ceiling: lumilang {ceiling(res['ladder']['lumilang'])}, raw {ceiling(res['ladder']['raw'])}", file=sys.stderr)
     return res
 

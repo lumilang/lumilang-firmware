@@ -51,10 +51,13 @@ def merge(b):
 
 def flash(b, build, cases):
     if build:
-        r = sh(f"idf.py -C {PROJ} -B {b} -DSDKCONFIG={b}/sdkconfig -DPIE_CASES={cases} build",
-               capture_output=True, text=True)
-        if r.returncode:
-            sys.exit(f"test_blend_pie: build failed\n{r.stdout[-3000:]}{r.stderr[-2000:]}")
+        command = f"idf.py -C {PROJ} -B {b} -DSDKCONFIG={b}/sdkconfig -DPIE_CASES={cases} build"
+        result = sh(command, capture_output=True, text=True)
+        # A sibling build fetching the same component into the shared cache reads as "corrupted" once; a real one fails twice.
+        if result.returncode and "is corrupted" in result.stdout + result.stderr:
+            result = sh(command, capture_output=True, text=True)
+        if result.returncode:
+            sys.exit(f"test_blend_pie: build failed\n{result.stdout[-3000:]}{result.stderr[-2000:]}")
     return merge(b)
 
 

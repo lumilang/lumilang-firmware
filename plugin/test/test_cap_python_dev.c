@@ -1404,9 +1404,12 @@ static void case_render(void)
     ok(!strcmp(c.done, "error") && out_has("ValueError: render: lumilang_load"), "an uncaught refusal is a traceback on the console (%s)", c.done);
 }
 
+#define DOCUMENT_SCRIPT_0 "lumilang.set(doc=0)\n"
+#define DOCUMENT_SCRIPT_1 "lumilang.set(doc=1)\n"
+
 static void case_document_exclusion(void)
 {
-    ok(cap_python_start("lumilang.set(doc=0)\n", 17), "a document's script runs, so the document's room exists");
+    ok(cap_python_start(DOCUMENT_SCRIPT_0, strlen(DOCUMENT_SCRIPT_0)), "a document's script runs, so the document's room exists");
     cap_python_stop();
     consumer_reset("d1", 1);
     const char *source = "import lumilang\nlumilang.stdin.read(1)\nprint('read')\n";
@@ -1414,13 +1417,13 @@ static void case_document_exclusion(void)
     line("PYGO d1");
     for (int index = 0; index < 50; index++) step();
     ok(!cap_python_running(), "the session's interpreter is not the document's running script");
-    ok(!cap_python_start("lumilang.set(doc=1)\n", 17), "a document's script is refused while a session holds the interpreter");
+    ok(!cap_python_start(DOCUMENT_SCRIPT_1, strlen(DOCUMENT_SCRIPT_1)), "a document's script is refused while a session holds the interpreter");
     ok(strstr(cap_python_report(), "a Python session holds") != NULL, "and said (%s)", cap_python_report());
     c.in = (const uint8_t *) "z";
     c.in_length = 1;
     c.feeding = true;
     ok(run_until(finished, 3000) && out_has("read\n"), "the session ends");
-    ok(cap_python_start("lumilang.set(doc=1)\n", 17), "after it, a document's script runs again (%s)", cap_python_report());
+    ok(cap_python_start(DOCUMENT_SCRIPT_1, strlen(DOCUMENT_SCRIPT_1)), "after it, a document's script runs again (%s)", cap_python_report());
     cap_python_stop();
 }
 

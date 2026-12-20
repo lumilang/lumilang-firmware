@@ -20,7 +20,7 @@ int main(void)
     hp_eq_int(s_notes, 0, "a document received and not drawn is not noted");
     hp_open("lumilang-remote");
     wake(500);
-    hp_check(s_notes > 0 && s_noted_document == 0x935d76a378915a4dULL && s_noted_state == 0xe5255042cc4693f9ULL,
+    hp_check(s_notes > 0 && s_noted_document == 0x211f22eda90ee0b3ULL && s_noted_state == 0xe5255042cc4693f9ULL,
              "once it is built the core is told both hashes");
     return hp_done("lumilang-remote wake, noted after the draw (plugin)");
 }

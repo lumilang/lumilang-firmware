@@ -49,7 +49,7 @@ static void writer(void)
     plug_doc_write(w, "]}");
     plug_doc_err_t err;
     plug_doc_t *doc = plug_doc_write_end(w, &err);
-    hp_check(doc != NULL && plug_doc_bytes(doc) == 20 + (sizeof big - 1) + 2 + 2,
+    hp_check(doc != NULL && plug_doc_bytes(doc) == 23 + (sizeof big - 1) + 2 + 2,
              "written pieces, a long one and a comma before a close, parse whole");
     plug_doc_free(doc);
     w = plug_doc_write_begin();

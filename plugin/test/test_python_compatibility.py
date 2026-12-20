@@ -10,7 +10,6 @@ default 64-bit build leaves out WORD_SIZE, and `--bits 32` (gcc-multilib; the ti
 """
 import argparse
 import concurrent.futures
-import os
 import subprocess
 import sys
 import tempfile
@@ -48,7 +47,7 @@ def build(work: Path, bits: int) -> Path:
                              capture_output=True, text=True)
         return target, run.stderr if run.returncode else ""
 
-    with concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(min(harness.JOBS, 8)) as pool:
         results = list(pool.map(compile_one, [*sources, RUNNER]))
     errors = [text for _, text in results if text]
     if errors:
@@ -79,7 +78,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         binary = build(work, bits)
-        with concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(min(harness.JOBS, 8)) as pool:
             verdicts = dict(zip(probes, pool.map(lambda name: agrees(binary, work, name, probes[name]), probes)))
     same = {name for name, verdict in verdicts.items() if verdict}
     print(f"test_python_compatibility ({bits}-bit): {len(same)} of {len(probes)} probes print what CPython {sys.version_info[0]}.{sys.version_info[1]} prints")

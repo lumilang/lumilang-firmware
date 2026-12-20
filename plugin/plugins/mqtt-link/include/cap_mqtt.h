@@ -22,7 +22,7 @@ typedef void (*cap_mqtt_msg_fn)(const char *leaf, char *msg, size_t n);
 #include <stdbool.h>
 
 /* The longest leaf, and how many subscriptions the connection carries. */
-#define CAP_MQTT_LEAF_MAX 32   /* with its NUL; lumilang/state/<name> needs 29 (1.4) */
+#define CAP_MQTT_LEAF_MAX 36   /* with its NUL; lumilang/state/<name> needs 32, and a name one too long must still arrive to be refused (1.4) */
 #define CAP_MQTT_SUBS_MAX 10   /* lumilang-remote's seven (its rev included) and the link's own config/power, brightness and out/+ */
 
 /* Subscribe `fn` to `disp/<id>/dn/<leaf>` at QoS 1, bounding a message at

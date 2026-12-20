@@ -14,7 +14,7 @@ int main(void)
     fake_mqtt_deliver_retained(DOC_LEAF, PAGE);
     fake_mqtt_deliver_retained(STATE_LEAF, STATE);
     wake(500);
-    hp_check(s_notes > 0 && s_noted_document == 0x935d76a378915a4dULL && s_noted_state == 0xe5255042cc4693f9ULL,
+    hp_check(s_notes > 0 && s_noted_document == 0x211f22eda90ee0b3ULL && s_noted_state == 0xe5255042cc4693f9ULL,
              "the core is told the FNV-1a 64 of the document and of the state");
     hp_eq_int(s_noted_revision, 8, "with the counter of the revision that asked for them");
     return hp_done("lumilang-remote wake, different revision (plugin)");

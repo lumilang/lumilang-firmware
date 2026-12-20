@@ -59,7 +59,7 @@ def build(work_directory: Path, bits: int) -> Path:
                               "-o", str(object_file)], capture_output=True, text=True)
         return object_file, run.stderr if run.returncode else ""
 
-    with concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(min(harness.JOBS, 8)) as pool:
         results = list(pool.map(compile_one, theirs + ours))
     errors = [text for _, text in results if text]
     if errors:

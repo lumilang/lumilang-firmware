@@ -14,7 +14,7 @@ free at the start ($HOSTCOVER_GCDA names another place; writes over a network di
 network once, for the cJSON the panel pins and the npm packages.
 
 Pass `corpus` renders every tracked document outside research/ at two sizes and two themes, and presses it; pass `tests` runs
-the host commands build.yml names under lumilang/, panel/test, plugin/, lumilang-mcp/debug and the scenarios in plugin/host/scenarios;
+the host commands build.yml names under lumilang/, panel/test, plugin/, private-devtools/debug and the scenarios in plugin/host/scenarios;
 pass `scenarios` runs the files in SCENARIOS.
 
 A function is never run when its name is defined in engine source (lumilang/engine, .inc parts included) and no pass entered it.
@@ -46,7 +46,7 @@ SIZES = ROOT / "tools" / "hostcover-sizes.csv"
 WORKFLOW = ROOT / ".github" / "workflows" / "build.yml"
 PASSES = ("corpus", "tests", "scenarios")
 SCENARIOS = ("lumilang/test_patch_steps.py", "lumilang/test_drag_path.py", "lumilang/test_keyboard_keys.py", "lumilang/test_focus_keys.py")
-HOST_FOLDERS = ("lumilang/", "panel/test/", "plugin/host/", "plugin/test/", "lumilang-mcp/debug/")
+HOST_FOLDERS = ("lumilang/", "panel/test/", "plugin/host/", "plugin/test/", "private-devtools/debug/")
 SKIP_COMMAND = ("build.py", "ci_", "lumilang/uicheck.py", "check_boards.py", "--update", "lvglcmp", "test_drag_boards")
 COUNTER_MEMORY_BYTES = 40 << 20
 COMMAND_SECONDS = 900

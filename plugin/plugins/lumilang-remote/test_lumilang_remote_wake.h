@@ -15,7 +15,7 @@
 #define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"{n}\"}}"
 #define STATE "{\"n\":\"one\"}"
 /* FNV-1a 64 of PAGE and STATE, computed apart from the plugin. */
-#define PAGE_HASH "935d76a378915a4d"
+#define PAGE_HASH "211f22eda90ee0b3"
 #define STATE_HASH "e5255042cc4693f9"
 #define REV(counter, doc, state) "{\"r\":" #counter ",\"doc\":\"" doc "\",\"state\":\"" state "\"}"
 
@@ -32,7 +32,7 @@ void core_rev_skip(void);
 int core_sleep_kind(void) { return s_kind; }
 bool core_rev_known(uint64_t *document, uint64_t *state)
 {
-    *document = 0x935d76a378915a4dULL;
+    *document = 0x211f22eda90ee0b3ULL;
     *state = 0xe5255042cc4693f9ULL;
     return s_known;
 }

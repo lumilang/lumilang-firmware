@@ -255,7 +255,7 @@ def object_flags(cflags, records=False):   # namecheck: ok cflags is the compile
 
 def _built(build, paths):
     """`build` of each source path, eight at a time; a failed compile raises CalledProcessError."""
-    with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+    with ThreadPoolExecutor(min(8, harness.JOBS)) as pool:
         return list(pool.map(build, paths))
 
 

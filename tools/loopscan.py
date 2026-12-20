@@ -45,16 +45,17 @@ CONST_MAX = 64
 KEYWORDS = {"if", "else", "for", "while", "do", "switch", "case", "default", "return", "break",
             "continue", "goto", "sizeof", "typeof", "__typeof__", "_Alignof", "alignof", "_Static_assert",
             "__attribute__", "__builtin_expect", "defined", "static_assert", "offsetof"}
-TOKEN = re.compile(r"""
-    (?P<ws>\s+)
+# A C token with the space before it in one match; identifiers first, as most tokens are (only alternatives that
+# can begin alike are ordered: comments before `/`, strings and numbers before `.`), and the last takes no space.
+SPACED_TOKEN = re.compile(r"""(?P<ws>\s*)(?:
+    (?P<id>[A-Za-z_]\w*)
+  | (?P<num>\.?\d(?:[\w.]|[eEpP][+-])*)
   | (?P<lc>//[^\n]*)
   | (?P<bc>/\*.*?\*/)
   | (?P<str>"(?:\\.|[^"\\\n])*")
   | (?P<chr>'(?:\\.|[^'\\\n])*')
-  | (?P<num>\.?\d(?:[\w.]|[eEpP][+-])*)
-  | (?P<id>[A-Za-z_]\w*)
-  | (?P<op>->|\+\+|--|<<=|>>=|<=|>=|==|!=|&&|\|\||<<|>>|[-+*/%&|^]=|\.\.\.|::|.)
-""", re.S | re.X)
+  | (?P<op>->|\+\+|--|<<=|>>=|<=|>=|==|!=|&&|\|\||<<|>>|[-+*/%&|^]=|\.\.\.|::|\S))""", re.S | re.X)
+SPACED_KINDS = {number: name for name, number in SPACED_TOKEN.groupindex.items()}
 
 
 def default_files():
@@ -72,28 +73,38 @@ def lex(text, defines=None):
     `defines` collects `#define NAME <integer>` (and NAME -> "sizeof" for a table's element count), and
     NAME -> "loop" for a function-like macro that expands to a `for` or `while` (LUMIV_FOREACH)."""
     defines = {} if defines is None else defines
-    toks, comments, line, bol = [], [], 1, True
-    i, n = 0, len(text)
-    while i < n:
-        if bol:
-            j = i
-            while j < n and text[j] in " \t":
-                j += 1
-            if j < n and text[j] == "#":
-                i, nl = directive(text, j, defines)
-                line += nl
-                continue
-        m = TOKEN.match(text, i)
-        kind, s = m.lastgroup, m.group()
-        if kind in ("lc", "bc"):
-            comments.append((line, line + s.count("\n"), s))
-        elif kind != "ws":
-            toks.append((kind, s, line))
-        nl = s.count("\n")
-        line += nl
-        bol = (bol or nl > 0) if kind == "ws" else bol if kind == "bc" else False
-        i = m.end()
-    return toks, comments
+    tokens, comments, line, start, length = [], [], 1, 0, len(text)
+    while start < length:   # `start` is where a line begins
+        hash_at = start
+        while hash_at < length and text[hash_at] in " \t":
+            hash_at += 1
+        if hash_at < length and text[hash_at] == "#":
+            start, newlines = directive(text, hash_at, defines)
+            line += newlines
+            continue
+        at_line_start, resume = True, length
+        for token in SPACED_TOKEN.finditer(text, start):   # one regex pass, each token with the space before it
+            groups = token.groups()
+            space = groups[0]
+            if "\n" in space:
+                line += space.count("\n")
+                at_line_start = True
+            kind, value = SPACED_KINDS[token.lastindex], groups[token.lastindex - 1]
+            if kind == "bc":
+                newlines = value.count("\n")
+                comments.append((line, line + newlines, value))
+                line += newlines
+            elif at_line_start and value == "#":
+                resume = token.start(token.lastindex)
+                break
+            elif kind == "lc":
+                comments.append((line, line, value))
+                at_line_start = False
+            else:
+                tokens.append((kind, value, line))
+                at_line_start = False
+        start = resume
+    return tokens, comments
 
 
 def directive(text, j, defines):
@@ -112,19 +123,24 @@ def directive(text, j, defines):
     return j, text.count("\n", start, j)
 
 
+_PAIRS = {"(": ")", "[": "]", "{": "}"}
+_closes = (None, {})   # the last token list's bracket pairs: its callers ask about one list many times in a row
+
+
 def match_close(toks, i):
-    """Index of the bracket closing toks[i]."""
-    pair = {"(": ")", "[": "]", "{": "}"}[toks[i][1]]
-    depth = 0
-    for j in range(i, len(toks)):
-        t = toks[j][1]
-        if t == toks[i][1]:
-            depth += 1
-        elif t == pair:
-            depth -= 1
-            if depth == 0:
-                return j
-    return len(toks) - 1
+    """Index of the bracket closing toks[i]: brackets of its own kind nest, others are ignored; unclosed, the last."""
+    global _closes
+    if _closes[0] is not toks:
+        closes, open_at = {}, {kind: [] for kind in _PAIRS}
+        shut = {close: kind for kind, close in _PAIRS.items()}
+        for index, token in enumerate(toks):
+            text = token[1]
+            if text in open_at:
+                open_at[text].append(index)
+            elif text in shut and open_at[shut[text]]:
+                closes[open_at[shut[text]].pop()] = index
+        _closes = (toks, closes)
+    return _closes[1].get(i, len(toks) - 1)
 
 
 def definitions(toks):

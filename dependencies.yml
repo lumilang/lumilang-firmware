@@ -644,6 +644,14 @@ dependencies:
     source: https://github.com/lumilang/lumilang-tools.git
     why: the schema, language server and board packages
     covers: [import board_fingerprint, import board_rank, import board_setup]
+  submodule https://github.com/lumilang/private-devtools.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/private-devtools.git
+    why: the debug modules (touch surfaces, framebench) CI and lab builds compile in; never in a release image
+  submodule https://github.com/lumilang/private-server.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/private-server.git
+    why: the fleet API the identify chain and the chain mutants run the flashing page against; never built into an image
   submodule https://github.com/lumilang/private-specs.git:
     license: LicenseRef-third-party-documents
     source: https://github.com/lumilang/private-specs.git

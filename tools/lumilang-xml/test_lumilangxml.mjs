@@ -207,16 +207,16 @@ function refuse(xml, line, column, like) {
 refuse('<lumilang id="x">\n  <box>\n</lumilang>', 3, 1, /does not close <box>/);
 refuse('<lumilang id="x">\n  <box w="a<b"/>\n</lumilang>', 2, 10, /unexpected character/);
 refuse('<lumilang id="x">\n  <box w="&nope;"/>\n</lumilang>', 2, 11, /unknown entity/);
-refuse('<lumilang id="x" id="y"/>', 1, 15, /given twice/);
+refuse('<lumilang id="x" id="y"/>', 1, 18, /given twice/);
 refuse('<lumilang id="x">\n  <box>hello</box>\n</lumilang>', 2, 8, /text belongs in a <label> or a <button>/);
 ok(xmlToJson('<lumilang version="1" id="b"><button id="up">Up</button></lumilang>').json.root.text === "Up", "a <button>'s text content is its text");
 refuse('<lumilang id="x">\n  <box h="{a=1"/>\n</lumilang>', 2, 11, /unterminated \{/);   // an object; an open value string reads as written, for the checker
 refuse('<lumilang id="x">\n  <box on="{}" on.tap.emit="a"/>\n</lumilang>', 2, 16, /on is given twice/);
 refuse('<lumilang id="x">\n  <box/>\n  <col/>\n</lumilang>', 3, 4, /root is given twice/);
 refuse('<lumilang id="x">\n  <box', 2, 7, /Expecting/);
-refuse('<lumilang id="x"/>text', 1, 16, /Redundant input/);
+refuse('<lumilang id="x"/>text', 1, 19, /Redundant input/);
 refuse('<doc/>', 1, 2, /document element is <lumilang>/);
-refuse('<lumilang id="&constructor;"/>', 1, 12, /unknown entity/);
+refuse('<lumilang id="&constructor;"/>', 1, 15, /unknown entity/);
 
 const half = parseXml('<lumilang id="x">\n  <col>\n    <label text="{t}" \n    <box/>\n  </col>\n</lumilang>');
 ok(half.errors.length > 0 && half.root?.kids[0]?.tag === "col" && half.root.kids[0].kids[0]?.attrs[0]?.name === "text",

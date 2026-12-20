@@ -23,13 +23,13 @@ import collections
 import concurrent.futures
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
 import tempfile
 from datetime import date
 from pathlib import Path
+from labcpu import cpu_quota  # the CPUs this container is granted, not the node's
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "plugin" / "test" / "python_score"
@@ -65,7 +65,7 @@ def build_runner(work: Path) -> Path:
             sys.exit(errors + "python_score: the runner did not compile")
         return target
 
-    with concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(min(cpu_quota(), 8)) as pool:
         objects = list(pool.map(compile_one, [*sources, CORPUS / "runner.c"]))
     binary = work / "runner"
     code, _, errors = run_process(["cc", "-o", str(binary), *map(str, objects), *link])
@@ -570,7 +570,7 @@ def measure(switches_file: str | None) -> dict:
     paths = corpus_paths()
     usage = {path.stem: census(path.read_text(encoding="utf-8")) for path in paths}
     weights = collections.Counter(key for keys in usage.values() for key in keys)
-    with tempfile.TemporaryDirectory() as directory, concurrent.futures.ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+    with tempfile.TemporaryDirectory() as directory, concurrent.futures.ThreadPoolExecutor(min(cpu_quota(), 8)) as pool:
         work = Path(directory)
         binary = build_runner(work)
         check_panel_interpreter(binary, work)

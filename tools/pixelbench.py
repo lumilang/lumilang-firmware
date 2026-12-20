@@ -466,8 +466,9 @@ def selftest(_arguments=None):
     assert (window["flush_work"], window["pixels"]) == (2073600, 230400), "the window parser drops the flush work or the pixels"
     assert phases([window])["bench_flush_work"] == {"draw": 2073600, "step": 0}, "the draw's flush work is not summed on its own"
     busy = subprocess.Popen([sys.executable, "-c", "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                             "end = time.process_time() + 0.2\nwhile time.process_time() < end: pass\ntime.sleep(60)"])
-    time.sleep(0.5)
+                             "end = time.process_time() + 0.2\nwhile time.process_time() < end: pass\nprint(flush=True)\ntime.sleep(60)"],
+                            stdout=subprocess.PIPE)
+    busy.stdout.readline()   # its 0.2 s are spent: a loaded runner otherwise kills it mid-loop
     busy.terminate()
     seconds = reaped(busy, grace=0.3)
     assert busy.returncode is not None and 0.15 < seconds < 5, f"a boot's own CPU reads {seconds:.2f} s, or one that ignores SIGTERM is not killed"

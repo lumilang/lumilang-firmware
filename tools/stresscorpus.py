@@ -156,12 +156,13 @@ def corpus(tmp, only=None):
     sys.path.insert(0, str(ROOT / "lumilang"))
     import libdoc
     keep = lambda name: not only or re.search(only, name)  # noqa: E731
-    ex = [f for f in sorted(EXAMPLES.glob("*/*.lumi.json")) if not f.name.startswith("_") and keep(f"ex:{f.name.removesuffix(".lumi.json")}")]
+    examples = [path for path in sorted(EXAMPLES.glob("*/*.lumi.json"))
+                if not path.name.startswith("_") and keep(f"ex:{path.name.removesuffix('.lumi.json')}")]
     out = []
-    for f, d in zip(ex, libdoc.resolved_paths(ex, tmp)):
-        sp = f.with_name(f.name.replace(".lumi.json", ".state.json"))
-        st = json.loads(sp.read_text()) if sp.exists() else {}
-        out.append((f"ex:{f.name.removesuffix(".lumi.json")}", d, st, every_key(st), ["example"]))
+    for example, resolved in zip(examples, libdoc.resolved_paths(examples, tmp)):
+        state_path = example.with_name(example.name.replace(".lumi.json", ".state.json"))
+        state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        out.append((f"ex:{example.name.removesuffix('.lumi.json')}", resolved, state, every_key(state), ["example"]))
     made = [(f"pb:{p}@{max(spec[1])}", pb.doc_of(p, max(spec[1])), *pb.states_of(p, max(spec[1]))[:2], [spec[4]])
             for p, spec in pb.PATTERNS.items() if keep(f"pb:{p}@{max(spec[1])}")]
     made += [(f"st:{n}", *stress_doc(n), covers) for n, (_, covers) in STRESS.items() if keep(f"st:{n}")]

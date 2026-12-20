@@ -40,8 +40,7 @@ from ci_stop_watch import (GROUP, LOGIC, VALIDATE, announce, announcement, feeds
 
 # Jobs that must start the stop on a pull request: every heavy one.
 # os-e2e and os-e2e-web start it through os-host-tier.
-WATCHED = ("probe", "panel", "panel-kernels", "logic", "validate", "os-e2e", "os-e2e-web", "docs-editor", "owner-flows", "lvglcmp",
-           "android")
+WATCHED = ("probe", "panel", "panel-kernels", "logic", "validate", "os-e2e", "os-e2e-web", "docs-editor", "owner-flows", "lvglcmp")
 HOST_TIER = "./.github/actions/os-host-tier"
 OS_JOBS = ("os-e2e", "os-e2e-web")
 RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "panel-kernels", "lvglcmp")
@@ -662,8 +661,8 @@ def selftest_park(check):
     watched = {"jobs": {job_id: {"steps": [stop]} for job_id in WATCHED}}
     check("every heavy job starting the stop passes, through os-host-tier too; one that does not is named",
           not watched_findings(watched) and not watched_findings({"jobs": dict(watched["jobs"], **{"os-e2e": {"steps": [{"uses": HOST_TIER}]}})})
-          and watched_findings({"jobs": dict(watched["jobs"], android={"steps": [take]})}) == [
-              f"android: it never starts the stop ({stop['uses']}), so a pull request's first red required step leaves it running"])
+          and watched_findings({"jobs": dict(watched["jobs"], lvglcmp={"steps": [take]})}) == [
+              f"lvglcmp: it never starts the stop ({stop['uses']}), so a pull request's first red required step leaves it running"])
 
 
 def selftest_dropped(check):

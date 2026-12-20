@@ -113,6 +113,9 @@ def content_key(rev, repo=ROOT, paths=None):
     for p in paths or INPUT_PATHS + ["benchmarks/fixtures"]:
         r = sh(["git", "rev-parse", "-q", "--verify", f"{rev}:{p}"], cwd=repo)
         ids.append(r.stdout.strip() if r.returncode == 0 else "-")
+    engine = sh(["git", "rev-parse", "-q", "--verify", f"{rev}:lumilang-engine"], cwd=repo)
+    if not paths and engine.returncode == 0:   # lumilang/ links into this submodule; a commit before the move keeps its key
+        ids.append(engine.stdout.strip())
     return hashlib.sha1(" ".join(ids).encode()).hexdigest()[:12]
 
 
@@ -163,6 +166,12 @@ def tree_doc(rev, name, repo=ROOT):
         r = sh(["git", "show", f"{rev}:{p}"], cwd=repo)
         if r.returncode == 0:
             return r.stdout
+        if p.startswith("lumilang/"):   # lumilang/ links into the engine submodule: read it at the engine commit rev pins
+            pin = sh(["git", "rev-parse", f"{rev}:lumilang-engine"], cwd=repo)
+            if pin.returncode == 0:
+                shown = sh(["git", "show", f"{pin.stdout.strip()}:{p}"], cwd=Path(repo) / "lumilang-engine")
+                if shown.returncode == 0:
+                    return shown.stdout
     return None
 
 
