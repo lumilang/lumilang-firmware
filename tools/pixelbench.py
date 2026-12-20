@@ -2,7 +2,7 @@
 """pixelbench - the fixed benchmark set of the pixel accelerators and its ledger: one row per merged step, each read against the one before. @req MEA-20
 
     pixelbench.py build TREE                         build TREE's psramtrace bench image (counters on) and print its directory
-    pixelbench.py run TREE OUT [--set NAME...] [--size WxH...] [--band N] [--jobs 1]
+    pixelbench.py run TREE OUT [--set NAME...] [--size WxH...] [--band N]
                                                      boot the image on QEMU esp32s3 (-icount shift=3) per document and size: OUT/results.json
     pixelbench.py row OUT --id ID --note TEXT [--commit SHA] [--images DIR...] [--lvbase STORE/SHA] [--carried WHY]
                                                      append one row to benchmarks/pixel-ledger.jsonl (its per-document figures to benchmarks/pixel-ledger/ID.json)

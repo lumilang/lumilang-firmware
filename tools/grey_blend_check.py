@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-from imagebudget import Refused, built_targets  # noqa: E402  (tools/ is on the path: this file lives there)
+from imagebudget import Refused, built_targets, checks_result  # noqa: E402  (tools/ is on the path: this file lives there)
 from lvglcensus import SETS, map_sections  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "plugin"))
@@ -98,9 +98,7 @@ def command_selftest(_arguments):
               ("link refuses a map without one", len(link_failures("x", made_up_map(BLENDERS[:1]))) == 1),
               ("link refuses a map without either", len(link_failures("x", made_up_map(()))) == 2),
               ("the failure says e-paper is supported", all("e-paper is supported" in line for line in refused))]
-    for name, ok in checks:
-        print(("ok    " if ok else "FAIL  ") + name)
-    return 0 if all(ok for _, ok in checks) else 1
+    return checks_result(checks)
 
 
 def main(argv=None):

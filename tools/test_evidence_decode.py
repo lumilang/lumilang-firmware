@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import stat
 import sys
 import tempfile
@@ -60,6 +61,18 @@ with tempfile.TemporaryDirectory() as directory:
     (Path(directory) / "guard.json").write_text(json.dumps(crashed))
     text, refusal = run([str(Path(directory) / "guard.json"), "--elf", str(elf), "--addr2line", str(stub)])
     check(not refusal and "0x42012345 planted_panic_function" in text, "the panel's crash-guard line decodes against the ELF it names")
+    panel = Path(__file__).resolve().parent.parent / "panel"
+    hook = (panel / "main" / "lvhook" / "lv_assert_hook.c").read_text()
+    printed = re.search(r'PANEL_ASSERT_PRINT\("(LVGL assert: [^"]*)"', hook)
+    # the chip prints as much of the SHA as IDF keeps: CONFIG_APP_RETRIEVE_LEN_ELF_SHA, 9 unless a fragment sets it
+    kept = min((int(length) for fragment in panel.glob("sdkconfig*")
+                for length in re.findall(r"^CONFIG_APP_RETRIEVE_LEN_ELF_SHA=(\d+)", fragment.read_text(), re.M)), default=9)
+    said = printed.group(1).encode().decode("unicode_escape") % (9, 20, 8, 0x42012345, sha[:kept]) if printed else ""
+    asserted = dict(report, serial=dict(report["serial"], text=said))
+    (Path(directory) / "assert.json").write_text(json.dumps(asserted))
+    text, refusal = run([str(Path(directory) / "assert.json"), "--elf", str(elf), "--addr2line", str(stub)])
+    named = evidence_decode.SHA_LINE.search(said)
+    check(not refusal and "0x42012345 planted_panic_function" in text and named and named.group(1) == sha[:kept], "the line LVGL's assert hook prints on the chip (lv_assert_hook.c) decodes against the ELF it names")
     bare = dict(report, flash=dict(report["flash"], nvs={"why": "read failed"}, otadata={"why": "read failed"}))
     (Path(directory) / "bare.json").write_text(json.dumps(bare))
     text, refusal = run([str(Path(directory) / "bare.json")])

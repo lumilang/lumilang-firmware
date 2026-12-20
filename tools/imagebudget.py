@@ -73,6 +73,13 @@ class Refused(Exception):
     pass
 
 
+def checks_result(checks):
+    """Print each (name, ok) selftest check and return the exit code."""
+    for name, ok in checks:
+        print(("ok    " if ok else "FAIL  ") + name)
+    return 0 if all(ok for _, ok in checks) else 1
+
+
 def map_figures(map_text):
     """The four ratcheted figures of one linked image: each output section less its alignment fill, which moves
     by hundreds of bytes with archive member order between a cold and an incremental build of the same tree."""
