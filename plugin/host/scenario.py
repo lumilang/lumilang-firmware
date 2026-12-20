@@ -339,7 +339,7 @@ def check(scn, path):
             if not (st.get("dx") or st.get("dy")):
                 raise Refused(f"{path}: step {n} ({st.get('name')}) drags "
                               f"nowhere - a drag needs `dx:` or `dy:`, in "
-                              f"device pixels")
+                              f"document pixels")
             if not st.get("target") and (st.get("x") is None or
                                          st.get("y") is None):
                 raise Refused(f"{path}: step {n} ({st.get('name')}) drags "
@@ -686,10 +686,18 @@ def _doc_fields(st):
     return {"doc": Path(st["doc"]).read_text(), "state": Path(state).read_text() if isinstance(state, str) else json.dumps(state)}
 
 
+def panel_density(document):
+    """Device pixels per document pixel: 2 is the Android app's libpanel2x.so (DEV-19), sizes and strokes stay document pixels."""
+    density = (document.get("panel") or {}).get("density", 1)
+    if density not in (1, 2):
+        raise Refused(f"panel density {density}: a panel is 1 or 2 device pixels per document pixel")
+    return density
+
+
 def _panel_doc(panel):
-    """The panel a run starts as: its size, shape, nav, keys with their roles, touch and dpi."""
+    """The panel a run starts as: its size, shape, nav, keys with their roles, touch, dpi and density."""
     keys = panel.get("keys") or {}
-    return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"),
+    return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"), "density": panel.get("density", 1),
             "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
             "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0),
             "dimmable": panel.get("dimmable", False), "backlight": panel.get("backlight")}
@@ -716,7 +724,8 @@ def build_images(harness, document):
         name = image["name"]
         ids = list(image["set"])
         exe, build_s, built, res = harness.build_os(
-            ids, "scn-" + name, driver="host_scenario.c")
+            ids, "scn-" + name, driver="host_scenario.c", density=panel_density(document),
+            ctrl=image.get("ctrl", "fake"))
         sid = plugc.set_id(res, plugc.DEFAULT_TARGET)
         # `build:` puts OTA-5's build after the set - `dev` is the one that
         # holds. Absent, the version is the older base+set form, which

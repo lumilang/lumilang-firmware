@@ -200,6 +200,10 @@ static void fit_taps(void)
     if (!confirm_ask_taps(s_ask, x, y, raw_x, raw_y)) {
         return;
     }
+    for (int tap = 0; tap < CONFIRM_CORNERS; tap++) {   /* the fit maps the controller to device pixels */
+        x[tap] = LUMILANG_PX(x[tap]);
+        y[tap] = LUMILANG_PX(y[tap]);
+    }
     bool fitted = panel_touch_calibrate(x, y, raw_x, raw_y, fit);
     confirm_ask_fitted(s_ask, fitted ? fit : NULL);
     printf("{\"t\":\"confirm\",\"state\":\"fitted\",\"ok\":%s,\"tcal\":\"%d,%d,%d,%d,%d\"}\n", fitted ? "true" : "false",
@@ -228,7 +232,7 @@ static void on_sample(lumilang_sample_t *sample)
     lv_point_t point = {sample->x, sample->y};
     lv_display_rotate_point(lv_display_get_default(), &point);
     confirm_corner_t aimed = confirm_ask_target(s_ask);   /* the third miss ends the test: nothing is shown after it */
-    int corner = confirm_ask_touch(s_ask, (int) point.x, (int) point.y, &s_geometry, now_ms());
+    int corner = confirm_ask_touch(s_ask, (int) LUMILANG_UNPX(point.x), (int) LUMILANG_UNPX(point.y), &s_geometry, now_ms());
     if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
         confirm_ask_raw(s_ask, raw_x, raw_y, strength);
     }
@@ -261,9 +265,8 @@ void panel_confirm_key(void)
 
 static void begin(void)
 {
-    lv_display_t *display = lv_display_get_default();
-    s_geometry.width = lv_display_get_horizontal_resolution(display);
-    s_geometry.height = lv_display_get_vertical_resolution(display);
+    /* Document pixels, as the picture is laid out; a press is taken to them in on_sample(). @req APP-3 */
+    lumilang_display_size(&s_geometry.width, &s_geometry.height);
     s_geometry.round = !strcmp(lumilang_screen().shape, "round");
     s_geometry.target = confirm_target_pixels(lumilang_screen().dpi, s_geometry.width, s_geometry.height);
     s_geometry.dpi = lumilang_screen().dpi;

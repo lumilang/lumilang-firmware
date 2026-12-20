@@ -90,6 +90,8 @@ void app_main(void);
  * otherwise, but it says it once, at the top, rather than per step - two runs
  * of one scenario at two frame rates are two different sets of pixels. */
 static int32_t s_tick_ms = 33;
+__attribute__((weak)) bool ctrl_display(char *out, size_t room);   // namecheck: ok the ctrl_ seam names the core answer cap_control asks for
+static int32_t s_density = 1;   /* device pixels per document pixel, the run document's `density` */
 static char    s_out[384] = ".";
 
 /* ------------------------------------------------------------------ frames */
@@ -224,6 +226,8 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
                         char *scrolled, size_t scrn,
                         int32_t *out_x, int32_t *out_y)
 {
+    dx *= s_density;   /* a scenario's strokes are document pixels */
+    dy *= s_density;
     if (id && id[0]) {
         lv_area_t a;
         if (!target_area(id, &a)) {
@@ -231,6 +235,9 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
         }
         sx = (int32_t) ((a.x1 + a.x2) / 2);
         sy = (int32_t) ((a.y1 + a.y2) / 2);
+    } else {
+        sx *= s_density;
+        sy *= s_density;
     }
 
     g_board_pointer.x = sx;
@@ -453,6 +460,15 @@ static void board_from(cJSON *run)
 {
     host_board_reset();
     host_board_set_shape(str(run, "shape", "rect"));
+    s_density = num(run, "density", 1) == 2 ? 2 : 1;
+#if LUMILANG_DENSITY
+    host_board_set_density(s_density);   /* @req DEV-19: the Android app's libpanel2x.so */
+#else
+    if (s_density != 1) {
+        fprintf(stderr, "scenario: density %d needs a LUMILANG_DENSITY build; this one draws at 1.\n", (int) s_density);
+        exit(2);
+    }
+#endif
     cJSON *wiring = cJSON_GetObjectItem(run, "backlight");
     if (cJSON_IsObject(wiring)) {
         host_board_set_backlight(str(wiring, "controller", "ST7701"), num(wiring, "pin", -1), num(wiring, "hz", 0), flag(wiring, "expander", false),
@@ -622,6 +638,17 @@ static bool step_pass_time(const char *action, int32_t after, int32_t wait)
     return true;
 }
 
+/* The boot's settle, then the announce's `display` in an image whose ctrl_channel.c is real (`ctrl: real`), on stderr,
+ * which the runner passes through. */
+static void settle_after_boot(int32_t settle_ms)
+{
+    pump_ms(settle_ms);
+    char announced[160];
+    if (ctrl_display && ctrl_display(announced, sizeof announced)) {
+        fprintf(stderr, "@@DISPLAY %s\n", announced);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *runfile = NULL, *outdir = ".";
@@ -748,7 +775,7 @@ int main(int argc, char **argv)
      * calls it and with nothing between. */
     snprintf(s_step_name, sizeof(s_step_name), "%s", "boot");
     app_main();
-    pump_ms(settle_ms);
+    settle_after_boot(settle_ms);
 
     if (!host_board_rgb()) {
         fprintf(stderr, "scenario: the OS never brought a panel up - nothing "

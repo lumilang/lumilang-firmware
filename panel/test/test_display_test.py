@@ -6,6 +6,7 @@
 1. Builds test_display_test.c with panel/main/display_test.c, board_io's letter table, gesture.c and its wake-source table, lumilang faked, and runs
    it: the verbs, the strip, keys, the awake hold, the 10 minute cap, a refused mode, who may open it.
 2. Checks display_test.o names no NVS, config or settings symbol: entering, running and leaving it writes nothing.
+2b. Builds test_display_size.c on the records build with LUMILANG_DENSITY: the size it writes for is in document pixels.
 3. Renders each mode's document with harness.py's tier-2 renderer (real LVGL and lumilang) at 480x480 and 240x240 round
    and reads the pixels against the register's rules: frame, grid, ticks, F, circle, bars at a given uptime, colours,
    burst's two tones, ghost's box and 1 px patches, light's steps, and the strip's controls on a rectangular and a round glass.
@@ -27,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "plugin" / "host"), str(ROOT / "lumilang")]
 import harness  # noqa: E402
+import lumilang_cc  # noqa: E402
 from displaysim import read_png  # noqa: E402
 
 MAIN = ROOT / "panel" / "main"
@@ -388,6 +390,13 @@ def check_pool(renders, check):
                      f" the boot (cap {POOL_CAP_BYTES})")
 
 
+def check_density_size(check):
+    """The size the test writes its picture for is the document's: on a 2x panel (Android) the display's halved."""
+    code = lumilang_cc.run("test_display_size", __doc__, records=True, cflags=harness.DENSITY_FLAGS,
+                           extra=[(face, []) for face in harness.hidpi_sources()])   # LUMILANG_DENSITY links the 2x faces
+    check.expect(code == 0, "lumilang_display_size: document pixels at density 1 and 2 (test_display_size.c)")
+
+
 def behaviour(executable, check):
     result = run(executable)
     if not check.quiet:
@@ -445,6 +454,7 @@ def main():
         return 2
     check = Failures()
     behaviour(executable, check)
+    check_density_size(check)
     object_file = objects[0]
     bad = [symbol for symbol in undefined_symbols(object_file) if FORBIDDEN_SYMBOL.search(symbol)]
     check.expect(not bad, f"display_test.o reaches no NVS, config or settings symbol{': ' + ', '.join(bad) if bad else ''}")

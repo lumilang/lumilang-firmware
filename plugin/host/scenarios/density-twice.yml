@@ -1,0 +1,71 @@
+# The panel's own screens on the Android app's 411x857 document: plugin/host/test_density_twice.py runs this at density 1
+# and at density 2 (the app's libpanel2x.so) and fails when a box drawn at 2x is not twice its 1x box, or when the
+# announce gives the glass's pixels instead of the document's.
+#
+#     python3 plugin/host/test_density_twice.py
+#
+# @req APP-3
+# @req UI-118
+
+scenario: density-twice
+title: The gesture handle, the display test and the board-settings check draw at twice their size on a 2x panel
+
+panel:
+  size: 411x857
+  shape: rect
+  nav: gesture
+  density: 1
+
+images:
+  - name: current
+    set: [launcher, plugin-manager]
+    version: 0.1.0
+    boots: true
+    ctrl: real
+
+steps:
+  - name: pull-down
+    do: drag
+    x: 205
+    y: 3
+    dy: 400
+    expect:
+      present: [set_dtest, set_rot]
+
+  - name: reveal-the-test-row
+    do: scroll_to
+    target: set_dtest
+
+  - name: open-the-test
+    do: tap
+    target: set_dtest
+    expect:
+      present: [display_test]
+
+  - name: leave-the-test
+    do: drag
+    x: 2
+    y: 400
+    dx: 200
+    expect:
+      absent: [display_test]
+
+  - name: pull-down-again
+    do: drag
+    x: 205
+    y: 3
+    dy: 400
+    expect:
+      present: [set_rot]
+
+  - name: reveal-the-rotation
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-180
+    do: tap
+    target: set_rot
+    across: 62
+    after_ms: 1500
+    expect:
+      rotation: 180

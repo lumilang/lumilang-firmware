@@ -35,6 +35,7 @@ panel:
   keys: {step: 45, act: 0}    # optional: role: GPIO, in the order of boards/README.md's role sets (HW-42)
   touch: false                # optional, default true: no touch bus (one key is then `scan`, not `system`)
   dpi: 119                    # optional: the glass's density; the panel is told its size in mm (150 if absent)
+  density: 2                  # optional, default 1: device pixels per document pixel, the Android app's libpanel2x.so (APP-3); size, x, y, dx and dy stay document pixels
   dimmable: true              # optional, default false: a GPIO backlight with a rate, so the settings sheet has a slider (UI-120)
   backlight: {controller: SH8601, pin: 38, hz: 5000, active: low, expander: false}   # optional, instead of dimmable: the wiring, and the panel's own rule (HW-198) says whether it dims; `announces_brightness:` expects the announce's flag, `light_drive:` the duty or 0x51 byte the level became
 
@@ -63,6 +64,7 @@ images:                       # every image this panel can be running
                               #   `dev` is a hand build, and holds; absent,
                               #   the version is base+set and follows
     boots: true               # exactly one image starts
+    ctrl: real                # optional: keep ctrl_channel.c, and print the announce's display as @@DISPLAY on stderr
     origin: dark              # optional: once installed, its own channel answers
                               #   nothing (default: it names this image), OTA-4
 
@@ -77,7 +79,7 @@ steps:
     x: 160                    # `drag` only: start from a bare coordinate
     y: 236                    #   instead of a node's centre
     dx: 0                     # `drag` only: how far the finger travels,
-    dy: -150                  #   in device pixels
+    dy: -150                  #   in document pixels (device pixels at density 1)
     ms: 70000                 # `wait` only
     doc: keys-lab.lumi.json  # `doc` only: this file on the screen, shown with `state: {key: value}`
     after_ms: 500             # frames run after the step, before the picture

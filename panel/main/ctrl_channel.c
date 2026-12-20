@@ -1222,7 +1222,8 @@ static const char *color_name(lv_color_format_t cf)
 bool ctrl_display(char *out, size_t n)
 {
     lv_display_t *d = lv_display_get_default();
-    if (!d) {
+    int width, height;   /* document pixels, which a server lays out in: half the glass's on a 2x panel @req APP-3 */
+    if (!d || !lumilang_display_size(&width, &height)) {
         return false;
     }
     char classes[64];   /* lumilang_report_t's `classes` @req DEV-25 */
@@ -1230,9 +1231,7 @@ bool ctrl_display(char *out, size_t n)
     return (size_t) snprintf(out, n,
                  "{\"w\":%d,\"h\":%d,\"dpi\":%d,\"shape\":\"%s\","
                  "\"touch\":%s,\"color\":\"%s\"%s%s%s}",
-                 (int) lv_display_get_horizontal_resolution(d),
-                 (int) lv_display_get_vertical_resolution(d),
-                 lumilang_screen().dpi, lumilang_screen().shape,
+                 width, height, lumilang_screen().dpi, lumilang_screen().shape,
                  lumilang_pointer_reads(0) ? "true" : "false",
                  panel_display_epd_palette() ?: color_name(lv_display_get_color_format(d)),   /* HW-46: a palette's ink set */
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;

@@ -317,6 +317,12 @@ typedef struct {
 static handle_state_t s_handle = { .mark = "" }, s_drawn;
 static bool s_handle_loaded, s_handle_refused;   /* refused: tried again by the next stroke, not by every sample */
 
+/* A stroke's device pixels as the document's, rounded: a 2x panel draws each twice (DEV-19). @req APP-3 */
+static int32_t document_pixels(int32_t device)
+{
+    return LUMILANG_UNPX(device + LUMILANG_PX(1) / 2);
+}
+
 /* @lv-obj-del GS2 handle_paint: lv_obj_set_pos lv_obj_set_size lv_obj_set_style_bg_opa lv_obj_set_style_border_opa -> handle_patch */
 /* @lv-obj-del GS2 handle_paint: lv_obj_set_style_outline_opa lv_obj_set_style_text_opa -> handle_patch */
 /* @lv-obj-del GS2 handle_build,anim_gone_cb,handle_leave: lv_obj_create lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_has_flag -> handle_patch */
@@ -331,8 +337,8 @@ static void handle_patch(void)
     snprintf(state, sizeof state,
              "{\"up\":%d,\"go\":%d,\"said\":%d,\"shown\":%d,\"x\":%d.%02d,\"y\":%d.%02d,\"w\":%d,\"h\":%d,\"fill\":%d,\"mark\":\"%s\"}",
              s_handle.up, s_handle.go, s_handle.said, s_handle.shown, (int) (s_handle.centre_x / 100), (int) (s_handle.centre_x % 100),
-             (int) (s_handle.centre_y / 100), (int) (s_handle.centre_y % 100), (int) s_handle.width,
-             (int) s_handle.height, (int) s_handle.fill, s_handle.mark);
+             (int) (s_handle.centre_y / 100), (int) (s_handle.centre_y % 100), (int) document_pixels(s_handle.width),
+             (int) document_pixels(s_handle.height), (int) s_handle.fill, s_handle.mark);
     s_drawn = s_handle;
     if (s_handle_loaded && lumilang_layer_patch(HANDLE_LAYER, state) != LUMILANG_ERR_INVALID_STATE) return;
     if (s_handle_refused) return;
