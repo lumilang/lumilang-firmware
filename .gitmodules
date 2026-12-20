@@ -9,6 +9,9 @@
 	url = https://github.com/lumilang/private-specs.git
 	update = none
 	shallow = true
+[submodule "lumilang-interfaces"]
+	path = lumilang-interfaces
+	url = https://github.com/lumilang/lumilang-interfaces.git
 [submodule "lumilang-fleet-api"]
 	path = lumilang-fleet-api
 	url = https://github.com/lumilang/private-server.git

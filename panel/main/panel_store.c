@@ -1,7 +1,7 @@
 /* @req PLG-1
  * @req PLG-5
  * @req OTA-3
- * @req BIZ-11
+ *
  *
  * Following a set from the store is one NVS string panel_ota.c reads; nothing here downloads, or there would be two install paths.
  */

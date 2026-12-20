@@ -1,5 +1,5 @@
 /* @req WEB-16
- * @req BIZ-4
+ *
  *
  * An install link's claim proves the panel to Home Assistant: sent in a
  * non-retained announce on every connect until dn/claim answers, then erased

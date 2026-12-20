@@ -1,4 +1,4 @@
-/* @req PLAB-20
+/*
  * @req DEV-13
  *
  * The other half of test_mqtt_link.c: a client that never manages to start.

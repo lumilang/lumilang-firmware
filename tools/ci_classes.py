@@ -60,12 +60,13 @@ CLASS_GROUPS = {
 # Every check here that imports or reads a pointer's tree; its own suites run in its own repository.
 # lumilang-tools carries the probe golden records, so its pin runs the host group.
 POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"),
-                  "lumilang-ha": ("reg",)}
+                  "lumilang-ha": ("reg",),
+                  "lumilang-interfaces": ("reg", "ids")}  # the shared register and the register tools
 # A tooling path that only one check reads, or one more check reads.
 TOOLING_ONLY = (("tools/keyword-baseline.json", ("doc",)), ("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
 TOOLING_PLUS = (
     (("k8s/*", "tools/lab*", "tools/deepen.py", ".githooks/*"), ("lab", "cidog")),
-    (("tools/reqidcheck.py", "tools/github_cache.py"), ("ids",)),   # reqidcheck reads through github_cache
+    (("tools/reqidcheck.py", "tools/github_api.py", "tools/github_cache.py"), ("ids",)),   # the CI tools read GitHub through github_api
     (("tools/keywordcheck.py",), ("doc",)),   # FMT-22: it reads the examples and the lumilang-tools schema
     (("tools/kindkeys.py",), ("schema",)),   # test_lumilang.py reads its PENDING keys
     (("tools/test_board_import.py", "tools/boardgen.py", "tools/boardnvs.py"), ("npm",)),   # HW-41: imports by package name

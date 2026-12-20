@@ -34,7 +34,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from reqidcheck import CannotAsk, CredentialStaysHome, api, slug
+from github_api import CannotAsk, CredentialStaysHome, api, slug
 
 NAME = "pages-inputs"
 # Published together or not at all: the virtual panel's bundle names the panel image's version.

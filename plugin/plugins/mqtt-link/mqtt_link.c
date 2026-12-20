@@ -1907,7 +1907,7 @@ static esp_err_t load_config(void)
     s_cn[0] = s_pass[0] = '\0';
     memset(s_claim, 0, sizeof(s_claim));
 #ifdef MQTT_LINK_BUILD_WINS
-    const bool lab_image = true;          /* answers as its lab over keep. @req PLAB-30 */
+    const bool lab_image = true;          /* answers as its lab over keep. */
 #else
     const bool lab_image = false;
 #endif

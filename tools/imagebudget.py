@@ -137,7 +137,10 @@ def write_baseline(figures):
 
 
 def register_ids():
-    return set(re.findall(r"^\s*- id: ([A-Z]+-\d+)$", REGISTER.read_text(), re.M))
+    """This register's ids and the pinned shared register's (lumilang-interfaces)."""
+    shared = ROOT / "lumilang-interfaces" / "requirements.yml"
+    return {found for path in (REGISTER, shared) if path.is_file()
+            for found in re.findall(r"^\s*- id: ([A-Z]+-\d+)$", path.read_text(), re.M)}
 
 
 def compare(target, measured, baseline):

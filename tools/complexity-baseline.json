@@ -394,7 +394,7 @@
   ],
   "tools/idfcheck.py::cmd_pods": [
    32,
-   106
+   105
   ],
   "tools/mkstore.py::verify": [
    22,
@@ -408,50 +408,6 @@
    20,
    95
   ],
-  "tools/reqsplit.py::cmd_apply": [
-   22,
-   48
-  ],
-  "tools/reqsplit.py::compare": [
-   23,
-   43
-  ],
-  "tools/reqsplit.py::split_file": [
-   27,
-   70
-  ],
-  "tools/reqtrace.py::cmd_check": [
-   88,
-   226
-  ],
-  "tools/reqtrace.py::cmd_impact": [
-   17,
-   38
-  ],
-  "tools/reqtrace.py::cmd_projects": [
-   19,
-   29
-  ],
-  "tools/reqtrace.py::cmd_release_check": [
-   24,
-   87
-  ],
-  "tools/reqtrace.py::cmd_revisit": [
-   31,
-   59
-  ],
-  "tools/reqtrace.py::cmd_show": [
-   36,
-   69
-  ],
-  "tools/reqtrace.py::load_lessons": [
-   19,
-   35
-  ],
-  "tools/reqtrace.py::load_register": [
-   20,
-   67
-  ],
   "tools/retromeasure/probe.inc::rp_run": [
    22,
    96
@@ -460,13 +416,9 @@
    6,
    604
   ],
-  "tools/test_reqtrace.py::test_split_and_prove": [
-   22,
-   69
-  ],
   "tools/treecheck.py::faults": [
    29,
-   69
+   71
   ],
   "tools/valuemigrate.py::main": [
    17,
@@ -485,6 +437,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 25050,
+ "measured": 24892,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

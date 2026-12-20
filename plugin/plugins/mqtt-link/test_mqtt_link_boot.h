@@ -1,5 +1,5 @@
 #pragma once
-/* @req PLAB-20
+/*
  * What mqtt-link's tests share: a plaintext broker provisioned into keep, a link that is up, a clock that waits and a key already made. */
 #include "fakes.h"
 #include "hostplug.h"

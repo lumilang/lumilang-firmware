@@ -1,6 +1,6 @@
 #pragma once
 /* The heap_caps surface a plugin calls: the host has one heap, so a
- * capability preference is honoured by malloc. @req PLAB-20 */
+ * capability preference is honoured by malloc. */
 #include <stdlib.h>
 
 #include <stdint.h>

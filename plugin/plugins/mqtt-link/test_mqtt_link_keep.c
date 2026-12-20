@@ -1,5 +1,5 @@
 /* @req DEV-16
- * @req BIZ-4
+ *
  *
  * A broker provisioned into `keep` wins over the build's defines
  * (HOST_ONLY_DEFS' host-test URI here). test_mqtt_link_halfkept.c: the refusal.

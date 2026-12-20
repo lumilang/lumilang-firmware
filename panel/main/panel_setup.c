@@ -1658,7 +1658,7 @@ static void dispatch(char *line)
     if (run) {
         run(args);
     } else if (line[0]) {
-        /* Not echoed: a line that is not a verb may be the rest of a secret. @req BIZ-4 */
+        /* Not echoed: a line that is not a verb may be the rest of a secret. */
         emit("{\"t\":\"err\",\"msg\":\"unknown command\",\"note\":\"try help\"}");
     }
 }

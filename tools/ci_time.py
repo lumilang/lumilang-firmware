@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from cibudget import BOOKKEEPING, real_work, secs
 from dailyreport import api as write_api
-from reqidcheck import CannotAsk, api, slug
+from github_api import CannotAsk, api, slug
 
 CHECK = "CI time"
 OVERRIDE = "ci-time-ok"

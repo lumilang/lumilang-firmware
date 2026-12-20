@@ -57,7 +57,7 @@ import yaml
 
 import ci_workflow
 import test_baseline_merge
-from reqidcheck import CannotAsk, api, slug
+from github_api import CannotAsk, api, slug
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTER = ".github/ci-checks.yml"

@@ -1,5 +1,5 @@
 /* @req PLG-25
- * @req BIZ-4
+ *
  *
  * The `keep` capability's contract, held up to the light.
  *

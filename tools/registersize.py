@@ -11,7 +11,7 @@
 Budget, in words (`len(text.split())`, as `wc -w`): `need` 150, each `accepts`
 line 60, `note` 150; and the whole entry (need, accepts and note together) 800
 words and 16 accepts lines, because the sections can each pass and the entry
-still be huge. What belongs in an entry is requirements/CLAUDE.md; this
+still be huge. What belongs in an entry is lumilang-interfaces/requirements/CLAUDE.md; this
 only counts. Obsolete entries are not judged.
 
 A ratchet in the shape of commentcheck.py, kept per entry. An entry over budget
@@ -126,7 +126,7 @@ def judge(over, baseline):
         was = recorded.get(entry_id)
         if was is None:
             out.append(f"{entry_id}: over budget and not baselined ({describe(now)}); shorten it - "
-                       "requirements/CLAUDE.md says what belongs")
+                       "lumilang-interfaces/requirements/CLAUDE.md says what belongs")
         elif "approved" in was:
             if not within(now, was):
                 out.append(f"{entry_id}: approved at {describe(was)}, now {describe(now)}; an approval does not grow")
@@ -319,7 +319,7 @@ def run_selftest(_args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawTextHelpFormatter,
-                                     epilog="Budget: need 150, accepts line 60, note 150 words; entry 800 words, 16 accepts lines. See requirements/CLAUDE.md.")
+                                     epilog="Budget: need 150, accepts line 60, note 150 words; entry 800 words, 16 accepts lines. See lumilang-interfaces/requirements/CLAUDE.md.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="fail on a new breach, a touched entry still over, or a stale baseline")
     top = commands.add_parser("top", help="the largest breaches")

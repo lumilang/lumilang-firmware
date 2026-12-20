@@ -53,7 +53,7 @@
 # the same rule the rest of this tree applies to a suppression.
 
 line-length = 100          # not enforced (E5 is not selected); this is for `ruff format` if it is ever used
-extend-exclude = ["lumilang-tools", "lumilang-ha", "lumilang-engine", "lumilang-fleet-api"]   # submodules: their own CI, not this tree's ruff (PLAB-29); lumilang-ha lints with its own 0.16.9
+extend-exclude = ["lumilang-tools", "lumilang-ha", "lumilang-engine", "lumilang-fleet-api", "lumilang-interfaces"]   # submodules: their own CI, not this tree's ruff (PLAB-29); lumilang-ha lints with its own 0.16.9
 
 [lint]
 select = ["F", "E9", "B"]

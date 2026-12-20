@@ -51,6 +51,7 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
+from types import MappingProxyType
 
 import yaml
 
@@ -159,7 +160,7 @@ def tracked_dirs():
     return [d for d in here if d not in ignored]
 
 
-def faults(dirs, trees, projects, exists=None):
+def faults(dirs, trees, projects, exists=None, shared=MappingProxyType({})):
     """Every complaint, as text. One function, so `check` and `selftest` are
     the same code path over different inputs — a selftest that exercises a
     copy of the checker proves something about the copy.
@@ -192,6 +193,8 @@ def faults(dirs, trees, projects, exists=None):
                            f"Either the path moved, or it was deleted and the "
                            f"register still claims it")
 
+    # Projects other repositories own, from the pinned shared register: a tree may name one, its code is not here.
+    projects = {**shared, **projects}
     for d in dirs:
         if d not in trees:
             bad.append(f"{d}/ is in no classification — add it to "
@@ -368,6 +371,12 @@ def index_selftest():
     return len(missed)
 
 
+def shared_projects():
+    """The projects lumilang-interfaces names that this repository's own block does not."""
+    own = set(reqtrace.own_block("projects"))
+    return {name: p for name, p in reqtrace.load_block("projects").items() if name not in own}
+
+
 def load(text=None):
     """(trees, projects) from the register, or (None, None) if it cannot be
     asked."""
@@ -389,7 +398,7 @@ def cmd_check(_a):
         print("could not ask: no `projects:` block in requirements.yml")
         return 2
     dirs = tracked_dirs()
-    bad = faults(dirs, trees, projects)
+    bad = faults(dirs, trees, projects, shared=shared_projects())
     inp = lumilang_inputs(ROOT)
     if inp is None:
         return 2
@@ -536,9 +545,9 @@ def cmd_selftest(_a):
          project_without_code),
     ]
 
-    dirs = tracked_dirs()
+    dirs, shared = tracked_dirs(), shared_projects()
     bad = index_selftest()
-    if faults(dirs, trees, projects):
+    if faults(dirs, trees, projects, shared=shared):
         bad += 1
         print("  FAIL  the unmodified tree does not pass — fix `check` before "
               "reading anything below")
@@ -549,7 +558,7 @@ def cmd_selftest(_a):
         p = {n: dict(e) for n, e in projects.items()}
         d = list(dirs)
         fn(d, t, p)
-        if faults(d, t, p):
+        if faults(d, t, p, shared=shared):
             print(f"  ok    caught: {what}")
         else:
             bad += 1

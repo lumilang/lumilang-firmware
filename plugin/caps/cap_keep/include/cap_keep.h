@@ -84,7 +84,6 @@
  * paired and is not.
  */
 /* @req PLG-25 */
-/* @req BIZ-4 */
 #include <stddef.h>
 
 #include "esp_err.h"

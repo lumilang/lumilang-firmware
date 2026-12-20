@@ -34,10 +34,8 @@
  * "refused" below as an enforcement boundary; read it as this plugin keeping
  * the promise its manifest makes.
  */
-/* @req NET-1 */
 /* @req NET-2 */
 /* @req NET-3 */
-/* @req BIZ-10 */
 #include "plug.h"
 #include "cap_control.h"
 #include "cap_tcp.h"

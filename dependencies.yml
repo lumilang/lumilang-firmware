@@ -639,6 +639,10 @@ dependencies:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-engine.git
     why: the engine that draws a document, linked into the panel through the `lumilang` link
+  submodule https://github.com/lumilang/lumilang-interfaces.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/lumilang-interfaces.git
+    why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git

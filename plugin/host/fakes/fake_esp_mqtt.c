@@ -1,4 +1,4 @@
-/* @req PLAB-20
+/*
  *
  * The double behind `mqtt_client.h` - not a `caps/` capability (mqtt-link's
  * own manifest says why: one consumer), so this follows the same shape one

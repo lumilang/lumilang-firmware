@@ -1,5 +1,5 @@
 /* @req PLG-25
- * @req BIZ-4
+ *
  *
  * `keep`, over NVS.
  *

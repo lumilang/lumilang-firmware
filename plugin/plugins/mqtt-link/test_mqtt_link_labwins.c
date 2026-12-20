@@ -1,4 +1,4 @@
-/* @req PLAB-30
+/*
  * @req DEV-16
  *
  * A lab image (MQTT_LINK_BUILD_WINS) dials its build's broker and id even on a

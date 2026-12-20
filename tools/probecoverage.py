@@ -140,7 +140,9 @@ def gather():
 
 
 def register_ids():
-    return {entry["id"] for entry in yaml.safe_load((ROOT / "requirements.yml").read_text())["requirements"]}
+    """This repository's ids and the pinned shared register's (lumilang-interfaces), through reqtrace's loader."""
+    import reqtrace
+    return {entry["id"] for entry in reqtrace.load_all()}
 
 
 def counts(text):

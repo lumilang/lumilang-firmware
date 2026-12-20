@@ -1,5 +1,5 @@
 #pragma once
-/* @req PLAB-20
+/*
  *
  * The `mqtt_client.h` surface `mqtt_link.c` calls, copied from
  * `espressif/mqtt` v1.1.0 (pinned by mqtt-link's idf_component.yml). Not a

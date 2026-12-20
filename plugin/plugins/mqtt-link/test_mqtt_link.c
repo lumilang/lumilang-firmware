@@ -1,4 +1,4 @@
-/* @req PLAB-20
+/*
  * @req DEV-40
  * @req DEV-13
  * @req DEV-12

@@ -256,7 +256,7 @@ static void client_config(esp_mqtt_client_config_t *config)
         },
     };
 #ifdef PANEL_MQTT_TLS
-    /* @req PLAB-30. A NodePort address is not in the cert; the CN is what is verified. */
+    /* A NodePort address is not in the cert; the CN is what is verified. */
     config->broker.verification.certificate = panel_mqtt_ca_start;
     config->broker.verification.common_name = PANEL_MQTT_CN[0] ? PANEL_MQTT_CN : NULL;
 #endif
