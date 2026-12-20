@@ -54,8 +54,6 @@ WHAT IS NOT MEASURED, said out loud so nobody reads a green run as complete:
   * FILE LENGTH. Deliberately. A 4,676-line file is a real problem and it is
     not one a per-function gate should pretend to police; splitting lumilang.c is
     a decision with owners, not a threshold breach.
-
-@req CI-8
 """
 
 import argparse

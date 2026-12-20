@@ -260,15 +260,15 @@
   },
   "k8s/ci-runners/ubuntu-runner.yml::13ace869f4": {
    "file": "k8s/ci-runners/ubuntu-runner.yml",
-   "line": 106,
+   "line": 104,
    "lines": 18,
    "words": 130
   },
-  "k8s/ci-runners/ubuntu-runner.yml::44e3a9c80d": {
+  "k8s/ci-runners/ubuntu-runner.yml::534bc2ec85": {
    "file": "k8s/ci-runners/ubuntu-runner.yml",
    "line": 2,
-   "lines": 34,
-   "words": 293
+   "lines": 32,
+   "words": 289
   },
   "k8s/esp32-lab/build-image.yml::bc127e3b58": {
    "file": "k8s/esp32-lab/build-image.yml",
