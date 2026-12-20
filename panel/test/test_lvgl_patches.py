@@ -4,7 +4,8 @@
     python3 panel/test/test_lvgl_patches.py
 
 Builds test_lvgl_patches.c and test_lvgl_paths.c (UI-176: the blend and recolour paths a default image keeps, against goldens)
-against harness.py's host LVGL (the patched build every host tier takes) and runs both. Exit 0 passed, 1 failed, 2 could not build.
+against harness.py's host LVGL with objects, and test_lvgl_patches.c again with TEST_LVGL_UNREAD (patch 0037, held to the engine's own
+picture formats) against the one every LumiLang host tier takes, and runs them. Exit 0 passed, 1 failed, 2 could not build.
 
     python3 panel/test/test_lvgl_patches.py --print     # only test_lvgl_paths: write its goldens table to stdout
     PANEL_LVGL_PROFILE=size-floor python3 panel/test/test_lvgl_patches.py   # LVGL as the size-floor profile builds it: every path of test_lvgl_paths fails
@@ -21,10 +22,10 @@ sys.path.insert(0, str(HERE.parent.parent / "plugin" / "host"))
 import harness  # noqa: E402
 
 
-def build(library, name):
-    stem = name + "".join(f"_off-{flag.lower()}" for flag in harness.LV_FLAGS_OFF)   # variants of test_lvgl_flags.py build side by side
+def build(library, name, unread=False):
+    stem = name + ("_unread" if unread else "") + "".join(f"_off-{flag.lower()}" for flag in harness.LV_FLAGS_OFF)   # variants of test_lvgl_flags.py build side by side
     program = harness.BUILD / stem
-    objects, _ = harness.compile_all([(HERE / f"{name}.c", name)], [harness.OPT, "-std=gnu17", "-g", f"-I{HERE}"] + harness.lv_flags(harness.WITH_OBJECTS),
+    objects, _ = harness.compile_all([(HERE / f"{name}.c", name)], [harness.OPT, "-std=gnu17", "-g", f"-I{HERE}", f"-I{harness.ENGINE}"] + (["-DTEST_LVGL_UNREAD=1"] if unread else []) + harness.lv_flags(None if unread else harness.WITH_OBJECTS),
                                      harness.BUILD / f"obj-{stem}", name)
     harness.link(objects, program, extra=[str(library), f"-Wl,-rpath,{library.parent}"])
     return program
@@ -59,6 +60,8 @@ def main():
         library = harness.build_lvgl(quiet=True, depth=harness.WITH_OBJECTS)
         programs = [(build(library, name), arguments) for name, arguments in (("test_lvgl_patches", []), ("test_lvgl_paths", sys.argv[1:]))
                     if not paths_only or name == "test_lvgl_paths"]
+        if not paths_only:
+            programs.append((build(harness.build_lvgl(quiet=True), "test_lvgl_patches", unread=True), []))
     except harness.Refused as refused:
         print(f"test_lvgl_patches: could not build: {refused}", file=sys.stderr)
         return 2

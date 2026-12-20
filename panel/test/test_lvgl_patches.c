@@ -1,6 +1,6 @@
-/* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
- * fails its draw task. 0007: circle cache outlives a frame; a circle the pool cannot hold skips its mask. 0008: a glyph expands only rows drawn.
- * 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0030: a scaled, unturned A8 picture draws row by row. 0031 (UI-171): each guard's flag cuts what it names. */
+/* panel/main/patches/lvgl/ on the host LVGL: 0001 (CAP-1) a rotated image the pool cannot hold scratch rows for fails its task; 0007
+ * the circle cache; 0008 glyph rows; 0017 (UI-95) masked opacity fills; 0030 scaled A8 rows; 0031 (UI-171) each guard cuts what it
+ * names; 0037, built with TEST_LVGL_UNREAD, each unread arm traps and the engine refuses the pictures that reach one. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +10,8 @@
 
 #include "lvgl.h"
 #include "lvgl_private.h"
+
+#if !defined(TEST_LVGL_UNREAD)
 #include "color_fill_rgb565.h"
 
 #define W 240
@@ -645,3 +647,165 @@ int main(void)
     expect(centre() == 0xF800, "with room again the image draws again");
     return failures ? 1 : 0;
 }
+
+#else   /* TEST_LVGL_UNREAD: patch 0037 */
+
+/* The engine's picture formats and header check, compiled as lumilang.c compiles them; its pictures may be twice the surface. */
+#define LUMILANG_AMALGAMATION 1
+static int32_t surface_width(void) { return 16; }
+static int32_t surface_height(void) { return 16; }
+#include "lumilang_image_bin.inc"
+
+#if defined(LUMILANG_LV_NO_UNREAD) && LUMILANG_LV_NO_UNREAD
+#define UNREAD_CUT true
+#else
+#define UNREAD_CUT false
+#endif
+
+#define FORMAT_COUNT (sizeof IMAGE_CF / sizeof IMAGE_CF[0])
+
+static int failures;
+static uint8_t picture_bytes[16 * 16 * 4 + 1024];
+static uint16_t layer_pixels[32 * 32];
+
+static void expect(bool ok, const char *what)
+{
+    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    failures += !ok;
+}
+
+typedef enum { CASE_PICTURE, CASE_USE_INDEXED, CASE_PREMULTIPLY, CASE_STRIDE_ALIGN, CASE_LETTER } unread_kind_t;
+
+typedef struct {
+    unread_kind_t kind;
+    lv_color_format_t format;
+    uint16_t flags;
+    bool cut;
+    const char *name;
+} unread_case_t;
+
+/* The 12 header bytes a document carries for a 16 by 16 picture of `format`, read back as the engine reads them. */
+static lv_image_header_t header_for(lv_color_format_t format, uint16_t flags)
+{
+    uint16_t stride = (uint16_t) lv_draw_buf_width_to_stride(16, format);
+    uint8_t bytes[IMAGE_HEADER] = { LV_IMAGE_HEADER_MAGIC, (uint8_t) format, flags & 0xff, flags >> 8, 16, 0, 16, 0, stride & 0xff, stride >> 8 };
+    return header_of(bytes);
+}
+
+/* lv_image_decoder_open() of the case's picture over zeroed bytes (a palette of zeros draws transparent black): whether it decoded. */
+static bool decoded(const unread_case_t *which)
+{
+    lv_image_header_t header = header_for(which->format, which->flags);
+    size_t size = image_bytes(&header);
+    if (size == 0) {   /* a format the engine refuses: as LVGL would size it */
+        size = header.stride * header.h + (LV_COLOR_FORMAT_IS_INDEXED(header.cf) ? (4u << lv_color_format_get_bpp(header.cf)) : 0);
+    }
+    if (size > sizeof picture_bytes) _exit(6);
+    lv_image_dsc_t picture = { .header = header, .data_size = (uint32_t) size, .data = picture_bytes };
+    lv_image_decoder_args_t args = { .use_indexed = which->kind == CASE_USE_INDEXED, .premultiply = which->kind == CASE_PREMULTIPLY,
+                                     .stride_align = which->kind == CASE_STRIDE_ALIGN };
+    lv_image_decoder_dsc_t decoder;
+    if (lv_image_decoder_open(&decoder, &picture, &args) != LV_RESULT_OK) return false;
+    lv_image_decoder_close(&decoder);
+    return true;
+}
+
+/* A LETTER task in a layer of its own over a 32 by 32 buffer, dispatched here since no display is refreshing. */
+static void letter(void)
+{
+    static lv_draw_buf_t buffer;
+    lv_draw_buf_init(&buffer, 32, 32, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO, layer_pixels, sizeof layer_pixels);
+    lv_display_t *display = lv_display_create(32, 32);
+    lv_layer_t layer;
+    lv_layer_init(&layer);
+    layer.draw_buf = &buffer;
+    layer.display = display;
+    layer.color_format = LV_COLOR_FORMAT_RGB565;
+    layer.buf_area = layer._clip_area = layer.phy_clip_area = (lv_area_t) { 0, 0, 31, 31 };
+    lv_draw_letter_dsc_t glyph;
+    lv_draw_letter_dsc_init(&glyph);
+    glyph.unicode = 'A';
+    glyph.font = &lv_font_montserrat_14;
+    glyph.color = lv_color_black();
+    lv_draw_letter(&layer, &glyph, &(lv_point_t) { 8, 8 });
+    layer.all_tasks_added = true;
+    for (int attempt = 0; layer.draw_task_head; attempt++) {
+        if (attempt == 100) _exit(5);   /* a task no unit took: never hang the test */
+        lv_draw_dispatch_layer(display, &layer);
+    }
+}
+
+/* In a child, since the trap aborts: exit 0 when the case ran (a picture decoded), 3 when a picture was refused, 5 when a task stuck,
+ * 6 when the picture outgrows picture_bytes. */
+static void unread_child(const unread_case_t *which)
+{
+    if (!freopen("/dev/null", "w", stderr)) _exit(4);   /* the trap's report is the expected outcome, not noise */
+    if (which->kind == CASE_LETTER) {
+        letter();
+        _exit(0);
+    }
+    _exit(decoded(which) ? 0 : 3);
+}
+
+static void run_case(const unread_case_t *which)
+{
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) unread_child(which);
+    int status = 0;
+    bool ended = child > 0 && waitpid(child, &status, 0) == child;
+    bool trapped = ended && WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+    bool ran = ended && WIFEXITED(status) && (WEXITSTATUS(status) == 0 || (WEXITSTATUS(status) == 3 && which->cut));
+    bool cut = which->cut && UNREAD_CUT;
+    char what[160];
+    if (ended && WIFEXITED(status) && WEXITSTATUS(status) == 6) {
+        snprintf(what, sizeof what, "%s: its picture outgrows the test's %zu B buffer", which->name, sizeof picture_bytes);
+        expect(false, what);
+        return;
+    }
+    snprintf(what, sizeof what, "%s %s (0037)", which->name, cut ? "asserts under the trap with LUMILANG_LV_NO_UNREAD set" : "runs without an assert");
+    expect(cut ? trapped : ran, what);
+}
+
+int main(void)
+{
+    lv_init();
+    static const unread_case_t named_cases[] = {
+        { CASE_PICTURE, LV_COLOR_FORMAT_RGB565, LV_IMAGE_FLAGS_COMPRESSED, true, "a compressed picture" },
+        { CASE_PICTURE, LV_COLOR_FORMAT_I8, 0, true, "an I8 picture" },
+        { CASE_PICTURE, LV_COLOR_FORMAT_A1, 0, true, "an A1 picture" },
+        { CASE_PICTURE, LV_COLOR_FORMAT_A2, 0, true, "an A2 picture" },
+        { CASE_PICTURE, LV_COLOR_FORMAT_A4, 0, true, "an A4 picture" },
+        { CASE_USE_INDEXED, LV_COLOR_FORMAT_I4, 0, true, "indexed output of an I4 picture" },
+        { CASE_USE_INDEXED, LV_COLOR_FORMAT_RGB565, 0, false, "indexed output asked of an RGB565 picture" },
+        { CASE_PICTURE, LV_COLOR_FORMAT_A8, LV_IMAGE_FLAGS_USER1, false, "a 2x icon of the panel (A8, USER1: mdigen.py)" },
+        { CASE_PREMULTIPLY, LV_COLOR_FORMAT_ARGB8888, 0, true, "a premultiplied decode" },
+        { CASE_STRIDE_ALIGN, LV_COLOR_FORMAT_RGB565, 0, true, "a stride-aligned decode" },
+        { CASE_LETTER, LV_COLOR_FORMAT_RGB565, 0, true, "a LETTER task" },
+    };
+    for (size_t case_index = 0; case_index < sizeof named_cases / sizeof named_cases[0]; case_index++) {
+        const unread_case_t *which = &named_cases[case_index];
+        run_case(which);
+        if (which->cut && which->kind == CASE_PICTURE) {   /* the engine never hands LVGL such a picture */
+            lv_image_header_t header = header_for(which->format, which->flags);
+            char what[128];
+            snprintf(what, sizeof what, "the engine refuses %s (lumilang_image_bin.inc)", which->name);
+            expect(image_bytes(&header) == 0, what);
+        }
+    }
+    expect(FORMAT_COUNT > 0, "the engine's IMAGE_CF names at least one format");
+    for (size_t format_index = 0; format_index < FORMAT_COUNT; format_index++) {
+        char name[64];
+        snprintf(name, sizeof name, "the engine's picture format 0x%02x", IMAGE_CF[format_index].cf);
+        unread_case_t taken = { CASE_PICTURE, IMAGE_CF[format_index].cf, 0, false, name };
+        lv_image_header_t header = header_for(taken.format, 0);
+        char what[128];
+        snprintf(what, sizeof what, "%s passes the engine's header check", name);
+        expect(image_bytes(&header) != 0, what);
+        run_case(&taken);
+    }
+    printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}
+
+#endif

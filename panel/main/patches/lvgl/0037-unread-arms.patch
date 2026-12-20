@@ -1,0 +1,92 @@
+lvgl 9.6: arms no LumiLang caller asks for leave the build with LUMILANG_LV_NO_UNREAD
+
+Nothing in LumiLang or the panel calls lv_draw_letter(), so the LETTER task's arm of execute_drawing() is empty and
+lv_draw_sw_letter() is unreferenced. A picture LumiLang hands LVGL is RGB565, RGB565A8, A8, I1, I2 or I4 without flags
+(lumilang_image_bin.inc refuses the rest) and only NemaGFX and VG-Lite ask for indexed output, so the bin decoder's compressed, I8,
+A1/A2/A4 and use_indexed arms are not compiled. Only a build with LV_DRAW_BUF_STRIDE_ALIGN above 1, VG-Lite or ThorVG's
+vector draw asks a decoder to align a stride or premultiply, so lv_image_decoder_post_process() keeps neither arm. With the
+flag set, such a configuration, NemaGFX and VG-Lite fail to compile. A host build with LUMILANG_LV_GUARD_TRAP asserts if any of them is asked
+for. Unset, nothing differs. Not reported upstream (LVGL flash).
+
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -434,7 +434,11 @@
+ #endif
+             break;
+         case LV_DRAW_TASK_TYPE_LETTER:
++#if defined(LUMILANG_LV_NO_UNREAD) && LUMILANG_LV_NO_UNREAD
++            LUMILANG_LV_GUARDED(UNREAD);
++#else
+             lv_draw_sw_letter(t, t->draw_dsc, &t->area);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_LABEL:
+             lv_draw_sw_label(t, t->draw_dsc, &t->area);
+--- a/src/image/lv_bin_decoder.c
++++ b/src/image/lv_bin_decoder.c
+@@ -266,6 +266,30 @@
+         }
+ 
+         lv_color_format_t cf = image->header.cf;
++#if defined(LUMILANG_LV_NO_UNREAD) && LUMILANG_LV_NO_UNREAD
++        /*LumiLang: a picture is RGB565, RGB565A8, A8, I1, I2 or I4 without flags (lumilang_image_bin.inc) and only NemaGFX and
++         *VG-Lite ask for indexed output, so the compressed, I8, A1/A2/A4 and use_indexed arms are not compiled*/
++#if LV_USE_NEMA_GFX || LV_USE_DRAW_VG_LITE
++#error "LUMILANG_LV_NO_UNREAD cuts the indexed output NemaGFX and VG-Lite ask for"
++#endif
++        bool unread = (dsc->header.flags & LV_IMAGE_FLAGS_COMPRESSED) || cf == LV_COLOR_FORMAT_I8
++                      || (LV_COLOR_FORMAT_IS_ALPHA_ONLY(cf) && cf != LV_COLOR_FORMAT_A8)
++                      || (LV_COLOR_FORMAT_IS_INDEXED(cf) && dsc->args.use_indexed);
++#if defined(LUMILANG_LV_GUARD_TRAP)
++        LV_ASSERT_MSG(!unread, "a picture this build does not decode was drawn (LUMILANG_LV_NO_UNREAD)");
++#endif
++        if(unread) {
++            return LV_RESULT_INVALID;
++        }
++        if(LV_COLOR_FORMAT_IS_INDEXED(cf)) {
++            decoder_data_t * decoder_data = get_decoder_data(dsc);
++            if(decoder_data == NULL) {
++                return LV_RESULT_INVALID;
++            }
++
++            res = decode_indexed(decoder, dsc);
++        }
++#else
+         if(dsc->header.flags & LV_IMAGE_FLAGS_COMPRESSED) {
+             res = decode_compressed(decoder, dsc);
+         }
+@@ -294,6 +318,7 @@
+ 
+             res = decode_alpha_only(decoder, dsc);
+         }
++#endif
+         else {
+             /*In case of uncompressed formats the image stored in the ROM/RAM.
+              *So simply give its pointer*/
+--- a/src/image/lv_image_decoder.c
++++ b/src/image/lv_image_decoder.c
+@@ -348,6 +348,16 @@
+     }
+ 
+     lv_image_decoder_args_t * args = &dsc->args;
++#if defined(LUMILANG_LV_NO_UNREAD) && LUMILANG_LV_NO_UNREAD
++    /*LumiLang: only an aligning build, VG-Lite and ThorVG's vector draw ask a decoder to align or premultiply*/
++#if LV_DRAW_BUF_STRIDE_ALIGN != 1 || LV_USE_DRAW_VG_LITE || LV_USE_VECTOR_GRAPHIC
++#error "LUMILANG_LV_NO_UNREAD cuts the decoder's stride and premultiply arms, which this configuration asks for"
++#endif
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(!args->stride_align && !args->premultiply, "a decoder was asked to align or premultiply (LUMILANG_LV_NO_UNREAD)");
++#endif
++    LV_UNUSED(args);
++#else
+     if(args->stride_align && decoded->header.cf != LV_COLOR_FORMAT_RGB565A8) {
+         uint32_t stride_expect = lv_draw_buf_width_to_stride(decoded->header.w, decoded->header.cf);
+         if(decoded->header.stride != stride_expect) {
+@@ -391,6 +401,7 @@
+             lv_draw_buf_premultiply(decoded);
+         }
+     }
++#endif
+ 
+     LV_PROFILER_DECODER_END;
+     return decoded;
