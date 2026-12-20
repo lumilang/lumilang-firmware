@@ -6,7 +6,7 @@
 panel/test/pool_s3 is lv_init() and a fill of the pool in 1 KB blocks, built with the panel's own pool wiring
 (main/lvhook/lv_pool.cmake) and LVGL patches. Three boots: the PSRAM tier with 8 MB of (quad) PSRAM must take the whole
 40,960-byte pool from PSRAM and nothing from internal RAM; the same image with no PSRAM, 20,480 bytes from internal
-RAM; an image without the tier, LVGL's static array as before. Exits 1 on any other figure. Needs IDF_PATH and
+RAM; an image without the tier, a static array as before. Exits 1 on any other figure. Needs IDF_PATH and
 Espressif's qemu-system-xtensa.
 
 @req HW-55
@@ -23,7 +23,7 @@ from test_blend_pie import merge, qemu_bin, sh   # the same QEMU esp32s3 harness
 
 HERE = Path(__file__).resolve().parent
 PROJ = HERE / "pool_s3"
-POOL = 40960      # CONFIG_LV_MEM_SIZE of the project: the PSRAM pool, and the ceiling TLSF is built for
+POOL = 40960      # CONFIG_PANEL_LVGL_POOL_SIZE of the project: the PSRAM pool
 SMALL = 20480     # lv_pool_alloc.c's internal fallback, the pool the 4 MB boards without PSRAM run (HW-32)
 # Per boot: (image, QEMU PSRAM, where the pool is, its bytes, whether the heap of internal RAM pays for it: a static array is .bss).
 BOOTS = (

@@ -189,6 +189,7 @@ CONFIG_LV_COLOR_DEPTH_16=y
 # LVGL examples and demos: 327 compile units, no byte of the image (measured; linker gc drops them).
 CONFIG_LV_BUILD_EXAMPLES=n
 CONFIG_LV_BUILD_DEMOS=n
+# LVGL's pool runs on ESP-IDF's multi_heap (main/lvhook/lv_mem_core_multi_heap.c), not on LVGL's own TLSF copy.
 # 40 KiB, measured on the record renderer (benchmarks/pool-floor.json, tools/poolsweep.py; the P4 image sets its own, 64 KiB).
 # A record keeps no widget in the pool. What it holds is LVGL's: the circle-mask cache (up to 16 entries, 6 * radius + 6 B
 # each, kept between frames), a gradient bar's layer (4 B a pixel of its track, one buffer, drawn once), about 1.6 KB of
@@ -201,7 +202,8 @@ CONFIG_LV_BUILD_DEMOS=n
 # calculator (#77); 96 KB was bisected against 55,832 B of widgets, a peak and an eviction path (budget_check() freeing the
 # settings sheet) that records have deleted (CAP-1, ~/research/lvgl-pool-safe-floor.md). The third entry is this one: a pool
 # of masks and layers, measured on the record renderer.
-CONFIG_LV_MEM_SIZE=40960
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+CONFIG_PANEL_LVGL_POOL_SIZE=40960
 # One entry per corner radius a frame draws (a 800x480 page draws 15); kept between refreshes by
 # patches/lvgl/0007. 28 B of .bss an entry, plus radius*6+6 B of pool each.
 CONFIG_LV_DRAW_SW_CIRCLE_CACHE_SIZE=16

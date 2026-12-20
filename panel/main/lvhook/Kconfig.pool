@@ -1,0 +1,6 @@
+# @req CAP-1 @req HW-28 @req HW-55. Renaming it breaks its readers: fleetboards, test_pool_floor, lumilangmin, the engine's fuzz/differential.py.
+config PANEL_LVGL_POOL_SIZE
+	int "LVGL pool size in bytes, from PSRAM on the PSRAM tier, else a static array"
+	depends on LV_USE_CUSTOM_MALLOC
+	range 4096 1048576
+	default 40960

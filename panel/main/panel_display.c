@@ -663,7 +663,7 @@ static uint32_t tick_ms(void)
 }
 
 /* @req HW-15. One budget for all draw buffers unless the target states its own (HW-32, HW-184): the old LVGL pool's
- * size (CONFIG_LV_MEM_SIZE, now in PSRAM). Lines and count are derived from it, before the bus is built,
+ * size (98,304 B). Lines and count are derived from it, before the bus is built,
  * and every consumer reads these two functions - never a literal. */
 #ifndef PANEL_DRAW_BUFFER_BYTES          /* @req HW-32: a no-PSRAM board's target states its own */
 #define PANEL_DRAW_BUFFER_BYTES 98304
@@ -1506,7 +1506,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
      * pool should move into PSRAM - it only tells the next reader whether
      * that question is still worth asking on this board. */
     ESP_LOGI(TAG, "psram: %u KB free of %u KB total (mode=%s), "
-                  "lv pool CONFIG_LV_MEM_SIZE=%d KB",
+                  "lv pool %d KB",
              (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
 #if CONFIG_SPIRAM
              (unsigned) (esp_psram_get_size() / 1024),
@@ -1518,8 +1518,8 @@ esp_err_t panel_display_start(const panel_config_t *c)
 #else
              0u, "disabled",
 #endif
-#ifdef CONFIG_LV_MEM_SIZE
-             (CONFIG_LV_MEM_SIZE / 1024)
+#ifdef CONFIG_PANEL_LVGL_POOL_SIZE
+             (CONFIG_PANEL_LVGL_POOL_SIZE / 1024)
 #else
              -1
 #endif

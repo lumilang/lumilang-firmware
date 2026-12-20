@@ -1,0 +1,1 @@
+rsource "../../../../main/lvhook/Kconfig.pool"   # the panel's own pool size option, not a copy

@@ -15,7 +15,7 @@ dependencies:
     source: https://github.com/lvgl/lvgl
     why: the widget tree, layout and software renderer LumiLang draws through
     patches: [panel/main/patches/lvgl/*.patch, panel/test/lvglcmp/reference/*.patch]
-    note: its built-in allocator, compiled in by CONFIG_LV_MEM_SIZE_KILOBYTES, is TLSF (lv_tlsf.c, BSD-3-Clause)
+    note: its built-in allocator, TLSF (lv_tlsf.c, BSD-3-Clause), is compiled into host builds only; the firmware's pool runs on ESP-IDF's multi_heap
   idf-component atanisoft/esp_lcd_ili9488:
     license: MIT
     source: https://github.com/atanisoft/esp_lcd_ili9488

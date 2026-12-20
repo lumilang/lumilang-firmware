@@ -47,3 +47,5 @@ config PANEL_LVGL_SWAP_RGB565
 # The first default wins and a project's Kconfig is read before LVGL's: without the flag the swapped blenders and transform rows stay out (HW-193).
 config LV_DRAW_SW_SUPPORT_RGB565_SWAPPED # ignore: multiple-definition
 	default n if !PANEL_LVGL_SWAP_RGB565
+
+rsource "lvhook/Kconfig.pool"

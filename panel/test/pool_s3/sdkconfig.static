@@ -1,2 +1,2 @@
-# An image without the tier is a silicon without PSRAM: LVGL's static array, the 4 MB boards' size.
-CONFIG_LV_MEM_SIZE=20480
+# An image without the tier is a silicon without PSRAM: a static array, the 4 MB boards' size.
+CONFIG_PANEL_LVGL_POOL_SIZE=20480

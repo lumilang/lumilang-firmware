@@ -7,7 +7,7 @@ LumiLang heap and size classes, and the manifest a document is checked against o
 
 The screen is the board's own (`panel.width` x `panel.height`, turned by `panel.rotation_shown`, else `panel.rotation`),
 not TOUCH.md section 13's design geometries; the density is panel_dpi()'s (whole-millimetre glass, else the diagonal,
-else 150); the pool is CONFIG_LV_MEM_SIZE in the sdkconfig fragments the board's image class builds with (plugc's
+else 150); the pool is CONFIG_PANEL_LVGL_POOL_SIZE in the sdkconfig fragments the board's image class builds with (plugc's
 sdk_selection()), or INTERNAL_POOL_BYTES when the class is the PSRAM tier and the board has none (lv_pool_alloc.c,
 HW-32); the heap is the room for one document above LUMINODE_HEAP_RESERVE: the board's PSRAM less that reserve, else the
 class's `document_heap` in plugin/targets.json; the classes are SPEC's (round; compact under 42 mm on the short side;
@@ -30,6 +30,7 @@ import boardgen  # noqa: E402
 
 PANEL_DPI_DEFAULT = 150
 MANIFEST = ROOT / "lumilang" / "manifest.example.json"
+POOL_SETTING = "CONFIG_PANEL_LVGL_POOL_SIZE"   # panel/main/lvhook/Kconfig.pool
 
 
 @functools.cache
@@ -63,7 +64,7 @@ def heap_of(image_class, psram):
 
 @functools.cache
 def pool_of_class(image_class):
-    """CONFIG_LV_MEM_SIZE as the class's image is configured: the last fragment that sets it wins."""
+    """CONFIG_PANEL_LVGL_POOL_SIZE as the class's image is configured: the last fragment that sets it wins."""
     target = targets()[image_class]
     fragments = ["sdkconfig.defaults", *target.get("fragments", [])] if target.get("fragments") else \
         ["sdkconfig.defaults", f"sdkconfig.defaults.{target['chip']}"]
@@ -71,10 +72,10 @@ def pool_of_class(image_class):
     for fragment in fragments:
         path = ROOT / "panel" / fragment
         if path.exists():
-            hit = re.findall(r"^CONFIG_LV_MEM_SIZE=(\d+)$", path.read_text(), re.M)
+            hit = re.findall(rf"^{POOL_SETTING}=(\d+)$", path.read_text(), re.M)
             pool = int(hit[-1]) if hit else pool
     if pool is None:
-        raise SystemExit(f"fleetboards: no CONFIG_LV_MEM_SIZE in {fragments} for {image_class}")
+        raise SystemExit(f"fleetboards: no {POOL_SETTING} in {fragments} for {image_class}")
     return pool
 
 

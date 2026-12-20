@@ -48,6 +48,10 @@ LINE = re.compile(r"^(CONFIG_LV_[A-Za-z0-9_]+)=(.*)$")
 # tools/test_pool_floor.py cut a render_harness to it with --pool); the host builds tools that need room a board need not have:
 # lvglcmp's hand-written arm holds its widgets in the pool, and the browser previews any board's document. A ceiling, then.
 HOST_POOL_CEILING = "98304"
+# The second: the firmware's pool runs on ESP-IDF's multi_heap (panel/main/lvhook/lv_mem_core_multi_heap.c), which a host
+# lacks, so the host keeps LVGL's built-in allocator and its TLSF, with the ceiling above: the options Kconfig writes for it.
+BUILTIN_POOL = [("CONFIG_LV_MEM_SIZE", HOST_POOL_CEILING), ("CONFIG_LV_MEM_SIZE_KILOBYTES", "0"),
+                ("CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES", "0"), ("CONFIG_LV_MEM_ADR", "0x0")]
 
 
 def newest_sdkconfig():
@@ -81,6 +85,28 @@ def extract(sdkconfig: Path):
             continue
         else:
             out.append((name, HOST_POOL_CEILING if name == "CONFIG_LV_MEM_SIZE" else val))
+    return builtin_allocator(out)
+
+
+def builtin_allocator(pairs):
+    """`pairs` with a custom allocator turned back into LVGL's built-in one, each option where Kconfig writes it for that choice."""
+    if ("CONFIG_LV_USE_CUSTOM_MALLOC", "1") not in pairs:
+        return pairs
+    missing = {"CONFIG_LV_USE_STDLIB_SPRINTF", "CONFIG_LV_STDARG_INCLUDE"} - {name for name, _ in pairs}
+    if missing:
+        raise SystemExit(f"lvconf: no {', '.join(sorted(missing))} to place the built-in allocator's options after")
+    out = []
+    for name, value in pairs:
+        if name == "CONFIG_LV_USE_CUSTOM_MALLOC":
+            out.append(("CONFIG_LV_USE_BUILTIN_MALLOC", "1"))
+        elif name == "CONFIG_LV_USE_STDLIB_MALLOC":
+            out.append((name, "0"))   # LV_STDLIB_BUILTIN
+        else:
+            out.append((name, value))
+        if name == "CONFIG_LV_USE_STDLIB_SPRINTF":
+            out += BUILTIN_POOL
+        elif name == "CONFIG_LV_STDARG_INCLUDE":
+            out.append(("CONFIG_LV_USE_TLSF", "1"))
     return out
 
 

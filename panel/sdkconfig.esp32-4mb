@@ -7,7 +7,7 @@
 # 20 KiB, for the round C3's reason (HW-32): no PSRAM, and records keep no widget in the pool. The tightest corpus draw at
 # 240x320 is 11,452 B, the panel's layers add 2,056 B, the floor is 17,604 B (benchmarks/pool-floor.json). Static RAM.
 # A classic ESP32's IRAM is not byte-addressable data RAM, so the C3's Wi-Fi trade frees nothing the pool could use here.
-CONFIG_LV_MEM_SIZE=20480
+CONFIG_PANEL_LVGL_POOL_SIZE=20480
 
 # 4 MB: no A/B pair holds the ~2.1 MB set (partitions.esp32-4mb.csv's are 0x1D0000), so the app chain-loads. @req OTA-11
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

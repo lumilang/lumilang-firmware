@@ -23,6 +23,6 @@ CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
 CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 # The LVGL pool, in PSRAM, for the Tab5's 1280x720: the corpus peaks at 49,540 B there (espresso: a gradient bar's 43,400 B layer),
 # the panel's layers add 2,880 B, headroom 13,105 B, rounded up to 8 KiB (benchmarks/pool-floor.json). The 7" 1024x600 needs 40,960 B.
-CONFIG_LV_MEM_SIZE=65536
+CONFIG_PANEL_LVGL_POOL_SIZE=65536
 # @req DEV-44: this class carries the M5Stack Tab5, whose board file declares a BMI270.
 CONFIG_BOARD_IO_MOTION=y

@@ -139,7 +139,7 @@ def static_ram(tree):
     import lumilangcensus
     import lvglcensus
     linked, _ = lvglcensus.map_sections((tree / "panel.map").read_text(errors="replace"))
-    pool_bytes = int(re.search(r"^CONFIG_LV_MEM_SIZE=(\d+)", (tree / "sdkconfig").read_text(), re.M).group(1))
+    pool_bytes = int(re.search(r"^CONFIG_PANEL_LVGL_POOL_SIZE=(\d+)", (tree / "sdkconfig").read_text(), re.M).group(1))
     found = {"lumilang": 0, "lvgl": 0, "pool_block": 0, "program": 0}
     for where, sections in linked.items():
         owner = ("lumilang" if lumilangcensus.ENGINE_ARCHIVE.search(where) else "lvgl" if lvglcensus.is_lvgl(where)

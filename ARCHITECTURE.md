@@ -40,8 +40,10 @@ FreeRTOS tasks actually created in `panel/main/*.c` on `main`:
 | `wifiscan` | `panel/main/panel_wifi.c:183` | 4096 | 4 | any |
 | `sim_ctrl` | `panel/main/sim_control.c:179` | variable | 5 | any (QEMU/sim only) |
 
-LVGL's own heap is `CONFIG_LV_MEM_SIZE_KILOBYTES=96` (`panel/sdkconfig.defaults`)
-— the single largest static internal-RAM consumer in the image. See
+LVGL's own pool is `CONFIG_PANEL_LVGL_POOL_SIZE` (`panel/sdkconfig.defaults` and the class fragments) on
+ESP-IDF's multi_heap: 40 KB from PSRAM (64 KB on the P4); a PSRAM-tier image whose PSRAM does not boot takes 20 KB
+from the internal heap, and a silicon without PSRAM holds 20 KB as a static array, there the largest static
+internal-RAM consumer in the image. See
 `CLAUDE.md`'s "Internal RAM is scarce" section for the budget and its history.
 
 ## Plugin composition

@@ -34,7 +34,7 @@ RECORD = ROOT / "benchmarks" / "pool-floor.json"
 RENDERERS = [ROOT / "lumilang" / "render_harness" / "build" / name for name in ("render_harness", "render_harness-san")]
 REFERENCE_POOL = 98304
 HOST_RATIO = 1.231      # lv_host_pool.h: HOST_POOL_BYTES(board) = (board - 5896) * 1.231 + 9448
-HOST_ABOVE_BOARD = 340  # what a record renderer's resident pool is over a board's: 1,600 B on the 64-bit host, 1,260 B on wasm32
+HOST_ABOVE_BOARD = 752  # 340 B larger host structures plus 412 B more that a board's multi_heap pool holds than LVGL's TLSF (QEMU esp32c3)
 
 
 def roundup(value, granule):
@@ -100,9 +100,10 @@ def with_pools(settings, action):
                 path = copy / "panel" / "main" / "lvhook" / "lv_pool_alloc.c"
                 path.write_text(re.sub(r"^(#define INTERNAL_POOL_BYTES )\d+", rf"\g<1>{size}", path.read_text(), flags=re.M))
                 continue
+            line = re.compile(rf"^{fleetboards.POOL_SETTING}=\d+$", re.M)
             setting = [copy / "panel" / fragment for fragment in fragments_of(name)
-                       if (copy / "panel" / fragment).exists() and re.search(r"^CONFIG_LV_MEM_SIZE=\d+$", (copy / "panel" / fragment).read_text(), re.M)]
-            setting[-1].write_text(re.sub(r"^CONFIG_LV_MEM_SIZE=\d+$", f"CONFIG_LV_MEM_SIZE={size}", setting[-1].read_text(), flags=re.M))
+                       if (copy / "panel" / fragment).exists() and line.search((copy / "panel" / fragment).read_text())]
+            setting[-1].write_text(line.sub(f"{fleetboards.POOL_SETTING}={size}", setting[-1].read_text()))
         fleetboards.ROOT = copy
         reset_fleetboards()
         try:
@@ -156,7 +157,7 @@ def mutants(record):
 
 
 def host_pool_argument(board_pool):
-    """render_harness's --pool for a host whose pool is a board's plus the 340 B its structures are larger by. lv_host_pool.h
+    """render_harness's --pool for a host whose pool is a board's plus HOST_ABOVE_BOARD. lv_host_pool.h
     would give it 7.8 KB and 23 % more: its constants are the object engine's, a box's 9,448 B, where a record keeps 1.6 KB."""
     return round((board_pool + HOST_ABOVE_BOARD - 9448) / HOST_RATIO + 5896)
 
