@@ -41,15 +41,11 @@ MAKE_LANE = ("Probe console steps", "Probe records against the golden records", 
 RECORDS_LANE = ("The records build the records drivers share is compiled once", "What an expression compiles to, with LVGL faked away",
                 "A state change, a repeat and a text field behave as written on the records build",
                 "The control channel scrolls a records document to an offset or a row",
-                "A bound slider or arc writes its key, and every reader follows in the frame",
-                "Every case of the value corpus reads as the corpus says", "A value string draws its text and its expressions on the records build",
-                "A component instance's scope is the one it is written out in", "A document reads the global state it declares, and nothing else moves it",
-                "A shapes group is one widget and repaints per child", "A snapping scroller moves one page per swipe",
-                "What a built widget carries on the records build")   # one lumilang_cc cache per job
+                "A document reads the global state it declares, and nothing else moves it",
+                "A shapes group is one widget and repaints per child")   # one lumilang_cc cache per job
 PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
           "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
-                    "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3,
-                    "Drag maths": 2, "Knob sweep on every board": 2}}   # the make lane in three parts; the site's upload reads docs/dist; the knob sweep runs Drag maths' binary
+                    "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
 EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies",
                         "The host tests compile through ccache when the runner has the volume (CI-12)", "The host tests' ccache hits (CI-12)",

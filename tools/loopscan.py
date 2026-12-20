@@ -148,7 +148,7 @@ def definitions(toks):
     out, start, i = [], 0, 0
     while i < len(toks):
         t = toks[i][1]
-        if t in ";":
+        if t in ";" or (i == start and is_region_mark(toks, i)):
             start = i + 1
         elif t in "([":
             i = match_close(toks, i)
@@ -161,6 +161,12 @@ def definitions(toks):
             start = i + 1
         i += 1
     return out
+
+
+def is_region_mark(tokens, index):
+    """A `NAME_BEGIN` or `NAME_END` pragma macro alone on its line ends what is above it, as a `;` would."""
+    return tokens[index][0] == "id" and tokens[index][1].endswith(("_BEGIN", "_END")) and index + 1 < len(tokens) \
+        and tokens[index + 1][2] > tokens[index][2]
 
 
 def fn_name(decl):

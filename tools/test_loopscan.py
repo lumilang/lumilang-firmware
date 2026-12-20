@@ -31,13 +31,19 @@ def test_reading():
 static const char *s = "{ for (;;) }";
 static int tbl[] = { 1, 2 };
 struct p { int (*f)(int); };
+UNPADDED_BEGIN
+typedef struct __attribute__((designated_init)) { int a; } held_t;
+UNPADDED_END
+/* @cost O(n) per call */
+static int marked(int n) { int s = 0; for (int i = 0; i < n; i++) s++; return s; }
 /* { for (;;) */
 static int __attribute__((noinline)) plain(int n) { LOG(n); if (n) n++; else if (n > 2) n--; else n = 0; return n; }
 static int braceless(int n) { int s = 0; for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) s++; return s; }
 static int labelled(int n) { switch (n) { case 1: for (int i = 0; i < n; i++) {} break; default: break; } return 0; }
 static int str(void) { const char *t = "for (;;) {"; char c = '{'; return t[0] + c; }
 ''')
-    expect("functions found", sorted(fns), ["braceless", "labelled", "plain", "str"])
+    expect("functions found", sorted(fns), ["braceless", "labelled", "marked", "plain", "str"])
+    expect("a cost above a function after a region mark is its own", fns["marked"]["cost"], "O(n) per call")
     expect("an else-if chain and a looping macro are not loops", fns["plain"]["depth"], 0)
     expect("brace-less nesting", fns["braceless"]["depth"], 2)
     expect("a loop after a case label", fns["labelled"]["depth"], 1)
@@ -146,6 +152,7 @@ def test_renderer():
         FAILS.append("lizard is missing: the function-count cross-check cannot run (CI-14)")
         return
     names = {f.name for p in L.default_files() for f in lizard.analyze_file(str(p)).function_list}
+    names.discard("__attribute__")   # lizard reads `typedef struct __attribute__((x)) {` as a function of that name
     expect("functions loopscan finds that lizard does not", sorted(set(fns) - names), [])
     expect("functions lizard finds that loopscan does not", sorted(names - set(fns)), [])
 

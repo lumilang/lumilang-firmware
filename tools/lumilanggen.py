@@ -59,7 +59,7 @@ Nothing is authored per-format. Two things follow, and both are the point:
   2. **Drift fails loudly.** Change `$defs/length` without re-running the
      generator and a document using the new unit stops decoding, so the
      structural-identity check against cJSON goes red. `--check` and
-     `test_luminode.py` already guard the tables; this puts the decoder inside
+     the engine's `host/test/test_luminode.py` already guard the tables; this puts the decoder inside
      the same guard.
 
 Three of the six patterns - `name`, `scoped_name`, `motion.kind` - carry no

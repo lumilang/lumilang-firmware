@@ -4,10 +4,12 @@ import glob
 import os
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ENGINE = os.path.join(HERE, "..", "..", "lumilang-engine")   # its host/test/test_lumilang_drag.c, the drag maths' test
 boards = {}
 for path in sorted(glob.glob(os.path.join(HERE, "..", "..", "boards", "*.yml"))):
     with open(path) as f:
@@ -18,8 +20,12 @@ if not boards:
     sys.exit("FAIL: no board with an id in boards/")
 print("boards: " + ", ".join("%s %dx%d" % (k, *v) for k, v in boards.items()))
 heights = sorted({str(d) for wh in boards.values() for d in wh})
-out = subprocess.run([os.path.join(HERE, "test_lumilang_drag"), *heights], capture_output=True, text=True)
-print("\n".join(l for l in out.stdout.splitlines() if "FAIL" in l or "px high" in l or "check(s)" in l))
+with tempfile.TemporaryDirectory(prefix="drag-boards-") as scratch:
+    program = os.path.join(scratch, "test_lumilang_drag")
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-o", program, os.path.join(ENGINE, "host", "test", "test_lumilang_drag.c"),
+                    *(f"-I{os.path.join(ENGINE, 'lumilang', part)}" for part in ("engine", "include")), "-lm"], check=True)
+    out = subprocess.run([program, *heights], capture_output=True, text=True)
+print("\n".join(line for line in out.stdout.splitlines() if "FAIL" in line or "px high" in line or "check(s)" in line))
 if out.returncode:
     print(out.stderr, end="")
 sys.exit(out.returncode)

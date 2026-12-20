@@ -41,7 +41,7 @@ SHARED = ("gperf, so the generated word table is actually checked", "cppcheck an
 LOGIC_SETUP = ("The derived firmware headers are written", "Node dependencies",
                "The host tests compile through ccache when the runner has the volume (CI-12)")
 # (consumer, producer): the consumer runs the producer's output, so tools/ci_shard.py pins both to one part and both run together.
-LOGIC_PAIRS = (("Knob sweep on every board", "Drag maths"),)
+LOGIC_PAIRS = ()
 # Caches a step writes and the next reads again for nothing it depends on.
 SKIP_DIRECTORIES = (".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache")
 # The wasm module, assembled into the browser simulator, and the steps that load it.
@@ -187,7 +187,7 @@ def own_patterns(line):
     return set(line["reads"]) | {f"{folder}/+" if folder else "+" for folder in line.get("lists", ())}
 
 
-def logic_table(lines):
+def logic_table(lines, pairs=LOGIC_PAIRS):
     """{step: [patterns]} for the logic job, from own_patterns. A step that read what a LOGIC_SETUP step wrote also reads
     what that step read; a LOGIC_PAIRS pair shares its reads both ways. Another step's output read in the trace is
     incidental: CI runs the parts apart and a parallel block's members side by side, so no step may need it."""
@@ -196,7 +196,7 @@ def logic_table(lines):
     for line in lines:
         for producer in set(line.get("uses", ())) & set(LOGIC_SETUP) & set(own):
             joined[line["step"]] |= own[producer]
-    for consumer, producer in LOGIC_PAIRS:
+    for consumer, producer in pairs:
         if consumer in joined and producer in joined:
             joined[consumer] = joined[producer] = joined[consumer] | joined[producer]
     return {step: ["*"] if "*" in reads else sorted(reads) for step, reads in sorted(joined.items())}
@@ -310,14 +310,14 @@ def selftest():
                ("audit: a traced step the table lacks is a miss", misses(traced[2:3], held) == [("new", None)]),
                ("audit: a failed step is no evidence", misses(traced[3:], held) == []),
                ("audit: the dropped file of an entry is caught (mutant)", misses(traced[:1], {"steps": {"a": ["lumilang/test_a.py"]}}) == [("a", "lumilang/engine/lumilang.c")])]
-    consumer, producer = LOGIC_PAIRS[0]
+    consumer, producer = "a consumer", "its producer"   # LOGIC_PAIRS may be empty; the join is shown on a pair of its own
     logic = [{"step": consumer, "rc": 0, "reads": ["boards/a.yml"], "lists": ["boards"], "index": False, "uses": [producer, "v"]},
              {"step": producer, "rc": 0, "reads": ["tools/gen.py"], "lists": [], "index": False, "uses": []},
              {"step": LOGIC_SETUP[0], "rc": 0, "reads": ["tools/h.py"], "lists": [], "index": False, "uses": []},
              {"step": "z", "rc": 0, "reads": ["tools/z.py"], "lists": [], "index": False, "uses": [LOGIC_SETUP[0]]},
              {"step": "w", "rc": 0, "reads": [], "lists": [], "index": True, "uses": []}]
     logic.append({"step": "v", "rc": 0, "reads": ["tools/v.py"], "lists": [], "index": False, "uses": []})
-    joined = logic_table(logic)
+    joined = logic_table(logic, ((consumer, producer),))
     checks += [("logic: a file is itself and a listed directory is DIR/+", {"boards/a.yml", "boards/+"} <= set(joined[consumer])),
                ("logic: a pair's consumer reads its producer's reads", "tools/gen.py" in joined[consumer]),
                ("logic: a pair's producer runs whenever its consumer would", "boards/+" in joined[producer]),

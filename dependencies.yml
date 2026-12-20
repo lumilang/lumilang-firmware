@@ -595,7 +595,7 @@ dependencies:
       CVE-2026-29975:
         verdict: fixed
         version: 3fab8e2e8852e27786f6d9f6db8dfdb2f25b4ed4
-        reason: this commit is v1.9.0, which carries the fix 98b36bd; panel/test/test_luminode.c holds the regression
+        reason: this commit is v1.9.0, which carries the fix 98b36bd; lumilang-engine/host/test/test_luminode.c holds the regression
         checked: 2026-11-30
   pin https://github.com/micropython/micropython.git:
     match: {cpe: "cpe:2.3:a:micropython:micropython"}

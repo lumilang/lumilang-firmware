@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "host"))
 sys.path.insert(0, str(ROOT / "panel" / "test"))
 import fuzz_seed  # noqa: E402
 import harness  # noqa: E402
-import test_luminode  # noqa: E402  - the parser the harness reads a script's writes back with
+import fuzz_luminode  # noqa: E402  - the parser the harness reads a script's writes back with
 
 SEED_DIRECTORY = ROOT / "plugin" / "test" / "fuzz_python_seeds"
 WORDS = ["lumilang", "get", "set", "on", "every", "emit", "uptime", "math", "import ", "def ", "lambda", "class ",
@@ -42,14 +42,14 @@ def build(work_directory: Path, bits: int) -> Path:
     # MP_ASAN and the real stack, as MicroPython's own CI builds ASan.
     flags = [f"-m{bits}", "-g", "-O1", "-fsanitize-address-use-after-return=never", "-DMP_ASAN=1",
              *(["-DMICROPY_NLR_SETJMP=1", "-DMICROPY_GCREGS_SETJMP=1"] if bits == 32 else [])]
-    flags += [f"-I{include}" for include in [*includes, *test_luminode.INCLUDES, harness.lwjson_dir()]]
+    flags += [f"-I{include}" for include in [*includes, *fuzz_luminode.INCLUDES, harness.lwjson_dir()]]
     # The collector reads every stack word; clang skips MicroPython's own no_sanitize_address on that read.
     ignored = work_directory / "asan.ignore"
     ignored.write_text("[address]\nfun:gc_get_ptr\n")
     flags.append(f"-fsanitize-ignorelist={ignored}")
     strict = ["-fsanitize=fuzzer-no-link,address,undefined", "-fno-sanitize-recover=undefined", "-Wall"]
     ours = [ROOT / "plugin" / "test" / "fuzz_python.c", *(source for source in sources if source.name == "python_vm.c"),
-            *test_luminode.LUMINODE_SOURCES]
+            *fuzz_luminode.LUMINODE_SOURCES]
     theirs = [source for source in sources if source.name not in ("cap_python.c", "python_vm.c")]
 
     def compile_one(source: Path):

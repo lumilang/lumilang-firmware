@@ -84,14 +84,6 @@
    20,
    79
   ],
-  "panel/test/test_lumilang_expr.c::round_decimal": [
-   16,
-   21
-  ],
-  "panel/test/test_lumilang_value_corpus.c::corpus": [
-   25,
-   55
-  ],
   "panel/tools/espsim.py::cmd_bridge": [
    19,
    58

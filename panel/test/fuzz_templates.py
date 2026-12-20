@@ -10,7 +10,7 @@ class name, a nav target, one passed on), nesting three deep, a repeat of
 instances, shapes groups, expressions over params, `/k` and `.k`, taps that
 emit, `set` and `nav`, ids, routes and drags. @lumilang/check's
 lumilangexpand.js writes each out; a state gives every key the written-out copy
-reads a value. test_lumilang_templates.c, built with ASan and UBSan, then holds
+reads a value. The engine's host/test/test_lumilang_templates.c, built with ASan and UBSan, then holds
 template and written out to the same widgets, bound properties, ease slots,
 state reads, patch, ids and verbs, drags, taps and node ceiling, and
 render_harness to the same pixels at 320x240. A document's state is drawn from
@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import lumilangvalues as fv  # noqa: E402
 
 SEEDS = ROOT / "panel" / "test" / "fuzz_templates_seeds"
+TEMPLATES_TEST = ROOT / "lumilang-engine" / "host" / "test" / "test_lumilang_templates.c"   # moved to the engine with its driver
 RENDER = ROOT / "lumilang" / "render_harness" / "build"
 KEYS = ["v", "w", "n", "lvl", "g"]
 EXPAND = EXPAND_JS + """import { check } from "@lumilang/check";
@@ -277,7 +278,7 @@ def main():
     lines, cases, states = write_cases(tmp, docs)
     rc = run("test_lumilang_templates", __doc__, {"LUMILANG_CASES": str(tmp / "cases"), "LUMILANG_FAILED": str(tmp / "failed")},
              cflags=("-DLUMILANG_READ_TRACE", "-fsanitize=address,undefined",
-                     "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-g"), records=True)
+                     "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-g"), records=True, source=TEMPLATES_TEST)
     pix = {d for d, wide, s0 in ([] if a.no_pixels else cases) if differ(tmp, d, wide, s0)}
     for d in sorted(pix):
         print(f"  FAIL  {d.name}: template and written out draw different pixels at 320x240")

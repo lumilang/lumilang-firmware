@@ -5,7 +5,7 @@ Every example document and its state is rendered as written and again with
 `"_doc"` inside every object, the document's own and its state's. The
 `@@LUMILANG` report (nodes, ignored_props, truncated) and the frame must be
 identical. Needs the host LVGL harness. lumilangcheck's half is
-lumilang/test_lumilangcheck.mjs; the parser's is panel/test/test_luminode.c.
+lumilang/test_lumilangcheck.mjs; the parser's is lumilang-engine/host/test/test_luminode.c.
 """
 import json
 import sys

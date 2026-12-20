@@ -1368,36 +1368,6 @@
    "lines": 16,
    "words": 141
   },
-  "panel/test/test_lumilang_action.c::767b8ba268": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 362,
-   "lines": 9,
-   "words": 102
-  },
-  "panel/test/test_lumilang_action.c::7fc615d6b1": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 325,
-   "lines": 7,
-   "words": 101
-  },
-  "panel/test/test_lumilang_action.c::941381f594": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 493,
-   "lines": 9,
-   "words": 114
-  },
-  "panel/test/test_lumilang_oom.c::d5671849ee": {
-   "file": "panel/test/test_lumilang_oom.c",
-   "line": 1,
-   "lines": 12,
-   "words": 110
-  },
-  "panel/test/test_luminode.c::7a8bb10256": {
-   "file": "panel/test/test_luminode.c",
-   "line": 1,
-   "lines": 15,
-   "words": 125
-  },
   "panel/test/test_lvgl_boundary.py::57c4c2f293": {
    "file": "panel/test/test_lvgl_boundary.py",
    "line": 83,

@@ -22,7 +22,7 @@ add no paragraph past what the principle needs.
 compiles, links and boots. This is the same ladder read for what *kind* of
 correctness claim it can back — not restated, extended:
 
-- **Host unit tests** (`test_luminode.c`, `test_lumilang_drag.c`, …) prove a
+- **Host unit tests** (the engine's `host/test/test_luminode.c`, `test_lumilang_drag.c`, …) prove a
   decision against a known oracle or a deliberate fake: given this input,
   the code chose this output, for a stated reason. The claim is about logic,
   and it is exactly as strong as the oracle it is checked against — a fake
@@ -77,7 +77,7 @@ are a budget check of the same acceptance kind — a bound was agreed
 it, not to explain what about the change did it.
 
 What actually tests `lumilang.c`'s logic is `test_lumilang_dev3.c`,
-`test_lumilang_action.c` and the other records tests (`lumilang_records_rig.c`), against
+the engine's `host/test/test_lumilang_action.c` and the other records tests (`lumilang_records_rig.c`), against
 a known-behaviour oracle (the real host LVGL on the records build, or luminode's
 cJSON walk). `lvglcmp` cannot replace them and
 they cannot replace it: a document could pass every one of those and still

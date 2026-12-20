@@ -50,11 +50,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
-import test_luminode  # noqa: E402  - the parser's sources, includes and staleness check; puts tools/ on sys.path
+sys.path.insert(0, str(ROOT / "plugin" / "host"))
+sys.path.insert(0, str(ROOT / "tools"))
 import fuzz_seed  # noqa: E402
+import harness  # noqa: E402  - for LwJSON's source and directory
 
-SOURCES = [HERE / "fuzz_luminode.c", *test_luminode.LUMINODE_SOURCES]
-INCLUDES = test_luminode.INCLUDES
+ENGINE = ROOT / "lumilang" / "engine"
+# The parser, its tables and the shim's heap, shared with plugin/test/fuzz_python.py.
+LUMINODE_SOURCES = [ENGINE / "luminode.c", ENGINE / "luminode_merge.c", ENGINE / "generated" / "lumilang_words.c",
+                    ENGINE / "generated" / "lumilang_value.c", ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c"]
+SOURCES = [HERE / "fuzz_luminode.c", *LUMINODE_SOURCES, harness.lwjson_source()]   # luminode reads JSON through LwJSON
+INCLUDES = [ROOT / "panel" / "main", ROOT / "lumilang" / "include", ENGINE, ENGINE / "generated",
+            ROOT / "plugin" / "host" / "shim"]
 SEED_DIRS = [HERE / "fuzz_luminode_seeds"]
 
 # The tree's own lumilang documents - real input, per the brief. One of the
@@ -85,7 +92,12 @@ def clang():
 
 
 def generated_is_current():
-    test_luminode.generated_is_current("fuzzing")
+    """A stale table is a silent wrong answer: the fuzzer refuses generated output the schema has moved past."""
+    checked = subprocess.run([sys.executable, str(ROOT / "tools" / "lumilanggen.py"), "--check"], capture_output=True, text=True)
+    if checked.returncode:
+        sys.stdout.write(checked.stdout)
+        sys.stderr.write(checked.stderr)
+        sys.exit("lumilang/engine/generated/ is stale - regenerate before fuzzing")
 
 
 def main():
@@ -96,8 +108,8 @@ def main():
     cc = clang()
     if "--where" in args:
         print(f"clang   {cc}")
-        for s in SOURCES:
-            print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
+        for source in SOURCES:
+            print(f"src     {source} ({'present' if source.exists() else 'MISSING'})")
         print(f"seeds   {SEED_DIRS[0]} ({len(list(SEED_DIRS[0].iterdir()))} files)")
         print(f"real    {len(REAL_DOCS)} lumilang documents")
         print(f"trunc   {[str(p) for p in TRUNCATE_SAMPLE]}")
@@ -141,9 +153,8 @@ def build_and_run(tmp, budget, corpus_dir=None):
     out = tmp / "fuzz_luminode"
     cc = clang()
     command = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
-    command += [f"-I{include}" for include in INCLUDES]
-    command += [f"-I{test_luminode.harness.lwjson_dir()}"]
-    command += [str(source) for source in SOURCES] + [str(test_luminode.harness.lwjson_source())]
+    command += [f"-I{include}" for include in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
+    command += [str(source) for source in SOURCES]
     build = subprocess.run(command)
     if build.returncode:
         return build.returncode

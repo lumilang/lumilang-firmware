@@ -18,7 +18,6 @@ TREES = ("panel/", "plugin/")
 
 # Host-only test code may use cJSON, each file for its reason.
 ALLOWED = {
-    "panel/test/test_luminode.c": "host test: cJSON is the oracle luminode's parse is compared against",
     "plugin/host/os/host_scenario.c": "host harness: reads scenario files, never in an image",
     "plugin/test/test_http_relay.c": "host test: checks the relay's frames with an independent parser",
 }
@@ -89,8 +88,8 @@ def check():
 
 
 def selftest():
-    clean = {"panel/main/a.c": '#include "json_stream.h"\n', "panel/test/test_luminode.c": '#include "cJSON.h"\n'}
-    allowed = {"panel/test/test_luminode.c": "oracle"}
+    clean = {"panel/main/a.c": '#include "json_stream.h"\n', "panel/test/test_oracle.c": '#include "cJSON.h"\n'}
+    allowed = {"panel/test/test_oracle.c": "oracle"}
     planted = {
         "an include": {"panel/main/b.c": '#include "cJSON.h"\n'},
         "an include with spaces": {"plugin/plugins/x/x.h": '#  include <cJSON.h>\n'},
@@ -98,7 +97,7 @@ def selftest():
         "a manifest line": {"plugin/plugins/x/idf_component.yml": 'dependencies:\n  espressif/cjson: "^1.7.19"\n'},
         "a REQUIRES": {"plugin/plugins/x/CMakeLists.txt": "idf_component_register(SRCS x.c\n  REQUIRES plug json)\n"},
         "a `uses`": {"plugin/plugins/x/plugin.json": '{"uses": [{"header": "cJSON.h", "why": "x"}]}'},
-        "a stale allowance": {"panel/test/test_luminode.c": "int main(void) { return 0; }\n"},
+        "a stale allowance": {"panel/test/test_oracle.c": "int main(void) { return 0; }\n"},
     }
     failures = []
     if problems(clean, allowed):

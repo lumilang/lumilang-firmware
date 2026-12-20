@@ -570,7 +570,7 @@ FORMS_OF = {".json": json_forms, ".c": c_forms, ".h": c_forms, ".inc": c_forms, 
 # Files that hold old forms to prove what they do with them; nothing else is let through.
 EXEMPT = {
     "tools/valuemigrate.py": "the migration itself: its rules name the old forms",
-    "panel/test/test_luminode.c": "the JSON reader: proves the parser refuses each old form and keeps each reference",
+    "lumilang-engine/host/test/test_luminode.c": "the JSON reader: proves the parser refuses each old form and keeps each reference",
 }
 
 
