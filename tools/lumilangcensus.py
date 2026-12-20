@@ -11,7 +11,7 @@
     lumilangcensus.py selftest                       break each rule on a made-up image and expect a refusal
 
 LumiLang is the engine: the parts of liblumilang.a (the renderer and its .inc parts, theme, words, fonts and icon data, the
-document parser luminode and lwjson's stream) and the port it runs on. What the panel firmware and its plugins add is not
+document parser luminode), the LwJSON stream parser it builds (liblwjson.a, which json_stream shares) and the port it runs on. What the panel firmware and its plugins add is not
 LumiLang and is counted by firmwarecensus.py (benchmarks/firmware-usage.json) with these same commands and rules: the lumilang-remote
 plugin (liblumilang_remote.a: transport, image fetch, the documents it embeds), main's plug_view.c and plug_doc.c, and
 luminode_merge.c, which the renderer alone does not link (it is there for plug_doc.c). FIRMWARE_OBJECT names those objects;
@@ -52,8 +52,9 @@ LOWERED_WHY = "CAP-9: lowered to what the image links, by the scheduled run"
 # tree write and merge that only that glue calls (luminode_merge.c: "linked where plug_doc.c is, so the renderer alone
 # carries none of it"). Every other linked object, the engine's and its port's, is LumiLang.
 FIRMWARE_OBJECT = re.compile(r"liblumilang_remote\.a\(|plug_(view|doc)\.c\.obj\)$|luminode_merge\.c\.obj\)$")
-# what either census reads: the engine's archive and the firmware's objects
-LINKED_OBJECT = re.compile(r"liblumilang\.a\(|" + FIRMWARE_OBJECT.pattern)
+ENGINE_ARCHIVE = re.compile(r"lib(?:lumilang|lwjson)\.a\(")   # the engine and the LwJSON component it builds (lumilang/ports/esp-idf/lwjson)
+# what either census reads: the engine's archives and the firmware's objects
+LINKED_OBJECT = re.compile(ENGINE_ARCHIVE.pattern + "|" + FIRMWARE_OBJECT.pattern)
 DEBUG_PART = re.compile(r"dump|debug")
 STRING_SECTION = re.compile(r"^\.s?rodata(?:\.(.+?))?\.str\d+\.\d+$")
 SECTION_PREFIX = re.compile(r"^\.(?:text|literal|iram1|iram0\.text|s?rodata|s?data|s?bss|flash\.\w+)\.(?:(?:unlikely|hot|startup)\.)?")

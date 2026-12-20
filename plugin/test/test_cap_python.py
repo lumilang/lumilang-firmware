@@ -24,23 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CAP = ROOT / "plugin" / "caps" / "cap_python"
 JSON_STREAM = ROOT / "panel" / "components" / "json_stream"
-# LumiLang's number functions for python_math.c, where no renderer is linked (PLG-176).
-NUMBER_HOST = ROOT / "plugin" / "host" / "python_number_host.c"
+sys.path.insert(0, str(ROOT / "plugin" / "host"))
+import harness  # noqa: E402   LwJSON's paths at the engine's pin, and the compile pool
 LUMILANG_INCLUDES = [f"-I{ROOT / 'lumilang' / 'engine'}", f"-I{ROOT / 'lumilang' / 'include'}"]
-
-
-def harness_jobs() -> int:
-    """The compile pool: the CPUs this container is granted, as the host harness counts them."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    from labcpu import cpu_quota
-    return int(os.environ.get("HOST_JOBS", cpu_quota()))
-
-
-def lwjson_include() -> Path:
-    """json_stream.c's lwjson tree, at its pin (REG-7)."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import fetchdep
-    return fetchdep.source_dir(ROOT / "lumilang/engine/deps/lwjson.json") / "lwjson/src/include"
 
 
 MICROPYTHON_WRAPS = "-Wl,--wrap=mp_compile,--wrap=mp_seq_multiply"   # as CMakeLists.txt links; test_cap_python_dev.py links it too
@@ -155,7 +141,7 @@ def compile_and_link(out: Path, ours: list, theirs: list, flags: list, name: str
         run = subprocess.run(["cc", *flags, *strict, "-c", str(source), "-o", str(obj)], capture_output=True, text=True)
         return obj, run.stderr if run.returncode else ""
 
-    with concurrent.futures.ThreadPoolExecutor(threads or harness_jobs()) as pool:
+    with concurrent.futures.ThreadPoolExecutor(threads or harness.JOBS) as pool:
         results = list(pool.map(compile_one, theirs + ours))
     errors = [text for _, text in results if text]
     if errors:
@@ -178,9 +164,9 @@ def main() -> int:
     package = Path(made.stdout.strip())
     address = ADDRESS_SANITIZER if sanitize() else []
     flags = ["-std=gnu99", "-O1", "-g", *sanitize(), *address, *stop_flags(package), f"-I{CAP / 'port'}", f"-I{package}",
-             f"-I{CAP / 'include'}", f"-I{CAP}", f"-I{JSON_STREAM / 'include'}", f"-I{lwjson_include()}", *LUMILANG_INCLUDES]
-    ours = [CAP / "cap_python.c", CAP / "python_vm.c", CAP / "python_json.c", CAP / "python_math.c", NUMBER_HOST,
-            JSON_STREAM / "json_stream.c", ROOT / "plugin/test/test_cap_python.c"]
+             f"-I{CAP / 'include'}", f"-I{CAP}", f"-I{JSON_STREAM / 'include'}", f"-I{harness.lwjson_dir()}", *LUMILANG_INCLUDES]
+    ours = [CAP / "cap_python.c", CAP / "python_vm.c", CAP / "python_json.c", CAP / "python_math.c", *harness.NUMBER_HOST,
+            JSON_STREAM / "json_stream.c", harness.lwjson_source(), ROOT / "plugin/test/test_cap_python.c"]
     with tempfile.TemporaryDirectory() as out:
         binary = compile_and_link(Path(out), ours, third_party(package), flags, "test_cap_python",
                                   link=(*address, MICROPYTHON_WRAPS, *STOP_LINK, "-Wl,--wrap=scope_new"))

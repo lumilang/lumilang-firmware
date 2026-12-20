@@ -119,7 +119,7 @@ ARMS = {
     "lumilang": lambda cjson: [HERE / "arm_lumilang.c", HERE / "widgets_lumilang.c", ENGINE / "lumilang.c", ENGINE / "lumilang_dump.c",   # the records engine calls the dump
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
-                        + _luminode(ENGINE) + LUMILANG_FONTS,
+                        + _luminode(ENGINE) + [harness.lwjson_source()] + LUMILANG_FONTS,
     "stock": lambda cjson: [HERE / "arm_raw.c", HERE / "widgets_native.c"] + RAW_FONTS,   # stock LVGL, unpatched objects and widgets
 }
 if FASTPATH:

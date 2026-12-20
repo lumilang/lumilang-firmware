@@ -54,7 +54,7 @@ def frame_test():
                   f"-I{harness.HOST / 'shim'}"]
                  + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags(harness.WITH_OBJECTS) + harness.MONO_FLAGS)
         sources = [ROOT / "panel" / "test" / "test_epd_frame.c"]
-        sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with
+        sources += harness.engine_sources() + [harness.PORT_HOST_SRC, harness.lwjson_source()]   # its texts are LumiLang's, in the faces it draws with
         objects, _ = harness.compile_all([(path, "epd_frame__" + path.stem) for path in sources], flags,
                                       harness.BUILD / "obj-epd-frame", "test_epd_frame")
         harness.link(objects, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])

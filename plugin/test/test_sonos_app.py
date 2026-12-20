@@ -91,7 +91,7 @@ def build(out: Path, ssdp_port: int) -> Path | None:
         return None
     # A shipped session reaches no I2C or BLE: only a dev session takes their grants (PLG-124).
     ours = [source for source in dev.session_sources() if "ble" not in source.name and "i2c" not in source.name] \
-        + [dev.HOST / "python_number_host.c", HERE / "test_sonos_app.c"]
+        + [*dev.harness.NUMBER_HOST, HERE / "test_sonos_app.c"]
     includes = [dev.CAP / "port", package, dev.CAP / "include", dev.CAP, *(dev.CAPS / cap / "include" for cap in
                 ("cap_i2c", "cap_https", "cap_tcp", "cap_network", "cap_ssdp")), dev.HOST / "fakes", dev.HOST / "shim",
                 dev.ROOT / "lumilang" / "engine", dev.ROOT / "lumilang" / "include", *dev.stream_includes()]

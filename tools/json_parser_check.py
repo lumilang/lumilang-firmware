@@ -5,7 +5,7 @@
                                                  under panel/ or plugin/, outside the files ALLOWED names
     python3 tools/json_parser_check.py selftest   check fails on a planted include, manifest line, REQUIRES and `uses`
 
-LumiLang keeps its own parser (lumilang/engine/luminode.c) and is not looked at.
+LumiLang's document parser (lumilang/engine/luminode.c) is not looked at; it shares LwJSON with json_stream.
 """
 import argparse
 import re

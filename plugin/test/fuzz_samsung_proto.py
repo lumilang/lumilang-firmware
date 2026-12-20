@@ -30,6 +30,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 
 import fuzz_seed  # noqa: E402
+import harness  # noqa: E402
 
 PLUGIN_DIR = ROOT / "plugin" / "plugins" / "samsung-proto"
 JSON_STREAM_DIRECTORY = ROOT / "panel" / "components" / "json_stream"
@@ -57,16 +58,6 @@ def clang():
     return cc
 
 
-def lwjson_include():
-    """lwjson's include directory at lumilang/engine/deps/lwjson.json's pin, which json_stream.c compiles in."""
-    result = subprocess.run([sys.executable, str(ROOT / "tools" / "fetchdep.py"),
-                             str(ROOT / "lumilang" / "engine" / "deps" / "lwjson.json")],
-                            capture_output=True, text=True)
-    if result.returncode:
-        sys.exit(f"fuzz_samsung_proto: fetching lwjson failed:\n{result.stderr}")
-    return Path(result.stdout.strip()) / "lwjson" / "src" / "include"
-
-
 def main():
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
@@ -75,7 +66,7 @@ def main():
     cc = clang()
     if "--where" in args:
         print(f"clang   {cc}")
-        print(f"lwjson  {lwjson_include()}")
+        print(f"lwjson  {harness.lwjson_dir()}")
         for s in SOURCES:
             print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
         print(f"seeds   {SEED_DIRS[0]} ({len(list(SEED_DIRS[0].iterdir()))} files)")
@@ -92,7 +83,7 @@ def build_and_run(temporary, budget, corpus_directory=None):
     runs; omitted, a throwaway directory under `temporary` is used instead)."""
     out = temporary / "fuzz_samsung_proto"
     command = [clang(), *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
-    command += [f"-I{include}" for include in [*INCLUDES, lwjson_include()]]
+    command += [f"-I{include}" for include in [*INCLUDES, harness.lwjson_dir()]] + [str(harness.lwjson_source())]
     command += [str(source) for source in SOURCES]
     build = subprocess.run(command)
     if build.returncode:

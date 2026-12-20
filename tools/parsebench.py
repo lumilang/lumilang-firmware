@@ -17,7 +17,6 @@ tools/parsebench/parse_host.c with the parser's own sources at -Os and runs call
 """
 import argparse
 import collections
-import glob
 import json
 import os
 import re
@@ -278,16 +277,16 @@ def compare_runs(args):
 
 def profile_host(args):
     """Flat self-cost profile of one host parse of every document of CORPUS, the parser as the panel compiles it."""
-    lwjson = glob.glob(os.path.expanduser("~/.cache/fetchdep/lwjson-*/lwjson/src/include")) + glob.glob("/root/.cache/fetchdep/lwjson-*/lwjson/src/include")
-    if not lwjson:
-        raise SystemExit("lwjson is not fetched: run python3 plugin/host/harness.py first")
+    sys.path.insert(0, str(ROOT / "plugin" / "host"))
+    import harness   # LwJSON at the engine's pin, with its patch
+    lwjson = [str(harness.lwjson_dir())]
     engine, panel = ROOT / "lumilang" / "engine", ROOT / "panel"
     with tempfile.TemporaryDirectory(prefix="parsebench-host-") as temporary:
         binary, profile = Path(temporary) / "parse_host", Path(temporary) / "callgrind.out"
         compile_command = ["cc", "-Os", "-g", "-I", str(panel / "main"), "-I", str(panel / "components" / "plug" / "include"),
                            "-I", str(ROOT / "lumilang" / "include"), "-I", str(engine), "-I", str(engine / "generated"),
                            "-I", str(ROOT / "plugin" / "host" / "shim"), "-I", lwjson[0], "-o", str(binary), str(HOST),
-                           str(panel / "main" / "plug_doc.c"), str(engine / "luminode.c"), str(engine / "luminode_merge.c"),
+                           str(panel / "main" / "plug_doc.c"), str(engine / "luminode.c"), str(harness.lwjson_source()), str(engine / "luminode_merge.c"),
                            str(engine / "generated" / "lumilang_words.c"), str(engine / "generated" / "lumilang_value.c"),
                            str(ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c")]
         subprocess.run(compile_command, check=True)

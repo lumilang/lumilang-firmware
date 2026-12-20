@@ -257,17 +257,17 @@ run test_cap_ssdp_wasm
 # parser, display-fleet#922), fed bytes one chunk at a time through a
 # deliberately poisoned buffer so a stale-pointer bug would show garbage
 # rather than silently pass - see json_stream.c's own header. lwjson's
-# single-file stream parser is compiled into json_stream.c itself, so only
-# its include path is needed here, not a separate source.
+# stream parser links beside json_stream.c, as in an image.
 LWJSON=$(python3 ../../tools/fetchdep.py ../../lumilang/engine/deps/lwjson.json)
 LWJSON_INC="$LWJSON/lwjson/src/include"
+LWJSON_SRC="$LWJSON/lwjson/src/lwjson/lwjson_stream.c"
 $CC -o "$OUT/test_json_stream" test_json_stream.c \
-    ../../panel/components/json_stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_json_stream
 
 # @req PLG-133: json_pick, and the firmware's readers built on it - the update manifest and the push headers.
-JSON_PICK=(../../panel/components/json_stream/json_stream.c ../../panel/components/json_stream/json_pick.c
+JSON_PICK=(../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" ../../panel/components/json_stream/json_pick.c
            -I../../panel/components/json_stream/include -I"$LWJSON_INC")
 $CC -o "$OUT/test_json_pick" test_json_pick.c "${JSON_PICK[@]}"
 run test_json_pick
@@ -287,7 +287,7 @@ run test_xml_stream
 # past the "true" literal (a `true` value with an embedded NUL after it).
 # Must parse with no OOB (ASan/UBSan) and refuse the NUL as malformed.
 $CC -o "$OUT/test_json_stream_oob_922" test_json_stream_oob_922.c \
-    ../../panel/components/json_stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_json_stream_oob_922
 
@@ -298,7 +298,7 @@ run test_json_stream_oob_922
 if [ "$MODE" = all ]; then
 CORPUS=$(python3 ../../tools/fetchdep.py ../../panel/test/deps/jsontestsuite.json)
 $CC -o "$OUT/test_json_stream_suite" test_json_stream_suite.c \
-    ../../panel/components/json_stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 "$OUT/test_json_stream_suite" "$CORPUS/test_parsing"
 echo "== test_json_stream_suite"
@@ -326,7 +326,7 @@ fi
 # piece had a test; the seam had none.
 $CC -o "$OUT/test_https_json" test_https_json.c \
     ../plugins/https-json/https_json.c \
-    ../../panel/components/json_stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/fakes/fake_reset.c \
     -I../plugins/https-json/include -I../../panel/components/json_stream/include \
@@ -386,7 +386,7 @@ run test_cap_https_wasm
 # directly for the reason test_cap_https_wasm.c's header gives.
 $CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
     ../plugins/https-json/https_json.c \
-    ../../panel/components/json_stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
     ../caps/cap_wasm/cap_wasm_async.c \
     ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
     ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
@@ -397,7 +397,7 @@ $CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
 run test_https_json_wasm
 
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
-    ../../panel/components/json_stream/json_stream.c -I../plugins/samsung-proto/include \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" -I../plugins/samsung-proto/include \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_samsung_proto
 
@@ -450,7 +450,7 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/core/host_shim.c ../host/core/host_tasks.c \
     ../host/fakes/fake_reset.c ../host/platform/fake_platform_reset.c \
-    ../../panel/components/json_stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
     -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
     -I../caps/cap_wasm/include -I../caps/cap_control/include \
     -I../caps/cap_ws/include -I../caps/cap_keep/include -DFAKES_HAVE_WS=1 \

@@ -131,6 +131,16 @@ static void test_wildcard_each_value(void)
     CHECK(strcmp(ctx.seen[1], "22") == 0);
     CHECK(strcmp(ctx.seen[2], "333") == 0);
     json_stream_close(js);
+
+    /* lwjson restarts only its counters between values: a shorter value after a longer one reads as itself. */
+    wildcard_ctx_t shrinking = {0};
+    js = open_and_feed(paths, 1, scratch, sizeof(scratch), on_wildcard_value, &shrinking,
+                       "{\"items\":[{\"id\":\"333\"},{\"id\":22},{\"id\":\"1\"}]}", 3);
+    CHECK(shrinking.n == 3);
+    CHECK(strcmp(shrinking.seen[0], "333") == 0);
+    CHECK(strcmp(shrinking.seen[1], "22") == 0);
+    CHECK(strcmp(shrinking.seen[2], "1") == 0);
+    json_stream_close(js);
 }
 
 static void test_truncation_flagged(void)

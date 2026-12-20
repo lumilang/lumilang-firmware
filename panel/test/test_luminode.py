@@ -123,10 +123,10 @@ def main():
 
 def build_and_run(tmp, cj, keep):
     out = Path(tmp) / "test_luminode"
-    cmd = [harness.CC, *WARN, "-O1", *SANITIZE, *WRAP, "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"]
-    cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
-    build = subprocess.run(cmd)
+    command = [harness.CC, *WARN, "-O1", *SANITIZE, *WRAP, "-o", str(out)]
+    command += [f"-I{include}" for include in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"]
+    command += [str(source) for source in SOURCES] + [str(harness.lwjson_source()), str(cj / "cJSON.c"), "-lm"]
+    build = subprocess.run(command)
     if build.returncode:
         return build.returncode
 

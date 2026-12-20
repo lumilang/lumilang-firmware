@@ -1,4 +1,4 @@
-/* @req PLG-59: json-stream on lwjson's stream parser, its own copy (js_lwjson_*, path limits sized for a 450 B heap, #3234).
+/* @req PLG-59: json-stream on lwjson's stream parser, the one copy an image links (the lwjson component), sized here.
  * Lwjson keeps escapes raw and takes any non-delimiter run as a number: names and strings are decoded and checked here.
  * Hazard: lwjson refuses a bare root scalar, so json_stream_end() reports it unfinished. */
 #include "json_stream.h"
@@ -7,20 +7,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Before the lwjson include. An object level takes two stack entries (itself and its member name). */
-#define LWJSON_IGNORE_USER_OPTS
-#define LWJSON_CFG_STREAM_STACK_SIZE        (2 * JSON_STREAM_TOKEN_LEVELS)   // namecheck: ok lwjson's own option name
-#define LWJSON_CFG_STREAM_KEY_MAX_LEN       1   // namecheck: ok lwjson's own option name
-#define LWJSON_CFG_STREAM_STRING_MAX_LEN    15   // namecheck: ok lwjson's own option name
-#define LWJSON_CFG_STREAM_PRIMITIVE_MAX_LEN 64
+#include "lwjson/lwjson.h"
 
-#define lwjson_stream_init          js_lwjson_stream_init
-#define lwjson_stream_set_user_data js_lwjson_stream_set_user_data
-#define lwjson_stream_get_user_data js_lwjson_stream_get_user_data
-#define lwjson_stream_reset         js_lwjson_stream_reset
-#define lwjson_stream_parse         js_lwjson_stream_parse
+#define STACK_ENTRIES (2 * JSON_STREAM_TOKEN_LEVELS)   /* an object level takes two: itself and its member name */
+#define TEXT_BYTES    16u                             /* a string arrives in parts of up to 15 bytes */
+#define NUMBER_BYTES  65u                             /* a number arrives whole, 64 bytes at most */
+#define BUFFER_BYTES  (TEXT_BYTES > NUMBER_BYTES ? TEXT_BYTES : NUMBER_BYTES)
+_Static_assert(STACK_ENTRIES <= UINT16_MAX && BUFFER_BYTES <= UINT16_MAX && TEXT_BYTES >= 2 && NUMBER_BYTES >= 2,
+               "LwJSON's sizes are 16-bit and hold a byte and its terminator");
 
-#include "../lwjson/lwjson_stream.c"
+#define is_json_space(byte) ((byte) == ' ' || (byte) == '\t' || (byte) == '\r' || (byte) == '\n' || (byte) == '\f')   /* as lwjson's */
 
 /* One query path, pointing into the caller's string. */
 typedef struct {
@@ -32,6 +28,8 @@ typedef struct {
 
 struct json_stream {
     lwjson_stream_parser_t p;
+    lwjson_stream_stack_t  stack[STACK_ENTRIES];
+    char                   text[BUFFER_BYTES];   /* a name, string or number as lwjson reads it */
 
     json_stream_value_fn on_value;
     json_stream_token_handler on_token;
@@ -230,7 +228,7 @@ static int escape_byte(json_stream_t *js, char byte, char *out)
 }
 
 /* The longest a chunk decodes to: the chunk, plus a code point an escape begun in the last chunk completes. */
-#define DECODED_CHUNK_MAX (LWJSON_CFG_STREAM_STRING_MAX_LEN + 4)
+#define DECODED_CHUNK_MAX (TEXT_BYTES - 1u + 4u)
 
 /* A string or name chunk, escapes resolved into `out`: its decoded length, or
  * -1 on a bad escape or a last chunk ending inside one. */
@@ -426,7 +424,7 @@ static void on_parsed(json_stream_t *js, const lwjson_stream_parser_t *parser, l
 
 static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
 {
-    json_stream_t *js = lwjson_stream_get_user_data(p);
+    json_stream_t *js = p->user_data;
     char decoded[DECODED_CHUNK_MAX];
     int count = 0;
     if (!js->error && (type == LWJSON_STREAM_TYPE_KEY || type == LWJSON_STREAM_TYPE_STRING)) {
@@ -449,7 +447,7 @@ static json_stream_t *allocate(size_t path_count, void *context)
     if (js) {
         js->value_ctx = context;
         js->str_idx = -1;
-        lwjson_stream_init(&js->p, on_event);
+        lwjson_stream_init(&js->p, on_event, js->stack, STACK_ENTRIES, js->text, TEXT_BYTES, NUMBER_BYTES);
         lwjson_stream_set_user_data(&js->p, js);
     }
     return js;
@@ -495,7 +493,7 @@ json_stream_t *json_stream_open_tokens(json_stream_token_handler on_token, void 
 /* One byte through lwjson: false when it refuses the document. */
 static bool feed_byte(json_stream_t *js, char byte)
 {
-    if (js->p.parse_state != LWJSON_STREAM_STATE_PARSING_STRING && !prv_is_space_char_ext(byte)) {
+    if (js->p.parse_state != LWJSON_STREAM_STATE_PARSING_STRING && !is_json_space(byte)) {
         if (js->after_comma && (byte == '}' || byte == ']')) {
             return false;
         }

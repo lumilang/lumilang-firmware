@@ -39,7 +39,7 @@ HOST = ROOT / "plugin" / "host"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_cap_python import (MICROPYTHON_WRAPS, STOP_LINK, aborted_in_assert, compile_and_link as link_python,  # noqa: E402
-                             run_without_core, sanitize, stop_flags, third_party)
+                             harness, run_without_core, sanitize, stop_flags, third_party)
 
 BIG = 5 * 1024 * 1024
 BEARER = "tok-SECRET-1"
@@ -229,14 +229,14 @@ def session_sources(swap=None) -> list:
                    CAPS / "cap_ssdp" / "cap_ssdp_python.c", CAPS / "cap_ssdp" / "cap_ssdp.c", HOST / "fakes" / "fake_wall_clock.c",
                    CAPS / "cap_ble" / "cap_ble_python.c", CAPS / "cap_ble" / "cap_ble.c", HOST / "fakes" / "fake_cap_ble.c",
                    HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c",
-                   COMPONENTS / "json_stream" / "json_stream.c", COMPONENTS / "xml_stream" / "xml_stream.c"]
+                   COMPONENTS / "json_stream" / "json_stream.c", harness.lwjson_source(), COMPONENTS / "xml_stream" / "xml_stream.c"]
 
 
 def stream_includes() -> list:
     """json_stream's and xml_stream's headers and the trees they compile in (lwjson, yxml), at their pins (REG-7)."""
     sys.path.insert(0, str(ROOT / "tools"))
     import fetchdep
-    return [COMPONENTS / "json_stream" / "include", fetchdep.source_dir(ROOT / "lumilang/engine/deps/lwjson.json") / "lwjson/src/include",
+    return [COMPONENTS / "json_stream" / "include", harness.lwjson_dir(),
             COMPONENTS / "xml_stream" / "include", fetchdep.source_dir(COMPONENTS / "xml_stream/deps/yxml.json")]
 
 
@@ -245,8 +245,7 @@ def renderer_parts(package: Path) -> tuple:
     directories, defines and libraries."""
     sys.path.insert(0, str(ROOT / "panel" / "test"))
     import lumilang_cc
-    harness = lumilang_cc.harness
-    engine = lumilang_cc.sources("unused.c", records=True)[1:]
+    engine = [source for source in lumilang_cc.sources("unused.c", records=True)[1:] if source != harness.lwjson_source()]   # session_sources() links it
     includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
                 ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
@@ -293,7 +292,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
         return None
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
                 CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include", *stream_includes()]
-    ours = session_sources(swap) + [HOST / "python_number_host.c", ROOT / "plugin/test/test_cap_python_dev.c"]
+    ours = session_sources(swap) + [*harness.NUMBER_HOST, ROOT / "plugin/test/test_cap_python_dev.c"]
     # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",
                             link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_json_write",

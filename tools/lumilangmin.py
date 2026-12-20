@@ -135,12 +135,13 @@ def flash(tree):
 
 def static_ram(tree):
     """{"lumilang", "lvgl", "pool_block", "program"}: .bss and .data per owner from the map; the pool's block is LVGL's static array where it has one."""
+    import lumilangcensus
     import lvglcensus
     linked, _ = lvglcensus.map_sections((tree / "panel.map").read_text(errors="replace"))
     pool_bytes = int(re.search(r"^CONFIG_LV_MEM_SIZE=(\d+)", (tree / "sdkconfig").read_text(), re.M).group(1))
     found = {"lumilang": 0, "lvgl": 0, "pool_block": 0, "program": 0}
     for where, sections in linked.items():
-        owner = ("lumilang" if "liblumilang.a(" in where else "lvgl" if lvglcensus.is_lvgl(where)
+        owner = ("lumilang" if lumilangcensus.ENGINE_ARCHIVE.search(where) else "lvgl" if lvglcensus.is_lvgl(where)
                  else "program" if "libmain.a(" in where else None)
         for section, (size, in_flash) in sections.items():
             if not owner or not RAM_SECTION.match(section) or (in_flash and not section.startswith((".data", ".sdata"))):

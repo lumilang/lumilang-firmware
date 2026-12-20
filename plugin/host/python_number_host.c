@@ -34,5 +34,4 @@ enum {
     OP_MIN, OP_MAX, OP_POWER, OP_ATAN2, OP_HYPOT, OP_WRAP,
     OP_NEGATE, OP_COS, OP_SIN, OP_TAN, OP_ASIN, OP_ACOS, OP_FLOOR, OP_CEIL, OP_ROUND, OP_ABS, OP_SQRT, OP_SIGN, OP_LOG10, OP_RAND,
 };
-#include "theme/lumilang_theme_data.h"
 #include "lumilang_value_number.inc"

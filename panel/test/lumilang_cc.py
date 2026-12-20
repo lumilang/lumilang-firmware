@@ -42,7 +42,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 
-import harness  # noqa: E402  - for CC and lwjson_dir only
+import harness  # noqa: E402  - for CC and LwJSON only
 
 MAIN = ROOT / "panel" / "main"
 ENGINE = ROOT / "lumilang" / "engine"
@@ -81,7 +81,7 @@ ENGINE_SOURCES = [
 def records_sources():
     """What every records driver links beside its own source and the host LVGL library."""
     return [HERE / "lumilang_records_rig.c", HERE / "esp_stub.c", ENGINE / "lumilang.c", ENGINE / "lumilang_dump.c",
-            *ENGINE_SOURCES, *harness.theme_sources()]
+            *ENGINE_SOURCES, harness.lwjson_source(), *harness.theme_sources()]
 
 
 def sources(test_source, records=False):
@@ -96,6 +96,7 @@ def sources(test_source, records=False):
         HERE / "esp_stub.c",
         ENGINE / "lumilang.c",
         *ENGINE_SOURCES,
+        harness.lwjson_source(),
         ENGINE / "theme" / "lumilang_theme.c",
         ENGINE / "theme" / "lumilang_motion.c",
         ENGINE / "theme" / "lumilang_route.c",

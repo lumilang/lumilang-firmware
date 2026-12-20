@@ -140,11 +140,11 @@ def build_and_run(tmp, budget, corpus_dir=None):
     libFuzzer itself: a sanitizer finding or a build failure)."""
     out = tmp / "fuzz_luminode"
     cc = clang()
-    cmd = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES]
-    cmd += [f"-I{test_luminode.harness.lwjson_dir()}"]
-    cmd += [str(s) for s in SOURCES]
-    build = subprocess.run(cmd)
+    command = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
+    command += [f"-I{include}" for include in INCLUDES]
+    command += [f"-I{test_luminode.harness.lwjson_dir()}"]
+    command += [str(source) for source in SOURCES] + [str(test_luminode.harness.lwjson_source())]
+    build = subprocess.run(command)
     if build.returncode:
         return build.returncode
 

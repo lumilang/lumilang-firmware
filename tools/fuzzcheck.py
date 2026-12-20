@@ -109,7 +109,7 @@ def where():
     print("-- samsung_proto --")
     print(f"clang   {fuzz_samsung_proto.clang()}")
     try:
-        print(f"lwjson  {fuzz_samsung_proto.lwjson_include()}")
+        print(f"lwjson  {fuzz_samsung_proto.harness.lwjson_dir()}")
     except SystemExit as e:
         print(f"lwjson  MISSING ({e})")
     for s in fuzz_samsung_proto.SOURCES:
