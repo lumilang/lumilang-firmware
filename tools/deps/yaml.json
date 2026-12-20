@@ -1,0 +1,12 @@
+{
+  "url": "https://registry.npmjs.org/yaml/-/yaml-2.9.0.tgz",
+  "version": "2.9.0",
+  "sha256": "008fa204cb1ba700e0272ba045abbf09a6ffe63456e8146ba97cac6c2ad1ef91",
+  "publishes": "package/browser",
+  "files": "**/*.js",
+  "published_sha256": "c04aee0d8136ce514f6b66c247f252d0fcb1c57ff957d082a8de3a764279c389",
+  "license": "ISC",
+  "ships": true,
+  "source": "https://github.com/eemeli/yaml (yaml on npm)",
+  "why": "the board importers' one dependency, resolved by the pages' import map (SEC-34, WEB-25)"
+}

@@ -159,4 +159,21 @@ async function evidenceScenarios({check, scenario}) {
     const serial = unit.evidenceSerial({lines: LOOP_LINES, seconds: 10}, []);
     check(!/PLANTED|c0:4e/i.test(serial.text) && serial.dropped === 1 && /Backtrace/.test(serial.text), 'the boot log drops the credential line and masks the address: dropped ' + serial.dropped);
   });
+
+  await networkScenario({check, scenario});
 };
+
+// The lines panel_wifi.c and the Wi-Fi driver print, and one that names the network NVS holds after no word the page knows.
+async function networkScenario({check, scenario}) {
+  const NETWORK_LINES = ['I (312) cpu_start: Project name:     panel', 'I (400) wifi: credentials stored for Nachbar Netz - restarting', 'I (500) wifi: joining Nachbar Netz',
+    '\u001b[0;32mI (900) wifi:connected with Nachbar Netz, aid = 1, channel 6, BW20\u001b[0m', 'I (990) wifi: joined Nachbar Netz as 192.168.178.23',
+    'I (995) esp_netif_handlers: sta ip: 192.168.178.23, mask: 255.255.255.0, gw: 192.168.178.1', 'W (999) app: lost PLANTED-HOME-SSID', 'I (999) wifi: no credentials stored - join "panel-setup-8B00" and open http://192.168.4.1',
+    'Backtrace: 0x42012345:0x3fc9a0b0'];
+  await scenario('the boot log leaves with no IP address and no network name, whoever printed it (WEB-102)', async function network() {
+    const page = await crashLoopRun({}, {}, {lines: NETWORK_LINES, every: 2500, times: 4});
+    const serial = JSON.parse(evidenceRequests(page)[0].body).serial;
+    const left = ['Nachbar', 'PLANTED-HOME-SSID', '192.168', '255.255', 'panel-setup-8B00'].filter(word => serial.text.includes(word));
+    check(left.length === 0, 'none of them left: ' + left + ' in ' + serial.text.slice(0, 600));
+    check(/Project name:     panel/.test(serial.text) && /joined redacted/.test(serial.text) && /Backtrace: 0x42012345/.test(serial.text) && serial.dropped === 0, 'and the rest of each line stays: ' + serial.dropped);
+  });
+}

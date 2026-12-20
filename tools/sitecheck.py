@@ -7,9 +7,11 @@
 Checked: every page; a board page for every board the install page lists (boards/index.json, WEB-38) and its internal links; every manifest the pages name parses, and each part it names exists with a plausible size at
 the offset its flasher_args.json gives; a probe image per chip the probe job builds and a panel image per target;
 firmware.json's images; every script, stylesheet, link and module import a page names resolves (external ones by
-HTTP). It reads files by name, so a published site is checked the same way as a local tree.
+HTTP); no page or script loads a script from another origin. It reads files by name, so a published site is checked
+the same way as a local tree, except that a local one has every page and script of the tree read for that.
 
 @req WEB-36
+@req SEC-34
 """
 import argparse
 import html.parser
@@ -29,13 +31,16 @@ HIDDEN = mksite.SLUG
 # build.yml's probe matrix and the panel job's flash-parts directories besides the class images.
 PROBE_TARGETS = ("esp32", "esp32c3", "esp32s3", "esp32p4")
 PANEL_TARGETS = ("esp32s3", "esp32s3-dev", "esp32p4")
-PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html", "boards/index.html", "support/expired/index.html",
+PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html", "install/detect.html", "boards/index.html", "support/expired/index.html",
          f"{HIDDEN}/sim/index.html", f"{HIDDEN}/sim/render.wasm", f"{HIDDEN}/docs/index.html")
 MANIFESTS = (f"{HIDDEN}/probe-manifest.json", f"{HIDDEN}/first-manifest.json", f"{HIDDEN}/panel-manifest.json",
              f"{HIDDEN}/panel-dev-manifest.json")
 OTA = f"{HIDDEN}/firmware/firmware.json"
 DATA = re.compile(r"window\.(?:FLEET|INSTALL) = (\{.*?\});</script>", re.S)
 MODULE_IMPORT = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
+OTHER_ORIGIN = re.compile(r"\s*(?:[a-z][a-z0-9+.-]*:|//)", re.I)
+FOREIGN_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\bimportScripts\s*\(\s*)["']((?:https?:)?//[^"'\s]+)["']""")
+SCRIPTED = (".html", ".js", ".mjs")
 IMAGE_MAGIC = 0xE9
 MINIMUM_APP_BYTES = 64 * 1024
 MERGED_BOOTLOADER = {"ESP32": 0x1000, "ESP32-P4": 0x2000}
@@ -82,25 +87,57 @@ def joined(base, reference):
 
 
 class References(html.parser.HTMLParser):
-    """What a page loads or links: src/href/manifest attributes and import-map targets."""
+    """What a page loads or links (src/href/manifest attributes, import-map targets), where its scripts come from, and the scripts written into it."""
 
     SKIP_RELATIONS = {"preconnect", "dns-prefetch"}
 
     def __init__(self):
         super().__init__()
-        self.found, self.importmap = [], False
+        self.found, self.scripts, self.inline, self.kind = [], [], [], None
 
     def handle_starttag(self, tag, attrs):  # namecheck: ok HTMLParser names it
         named = dict(attrs)
-        self.importmap = tag == "script" and named.get("type") == "importmap"
+        if tag == "script":
+            self.kind = None if named.get("src") else named.get("type") or "script"
+            self.scripts += [named["src"]] if named.get("src") else []
+        elif tag == "link" and (named.get("rel") == "modulepreload" or named.get("as") == "script"):
+            self.scripts.append(named.get("href") or "")
         if tag == "link" and self.SKIP_RELATIONS & set((named.get("rel") or "").split()):
             return
         self.found += [named[key] for key in ("src", "href", "manifest") if named.get(key)]
 
-    def handle_data(self, data):
-        if self.importmap:
-            self.found += list(json.loads(data).get("imports", {}).values())
-            self.importmap = False
+    def handle_endtag(self, tag):  # namecheck: ok HTMLParser names it
+        if tag == "script":
+            self.kind = None
+
+    def handle_data(self, data):  # namecheck: ok HTMLParser names it
+        if self.kind:
+            self.inline.append(data)
+        if self.kind == "importmap":
+            maps = json.loads(data)
+            self.found += list(maps.get("imports", {}).values())
+            self.scripts += [address for mapping in [maps.get("imports", {}), *maps.get("scopes", {}).values()] for address in mapping.values()]
+
+
+def foreign_scripts(name, text):
+    """Every script the page or script `name` loads from another origin."""
+    loaded = []
+    if name.endswith(".html"):
+        page = References()
+        page.feed(text)
+        loaded = [address for address in page.scripts if OTHER_ORIGIN.match(address)]
+        text = "\n".join(page.inline)
+    return loaded + FOREIGN_IMPORT.findall(text)
+
+
+def check_scripts(site, problems):
+    """No script from another origin in any page or script: all of a local tree, else every file the checks above read."""
+    root = None if site.remote else Path(site.where)
+    names = list(site.cache) if root is None else sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+    for name in (name for name in names if name.endswith(SCRIPTED)):
+        body = site.read(name)
+        if body is not None:
+            problems += [f"{name}: loads a script from another origin: {address}" for address in foreign_scripts(name, body.decode(errors="replace"))]
 
 
 def references(text):
@@ -110,7 +147,8 @@ def references(text):
 
 
 def check_links(site, page, text, problems, seen):
-    for reference in references(text):
+    foreign = set(foreign_scripts(page, text))   # check_scripts names these; they are not fetched
+    for reference in (reference for reference in references(text) if reference not in foreign):
         if reference.startswith(("http://", "https://")):
             if reference not in seen and fetch(reference) is None:
                 problems.append(f"{page}: {reference} does not load")
@@ -289,6 +327,7 @@ def check(where):
     for relative in dict.fromkeys(manifests):
         families[relative] = check_manifest(site, relative, problems)
     check_images(site, families, problems)
+    check_scripts(site, problems)
     return problems
 
 

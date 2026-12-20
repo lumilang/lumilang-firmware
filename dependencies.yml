@@ -630,6 +630,11 @@ dependencies:
   pin https://components-file.espressif.com/components/espressif/esp_codec_dev/1.5.11/espressif__esp_codec_dev-v1.5.11.zip:
     match: {keyword: esp_codec_dev}
   pin https://registry.npmjs.org/@mdi/font/-/font-7.4.47.tgz: {match: {keyword: materialdesignicons}}
+  pin https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-10.4.0.tgz:
+    match: {keyword: esp-web-tools}
+    note: its bundle also carries lit, @material/web, esptool-js, improv-wifi-serial-sdk and tslib
+  pin https://registry.npmjs.org/esptool-js/-/esptool-js-0.7.0.tgz: {match: {keyword: esptool-js}}
+  pin https://registry.npmjs.org/yaml/-/yaml-2.9.0.tgz: {match: {keyword: eemeli yaml}}
   pin https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz: {match: {keyword: spleen font}}
   pin https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49/terminus-font-4.49.1.tar.gz/download:
     match: {keyword: terminus-font}
@@ -784,14 +789,6 @@ dependencies:
   download ghcr.io/token: {source: "https://ghcr.io", license: LicenseRef-service, why: "the container registry's login, no code"}
   download ghcr.io/v2: {source: "https://ghcr.io", license: LicenseRef-service, why: "the container registry's API, no code"}
   download api.github.com/repos: {source: "https://docs.github.com/rest", license: LicenseRef-service, why: "GitHub's API, no code"}
-  download unpkg.com/esp-web-tools/dist:
-    source: https://github.com/esphome/esp-web-tools
-    license: Apache-2.0
-    why: the flashing page's install button
-    note: its bundle also carries lit, @material/web, esptool-js, improv-wifi-serial-sdk and tslib
-    ships: true
-  download unpkg.com/esptool-js/bundle.js: {source: "https://github.com/espressif/esptool-js", license: Apache-2.0, why: the flashing page's flasher, ships: true}
-  download unpkg.com/yaml/browser: {source: "https://github.com/eemeli/yaml", license: ISC, why: the flashing page reads board files, ships: true}
   download fonts.googleapis.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the flashing page's fonts, ships: true}
   download fonts.googleapis.com/css2: {source: "https://github.com/google/fonts", license: OFL-1.1, why: Archivo and IBM Plex on the flashing page, ships: true}
   download fonts.gstatic.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the font files those style sheets name, ships: true}

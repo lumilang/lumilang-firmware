@@ -64,6 +64,10 @@ function nvsContents(bytes) {
   });
 }
 
+// The network names the board holds, to take out of its boot log too; a name under four characters would blank half the log.
+const nvsNetworkNames = partition => nvsContents(partition).filter(entry => entry.namespace === 'wifi' && entry.key === 'ssid' && entry.bytes)
+  .map(entry => new TextDecoder().decode(entry.bytes.filter(byte => byte !== 0))).filter(name => name.length >= 4);
+
 // An integer entry's value as text: its 8 data bytes are little-endian, the type names the width and the sign.
 function nvsNumberText(entry) {
   const bits = BigInt(entry.width * 8);
@@ -99,7 +103,7 @@ async function evidenceNvs(partition, sha256) {
   return rows;
 }
 
-// The board's boot log as the report carries it: a credential-shaped line dropped, an address masked, at most EVIDENCE_SERIAL_MAX characters.
+// The board's boot log as the report carries it: a credential-shaped line dropped, addresses and network names masked, at most EVIDENCE_SERIAL_MAX characters.
 function evidenceSerial(capture, secrets) {
   if (!capture || !capture.lines.length) return null;
   const kept = [];
@@ -126,6 +130,7 @@ async function evidenceRead(loader, flasher, address, size, deadline) {
 
 async function evidenceFlash(loader, flasher, deadline, keeper) {
   const flash = {slots: []}, notes = [];
+  let networks = [];
   const note = (name, read) => { if (!read.bytes) notes.push(name + ' ' + read.why); return read; };
   const table = note('partition table', await evidenceRead(loader, flasher, TABLE_AT, TABLE_BYTES, deadline));
   const entries = boardPartitions(table.bytes);
@@ -140,12 +145,13 @@ async function evidenceFlash(loader, flasher, deadline, keeper) {
   if (nvs) {
     const read = note('NVS', await evidenceRead(loader, flasher, nvs.offset, Math.min(nvs.size, EVIDENCE_NVS_MAX), deadline));
     flash.nvs = read.bytes ? {size: nvs.size, entries: await evidenceNvs(read.bytes, keeper.sha256)} : {why: read.why};
+    if (read.bytes) networks = nvsNetworkNames(read.bytes);
   }
   for (const slot of (entries || []).filter(entry => entry.type === EVIDENCE_PARTITION_APP)) {
     const read = note('app slot ' + slot.label, await evidenceRead(loader, flasher, slot.offset, EVIDENCE_HEADER_BYTES, deadline));
     flash.slots.push(read.bytes ? {label: slot.label, offset: slot.offset, header: hexOf(read.bytes)} : {label: slot.label, offset: slot.offset, why: read.why});
   }
-  return {flash, notes, entries};
+  return {flash, notes, entries, networks};
 }
 
 async function evidenceMac(loader, keeper) {
@@ -174,7 +180,7 @@ async function collectEvidence(loader, flasher, chip) {
   try {
     const id = keeper.uuid(), mac = await evidenceMac(loader, keeper);
     const report = {schema: 'evidence/1', id, board: await keeper.sha256(new TextEncoder().encode(String(mac || id).toLowerCase())), client: {kind: 'page', version: keeper.version},
-                    chip, serial: evidenceSerial(keeper.serial(), keeper.secrets()), flash: flash.flash, read_seconds: seconds};
+                    chip, serial: evidenceSerial(keeper.serial(), keeper.secrets().concat(flash.networks || [])), flash: flash.flash, read_seconds: seconds};
     const line = evidenceLine(report, flash.notes);
     flasher.log('evidence - ' + line + ' - read ' + seconds + ' s');
     keeper.keep(report, line);

@@ -26,8 +26,9 @@ ENTRY_KEYS = ("advisories", "commit", "covers", "fetched", "files", "inside", "k
 GROUP_KEYS = ("license", "names", "source", "why")
 VERDICT_KEYS = ("checked", "reason", "verdict", "version")
 MATCH_KEYS = ("cpe", "keyword")
-PIN_KEYS = ("attribution", "commit", "license", "note", "patches", "sha256", "ships", "source", "url", "version",
-            "why")
+# `publishes`, `files` and `published_sha256`: what of a page script's archive the site serves, and its digest (SEC-34).
+PIN_KEYS = ("attribution", "commit", "files", "license", "note", "patches", "publishes", "published_sha256", "sha256",
+            "ships", "source", "url", "version", "why")
 NESTED_KEYS = ("advisories", "match", "dependencies", "groups")   # the keys that hold mappings, each checked in turn
 PLAIN = (str, int, float, bool, datetime.date, type(None))
 EXACT_VERSION = re.compile(r"^(==)?v?\d+(\.\d+)+([~+.-][\w.]+)?$")

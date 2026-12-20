@@ -1,0 +1,12 @@
+{
+  "url": "https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-10.4.0.tgz",
+  "version": "10.4.0",
+  "sha256": "f18da75335d2f0dca044c4bb052848c0696e7b03cc23d61d8530dd6eba0a9008",
+  "publishes": "package/dist/web",
+  "files": "*.js",
+  "published_sha256": "82913217e76d5aba0eb3f5cbebdaa797c7289c27efbbe46cdf639a51ef1f1523",
+  "license": "Apache-2.0",
+  "ships": true,
+  "source": "https://github.com/esphome/esp-web-tools (esp-web-tools on npm)",
+  "why": "the install page's Install button and dialog; dist/web is the self-contained build (SEC-34)"
+}

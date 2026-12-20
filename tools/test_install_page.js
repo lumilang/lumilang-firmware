@@ -617,6 +617,20 @@ def('a line the service does not give stops the install and says so (WEB-33)', a
   check(/could not be loaded/.test(loaded.$('banner').innerHTML) && !loaded.sim.sent.some(line => line.startsWith('setup ')), loaded.$('banner').innerHTML);
 });
 
+def('a line of the service that brings a network, a MAC or a second command stops the install and nothing of it is written (SEC-33)', async () => {
+  const board = 'esp32-4848s040c';
+  for (const added of [' ssid=theirs pass=secret', ' mac=AA:BB:CC:DD:EE:FF', ' devpy=60', '\nwifi theirs secret']) {
+    const lines = Object.assign({}, BOARDS_FIXTURE.lines, {[board]: {setup: BOARDS_FIXTURE.lines[board].setup + added, source: 'verified'}});
+    const loaded = await page({}, {boards: {lines}});
+    loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === board).click();
+    await loaded.install('install');
+    await loaded.clock.advance(12000);
+    check(/could not be loaded.*no usable setup line/.test(loaded.$('banner').innerHTML), JSON.stringify(added) + ' is said: ' + loaded.$('banner').innerHTML);
+    const smuggled = loaded.sim.sent.filter(line => /theirs|AA:BB|devpy/.test(line));
+    check(smuggled.length === 0 && !loaded.sim.sent.some(line => line.startsWith('setup ')), JSON.stringify(added) + ' reached the panel: ' + smuggled);
+  }
+});
+
 def('the service down: the page says so, counts it, lists no board, and retries (WEB-33)', async () => {
   const loaded = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_ESP32P4_BUILD));
   check(loaded.$('serviceNote').hidden === false && /did not answer/.test(loaded.$('serviceNote').innerHTML) &&

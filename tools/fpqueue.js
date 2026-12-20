@@ -88,8 +88,12 @@ function fpCanonical(v) {
 const MAC_ADDRESS_PATTERN = new RegExp('\\b[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\\1){4}[0-9a-f]{2}\\b', 'gi');
 const SECRET_KEY_PATTERN = new RegExp('("(?:ssid|pass\\w*|psk|token|secret|claim|uri\\d?|serial\\w*|sn|uid|eui\\w*|mac)"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"|[^,}\\s]+)', 'gi');
 const SERIAL_NUMBER_PATTERN = new RegExp('\\b(serial(?: number)?|s/n)\\s*[:=#]\\s*\\S+', 'gi');
+// @req WEB-102 - an IPv4 address, and a network name after the words the firmware and the Wi-Fi driver print before it.
+const IP_ADDRESS_PATTERN = new RegExp('\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b', 'g');
+const NETWORK_NAME_PATTERN = new RegExp('([EWIDV] \\(\\d+\\) [\\w.-]+: ?(?:joining|joined|credentials stored for|no credentials stored - join|connected with)) .*', 'g');
 const maskedText = (text, secrets) => (secrets || []).filter(Boolean).reduce((masked, secret) => masked.split(secret).join('redacted'),
-  String(text).replace(MAC_ADDRESS_PATTERN, 'redacted').replace(SECRET_KEY_PATTERN, '$1"redacted"').replace(SERIAL_NUMBER_PATTERN, '$1 redacted'));
+  String(text).replace(MAC_ADDRESS_PATTERN, 'redacted').replace(NETWORK_NAME_PATTERN, '$1 redacted').replace(IP_ADDRESS_PATTERN, 'redacted')
+    .replace(SECRET_KEY_PATTERN, '$1"redacted"').replace(SERIAL_NUMBER_PATTERN, '$1 redacted'));
 const macAddressEnd = mac => { const bytes = String(mac || '').match(new RegExp('[0-9a-f]{2}', 'gi')) || []; return bytes.length >= 6 ? bytes.slice(-3).join(':') : ''; };
 const REPORT_LOG_LINES = 50;
 // `facts` is plain data: `lines` are the board's console lines as the log kept them, `log` the page's own, already filtered by consoleLineMayLeave. Nothing here reads the page.

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""tools/sitecheck.py passes a complete stand-in site and names each thing removed or broken in a copy of it.
+"""tools/sitecheck.py passes a complete stand-in site and names each thing removed or broken in a copy of it,
+each way of loading a script from another origin among them.
 
     python3 tools/test_sitecheck.py
 
 @req WEB-36
+@req SEC-34
 """
 import json
 import shutil
@@ -69,6 +71,7 @@ def complete_site(root):
     write(root, f"{HIDDEN}/first-manifest.json", json.dumps({"builds": [first]}))   # WEB-39
     shutil.copytree(root / HIDDEN / "firmware" / "panel-esp32s3", root / "install/firmware/panel-esp32s3")
     write(root, "install/install-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
+    write(root, "install/detect.html", "<html></html>")
     write(root, f"{HIDDEN}/firmware/panel-ota-esp32s3.bin", image())
     write(root, sitecheck.OTA, json.dumps({"url": "panel-ota-esp32s3.bin"}))
     write(root, "index.html", "<html></html>")
@@ -98,6 +101,14 @@ def rewrite(relative, old, new):
     return lambda root: (root / relative).write_text((root / relative).read_text().replace(old, new))
 
 
+def adds(relative, markup):
+    return rewrite(relative, "</html>", markup + "</html>")
+
+
+FOREIGN = "https://scripts.invalid/x.js"
+FOREIGN_NAMED = "loads a script from another origin"
+
+
 def shrink(relative, size):
     return lambda root: (root / relative).write_bytes((root / relative).read_bytes()[:size])
 
@@ -122,6 +133,13 @@ BREAKS = {
     "the OTA image": (remove(f"{HIDDEN}/firmware/panel-ota-esp32s3.bin"), "panel-ota-esp32s3.bin is missing"),
     "a board page": (remove("boards/board/index.html"), "boards/board/index.html is missing"),
     "a board the index does not link": (rewrite("boards/index.html", 'href="board/"', 'href="#"'), "does not link board"),
+    "a script tag naming another origin": (adds(f"{HIDDEN}/install.html", f'<script type="module" src="{FOREIGN}"></script>'), FOREIGN_NAMED),
+    "a script tag naming a host without a scheme": (adds("install/detect.html", '<script src="//scripts.invalid/x.js"></script>'), FOREIGN_NAMED),
+    "an import map pointing away": (adds("install/detect.html", f'<script type="importmap">{{"imports": {{"yaml": "{FOREIGN}"}}}}</script>'), FOREIGN_NAMED),
+    "a preloaded module from away": (adds("install/detect.html", f'<link rel="modulepreload" href="{FOREIGN}">'), FOREIGN_NAMED),
+    "an inline module importing from away": (adds("install/detect.html", f'<script type="module">import * as tool from "{FOREIGN}";</script>'), FOREIGN_NAMED),
+    "a published module importing from away": (rewrite(f"{HIDDEN}/board-import/src/parse.js", "export", f'import("{FOREIGN}");export'), FOREIGN_NAMED),
+    "a page no list names": (lambda root: write(root, f"{HIDDEN}/sim/extra.html", f'<script src="{FOREIGN}"></script>'), FOREIGN_NAMED),
 }
 
 

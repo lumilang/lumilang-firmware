@@ -1,0 +1,12 @@
+{
+  "url": "https://registry.npmjs.org/esptool-js/-/esptool-js-0.7.0.tgz",
+  "version": "0.7.0",
+  "sha256": "9c7797cfbcac3a989ab85c52c9daaa65ffc0d538c273a055757b98bb846fdf1f",
+  "publishes": "package",
+  "files": "bundle.js",
+  "published_sha256": "bf46a2681ff3ac78d35735521ece89893fe2bee123e49c823d55a05edf4f8c9f",
+  "license": "Apache-2.0",
+  "ships": true,
+  "source": "https://github.com/espressif/esptool-js (esptool-js on npm)",
+  "why": "the flashing page writes and reads a chip's flash with it (SEC-34)"
+}

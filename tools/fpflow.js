@@ -165,8 +165,7 @@ function makeFingerprint(env) {
     return deliver(entry);
   }
 
-  // Deliver a queued record: the service answers 201, or 200 for a repeat of its client_id. A service from before
-  // client_id refuses the keys it does not know, so the request is repeated once without them (and no probe body follows).
+  // Deliver a queued record (201, or 200 for a repeat); a service from before client_id refuses unknown keys, so repeat once without them, and no probe body follows.
   async function deliver(e) {
     if (F.inflight && F.inflight.has(e.client_id)) return false;
     (F.inflight = F.inflight || new Set()).add(e.client_id);
@@ -394,6 +393,7 @@ function makeFingerprint(env) {
       if (!extra) loopDown(reply ? 'HTTP ' + reply.rejected : null);
       return;
     }
+    if (!answerWordsOnly(reply)) { if (!extra) loopDown(t('page.service.noline')); return; }   // @req SEC-33 - none of such an answer is offered or sent
     if (reply.ai_reason === 'failed') svcNote(null, 'svc.ai.failed');   // @req WEB-75 - beside the card, never on it (DEC-141); the search goes on
     if (!extra) renderCandidate(reply);
   }

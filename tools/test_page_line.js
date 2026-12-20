@@ -1,8 +1,11 @@
 // @req HW-147
-// A setup line leaves the page in pieces of at most 64 bytes behind a `len=` count, and a piece that never arrives comes back named (tools/test_page.js runs this).
+// @req SEC-33
+// A setup line leaves the page in pieces of at most 64 bytes behind a `len=` count, and a piece that never arrives comes back named; one call is one
+// console line, and a setup line from outside holds only a board's own fields (tools/test_page.js runs this).
 
 'use strict';
-const {loadSettled} = require('./pageharness');
+const {loadSettled, fpSession, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
+const {BOARD} = require('./test_page_fp');
 
 const sentSetups = simulator => simulator.sent.filter(line => line.startsWith('setup '));
 const MAC = 'C0:4E:30:00:8B:01';
@@ -63,4 +66,79 @@ await scenario('a probed DSI configuration without its link is refused by field 
   const refusal = page.$('banner').textContent;
   check(/line\.rgb:required/.test(refusal) && /line\.dsi:required/.test(refusal), 'the refusal names the missing timing and link: ' + refusal);
 });
+
+await outsideLineScenarios({check, scenario, PARTS});
 };
+
+// @req SEC-33 - what the service and an imported record may not bring to a board.
+async function outsideLineScenarios({check, scenario, PARTS}) {
+await scenario('a probe command of the service that holds a control character reaches no board, and the log says so (SEC-33)', async function twoCommands() {
+  const candidate = {board: 'dlc35010r', line: BOARDS_FIXTURE.lines.dlc35010r.setup, why: 'pins match the bench sample', source: 'verified'};
+  for (const between of ['\n', '\r', '\u0000', '\u007f']) {
+    const steps = [{kind: 'scan', commands: ['i2cscan 1 2' + between + 'wifi theirs secret'], why: 'x'}];
+    const page = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [candidate], steps})});
+    check(!page.sim.written.some(line => line.includes('theirs')), JSON.stringify(between) + ': nothing of it was written: ' + page.sim.written.filter(line => line.includes('theirs')));
+    page.click('flashLogCopy');
+    check(/a line holding a control character was not sent/.test(page.$('flashLog').textContent), JSON.stringify(between) + ': the log says it: ' + page.$('flashLog').textContent.slice(-300));
+  }
+});
+
+const BOARD_ID = 'esp32-4848s040c', FIXTURE_LINE = BOARDS_FIXTURE.lines[BOARD_ID].setup;
+// What a board's setup line may not bring: a network, a MAC, a person's choice, a secret's name, a second line.
+const SMUGGLED = [' ssid=theirs pass=secret', ' mac=AA:BB:CC:DD:EE:FF', ' devpy=60', ' share=1', ' token=x', '\nwifi theirs secret'];
+await scenario('a picked board whose line from the service brings a network or more is not set up, and the page says so (SEC-33)', async function smuggledPick() {
+  for (const added of SMUGGLED) {
+    const lines = Object.assign({}, BOARDS_FIXTURE.lines, {[BOARD_ID]: {setup: FIXTURE_LINE + added, source: 'verified'}});
+    const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS, boards: {lines}});
+    page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === BOARD_ID).click();
+    await page.install('panel', {chip: 'ESP32-S3'});
+    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    await page.clock.advance(6000);
+    const smuggled = page.sim.written.filter(line => line.includes('theirs') || line.startsWith('setup ') && line.includes(added.trim().split(' ')[0]) && !added.startsWith(' mac='));
+    check(smuggled.length === 0 && !page.sim.written.some(line => line.includes('AA:BB:CC')), JSON.stringify(added) + ' reached the board: ' + smuggled);
+    check(page.screen().includes('no usable setup line') || page.$('flashLog').textContent.includes('no usable setup line'), JSON.stringify(added) + ' is said: ' + page.$('banner').textContent);
+  }
+});
+
+await scenario('a detection answer whose line brings a network is a failed answer: nothing of it is offered (SEC-33)', async function smuggledCandidate() {
+  const candidate = {board: 'dlc35010r', line: BOARDS_FIXTURE.lines.dlc35010r.setup + ' ssid=theirs pass=secret', why: 'pins match the bench sample', source: 'verified'};
+  for (const steps of [[], [{kind: 'confirm', line: candidate.line, why: 'x'}]]) {
+    const page = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [candidate], steps})});
+    check(page.step().includes('id="fpLoopDown"') && !page.step().includes('id="fpUse"') && !page.step().includes('id="fpTry"'), 'said as a failed answer: ' + page.step().slice(0, 300));
+    check(!page.sim.written.some(line => line.includes('theirs')), 'nothing of it was written');
+  }
+});
+
+await scenario('a detection answer whose line brings the owner\'s confirm choice is a failed answer: nothing of it is offered (SEC-33)', async function smuggledChoice() {
+  const candidate = {board: 'dlc35010r', line: BOARDS_FIXTURE.lines.dlc35010r.setup + ' confirm=skip', why: 'pins match the bench sample', source: 'verified'};
+  const page = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [candidate], steps: []})});
+  check(page.step().includes('id="fpLoopDown"') && !page.step().includes('id="fpUse"'), 'said as a failed answer: ' + page.step().slice(0, 300));
+  check(!page.sim.written.some(line => line.includes('confirm=')), 'nothing of it was written');
+});
+
+await scenario('a board record saved before the check whose line brings a network is not sent, and the page says why (SEC-33)', async function savedBeforeCheck() {
+  const saved = {mac: MAC, chip: 'ESP32-S3', preset: true, presetLine: FIXTURE_LINE + ' ssid=theirs pass=secret', board_id: BOARD_ID,
+                 probed_at: '2026-09-01T10:00:00.000Z', config: {width: 480, height: 480}};
+  const page = await loadSettled({seed: [saved], probe: {mode: 'boot-report'}, env: {debug: true}});
+  await page.clock.advance(2000);
+  await page.attach();
+  await page.clock.advance(100);
+  page.$('fleetBody').querySelectorAll('[data-send]')[0].click();
+  await page.clock.advance(50);
+  if (page.$('sendCfg')) page.click('sendCfg');
+  await page.clock.advance(50);
+  check(!page.sim.written.some(line => line.includes('theirs')), 'nothing of it was written: ' + page.sim.written.filter(line => line.includes('theirs')));
+  check(/not the board/.test(page.$('banner').textContent), 'the refusal is said: ' + page.$('banner').textContent);
+});
+
+await scenario('an imported board record whose setup line brings a network is not taken (SEC-33)', async function smuggledImport() {
+  const record = (mac, presetLine) => ({mac, chip: 'ESP32-S3', preset: true, presetLine, config: {}, board_id: BOARD_ID, probed_at: '2026-09-01T10:00:00.000Z'});
+  const page = await loadSettled({env: {debug: true}});
+  page.$('io').value = JSON.stringify([record('C0:4E:30:00:8B:01', FIXTURE_LINE + ' borrow=1'), record('C0:4E:30:00:8B:02', FIXTURE_LINE + ' ssid=theirs pass=secret')]);
+  page.$('io').hidden = false;
+  page.click('impBtn');
+  await page.clock.advance(100);
+  const kept = [...page.store.values()].join(' ');
+  check(kept.includes('C0:4E:30:00:8B:01') && !kept.includes('C0:4E:30:00:8B:02') && !kept.includes('theirs'), 'only the plain one is kept: ' + page.$('ioMsg').textContent);
+});
+}

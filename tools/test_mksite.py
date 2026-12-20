@@ -40,6 +40,7 @@ build, with the merged image produced by `esptool merge_bin @flash_args` and
 the NVS read back by ESP-IDF's nvs_tool.py. It agreed with this, which is why
 this is allowed to be the fast version that runs on every push.
 """
+import base64
 import html.parser
 import hashlib
 import io
@@ -61,7 +62,9 @@ DATA = ROOT / "tools" / "testdata"
 MKSITE = ROOT / "tools" / "mksite.py"
 sys.path.insert(0, str(ROOT / "tools"))
 import experimental_boards  # noqa: E402
+import fetchdep  # noqa: E402
 import mksite  # noqa: E402 - the reader under test, imported for image_facts
+import sitecheck  # noqa: E402 - its reading of a page's scripts
 import pages_manifest  # noqa: E402
 
 FLASH_BYTES = 0x800000
@@ -1118,6 +1121,81 @@ def page_references(text):
     return [reference for reference in found + ([detect.group(1)] if detect else []) if not reference.startswith(("http:", "https:", "data:", "#", "mailto:"))]
 
 
+SCRIPTED_PAGES = ("cvsfl/index.html", "cvsfl/install.html", "install/index.html", "install/detect.html")
+
+
+def check_page_scripts(page, text):
+    """@req SEC-34: no script from elsewhere, and a policy ahead of the first script that names every inline one."""
+    foreign = sitecheck.foreign_scripts(page, text)
+    check(f"{page} loads no script from another origin", not foreign, foreign)
+    policy = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">', text)
+    rules = dict(rule.strip().split(" ", 1) for rule in policy.group(1).split(";")) if policy else {}
+    scripts = sitecheck.References()
+    scripts.feed(text)
+    allowed = rules.get("script-src", "")
+    unnamed = [body[:60] for body in scripts.inline
+               if "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'" not in allowed]
+    check(f"{page}'s policy names its {len(scripts.inline)} inline scripts", scripts.inline and not unnamed, unnamed)
+    check(f"{page}'s policy otherwise allows only the site", allowed.startswith("'self' ") and "unsafe" not in allowed
+          and rules.get("object-src") == "'none'" and rules.get("base-uri") == "'none'", rules)
+    check(f"{page}'s policy stands before its first script", policy and policy.start() < text.index("<script"))
+
+
+def test_the_pages_run_only_the_sites_own_scripts():
+    """@req SEC-34: third-party scripts are served from the site, and each page's policy names its inline scripts."""
+    with tempfile.TemporaryDirectory() as scratch:
+        hidden = published(Path(scratch))
+        if not hidden:
+            return
+        for page in SCRIPTED_PAGES:
+            check_page_scripts(page, (hidden.parent / page).read_text())
+        for name, pin in mksite.THIRD_PARTY.items():
+            for tree in (hidden, hidden.parent / "install"):
+                served = tree / mksite.third_party(name)
+                files = sorted(served.rglob("*.js"))
+                check(f"{served.relative_to(hidden.parent)} holds the pinned files and their licence",
+                      files and mksite.tree_digest(served, files) == pin["published_sha256"] and (served / "LICENSE").is_file())
+
+
+def test_a_page_without_its_charset_line_is_not_published_without_policy():
+    """@req SEC-34: the policy rides on the charset line, so a page with none or two is refused rather than published bare."""
+    for page in ("<html><head><script>go()</script></head></html>", '<meta charset="utf-8"><meta charset="utf-8"><script>go()</script>'):
+        try:
+            mksite.with_script_policy(page)
+            refused = False
+        except SystemExit as refusal:
+            refused = "script policy" in str(refusal)
+        check(f"a page with {page.count('charset')} charset lines is refused", refused)
+    policed = mksite.with_script_policy('<meta charset="utf-8"><script>go()</script>')
+    check("a page with one charset line gets its policy right after it", policed.startswith('<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy"'), policed[:120])
+
+
+def test_a_changed_third_party_file_is_not_published():
+    """@req SEC-34: the cache is not trusted; a changed file stops the publish and names its package."""
+    for name in mksite.THIRD_PARTY:
+        with tempfile.TemporaryDirectory() as scratch:
+            cached = fetchdep.source_dir(ROOT / "tools" / "deps" / f"{name}.json")
+            copy = Path(scratch) / "cache" / cached.name
+            shutil.copytree(cached, copy)
+            pin = mksite.THIRD_PARTY[name]
+            first = sorted((copy / pin["publishes"]).glob(pin["files"]))[0]
+            first.write_bytes(first.read_bytes() + b"\n")
+            before = os.environ.get("FETCHDEP_CACHE")
+            os.environ["FETCHDEP_CACHE"] = str(copy.parent)
+            try:
+                for other in mksite.THIRD_PARTY:
+                    if other != name:
+                        fetchdep.source_dir(ROOT / "tools" / "deps" / f"{other}.json")
+                ran = run_mksite(site(Path(scratch) / "site"))
+            finally:
+                if before is None:
+                    del os.environ["FETCHDEP_CACHE"]
+                else:
+                    os.environ["FETCHDEP_CACHE"] = before
+            check(f"a changed {name} is not published", ran.returncode != 0 and name in ran.stderr and "the pin says" in ran.stderr,
+                  ran.stderr.strip()[-200:])
+
+
 def test_every_reference_in_the_published_pages_resolves():
     """No dead page or link: each file a page or a manifest names is in the tree, and the public install tree names only its own."""
     with tempfile.TemporaryDirectory() as scratch:
@@ -1451,6 +1529,8 @@ def main():
         test_a_turned_board_line_carries_its_mounting,
                test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,
                test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds,
+               test_the_pages_run_only_the_sites_own_scripts, test_a_page_without_its_charset_line_is_not_published_without_policy,
+               test_a_changed_third_party_file_is_not_published,
                test_a_marketed_size_changes_no_setup_line):
         print(f"{test.__name__}:")
         test()
