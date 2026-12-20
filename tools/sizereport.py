@@ -502,15 +502,31 @@ def compact(data):
     return "{\n" + ",\n".join(f" {json.dumps(key)}: {value(item)}" for key, item in data.items()) + "\n}"
 
 
+def minimal_cell(row):
+    """One chip's LumiLang-minimal flash: main -> head, a level when main has none, or not measured (MEA-22)."""
+    if row is None:
+        return "not measured"
+    return f"{row['base']:,} -> {row['head']:,} B ({row['delta']:+,} B)" if "base" in row else f"{row['head']:,} B (level)"
+
+
+def code_cell(row):
+    """One chip's LumiLang + LVGL code in the shipped image, main -> head, or not built."""
+    return "not built" if row is None else f"{row['main']:,} -> {row['after']:,} B ({row['change']:+,} B)"
+
+
 def moved_table(report):
-    """The short table a reader sees: per chip whose LumiLang + LVGL code or image flash moved, the code before -> after and the image's change."""
+    """The short table a reader sees: per chip whose LumiLang-minimal flash was measured, or whose LumiLang + LVGL code or image flash
+    moved, the minimal image's flash and the shipped image's code before -> after and the image's change; the minimal figure leads (MEA-22)."""
     flash = {row["chip"]: row["head"] - row["base"] for row in report["changes"] if row["metric"] == "flash" and "part" not in row}
-    shown = [row for row in cap_rows(report) if row["change"] or flash.get(row["chip"])]
+    minimal = {row["chip"]: row for row in (report.get("minimal") or {}).get("rows", []) if row["metric"] == "minimal_flash"}
+    code = {row["chip"]: row for row in cap_rows(report)}
+    shown = sorted(chip for chip in set(code) | set(minimal) if chip in minimal or code[chip]["change"] or flash.get(chip))
     if not shown:
         return ["Nothing moved on any measured image."]
-    lines = ["| chip | LumiLang + LVGL code | whole image |", "|---|---:|---:|"]
-    return lines + [f"| {row['chip']} | {row['main']:,} -> {row['after']:,} B ({row['change']:+,} B) | "
-                    + (sizerecords.bytes_text(flash[row['chip']], True) if row['chip'] in flash else "not built") + " |" for row in shown]
+    image = {chip: sizerecords.bytes_text(change, True) for chip, change in flash.items()}
+    lines = ["| chip | minimal_flash | LumiLang + LVGL code | whole image |", "|---|---:|---:|---:|"]
+    return lines + [f"| {chip} | {minimal_cell(minimal.get(chip))} | {code_cell(code.get(chip))} | {image.get(chip, 'not built')} |"
+                    for chip in shown]
 
 
 def shader_table(report, budget=None):
@@ -1323,8 +1339,9 @@ def selftest_comment(report):
 def _collapsed(body):
     """Outside <details> only the marker, the one-line head and the moved table: no JSON, no per-part table."""
     visible = body.split("<details>")[0]
-    return ("| chip | LumiLang + LVGL code | whole image |" in visible and "| esp32s3 | 35,459 -> 35,900 B (+441 B) |" in visible
-            and "```" not in visible and "| part |" not in visible and body.rstrip().endswith("</details>") and len(visible) < 700)
+    return ("| chip | minimal_flash | LumiLang + LVGL code | whole image |" in visible
+            and "| esp32s3 | not measured | 35,459 -> 35,900 B (+441 B) |" in visible
+            and "```" not in visible and "| part |" not in visible and body.rstrip().endswith("</details>") and len(visible) < 750)
 
 
 def selftest_publish():
@@ -1482,6 +1499,9 @@ def selftest_minimal():
         ("main publishes this push's minimal figures and keeps the chip it did not measure",
          fresh[1] == 0 and fresh[0]["sha"] == HEAD and {row["chip"] for row in fresh[0]["records"]} == {"esp32c3", "esp32s3"}),
         ("...and carries the previous ones, with their own commit, when no leg measured any", carried_over == (previous["minimal"], 0)),
+        ("the summary table leads with each chip's minimal_flash, main -> head, though no shipped figure moved",
+         moved_table({"changes": [], "minimal": grown})[2:] == ["| esp32c3 | 266,000 -> 266,016 B (+16 B) | not built | not built |"]),
+        ("...and a level when main has none", moved_table({"changes": [], "minimal": first})[2:] == ["| esp32c3 | 266,016 B (level) | not built | not built |"]),
     ]
 
 

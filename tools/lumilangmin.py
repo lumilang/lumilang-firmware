@@ -27,8 +27,9 @@ record. Figures are deterministic for one checkout path: a link map, and QEMU wi
 by tens of bytes (file names in assert strings: 56 B between a lab's /workspace and CI's runner), so figures are compared
 within CI's size report, or within one lab.
 
-`measure --link-only` links and reads the map, with no QEMU run: the flash records alone. A pull request's panel leg uses it
-(`--chip esp32c3 --arm shipped`); push, the scheduled run and a pull request touching lumilang/minimal/ measure in full.
+`measure --link-only` links and reads the map, with no QEMU run: the flash records alone. A pull request's esp32c3 and esp32s3
+panel legs use it (`--chip <leg's chip> --arm shipped`); push, the scheduled run, a pull request touching lumilang/minimal/
+and the run-perf-gates label measure in full.
 """
 import argparse
 import glob
