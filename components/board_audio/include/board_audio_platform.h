@@ -1,4 +1,4 @@
-/* @req AUD-1. What the layer takes from the chip (register buses, I2S port, amplifier, lock): board_audio_esp.c supplies them, the host test fakes. */
+/* @req AUD-1 @req AUD-7. What the layer takes from the chip (register buses, I2S port, amplifier, lock): board_audio_esp.c supplies them, the host test fakes. */
 #pragma once
 
 #include "audio_codec_ctrl_if.h"
@@ -12,6 +12,8 @@ typedef struct {
     /* One object for both I2S directions, heap-allocated: the layer deletes it before `close`. */
     const audio_codec_data_if_t *data;
     esp_err_t (*amplifier_set)(void *context, bool on);
+    /* The microphone's power switch; on returns once the microphone is up. Called only when the wiring names one. */
+    esp_err_t (*microphone_power_set)(void *context, bool on);
     void (*lock)(void *context);
     void (*unlock)(void *context);
     /* Whatever else the platform holds (channels, bus, expander, the lock itself), given back once. */

@@ -11,6 +11,12 @@
 
 #define PIN_MAX 54   /* the ESP32-P4's GPIO0-54 */
 
+/* A PDM microphone alone: its clock in bclk's place, its data in din's, one slot; `level` is what the line's default leaves without amicpow. */
+#define PDM_ROW(clock, data, power, level)                                                                                                         \
+    {.microphone = "pdm", .microphone_slots = 1, .slot_left = 0, .slot_right = -1, .slot_reference = -1, .slot_headset = -1, .i2c = {-1, -1},    \
+     .i2s = {-1, clock, -1, -1, data}, .amplifier_pin = -1, .microphone_power_pin = power, .microphone_power_level = level, .rate_hz = 16000}
+/* Every other row: no microphone power switch (0 would be GPIO0). */
+#define UNSWITCHED_AT_16KHZ .microphone_power_pin = -1, .rate_hz = 16000
 #define NO_SLOTS .slot_left = -1, .slot_right = -1, .slot_reference = -1, .slot_headset = -1
 /* The ES8311's own ADC: one analogue microphone on the left slot of a two-slot frame, no loopback asked for. */
 #define ES8311_MICROPHONE .microphone = "es8311", .microphone_address = 0x18, .microphone_slots = 2, .slot_left = 0, .slot_right = -1, .slot_reference = -1, .slot_headset = -1
@@ -18,7 +24,7 @@
 #define ES7210_PAIR(address) .microphone = "es7210", .microphone_address = (address), .microphone_slots = 4, .slot_left = 0, .slot_right = 2, .slot_headset = -1
 #define GPIO_AMPLIFIER(gpio, level) .amplifier_expander = "", .amplifier_expander_address = 0, .amplifier_pin = (gpio), .amplifier_level = (level)
 #define PANEL_BUS_PINS(data_in) .i2c = {7, 8}, .i2s = {13, 12, 10, 9, (data_in)}
-#define WIFI6_PANEL_AUDIO .codec = "es8311", .codec_address = 0x18, .i2c = {7, 8}, .i2s = {13, 12, 10, 9, 11}, GPIO_AMPLIFIER(53, 1), .rate_hz = 16000
+#define WIFI6_PANEL_AUDIO .codec = "es8311", .codec_address = 0x18, .i2c = {7, 8}, .i2s = {13, 12, 10, 9, 11}, GPIO_AMPLIFIER(53, 1), UNSWITCHED_AT_16KHZ
 
 /* Every row's settings are vendor documents' (the URLs are pinned; the rows' notes say which file and line). The ES8311 at 0x18 is its CE pin low
  * (Everest ES8311 datasheet, control interface: address 001100x, x = CE; https://files.waveshare.com/wiki/common/ES8311.DS.pdf). Where a vendor
@@ -32,36 +38,36 @@ static const struct {
     {"m5stack-tab5",
      {.codec = "es8388", .codec_address = 0x10, .microphone = "es7210", .microphone_address = 0x40, .microphone_slots = 4,
       .slot_left = 0, .slot_right = 2, .slot_reference = 1, .slot_headset = 3, .i2c = {31, 32}, .i2s = {30, 27, 29, 26, 28},
-      .amplifier_expander = "pi4ioe5v6408", .amplifier_expander_address = 0x43, .amplifier_pin = 1, .amplifier_level = 1, .rate_hz = 16000}},
+      .amplifier_expander = "pi4ioe5v6408", .amplifier_expander_address = 0x43, .amplifier_pin = 1, .amplifier_level = 1, UNSWITCHED_AT_16KHZ}},
     /* Guition JC8012P4A1 (all LCD builds): schematic 7_CODEC (U10 ES8311 CE low, MIC1, I2S nets GPIO13/12/10/9/11, U11 NS4150 enable GPIO20 with a
      * 10K pull-down) and 3_ESP32-P4, https://github.com/sukesh-ak/JC8012P4A1-GUITION-ESP32-P4_ESP32-C6/tree/f2777e9132597d7ade122cc434fce034a4addf4b/5-Schematic;
      * guitionofficial/P4-series c2dfeca9 JC8012P4A1C_I_W_Y BSP header 69-70, 77-82. */
-    {"jc8012p4a1", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), .rate_hz = 16000}},
-    {"guition_jc8012p4a1_v2", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), .rate_hz = 16000}},
-    {"guition_jc8012p4a1_v3", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), .rate_hz = 16000}},
+    {"jc8012p4a1", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), UNSWITCHED_AT_16KHZ}},
+    {"guition_jc8012p4a1_v2", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), UNSWITCHED_AT_16KHZ}},
+    {"guition_jc8012p4a1_v3", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), UNSWITCHED_AT_16KHZ}},
     /* Guition JC1060P470C_I_W: https://github.com/guitionofficial/P4-series/blob/c2dfeca968a0dc30fbb50c05a740cc91c1d3c43c/JC1060P470C_I_W/JC1060P470C_I_W/
      * 1-Demo/Demo_IDF/examples/usb_extend_screen/components/esp32_p4_function_ev_board/include/bsp/esp32_p4_function_ev_board.h 34-35, 55-61 and its .c 363-379
      * (pa_reverted false). No microphone row: no document read shows one on this board. */
-    {"jc1060p470", {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), .rate_hz = 16000}},
+    {"jc1060p470", {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, PANEL_BUS_PINS(11), GPIO_AMPLIFIER(20, 1), UNSWITCHED_AT_16KHZ}},
     /* Guition JC1060P470C_I_W_Y: the same repository's JC1060P470C_I_W_Y BSP header 69-70, 77-82 and mp3_player.ino 18-27. Speaker only, as above. */
-    {"guition_jc1060p470_v2", {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), .rate_hz = 16000}},
+    {"guition_jc1060p470_v2", {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), UNSWITCHED_AT_16KHZ}},
     /* Guition JC4880P443C_I_W (JC4880P433 is the same board under another catalogue name): the same repository's JC4880P443C_I_W
      * common_components/espressif__esp32_p4_function_ev_board BSP header 69-78 and .c 279-291 (pa_reverted false), mp3_player.ino 18-27,
      * schematic 6_CODEC&TFCARD (ES8311 CE low) and 7_OTHER (one analogue MEMS microphone into the ES8311). */
-    {"guition_jc4880p443", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), .rate_hz = 16000}},
-    {"jc4880p433", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), .rate_hz = 16000}},
+    {"guition_jc4880p443", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), UNSWITCHED_AT_16KHZ}},
+    {"jc4880p433", {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), UNSWITCHED_AT_16KHZ}},
     /* Waveshare ESP32-S3-Touch-LCD-3.5: schematic Rev2.0 (U7 ES8311 for speaker and microphone, U6 NS4150B on EXIO7, I2C IO8/IO7, I2S IO12-IO16),
      * https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-3.5/ESP32-S3-Touch-LCD-3.5_Rev2.0.pdf; TCA9554 at 0x20 and EXIO7 driven high in
      * https://github.com/waveshareteam/ESP32-S3-Touch-LCD-3.5/tree/c7dc9f7877ae7533a2a2d71d1ad37fb1d87d01e6 factory bsp_board.cpp 129-136. */
     {"waveshare_esp32_s3_touch_lcd_35",
      {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, .i2c = {8, 7}, .i2s = {12, 13, 15, 16, 14}, .amplifier_expander = "tca9554",
-      .amplifier_expander_address = 0x20, .amplifier_pin = 7, .amplifier_level = 1, .rate_hz = 16000}},
+      .amplifier_expander_address = 0x20, .amplifier_pin = 7, .amplifier_level = 1, UNSWITCHED_AT_16KHZ}},
     /* Waveshare ESP32-S3-Touch-LCD-4B: schematic Rev2.1.1 (U11 ES8311, U12 ES7210 AD0/AD1 low, U13 NS4150B on EXIO3, I2S IO5/16/7/6/15, I2C IO47/48),
      * https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B/ESP32-S3-Touch-LCD-4B.pdf; BSP waveshare/esp32_s3_touch_lcd_4b 2.0.0 header 34-42 and .c 220-221.
      * Which ES7210 input carries the loopback is not read, so no reference slot. */
     {"waveshare_esp32_s3_touch_lcd_4b",
      {.codec = "es8311", .codec_address = 0x18, ES7210_PAIR(0x40), .slot_reference = -1, .i2c = {47, 48}, .i2s = {5, 16, 7, 6, 15},
-      .amplifier_expander = "tca9554", .amplifier_expander_address = 0x20, .amplifier_pin = 3, .amplifier_level = 1, .rate_hz = 16000}},
+      .amplifier_expander = "tca9554", .amplifier_expander_address = 0x20, .amplifier_pin = 3, .amplifier_level = 1, UNSWITCHED_AT_16KHZ}},
     /* Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 and -7: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/f4968653c836e58f2487278ef16748ab205c9ba7/
      * bsp/esp32_p4_wifi6_touch_lcd_x/include/bsp/esp32_p4_wifi6_touch_lcd_x.h 35-44 and its .c 905-928, 953; schematic
      * https://files.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-X/ESP32-P4-WIFI6-Touch-LCD-X-Schematic.pdf (U14 ES8311, U8 ES7210 0x40, U15 NS4150B, GPIO53 PA_CTRL with a pull-down). */
@@ -76,16 +82,21 @@ static const struct {
      * second I2S port of its own, which this layer does not open. */
     {"seeed_reterminal_d1001",
      {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, .i2c = {20, 21}, .i2s = {33, 32, 31, 30, -1}, .amplifier_expander = "xl9535",
-      .amplifier_expander_address = 0x20, .amplifier_pin = 11, .amplifier_level = 1, .rate_hz = 16000}},
-    /* Elecrow CrowPanel Advanced 10.1 V2.0 (V1.x has no codec and fails the open): https://github.com/Elecrow-RD/CrowPanel-Advanced-10.1inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/
+      .amplifier_expander_address = 0x20, .amplifier_pin = 11, .amplifier_level = 1, UNSWITCHED_AT_16KHZ}},
+    /* Elecrow CrowPanel Advanced 10.1 V2.0 (V1.x has no codec and fails the open; its PDM microphone, in the reference file, has no row: one id
+     * cannot carry both revisions): https://github.com/Elecrow-RD/CrowPanel-Advanced-10.1inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/
      * tree/42d3e874c74b0360c96fd52e03eac4efa316aff4 example/V2.0/idf-code Lesson12 bsp_audio.c 15-22, 80-100 (amplifier GPIO30, low on) and Lesson11 (DIN
      * GPIO25). Speaker only: the ES7210's inputs are not read. */
     {"elecrow_crowpanel_101_p4",
-     {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, .i2c = {45, 46}, .i2s = {24, 22, 21, 23, 25}, GPIO_AMPLIFIER(30, 0), .rate_hz = 16000}},
+     {.codec = "es8311", .codec_address = 0x18, NO_SLOTS, .i2c = {45, 46}, .i2s = {24, 22, 21, 23, 25}, GPIO_AMPLIFIER(30, 0), UNSWITCHED_AT_16KHZ}},
     /* Freenove FNK0104S: schematic Audio (U5 ES8311 CE low, MIC1 analogue MEMS, U6 SC8002B shutdown on GPIO1, low on) and Echo.ino 49-64,
      * https://github.com/Freenove/Freenove_ESP32_S3_Display/tree/90004f874ed567b3c09d534d021172cb716e61a1. */
     {"freenove_fnk0104s",
-     {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, .i2c = {16, 15}, .i2s = {4, 5, 7, 8, 6}, GPIO_AMPLIFIER(1, 0), .rate_hz = 16000}},
+     {.codec = "es8311", .codec_address = 0x18, ES8311_MICROPHONE, .i2c = {16, 15}, .i2s = {4, 5, 7, 8, 6}, GPIO_AMPLIFIER(1, 0), UNSWITCHED_AT_16KHZ}},
+    /* Seeed schematic 260609 p.5 and p.9 (files.seeedstudio.com/wiki/reterminal_sticky/res/), playground bsp_sticky_pins.h e358f4f 38-40: load switch U13, high on. */
+    {"seeed_reterminal_sticky", PDM_ROW(19, 20, 38, 1)},
+    /* wiki.seeedstudio.com/reterminal_e10xx_with_arduino_peripherals_2 (16 kHz mono PDM, GPIO38 high powers TPS22916), schematic V1.2 p.5 and p.7. */
+    {"seeed_reterminal_e1001", PDM_ROW(42, 41, 38, 1)},
 };
 
 const char *board_audio_board_id(size_t row)
@@ -101,6 +112,11 @@ const board_audio_wiring_t *board_audio_for_board(const char *board_id)
         }
     }
     return NULL;
+}
+
+bool board_audio_microphone_is_pdm(const board_audio_wiring_t *wiring)
+{
+    return !strcmp(wiring->microphone, "pdm");
 }
 
 /* A value out of its grammar: what the key wants, or NULL when it was taken. */
@@ -171,9 +187,9 @@ static const char *key_microphone(board_audio_wiring_t *wiring, const char *valu
     const char *after;
     long slots;
     bool ok = part_at(value, wiring->microphone, &wiring->microphone_address, &after) && *after == '/'
-              && number_in(after + 1, 1, BOARD_AUDIO_SLOT_MAX, &slots, &after) && !*after;
+              && number_in(after + 1, 1, BOARD_AUDIO_SLOT_MAX, &slots, &after) && !*after && !board_audio_microphone_is_pdm(wiring);
     wiring->microphone_slots = ok ? (int) slots : 0;
-    return ok ? NULL : "PART@0xAA/SLOTS, 1-8 slots";
+    return ok ? NULL : "PART@0xAA/SLOTS, 1-8 slots, not pdm (apdm)";
 }
 
 static const char *key_slot_map(board_audio_wiring_t *wiring, const char *value)
@@ -226,14 +242,36 @@ static const char *key_amplifier_chip(board_audio_wiring_t *wiring, const char *
     return NULL;
 }
 
-static const char *key_amplifier_gpio(board_audio_wiring_t *wiring, const char *value)
+/* `GPIO:LEVEL` with the level 0 or 1. */
+static bool gpio_level_in(const char *value, int *gpio, int *level)
 {
     const char *after;
-    long gpio = 0, level = 0;
-    bool ok = number_in(value, 0, PIN_MAX, &gpio, &after) && *after == ':' && number_in(after + 1, 0, 1, &level, &after) && !*after;
-    wiring->amplifier_expander[0] = '\0';
-    wiring->amplifier_expander_address = 0, wiring->amplifier_pin = (int) gpio, wiring->amplifier_level = (int) level;
-    return ok ? NULL : "GPIO:LEVEL";
+    long pin = 0, high = 0;
+    bool ok = number_in(value, 0, PIN_MAX, &pin, &after) && *after == ':' && number_in(after + 1, 0, 1, &high, &after) && !*after;
+    *gpio = ok ? (int) pin : -1, *level = ok ? (int) high : 0;
+    return ok;
+}
+
+static const char *key_amplifier_gpio(board_audio_wiring_t *wiring, const char *value)
+{
+    wiring->amplifier_expander[0] = '\0', wiring->amplifier_expander_address = 0;
+    return gpio_level_in(value, &wiring->amplifier_pin, &wiring->amplifier_level) ? NULL : "GPIO:LEVEL";
+}
+
+static const char *key_pdm(board_audio_wiring_t *wiring, const char *value)
+{
+    int pins[2];
+    if (!list_in(value, 2, 0, PIN_MAX, pins)) {
+        return "CLK,DIN, GPIO 0-54";
+    }
+    strcpy(wiring->microphone, "pdm");
+    wiring->microphone_slots = 1, wiring->slot_left = 0, wiring->i2s[1] = pins[0], wiring->i2s[4] = pins[1];
+    return NULL;
+}
+
+static const char *key_microphone_power(board_audio_wiring_t *wiring, const char *value)
+{
+    return gpio_level_in(value, &wiring->microphone_power_pin, &wiring->microphone_power_level) ? NULL : "GPIO:LEVEL";
 }
 
 static const char *key_allowed(board_audio_wiring_t *wiring, const char *value)
@@ -256,8 +294,12 @@ static const struct {
 } KEYS[] = {
     {"acodec", key_codec}, {"amic", key_microphone}, {"amicmap", key_slot_map}, {"abus", key_bus}, {"ai2s", key_i2s},
     {"aampc", key_amplifier_chip}, {"aamp", key_amplifier_expander}, {"aampg", key_amplifier_gpio}, {"arate", key_rate}, {"aon", key_allowed},
+    {"apdm", key_pdm}, {"amicpow", key_microphone_power},
 };
-enum { KEY_CODEC, KEY_MICROPHONE, KEY_SLOT_MAP, KEY_BUS, KEY_I2S, KEY_AMPLIFIER_CHIP, KEY_AMPLIFIER_EXPANDER, KEY_AMPLIFIER_GPIO, KEY_RATE, KEY_ALLOWED, KEY_COUNT };
+enum {
+    KEY_CODEC, KEY_MICROPHONE, KEY_SLOT_MAP, KEY_BUS, KEY_I2S, KEY_AMPLIFIER_CHIP, KEY_AMPLIFIER_EXPANDER, KEY_AMPLIFIER_GPIO, KEY_RATE, KEY_ALLOWED,
+    KEY_PDM, KEY_MICROPHONE_POWER, KEY_COUNT
+};
 _Static_assert(sizeof KEYS / sizeof KEYS[0] == KEY_COUNT, "a key without its place");
 
 static int reject(char *reason, size_t size, const char *key, const char *why)
@@ -298,7 +340,7 @@ static int word_take(const char *word, size_t length, board_audio_wiring_t *wiri
 static void wiring_defaults(board_audio_wiring_t *wiring)
 {
     memset(wiring, 0, sizeof *wiring);
-    wiring->slot_left = wiring->slot_right = wiring->slot_reference = wiring->slot_headset = wiring->amplifier_pin = -1;
+    wiring->slot_left = wiring->slot_right = wiring->slot_reference = wiring->slot_headset = wiring->amplifier_pin = wiring->microphone_power_pin = -1;
     wiring->i2c[0] = wiring->i2c[1] = -1;
     for (int pin = 0; pin < 5; pin++) {
         wiring->i2s[pin] = -1;
@@ -306,17 +348,21 @@ static void wiring_defaults(board_audio_wiring_t *wiring)
     wiring->rate_hz = 16000;
 }
 
-/* The I2S lines the parts need are wired, and no GPIO is named twice (a line not wired, -1, may repeat). */
+/* The I2S lines the parts need are wired, and no GPIO is named twice (a line not wired, -1, may repeat); a PDM microphone needs its clock and data only. */
 static const char *pins_problem(const board_audio_wiring_t *wiring, const char **key)
 {
-    int pins[7] = {wiring->i2c[0], wiring->i2c[1], wiring->i2s[0], wiring->i2s[1], wiring->i2s[2], wiring->i2s[3], wiring->i2s[4]};
+    int amplifier_gpio = wiring->amplifier_expander_address ? -1 : wiring->amplifier_pin;
+    int pins[] = {wiring->i2c[0], wiring->i2c[1], wiring->i2s[0], wiring->i2s[1], wiring->i2s[2], wiring->i2s[3], wiring->i2s[4], wiring->microphone_power_pin,
+                  amplifier_gpio};
+    int count = (int) (sizeof pins / sizeof pins[0]);
     *key = "ai2s";
-    if (wiring->i2s[1] < 0 || wiring->i2s[2] < 0 || (wiring->codec[0] && wiring->i2s[3] < 0) || (wiring->microphone[0] && wiring->i2s[4] < 0)) {
+    if (!board_audio_microphone_is_pdm(wiring)
+        && (wiring->i2s[1] < 0 || wiring->i2s[2] < 0 || (wiring->codec[0] && wiring->i2s[3] < 0) || (wiring->microphone[0] && wiring->i2s[4] < 0))) {
         return "a line the parts need is -1";
     }
     *key = "pins";
-    for (int first = 0; first < 7; first++) {
-        for (int second = first + 1; second < 7; second++) {
+    for (int first = 0; first < count; first++) {
+        for (int second = first + 1; second < count; second++) {
             if (pins[first] >= 0 && pins[first] == pins[second]) {
                 return "a GPIO is named twice";
             }
@@ -325,7 +371,18 @@ static const char *pins_problem(const board_audio_wiring_t *wiring, const char *
     return NULL;
 }
 
-/* What the keys together must give: a part to drive, both buses, one amplifier switch, a GPIO named once. NULL when whole, else the key and reason. */
+/* A PDM microphone stands alone, and only it has a power switch: a codec would lose its registers with it. */
+static const char *microphone_problem(const bool *seen, const char **key)
+{
+    *key = "apdm";
+    if (seen[KEY_PDM] && (seen[KEY_CODEC] || seen[KEY_MICROPHONE] || seen[KEY_SLOT_MAP] || seen[KEY_BUS] || seen[KEY_I2S])) {
+        return "it takes no codec, bus or I2S key";
+    }
+    *key = "amicpow";
+    return seen[KEY_MICROPHONE_POWER] && !seen[KEY_PDM] ? "it switches a PDM microphone only" : NULL;
+}
+
+/* What the keys together must give: a part to drive, its buses, one amplifier switch, a GPIO named once. NULL when whole, else the key and reason. */
 static const char *whole_problem(const board_audio_wiring_t *wiring, const bool *seen, const char **key)
 {
     *key = "aamp";
@@ -337,11 +394,15 @@ static const char *whole_problem(const board_audio_wiring_t *wiring, const bool 
         return "a chip without aamp";
     }
     *key = "acodec";
-    if (!seen[KEY_CODEC] && !seen[KEY_MICROPHONE]) {
-        return "neither acodec nor amic";
+    if (!seen[KEY_CODEC] && !seen[KEY_MICROPHONE] && !seen[KEY_PDM]) {
+        return "neither acodec, amic nor apdm";
+    }
+    const char *problem = microphone_problem(seen, key);
+    if (problem) {
+        return problem;
     }
     *key = seen[KEY_BUS] ? "ai2s" : "abus";
-    if (!seen[KEY_BUS] || !seen[KEY_I2S]) {
+    if (!seen[KEY_PDM] && (!seen[KEY_BUS] || !seen[KEY_I2S])) {
         return "missing";
     }
     return pins_problem(wiring, key);

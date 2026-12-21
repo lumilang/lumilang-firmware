@@ -1,10 +1,11 @@
-/* @req AUD-1. See board_audio_esp.h. Not compiled by the host test; the esp32p4 bench app is its tier. */
+/* @req AUD-1 @req AUD-7. See board_audio_esp.h. Not compiled by the host test; the bench app built for esp32p4 and esp32s3 is its tier. */
 #include <stdlib.h>
 
 #include "board_audio_esp.h"
 #include "board_audio_platform.h"
 #include "board_io_i2c.h"
 #include "driver/gpio.h"
+#include "driver/i2s_pdm.h"
 #include "driver/i2s_std.h"
 #include "soc/soc_caps.h"
 #if SOC_I2S_SUPPORTS_TDM
@@ -14,10 +15,13 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 
 static const char *TAG = "board_audio_esp";
 
 #define AUDIO_I2S_PORT I2S_NUM_1   /* the BSP's default (CONFIG_BSP_I2S_NUM); esp_codec_dev is told the port it was given */
+#define PDM_I2S_PORT I2S_NUM_0     /* the only port with a PDM decoder on the chips that have one */
+#define MICROPHONE_POWER_MS 50     /* a switched microphone's start-up: Seeed's reTerminal E recording example waits this long */
 
 typedef struct {
     board_audio_wiring_t        wiring;
@@ -35,6 +39,16 @@ static esp_err_t port_amplifier_set(void *context, bool on)
     bool level = on ? wiring->amplifier_level : !wiring->amplifier_level;
     return wiring->amplifier_expander_address ? board_io_expander_set(port->amplifier_chip, wiring->amplifier_pin, level)
                                               : gpio_set_level((gpio_num_t) wiring->amplifier_pin, level);
+}
+
+static esp_err_t port_microphone_power_set(void *context, bool on)
+{
+    const board_audio_wiring_t *wiring = &((const port_t *) context)->wiring;
+    esp_err_t error = gpio_set_level((gpio_num_t) wiring->microphone_power_pin, on ? wiring->microphone_power_level : !wiring->microphone_power_level);
+    if (error == ESP_OK && on) {
+        vTaskDelay(pdMS_TO_TICKS(MICROPHONE_POWER_MS));
+    }
+    return error;
 }
 
 static const audio_codec_ctrl_if_t *port_control_open(void *context, int address)
@@ -75,6 +89,14 @@ static void port_close(void *context)
     free(port);
 }
 
+/* `gpio` made an output already at `level`: the level is latched first, so a low-enabled switch never starts on. */
+static esp_err_t output_prepare(int gpio, int level)
+{
+    gpio_config_t config = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
+    esp_err_t error = gpio_set_level((gpio_num_t) gpio, (uint32_t) level);
+    return error != ESP_OK ? error : gpio_config(&config);
+}
+
 /* The amplifier's switch made an output and driven off: the expander pin's chip opened unless the panel's is given, else a GPIO. */
 static esp_err_t amplifier_prepare(port_t *port, board_io_expander_handle_t chip)
 {
@@ -83,8 +105,7 @@ static esp_err_t amplifier_prepare(port_t *port, board_io_expander_handle_t chip
         return ESP_OK;
     }
     if (!wiring->amplifier_expander_address) {
-        gpio_config_t config = {.pin_bit_mask = 1ULL << wiring->amplifier_pin, .mode = GPIO_MODE_OUTPUT};
-        return gpio_config(&config);
+        return output_prepare(wiring->amplifier_pin, !wiring->amplifier_level);
     }
     port->amplifier_chip = chip;
     if (chip) {
@@ -95,9 +116,38 @@ static esp_err_t amplifier_prepare(port_t *port, board_io_expander_handle_t chip
                                   &port->amplifier_chip);
 }
 
+/* The microphone's power switch made an output, off. */
+static esp_err_t microphone_power_prepare(const port_t *port)
+{
+    const board_audio_wiring_t *wiring = &port->wiring;
+    return wiring->microphone_power_pin < 0 ? ESP_OK : output_prepare(wiring->microphone_power_pin, !wiring->microphone_power_level);
+}
+
+/* A PDM microphone alone on the PDM port: 16-bit mono, the chip's decoder makes PCM; a chip without one refuses. */
+static esp_err_t pdm_prepare(port_t *port)
+{
+#if SOC_I2S_SUPPORTS_PDM_RX
+    const board_audio_wiring_t *wiring = &port->wiring;
+    i2s_chan_config_t channels = I2S_CHANNEL_DEFAULT_CONFIG(PDM_I2S_PORT, I2S_ROLE_MASTER);
+    esp_err_t error = i2s_new_channel(&channels, NULL, &port->rx);
+    const i2s_pdm_rx_config_t capture = {
+        .clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG((uint32_t) wiring->rate_hz),
+        .slot_cfg = I2S_PDM_RX_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
+        .gpio_cfg = {.clk = (gpio_num_t) wiring->i2s[1], .din = (gpio_num_t) wiring->i2s[4]},
+    };
+    return error != ESP_OK ? error : i2s_channel_init_pdm_rx_mode(port->rx, &capture);
+#else
+    (void) port;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 static esp_err_t i2s_prepare(port_t *port)
 {
     const board_audio_wiring_t *wiring = &port->wiring;
+    if (board_audio_microphone_is_pdm(wiring)) {
+        return pdm_prepare(port);
+    }
     i2s_chan_config_t channels = I2S_CHANNEL_DEFAULT_CONFIG(AUDIO_I2S_PORT, I2S_ROLE_MASTER);
     channels.auto_clear = true;   /* a play that underruns sends silence, not the last buffer over and over */
     esp_err_t error = i2s_new_channel(&channels, wiring->codec[0] ? &port->tx : NULL, wiring->microphone[0] ? &port->rx : NULL);
@@ -134,6 +184,18 @@ static esp_err_t i2s_prepare(port_t *port)
 #endif
 }
 
+/* The lock, the register bus where a part has one, the switches driven off, the I2S channels. */
+static esp_err_t port_prepare(port_t *port, board_io_expander_handle_t amplifier_expander)
+{
+    bool bus_named = port->wiring.i2c[0] >= 0;   /* a PDM microphone alone has no register bus */
+    port->lock = xSemaphoreCreateMutex();
+    port->bus = bus_named ? board_io_i2c_lease(port->wiring.i2c[0], port->wiring.i2c[1], BOARD_IO_I2C_UNFILTERED) : NULL;
+    esp_err_t error = !port->lock ? ESP_ERR_NO_MEM : bus_named && !port->bus ? ESP_ERR_INVALID_STATE : ESP_OK;
+    error = error != ESP_OK ? error : amplifier_prepare(port, amplifier_expander);
+    error = error != ESP_OK ? error : microphone_power_prepare(port);
+    return error != ESP_OK ? error : i2s_prepare(port);
+}
+
 esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander_handle_t amplifier_expander, board_audio_t **out)
 {
     if (!config || !config->wiring || !out) {
@@ -144,12 +206,9 @@ esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander
         return ESP_ERR_NO_MEM;
     }
     port->wiring = *config->wiring;
-    port->lock = xSemaphoreCreateMutex();
-    port->bus = board_io_i2c_lease(port->wiring.i2c[0], port->wiring.i2c[1], BOARD_IO_I2C_UNFILTERED);
-    esp_err_t error = !port->lock ? ESP_ERR_NO_MEM : !port->bus ? ESP_ERR_INVALID_STATE : ESP_OK;
-    error = error != ESP_OK ? error : amplifier_prepare(port, amplifier_expander);
-    error = error != ESP_OK ? error : i2s_prepare(port);
-    audio_codec_i2s_cfg_t i2s = {.port = AUDIO_I2S_PORT, .rx_handle = port->rx, .tx_handle = port->tx};
+    esp_err_t error = port_prepare(port, amplifier_expander);
+    audio_codec_i2s_cfg_t i2s = {.port = board_audio_microphone_is_pdm(&port->wiring) ? PDM_I2S_PORT : AUDIO_I2S_PORT, .rx_handle = port->rx,
+                                 .tx_handle = port->tx};
     const audio_codec_data_if_t *data = error == ESP_OK ? audio_codec_new_i2s_data(&i2s) : NULL;
     error = error == ESP_OK && !data ? ESP_ERR_NO_MEM : error;
     if (error != ESP_OK) {
@@ -158,7 +217,7 @@ esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander
         return error;
     }
     board_audio_platform_t platform = {.context = port, .control_open = port_control_open, .data = data, .amplifier_set = port_amplifier_set,
-                                       .lock = port_lock, .unlock = port_unlock, .close = port_close};
+                                       .microphone_power_set = port_microphone_power_set, .lock = port_lock, .unlock = port_unlock, .close = port_close};
     return board_audio_open_on(config, &platform, out);
 }
 

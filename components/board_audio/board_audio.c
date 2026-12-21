@@ -1,4 +1,4 @@
-/* @req AUD-1 @req AUD-3. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves;
+/* @req AUD-1 @req AUD-3 @req AUD-7. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves;
  * the ES8311's follow the vendor BSPs its rows cite: slave, MCLK when the row wires one, 5 V amplifier. */
 #include <stdlib.h>
 #include <string.h>
@@ -39,11 +39,17 @@ static esp_err_t amplifier_set(board_audio_t *audio, bool on)
     return wiring->amplifier_pin < 0 ? ESP_OK : audio->platform.amplifier_set(audio->platform.context, on);
 }
 
-static esp_codec_dev_handle_t device_new(board_audio_t *audio, esp_codec_dev_type_t type)
+/* The microphone's power switch, where the board has one: off outside capture, so nothing can listen while the layer does not. */
+static esp_err_t microphone_power_set(board_audio_t *audio, bool on)
 {
-    const audio_codec_if_t *part = type == ESP_CODEC_DEV_TYPE_OUT ? audio->codec_part : audio->adc_part;
+    return audio->wiring.microphone_power_pin < 0 ? ESP_OK : audio->platform.microphone_power_set(audio->platform.context, on);
+}
+
+/* A device over `part`; a NULL part is a PDM microphone, whose samples need no register writes. */
+static esp_codec_dev_handle_t device_new(board_audio_t *audio, esp_codec_dev_type_t type, const audio_codec_if_t *part)
+{
     esp_codec_dev_cfg_t config = {.dev_type = type, .codec_if = part, .data_if = audio->platform.data};
-    return part ? esp_codec_dev_new(&config) : NULL;
+    return esp_codec_dev_new(&config);
 }
 
 /* The ES8311 plays and records through one part: a row whose microphone is the codec's own ADC opens it once, for both. */
@@ -73,7 +79,7 @@ static esp_err_t speaker_open(board_audio_t *audio)
         audio->codec_part = es8388 ? es8388_codec_new(&part)
                                    : es8311_new(wiring, audio->codec_control, es8311_shared(wiring) ? ESP_CODEC_DEV_WORK_MODE_BOTH : ESP_CODEC_DEV_WORK_MODE_DAC);
     }
-    audio->speaker = device_new(audio, ESP_CODEC_DEV_TYPE_OUT);
+    audio->speaker = audio->codec_part ? device_new(audio, ESP_CODEC_DEV_TYPE_OUT, audio->codec_part) : NULL;
     return audio->speaker ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
@@ -88,6 +94,10 @@ static esp_codec_dev_sample_info_t capture_format(const board_audio_t *audio)
 static esp_err_t microphones_open(board_audio_t *audio)
 {
     const board_audio_wiring_t *wiring = &audio->wiring;
+    if (board_audio_microphone_is_pdm(wiring)) {
+        audio->microphones = device_new(audio, ESP_CODEC_DEV_TYPE_IN, NULL);
+        return audio->microphones ? ESP_OK : ESP_ERR_NO_MEM;
+    }
     bool es7210 = !strcmp(wiring->microphone, "es7210"), es8311 = !strcmp(wiring->microphone, "es8311");
     if (!es7210 && !es8311) {
         return ESP_ERR_NOT_SUPPORTED;
@@ -101,7 +111,7 @@ static esp_err_t microphones_open(board_audio_t *audio)
             audio->adc_part = es7210 ? es7210_codec_new(&part) : es8311_new(wiring, audio->adc_control, ESP_CODEC_DEV_WORK_MODE_ADC);
         }
     }
-    audio->microphones = device_new(audio, ESP_CODEC_DEV_TYPE_IN);
+    audio->microphones = audio->adc_part ? device_new(audio, ESP_CODEC_DEV_TYPE_IN, audio->adc_part) : NULL;
     esp_codec_dev_sample_info_t format = capture_format(audio);
     /* The driver leaves the ADC configured after creation: one open and close runs its stop sequence, so "off after open" is "off after stop". */
     if (audio->microphones && esp_codec_dev_open(audio->microphones, &format) == ESP_CODEC_DEV_OK) {
@@ -150,6 +160,7 @@ esp_err_t board_audio_open_on(const board_audio_config_t *config, const board_au
     }
     audio->choices = board_audio_privacy_initial(loaded, stored, audio->wiring.allowed_at_start);
     esp_err_t error = amplifier_set(audio, false);   /* the vendor's own init leaves the amplifier on from boot; here it is off until something plays */
+    error = error != ESP_OK ? error : microphone_power_set(audio, false);
     error = error != ESP_OK || !audio->wiring.codec[0] ? error : speaker_open(audio);
     error = error != ESP_OK || !audio->wiring.microphone[0] ? error : microphones_open(audio);
     error = error != ESP_OK || !audio->wiring.microphone[0] ? error : buffers_allocate(audio);
@@ -169,6 +180,7 @@ void board_audio_close(board_audio_t *audio)
     }
     board_audio_capture_stop(audio);
     amplifier_set(audio, false);
+    microphone_power_set(audio, false);
     esp_codec_dev_delete(audio->speaker);
     esp_codec_dev_delete(audio->microphones);
     audio_codec_delete_codec_if(audio->codec_part);
@@ -204,11 +216,13 @@ esp_err_t board_audio_capture_start(board_audio_t *audio)
         esp_codec_dev_sample_info_t format = capture_format(audio);
         board_audio_downsampler_reset(&audio->downsampler);
         indicate(audio, true);   /* before the ADC runs, so the screen never lags the microphones */
-        error = esp_codec_dev_open(audio->microphones, &format) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+        error = microphone_power_set(audio, true);
+        error = error != ESP_OK ? error : esp_codec_dev_open(audio->microphones, &format) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
         if (error == ESP_OK) {
-            esp_codec_dev_set_in_gain(audio->microphones, MICROPHONE_GAIN_DECIBELS);
+            esp_codec_dev_set_in_gain(audio->microphones, MICROPHONE_GAIN_DECIBELS);   /* a PDM microphone has no gain to set: refused, ignored */
             audio->capturing = true;
         } else {
+            microphone_power_set(audio, false);
             indicate(audio, false);
         }
     }
@@ -225,6 +239,7 @@ void board_audio_capture_stop(board_audio_t *audio)
     if (audio->capturing) {
         audio->capturing = false;
         esp_codec_dev_close(audio->microphones);
+        microphone_power_set(audio, false);
         indicate(audio, false);
     }
     audio->platform.unlock(audio->platform.context);

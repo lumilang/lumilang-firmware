@@ -1,4 +1,5 @@
-/* @req AUD-1 @req AUD-3. board_audio over esp_codec_dev's own ES8388, ES8311 and ES7210 drivers on a recorded bus and fake port; `trace` prints the logs held to golden/. */
+/* @req AUD-1 @req AUD-3 @req AUD-7. board_audio over esp_codec_dev's own ES8388, ES8311 and ES7210 drivers, and a PDM microphone, on a recorded bus
+ * and fake port; `trace` prints the logs held to golden/. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,7 +120,7 @@ static int data_format(const audio_codec_data_if_t *interface, esp_codec_dev_typ
     return 0;
 }
 
-static bool amplifier_is_on;
+static bool amplifier_is_on, microphone_powered;
 
 static int data_read(const audio_codec_data_if_t *interface, uint8_t *data, int size)
 {
@@ -174,6 +175,14 @@ static esp_err_t platform_amplifier_set(void *context, bool on)
     return ESP_OK;
 }
 
+static esp_err_t platform_microphone_power_set(void *context, bool on)
+{
+    (void) context;
+    microphone_powered = on;
+    note("microphone power %s", on ? "on" : "off");
+    return ESP_OK;
+}
+
 static void platform_lock(void *context)
 {
     (void) context;
@@ -188,7 +197,8 @@ static board_audio_platform_t platform_new(void)
     fake_data_t *data = calloc(1, sizeof *data);
     data->base = (audio_codec_data_if_t) {data_open, data_is_open, data_enable, data_format, data_read, data_write, data_close};
     return (board_audio_platform_t) {.control_open = platform_control_open, .data = &data->base, .amplifier_set = platform_amplifier_set,
-                                     .lock = platform_lock, .unlock = platform_unlock, .close = platform_close};
+                                     .microphone_power_set = platform_microphone_power_set, .lock = platform_lock, .unlock = platform_unlock,
+                                     .close = platform_close};
 }
 
 static void indicator(void *context, bool capturing)
@@ -203,6 +213,7 @@ static void reset(void)
     trace_length = 0;
     absent_address = closed_count = lock_depth = lock_deepest = controls_opened = 0;
     amplifier_is_on = false;
+    microphone_powered = true;   /* as a board may come up: the layer must switch it off */
 }
 
 static board_audio_t *open_with_store(const board_audio_wiring_t *wiring, const board_audio_privacy_store_t *store, esp_err_t *result)
@@ -435,6 +446,64 @@ static void privacy_cases(void)
     board_audio_close(audio);
 }
 
+/* Start and stop on an open PDM board: the sign, then power, then the decoder in one 16 kHz slot; off in the reverse order. */
+static void pdm_capture_order_check(board_audio_t *audio)
+{
+    size_t opened = trace_length;
+    CHECK(board_audio_capture_start(audio) == ESP_OK && microphone_powered, "capture powers the microphone");
+    size_t indicated = line_find("indicator on", opened), powered = line_find("microphone power on", opened), running = line_find("i2s receive on", opened);
+    CHECK(indicated < powered && powered < running && running != SIZE_MAX, "the sign, then power, then the decoder");
+    CHECK(line_find("i2s receive format 16 bit 1 channels mask 0x1 16000 Hz mclk x0", opened) != SIZE_MAX, "one 16 kHz slot");
+    int16_t block[320];
+    CHECK(board_audio_capture_read(audio, block, 320) == ESP_OK && block[0] == 1000 && block[7] == 1007 && block[319] == 1007, "the one slot as it comes");
+    size_t stopping = trace_length;
+    board_audio_capture_stop(audio);
+    size_t stopped = line_find("i2s receive off", stopping), unpowered = line_find("microphone power off", stopping), dark = line_find("indicator off", stopping);
+    CHECK(stopped < unpowered && unpowered < dark && dark != SIZE_MAX && !microphone_powered, "the decoder, then power, then the sign go off");
+}
+
+/* The reTerminal Sticky's PDM microphone behind its power switch, allowed: power and the decoder follow capture. */
+static void pdm_switched_cases(void)
+{
+    board_audio_wiring_t wiring = *board_audio_for_board("seeed_reterminal_sticky");
+    wiring.allowed_at_start = 1;
+    reset();
+    esp_err_t result;
+    board_audio_t *audio = open_with(&wiring, &result);
+    CHECK(result == ESP_OK && audio, "the PDM microphone opens with no register bus");
+    if (!audio) {
+        return;
+    }
+    CHECK(!microphone_powered && !strncmp(trace, "microphone power off\n", 21), "the microphone is unpowered first thing after open");
+    CHECK(!strstr(trace, "i2c ") && !strstr(trace, "amplifier") && !strstr(trace, "i2s receive on"), "no bus, no amplifier, no decoder after open");
+    pdm_capture_order_check(audio);
+    CHECK(board_audio_play_tone(audio, 440, 20, 40) == ESP_ERR_NOT_SUPPORTED && !microphone_powered, "no speaker to play on, and the microphone stays off");
+    board_audio_capture_start(audio);
+    board_audio_microphone_mute(audio, true);
+    CHECK(!microphone_powered && !board_audio_capture_active(audio), "mute cuts the microphone's power");
+    board_audio_microphone_mute(audio, false);
+    board_audio_capture_start(audio);
+    board_audio_close(audio);
+    CHECK(!microphone_powered && closed_count == 1, "close leaves the microphone unpowered");
+}
+
+/* A PDM microphone with no switch: the layer must never call one. */
+static void pdm_unswitched_cases(void)
+{
+    reset();
+    board_audio_platform_t platform = platform_new();
+    platform.microphone_power_set = NULL;
+    board_audio_wiring_t wiring = *board_audio_for_board("seeed_reterminal_sticky");
+    wiring.allowed_at_start = 1, wiring.microphone_power_pin = -1;
+    board_audio_config_t config = {.wiring = &wiring, .indicator = indicator};
+    board_audio_t *audio = NULL;
+    int16_t block[320];
+    CHECK(board_audio_open_on(&config, &platform, &audio) == ESP_OK && board_audio_capture_start(audio) == ESP_OK
+          && board_audio_capture_read(audio, block, 320) == ESP_OK, "a PDM microphone with no switch captures");
+    board_audio_close(audio);
+    CHECK(!strstr(trace, "microphone power"), "and no switch is touched");
+}
+
 /* A board's row with microphones allowed. */
 static board_audio_wiring_t allowed(const char *board)
 {
@@ -530,4 +599,6 @@ void core_cases(void)
     downsample_cases();
     absent_cases();
     privacy_cases();
+    pdm_switched_cases();
+    pdm_unswitched_cases();
 }

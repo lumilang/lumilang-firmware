@@ -1,4 +1,4 @@
-/* @req AUD-1. The portable half: board row, id lookup, line grammar, tone, chime, TDM pick, 48 to 16 kHz. Host tier only. */
+/* @req AUD-1 @req AUD-7. The portable half: board row, id lookup, line grammar, tone, chime, TDM pick, 48 to 16 kHz. Host tier only. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +23,33 @@ static void id_cases(void)
     memset(long_id, 'a', sizeof long_id - 1);
     long_id[sizeof long_id - 1] = '\0';
     CHECK(!board_audio_for_board(long_id), "an id of any length is safe");
+    CHECK(board_audio_for_board("seeed-reterminal-sticky") && board_audio_for_board("seeed_reterminal_e1001"), "the PDM boards have rows");
+}
+
+/* A PDM row: the microphone alone on `clock` and `data`, its switch on `power` (high on) or none, no bus, no other pin. */
+static void pdm_row_check(const char *board, int clock, int data, int power)
+{
+    const board_audio_wiring_t *row = board_audio_for_board(board);
+    if (!row) {
+        printf("FAIL %s has no row\n", board);
+        failures++;
+        return;
+    }
+    CHECK(board_audio_microphone_is_pdm(row) && !row->codec[0] && row->rate_hz == 16000, "a PDM microphone alone, 16 kHz");
+    CHECK(row->i2s[1] == clock && row->i2s[4] == data, "its clock and data pins");
+    CHECK(row->i2s[0] == -1 && row->i2s[2] == -1 && row->i2s[3] == -1 && row->i2c[0] == -1 && row->i2c[1] == -1, "no other I2S pin, no bus");
+    CHECK(row->microphone_slots == 1 && row->slot_left == 0 && row->slot_right == -1 && row->amplifier_pin == -1, "one slot, no amplifier");
+    CHECK(row->microphone_power_pin == power && row->microphone_power_level == (power >= 0), "the microphone's power switch");
+}
+
+static void pdm_row_cases(void)
+{
+    const board_audio_wiring_t *tab5 = board_audio_for_board("m5stack-tab5");
+    CHECK(tab5 && tab5->microphone_power_pin == -1 && !board_audio_microphone_is_pdm(tab5), "the Tab5's microphones have no switch of their own");
+    pdm_row_check("seeed_reterminal_sticky", 19, 20, 38);
+    pdm_row_check("seeed_reterminal_e1001", 42, 41, 38);
+    const board_audio_wiring_t *crowpanel = board_audio_for_board("elecrow_crowpanel_101_p4");
+    CHECK(crowpanel && !board_audio_microphone_is_pdm(crowpanel), "the CrowPanel's row is V2.0's codec, not V1.x's PDM microphone");
 }
 
 static void row_cases(void)
@@ -65,6 +92,13 @@ static void speaker_only_row_cases(void)
 static void row_line(const board_audio_wiring_t *row, char *line, size_t size)
 {
     size_t used = 0;
+    if (board_audio_microphone_is_pdm(row)) {
+        used = (size_t) snprintf(line, size, "apdm=%d,%d arate=%d", row->i2s[1], row->i2s[4], row->rate_hz);
+        if (row->microphone_power_pin >= 0) {
+            snprintf(line + used, size - used, " amicpow=%d:%d", row->microphone_power_pin, row->microphone_power_level);
+        }
+        return;
+    }
     if (row->codec[0]) {
         used += (size_t) snprintf(line + used, size - used, "acodec=%s@0x%02x ", row->codec, row->codec_address);
     }
@@ -100,6 +134,19 @@ static void every_row_cases(void)
         }
     }
     CHECK(rows >= 16, "the Tab5 and the ES8311 boards have rows");
+}
+
+/* Every line in `lines` is refused, with a reason. */
+static void refused_check(const char *const *lines, size_t count)
+{
+    board_audio_wiring_t wiring;
+    char reason[BOARD_AUDIO_REASON_MAX];
+    for (size_t row_index = 0; row_index < count; row_index++) {
+        char what[160];
+        snprintf(what, sizeof what, "refused: \"%s\"", lines[row_index]);
+        reason[0] = '\0';
+        CHECK(board_audio_line_parse(lines[row_index], &wiring, reason, sizeof reason) == -1 && reason[0], what);
+    }
 }
 
 static void line_cases(void)
@@ -163,16 +210,37 @@ static void refused_cases(void)
         "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,-2", "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,-10",    /* only -1 is no line */
         "acodec=es8311@0x18 abus=-1,7 ai2s=12,13,15,16,14",                                                       /* an I2C line is always wired */
     };
-    for (size_t row_index = 0; row_index < sizeof REFUSED / sizeof REFUSED[0]; row_index++) {
-        char what[160];
-        snprintf(what, sizeof what, "refused: \"%s\"", REFUSED[row_index]);
-        reason[0] = '\0';
-        CHECK(board_audio_line_parse(REFUSED[row_index], &wiring, reason, sizeof reason) == -1 && reason[0], what);
-    }
+    refused_check(REFUSED, sizeof REFUSED / sizeof REFUSED[0]);
     char over[400];
     memset(over, 'a', sizeof over - 1);
     over[sizeof over - 1] = '\0';
     CHECK(board_audio_line_parse(over, &wiring, reason, sizeof reason) == -1, "a line over 255 characters is refused");
+}
+
+static void pdm_line_cases(void)
+{
+    board_audio_wiring_t wiring;
+    char reason[BOARD_AUDIO_REASON_MAX];
+    const board_audio_wiring_t *row;
+    static const struct {
+        const char *line, *board;
+    } PDM_LINES[] = {{"apdm=19,20 amicpow=38:1", "seeed_reterminal_sticky"}, {"amicpow=38:1 apdm=42,41", "seeed_reterminal_e1001"}};
+    for (size_t line_index = 0; line_index < sizeof PDM_LINES / sizeof PDM_LINES[0]; line_index++) {
+        char what[96];
+        snprintf(what, sizeof what, "\"%s\" is the row of %s", PDM_LINES[line_index].line, PDM_LINES[line_index].board);
+        row = board_audio_for_board(PDM_LINES[line_index].board);
+        CHECK(board_audio_line_parse(PDM_LINES[line_index].line, &wiring, reason, sizeof reason) == 0 && row && !memcmp(&wiring, row, sizeof wiring), what);
+    }
+    CHECK(board_audio_line_parse("apdm=19,20 amicpow=5:0", &wiring, reason, sizeof reason) == 0 && wiring.microphone_power_pin == 5
+          && wiring.microphone_power_level == 0, "a switch low on");
+    static const char *const REFUSED[] = {
+        "apdm=19,20 acodec=es8388@0x10", "apdm=19,20 abus=31,32", "apdm=19,20 ai2s=30,27,29,26,28", "apdm=19,20 amic=es7210@0x40/4",   /* PDM with another part */
+        "apdm=19,20 amicpow=20:1", "apdm=19,19", "apdm=19,55", "apdm=19", "apdm=19,20 amicpow=38:2", "apdm=19,20 amicpow=38",            /* pins, levels */
+        "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 amicpow=38:1",                                          /* a switch with no microphone */
+        "amic=es7210@0x40/4 amicmap=0,2,1,3 abus=31,32 ai2s=30,27,29,26,28 amicpow=5:0",                            /* a switch under a codec's ADC */
+        "amic=pdm@0x40/4 amicmap=0,2,1,3 abus=31,32 ai2s=30,27,29,26,28", "apdm=19,20 amicpow=38:1 aampg=38:1",     /* pdm as a part name, a shared switch */
+    };
+    refused_check(REFUSED, sizeof REFUSED / sizeof REFUSED[0]);
 }
 
 static int zero_crossings(const int16_t *samples, size_t count)
@@ -295,8 +363,8 @@ static void privacy_cases(void)
           "no event while off or muted");
 }
 
-/* `row-equals-line LINE`: exit 0 when the line parses to the Tab5's row (how the board file is held to it); `rows`: each row's id and line;
- * `trace NAME`: the golden scenario's log. */
+/* `row-equals-line LINE [BOARD]`: exit 0 when the line parses to the row of BOARD, the Tab5 by default (how a board file is held to it); `rows`:
+ * each row's id and line; `trace NAME`: the golden scenario's log. */
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "rows")) {
@@ -307,10 +375,10 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    if (argc == 3 && !strcmp(argv[1], "row-equals-line")) {
+    if ((argc == 3 || argc == 4) && !strcmp(argv[1], "row-equals-line")) {
         board_audio_wiring_t wiring;
         char reason[BOARD_AUDIO_REASON_MAX] = "";
-        const board_audio_wiring_t *row = board_audio_for_board("m5stack-tab5");
+        const board_audio_wiring_t *row = board_audio_for_board(argc == 4 ? argv[3] : "m5stack-tab5");
         if (board_audio_line_parse(argv[2], &wiring, reason, sizeof reason)) {
             printf("the board file's line is refused: %s\n", reason);
             return 1;
@@ -322,10 +390,12 @@ int main(int argc, char **argv)
     }
     id_cases();
     row_cases();
+    pdm_row_cases();
     es8311_row_cases();
     speaker_only_row_cases();
     every_row_cases();
     line_cases();
+    pdm_line_cases();
     es8311_line_cases();
     refused_cases();
     tone_cases();
