@@ -67,7 +67,8 @@ RATCHETS = "ratchets"   # the cap file's ledger of those lowerings, one entry a 
 CAP_FILE = ROOT / CAP_PATH
 COMMENT_LIMIT = 60000      # GitHub refuses a comment past 65536 characters
 SKIPPED = "CI-9: the diff reaches nothing this image reads, so its leg did not build it"
-NO_FIGURES = "its leg left no figures: the build or the measure failed, or the job was cancelled"
+NO_FIGURES = "its leg left no figures file: the job was cancelled or timed out, or its upload failed"
+LEG_REASONS = ("not built:", "the measure failed:")   # a leg's own reason for a set it has no figures of (tools/sizefigures.py collect)
 NO_MAIN_FIGURE = "main has no published figures for this image"
 NO_MAIN_CODE = "main's published figures for this image carry no code totals yet: main publishes them from its first run after the code ceiling lands, then rerun the `size report` job"
 NO_CAP = f"{CAP_PATH} holds no cap for this image"
@@ -89,6 +90,20 @@ def load_figures(directory, absent=""):
         skipped += data.get("skipped", "").split()
         records += data.get("records", [])
     return measured, [chip for chip in skipped if chip not in measured], records
+
+
+def leg_reasons(directory):
+    """{chip: why} of the sets a leg's file names without figures (tools/sizefigures.py collect's `unmeasured`)."""
+    reasons = {}
+    for path in sorted(Path(directory).glob("*.json")) if directory and Path(directory).is_dir() else []:
+        reasons.update(json.loads(path.read_text()).get("unmeasured", {}))
+    return reasons
+
+
+def with_leg_reasons(report, reasons):
+    """The report with each chip it found no figures for carrying its leg's own reason, when the leg gave one."""
+    report["not_measured"].update({chip: why for chip, why in reasons.items() if report["not_measured"].get(chip) == NO_FIGURES})
+    return report
 
 
 def carry(figures, carried, sha):
@@ -464,7 +479,7 @@ def gate(report, labels, body):
     """(problems, loud): the ceiling rule on the totals, and a chip whose figures or cap are missing."""
     problems, loud = cap_check(cap_rows(report), labels, body)
     problems += ratchet_check(report)[0] if report.get("base_branch") in (None, "main") else []   # prgate asks it of a PR into main alone
-    problems += [f"{chip}: {why}" for chip, why in report["not_measured"].items() if why in (NO_FIGURES, NO_CAP)]
+    problems += [f"{chip}: {why}" for chip, why in report["not_measured"].items() if why in (NO_FIGURES, NO_CAP) or why.startswith(LEG_REASONS)]
     return problems, loud
 
 
@@ -627,7 +642,7 @@ def rest_client():
 def command_report(arguments):
     main = json.loads(Path(arguments.main).read_text()) if arguments.main and Path(arguments.main).is_file() else None
     figures, carried_notes = carry(load_figures(arguments.figures, arguments.absent), load_figures(arguments.carried), arguments.carried_from)
-    report = build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0])
+    report = with_leg_reasons(build_report(figures, main, arguments.head, arguments.base, caps=read_cap(arguments.cap)[0]), leg_reasons(arguments.figures))
     api = repository = None
     labels, body = [], ""
     if arguments.pr:
@@ -1003,6 +1018,10 @@ def selftest_report():
          and not any(row["chip"] == "esp32p4" for row in report["changes"])),
         ("a skipped leg says why", report["not_measured"]["esp32c3-4mb"] == SKIPPED),
         ("a leg with no figures says so", report["not_measured"]["esp32-4mb"] == NO_FIGURES),
+        ("a leg's own reason replaces the generic one, and is a problem like it",
+         with_leg_reasons(build_report(([], [], []), None, HEAD, BASE, ["esp32-4mb", "esp32s3"], SELF_CAPS), {"esp32-4mb": "not built: CI-9: logic"})["not_measured"]
+         == {"esp32-4mb": "not built: CI-9: logic", "esp32s3": NO_FIGURES}
+         and gate({"not_measured": {"esp32-4mb": "not built: CI-9: logic"}, "cap": []}, [], "")[0] == ["esp32-4mb: not built: CI-9: logic"]),
         ("a leg the pull request's matrix left out is skipped, not missing",
          load_figures(None, "esp32-4mb esp32s3") == ([], ["esp32-4mb", "esp32s3"], [])),
         ("a skipped chip takes the figures of the run Layer B reused the panel job from, and a note names that head",

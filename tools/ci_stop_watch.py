@@ -4,7 +4,9 @@
     nohup python3 tools/ci_stop_watch.py >/dev/null 2>&1 &    from a step (.github/actions/stop-on-red); returns at once
 
 It polls this run attempt's jobs ($JOBS_URL, $GH_TOKEN). On a pull request it stops at the first red step (or stepless red job) of
-a job a required check reads (REQUIRED, AWAITED), unless that step is this job's own: the red job runs on and names every red step.
+a job a required check reads (REQUIRED, AWAITED), unless that step is this job's own: the red job runs on and names every red step. A panel
+leg stops only for logic or validate (PANEL_STOPS), as build.yml states: its size figures are its own result, and a red probe, OS shard
+or sibling leg (a chip's budget step) must not cost the other chips theirs.
 Elsewhere only the OS jobs watch (LEGACY_JOBS), and only for logic or validate ending failed, cancelled or timed out: main's panel legs
 publish the size figures every pull request compares with, so they always run to the end.
 Once it stops, it writes the reason to $RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each
@@ -27,6 +29,7 @@ LEGACY_JOBS = ("os-e2e", "os-e2e-web")   # off a pull request, these alone stop,
 POLL_SECONDS = 30   # the token's 5,000 reads an hour are shared by every job of every run
 FAILED = {"failure", "cancelled", "timed_out"}
 SPARE = ("ci-trees", "ci9-stop", "ci_stop.py red")
+PANEL_STOPS = (LOGIC, VALIDATE)   # the only jobs a panel leg stops for on a pull request (CAP-9)
 GROUP = "Parallel group"   # the block's own row in the jobs API; its members are rows of their own
 
 
@@ -57,9 +60,9 @@ def first_red(jobs):
     return min(reds) if reds else None
 
 
-def pull_request_verdict(jobs, runner):
-    """The reason to stop: the run's first red required step, unless it is this runner's own job's."""
-    red = first_red(jobs)
+def pull_request_verdict(jobs, runner, only=None):
+    """The reason to stop: the run's first red required step (of the jobs `only` names, when given), unless it is this runner's own job's."""
+    red = first_red([job for job in jobs if only is None or str(job.get("name")).split(":")[0] in only])
     if red is None or (runner and red[3] == runner):
         return None
     step = (red[2] or "the job").replace(", ", "; ")   # announcement() splits causes at ", "
@@ -69,8 +72,8 @@ def pull_request_verdict(jobs, runner):
 def judge(environ=os.environ):
     """The verdict this job's `watch` applies, or None when this job does not stop on this event."""
     if environ.get("GITHUB_EVENT_NAME") == "pull_request":
-        runner = environ.get("RUNNER_NAME", "")
-        return lambda jobs: pull_request_verdict(jobs, runner)
+        runner, only = environ.get("RUNNER_NAME", ""), PANEL_STOPS if environ.get("GITHUB_JOB") == "panel" else None
+        return lambda jobs: pull_request_verdict(jobs, runner, only)
     return verdict if environ.get("GITHUB_JOB") in LEGACY_JOBS else None
 
 

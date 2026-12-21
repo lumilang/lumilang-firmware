@@ -514,9 +514,21 @@ def selftest_pull_request(check):
           and ci_stop_watch.pause("12") == 120 and ci_stop_watch.pause(None) == ci_stop_watch.POLL_SECONDS
           and limited_pause(denied) == 0 and limited_pause(OSError("blip")) == 0
           and limited_pause(urllib.error.HTTPError("u", 429, "slow down", {"Retry-After": "Wed, 09 Dec 2026 18:00:00 GMT"}, None)) == 120)
+    selftest_panel_legs(check, job, jobs[0])
     comma = [job("probe (esp32)", "r6", ("Build, then merge", "failure", "08:00"))]
     check("a step name with a comma still names its job alone", announcement(pull_request_verdict(comma, "r1"))
           == "::error::cancelled because probe (esp32) failed first (CI-9 stop)\n")
+
+
+def selftest_panel_legs(check, job, logic):
+    """A panel leg stops only for logic or validate, never for a probe, an OS shard or another leg: its size figures are its own (CAP-9)."""
+    budget = job("panel app (esp32s3)", "r7", ("Flash, internal RAM and LVGL held to their baselines", "failure", "08:00"))
+    shard = job("the OS, booted on a host: the host renderer (shard 4)", "r8", ("The dev Python session on the host", "failure", "07:00"))
+    leg = ci_stop_watch.judge({"GITHUB_EVENT_NAME": "pull_request", "RUNNER_NAME": "r4", "GITHUB_JOB": "panel"})
+    other = ci_stop_watch.judge({"GITHUB_EVENT_NAME": "pull_request", "RUNNER_NAME": "r4", "GITHUB_JOB": "logic"})
+    check("a panel leg stops for no sibling leg's or OS shard's red step, so every chip keeps its size figures, but still for logic or validate",
+          leg([budget, shard]) is None and leg([budget, shard, logic]) == f"{LOGIC}: part 2: names: failure"
+          and other([budget, shard]) == "the OS, booted on a host: the host renderer (shard 4): The dev Python session on the host: failure")
 
 
 def selftest_await(check):
