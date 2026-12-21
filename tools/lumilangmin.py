@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """lumilangmin - LumiLang-minimal: what the LumiLang engine and the LVGL it needs cost alone, per chip. @req MEA-22
 
-    python3 tools/lumilangmin.py measure [--chip esp32c3 esp32s3] [--arm shipped size] [--link-only] [--out FILE] [--details FILE] [--picture DIR]
+    python3 tools/lumilangmin.py measure [--chip esp32c3 esp32s3] [--arm shipped size ha] [--link-only] [--out FILE] [--details FILE] [--picture DIR]
     python3 tools/lumilangmin.py parts [--chip esp32c3]      what each part costs: the minimal image with that part alone kept
     python3 tools/lumilangmin.py check [--pictures DIR]      [host] lumilang/test_minimal.py: the minimal engine draws the document as the
                                                           full engine does; DIR holds pictures of measure --picture to hold to it too
@@ -11,12 +11,14 @@ The image is lumilang/minimal: the engine with every optional part out (LUMILANG
 with every capability off and no face of its own, and a program that holds a stub display and the document
 lumilang/minimal/minimal.lumi.json (two labels, two buttons) in flash. Nothing of the panel firmware is linked or counted.
 
-`measure` builds it twice per chip, with the optimisation the chip's shipped image sets (`shipped`: esp32c3-4mb -Os,
-esp32s3-4mb -O2 with lumilang.c's cold code -Os) and with -Os (`size`), and prints three records per chip:
+`measure` builds it three times per chip: with the optimisation the chip's shipped image sets (`shipped`: esp32c3-4mb -Os,
+esp32s3-4mb -O2 with lumilang.c's cold code -Os), with -Os (`size`), and as the Home Assistant cards build (`ha`: the shipped
+optimisation with the parts HOME_ASSISTANT_CARDS keeps), and prints four records per chip:
 
   minimal_flash       LumiLang + LVGL flash [chip link], shipped optimisation: code, read-only data and initialised data of
                       LumiLang's and LVGL's objects in the linked image (tools/lumilangcensus.py, tools/lvglcensus.py)
   minimal_flash_size  the same at -Os
+  minimal_flash_ha    the same for the Home Assistant cards build
   minimal_ram         RAM the document needs [QEMU, 480x480]: LumiLang's and LVGL's .bss and .data in the map (the pool's
                       own block left out), plus the LVGL pool's peak, plus the peak of the heap LumiLang takes
 
@@ -58,8 +60,15 @@ CHIPS = {
     "esp32s3": {"fragments": ["panel/sdkconfig.defaults", "panel/sdkconfig.psram", "panel/sdkconfig.esp32s3-4mb"],
                 "qemu": ("qemu-xtensa", "qemu-system-xtensa", ["-M", "esp32s3", "-m", "8M"])},
 }
-ARMS = {"shipped": [], "size": ["lumilang/minimal/sdkconfig.size"], "perf": ["lumilang/minimal/sdkconfig.perf"]}
+ARMS = {"shipped": [], "size": ["lumilang/minimal/sdkconfig.size"], "perf": ["lumilang/minimal/sdkconfig.perf"], "ha": []}
 MINIMAL_PARTS = {"LUMILANG_PARTS": "LUMILANG_MINIMAL=1", "PANEL_FILL": "0", "PANEL_SHADOW": "0", "PANEL_EPAPER": "0"}
+# The parts every lumilang/examples/ha_widgets* variant needs to draw as the full engine does [host, still and after a tap and a drag].
+HOME_ASSISTANT_CARDS = {"LUMILANG_PARTS": "LUMILANG_MINIMAL=1 LUMILANG_SHAPES=1 LUMILANG_LINES=0 LUMILANG_SHAPE_TEXT=0 LUMILANG_IMAGES=1 LUMILANG_DRAG=1 "
+                                          "LUMILANG_DRAG_POLAR=0 LUMILANG_DRAG_FLING=0 LUMILANG_DRAG_SPRING=0 LUMILANG_DRAG_THRESHOLD=0 LUMILANG_DRAG_EASE=0 "
+                                          "LUMILANG_TIMED=1 LUMILANG_EASE=1 LUMILANG_FACE_NUMERAL_44=1 LUMILANG_FACE_MONTSERRAT_14=0 LUMILANG_FACE_TITLE_22=1 "
+                                          "LUMILANG_FACE_BODY_17=1 LUMILANG_FACE_LABEL_14=1 LUMILANG_SCROLL=1 LUMILANG_GRID=1 LUMILANG_DOC_LAYERS=1 LUMILANG_COMPONENTS=1",
+                        "PANEL_FILL": "1"}
+ARM_PARTS = {"ha": HOME_ASSISTANT_CARDS}   # an arm that keeps parts: the shipped optimisation, its own parts
 # Each part `parts` keeps alone in the minimal image: its name, the environment that keeps it, the LVGL fragment it needs.
 PART_ARMS = {
     "shapes, lines, polygons, paths, flows, routes, 3D scenes": {"LUMILANG_PARTS": "LUMILANG_MINIMAL=1 LUMILANG_SHAPES=1"},
@@ -94,7 +103,9 @@ def idf(script, environment=None, log=None):
 def build(chip, arm, parts=None, name=None, faces=False, engine="minimal"):
     """The image of `chip` at `arm`, linked from clean settings; `parts` is the environment that names the engine's parts,
     and engine "full" keeps every part and LVGL's faces, as a shipped image's engine is built."""
-    environment = dict(MINIMAL_PARTS, **(parts or {})) if engine == "minimal" else {}
+    if engine != "minimal" and arm in ARM_PARTS:
+        raise Refused(f"the {arm} arm keeps parts of the minimal engine: the full engine has every part")
+    environment = dict(MINIMAL_PARTS, **(parts or ARM_PARTS.get(arm) or {})) if engine == "minimal" else {}
     lean = not faces and engine == "minimal"
     fragments = (CHIPS[chip]["fragments"] + ["lumilang/minimal/sdkconfig.minimal"]
                  + ["lumilang/minimal/sdkconfig.parts-off"] * lean + ARMS[arm])
@@ -249,7 +260,7 @@ FLASH_PARTS = (("lumilang_code", "LumiLang code"), ("lumilang_data", "LumiLang d
 def records_of(chip, found):
     """The three records of one chip and their parts; the RAM record is the shipped arm's, absent from a link-only measure."""
     rows = []
-    for metric, arm in (("minimal_flash", "shipped"), ("minimal_flash_size", "size")):
+    for metric, arm in (("minimal_flash", "shipped"), ("minimal_flash_size", "size"), ("minimal_flash_ha", "ha")):
         if arm in found:
             rows += sizerecords.part_records(chip, metric, {title: found[arm]["flash"][key] for key, title in FLASH_PARTS})
     for metric, arm in (("minimal_ram", "shipped"), ("minimal_ram_size", "size")):
@@ -276,15 +287,16 @@ def write_png(path, rows):
 
 
 def headline(records):
-    return [row for row in records if "part" not in row and row["metric"] in ("minimal_flash", "minimal_flash_size", "minimal_ram")]
+    return [row for row in records if "part" not in row and row["metric"] in ("minimal_flash", "minimal_flash_size", "minimal_flash_ha", "minimal_ram")]
 
 
 def command_measure(arguments):
     if arguments.link_only and arguments.picture:
         raise Refused("--link-only boots nothing, so it draws no picture")
     records, details = [], {}
+    arms = [arm for arm in arguments.arm if arguments.engine == "minimal" or arm not in ARM_PARTS]   # the full engine keeps every part
     for chip in arguments.chip:
-        details[chip] = measure_chip(chip, arguments.arm, arguments.picture, arguments.engine, arguments.link_only)
+        details[chip] = measure_chip(chip, arms, arguments.picture, arguments.engine, arguments.link_only)
         records += records_of(chip, details[chip])
     if arguments.out and arguments.engine != "minimal":
         raise Refused("--out is the minimal engine's records: the full engine's figures go to --details")
@@ -328,12 +340,16 @@ def selftest():
              "size": {"flash": {"lumilang_code": 90, "lumilang_data": 20, "lumilang_faces": 7, "lvgl_code": 40, "lvgl_data": 5, "lvgl_faces": 0},
                       "ram": {"lumilang_static": 10, "lvgl_static": 20, "pool_peak": 30, "lumilang_heap_internal": 41, "lumilang_heap_external": 0}}}
     totals = {row["metric"]: row["head"] for row in headline(records_of("esp32c3", found))}
-    linked = {"shipped": {"flash": found["shipped"]["flash"]}}
+    linked = {"shipped": {"flash": found["shipped"]["flash"]}, "ha": {"flash": dict(found["shipped"]["flash"], lumilang_code=300)}}
     link_only = {row["metric"]: row["head"] for row in headline(records_of("esp32c3", linked))}
+    header = (ROOT / "lumilang" / "engine" / "lumilang_parts.h").read_text()
+    flags = set(re.findall(r"^#ifndef (LUMILANG_[A-Z0-9_]+)$", header, re.M))
+    named = [word.split("=")[0] for word in HOME_ASSISTANT_CARDS["LUMILANG_PARTS"].split()]
     rows = {1: row_pixels(2, " f800*2 1f*1")}
     cases = [
         ("the three records are the sums of their parts", totals == {"minimal_flash": 182, "minimal_flash_size": 162, "minimal_ram": 100}),
-        ("a link-only measure is the shipped flash record alone", link_only == {"minimal_flash": 182}),
+        ("a link-only measure is the shipped flash record and the ha arm's", link_only == {"minimal_flash": 182, "minimal_flash_ha": 382}),
+        ("every part the ha arm names is a flag of lumilang_parts.h", bool(named) and set(named) <= flags),
         ("a row of runs is its pixels, from its first column", rows[1] == [0, 0, 0xF800, 0xF800, 0x1F]),
         ("a .bss section is RAM, a .rodata one is not", bool(RAM_SECTION.match(".bss.s_tree")) and not RAM_SECTION.match(".rodata.CHAIN")),
         ("a face is told from the engine's code", bool(FACE.match("hearth_caption_12.c")) and not FACE.match("lumilang_fonts.c")),
@@ -348,8 +364,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     measure = commands.add_parser("measure")
     measure.add_argument("--chip", nargs="+", choices=sorted(CHIPS), default=sorted(CHIPS))
-    measure.add_argument("--arm", nargs="+", choices=sorted(ARMS), default=["shipped", "size"],
-                         help="perf (-O2 on a chip that ships -Os) has no record: its figures are in --details")
+    measure.add_argument("--arm", nargs="+", choices=sorted(ARMS), default=["shipped", "size", "ha"],
+                         help="perf (-O2 on a chip that ships -Os) has no record: its figures are in --details; ha is the Home Assistant cards build")
     measure.add_argument("--out", help="the records, for the size report")
     measure.add_argument("--details", help="every figure of every arm, as JSON")
     measure.add_argument("--picture", help="a directory for the picture QEMU drew, per chip and arm")

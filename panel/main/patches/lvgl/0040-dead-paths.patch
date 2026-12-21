@@ -1,0 +1,149 @@
+lvgl 9.6: three paths no LumiLang face or caller reaches leave the build with their flags
+
+LUMILANG_LV_NO_STATIC_GLYPHS: the raw A8 branch of lv_draw_sw_letter.c is not compiled; a static 8 bpp face (in LVGL only
+montserrat_14_aligned, which no image enables) draws through get_glyph_bitmap's copy instead, to the same pixels.
+LUMILANG_LV_NO_KERN_PAIRS: every face kerns by classes or not at all (lumilang/test_faces.py holds it), so get_kern_value()'s
+pair search and its two compare functions are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if a pair face is drawn.
+LUMILANG_LV_NO_ANIM_VSYNC: nothing calls lv_anim_enable_vsync_mode(), so animations always run on their timer and the vsync
+registration arms of lv_anim.c are not compiled. Unset, nothing differs. Not reported upstream (LVGL flash).
+
+--- a/src/draw/sw/lv_draw_sw_letter.c
++++ b/src/draw/sw/lv_draw_sw_letter.c
+@@ -143,8 +143,12 @@ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_task_t * t, lv_draw_gly
+                     if(glyph_draw_dsc->rotation % 3600 == 0 && glyph_draw_dsc->format != LV_FONT_GLYPH_FORMAT_IMAGE) {
+                         lv_area_t mask_area = *glyph_draw_dsc->letter_coords;
+ 
++#if defined(LUMILANG_LV_NO_STATIC_GLYPHS) && LUMILANG_LV_NO_STATIC_GLYPHS
++                        if(0) {   /*LumiLang: a static A8 face draws through the copy below, to the same pixels*/
++#else
+                         if(lv_font_has_static_bitmap_internal(glyph_draw_dsc->g->resolved_font) &&
+                            glyph_draw_dsc->g->format == LV_FONT_GLYPH_FORMAT_A8) {
++#endif
+                             glyph_draw_dsc->g->req_raw_bitmap = 1;
+                             const void * bitmap = lv_font_get_glyph_static_bitmap_internal(glyph_draw_dsc->g);
+                             lv_draw_sw_blend_dsc_t blend_dsc;
+--- a/src/font/fmt_txt/lv_font_fmt_txt.c
++++ b/src/font/fmt_txt/lv_font_fmt_txt.c
+@@ -32,8 +32,10 @@ typedef struct {
+ static uint32_t get_glyph_dsc_id(const lv_font_t * font, uint32_t letter);
+ static int8_t get_kern_value(const lv_font_t * font, uint32_t gid_left, uint32_t gid_right);
+ static int unicode_list_compare(const void * ref, const void * element);
++#if !(defined(LUMILANG_LV_NO_KERN_PAIRS) && LUMILANG_LV_NO_KERN_PAIRS)
+ static int kern_pair_8_compare(const void * ref, const void * element);
+ static int kern_pair_16_compare(const void * ref, const void * element);
++#endif
+ static const uint8_t * glyph_bitmap_acquire(lv_font_fmt_txt_dsc_t * fdsc,
+                                             const lv_font_fmt_txt_glyph_dsc_t * gdsc, uint32_t gid);
+ static void glyph_bitmap_release(lv_font_fmt_txt_dsc_t * fdsc);
+@@ -415,6 +417,13 @@ static int8_t get_kern_value(const lv_font_t * font, uint32_t gid_left, uint32_t
+ 
+     int8_t value = 0;
+ 
++#if defined(LUMILANG_LV_NO_KERN_PAIRS) && LUMILANG_LV_NO_KERN_PAIRS
++    /*LumiLang: every face kerns by classes or not at all (lumilang/test_faces.py)*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(fdsc->kern_classes != 0, "a face that kerns by pairs was drawn (LUMILANG_LV_NO_KERN_PAIRS)");
++#endif
++    {
++#else
+     if(fdsc->kern_classes == 0) {
+         /*Kern pairs*/
+         const lv_font_fmt_txt_kern_pair_t * kdsc = fdsc->kern_dsc;
+@@ -450,6 +459,7 @@ static int8_t get_kern_value(const lv_font_t * font, uint32_t gid_left, uint32_t
+         }
+     }
+     else {
++#endif
+         /*Kern classes*/
+         const lv_font_fmt_txt_kern_classes_t * kdsc = fdsc->kern_dsc;
+         uint8_t left_class = kdsc->left_class_mapping[gid_left];
+@@ -465,6 +475,7 @@ static int8_t get_kern_value(const lv_font_t * font, uint32_t gid_left, uint32_t
+     return value;
+ }
+ 
++#if !(defined(LUMILANG_LV_NO_KERN_PAIRS) && LUMILANG_LV_NO_KERN_PAIRS)
+ static int kern_pair_8_compare(const void * ref, const void * element)
+ {
+     LV_ASSERT(ref != NULL);
+@@ -488,6 +499,7 @@ static int kern_pair_16_compare(const void * ref, const void * element)
+     if(ref16_p->gid_left != element16_p[0]) return ref16_p->gid_left - element16_p[0];
+     else return ref16_p->gid_right - element16_p[1];
+ }
++#endif
+ 
+ #if LV_USE_FONT_COMPRESSED
+ 
+--- a/src/misc/lv_anim.c
++++ b/src/misc/lv_anim.c
+@@ -34,7 +34,9 @@
+  *  STATIC PROTOTYPES
+  **********************/
+ static void anim_timer(lv_timer_t * param);
++#if !(defined(LUMILANG_LV_NO_ANIM_VSYNC) && LUMILANG_LV_NO_ANIM_VSYNC)
+ static void anim_vsync_event(lv_event_t * e);
++#endif
+ static void anim_mark_list_change(void);
+ static void anim_completed_handler(lv_anim_t * a);
+ static int32_t lv_anim_path_cubic_bezier(const lv_anim_t * a, int32_t x1,
+@@ -77,6 +79,13 @@ void lv_anim_core_deinit(void)
+ 
+ void lv_anim_enable_vsync_mode(bool enable)
+ {
++#if defined(LUMILANG_LV_NO_ANIM_VSYNC) && LUMILANG_LV_NO_ANIM_VSYNC
++    /*LumiLang: animations run on their timer, which nothing stops; asked anyway, they stay on it*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(!enable, "vsync mode was asked of a build without it (LUMILANG_LV_NO_ANIM_VSYNC)");
++#endif
++    LV_UNUSED(enable);
++#else
+     if(enable) {
+         /* Remove animation timer, use vsync instead */
+         if(state.timer) {
+@@ -97,6 +106,7 @@ void lv_anim_enable_vsync_mode(bool enable)
+     }
+ 
+     anim_mark_list_change();
++#endif
+ }
+ 
+ void lv_anim_init(lv_anim_t * a)
+@@ -761,11 +771,13 @@ static void anim_completed_handler(lv_anim_t * a)
+     }
+ }
+ 
++#if !(defined(LUMILANG_LV_NO_ANIM_VSYNC) && LUMILANG_LV_NO_ANIM_VSYNC)
+ static void anim_vsync_event(lv_event_t * e)
+ {
+     LV_UNUSED(e);
+     anim_timer(NULL);
+ }
++#endif
+ 
+ static void anim_mark_list_change(void)
+ {
+@@ -776,10 +788,12 @@ static void anim_mark_list_change(void)
+             return;
+         }
+ 
++#if !(defined(LUMILANG_LV_NO_ANIM_VSYNC) && LUMILANG_LV_NO_ANIM_VSYNC)
+         if(state.anim_vsync_registered) {
+             lv_display_unregister_vsync_event(lv_display_get_default(), anim_vsync_event, NULL);
+             state.anim_vsync_registered = false;
+         }
++#endif
+ 
+         return;
+     }
+@@ -789,10 +803,12 @@ static void anim_mark_list_change(void)
+         return;
+     }
+ 
++#if !(defined(LUMILANG_LV_NO_ANIM_VSYNC) && LUMILANG_LV_NO_ANIM_VSYNC)
+     if(!state.anim_vsync_registered) {
+         lv_display_register_vsync_event(lv_display_get_default(), anim_vsync_event, NULL);
+         state.anim_vsync_registered = true;
+     }
++#endif
+ }
+ 
+ static int32_t lv_anim_path_cubic_bezier(const lv_anim_t * a, int32_t x1, int32_t y1, int32_t x2, int32_t y2)

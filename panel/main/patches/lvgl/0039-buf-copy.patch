@@ -1,0 +1,34 @@
+lvgl 9.6: LVGL's draw-buffer copy handler leaves a build with LUMILANG_LV_NO_BUF_COPY
+
+Only a direct display with two buffers copies one draw buffer into another: LumiLang's refresh keeps the second buffer in
+step with lv_draw_buf_copy() (LUMILANG_DIRECT_DISPLAY), and LVGL's own refresh, its canvas and an aligning decoder are not
+built. With LUMILANG_LV_NO_BUF_COPY the default handlers carry no copy callback, so buf_copy() is unreferenced and
+lv_draw_buf_copy() returns at its argument check; a host build with LUMILANG_LV_GUARD_TRAP asserts if it is called. Unset,
+nothing differs. Not reported upstream (LVGL flash).
+
+--- a/src/draw/lv_draw_buf.c
++++ b/src/draw/lv_draw_buf.c
+@@ -60,7 +60,13 @@
+ {
+     LV_CHECK_ARG(handlers != NULL, return);
+ 
++#if defined(LUMILANG_LV_NO_BUF_COPY) && LUMILANG_LV_NO_BUF_COPY
++    /*LumiLang: only a direct display with two buffers copies one draw buffer into another (LUMILANG_DIRECT_DISPLAY)*/
++    (void) buf_copy;
++    lv_draw_buf_handlers_init(handlers, buf_malloc, buf_free, NULL, buf_align, NULL, NULL, width_to_stride);
++#else
+     lv_draw_buf_handlers_init(handlers, buf_malloc, buf_free, buf_copy, buf_align, NULL, NULL, width_to_stride);
++#endif
+ }
+ 
+ void lv_draw_buf_handlers_init(lv_draw_buf_handlers_t * handlers,
+@@ -402,6 +408,9 @@
+ void lv_draw_buf_copy(lv_draw_buf_t * dest, const lv_area_t * dest_area,
+                       const lv_draw_buf_t * src, const lv_area_t * src_area)
+ {
++#if defined(LUMILANG_LV_NO_BUF_COPY) && LUMILANG_LV_NO_BUF_COPY && defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(false, "a draw buffer was copied (LUMILANG_LV_NO_BUF_COPY)");
++#endif
+     LV_CHECK_ARG(src != NULL, return);
+     LV_CHECK_ARG(dest != NULL, return);
+     LV_CHECK_ARG(dest->handlers != NULL, return);

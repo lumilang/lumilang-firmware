@@ -1,0 +1,104 @@
+lvgl 9.6: LVGL's picture and layer drawing and its mask-rectangle task leave a build with LUMILANG_LV_NO_PICTURES and LUMILANG_LV_NO_MASK_RECT
+
+LumiLang hands LVGL a picture (an image record, the cache's copies), a layer (a bar's cut, a look's scale) and a mask
+rectangle (the bar's cut) only from parts a build may leave out (UI-208). With LUMILANG_LV_NO_PICTURES the IMAGE and LAYER
+tasks' arms of execute_drawing(), the bin decoder's registration, the turned and image glyph arm of the letter drawer and,
+with the gradient and arc guards too, the source-buffer arm of lv_draw_sw_blend() are empty, so the transform, the image
+blenders, the decoder and the buffer converters are unreferenced; LUMILANG_LV_NO_MASK_RECT empties the mask-rectangle arm.
+lumilang_parts.h refuses to compile a build that sets the picture guard and keeps a part that draws through it. A host build
+with LUMILANG_LV_GUARD_TRAP asserts if a cut arm is reached. Unset, nothing differs. Not reported upstream (LVGL flash).
+
+--- a/src/draw/sw/blend/lv_draw_sw_blend.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend.c
+@@ -252,6 +252,15 @@
+ static inline void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_image(lv_color_format_t layer_cf,
+                                                                 lv_draw_sw_blend_image_dsc_t * image_dsc)
+ {
++#if defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES && defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT \
++    && defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
++    /*LumiLang: only a picture, a layer, a gradient's colour map and an arc's image blend from a source buffer*/
++    LV_UNUSED(layer_cf);
++    LV_UNUSED(image_dsc);
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(false, "a source buffer was blended (LUMILANG_LV_NO_PICTURES)");
++#endif
++#else
+     switch(layer_cf) {
+ #if LV_DRAW_SW_SUPPORT_RGB565
+         case LV_COLOR_FORMAT_RGB565:
+@@ -315,6 +324,7 @@
+         default:
+             break;
+     }
++#endif
+ }
+ 
+ #endif
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -440,7 +440,11 @@
+             lv_draw_sw_label(t, t->draw_dsc, &t->area);
+             break;
+         case LV_DRAW_TASK_TYPE_IMAGE:
++#if defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES
++            LUMILANG_LV_GUARDED(PICTURES);
++#else
+             lv_draw_sw_image(t, t->draw_dsc, &t->area);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_ARC:
+ #if defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
+@@ -471,10 +475,18 @@
+ #endif
+             break;
+         case LV_DRAW_TASK_TYPE_LAYER:
++#if defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES
++            LUMILANG_LV_GUARDED(PICTURES);
++#else
+             lv_draw_sw_layer(t, t->draw_dsc, &t->area);
++#endif
+             break;
+         case LV_DRAW_TASK_TYPE_MASK_RECTANGLE:
++#if defined(LUMILANG_LV_NO_MASK_RECT) && LUMILANG_LV_NO_MASK_RECT
++            LUMILANG_LV_GUARDED(MASK_RECT);
++#else
+             lv_draw_sw_mask_rect(t, t->draw_dsc);
++#endif
+             break;
+ #if LV_USE_VECTOR_GRAPHIC && LV_USE_THORVG
+         case LV_DRAW_TASK_TYPE_VECTOR:
+--- a/src/draw/sw/lv_draw_sw_letter.c
++++ b/src/draw/sw/lv_draw_sw_letter.c
+@@ -189,6 +189,12 @@
+                         }
+                     }
+                     else {
++#if defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES
++                        /*LumiLang: a label is never turned and no face is an image face*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++                        LV_ASSERT_MSG(false, "a turned or image glyph was drawn (LUMILANG_LV_NO_PICTURES)");
++#endif
++#else
+                         glyph_draw_dsc->glyph_data = lv_font_get_glyph_bitmap_internal(glyph_draw_dsc->g, glyph_draw_dsc->_draw_buf);
+                         lv_draw_image_dsc_t img_dsc;
+                         lv_draw_image_dsc_init(&img_dsc);
+@@ -203,6 +209,7 @@
+                             .y = glyph_draw_dsc->g->box_h + glyph_draw_dsc->g->ofs_y
+                         };
+                         lv_draw_sw_image(t, &img_dsc, glyph_draw_dsc->letter_coords);
++#endif
+                     }
+                     break;
+                 }
+--- a/src/lv_init.c
++++ b/src/lv_init.c
+@@ -286,7 +286,9 @@
+ #endif
+ 
+     lv_image_decoder_init(LV_CACHE_DEF_SIZE, LV_IMAGE_HEADER_CACHE_DEF_CNT);
++#if !(defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES)
+     lv_bin_decoder_init();  /*LVGL built-in binary image decoder*/
++#endif
+ 
+ #if LV_USE_DRAW_VG_LITE
+     lv_draw_vg_lite_init();

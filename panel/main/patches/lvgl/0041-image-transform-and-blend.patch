@@ -1,0 +1,82 @@
+lvgl 9.6: LVGL's picture transform and source-buffer blend leave a build with LUMILANG_LV_NO_TRANSFORM or LUMILANG_LV_NO_IMAGE_BLEND
+
+An engine that keeps `image` without its parts draws only A8 icons at their own size: never scaled or turned
+(LUMILANG_IMAGE_TRANSFORM 0) and never blended from a source buffer (LUMILANG_IMAGE_PICTURES 0, no layer). With
+LUMILANG_LV_NO_TRANSFORM img_draw_core() treats every picture as untransformed and a transformed area is the picture's own,
+so lv_draw_sw_transform() and the transform arm are unreferenced; with LUMILANG_LV_NO_IMAGE_BLEND the layer task and, with
+the gradient and arc guards, the source-buffer blend are not compiled. A host build with LUMILANG_LV_GUARD_TRAP asserts if a
+draw asks for either. Unset, nothing differs. Not reported upstream (LVGL flash).
+
+--- a/src/draw/lv_draw_image.c
++++ b/src/draw/lv_draw_image.c
+@@ -349,7 +349,20 @@
+ void lv_image_buf_get_transformed_area(lv_area_t * res, int32_t w, int32_t h, int32_t angle,
+                                        uint16_t scale_x, uint16_t scale_y, const lv_point_t * pivot)
+ {
++#if defined(LUMILANG_LV_NO_TRANSFORM) && LUMILANG_LV_NO_TRANSFORM
++    /*LumiLang: no picture is scaled or turned, so its area is its own*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(angle == 0 && scale_x == LV_SCALE_NONE && scale_y == LV_SCALE_NONE,
++                  "a transformed area was asked (LUMILANG_LV_NO_TRANSFORM)");
++#endif
++    LV_UNUSED(angle);
++    LV_UNUSED(scale_x);
++    LV_UNUSED(scale_y);
++    LV_UNUSED(pivot);
++    if(true) {
++#else
+     if(angle == 0 && scale_x == LV_SCALE_NONE && scale_y == LV_SCALE_NONE) {
++#endif
+         res->x1 = 0;
+         res->y1 = 0;
+         res->x2 = w - 1;
+--- a/src/draw/sw/blend/lv_draw_sw_blend.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend.c
+@@ -252,13 +252,13 @@
+ static inline void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_image(lv_color_format_t layer_cf,
+                                                                 lv_draw_sw_blend_image_dsc_t * image_dsc)
+ {
+-#if defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES && defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT \
+-    && defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
++#if ((defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES) || (defined(LUMILANG_LV_NO_IMAGE_BLEND) && LUMILANG_LV_NO_IMAGE_BLEND)) \
++    && defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT && defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
+     /*LumiLang: only a picture, a layer, a gradient's colour map and an arc's image blend from a source buffer*/
+     LV_UNUSED(layer_cf);
+     LV_UNUSED(image_dsc);
+ #if defined(LUMILANG_LV_GUARD_TRAP)
+-    LV_ASSERT_MSG(false, "a source buffer was blended (LUMILANG_LV_NO_PICTURES)");
++    LV_ASSERT_MSG(false, "a source buffer was blended (LUMILANG_LV_NO_PICTURES, LUMILANG_LV_NO_IMAGE_BLEND)");
+ #endif
+ #else
+     switch(layer_cf) {
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -481,6 +481,8 @@
+         case LV_DRAW_TASK_TYPE_LAYER:
+ #if defined(LUMILANG_LV_NO_PICTURES) && LUMILANG_LV_NO_PICTURES
+             LUMILANG_LV_GUARDED(PICTURES);
++#elif defined(LUMILANG_LV_NO_IMAGE_BLEND) && LUMILANG_LV_NO_IMAGE_BLEND
++            LUMILANG_LV_GUARDED(IMAGE_BLEND);   /*LumiLang: a layer is blended from its buffer*/
+ #else
+             lv_draw_sw_layer(t, t->draw_dsc, &t->area);
+ #endif
+--- a/src/draw/sw/lv_draw_sw_img.c
++++ b/src/draw/sw/lv_draw_sw_img.c
+@@ -242,8 +242,17 @@
+                           const lv_image_decoder_dsc_t * decoder_dsc, lv_draw_image_sup_t * sup,
+                           const lv_area_t * img_coords, const lv_area_t * clipped_img_area)
+ {
++#if defined(LUMILANG_LV_NO_TRANSFORM) && LUMILANG_LV_NO_TRANSFORM
++    /*LumiLang: no picture is scaled or turned, so the transform arm is not compiled*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(draw_dsc->rotation == 0 && draw_dsc->scale_x == LV_SCALE_NONE && draw_dsc->scale_y == LV_SCALE_NONE,
++                  "a picture was scaled or turned (LUMILANG_LV_NO_TRANSFORM)");
++#endif
++    bool transformed = false;
++#else
+     bool transformed = draw_dsc->rotation != 0 || draw_dsc->scale_x != LV_SCALE_NONE ||
+                        draw_dsc->scale_y != LV_SCALE_NONE ? true : false;
++#endif
+ 
+     bool radius = draw_dsc->clip_radius > 0;
+ 
