@@ -171,7 +171,8 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 # HW-148: the boot sweep asks the list of every candidate pair and sweeps the silent ones only when none answered.
 	$(BUILD)/backtest console i2c_gt911 '"sda":8,"scl":9,"outcome":"ok"|"phase":"short_full"|"t":"i2c_sweep","scanned":10,"refused":9,"answering":1,"addresses":1,"second":0' 'i2c'
 	$(BUILD)/backtest console i2c_eeprom '"sda":18,"scl":17,"outcome":"ok"|"phase":"short"|"probes":114|"t":"i2c_sweep","scanned":10,"refused":9,"answering":1,"addresses":1,"second":10' 'i2c'
-	$(BUILD)/backtest console i2c_dense '"sda":18,"scl":17,"outcome":"implausible"|"seen":["0x10"|"phase":"full","probes":130|"second":10' 'i2c'
+# The Tab5's ES7210 at 0x40 is on the ranked list (i2c_ranked.h, from the board data), so its bus is not swept again.
+	$(BUILD)/backtest console i2c_dense '"sda":18,"scl":17,"outcome":"implausible"|"seen":["0x10"|"phase":"short_full"|"answering":0,"addresses":0,"second":9' 'i2c'
 
 # HW-123: the touch cases fail on each planted slip in the probe's touch.c (touch_mutants.tsv) and in board_io's touch open (touch_io_mutants.tsv).
 touch-mutants: $(BUILD)/backtest

@@ -32,5 +32,5 @@ i2c_gt911	8 9	"phase":"short_full","short":"|"confirmed":{"0x5D":"9110"}
 i2c_gt911	8 9 addrs=5d	"phase":"short_full","short":"5d","probes":115|"confirmed":{"0x5D":"9110"}
 i2c_eeprom	18 17	"phase":"short","short":"|"probes":16|"confirmed":{},"acked_only":[]|i2c_writes=none
 i2c_eeprom	18 17 addrs=50,51	"phase":"short_full","short":"50,51","probes":115|"acked_only":["0x50"]
-i2c_dense	18 17	"phase":"short"|"probes":16|"confirmed":{},"acked_only":[]
+i2c_dense	18 17 addrs=5d,14,38	"phase":"short","short":"5d,14,38"|"probes":3|"confirmed":{},"acked_only":[]
 i2c_empty	18 17 full=1	"phase":"full","probes":112|"confirmed":{},"acked_only":[]
