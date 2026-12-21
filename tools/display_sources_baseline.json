@@ -374,6 +374,19 @@
   "touch.flipped",
   "touch.rst"
  ],
+ "freenove_fnk0104s": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.offset",
+  "panel.backlight",
+  "panel.backlight_active",
+  "panel.rst",
+  "touch.addr",
+  "touch.flipped"
+ ],
  "guition_jc1060p470_v2": [
   "panel.invert",
   "panel.rgb_order",
@@ -394,7 +407,6 @@
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.bits_per_pixel",
-  "touch.addr",
   "touch.flipped"
  ],
  "jc1060p470": [
@@ -408,7 +420,6 @@
   "touch.flipped"
  ],
  "jc3248w535": [
-  "panel.rgb_order",
   "panel.swap_xy",
   "panel.mirror_x",
   "panel.mirror_y",
@@ -421,7 +432,15 @@
   "panel.mirror_x",
   "panel.mirror_y",
   "panel.bits_per_pixel",
-  "touch.addr",
+  "touch.flipped"
+ ],
+ "jc8048w550c": [
+  "panel.invert",
+  "panel.rgb_order",
+  "panel.swap_xy",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "panel.rst",
   "touch.flipped"
  ],
  "jczn_2432s028r": [
@@ -740,6 +759,11 @@
   "panel.bits_per_pixel",
   "touch.addr",
   "touch.flipped"
+ ],
+ "waveshare_esp32_p4_wifi6_touch_lcd_7": [
+  "panel.invert",
+  "touch.flipped",
+  "touch.rst"
  ],
  "waveshare_esp32_s3_geek": [
   "panel.swap_xy",
