@@ -14,7 +14,7 @@ refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
 refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS and setup line, the
 PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
 row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace.
-HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. Exits 1 on a failure.
+HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
 import json
 import re
@@ -28,6 +28,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import lcdgolden  # noqa: E402
 import test_board_io_line  # noqa: E402
+import test_board_io_storage  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from classifier import build, choose, classify  # noqa: E402,F401
 
@@ -127,10 +128,12 @@ def check_switches(directory):
     switches, rows = lcdgolden.kconfig_switches(), lcdgolden.table_rows()
     row_switches = {switch for switch, _, _, _ in rows}
     other = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION"}
-    check(set(switches) == row_switches | other,
-          f"Kconfig switches {sorted(set(switches) ^ (row_switches | other))} have no row, or a row no switch")
+    off = {"BOARD_IO_STORAGE"}   # HW-220: no probe test reads a card, so only an image with a storing feature turns it on
+    check(set(switches) == row_switches | other | off,
+          f"Kconfig switches {sorted(set(switches) ^ (row_switches | other | off))} have no row, or a row no switch")
     kconfig = (COMPONENT / "Kconfig").read_text()
-    check(kconfig.count("default y") == len(switches), "every board_io switch defaults to on")
+    check(kconfig.count("default y") == len(switches) - len(off) and kconfig.count("default n") == len(off),
+          "every board_io switch but the storage one defaults to on")
     root = COMPONENT.parent.parent   # @req HW-40 @req HW-66: the SPI touch drivers are on in the probe and in the panel classes that name one, by flag and never by chip
     on = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines())
     check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
@@ -867,6 +870,7 @@ def main():
         line_failures = test_board_io_line.Failures()
         test_board_io_line.run(line_failures)
         failures.extend(line_failures)
+        failures.extend(test_board_io_storage.run_all())
 
     for failure in failures:
         print("FAIL:", failure)

@@ -4,6 +4,7 @@
 
 #include <ctype.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Whether `id` names the board a table row is keyed by: letter case and "_" against "-" do not count, nothing else
  * is forgiven (a longer id is another board), and no copy is made, so an id of any length is safe. */
@@ -19,4 +20,16 @@ static inline bool board_io_id_equal(const char *table_id, const char *id)
         }
     }
     return !*table_id && !*id;
+}
+
+/* The row `id` names among `count` rows `stride` bytes apart, each starting with its board id (a const char *); NULL for none. */
+static inline const void *board_io_id_row(const void *rows, size_t count, size_t stride, const char *id)
+{
+    for (size_t row = 0; id && row < count; row++) {
+        const char *const *table_id = (const char *const *) (const void *) ((const char *) rows + row * stride);
+        if (board_io_id_equal(*table_id, id)) {
+            return table_id;
+        }
+    }
+    return NULL;
 }

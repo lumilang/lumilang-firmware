@@ -1,0 +1,17 @@
+menu "board_io storage bench"
+    config BENCH_STORAGE_BOARD
+        string "Board id whose row wires the card"
+        default ""
+    config BENCH_STORAGE_LINE
+        string "Setup-line keys instead of the row, e.g. sdmmc=14,15,2,4,12,13"
+        default ""
+    config BENCH_STORAGE_EXPANDER
+        string "Expander chip that selects the card (sdcs=), e.g. CH422G"
+        default ""
+    config BENCH_STORAGE_I2C_SDA
+        int "Expander bus SDA"
+        default -1
+    config BENCH_STORAGE_I2C_SCL
+        int "Expander bus SCL"
+        default -1
+endmenu

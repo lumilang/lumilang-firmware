@@ -22,6 +22,12 @@ if(CONFIG_BOARD_IO_MOTION AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
+# @req HW-220. The SD card over ESP-IDF's sdmmc and sdspi hosts and FAT, only in an image that turns CONFIG_BOARD_IO_STORAGE on.
+if(CONFIG_BOARD_IO_STORAGE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_keys.c" "board_io_storage_line.c" "board_io_storage.c")
+    idf_component_optional_requires(PRIVATE fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi esp_hal_sd)
+endif()
+
 # @req HW-93. WORKAROUND(esp-idf#19096): ppa_reset() in board_io_dsi.c ends a hung job in the driver's own structures, which only its private
 # header declares (ppa_priv.h of v6.1.1: the engine's busy flag, not v6.1's semaphore). Remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662
 if(NOT CMAKE_BUILD_EARLY_EXPANSION AND IDF_TARGET STREQUAL "esp32p4")

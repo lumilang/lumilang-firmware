@@ -56,6 +56,7 @@ tx  # a UART's transmit line, the peripheral's own name for the pin
 rx  # a UART's receive line, the peripheral's own name for the pin
 spi  # bus name
 i2c  # bus name
+sdmmc  # bus name: SD and MMC cards, ESP-IDF's host driver
 gpio  # pin peripheral name, ESP-IDF term
 nvs  # ESP-IDF non-volatile storage, the name of the API
 adc  # peripheral name
