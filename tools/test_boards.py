@@ -409,6 +409,7 @@ def check_parts_text():
     check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
     check_motion_sensor_images()
+    check_coprocessor_link_images()
 
 
 def check_motion_sensor_images():
@@ -425,6 +426,24 @@ def check_motion_sensor_images():
         check(any("CONFIG_BOARD_IO_MOTION=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
               f"{path.name}: declares a motion sensor, but image class {image} does not set CONFIG_BOARD_IO_MOTION=y")
     check("m5stack-tab5" in declared, f"the Tab5 declares its BMI270: {declared}")
+
+
+def check_coprocessor_link_images():
+    """Every board file that declares a co-processor on a COBS UART builds an image whose class keeps the link, and the panel's
+    default leaves it out; the SenseCAP Indicator's reference entry states its RP2040 link. @req HW-215"""
+    default = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
+    check("# CONFIG_BOARD_IO_COPROCESSOR_LINK is not set" in default, "panel/sdkconfig.defaults must leave the co-processor link out")
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        if boardgen.is_inert(board) or (board.get("coprocessor") or {}).get("transport") != "uart":
+            continue
+        image = (board.get("mcu") or {}).get("image_class")
+        fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
+        check(any("CONFIG_BOARD_IO_COPROCESSOR_LINK=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
+              f"{path.name}: declares a UART co-processor, but image class {image} does not set CONFIG_BOARD_IO_COPROCESSOR_LINK=y")
+    entry = yaml.safe_load((ROOT / "boards/reference/boards/seeed_sensecap_indicator_d1.yaml").read_text())
+    check(entry.get("coprocessor") == {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20},
+          f"the SenseCAP Indicator states its RP2040 link: {entry.get('coprocessor')}")
 
 
 def check_backlight_pwm():

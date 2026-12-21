@@ -307,3 +307,4 @@ knurl  # the fine ridges round a dial's bezel, the word the examples, UI-124 and
 panelctl  # the tool's name: panel control, as labctl is lab control
 apk  # Android package, the file the phone installs
 abi  # application binary interface: the CPU instruction set an Android APK carries (arm64-v8a, armeabi-v7a)
+cobs  # Consistent Overhead Byte Stuffing, the framing a co-processor link names (HW-215)

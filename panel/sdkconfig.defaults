@@ -322,3 +322,6 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 
 # @req DEV-44: the motion sensor driver only in a board class that carries a board declaring one (sdkconfig.defaults.esp32p4).
 # CONFIG_BOARD_IO_MOTION is not set
+
+# @req HW-215: the co-processor link only in a board class that carries a board declaring one (tools/test_boards.py).
+# CONFIG_BOARD_IO_COPROCESSOR_LINK is not set

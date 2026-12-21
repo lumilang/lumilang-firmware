@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from driver_table import TABLE_SOURCE, kconfig_switches, switches_on, table_rows  # noqa: E402,F401
+from driver_table import ROWLESS_SWITCHES, TABLE_SOURCE, kconfig_switches, switches_on, table_rows  # noqa: E402,F401
 
 ROOT = Path(__file__).resolve().parent.parent
 BOARD_IO = ROOT / "components/board_io"

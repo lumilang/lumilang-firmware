@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-64 @req HW-97 @req HW-182
+# @req HW-64 @req HW-97 @req HW-182 @req HW-215
 """board_io's controller table, run on the host over every board file and the reference corpus.
 
     python3 components/board_io/test/test_board_io.py
@@ -14,7 +14,8 @@ refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
 refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS and setup line, the
 PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
 row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace.
-HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
+HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-215: the co-processor link's COBS codec, with a
+mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
 import json
 import re
@@ -127,7 +128,7 @@ def check_switches(directory):
     """HW-97: a switch per row, a row per switch, a QSPI row under the bus switch, and a switch off drops the driver."""
     switches, rows = lcdgolden.kconfig_switches(), lcdgolden.table_rows()
     row_switches = {switch for switch, _, _, _ in rows}
-    other = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION"}
+    other = lcdgolden.ROWLESS_SWITCHES
     off = {"BOARD_IO_STORAGE"}   # HW-220: no probe test reads a card, so only an image with a storing feature turns it on
     check(set(switches) == row_switches | other | off,
           f"Kconfig switches {sorted(set(switches) ^ (row_switches | other | off))} have no row, or a row no switch")
@@ -403,6 +404,36 @@ def check_ppa_recovery(directory):
                            ("the wait is not kept", "now_us < recovery->retry_us", "now_us < 0")):
         ran = ppa_recovery_run(directory, "mutant_ppa_recovery", mutated(directory, "board_io_ppa_recovery.c", old, new))
         check(ran is not None and ran.returncode != 0, f"ppa recovery mutant not caught: {what}")
+
+
+COPROCESSOR_TEST = COMPONENT / "test" / "test_board_io_coprocessor.c"
+
+
+def coprocessor_run(directory, name, source):
+    """test_board_io_coprocessor.c built with `source` as the codec; its run, or None where it does not build."""
+    program = Path(directory) / name
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+                            str(COPROCESSOR_TEST), str(source)], capture_output=True, text=True)
+    return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
+
+
+def check_coprocessor(directory):
+    """HW-215: the COBS codec against the published vectors, every split of a stream, bad and overlong frames, the packets;
+    each rule's mutant fails it."""
+    run = coprocessor_run(directory, "coprocessor", COMPONENT / "board_io_coprocessor.c")
+    check(run is not None and run.returncode == 0, f"test_board_io_coprocessor: {run.stdout.strip() if run else 'does not build'}")
+    for what, old, new in (("a block never closes at 254", "if (!packet[index] || code == 0xFF) {", "if (!packet[index]) {"),
+                           ("the closing zero is left off", "    frame[out++] = 0;\n    return out;", "    return out;"),
+                           ("a zero inside a block is taken", "if (!frame[in] || out == room) {", "if (out == room) {"),
+                           ("a block past the end is read", "if (!code || in + code - 1 > length) {", "if (!code) {"),
+                           ("a full block adds a zero", "if (code != 0xFF && in < length) {", "if (in < length) {"),
+                           ("an overlong frame is cut short", "if (reader->filled < sizeof reader->frame) {", "if (reader->filled < sizeof reader->frame - 2) {"),
+                           ("a frame stays after its zero", "        reader->filled = 0;\n", ""),
+                           ("a bad frame is not counted", "reader->dropped++;", ""),
+                           ("a short reading is read", "if (length < 1 + sizeof *value ||", "if (length < 1 ||"),
+                           ("a 0xBx command is a reading", "packet[0] > BOARD_IO_COPROCESSOR_VOC_INDEX", "packet[0] > 0xBF")):
+        ran = coprocessor_run(directory, "mutant_coprocessor", mutated(directory, "board_io_coprocessor.c", old, new))
+        check(ran is not None and ran.returncode != 0, f"coprocessor mutant not caught: {what}")
 
 
 DSI_TEST = COMPONENT / "test" / "test_board_io_dsi.c"
@@ -853,6 +884,7 @@ def main():
         check_charge_parser(directory)
         check_frame_gate(directory)
         check_ppa_recovery(directory)
+        check_coprocessor(directory)
         check_dsi_copy(directory)
         check_new_board_files()
         check_new_board_refusals()

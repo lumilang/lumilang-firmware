@@ -8,7 +8,7 @@ idf_component_register(
          "board_io_screen.c" "board_io_flush_cost.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c" "board_io_letter.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
-    PRIV_REQUIRES pthread esp_driver_gpio esp_driver_ledc esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
+    PRIV_REQUIRES pthread esp_driver_gpio esp_driver_uart esp_driver_ledc esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
 
 # @req DEV-44. The BMI270 driver, and Bosch's configuration array taken out of the source at deps/bmi270.json's pin (REG-7);
 # no Bosch code is compiled, and board_io_motion_i2c.c's static assert holds the array's length.
@@ -20,6 +20,11 @@ if(CONFIG_BOARD_IO_MOTION AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bmi270_configuration.inc" CONTENT "${CMAKE_MATCH_1}\n")
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_motion.c" "board_io_motion_i2c.c")
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+
+# @req HW-215. The co-processor link (COBS codec and UART), only where a board class carries a board that declares one.
+if(CONFIG_BOARD_IO_COPROCESSOR_LINK)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_coprocessor.c" "board_io_coprocessor_uart.c")
 endif()
 
 # @req HW-220. The SD card over ESP-IDF's sdmmc and sdspi hosts and FAT, only in an image that turns CONFIG_BOARD_IO_STORAGE on.
