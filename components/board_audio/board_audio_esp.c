@@ -6,7 +6,10 @@
 #include "board_io_i2c.h"
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
+#include "soc/soc_caps.h"
+#if SOC_I2S_SUPPORTS_TDM
 #include "driver/i2s_tdm.h"
+#endif
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -88,7 +91,8 @@ static esp_err_t amplifier_prepare(port_t *port, board_io_expander_handle_t chip
         return ESP_OK;
     }
     port->amplifier_chip_owned = true;
-    return board_io_expander_open(port->bus, BOARD_IO_EXPANDER_PI4IOE5V6408, (uint8_t) wiring->amplifier_expander_address, &port->amplifier_chip);
+    return board_io_expander_open(port->bus, board_io_expander_kind(wiring->amplifier_expander), (uint8_t) wiring->amplifier_expander_address,
+                                  &port->amplifier_chip);
 }
 
 static esp_err_t i2s_prepare(port_t *port)
@@ -111,6 +115,12 @@ static esp_err_t i2s_prepare(port_t *port)
     if (error != ESP_OK || !port->rx) {
         return error;
     }
+    if (wiring->microphone_slots <= 2) {   /* an ES8311's frame: plain stereo, which every chip's I2S has */
+        return i2s_channel_init_std_mode(port->rx, &playback);
+    }
+#if !SOC_I2S_SUPPORTS_TDM
+    return ESP_ERR_NOT_SUPPORTED;
+#else
     const i2s_tdm_config_t capture = {
         .clk_cfg = {.sample_rate_hz = (uint32_t) wiring->rate_hz, .clk_src = I2S_CLK_SRC_DEFAULT, .mclk_multiple = I2S_MCLK_MULTIPLE_256,
                     .bclk_div = 8},
@@ -121,6 +131,7 @@ static esp_err_t i2s_prepare(port_t *port)
         .gpio_cfg = {.mclk = pins.mclk, .bclk = pins.bclk, .ws = pins.ws, .dout = pins.dout, .din = pins.din},
     };
     return i2s_channel_init_tdm_mode(port->rx, &capture);
+#endif
 }
 
 esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander_handle_t amplifier_expander, board_audio_t **out)

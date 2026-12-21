@@ -37,6 +37,69 @@ static void row_cases(void)
     CHECK(row->i2c[0] == 31 && row->i2c[1] == 32, "I2C pins");
     CHECK(row->amplifier_expander_address == 0x43 && row->amplifier_pin == 1 && row->amplifier_level == 1, "amplifier enable on the first expander P1");
     CHECK(row->microphone_slots == 4 && row->slot_left == 0 && row->slot_reference == 1 && row->slot_right == 2 && row->slot_headset == 3, "slot order");
+    CHECK(!strcmp(row->amplifier_expander, "pi4ioe5v6408"), "the Tab5's amplifier sits on a PI4IOE5V6408");
+}
+
+static void es8311_row_cases(void)
+{
+    const board_audio_wiring_t *single_codec = board_audio_for_board("jc8012p4a1");
+    if (!single_codec) {
+        CHECK(0, "the JC8012P4A1 has a row");
+        return;
+    }
+    CHECK(!strcmp(single_codec->codec, "es8311") && single_codec->codec_address == 0x18 && !strcmp(single_codec->microphone, "es8311")
+          && single_codec->microphone_address == 0x18 && single_codec->microphone_slots == 2 && single_codec->slot_left == 0 && single_codec->slot_right == -1,
+          "the JC8012P4A1: one ES8311 for speaker and microphone");
+    CHECK(single_codec->i2s[0] == 13 && single_codec->i2s[4] == 11 && !single_codec->amplifier_expander[0] && single_codec->amplifier_pin == 20
+          && single_codec->amplifier_level == 1, "its MCLK and data-in lines, amplifier GPIO20 high");
+}
+
+static void speaker_only_row_cases(void)
+{
+    const board_audio_wiring_t *reterminal = board_audio_for_board("seeed_reterminal_d1001");
+    CHECK(reterminal && !reterminal->microphone[0] && reterminal->i2s[4] == -1 && !strcmp(reterminal->amplifier_expander, "xl9535")
+          && reterminal->amplifier_pin == 11, "the reTerminal D1001: speaker only, amplifier on the PCA9535's line 11");
+}
+
+/* A row as the `a...=` line that says the same. */
+static void row_line(const board_audio_wiring_t *row, char *line, size_t size)
+{
+    size_t used = 0;
+    if (row->codec[0]) {
+        used += (size_t) snprintf(line + used, size - used, "acodec=%s@0x%02x ", row->codec, row->codec_address);
+    }
+    if (row->microphone[0]) {
+        used += (size_t) snprintf(line + used, size - used, "amic=%s@0x%02x/%d amicmap=%d,%d,%d,%d ", row->microphone, row->microphone_address, row->microphone_slots,
+                                  row->slot_left, row->slot_right, row->slot_reference, row->slot_headset);
+    }
+    used += (size_t) snprintf(line + used, size - used, "abus=%d,%d ai2s=%d,%d,%d,%d,%d arate=%d", row->i2c[0], row->i2c[1], row->i2s[0], row->i2s[1], row->i2s[2],
+                              row->i2s[3], row->i2s[4], row->rate_hz);
+    if (row->amplifier_expander[0]) {
+        snprintf(line + used, size - used, " aampc=%s aamp=0x%02x:%d:%d", row->amplifier_expander, row->amplifier_expander_address, row->amplifier_pin,
+                 row->amplifier_level);
+    } else if (row->amplifier_pin >= 0) {
+        snprintf(line + used, size - used, " aampg=%d:%d", row->amplifier_pin, row->amplifier_level);
+    }
+}
+
+/* Every row is one the line grammar accepts and gives back whole: no pin twice, a part to drive, the lines its parts need. */
+static void every_row_cases(void)
+{
+    size_t rows = 0;
+    for (const char *board; (board = board_audio_board_id(rows)); rows++) {
+        const board_audio_wiring_t *row = board_audio_for_board(board);
+        board_audio_wiring_t parsed;
+        char line[256], reason[BOARD_AUDIO_REASON_MAX] = "", what[160];
+        row_line(row, line, sizeof line);
+        bool whole = board_audio_line_parse(line, &parsed, reason, sizeof reason) == 0 && !memcmp(&parsed, row, sizeof parsed);
+        snprintf(what, sizeof what, "%s: its line parses to its row (%s)", board, reason);
+        CHECK(whole, what);
+        for (size_t other = 0; other < rows; other++) {
+            snprintf(what, sizeof what, "%s: one row per id", board);
+            CHECK(board_audio_for_board(board_audio_board_id(other)) != row, what);
+        }
+    }
+    CHECK(rows >= 16, "the Tab5 and the ES8311 boards have rows");
 }
 
 static void line_cases(void)
@@ -54,6 +117,28 @@ static void line_cases(void)
     CHECK(board_audio_line_parse(allowed_line, &wiring, reason, sizeof reason) == 0 && !wiring.allowed_at_start, "aon=0 keeps them off");
     CHECK(board_audio_line_parse("acodec=ES8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aampg=53:0", &wiring, reason, sizeof reason) == 0 && !strcmp(wiring.codec, "es8388")
           && wiring.amplifier_expander_address == 0 && wiring.amplifier_pin == 53 && wiring.amplifier_level == 0 && wiring.rate_hz == 16000, "a GPIO amplifier, codec only, case folded");
+}
+
+/* The ES8311 rows' forms: an amplifier on a TCA9554, lines not wired, -1 slots. */
+static void es8311_line_cases(void)
+{
+    board_audio_wiring_t wiring;
+    char reason[BOARD_AUDIO_REASON_MAX];
+    CHECK(board_audio_line_parse("acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,-1 aamp=0x20:7:1 aampc=TCA9554", &wiring, reason, sizeof reason) == 0
+          && !strcmp(wiring.amplifier_expander, "tca9554") && wiring.amplifier_expander_address == 0x20 && wiring.i2s[4] == -1,
+          "a TCA9554 amplifier after aamp, no microphone line");
+    CHECK(board_audio_line_parse("amic=es7210@0x40/4 amicmap=0,2,-1,-1 abus=31,32 ai2s=30,27,29,26,28", &wiring, reason, sizeof reason) == 0
+          && wiring.slot_reference == -1 && wiring.slot_headset == -1, "-1 is a slot not wired");
+    CHECK(board_audio_line_parse("acodec=es8311@0x18 abus=8,7 ai2s=-1,13,15,16,-1 aampg=5:1", &wiring, reason, sizeof reason) == 0,
+          "two lines not wired are not one GPIO named twice");
+    CHECK(board_audio_line_parse("aampc=tca9554 acodec=es8311@0x18 abus=8,7 ai2s=-1,13,15,16,14 aamp=0x20:7:1", &wiring, reason, sizeof reason) == 0
+          && !strcmp(wiring.amplifier_expander, "tca9554") && wiring.i2s[0] == -1, "aampc before aamp, the codec clocked from BCLK");
+}
+
+static void refused_cases(void)
+{
+    board_audio_wiring_t wiring;
+    char reason[BOARD_AUDIO_REASON_MAX];
     static const char *const REFUSED[] = {
         "", "acodec=es8388@0x10", "abus=31,32 ai2s=30,27,29,26,28",                                               /* nothing to drive, no bus, no codec */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 acodec=es8388@0x10",                                   /* a key twice */
@@ -71,6 +156,12 @@ static void line_cases(void)
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 =1",
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aon=2", "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aon=",
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aleft=1",                                              /* a key that was removed */
+        "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,14 aampc=tca9554",                                          /* a chip without aamp */
+        "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,14 aamp=0x20:7:1 aampc=tca-9554",                           /* a chip name with a dash */
+        "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,-1,14", "amic=es8311@0x18/2 amicmap=0,-1,-1,-1 abus=8,7 ai2s=12,13,15,16,-1", /* the part's data line */
+        "acodec=es8311@0x18 abus=8,7 ai2s=12,-1,15,16,14", "acodec=es8311@0x18 abus=8,7 ai2s=12,13,-1,16,14",     /* no bit or word clock */
+        "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,-2", "acodec=es8311@0x18 abus=8,7 ai2s=12,13,15,16,-10",    /* only -1 is no line */
+        "acodec=es8311@0x18 abus=-1,7 ai2s=12,13,15,16,14",                                                       /* an I2C line is always wired */
     };
     for (size_t row_index = 0; row_index < sizeof REFUSED / sizeof REFUSED[0]; row_index++) {
         char what[160];
@@ -204,9 +295,18 @@ static void privacy_cases(void)
           "no event while off or muted");
 }
 
-/* `row-equals-line LINE`: exit 0 when the line parses to the Tab5's row (how the board file is held to it); `trace`: the golden scenario's log. */
+/* `row-equals-line LINE`: exit 0 when the line parses to the Tab5's row (how the board file is held to it); `rows`: each row's id and line;
+ * `trace NAME`: the golden scenario's log. */
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "rows")) {
+        for (size_t row = 0; board_audio_board_id(row); row++) {
+            char line[256];
+            row_line(board_audio_for_board(board_audio_board_id(row)), line, sizeof line);
+            printf("%s %s\n", board_audio_board_id(row), line);
+        }
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "row-equals-line")) {
         board_audio_wiring_t wiring;
         char reason[BOARD_AUDIO_REASON_MAX] = "";
@@ -217,13 +317,17 @@ int main(int argc, char **argv)
         }
         return row && !memcmp(&wiring, row, sizeof wiring) ? 0 : (puts("the board file and the row differ"), 1);
     }
-    if (argc == 2 && !strcmp(argv[1], "trace")) {
-        core_trace();
-        return failures != 0;
+    if (argc == 3 && !strcmp(argv[1], "trace")) {
+        return core_trace(argv[2]) ? failures != 0 : 2;
     }
     id_cases();
     row_cases();
+    es8311_row_cases();
+    speaker_only_row_cases();
+    every_row_cases();
     line_cases();
+    es8311_line_cases();
+    refused_cases();
     tone_cases();
     chime_cases();
     mix_cases();

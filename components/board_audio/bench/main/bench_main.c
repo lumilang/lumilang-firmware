@@ -1,4 +1,4 @@
-/* @req AUD-1. Tab5 bench: tone, chime, microphone levels, mute; logs levels only, built by hand, in no default image. */
+/* @req AUD-1. Audio bench: tone, chime, microphone levels, mute; logs levels only, built by hand, in no default image. */
 #include <math.h>
 #include <stdlib.h>
 

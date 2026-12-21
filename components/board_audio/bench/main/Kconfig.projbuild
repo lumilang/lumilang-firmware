@@ -1,4 +1,7 @@
 menu "board_audio bench"
+    config BENCH_BOARD
+        string "Board id whose audio row the bench opens"
+        default "m5stack-tab5"
     config BENCH_LISTEN_SECONDS
         int "Seconds of microphone levels before the mute check"
         default 20

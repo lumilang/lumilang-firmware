@@ -1,4 +1,7 @@
 menu "board_wakeword bench"
+    config BENCH_BOARD
+        string "Board id whose audio row the bench opens (board_audio's bench_open.c)"
+        default "m5stack-tab5"
     config BENCH_LISTEN_SECONDS
         int "Seconds of listening before the mute check"
         default 60

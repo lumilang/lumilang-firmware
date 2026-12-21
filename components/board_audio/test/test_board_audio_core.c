@@ -1,4 +1,4 @@
-/* @req AUD-1 @req AUD-3. board_audio over esp_codec_dev's own ES8388 and ES7210 drivers on a recorded bus and fake port; `trace` prints the log held to golden/. */
+/* @req AUD-1 @req AUD-3. board_audio over esp_codec_dev's own ES8388, ES8311 and ES7210 drivers on a recorded bus and fake port; `trace` prints the logs held to golden/. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,6 +88,7 @@ typedef struct {
     audio_codec_data_if_t base;
     bool                  receive_fresh, transmit_fresh;
     unsigned              frame;
+    int                   receive_slots;   /* the channels the last receive format named */
 } fake_data_t;
 
 static int data_open(const audio_codec_data_if_t *interface, void *config, int size) { (void) interface; (void) config; (void) size; return 0; }
@@ -110,7 +111,9 @@ static int data_enable(const audio_codec_data_if_t *interface, esp_codec_dev_typ
 
 static int data_format(const audio_codec_data_if_t *interface, esp_codec_dev_type_t type, esp_codec_dev_sample_info_t *format)
 {
-    (void) interface;
+    if (type == ESP_CODEC_DEV_TYPE_IN) {
+        ((fake_data_t *) interface)->receive_slots = format->channel;
+    }
     note("i2s %s format %u bit %u channels mask 0x%x %u Hz mclk x%d", type == ESP_CODEC_DEV_TYPE_IN ? "receive" : "transmit", format->bits_per_sample,
          format->channel, format->channel_mask, (unsigned) format->sample_rate, format->mclk_multiple);
     return 0;
@@ -122,7 +125,7 @@ static int data_read(const audio_codec_data_if_t *interface, uint8_t *data, int 
 {
     fake_data_t *fake = (fake_data_t *) interface;
     int16_t *samples = (int16_t *) data;
-    int slots = 4;   /* the Tab5's frame; the cases that vary the wiring keep four slots */
+    int slots = fake->receive_slots;
     if (fake->receive_fresh) {
         note("i2s receive first read");
         fake->receive_fresh = false;
@@ -146,12 +149,13 @@ static int data_write(const audio_codec_data_if_t *interface, uint8_t *data, int
     return 0;
 }
 
-/* The platform: parts at 0x10 and 0x40 answer unless `absent` names one. */
-static int absent_address, closed_count, lock_depth, lock_deepest;
+/* The platform: every part answers unless `absent` names its address. */
+static int absent_address, closed_count, lock_depth, lock_deepest, controls_opened;
 
 static const audio_codec_ctrl_if_t *platform_control_open(void *context, int address)
 {
     (void) context;
+    controls_opened++;
     if (address == absent_address) {
         note("i2c 0x%02x no answer", address);
         return NULL;
@@ -197,7 +201,7 @@ static void reset(void)
 {
     trace[0] = '\0';
     trace_length = 0;
-    absent_address = closed_count = lock_depth = lock_deepest = 0;
+    absent_address = closed_count = lock_depth = lock_deepest = controls_opened = 0;
     amplifier_is_on = false;
 }
 
@@ -232,11 +236,23 @@ static board_audio_t *open_tab5(void)
     return audio;
 }
 
-void core_trace(void)
+/* Each golden file's board: the Tab5, one ES8311 for speaker and microphone, an ES8311 beside an ES7210. */
+static const struct {
+    const char *name, *board;
+} SCENARIOS[] = {{"tab5", "m5stack-tab5"}, {"es8311", "jc8012p4a1"}, {"es8311_es7210", "waveshare_esp32_p4_wifi6_touch_lcd_10_1"}};
+
+bool core_trace(const char *name)
 {
+    const char *board = NULL;
+    for (size_t scenario = 0; scenario < sizeof SCENARIOS / sizeof SCENARIOS[0]; scenario++) {
+        board = strcmp(SCENARIOS[scenario].name, name) ? board : SCENARIOS[scenario].board;
+    }
+    if (!board) {
+        return false;
+    }
     reset();
     esp_err_t result;
-    board_audio_t *audio = open_with(board_audio_for_board("m5stack-tab5"), &result);
+    board_audio_t *audio = open_with(board_audio_for_board(board), &result);
     note("start before allowed refused: %d", board_audio_capture_start(audio) == ESP_ERR_NOT_ALLOWED);
     board_audio_microphone_allow(audio, true);
     note("-- tone");
@@ -254,6 +270,7 @@ void core_trace(void)
     note("-- close");
     board_audio_close(audio);
     fputs(trace, stdout);
+    return true;
 }
 
 static void order_cases(void)
@@ -418,8 +435,94 @@ static void privacy_cases(void)
     board_audio_close(audio);
 }
 
+/* A board's row with microphones allowed. */
+static board_audio_wiring_t allowed(const char *board)
+{
+    board_audio_wiring_t wiring = *board_audio_for_board(board);
+    wiring.allowed_at_start = 1;
+    return wiring;
+}
+
+/* One ES8311 for speaker and microphone: one bus, the amplifier for plays only, the left slot captured. */
+static void es8311_shared_cases(void)
+{
+    esp_err_t result;
+    board_audio_wiring_t wiring = allowed("jc8012p4a1");
+    reset();
+    board_audio_t *audio = open_with(&wiring, &result);
+    CHECK(result == ESP_OK && audio && controls_opened == 1, "one ES8311 for speaker and microphone opens one register bus");
+    CHECK(!strncmp(trace, "amplifier off\n", 14), "the amplifier is off before the ES8311 is touched");
+    CHECK(last_register_value("i2c 0x18 write 0x44 = ") == 0x08, "no DAC loopback on the right slot: the row names no reference");
+    CHECK(line_find("i2c 0x18 write 0x01 = 0x3f", 0) != SIZE_MAX && line_find("i2c 0x18 write 0x01 = 0xbf", 0) == SIZE_MAX, "MCLK is the clock: the row wires one");
+    board_audio_play_tone(audio, 440, 40, 40);
+    size_t on = line_find("amplifier on", 0), first = line_find("i2s transmit first write, amplifier on", 0);
+    CHECK(on != SIZE_MAX && first != SIZE_MAX && on < first && !amplifier_is_on, "the amplifier is on for the play only");
+    int16_t block[320];
+    CHECK(board_audio_capture_start(audio) == ESP_OK && board_audio_capture_read(audio, block, 320) == ESP_OK, "the ES8311's ADC captures");
+    CHECK(line_find("i2s receive format 16 bit 2 channels mask 0x3 16000 Hz mclk x0", 0) != SIZE_MAX, "a two-slot frame at 16 kHz");
+    CHECK(block[0] == 1000 && block[7] == 1007 && block[319] == 1007, "the left slot alone, as it comes");
+    size_t running = trace_length;
+    board_audio_play_chime(audio, 40);
+    CHECK(board_audio_capture_active(audio) && line_find("i2s receive on", running) != SIZE_MAX, "a play pauses the shared part's capture and resumes it");
+    board_audio_close(audio);
+    CHECK(closed_count == 1 && !amplifier_is_on, "close: the platform once (the shared part deleted once), the amplifier off");
+}
+
+/* The other ES8311 forms: absent, clocked from BCLK, the microphone alone. */
+static void es8311_variant_cases(void)
+{
+    esp_err_t result;
+    board_audio_t *audio;
+    board_audio_wiring_t wiring = allowed("jc8012p4a1");
+    reset();
+    absent_address = 0x18;
+    CHECK(!open_with(&wiring, &result) && result == ESP_ERR_NOT_FOUND && closed_count == 1, "an ES8311 that does not answer fails the open");
+
+    board_audio_wiring_t clocked = wiring;
+    clocked.i2s[0] = -1;
+    reset();
+    audio = open_with(&clocked, &result);
+    CHECK(audio && line_find("i2c 0x18 write 0x01 = 0xbf", 0) != SIZE_MAX, "no MCLK line: the ES8311 clocks from BCLK");
+    board_audio_close(audio);
+
+    board_audio_wiring_t adc_only = wiring;
+    adc_only.codec[0] = '\0';
+    reset();
+    audio = open_with(&adc_only, &result);
+    CHECK(audio && controls_opened == 1 && board_audio_play_tone(audio, 440, 20, 40) == ESP_ERR_NOT_SUPPORTED, "an ES8311 for the microphone alone");
+    CHECK(board_audio_capture_start(audio) == ESP_OK, "it captures");
+    board_audio_close(audio);
+}
+
+/* An ES8311 beside an ES7210, and parts with no driver here. */
+static void es8311_pair_cases(void)
+{
+    esp_err_t result;
+    int16_t block[320];
+    board_audio_wiring_t pair = allowed("waveshare_esp32_p4_wifi6_touch_lcd_10_1");
+    reset();
+    board_audio_t *audio = open_with(&pair, &result);
+    CHECK(audio && controls_opened == 2 && board_audio_capture_start(audio) == ESP_OK && board_audio_capture_read(audio, block, 320) == ESP_OK,
+          "an ES8311 beside an ES7210: two parts, four-slot capture");
+    CHECK(block[0] == 2000 && block[7] == 2007, "the mean of slots 0 and 2");
+    board_audio_close(audio);
+
+    board_audio_wiring_t wiring = allowed("jc8012p4a1"), unknown = wiring;
+    strcpy(unknown.codec, "es9999");
+    reset();
+    CHECK(!open_with(&unknown, &result) && result == ESP_ERR_NOT_SUPPORTED && controls_opened == 0, "a codec with no driver here is refused before the bus is touched");
+    unknown = wiring;
+    strcpy(unknown.microphone, "es9999");
+    strcpy(unknown.codec, "es8388");
+    reset();
+    CHECK(!open_with(&unknown, &result) && result == ESP_ERR_NOT_SUPPORTED, "so is a microphone part");
+}
+
 void core_cases(void)
 {
+    es8311_shared_cases();
+    es8311_variant_cases();
+    es8311_pair_cases();
     order_cases();
     capture_cases();
     mute_cases();

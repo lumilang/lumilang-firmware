@@ -3,12 +3,13 @@
 """board_audio on the host: the portable half, and the layer over fakes with esp_codec_dev's own drivers.
 
     python3 components/board_audio/test/test_board_audio.py          run every check
-    python3 components/board_audio/test/test_board_audio.py record   rewrite golden/tab5.trace from the code
+    python3 components/board_audio/test/test_board_audio.py record   rewrite golden/*.trace from the code
 
-test_board_audio.c: the board row and its tolerant id lookup, the `a...=` line grammar, the tone, the chime, the TDM pick, the 48 to 16 kHz step.
-test_board_audio_core.c: board_audio.c over a recorded I2C bus, a fake I2S port and a fake amplifier; the ES8388 and ES7210 drivers are esp_codec_dev
-1.5.11 (deps/esp-codec-dev.json, the release the firmware takes), compiled for the host. golden/tab5.trace is the register writes and port events of one
-scenario, in order. The row is held to the codec and echo_canceller entries of boards/m5stack-tab5.yml. AUD-3's gate: no source of the component reaches the network or
+test_board_audio.c: the board rows and their tolerant id lookup, the `a...=` line grammar, the tone, the chime, the TDM pick, the 48 to 16 kHz step.
+test_board_audio_core.c: board_audio.c over a recorded I2C bus, a fake I2S port and a fake amplifier; the ES8388, ES8311 and ES7210 drivers are esp_codec_dev
+1.5.11 (deps/esp-codec-dev.json, the release the firmware takes), compiled for the host. golden/NAME.trace is the register writes and port events of one
+scenario per board kind (Tab5, one ES8311, ES8311 beside ES7210), in order. The Tab5's row is held to the codec and echo_canceller entries of
+boards/m5stack-tab5.yml, every other row to its board's audio facts in boards/reference/boards/. AUD-3's gate: no source of the component reaches the network or
 storage, and a planted network header is caught. Mutants: each slip put into a copy of the sources must turn a check red.
 Host tier: the trace shows what the code sends a part, not what a part does with it; sound, samples and timing are for the board.
 """
@@ -27,9 +28,11 @@ ROOT = COMPONENT.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import fetchdep  # noqa: E402
 
-GOLDEN = HERE / "golden" / "tab5.trace"
+GOLDEN = HERE / "golden"
+SCENARIOS = ("tab5", "es8311", "es8311_es7210")
+REFERENCE = ROOT / "boards/reference/boards"
 SOURCES = ["test/test_board_audio.c", "test/test_board_audio_core.c", "board_audio_config.c", "board_audio_samples.c", "board_audio_privacy.c", "board_audio.c"]
-CODEC_SOURCES = ["esp_codec_dev.c", "esp_codec_dev_vol.c", "esp_codec_dev_if.c", "audio_codec_sw_vol.c", "device/es8388/es8388.c", "device/es7210/es7210.c"]
+CODEC_SOURCES = ["esp_codec_dev.c", "esp_codec_dev_vol.c", "esp_codec_dev_if.c", "audio_codec_sw_vol.c", "device/es8388/es8388.c", "device/es8311/es8311.c", "device/es7210/es7210.c"]
 SANITIZER_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 INTERRUPTS = re.compile(r"CRITICAL|portDISABLE_INTERRUPTS|portMUX|spinlock|esp_intr_|IRAM_ATTR|DRAM_ATTR")
 NETWORK = re.compile(r"lwip|esp_http|esp-mqtt|mqtt_client|esp_wifi|esp_netif|esp_websocket|esp_tls|sys/socket|nvs_flash|esp_vfs|fopen|esp_partition")
@@ -57,6 +60,17 @@ MUTANTS = [
     ("board_audio.c", "bool resume = audio->capturing;", "bool resume = true;"),
     ("board_audio.c", "    audio->platform.close(audio->platform.context);\n    free(audio->mono_fast);", "    free(audio->mono_fast);"),
     ("board_audio.c", "#define MICROPHONE_GAIN_DECIBELS 30.0f", "#define MICROPHONE_GAIN_DECIBELS 24.0f"),
+    ("board_audio.c", ".use_mclk = wiring->i2s[0] >= 0", ".use_mclk = true"),
+    ("board_audio.c", ".no_dac_ref = wiring->slot_reference < 0", ".no_dac_ref = false"),
+    ("board_audio.c", "    if (audio->adc_part != audio->codec_part) {\n        audio_codec_delete_codec_if(audio->adc_part);\n    }",
+     "    audio_codec_delete_codec_if(audio->adc_part);"),
+    ("board_audio.c", "        audio->adc_part = audio->codec_part;   /* deleted once, as the codec's */", "        audio->adc_part = NULL;"),
+    ("board_audio_config.c", "PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 1), .rate_hz = 16000}},\n    {\"jc4880p433\"",
+     "PANEL_BUS_PINS(48), GPIO_AMPLIFIER(11, 0), .rate_hz = 16000}},\n    {\"jc4880p433\""),
+    ("board_audio_config.c", ".i2c = {8, 7}, .i2s = {12, 13, 15, 16, 14}", ".i2c = {8, 7}, .i2s = {12, 13, 16, 15, 14}"),
+    ("board_audio_config.c", "#define ES8311_MICROPHONE .microphone = \"es8311\", .microphone_address = 0x18", "#define ES8311_MICROPHONE .microphone = \"es8311\", .microphone_address = 0x19"),
+    ("board_audio_config.c", "if (pins[first] >= 0 && pins[first] == pins[second])", "if (pins[first] == pins[second])"),
+    ("board_audio_config.c", "    if (seen[KEY_AMPLIFIER_CHIP] && !seen[KEY_AMPLIFIER_EXPANDER]) {", "    if (0) {"),
 ]
 
 
@@ -80,7 +94,8 @@ def codec_library(work):
 
 
 def compile_object(source, target, includes):
-    compiled = run(["cc", "-c", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *SANITIZER_FLAGS, "-DCONFIG_CODEC_ES8388_SUPPORT=1", "-DCONFIG_CODEC_ES7210_SUPPORT=1",
+    compiled = run(["cc", "-c", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *SANITIZER_FLAGS, "-DCONFIG_CODEC_ES8388_SUPPORT=1", "-DCONFIG_CODEC_ES8311_SUPPORT=1",
+                    "-DCONFIG_CODEC_ES7210_SUPPORT=1",
                     "-I", str(COMPONENT / "include"), "-I", str(HERE), "-I", str(ROOT / "components/board_io/include"), "-I", str(ROOT / "plugin/host/shim"), *includes,
                     "-o", str(target), str(source)])
     return "" if not compiled.returncode else compiled.stderr
@@ -109,11 +124,13 @@ def findings(work, library, replaced=None, output=None):
         return [f"does not build: {errors.strip()[:600]}"]
     ran = run([str(program)])
     problems = [] if ran.returncode == 0 else [f"test_board_audio.c: {(ran.stdout + ran.stderr).strip()[:600]}"]
-    traced = run([str(program), "trace"])
-    if traced.returncode:
-        problems.append(f"the trace scenario failed: {(traced.stdout + traced.stderr).strip()[:300]}")
-    elif traced.stdout != GOLDEN.read_text():
-        problems.append("the codec trace differs from golden/tab5.trace (python3 components/board_audio/test/test_board_audio.py record, then read the diff)")
+    problems += reference_row_problems(program)
+    for name in SCENARIOS:
+        traced = run([str(program), "trace", name])
+        if traced.returncode:
+            problems.append(f"the {name} trace scenario failed: {(traced.stdout + traced.stderr).strip()[:300]}")
+        elif traced.stdout != (GOLDEN / f"{name}.trace").read_text():
+            problems.append(f"the codec trace differs from golden/{name}.trace (python3 components/board_audio/test/test_board_audio.py record, then read the diff)")
     return problems
 
 
@@ -139,6 +156,56 @@ def check_board_file(work, library):
         return found + [f"does not build: {errors.strip()[:300]}"]
     compared = run([str(program), "row-equals-line", board_line(board)])
     return found + ([f"boards/m5stack-tab5.yml: {compared.stdout.strip()}"] if compared.returncode else [])
+
+
+def audio_problems(audio, keys):
+    """The codec and I2S lines against the catalogue's `audio:` block."""
+    problems = []
+    codec = keys.get("acodec", "").split("@")[0]
+    if audio.get("codec") and audio["codec"].lower() != codec:
+        problems.append(f"codec {codec}, the catalogue says {audio['codec']}")
+    pins = dict(zip(("mclk", "bclk", "ws", "dout", "din"), map(int, keys["ai2s"].split(","))))
+    return problems + [f"I2S {name} {pins[name]}, the catalogue says {gpio}" for name, gpio in (audio.get("i2s") or {}).items() if pins.get(name) != gpio]
+
+
+def amplifier_problems(entry, keys):
+    """The amplifier switch against the catalogue's GPIO enable or expander `amp_enable` role."""
+    amplifier = (entry.get("audio") or {}).get("amp") or {}
+    problems = []
+    if isinstance(amplifier.get("enable"), int):
+        stated = f"{amplifier['enable']}:{0 if amplifier.get('active') == 'low' else 1}"
+        problems += [] if keys.get("aampg") == stated else [f"amplifier {keys.get('aampg') or keys.get('aamp')}, the catalogue says GPIO:level {stated}"]
+    for expander in entry.get("expanders") or []:
+        role = (expander.get("roles") or {}).get("amp_enable")
+        stated = role and f"{expander['addr']}:{role['pin']}:{0 if role.get('active') == 'low' else 1}"
+        if role and (keys.get("aamp") != stated or keys.get("aampc", "") not in expander.get("chip", "").lower()):
+            problems.append(f"amplifier {keys.get('aampc')} {keys.get('aamp')}, the catalogue says {expander.get('chip')} {stated}")
+    return problems
+
+
+def row_problems(board, keys):
+    """Where a row's `a...=` keys disagree with its board's audio, amplifier and I2C facts in the reference catalogue."""
+    entry = yaml.safe_load((REFERENCE / f"{board}.yaml").read_text())
+    problems = audio_problems(entry.get("audio") or {}, keys) + amplifier_problems(entry, keys)
+    buses = [(bus.get("sda"), bus.get("scl")) for bus in entry.get("i2c") or []]
+    if buses and tuple(map(int, keys["abus"].split(","))) not in buses:
+        problems.append(f"I2C {keys['abus']}, the catalogue's buses are {buses}")
+    return problems
+
+
+def reference_row_problems(program):
+    """Every row but the Tab5's is a catalogue board's, and agrees with the audio, expander and I2C facts the catalogue states for it."""
+    problems = []
+    for line in run([str(program), "rows"]).stdout.splitlines():
+        board, _, text = line.partition(" ")
+        keys = dict(word.split("=", 1) for word in text.split())
+        if board == "m5stack-tab5":
+            continue
+        if not (REFERENCE / f"{board}.yaml").exists():
+            problems.append(f"{board}: no such board in boards/reference/boards/")
+            continue
+        problems += [f"{board}: {problem}" for problem in row_problems(board, keys)]
+    return problems
 
 
 def component_lines(component):
@@ -195,9 +262,10 @@ def record(work, library):
     program, errors = build(work, library)
     if not program:
         raise SystemExit(errors)
-    GOLDEN.parent.mkdir(exist_ok=True)
-    GOLDEN.write_text(run([str(program), "trace"]).stdout)
-    print(f"wrote {GOLDEN.relative_to(ROOT)}")
+    GOLDEN.mkdir(exist_ok=True)
+    for name in SCENARIOS:
+        (GOLDEN / f"{name}.trace").write_text(run([str(program), "trace", name]).stdout)
+        print(f"wrote {(GOLDEN / name).relative_to(ROOT)}.trace")
 
 
 def main():

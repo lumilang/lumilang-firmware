@@ -1,5 +1,7 @@
-/* @req AUD-1 @req AUD-3. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves. */
+/* @req AUD-1 @req AUD-3. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves;
+ * the ES8311's follow the vendor BSPs its rows cite: slave, MCLK when the row wires one, 5 V amplifier. */
 #include <stdlib.h>
+#include <string.h>
 
 #include "board_audio.h"
 #include "board_audio_platform.h"
@@ -44,13 +46,33 @@ static esp_codec_dev_handle_t device_new(board_audio_t *audio, esp_codec_dev_typ
     return part ? esp_codec_dev_new(&config) : NULL;
 }
 
+/* The ES8311 plays and records through one part: a row whose microphone is the codec's own ADC opens it once, for both. */
+static bool es8311_shared(const board_audio_wiring_t *wiring)
+{
+    return !strcmp(wiring->codec, "es8311") && !strcmp(wiring->microphone, "es8311") && wiring->codec_address == wiring->microphone_address;
+}
+
+static const audio_codec_if_t *es8311_new(const board_audio_wiring_t *wiring, const audio_codec_ctrl_if_t *control, esp_codec_dec_work_mode_t mode)
+{
+    es8311_codec_cfg_t part = {.ctrl_if = control, .codec_mode = mode, .pa_pin = -1, .master_mode = false, .use_mclk = wiring->i2s[0] >= 0,
+                               .no_dac_ref = wiring->slot_reference < 0, .hw_gain = {.pa_voltage = 5.0f, .codec_dac_voltage = 3.3f}};
+    return es8311_codec_new(&part);
+}
+
 static esp_err_t speaker_open(board_audio_t *audio)
 {
     const board_audio_wiring_t *wiring = &audio->wiring;
+    bool es8388 = !strcmp(wiring->codec, "es8388"), es8311 = !strcmp(wiring->codec, "es8311");
+    if (!es8388 && !es8311) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     audio->codec_control = audio->platform.control_open(audio->platform.context, wiring->codec_address);
     es8388_codec_cfg_t part = {.ctrl_if = audio->codec_control, .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC, .master_mode = false, .pa_pin = -1,
                                .hw_gain = {.pa_voltage = 5.0f, .codec_dac_voltage = 3.3f}};
-    audio->codec_part = audio->codec_control ? es8388_codec_new(&part) : NULL;
+    if (audio->codec_control) {
+        audio->codec_part = es8388 ? es8388_codec_new(&part)
+                                   : es8311_new(wiring, audio->codec_control, es8311_shared(wiring) ? ESP_CODEC_DEV_WORK_MODE_BOTH : ESP_CODEC_DEV_WORK_MODE_DAC);
+    }
     audio->speaker = device_new(audio, ESP_CODEC_DEV_TYPE_OUT);
     return audio->speaker ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
@@ -66,9 +88,19 @@ static esp_codec_dev_sample_info_t capture_format(const board_audio_t *audio)
 static esp_err_t microphones_open(board_audio_t *audio)
 {
     const board_audio_wiring_t *wiring = &audio->wiring;
-    audio->adc_control = audio->platform.control_open(audio->platform.context, wiring->microphone_address);
-    es7210_codec_cfg_t part = {.ctrl_if = audio->adc_control, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4};
-    audio->adc_part = audio->adc_control ? es7210_codec_new(&part) : NULL;
+    bool es7210 = !strcmp(wiring->microphone, "es7210"), es8311 = !strcmp(wiring->microphone, "es8311");
+    if (!es7210 && !es8311) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (es8311_shared(wiring)) {
+        audio->adc_part = audio->codec_part;   /* deleted once, as the codec's */
+    } else {
+        audio->adc_control = audio->platform.control_open(audio->platform.context, wiring->microphone_address);
+        es7210_codec_cfg_t part = {.ctrl_if = audio->adc_control, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4};
+        if (audio->adc_control) {
+            audio->adc_part = es7210 ? es7210_codec_new(&part) : es8311_new(wiring, audio->adc_control, ESP_CODEC_DEV_WORK_MODE_ADC);
+        }
+    }
     audio->microphones = device_new(audio, ESP_CODEC_DEV_TYPE_IN);
     esp_codec_dev_sample_info_t format = capture_format(audio);
     /* The driver leaves the ADC configured after creation: one open and close runs its stop sequence, so "off after open" is "off after stop". */
@@ -140,7 +172,9 @@ void board_audio_close(board_audio_t *audio)
     esp_codec_dev_delete(audio->speaker);
     esp_codec_dev_delete(audio->microphones);
     audio_codec_delete_codec_if(audio->codec_part);
-    audio_codec_delete_codec_if(audio->adc_part);
+    if (audio->adc_part != audio->codec_part) {
+        audio_codec_delete_codec_if(audio->adc_part);
+    }
     audio_codec_delete_ctrl_if(audio->codec_control);
     audio_codec_delete_ctrl_if(audio->adc_control);
     audio_codec_delete_data_if(audio->platform.data);
