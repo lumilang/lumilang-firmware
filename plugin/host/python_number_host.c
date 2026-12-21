@@ -10,6 +10,7 @@
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #define LUMILANG_AMALGAMATION 1
 #define PANEL_PYTHON 1
+#define LUMILANG_MATH 1   /* Python's number functions compute through the math part */
 #define LUMILANG_COUNT(update) ((void) 0)
 #define LUMILOG(level, number, ...) ((void) 0)
 #define LUMILANG_SIZE_MAX 4096
