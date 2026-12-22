@@ -90,7 +90,7 @@
    "scene_unit": {"helpers": ["__addsf3", "__divsf3", "__lesf2", "__mulsf3"], "types": ["float"], "date": "2026-11-21", "issue": "#4055"},
    "set_keys": {"helpers": ["__adddf3", "__divdf3", "__gtdf2", "__ltdf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "shapes_bindings": {"helpers": ["__addsf3", "__eqsf2", "__extendsfdf2", "__floatsisf", "__mulsf3", "__nedf2", "__subsf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
-   "shapes_update": {"helpers": ["__eqsf2", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
+   "shapes_update": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "size_in_range": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ledf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "size_in_range_int": {"helpers": ["__fixdfsi", "__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "size_round": {"helpers": ["__gtsf2", "__ltsf2"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
