@@ -21,5 +21,6 @@ forward: s3_build
 forward: shapes_cache_stale
 forward: shapes_snap_forget
 forward: shapes_track
+forward: swaps_size # engine#98 reads the class test where a shape is sized, above it; it goes when the class_any functions move up
 forward: truthy
 forward: value_number
