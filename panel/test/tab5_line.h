@@ -3,4 +3,4 @@
 static const char TAB5_LINE[] = "setup id=m5stack-tab5 ctrl=ST7123 bus=dsi w=720 h=1280 dw=0 sig=-1,22,-1,-1,-1,-1,-1 blhz=5000 "
     "tsda=31 tscl=32 tctrl=ST7123 dmm=127 shape=rect rgb=70000000,2,40,40,2,8,220,0 dsi=2,1000,3,2500 "
     "exp=PI4IOE5V6408 expa=67 expbus=31,32 expio=-1,4,-1,5,-1,-1,-1 explow=10 expup=2 exhold=0x44:0:1,0x44:3:1 chg=0x44:5:0,0x44:7:1 sdio=12,13,11,10,9,8,15 rot=90 "
-    "part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2 bsense=current_sign,current_sign";
+    "part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:-1:2 bsense=current_sign,current_sign";

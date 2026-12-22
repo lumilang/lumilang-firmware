@@ -387,7 +387,7 @@ def check_parts_text():
     import boardgen
     import mksite
     monitor = {"name": "power_monitor", "part": "INA226", "bus": "touch", "addr": "0x41", "driver": "ina226", "shunt_micro_ohms": 5000, "charging": "positive", "cells": 2}
-    check(boardgen.parts_text({"peripherals": [monitor]}) == "ina226:touch:0x41:-:5000:1:2", "boardgen: the Tab5's INA226 should be ina226:touch:0x41:-:5000:1:2")
+    check(boardgen.parts_text({"peripherals": [monitor]}) == "ina226:touch:0x41:-:5000:1:2", "boardgen: an INA226 charging positive should be ina226:touch:0x41:-:5000:1:2")
     check(boardgen.parts_text({"peripherals": [{**monitor, "charging": "negative", "int": 7}]}) == "ina226:touch:0x41:7:5000:-1:2", "boardgen: a negative sign and an interrupt")
     check(boardgen.parts_text({"peripherals": [{key: value for key, value in monitor.items() if key != "charging"}]}).endswith(":5000:0:2"),
           "boardgen: an unstated charging sign should be 0, never guessed")
@@ -409,7 +409,7 @@ def check_parts_text():
         except SystemExit:
             pass
     board = mksite.read_board(ROOT / "boards/m5stack-tab5.yml")
-    check(mksite.part_setup(board) == ["part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"], f"mksite: the Tab5's line should carry its clock and INA226, got {mksite.part_setup(board)}")
+    check(mksite.part_setup(board) == ["part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:-1:2"], f"mksite: the Tab5's line should carry its clock and INA226, got {mksite.part_setup(board)}")
     board = mksite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
     check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
@@ -1070,7 +1070,7 @@ def check_keys_line():
     check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}},' in header and "m5dial" not in header,
           f"board_keys.h: nm-epd-420 carries its two keys, an encoder board none: {header}")
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("m5stack-tab5.yml", "m5dial.yml")])
-    check('{"m5stack-tab5", "bmi270:touch:0x68:-,rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"},' in header and '{"m5dial", "' not in header,
+    check('{"m5stack-tab5", "bmi270:touch:0x68:-,rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:-1:2"},' in header and '{"m5dial", "' not in header,
           f"board_keys.h: the Tab5 carries its part= text for a configuration stored without one, a board with no part none: {header}")
     check_clock_rows()
 
