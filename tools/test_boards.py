@@ -410,6 +410,7 @@ def check_parts_text():
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
     check_motion_sensor_images()
     check_coprocessor_link_images()
+    check_shift_register_images()
 
 
 def check_motion_sensor_images():
@@ -426,6 +427,64 @@ def check_motion_sensor_images():
         check(any("CONFIG_BOARD_IO_MOTION=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
               f"{path.name}: declares a motion sensor, but image class {image} does not set CONFIG_BOARD_IO_MOTION=y")
     check("m5stack-tab5" in declared, f"the Tab5 declares its BMI270: {declared}")
+
+
+SHIFT_CHIPS = {"74HC4094", "74HCT4094"}
+
+
+def shift_pins_ok(block):
+    """Data, clock and strobe are three distinct GPIOs 0-48. @req HW-231"""
+    pins = [block.get(line) for line in ("data", "clock", "strobe")]
+    return all(isinstance(pin, int) and not isinstance(pin, bool) and 0 <= pin <= 48 for pin in pins) and len(set(pins)) == 3
+
+
+def shift_outputs_ok(outputs, roles):
+    """Up to eight outputs, QP0 first, each one of `roles` or `-`, at least one role and none twice. @req HW-231"""
+    if not isinstance(outputs, list) or len(outputs) > 8:
+        return False
+    named = [output for output in outputs if output != "-"]
+    return bool(named) and len(set(named)) == len(named) and set(named) <= roles
+
+
+def shift_register_problems(board, image_lines):
+    """What is wrong with a board file's `shift_register:` block, against board_io_shift_register.c's role names and the
+    image class that must keep CONFIG_BOARD_IO_SHIFT_REGISTER on. @req HW-231"""
+    block = board.get("shift_register")
+    if block is None:
+        return []
+    source = (ROOT / "components/board_io/board_io_shift_register.c").read_text()
+    roles = set(re.findall(r'\[BOARD_IO_SHIFT_\w+\] = "(\w+)"', source))
+    findings = [(str(block.get("chip")) in SHIFT_CHIPS, f"chip {block.get('chip')} is none of {sorted(SHIFT_CHIPS)}"),
+                (shift_pins_ok(block), "data, clock and strobe are not three distinct GPIOs 0-48"),
+                (shift_outputs_ok(block.get("outputs"), roles), f"outputs {block.get('outputs')} are not up to eight of {sorted(roles)} or '-'"),
+                ("CONFIG_BOARD_IO_SHIFT_REGISTER=y" in image_lines,
+                 f"image class {(board.get('mcu') or {}).get('image_class')} does not set CONFIG_BOARD_IO_SHIFT_REGISTER=y")]
+    return [problem for ok, problem in findings if not ok]
+
+
+def check_shift_register_images():
+    """Every board file that declares a shift register states it whole, and its image class keeps the driver; the panel's
+    default leaves it out, so no other image grows. @req HW-231"""
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text()) or {}
+        image = (board.get("mcu") or {}).get("image_class")
+        lines = [line for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}") if (ROOT / "panel" / name).is_file()
+                 for line in (ROOT / "panel" / name).read_text().splitlines()]
+        for problem in shift_register_problems(board, lines):
+            check(False, f"{path.name}: shift_register: {problem}")
+    # The LILYGO T5 4.7 inch S3's latch (LilyGo-EPD47 05491f9e src/ed047tc1.h and ed047tc1.c push_cfg), planted with each slip.
+    planted = {"shift_register": {"chip": "74HCT4094", "data": 13, "clock": 12, "strobe": 0,
+                                  "outputs": ["latch_enable", "supply_disable", "positive_supply", "negative_supply", "gate_start",
+                                              "scan_direction", "mode", "output_enable"]}}
+    flag = ["CONFIG_BOARD_IO_SHIFT_REGISTER=y"]
+    check(shift_register_problems(planted, flag) == [], f"the T5 4.7's latch is refused: {shift_register_problems(planted, flag)}")
+    block = planted["shift_register"]
+    for what, changed, lines in (("another chip", {**block, "chip": "74HC595"}, flag), ("a pin twice", {**block, "strobe": 13}, flag),
+                                 ("a pin past 48", {**block, "data": 49}, flag), ("an unknown role", {**block, "outputs": ["strobe"]}, flag),
+                                 ("a role twice", {**block, "outputs": ["mode", "mode"]}, flag),
+                                 ("nine outputs", {**block, "outputs": block["outputs"] + ["-"]}, flag),
+                                 ("no role", {**block, "outputs": ["-"]}, flag), ("the image class without the driver", block, [])):
+        check(shift_register_problems({"shift_register": changed}, lines) != [], f"a shift register with {what} is taken")
 
 
 def check_coprocessor_link_images():

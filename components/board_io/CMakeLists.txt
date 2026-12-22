@@ -27,6 +27,11 @@ if(CONFIG_BOARD_IO_COPROCESSOR_LINK)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_coprocessor.c" "board_io_coprocessor_uart.c")
 endif()
 
+# @req HW-231. Panel control lines latched by a 74HC4094-class shift register, only in an image that keeps CONFIG_BOARD_IO_SHIFT_REGISTER on.
+if(CONFIG_BOARD_IO_SHIFT_REGISTER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_shift_register.c" "board_io_shift_register_gpio.c")
+endif()
+
 # @req HW-220. The SD card over ESP-IDF's sdmmc and sdspi hosts and FAT, only in an image that turns CONFIG_BOARD_IO_STORAGE on.
 if(CONFIG_BOARD_IO_STORAGE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_keys.c" "board_io_storage_line.c" "board_io_storage.c")

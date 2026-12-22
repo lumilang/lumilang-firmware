@@ -141,6 +141,7 @@ def check_switches(directory):
     check("# CONFIG_BOARD_IO_TOUCH_SPI is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the SPI touch drivers off by default")
     check("CONFIG_BOARD_IO_TOUCH_SPI=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries every SPI touch driver")
     check("# CONFIG_BOARD_IO_MOTION is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the motion sensor driver off by default")   # @req DEV-44
+    check("# CONFIG_BOARD_IO_SHIFT_REGISTER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the shift-register latch off by default")   # @req HW-231
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")
@@ -243,6 +244,35 @@ def check_dcs(directory):
     check("init_matches_table 0" in dcs_run(directory, "dcs_skipped", panel_source=skipped), "a skipped first step is not caught")
 
 MAP_TEST = COMPONENT / "test" / "test_board_io_expander_map.c"
+
+
+SHIFT_TEST = COMPONENT / "test" / "test_board_io_shift_register.c"
+
+
+def check_shift_register(directory):
+    """HW-231: the latch engine against a 74HCT4094 model passes, and each slip put into a copy of it turns the test red."""
+    source = (COMPONENT / "board_io_shift_register.c").read_text()
+
+    def run_with(text, name):
+        copy = Path(directory) / f"{name}.c"
+        copy.write_text(text)
+        program = Path(directory) / name
+        built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT}", f"-I{COMPONENT / 'include'}", "-o", str(program),
+                                str(SHIFT_TEST), str(copy)], capture_output=True, text=True)
+        return built.returncode == 0 and subprocess.run([str(program)], capture_output=True).returncode == 0
+
+    check(run_with(source, "shift_register"), "test_board_io_shift_register fails")
+    for what, old, new in (("QP0 is clocked in first", "int output = BOARD_IO_SHIFT_OUTPUTS - 1; output >= 0; output--",
+                            "int output = 0; output < BOARD_IO_SHIFT_OUTPUTS; output++"),
+                           ("the strobe stays high while clocking", "BOARD_IO_SHIFT_STROBE, false", "BOARD_IO_SHIFT_STROBE, true"),
+                           ("data is set after the clock rises", "wire.drive(wire.context, BOARD_IO_SHIFT_CLOCK, false);",
+                            "wire.drive(wire.context, BOARD_IO_SHIFT_CLOCK, true);"),
+                           ("a role is set on the wrong output", "1u << output", "1u << role"),
+                           ("a role named twice is taken", "if (role < 0 || output_of[role] >= 0) {", "if (role < 0) {"),
+                           ("a ninth output is taken", "if (output == BOARD_IO_SHIFT_OUTPUTS ||", "if (output > BOARD_IO_SHIFT_OUTPUTS ||"),
+                           ("the strobe ends low", "BOARD_IO_SHIFT_STROBE, true);\n}", "BOARD_IO_SHIFT_STROBE, false);\n}")):
+        check(old in source, f"shift register mutant '{what}' no longer applies")
+        check(not run_with(source.replace(old, new, 1), "shift_register_mutant"), f"shift register mutant survives: {what}")
 
 
 def check_expander_map(directory):
@@ -355,7 +385,7 @@ GATE_TEST = COMPONENT / "test" / "test_board_io_frame_gate.c"
 def frame_gate_run(directory, name, source):
     """test_board_io_frame_gate.c built with `source` as the gate; its exit code and output, or None where it does not build."""
     program = Path(directory) / name
-    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT}", f"-I{COMPONENT / 'include'}", "-o", str(program),
                             str(GATE_TEST), str(source)], capture_output=True, text=True)
     return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
 
@@ -384,7 +414,7 @@ RECOVERY_TEST = COMPONENT / "test" / "test_board_io_ppa_recovery.c"
 def ppa_recovery_run(directory, name, source):
     """test_board_io_ppa_recovery.c built with `source` as the policy; its exit code and output, or None where it does not build."""
     program = Path(directory) / name
-    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT}", f"-I{COMPONENT / 'include'}", "-o", str(program),
                             str(RECOVERY_TEST), str(source)], capture_output=True, text=True)
     return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
 
@@ -880,6 +910,7 @@ def main():
         check_dcs(directory)
         check_expander(program)
         check_expander_map(directory)
+        check_shift_register(directory)
         check_tab5_holds(directory)
         check_charge_parser(directory)
         check_frame_gate(directory)
