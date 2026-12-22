@@ -811,8 +811,8 @@ def measure_head(arguments):
     module = ROOT / "tools" / "wasmsim" / "build" / "render.wasm"
     charged = environment_charged(runner(session.work), module, session.fixtures) if session.fixtures else 0
     if charged:   # None: the fixture did not render, and its own row says so
-        print(f"memhistory {arguments.cmd}: a variable of the environment adds {charged} B to a document's heap, so no figure "
-              "holds; heap_mark() in plugin/host/render/host_render.c has to come after libc's copy", file=sys.stderr)
+        print(f"memhistory {arguments.cmd}: an environment variable adds {charged} B to a document's heap, so no figure holds. "
+              "Start the heap count after libc has copied the environment.", file=sys.stderr)
         return None
     now, bad = figures(rows)
     return session, base, rows, now, bad, ratchet(base["figures"], now, base["tolerance"])
