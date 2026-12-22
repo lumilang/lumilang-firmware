@@ -22,6 +22,11 @@ if(CONFIG_BOARD_IO_MOTION AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
+# @req HW-248. The raw parallel e-paper driver, only in an image whose board class names such a panel.
+if(CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "epd_parallel.c")
+endif()
+
 # @req HW-215. The co-processor link (COBS codec and UART), only where a board class carries a board that declares one.
 if(CONFIG_BOARD_IO_COPROCESSOR_LINK)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_coprocessor.c" "board_io_coprocessor_uart.c")

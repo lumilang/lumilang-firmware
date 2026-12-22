@@ -50,7 +50,7 @@ def first_match(tokens, name):
 
 def rows_equal_tables(manifest, directory):
     """HW-150: each driver, switch, touch, expander and RGB row has a code row and the reverse, asked of the compiled code."""
-    switches = set(driver_table.kconfig_switches()) - driver_table.ROWLESS_SWITCHES - {"BOARD_IO_STORAGE"}   # no display driver rows
+    switches = set(driver_table.kconfig_switches()) - driver_table.ROWLESS_SWITCHES - {"BOARD_IO_STORAGE", "BOARD_IO_DRIVER_EPD_PARALLEL"}   # no display driver rows
     check({row["switch"].removeprefix("CONFIG_") for row in manifest["display"]["rows"]} == switches, "driver rows and Kconfig switches differ")
     oracle = hwsupport.Oracle(directory, [])
     names = oracle.ask("touch_names").splitlines()

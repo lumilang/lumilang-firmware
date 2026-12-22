@@ -42,3 +42,6 @@ CONFIG_BOARD_IO_TOUCH_SPI=y
 # @req CI-59: no date, time or build path in the image, so the same inputs build the same bytes and ELF sha256.
 CONFIG_APP_REPRODUCIBLE_BUILD=y
 CONFIG_APP_COMPILE_TIME_DATE=n
+
+# @req HW-248: the probe does not test a raw parallel e-paper bus, so it leaves that driver out.
+# CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL is not set

@@ -86,6 +86,12 @@ config BOARD_IO_MOTION
     bool "BMI270 motion sensor (wake on motion)"
     default y
 
+# @req HW-248. Off in every image: a board class whose board file names a raw parallel e-paper (panel.parallel with a grey gamut)
+# turns it on, which tools/test_boards.py holds; the chip needs the i80 LCD peripheral.
+config BOARD_IO_DRIVER_EPD_PARALLEL
+    bool "Raw parallel e-paper (i80 source bus, software gate timing, 16 greys)"
+    default n
+
 # @req HW-215. On in the probe; off in the panel unless a board class carries a board whose file declares a COBS UART link
 # (panel/sdkconfig.defaults, then the class's own fragment), which tools/test_boards.py holds.
 config BOARD_IO_COPROCESSOR_LINK

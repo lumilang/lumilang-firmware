@@ -133,6 +133,12 @@ void *heap_caps_malloc(size_t size, uint32_t caps)
     return malloc(size);
 }
 
+void *heap_caps_calloc(size_t count, size_t size, uint32_t caps)
+{
+    (void) caps;
+    return calloc(count, size);
+}
+
 void heap_caps_free(void *memory)
 {
     free(memory);

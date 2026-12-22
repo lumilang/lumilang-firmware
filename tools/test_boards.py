@@ -409,6 +409,7 @@ def check_parts_text():
     check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
     check_motion_sensor_images()
+    check_epd_parallel_boards()
     check_coprocessor_link_images()
     check_shift_register_images()
 
@@ -422,11 +423,73 @@ def check_motion_sensor_images():
             continue
         declared.append(board["id"])
         check("bmi270" not in boardgen.parts_text(board), f"{path.name}: a composed line must not name bmi270 yet")
-        image = (board.get("mcu") or {}).get("image_class")
-        fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
-        check(any("CONFIG_BOARD_IO_MOTION=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
-              f"{path.name}: declares a motion sensor, but image class {image} does not set CONFIG_BOARD_IO_MOTION=y")
+        check(class_sets(board, "CONFIG_BOARD_IO_MOTION"),
+              f"{path.name}: declares a motion sensor, but its image class does not set CONFIG_BOARD_IO_MOTION=y")
     check("m5stack-tab5" in declared, f"the Tab5 declares its BMI270: {declared}")
+
+
+def class_sets(board, option):
+    """Whether the panel fragments of a board file's image class turn a Kconfig option on."""
+    image = (board.get("mcu") or {}).get("image_class")
+    fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
+    return any(f"{option}=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file())
+
+
+# @req HW-248. The lines epd_parallel_config_t takes, by the name a board's `other:` list gives each pin.
+EPD_PARALLEL_LINES = {"clock": "epd_clock", "start_horizontal": "epd_start_horizontal", "gate_clock": "epd_gate_clock",
+                      "latch": "epd_latch", "start_vertical": "epd_start_vertical", "data_command": "epd_dummy_dc"}
+# What each reference board's data leaves to another part than a GPIO: the line, then who carries it.
+EPD_PARALLEL_ELSEWHERE = {
+    "m5stack_papers3": {},
+    "m5stack_paperdiy": {"data_command": "a free pin the board names (the FPC-SPI chip select without an accessory)"},
+    "lilygo_t5s3_pro": {},
+    "lilygo_t5s3_epd47": {"latch": "the 74HCT4094 shift register", "start_vertical": "the 74HCT4094 shift register",
+                          "data_command": "the start pulse on the i80 D/C line"},
+    "epdiy_v7_ed133ut2": {},
+    "trmnl_x": {},
+}
+
+
+def is_parallel_epaper(board):
+    panel = board.get("panel") or {}
+    return bool(panel.get("parallel")) and (str(panel.get("gamut", "")).startswith("gray") or panel.get("tech") == "epaper")
+
+
+def epd_parallel_settings(board):
+    """(settings epd_parallel_config_t takes from a board's data, the lines it leaves to another part). @req HW-248"""
+    panel, pins = board.get("panel") or {}, {entry["name"]: entry["pin"] for entry in board.get("other") or [] if "pin" in entry}
+    parallel = panel.get("parallel") or {}
+    settings = {"width": panel.get("width"), "height": panel.get("height"), "bus_width": parallel.get("bus_width"),
+                "data": list((board.get("pins") or {}).get("data") or []), "pclk_hz": parallel.get("pclk_hz"),
+                "line_padding_clocks": parallel.get("line_padding_clocks", 0), "mirror_x": bool(panel.get("mirror_x"))}
+    settings.update({field: pins[name] for field, name in EPD_PARALLEL_LINES.items() if name in pins})
+    return settings, sorted(field for field in EPD_PARALLEL_LINES if field not in settings)
+
+
+def check_epd_parallel_boards():
+    """Every reference board with a raw parallel e-paper carries the bus epd_parallel.c needs, and names every other line or leaves
+    it to the part EPD_PARALLEL_ELSEWHERE says; a board file with such a panel builds an image class that keeps the driver, and no
+    other image does. @req HW-248"""
+    found = {}
+    for path in sorted((ROOT / "boards" / "reference" / "boards").glob("*.yaml")):
+        board = yaml.safe_load(path.read_text())
+        if not is_parallel_epaper(board):
+            continue
+        settings, missing = epd_parallel_settings(board)
+        found[board["id"]] = missing
+        check(settings["bus_width"] in (8, 16) and len(settings["data"]) == settings["bus_width"],
+              f"{path.name}: a {settings['bus_width']}-bit bus with {len(settings['data'])} data pins")
+        check(settings["width"] % 4 == 0 and settings["pclk_hz"], f"{path.name}: width {settings['width']} and pixel clock {settings['pclk_hz']}")
+    check({board: sorted(lines) for board, lines in EPD_PARALLEL_ELSEWHERE.items()} == found,
+          f"parallel e-paper boards and the lines they leave to other parts: {found}")
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        if boardgen.is_inert(board) or not is_parallel_epaper(board):
+            continue
+        check(class_sets(board, "CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL"),
+              f"{path.name}: has a raw parallel e-paper, but its image class does not set CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL=y")
+    check("# CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL is not set" in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines(),
+          "panel/sdkconfig.defaults must leave the parallel e-paper driver out of images whose class carries no such board")
 
 
 SHIFT_CHIPS = {"74HC4094", "74HCT4094"}
@@ -504,10 +567,7 @@ def check_coprocessor_link_images():
         if boardgen.is_inert(board) or link.get("transport") != "uart":
             continue
         switch = UART_LINK_SWITCHES.get(link.get("framing"), "a link board_io has")
-        image = (board.get("mcu") or {}).get("image_class")
-        fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
-        check(any(f"CONFIG_{switch}=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
-              f"{path.name}: declares a UART co-processor, but image class {image} does not set CONFIG_{switch}=y")
+        check(class_sets(board, f"CONFIG_{switch}"), f"{path.name}: declares a UART co-processor, but its image class does not set CONFIG_{switch}=y")
     for name, stated in (("seeed_sensecap_indicator_d1", {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20}),
                          ("trmnl_x", {"chip": "ESP32-C5", "transport": "uart", "framing": "at", "baud": 115200, "tx": 43, "rx": 44,
                                       "rts": 2, "cts": 1})):

@@ -129,12 +129,13 @@ def check_switches(directory):
     switches, rows = lcdgolden.kconfig_switches(), lcdgolden.table_rows()
     row_switches = {switch for switch, _, _, _ in rows}
     other = lcdgolden.ROWLESS_SWITCHES
-    off = {"BOARD_IO_STORAGE"}   # HW-220: no probe test reads a card, so only an image with a storing feature turns it on
+    off = {"BOARD_IO_STORAGE",   # HW-220: no probe test reads a card, so only an image with a storing feature turns it on
+           "BOARD_IO_DRIVER_EPD_PARALLEL"}   # HW-248: no driver table row; only a class whose board names such a panel turns it on
     check(set(switches) == row_switches | other | off,
           f"Kconfig switches {sorted(set(switches) ^ (row_switches | other | off))} have no row, or a row no switch")
     kconfig = (COMPONENT / "Kconfig").read_text()
     check(kconfig.count("default y") == len(switches) - len(off) and kconfig.count("default n") == len(off),
-          "every board_io switch but the storage one defaults to on")
+          "every board_io switch but the storage and parallel e-paper ones defaults to on")
     root = COMPONENT.parent.parent   # @req HW-40 @req HW-66: the SPI touch drivers are on in the probe and in the panel classes that name one, by flag and never by chip
     on = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines())
     check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
@@ -192,6 +193,54 @@ def check_epd(directory):
     check(ssd1683_bytes < both_bytes and uc8179_bytes < both_bytes,
           f"a controller's switch off leaves epd_panel.c as large: both {both_bytes}, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
     print(f"epd trace: {lines} lines identical; epd_panel.c text {both_bytes} bytes, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
+
+
+EPD_PARALLEL_TEST = COMPONENT / "test" / "test_board_io_epd_parallel.c"
+# Each slip must turn test_board_io_epd_parallel.c red: (what, file, text, replacement).
+EPD_PARALLEL_MUTANTS = (
+    ("mirror x ignored in the lookup", "include/epd_waveform.h", "mirror_x ? second << 2 | first : first << 2 | second",
+     "mirror_x ? first << 2 | second : first << 2 | second"),
+    ("no latch before a row", "epd_parallel.c", "        set_line(panel, EPD_PARALLEL_LINE_LATCH, config->latch, 1);\n", ""),
+    ("supplies raised in reverse", "epd_parallel.c", "gpio_set_level(config->enable[enable], 1);", "gpio_set_level(config->enable[config->enables - 1 - enable], 1);"),
+    ("a stuck row not stopped", "epd_parallel.c", "        panel->failed = true;   /* the LCD peripheral", "        (void) 0;   /* the LCD peripheral"),
+    ("padding counted in bytes on a 16-bit bus", "epd_parallel.c", "config->line_padding_clocks * config->bus_width / 8", "config->line_padding_clocks"),
+)
+
+
+def epd_parallel_run(directory, name, replaced=None):
+    """test_board_io_epd_parallel.c with epd_parallel.c and epd_waveform.h, or a copy where `replaced` = (file, old, new) holds a slip."""
+    sources, include = Path(directory) / name, COMPONENT / "include"
+    sources.mkdir()
+    driver = sources / "epd_parallel.c"
+    driver.write_text((COMPONENT / "epd_parallel.c").read_text())
+    (sources / "epd_waveform.h").write_text((include / "epd_waveform.h").read_text())
+    if replaced:
+        target = sources / Path(replaced[0]).name
+        text = target.read_text()
+        check(text.count(replaced[1]) == 1, f"{name}: the mutation target {replaced[1]!r} is not there exactly once")
+        target.write_text(text.replace(replaced[1], replaced[2]))
+    program = sources / "run"
+    build = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{sources}", f"-I{COMPONENT / 'test' / 'epd_parallel_stub'}",
+                            f"-I{EPD_STUB}", f"-I{include}", f"-I{ROOT / 'probe/test/host/idf'}", "-O1", "-o", str(program), str(EPD_PARALLEL_TEST), str(EPD_STUB / "epd_stub.c"),
+                            str(driver)], capture_output=True, text=True)
+    if build.returncode:
+        return None, build.stderr
+    run = subprocess.run([str(program)], capture_output=True, text=True)
+    return run.returncode, run.stdout + run.stderr
+
+
+def check_epd_parallel(directory):
+    """HW-248: the parallel e-paper driver's rows, lines and supplies on the host, and each slip of EPD_PARALLEL_MUTANTS caught by a
+    test that built, never by a build that broke."""
+    passed, said = epd_parallel_run(directory, "epd_parallel")
+    check(passed == 0, f"test_board_io_epd_parallel: {said.strip()[-3000:]}")
+    caught = 0
+    for index, (what, file, old, new) in enumerate(EPD_PARALLEL_MUTANTS):
+        code, said = epd_parallel_run(directory, f"epd_parallel_mutant{index}", (file, old, new))
+        check(code is not None, f"epd_parallel: the slip '{what}' does not build: {said.strip()[-500:]}")
+        check(code != 0, f"epd_parallel: {what} is not caught")
+        caught += bool(code)
+    print(f"epd parallel: host test exit {passed}, {caught} of {len(EPD_PARALLEL_MUTANTS)} slips caught")
 
 
 DCS_TEST = COMPONENT / "test" / "test_board_io_dcs.c"
@@ -930,6 +979,7 @@ def main():
         check_choice(program, boards, families, corpus)
         check_switches(directory)
         check_epd(directory)
+        check_epd_parallel(directory)
         check_dcs(directory)
         check_expander(program)
         check_expander_map(directory)
