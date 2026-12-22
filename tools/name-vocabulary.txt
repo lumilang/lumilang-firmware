@@ -91,6 +91,7 @@ sdk  # software development kit
 sda  # I2C data line, the bus specification's name
 scl  # I2C clock line, the bus specification's name
 rssi  # radio signal strength, standard term
+bssid  # Wi-Fi access point MAC address (IEEE 802.11 basic service set id), standard term
 ssid  # Wi-Fi network name, standard term
 mac  # network hardware address; also a published record key
 arp  # IETF protocol name, RFC 826

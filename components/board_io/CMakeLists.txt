@@ -26,6 +26,14 @@ endif()
 if(CONFIG_BOARD_IO_COPROCESSOR_LINK)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_coprocessor.c" "board_io_coprocessor_uart.c")
 endif()
+if(CONFIG_BOARD_IO_COPROCESSOR_LINK OR CONFIG_BOARD_IO_AT_MODEM)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_uart_port.c")
+endif()
+
+# @req HW-273. The esp-at Wi-Fi modem client, only where a board class carries a board that declares one.
+if(CONFIG_BOARD_IO_AT_MODEM)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_at_modem.c" "board_io_at_modem_uart.c")
+endif()
 
 # @req HW-231. Panel control lines latched by a 74HC4094-class shift register, only in an image that keeps CONFIG_BOARD_IO_SHIFT_REGISTER on.
 if(CONFIG_BOARD_IO_SHIFT_REGISTER AND NOT CMAKE_BUILD_EARLY_EXPANSION)

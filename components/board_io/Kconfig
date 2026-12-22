@@ -92,6 +92,12 @@ config BOARD_IO_COPROCESSOR_LINK
     bool "Co-processor on a COBS-framed UART link (SenseCAP Indicator's RP2040)"
     default y
 
+# @req HW-273. On in the probe; off in the panel unless a board class carries a board whose file declares an esp-at modem
+# (panel/sdkconfig.defaults, then the class's own fragment), which tools/test_boards.py holds.
+config BOARD_IO_AT_MODEM
+    bool "Wi-Fi modem running esp-at on a UART (TRMNL X's ESP32-C5)"
+    default y
+
 # @req HW-231. On in the probe; off in the panel unless a board class carries a board whose file declares a `shift_register:`
 # (panel/sdkconfig.defaults, then the class's own fragment), which tools/test_boards.py holds.
 config BOARD_IO_SHIFT_REGISTER

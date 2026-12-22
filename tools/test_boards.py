@@ -487,22 +487,32 @@ def check_shift_register_images():
         check(shift_register_problems({"shift_register": changed}, lines) != [], f"a shift register with {what} is taken")
 
 
+# @req HW-215 @req HW-273. The board_io switch that links a UART co-processor of each framing.
+UART_LINK_SWITCHES = {"cobs": "BOARD_IO_COPROCESSOR_LINK", "at": "BOARD_IO_AT_MODEM"}
+
+
 def check_coprocessor_link_images():
-    """Every board file that declares a co-processor on a COBS UART builds an image whose class keeps the link, and the panel's
-    default leaves it out; the SenseCAP Indicator's reference entry states its RP2040 link. @req HW-215"""
+    """Every board file that declares a co-processor on a UART builds an image whose class keeps its framing's link, and the
+    panel's default leaves each link out; the SenseCAP Indicator's and the TRMNL X's reference entries state their links.
+    @req HW-215 @req HW-273"""
     default = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
-    check("# CONFIG_BOARD_IO_COPROCESSOR_LINK is not set" in default, "panel/sdkconfig.defaults must leave the co-processor link out")
+    for switch in UART_LINK_SWITCHES.values():
+        check(f"# CONFIG_{switch} is not set" in default, f"panel/sdkconfig.defaults must leave CONFIG_{switch} out")
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text())
-        if boardgen.is_inert(board) or (board.get("coprocessor") or {}).get("transport") != "uart":
+        link = board.get("coprocessor") or {}
+        if boardgen.is_inert(board) or link.get("transport") != "uart":
             continue
+        switch = UART_LINK_SWITCHES.get(link.get("framing"), "a link board_io has")
         image = (board.get("mcu") or {}).get("image_class")
         fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
-        check(any("CONFIG_BOARD_IO_COPROCESSOR_LINK=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
-              f"{path.name}: declares a UART co-processor, but image class {image} does not set CONFIG_BOARD_IO_COPROCESSOR_LINK=y")
-    entry = yaml.safe_load((ROOT / "boards/reference/boards/seeed_sensecap_indicator_d1.yaml").read_text())
-    check(entry.get("coprocessor") == {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20},
-          f"the SenseCAP Indicator states its RP2040 link: {entry.get('coprocessor')}")
+        check(any(f"CONFIG_{switch}=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
+              f"{path.name}: declares a UART co-processor, but image class {image} does not set CONFIG_{switch}=y")
+    for name, stated in (("seeed_sensecap_indicator_d1", {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20}),
+                         ("trmnl_x", {"chip": "ESP32-C5", "transport": "uart", "framing": "at", "baud": 115200, "tx": 43, "rx": 44,
+                                      "rts": 2, "cts": 1})):
+        entry = yaml.safe_load((ROOT / f"boards/reference/boards/{name}.yaml").read_text())
+        check(entry.get("coprocessor") == stated, f"{name} states its co-processor link: {entry.get('coprocessor')}")
 
 
 def check_backlight_pwm():

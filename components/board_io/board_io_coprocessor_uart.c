@@ -1,14 +1,13 @@
 /* @req HW-215. The co-processor link's UART: 8N1, no flow control, a reader task feeding board_io_coprocessor_feed(). */
 #include "board_io_coprocessor.h"
+#include "board_io_uart_port.h"
 
 #include <stdlib.h>
 
 #include "driver/uart.h"
-#include "soc/soc_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "sdkconfig.h"
 
 static const char *TAG = "coprocessor";
 
@@ -37,30 +36,11 @@ static void reader_task(void *argument)
 board_io_coprocessor_t *board_io_coprocessor_open(const board_io_coprocessor_pins_t *pins,
                                                   board_io_coprocessor_deliver_t deliver, void *context)
 {
-#if CONFIG_ESP_CONSOLE_UART
-    if (pins->port == CONFIG_ESP_CONSOLE_UART_NUM) {
-        ESP_LOGE(TAG, "UART%d is the console", pins->port);
+    const board_io_uart_wiring_t wiring = {.port = pins->port, .tx = pins->tx, .rx = pins->rx, .rts = -1, .cts = -1, .baud = pins->baud};
+    if (!deliver || !board_io_uart_port_open(TAG, &wiring, RECEIVE_BUFFER_BYTES)) {
         return NULL;
     }
-#endif
-    if (pins->port < 0 || pins->port >= SOC_UART_HP_NUM || !deliver) {
-        ESP_LOGE(TAG, "UART%d is not a port this chip has", pins->port);
-        return NULL;
-    }
-    const uart_config_t config = {
-        .baud_rate = pins->baud, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
-        .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT,
-    };
-    if (uart_is_driver_installed(pins->port)) {
-        ESP_LOGE(TAG, "UART%d is already in use", pins->port);
-        return NULL;
-    }
-    esp_err_t result = uart_driver_install(pins->port, RECEIVE_BUFFER_BYTES, 0, 0, NULL, 0);
-    bool installed = result == ESP_OK;
-    if (installed && (result = uart_param_config(pins->port, &config)) == ESP_OK) {
-        result = uart_set_pin(pins->port, pins->tx, pins->rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    }
-    board_io_coprocessor_t *link = result == ESP_OK ? calloc(1, sizeof *link) : NULL;
+    board_io_coprocessor_t *link = calloc(1, sizeof *link);
     if (link) {
         *link = (board_io_coprocessor_t){.port = pins->port, .deliver = deliver, .context = context};
         if (xTaskCreate(reader_task, "coprocessor", READER_STACK_BYTES, link, 5, NULL) != pdPASS) {
@@ -69,11 +49,8 @@ board_io_coprocessor_t *board_io_coprocessor_open(const board_io_coprocessor_pin
         }
     }
     if (!link) {
-        ESP_LOGE(TAG, "UART%d tx %d rx %d at %d baud did not open: %s", pins->port, pins->tx, pins->rx, pins->baud,
-                 esp_err_to_name(result == ESP_OK ? ESP_ERR_NO_MEM : result));
-        if (installed) {
-            uart_driver_delete(pins->port);
-        }
+        ESP_LOGE(TAG, "UART%d: no memory for the link's reader", pins->port);
+        uart_driver_delete(pins->port);
         return NULL;
     }
     board_io_coprocessor_send(link, BOARD_IO_COPROCESSOR_POWER_ON, NULL, 0);

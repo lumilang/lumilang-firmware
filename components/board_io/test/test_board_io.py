@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-64 @req HW-97 @req HW-182 @req HW-215
+# @req HW-64 @req HW-97 @req HW-182 @req HW-215 @req HW-273
 """board_io's controller table, run on the host over every board file and the reference corpus.
 
     python3 components/board_io/test/test_board_io.py
@@ -15,7 +15,7 @@ refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS 
 PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
 row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace.
 HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-215: the co-processor link's COBS codec, with a
-mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
+mutant per rule. HW-273: the esp-at modem's command lines and answer parsing, with a mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
 import json
 import re
@@ -439,11 +439,11 @@ def check_ppa_recovery(directory):
 COPROCESSOR_TEST = COMPONENT / "test" / "test_board_io_coprocessor.c"
 
 
-def coprocessor_run(directory, name, source):
-    """test_board_io_coprocessor.c built with `source` as the codec; its run, or None where it does not build."""
+def coprocessor_run(directory, name, source, test=COPROCESSOR_TEST):
+    """`test` built with `source` as the code under test; its run, or None where it does not build."""
     program = Path(directory) / name
     built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
-                            str(COPROCESSOR_TEST), str(source)], capture_output=True, text=True)
+                            str(test), str(source)], capture_output=True, text=True)
     return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
 
 
@@ -464,6 +464,29 @@ def check_coprocessor(directory):
                            ("a 0xBx command is a reading", "packet[0] > BOARD_IO_COPROCESSOR_VOC_INDEX", "packet[0] > 0xBF")):
         ran = coprocessor_run(directory, "mutant_coprocessor", mutated(directory, "board_io_coprocessor.c", old, new))
         check(ran is not None and ran.returncode != 0, f"coprocessor mutant not caught: {what}")
+
+
+AT_MODEM_TEST = COMPONENT / "test" / "test_board_io_at_modem.c"
+
+
+def check_at_modem(directory):
+    """HW-273: quoting, the join and baud lines, the line reader and the reply parsers; each rule's mutant fails it."""
+    run = coprocessor_run(directory, "at_modem", COMPONENT / "board_io_at_modem.c", AT_MODEM_TEST)
+    check(run is not None and run.returncode == 0, f"test_board_io_at_modem: {run.stdout.strip() if run else 'does not build'}")
+    for what, old, new in (("a comma is not escaped", "*text == '\\\\' || *text == '\"' || *text == ','", "*text == '\\\\' || *text == '\"'"),
+                           ("the closing quote's room is not kept", "if (length + escaped + 1 + 2 > room) {", "if (length + escaped + 1 + 1 > room) {"),
+                           ("a 33-byte SSID is taken", "ssid_length > BOARD_IO_AT_SSID_MAX ||", "ssid_length > BOARD_IO_AT_SSID_MAX + 1 ||"),
+                           ("a 65-byte password is taken", "strlen(password) > BOARD_IO_AT_PASSWORD_MAX ||", ""),
+                           ("the \\r stays on a line", "reader->filled--;", ""),
+                           ("an overlong line is delivered cut", "if (reader->overlong) {\n            reader->dropped++;\n        } else if", "if"),
+                           ("busy is another line", "if (!strncmp(line, \"busy \", 5)) {", "if (!strncmp(line, \"busy! \", 6)) {"),
+                           ("an SSID ends at its first quote and comma", "            strncmp(end + 2 + 17, \"\\\",\", 2)) {\n            continue;", "            strncmp(end + 2 + 17, \"\\\",\", 2)) {\n            return false;"),
+                           ("a 33-byte scanned SSID is taken", "end == channel_text || ssid_length > BOARD_IO_AT_SSID_MAX", "end == channel_text"),
+                           ("a BSSID's colons are not read", "(byte_index < 5 && pair[2] != ':')", "(byte_index < 5 && !pair[2])"),
+                           ("a join code with a tail is read", "end != line + sizeof prefix - 1 && !*end &&", "end != line + sizeof prefix - 1 &&"),
+                           ("a MAC's tail is not read", "&& !strcmp(text + 17, \"\\\"\")", "&& !strncmp(text + 17, \"\\\"\", 1)")):
+        ran = coprocessor_run(directory, "mutant_at_modem", mutated(directory, "board_io_at_modem.c", old, new), AT_MODEM_TEST)
+        check(ran is not None and ran.returncode != 0, f"at modem mutant not caught: {what}")
 
 
 DSI_TEST = COMPONENT / "test" / "test_board_io_dsi.c"
@@ -916,6 +939,7 @@ def main():
         check_frame_gate(directory)
         check_ppa_recovery(directory)
         check_coprocessor(directory)
+        check_at_modem(directory)
         check_dsi_copy(directory)
         check_new_board_files()
         check_new_board_refusals()

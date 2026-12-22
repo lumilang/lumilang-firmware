@@ -2,20 +2,9 @@
  * cc -Wall -Wextra -Werror -o test_board_io_coprocessor test_board_io_coprocessor.c ../board_io_coprocessor.c -I../include */
 #include "board_io_coprocessor.h"
 
-#include <stdio.h>
 #include <string.h>
 
-static int failures;
-
-#define CHECK(condition, ...)                  \
-    do {                                       \
-        if (!(condition)) {                    \
-            failures++;                        \
-            printf("FAIL %d: ", __LINE__);     \
-            printf(__VA_ARGS__);               \
-            printf("\n");                      \
-        }                                      \
-    } while (0)
+#include "board_io_check.h"
 
 /* The published COBS examples (Cheshire and Baker 1999, as the Wikipedia article lists them), closing zero included. */
 static void check_vectors(void)

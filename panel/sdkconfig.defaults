@@ -326,5 +326,8 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # @req HW-215: the co-processor link only in a board class that carries a board declaring one (tools/test_boards.py).
 # CONFIG_BOARD_IO_COPROCESSOR_LINK is not set
 
+# @req HW-273: the esp-at modem client only in a board class that carries a board declaring one (tools/test_boards.py).
+# CONFIG_BOARD_IO_AT_MODEM is not set
+
 # @req HW-231: the shift-register latch of panel control lines only in a board class that carries a board declaring one.
 # CONFIG_BOARD_IO_SHIFT_REGISTER is not set
