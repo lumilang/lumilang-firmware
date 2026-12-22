@@ -144,20 +144,34 @@ def outputs_text(board):
 
 PART_CHARGING = {"positive": 1, "negative": -1}
 PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", "bmi270", "lsm6ds")
-# @req DEV-44 @req HW-237: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole;
+# @req DEV-44 @req HW-237 @req HW-260: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole;
 # board_keys.h alone carries them to the panel.
-PARTS_ONLY_IN_FIRMWARE = ("bmi270", "lsm6ds", "tps65185", "tps65186")
+PARTS_ONLY_IN_FIRMWARE = ("bmi270", "lsm6ds", "tps65185", "tps65186", "iqs323")
 # @req HW-237: an e-paper PMIC's VCOM in millivolts below ground (`stored`: the value its maker programmed into the chip, -1), then its
 # lines' pins on the board's IO expander.
 EPD_POWER_PARTS = ("tps65185", "tps65186")
 EPD_POWER_LINES = ("wakeup", "pwrup", "vcom_ctrl")
+# @req DEV-44 @req HW-237 @req HW-260: the build flag that keeps each such driver in an image (tools/test_boards.py holds the board classes to it).
+PART_FLAGS = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD_IO_MOTION_LSM6DS", "tps65185": "CONFIG_BOARD_IO_EPD_POWER",
+              "tps65186": "CONFIG_BOARD_IO_EPD_POWER", "iqs323": "CONFIG_BOARD_IO_TOUCH_BAR"}
+
+
+def touch_bar_zones(board, entry):
+    """An IQS323 touch bar's channel for each of prev, next and act (`zones`, 0-2 each once); it needs its RDY pin as `int`. @req HW-260"""
+    zones = entry.get("zones")
+    if not isinstance(zones, list) or not all(type(zone) is int for zone in zones) or sorted(zones) != [0, 1, 2] or type(entry.get("int")) is not int:
+        raise SystemExit(f"{board.get('id')}: touch bar {entry.get('name')!r} needs zones, its channels 0-2 for prev, next and act, and int, its RDY GPIO")
+    return zones
 
 
 def part_values(board, entry):
     """A `driver` peripheral's values after its interrupt: an INA226's shunt in micro-ohms, charging sign and cells in series (the
-    sign may be unknown, then 0 and the panel reports no current); the other chips' none. A value missing is an error, never a guess."""
+    sign may be unknown, then 0 and the panel reports no current); an IQS323 touch bar's channel for each key in role order (`zones`,
+    0-2 each once, and its RDY pin as `int`); the other chips' none. A value missing is an error, never a guess."""
     if entry["driver"] in PARTS_WITHOUT_VALUES:
         return []
+    if entry["driver"] == "iqs323":
+        return touch_bar_zones(board, entry)
     if entry["driver"] in EPD_POWER_PARTS:
         lines = entry.get("expander_pins") if isinstance(entry.get("expander_pins"), dict) else {}
         vcom = -1 if entry.get("vcom_millivolts") == "stored" else entry.get("vcom_millivolts")

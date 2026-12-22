@@ -1,8 +1,9 @@
-/* @req HW-33 @req UI-100 @req UI-116 @req HW-144
+/* @req HW-33 @req UI-100 @req UI-116 @req HW-144 @req HW-260
  *
  * The port's keypad: a board's keys, sampled on every read of LumiLang's key clock. Which scheme they make and what a
  * short or a hold of each means is keyscheme.c's; what a sample is, gesture.c's (gkey_feed); focus, lumilang's. A press that
- * reaches its role also answers a board-settings check that takes a key (panel_confirm_key).
+ * reaches its role also answers a board-settings check that takes a key (panel_confirm_key). A board without key pins may have a touch
+ * bar's zones as its keys instead (touch_bar_esp.c), in an image built with it.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -25,6 +26,10 @@
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
 #include "driver/gpio.h"
+#include "sdkconfig.h"
+#ifdef CONFIG_BOARD_IO_TOUCH_BAR
+#define TOUCH_BAR_KEYS 1   /* a key of GPIO -1 is a zone of the bar */
+#endif
 #endif
 
 static const char *TAG = "keys";
@@ -91,13 +96,24 @@ static void hold_step(unsigned down, uint32_t now)
     if (down) power_key_activity();            /* @req PWR-1: the 20 s window stays open while a key is down */
 }
 
+static bool key_held(int key_index)
+{
+#ifdef TOUCH_BAR_KEYS
+    if (s_k.gpio[key_index] < 0) return touch_bar_held(key_index);
+#endif
+    return board_key_held(s_k.gpio[key_index]);
+}
+
 static void read_cb(void)
 {
     uint32_t now = lv_tick_get();
     gkey_event_t event[KS_MAX_KEYS];
     unsigned down = 0;
+#ifdef TOUCH_BAR_KEYS
+    if (s_k.gpio[0] < 0) touch_bar_poll(now);
+#endif
     for (int key_index = 0; key_index < s_k.n; key_index++) {
-        event[key_index] = gkey_feed(&s_k.key[key_index], board_key_held(s_k.gpio[key_index]), now);
+        event[key_index] = gkey_feed(&s_k.key[key_index], key_held(key_index), now);
         if (s_k.key[key_index].held) down |= 1u << key_index;
     }
     for (int k = 0; k < s_k.n; k++) act(k, event[k]);
@@ -113,6 +129,9 @@ esp_err_t panel_keys_start(const panel_config_t *c)
 {
     s_k.n = 0;
     while (s_k.n < KS_MAX_KEYS && c->keys[s_k.n] >= 0) s_k.n++;
+#ifdef TOUCH_BAR_KEYS
+    if (!s_k.n) s_k.n = touch_bar_open(c);   /* its keys keep GPIO -1 */
+#endif
     ks_init(&s_k.scheme, s_k.n, c->touch_sda >= 0);
     key_hold_init(&s_k.hold, s_k.n);
     if (s_k.scheme.scheme == KS_NONE) {
@@ -121,6 +140,13 @@ esp_err_t panel_keys_start(const panel_config_t *c)
     }
     for (int k = 0; k < s_k.n; k++) {
         s_k.gpio[k] = c->keys[k];
+#ifdef TOUCH_BAR_KEYS
+        if (s_k.gpio[0] < 0) {
+            s_k.gpio[k] = -1;
+            gkey_init(&s_k.key[k], lv_tick_get());
+            continue;
+        }
+#endif
         esp_err_t err = board_key_init(s_k.gpio[k]);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "GPIO %d is not a key here (%s); no keys", s_k.gpio[k], esp_err_to_name(err));

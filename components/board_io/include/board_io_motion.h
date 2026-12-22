@@ -8,20 +8,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "board_io_part.h"
+#include "board_io_registers.h"
+
 #define BOARD_IO_MOTION_CONFIGURATION_BYTES 328   /* bmi270_maximum_fifo_config_file */
 #define BOARD_IO_MOTION_THRESHOLD_MILLIGRAVITY 80   /* any axis this far from where it rested */
 #define BOARD_IO_MOTION_SAMPLE_MILLISECONDS 100
 #define BOARD_IO_MOTION_WAKE_MILLISECONDS 1000    /* at most one wake in this time */
 
 typedef struct {
-    void *context;
-    bool (*read)(void *context, uint8_t register_address, uint8_t *data, size_t length);
-    bool (*write)(void *context, uint8_t register_address, const uint8_t *data, size_t length);
-    void (*wait)(void *context, uint32_t milliseconds);
-} board_io_motion_io_t;
-
-typedef struct {
-    board_io_motion_io_t io;
+    board_io_registers_t io;
     uint32_t sampled_milliseconds, woken_milliseconds;
     int16_t reference[3];   /* the first reading of a rest */
     bool resting, referenced;
@@ -29,21 +25,20 @@ typedef struct {
 
 /* Identity, reset, the maker's configuration (BOARD_IO_MOTION_CONFIGURATION_BYTES of it), then accelerometer suspended;
  * false when the chip does not answer as a BMI270 or does not take the configuration. */
-bool board_io_motion_start(board_io_motion_t *motion, const board_io_motion_io_t *io, const uint8_t *configuration);
+bool board_io_motion_start(board_io_motion_t *motion, const board_io_registers_t *io, const uint8_t *configuration);
 
 /* Every UI pass, with `resting` while the screen is dim or off: how far in thousandths of gravity (mg) the panel moved when that wakes it, else 0. */
 uint32_t board_io_motion_moved(board_io_motion_t *motion, bool resting, uint32_t now_milliseconds);
 
 /* Identity, software reset, block data update and the accelerometer's low-power mode, then the accelerometer powered down;
  * false when the chip does not answer as an LSM6DS3TR-C or does not finish its reset. */
-bool board_io_motion_lsm6ds_start(board_io_motion_t *motion, const board_io_motion_io_t *io);
+bool board_io_motion_lsm6ds_start(board_io_motion_t *motion, const board_io_registers_t *io);
 
 /* board_io_motion_moved() for a sensor board_io_motion_lsm6ds_start() started. */
 uint32_t board_io_motion_lsm6ds_moved(board_io_motion_t *motion, bool resting, uint32_t now_milliseconds);
 
-/* The `part=` text to open the sensor from: the line's, else the board file's for a line that names other parts but no motion
- * sensor this build drives; NULL when neither declares one, and then no bus is touched. */
-const char *board_io_motion_parts(const char *line_parts, const char *board_file_parts);
+/* The chips board_io_part_source() looks for to open a motion sensor. */
+#define BOARD_IO_MOTION_CHIPS (BOARD_IO_PART_BIT(BOARD_IO_PART_BMI270) | BOARD_IO_PART_BIT(BOARD_IO_PART_LSM6DS))
 
 #ifdef ESP_PLATFORM
 #include "driver/i2c_master.h"

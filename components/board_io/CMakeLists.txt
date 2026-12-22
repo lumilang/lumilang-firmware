@@ -4,7 +4,7 @@
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_revision_i2c.c" "board_io_bus.c" "board_io_panel.c"
          "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_ppa_recovery.c" "board_io_touch.c" "board_io_touch_spi.c" "board_io_chsc6x.c"
-         "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c"
+         "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_registers_i2c.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c"
          "board_io_screen.c" "board_io_flush_cost.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c" "board_io_letter.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
@@ -22,6 +22,11 @@ if(CONFIG_BOARD_IO_MOTION AND NOT CMAKE_BUILD_EARLY_EXPANSION)
         target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     endif()
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_motion.c" "board_io_motion_i2c.c")
+endif()
+
+# @req HW-260. The IQS323 touch bar, only in an image that turns CONFIG_BOARD_IO_TOUCH_BAR on.
+if(CONFIG_BOARD_IO_TOUCH_BAR AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_touch_bar.c" "board_io_touch_bar_i2c.c")
 endif()
 
 # @req HW-248. The raw parallel e-paper driver, only in an image whose board class names such a panel.

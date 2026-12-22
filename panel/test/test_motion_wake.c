@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "board_io_motion.h"
+#include "board_io_part.h"
 #include "gesture.h"
 
 #define REST_COUNTS 16384   /* 1 g on z at ±2 g */
@@ -86,7 +87,7 @@ static bool start_chip(bool refuses_configuration, uint8_t identity)
     s_chip.data_register = 0x0C;
     place(0, REST_COUNTS);
     s_moved = board_io_motion_moved;
-    const board_io_motion_io_t io = {NULL, fake_read, fake_write, fake_wait};
+    const board_io_registers_t io = {NULL, fake_read, fake_write, fake_wait};
     bool started = board_io_motion_start(&s_motion, &io, configuration);
     return started && !memcmp(s_chip.configuration, configuration, sizeof configuration);
 }
@@ -102,7 +103,7 @@ static bool start_lsm6ds(uint8_t identity, bool reset_stuck)
     s_chip.data_register = 0x28;
     place(0, REST_COUNTS);
     s_moved = board_io_motion_lsm6ds_moved;
-    const board_io_motion_io_t io = {NULL, fake_read, fake_write, fake_wait};
+    const board_io_registers_t io = {NULL, fake_read, fake_write, fake_wait};
     return board_io_motion_lsm6ds_start(&s_motion, &io);
 }
 
@@ -203,17 +204,18 @@ static void test_limits(void)
 static void test_declared_lsm6ds(void)
 {
     static const char own[] = "lsm6ds:touch:0x6a:-", board_file[] = "lsm6ds:touch:0x6b:-,rx8130:touch:0x32:-";
-    check(board_io_motion_parts(own, board_file) == own, "the line's LSM6DS3TR-C is the one opened");
-    check(board_io_motion_parts("rx8130:touch:0x32:-", board_file) == board_file, "a line that predates it takes the board file's");
+    check(board_io_part_source(own, board_file, BOARD_IO_MOTION_CHIPS) == own, "the line's LSM6DS3TR-C is the one opened");
+    check(board_io_part_source("rx8130:touch:0x32:-", board_file, BOARD_IO_MOTION_CHIPS) == board_file, "a line that predates it takes the board file's");
 }
 
 static void test_declared(void)
 {
     static const char own[] = "bmi270:touch:0x69:-", others[] = "rx8130:touch:0x32:-", board_file[] = "bmi270:touch:0x68:-,rx8130:touch:0x32:-";
-    check(board_io_motion_parts(own, board_file) == own, "the line's sensor is the one opened");
-    check(board_io_motion_parts(others, board_file) == board_file, "a line that predates the sensor takes the board file's");
-    check(!board_io_motion_parts("", board_file), "an empty stored part stays none");
-    check(!board_io_motion_parts(others, others) && !board_io_motion_parts(others, "") && !board_io_motion_parts("", ""),
+    const unsigned chip = BOARD_IO_MOTION_CHIPS;
+    check(board_io_part_source(own, board_file, chip) == own, "the line's sensor is the one opened");
+    check(board_io_part_source(others, board_file, chip) == board_file, "a line that predates the sensor takes the board file's");
+    check(!board_io_part_source("", board_file, chip), "an empty stored part stays none");
+    check(!board_io_part_source(others, others, chip) && !board_io_part_source(others, "", chip) && !board_io_part_source("", "", chip),
           "no declared sensor: nothing to open, so no bus");
 }
 

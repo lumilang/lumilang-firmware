@@ -396,10 +396,15 @@ def check_parts_text():
     check(boardgen.parts_text({"peripherals": [monitor, clock]}) == "ina226:touch:0x41:-:5000:1:2,rx8130:touch:0x32:-", "boardgen: a clock takes no values")
     check(boardgen.parts_text({"peripherals": [{**clock, "driver": "pcf85063", "addr": "0x51", "int": 8}]}) == "pcf85063:touch:0x51:8", "boardgen: a PCF85063 with its interrupt")
     check(boardgen.parts_text({"peripherals": [{**clock, "driver": "pcf8563", "addr": "0X5A"}]}) == "pcf8563:touch:0x5a:-", "boardgen: a PCF8563, its address written lower-case")
+    bar = {"name": "touch_bar", "part": "IQS323", "bus": "touch", "addr": "0x44", "int": 3, "driver": "iqs323", "zones": [0, 2, 1]}
+    check(boardgen.parts_text({"peripherals": [bar]}, in_firmware=True) == "iqs323:touch:0x44:3:0:2:1" and boardgen.parts_text({"peripherals": [bar]}) == "",
+          "boardgen: a touch bar gives its RDY pin and channels in role order, to the firmware's board table only (@req HW-260)")
     for what, entry in (("no shunt", {key: value for key, value in monitor.items() if key != "shunt_micro_ohms"}), ("no cells", {**monitor, "cells": None}),
-                        ("an unknown driver", {**monitor, "driver": "ina219"}), ("an unknown clock", {**clock, "driver": "bm8563"})):
+                        ("an unknown driver", {**monitor, "driver": "ina219"}), ("an unknown clock", {**clock, "driver": "bm8563"}),
+                        ("a bar without zones", {**bar, "zones": None}), ("a channel twice", {**bar, "zones": [0, 0, 1]}),
+                        ("a channel 3", {**bar, "zones": [0, 3, 1]}), ("a bar without RDY", {**bar, "int": None})):
         try:
-            boardgen.parts_text({"id": "x", "peripherals": [entry]})
+            boardgen.parts_text({"id": "x", "peripherals": [entry]}, in_firmware=True)
             check(False, f"boardgen: {what} should be refused")
         except SystemExit:
             pass
@@ -408,33 +413,31 @@ def check_parts_text():
     board = mksite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
     check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
-    check_motion_sensor_images()
+    check_firmware_part_images()
     check_epd_parallel_boards()
     check_coprocessor_link_images()
     check_shift_register_images()
     check_epd_power_parts()
 
 
-MOTION_SENSOR_SWITCHES = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD_IO_MOTION_LSM6DS"}
-
-
-def check_motion_sensor_images():
-    """A motion sensor reaches no composed line, and every board that declares one builds an image that keeps that sensor's
-    driver. @req DEV-44"""
-    motion_sensors = set(boardgen.PARTS_ONLY_IN_FIRMWARE) - set(boardgen.EPD_POWER_PARTS)
-    check(set(MOTION_SENSOR_SWITCHES) == motion_sensors, f"a switch for each motion sensor: {motion_sensors}")
+def check_firmware_part_images():
+    """A part only the firmware reads (a motion sensor, a touch bar) reaches no composed line, and every board that declares one builds
+    an image that keeps its driver. @req DEV-44 @req HW-260"""
+    check(set(boardgen.PART_FLAGS) == set(boardgen.PARTS_ONLY_IN_FIRMWARE), f"boardgen: a build flag for each firmware-only part: {boardgen.PART_FLAGS}")
+    default = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
+    check(all(f"# {flag} is not set" in default for flag in boardgen.PART_FLAGS.values()), "panel/sdkconfig.defaults must leave each part's driver out")
     declared = []
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text())
         if boardgen.is_inert(board):
             continue
-        for chip, switch in MOTION_SENSOR_SWITCHES.items():
-            if f"{chip}:" not in boardgen.parts_text(board, in_firmware=True):
-                continue
-            declared.append((board["id"], chip))
-            check(chip not in boardgen.parts_text(board), f"{path.name}: a composed line must not name {chip} yet")
-            check(class_sets(board, switch), f"{path.name}: declares a {chip}, but its image class does not set {switch}=y")
-    check(("m5stack-tab5", "bmi270") in declared, f"the Tab5 declares its BMI270: {declared}")
+        firmware_parts = [item.split(":")[0] for item in boardgen.parts_text(board, in_firmware=True).split(",") if item]
+        for driver in set(firmware_parts) & set(boardgen.PART_FLAGS):
+            declared.append(f"{board['id']}:{driver}")
+            check(f"{driver}:" not in boardgen.parts_text(board), f"{path.name}: a composed line must not name {driver} yet")
+            flag = boardgen.PART_FLAGS[driver]
+            check(class_sets(board, flag), f"{path.name}: declares {driver}, but its image class does not set {flag}=y")
+    check("m5stack-tab5:bmi270" in declared, f"the Tab5 declares its BMI270: {declared}")
 
 
 def class_sets(board, option):

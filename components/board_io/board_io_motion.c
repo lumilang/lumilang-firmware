@@ -3,8 +3,6 @@
 
 #include <stdlib.h>
 
-#include "board_io_part.h"
-
 #ifdef ESP_PLATFORM
 #include "sdkconfig.h"
 #endif
@@ -36,7 +34,7 @@ static bool write_register(const board_io_motion_t *motion, uint8_t register_add
 static bool configure(const board_io_motion_t *motion, const uint8_t *configuration)
 {
     static const uint8_t first_address[2] = {0, 0};
-    const board_io_motion_io_t *io = &motion->io;
+    const board_io_registers_t *io = &motion->io;
     uint8_t status = 0;
     if (!write_register(motion, COMMAND, SOFT_RESET)) {
         return false;
@@ -61,7 +59,7 @@ static bool configure(const board_io_motion_t *motion, const uint8_t *configurat
     return (status & STATUS_MASK) == STATUS_CONFIGURED;
 }
 
-bool board_io_motion_start(board_io_motion_t *motion, const board_io_motion_io_t *io, const uint8_t *configuration)
+bool board_io_motion_start(board_io_motion_t *motion, const board_io_registers_t *io, const uint8_t *configuration)
 {
     uint8_t identity = 0;
     *motion = (board_io_motion_t) {.io = *io};
@@ -124,7 +122,7 @@ enum {
     LSM6DS_LOW_POWER_26_HERTZ = 0x20,    /* CTRL1_XL: 26 Hz, ±2 g; 0 powers the accelerometer down */
 };
 
-bool board_io_motion_lsm6ds_start(board_io_motion_t *motion, const board_io_motion_io_t *io)
+bool board_io_motion_lsm6ds_start(board_io_motion_t *motion, const board_io_registers_t *io)
 {
     uint8_t identity = 0, control = LSM6DS_SOFTWARE_RESET;
     *motion = (board_io_motion_t) {.io = *io};
@@ -150,18 +148,3 @@ uint32_t board_io_motion_lsm6ds_moved(board_io_motion_t *motion, bool resting, u
 }
 #endif
 
-static bool names_motion_sensor(const char *parts)
-{
-    board_io_part_t entries[BOARD_IO_PART_MAX];
-    int count = board_io_part_parse(parts, entries);
-    return board_io_part_find(entries, count, BOARD_IO_PART_BMI270) != NULL
-        || (LSM6DS_BUILT && board_io_part_find(entries, count, BOARD_IO_PART_LSM6DS) != NULL);
-}
-
-const char *board_io_motion_parts(const char *line_parts, const char *board_file_parts)
-{
-    if (names_motion_sensor(line_parts)) {
-        return line_parts;
-    }
-    return line_parts[0] && names_motion_sensor(board_file_parts) ? board_file_parts : NULL;
-}

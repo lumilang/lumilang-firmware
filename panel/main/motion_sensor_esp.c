@@ -67,7 +67,7 @@ static state_t *sensor_open(const panel_config_t *config, const char *parts, boa
 
 void motion_sensor_open(const panel_config_t *config)
 {
-    const char *parts = board_io_motion_parts(config->parts, panel_config_board_parts(config->id));
+    const char *parts = board_io_part_source(config->parts, panel_config_board_parts(config->id), BOARD_IO_MOTION_CHIPS);
     if (!parts) return;
     const state_t *state;
 #if CONFIG_BOARD_IO_MOTION_LSM6DS

@@ -62,14 +62,14 @@ int main(void)
     const char *board_file = panel_config_board_parts("m5stack-tab5");
     store_board("m5stack-tab5");
     fake_nvs_put_str(NS, "part", "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2");   /* @req DEV-44: what the page writes */
-    check(panel_config_load(&config) == ESP_OK && board_io_motion_parts(config.parts, board_file) == board_file,
+    check(panel_config_load(&config) == ESP_OK && board_io_part_source(config.parts, board_file, BOARD_IO_MOTION_CHIPS) == board_file,
           "a Tab5 whose stored line names no motion sensor takes the board file's");
     store_board("m5stack-tab5");
     fake_nvs_put_str(NS, "part", "");
-    check(panel_config_load(&config) == ESP_OK && !config.parts[0] && !board_io_motion_parts(config.parts, board_file),
+    check(panel_config_load(&config) == ESP_OK && !config.parts[0] && !board_io_part_source(config.parts, board_file, BOARD_IO_MOTION_CHIPS),
           "a stored empty part is none, not the board file's");
     store_board("nm-epd-420");
-    check(panel_config_load(&config) == ESP_OK && !board_io_motion_parts(config.parts, panel_config_board_parts(config.id)),
+    check(panel_config_load(&config) == ESP_OK && !board_io_part_source(config.parts, panel_config_board_parts(config.id), BOARD_IO_MOTION_CHIPS),
           "a board that declares no motion sensor has none to open");
     return s_failures ? 1 : 0;
 }

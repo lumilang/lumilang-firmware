@@ -94,6 +94,12 @@ config BOARD_IO_MOTION
     bool
     default y if BOARD_IO_MOTION_BMI270 || BOARD_IO_MOTION_LSM6DS
 
+# @req HW-260. On in the probe; off in the panel unless a board class carries a board whose file declares the bar, which
+# tools/test_boards.py holds.
+config BOARD_IO_TOUCH_BAR
+    bool "IQS323 capacitive touch bar (three zones as keys)"
+    default y
+
 # @req HW-248. Off in every image: a board class whose board file names a raw parallel e-paper (panel.parallel with a grey gamut)
 # turns it on, which tools/test_boards.py holds; the chip needs the i80 LCD peripheral.
 config BOARD_IO_DRIVER_EPD_PARALLEL

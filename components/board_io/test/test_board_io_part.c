@@ -1,4 +1,4 @@
-/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51 @req HW-237. Every form board_io_part_parse() takes and refuses.
+/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51 @req HW-237 @req HW-260. Every form board_io_part_parse() takes and refuses.
  * cc -Wall -Wextra -Werror -o test_board_io_part test_board_io_part.c ../board_io_part.c -I../include */
 #include "board_io_part.h"
 
@@ -202,6 +202,15 @@ static void test_refused(void)
         "tps65185:spi:0x68:-:1600:13:11:12",
         "tps65185:touch:0x68:-:1600:13:11:12,tps65186:touch:0x48:-:-1:3:4:5",   /* two panel supplies */
         "tps65185:touch:0x68:-:1600:13:11:12,bmi270:touch:0x68:-",       /* two parts at one bus address */
+        "iqs323:touch:0x44:-:0:2:1",           /* a touch bar without its RDY pin */
+        "iqs323:touch:0x44:3:0:2",             /* two channels */
+        "iqs323:touch:0x44:3:0:2:1:3",
+        "iqs323:touch:0x44:3:0:0:1",           /* a channel twice */
+        "iqs323:touch:0x44:3:1:1:1",
+        "iqs323:touch:0x44:3:0:3:1",           /* no channel 3 */
+        "iqs323:touch:0x44:3:0:-1:1",
+        "iqs323:touch:0x44:3:00:2:1",
+        "iqs323:touch:0x44:3:0:2:1,iqs323:touch:0x58:4:0:1:2",          /* two bars */
         "bmi270:touch:0x68:-,lsm6ds:touch:0x6a:-",                       /* two motion sensors of two kinds */
         "lsm6ds:touch:0x6a:-:1",               /* takes no values */
         "lsm6ds3tr-c:touch:0x6a:-",
@@ -211,9 +220,27 @@ static void test_refused(void)
     }
 }
 
+static void test_touch_bar(void)
+{
+    board_io_part_t entries[BOARD_IO_PART_MAX];
+    int count = board_io_part_parse("iqs323:touch:0x44:3:0:2:1", entries);
+    check(count == 1 && entries[0].chip == BOARD_IO_PART_IQS323 && entries[0].address == 0x44 && entries[0].interrupt == 3
+              && entries[0].values[0] == 0 && entries[0].values[1] == 2 && entries[0].values[2] == 1,
+          "a touch bar with its RDY pin and its channels in key order");
+    count = board_io_part_parse("bmi270:touch:0x18:-,iqs323:touch:0x44:3:2:1:0", entries);
+    check(count == 2 && board_io_part_find(entries, count, BOARD_IO_PART_IQS323) == &entries[1], "a touch bar beside a motion sensor");
+    const char board_file[] = "iqs323:touch:0x44:3:0:2:1", others[] = "bmi270:touch:0x18:-";
+    const unsigned bar = BOARD_IO_PART_BIT(BOARD_IO_PART_IQS323);
+    check(board_io_part_source(others, board_file, bar) == board_file
+              && board_io_part_source(board_file, others, bar) == board_file
+              && !board_io_part_source("", board_file, bar) && !board_io_part_source(others, others, bar),
+          "the line's bar, else the board file's for a line naming others, else none");
+}
+
 int main(void)
 {
     test_accepted();
+    test_touch_bar();
     test_clocks();
     test_light_sensor();
     test_motion_sensor();
