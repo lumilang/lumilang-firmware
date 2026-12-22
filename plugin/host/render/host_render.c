@@ -290,6 +290,7 @@ static void heap_mark(void)
     /* From the cold frame on: a resumed frame starts with its document already live. @req WEB-8 */
     if (s_resumed) return;
     if (!MEASURED()) return;
+    (void) getenv("");   /* wasi-libc copies the environment into the heap at the first getenv(): before the mark, or each document is charged it */
     cmp_heap_read(&s_heap_at_mark);
     cmp_heap_mark();
 }
