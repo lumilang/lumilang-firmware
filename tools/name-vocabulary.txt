@@ -73,6 +73,7 @@ argb  # colour model: Android's ARGB_8888 bitmap
 lcd  # display kind
 led  # component kind
 epd  # electrophoretic display, the panel kind this project drives
+vcom  # an e-paper panel's common electrode voltage, the TPS6518x data sheet's register and pin name
 cpu  # processor
 gpu  # processor
 riscv  # RISC-V, the open ISA name; esp32c3/c6/h2/p4 run it

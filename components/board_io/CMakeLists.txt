@@ -47,6 +47,11 @@ if(CONFIG_BOARD_IO_SHIFT_REGISTER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_shift_register.c" "board_io_shift_register_gpio.c")
 endif()
 
+# @req HW-237. The e-paper PMIC's I2C half, only in an image that turns CONFIG_BOARD_IO_EPD_POWER on.
+if(CONFIG_BOARD_IO_EPD_POWER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_epd_power.c" "board_io_epd_power_i2c.c")
+endif()
+
 # @req HW-220. The SD card over ESP-IDF's sdmmc and sdspi hosts and FAT, only in an image that turns CONFIG_BOARD_IO_STORAGE on.
 if(CONFIG_BOARD_IO_STORAGE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_keys.c" "board_io_storage_line.c" "board_io_storage.c")

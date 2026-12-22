@@ -144,9 +144,13 @@ def outputs_text(board):
 
 PART_CHARGING = {"positive": 1, "negative": -1}
 PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", "bmi270", "lsm6ds")
-# @req DEV-44: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole; board_keys.h
-# alone carries them to the panel.
-PARTS_ONLY_IN_FIRMWARE = ("bmi270", "lsm6ds")
+# @req DEV-44 @req HW-237: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole;
+# board_keys.h alone carries them to the panel.
+PARTS_ONLY_IN_FIRMWARE = ("bmi270", "lsm6ds", "tps65185", "tps65186")
+# @req HW-237: an e-paper PMIC's VCOM in millivolts below ground (`stored`: the value its maker programmed into the chip, -1), then its
+# lines' pins on the board's IO expander.
+EPD_POWER_PARTS = ("tps65185", "tps65186")
+EPD_POWER_LINES = ("wakeup", "pwrup", "vcom_ctrl")
 
 
 def part_values(board, entry):
@@ -154,10 +158,18 @@ def part_values(board, entry):
     sign may be unknown, then 0 and the panel reports no current); the other chips' none. A value missing is an error, never a guess."""
     if entry["driver"] in PARTS_WITHOUT_VALUES:
         return []
+    if entry["driver"] in EPD_POWER_PARTS:
+        lines = entry.get("expander_pins") if isinstance(entry.get("expander_pins"), dict) else {}
+        vcom = -1 if entry.get("vcom_millivolts") == "stored" else entry.get("vcom_millivolts")
+        values = [vcom, *(lines.get(line) for line in EPD_POWER_LINES)]
+        if not all(isinstance(value, int) and not isinstance(value, bool) for value in values):
+            raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}, which needs vcom_millivolts (or stored) and "
+                             f"expander_pins {{{', '.join(EPD_POWER_LINES)}}}")
+        return values
     values = [entry.get("shunt_micro_ohms"), PART_CHARGING.get(entry.get("charging"), 0), entry.get("cells")]
     if entry["driver"] != "ina226" or not all(isinstance(value, int) for value in values):
         raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}; known are ina226 with shunt_micro_ohms "
-                         f"and cells, and {', '.join(PARTS_WITHOUT_VALUES)}")
+                         f"and cells, {', '.join(EPD_POWER_PARTS)} with vcom_millivolts and expander_pins, and {', '.join(PARTS_WITHOUT_VALUES)}")
     return values
 
 

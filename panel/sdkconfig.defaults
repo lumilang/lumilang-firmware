@@ -335,3 +335,6 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 
 # @req HW-231: the shift-register latch of panel control lines only in a board class that carries a board declaring one.
 # CONFIG_BOARD_IO_SHIFT_REGISTER is not set
+
+# @req HW-237: the e-paper PMIC driver only in a board class that carries a board declaring one.
+# CONFIG_BOARD_IO_EPD_POWER is not set

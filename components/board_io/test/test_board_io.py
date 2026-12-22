@@ -144,6 +144,7 @@ def check_switches(directory):
     for motion in ("BMI270", "LSM6DS"):   # @req DEV-44
         check(f"# CONFIG_BOARD_IO_MOTION_{motion} is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), f"the panel leaves the {motion} driver off by default")
     check("# CONFIG_BOARD_IO_SHIFT_REGISTER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the shift-register latch off by default")   # @req HW-231
+    check("# CONFIG_BOARD_IO_EPD_POWER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the e-paper PMIC driver off by default")   # @req HW-237
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")

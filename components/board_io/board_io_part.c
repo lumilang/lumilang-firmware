@@ -1,4 +1,4 @@
-/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51 @req DEV-44. Strict on purpose, as board_io_out.c: a part read with a wrong shunt reports a wrong current,
+/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51 @req DEV-44 @req HW-237. Strict on purpose, as board_io_out.c: a part read with a wrong shunt reports a wrong current,
  * so the value is refused whole, never half read. */
 #include "board_io_part.h"
 #include "board_io_tokens.h"
@@ -11,7 +11,17 @@
 #include "sdkconfig.h"
 #endif
 
-#define ITEM_TEXT 34   /* "ina226:touch:0x41:48:9999999:-1:8", the longest item, and a terminator */
+#if BOARD_IO_PART_EPD_POWER
+#define ITEM_TEXT 37   /* "tps65185:touch:0x68:48:5110:15:14:13", the longest item, and a terminator */
+#else
+#define ITEM_TEXT 34   /* "ina226:touch:0x41:48:9999999:-1:8" */
+#endif
+/* An e-paper PMIC image without the LSM6DS driver leaves that chip's row empty (HW-237). */
+#if BOARD_IO_PART_EPD_POWER && defined(ESP_PLATFORM) && !defined(CONFIG_BOARD_IO_MOTION_LSM6DS)
+#define TABLE_HAS_HOLE 1
+#else
+#define TABLE_HAS_HOLE 0
+#endif
 #define TOKENS_MAX (4 + BOARD_IO_PART_VALUES)
 #define DIGITS_MAX 7
 
@@ -49,7 +59,7 @@ static int address_of(const char *token)
     return address >= 0x08 && address <= 0x77 ? address : -1;
 }
 
-typedef enum { PURPOSE_POWER_MONITOR, PURPOSE_CLOCK, PURPOSE_LIGHT_SENSOR, PURPOSE_MOTION_SENSOR } purpose_t;
+typedef enum { PURPOSE_POWER_MONITOR, PURPOSE_CLOCK, PURPOSE_LIGHT_SENSOR, PURPOSE_MOTION_SENSOR, PURPOSE_PANEL_POWER } purpose_t;
 
 /* Each chip's name on the line, how many values follow its interrupt, and what it is for: a line has one of each purpose. */
 static const struct {
@@ -63,8 +73,12 @@ static const struct {
     [BOARD_IO_PART_PCF8563] = {"pcf8563", 0, PURPOSE_CLOCK},
     [BOARD_IO_PART_VEML7700] = {"veml7700", 0, PURPOSE_LIGHT_SENSOR},
     [BOARD_IO_PART_BMI270] = {"bmi270", 0, PURPOSE_MOTION_SENSOR},
-#if !defined(ESP_PLATFORM) || defined(CONFIG_BOARD_IO_MOTION_LSM6DS)   /* last, so an image without the driver keeps its table's size */
+#if !defined(ESP_PLATFORM) || defined(CONFIG_BOARD_IO_MOTION_LSM6DS)   /* after bmi270, so an image without the driver keeps its table's size */
     [BOARD_IO_PART_LSM6DS] = {"lsm6ds", 0, PURPOSE_MOTION_SENSOR},
+#endif
+#if BOARD_IO_PART_EPD_POWER   /* last, likewise */
+    [BOARD_IO_PART_TPS65185] = {"tps65185", 4, PURPOSE_PANEL_POWER},
+    [BOARD_IO_PART_TPS65186] = {"tps65186", 4, PURPOSE_PANEL_POWER},
 #endif
 };
 
@@ -72,12 +86,31 @@ static const struct {
 static int chip_of(const char *name)
 {
     for (int chip = 0; chip < (int) (sizeof CHIPS / sizeof CHIPS[0]); chip++) {
-        if (!strcmp(name, CHIPS[chip].name)) {
+        if ((!TABLE_HAS_HOLE || CHIPS[chip].name) && !strcmp(name, CHIPS[chip].name)) {
             return chip;
         }
     }
     return -1;
 }
+
+#if BOARD_IO_PART_EPD_POWER
+/* An e-paper PMIC's VCOM, 0-5110 mV in 10 mV steps or -1 for the chip's stored one, and three different expander pins 0-15, from `token[4]` on. */
+static bool panel_power_values(char *const *token, int32_t *values)
+{
+    for (int pin = BOARD_IO_EPD_POWER_PIN_WAKEUP; pin <= BOARD_IO_EPD_POWER_PIN_VCOM_CTRL; pin++) {
+        if (!number_of(token[4 + pin], 0, 15, &values[pin])) {
+            return false;
+        }
+        for (int earlier = BOARD_IO_EPD_POWER_PIN_WAKEUP; earlier < pin; earlier++) {
+            if (values[earlier] == values[pin]) {
+                return false;
+            }
+        }
+    }
+    int32_t *vcom = &values[BOARD_IO_EPD_POWER_VCOM_MILLIVOLTS];
+    return number_of(token[4 + BOARD_IO_EPD_POWER_VCOM_MILLIVOLTS], -1, 5110, vcom) && (*vcom == -1 || *vcom % 10 == 0);
+}
+#endif
 
 /* One item, already cut from the value, into `entry`; false when it is not whole. */
 static bool item_parse(char *item, board_io_part_t *entry)
@@ -98,10 +131,15 @@ static bool item_parse(char *item, board_io_part_t *entry)
     }
     entry->address = (uint8_t) address;
     entry->interrupt = interrupt;
+    int32_t *values = entry->values;
+#if BOARD_IO_PART_EPD_POWER
+    if (CHIPS[chip].purpose == PURPOSE_PANEL_POWER) {
+        return panel_power_values(token, values);
+    }
+#endif
     if (entry->chip != BOARD_IO_PART_INA226) {
         return true;
     }
-    int32_t *values = entry->values;
     return number_of(token[4], 1, 9999999, &values[BOARD_IO_INA226_SHUNT_RESISTANCE])
         && number_of(token[5], -1, 1, &values[BOARD_IO_INA226_ORIENTATION])
         && number_of(token[6], 1, 8, &values[BOARD_IO_INA226_CELLS]);

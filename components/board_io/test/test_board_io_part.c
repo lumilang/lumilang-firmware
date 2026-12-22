@@ -1,8 +1,9 @@
-/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51. Every form board_io_part_parse() takes and refuses.
+/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51 @req HW-237. Every form board_io_part_parse() takes and refuses.
  * cc -Wall -Wextra -Werror -o test_board_io_part test_board_io_part.c ../board_io_part.c -I../include */
 #include "board_io_part.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static int failures, checks;
 
@@ -86,6 +87,34 @@ static void test_motion_sensor(void)
           "an LSM6DS3TR-C is a motion sensor that fits the longest text");
 }
 
+/* @req HW-237. The pins and addresses of boards/reference's T5 S3 Pro, epdiy v7, TRMNL X and Inkplate 10; VCOM is each panel's own. */
+static void test_epd_power(void)
+{
+    static const struct {
+        const char *text;
+        board_io_part_chip_t chip;
+        uint8_t address;
+        int32_t values[4];
+    } BOARDS[] = {
+        {"tps65185:touch:0x68:-:1600:13:11:12", BOARD_IO_PART_TPS65185, 0x68, {1600, 13, 11, 12}},   /* T5 S3 Pro and epdiy v7: PCA9535 IO1_5, IO1_3, IO1_4 */
+        {"tps65185:touch:0x68:-:1100:13:11:12", BOARD_IO_PART_TPS65185, 0x68, {1100, 13, 11, 12}},   /* TRMNL X: TCA9535 P1_5, P1_3, P1_4 */
+        {"tps65186:touch:0x48:-:-1:3:4:5", BOARD_IO_PART_TPS65186, 0x48, {-1, 3, 4, 5}},             /* Inkplate 10: PCAL6416A P0_3, P0_4, P0_5; VCOM stored in the chip */
+    };
+    board_io_part_t entries[BOARD_IO_PART_MAX];
+    for (size_t index = 0; index < sizeof BOARDS / sizeof BOARDS[0]; index++) {
+        int count = board_io_part_parse(BOARDS[index].text, entries);
+        check(count == 1 && entries[0].chip == BOARDS[index].chip && entries[0].address == BOARDS[index].address && entries[0].interrupt == -1
+                  && !memcmp(entries[0].values, BOARDS[index].values, sizeof BOARDS[index].values),
+              BOARDS[index].text);
+    }
+    int count = board_io_part_parse("tps65185:touch:0x68:48:5110:15:14:13,pcf8563:touch:0x51:-", entries);
+    check(count == 2 && entries[0].interrupt == 48 && entries[0].values[BOARD_IO_EPD_POWER_VCOM_MILLIVOLTS] == 5110
+              && board_io_part_find(entries, count, BOARD_IO_PART_TPS65185) == &entries[0],
+          "the longest PMIC item reads whole beside the T5 S3 Pro's clock");
+    count = board_io_part_parse("tps65185:touch:0x68:-:0:0:1:2", entries);
+    check(count == 1 && entries[0].values[0] == 0 && entries[0].values[1] == 0, "the smallest PMIC values read whole");
+}
+
 static void test_ranges(void)
 {
     board_io_part_t entries[BOARD_IO_PART_MAX];
@@ -155,6 +184,24 @@ static void test_refused(void)
         "VEML7700:touch:0x10:-",
         "bmi270:touch:0x68:-:1",               /* a motion sensor takes no values */
         "bmi270:touch:0x68:-,bmi270:touch:0x69:-",                       /* two motion sensors */
+        "tps65185:touch:0x68:-:1600:13:11",    /* a PMIC without its VCOM_CTRL pin */
+        "tps65185:touch:0x68:-:1600:13:11:12:1",
+        "tps65185:touch:0x68:-:5120:13:11:12", /* past -5.11 V */
+        "tps65185:touch:0x68:-:1605:13:11:12", /* off the 10 mV step */
+        "tps65185:touch:0x68:-:-1600:13:11:12",
+        "tps65185:touch:0x68:-:-2:13:11:12",   /* -1 alone keeps the stored VCOM */
+        "tps65185:touch:0x68:-:-0:13:11:12",
+        "tps65185:touch:0x68:-:01600:13:11:12",
+        "tps65185:touch:0x68:-:1600:16:11:12", /* an expander has pins 0-15 */
+        "tps65185:touch:0x68:-:1600:13:-1:12",
+        "tps65185:touch:0x68:-:1600:13:11:11", /* one pin for two lines */
+        "tps65185:touch:0x68:-:1600:12:11:12",
+        "tps65185:touch:0x68:-:1600:11:11:12",
+        "TPS65185:touch:0x68:-:1600:13:11:12",
+        "tps65187:touch:0x68:-:1600:13:11:12",
+        "tps65185:spi:0x68:-:1600:13:11:12",
+        "tps65185:touch:0x68:-:1600:13:11:12,tps65186:touch:0x48:-:-1:3:4:5",   /* two panel supplies */
+        "tps65185:touch:0x68:-:1600:13:11:12,bmi270:touch:0x68:-",       /* two parts at one bus address */
         "bmi270:touch:0x68:-,lsm6ds:touch:0x6a:-",                       /* two motion sensors of two kinds */
         "lsm6ds:touch:0x6a:-:1",               /* takes no values */
         "lsm6ds3tr-c:touch:0x6a:-",
@@ -170,6 +217,7 @@ int main(void)
     test_clocks();
     test_light_sensor();
     test_motion_sensor();
+    test_epd_power();
     test_ranges();
     test_refused();
     printf("%d checks, %d failed\n", checks, failures);

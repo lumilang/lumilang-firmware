@@ -412,6 +412,7 @@ def check_parts_text():
     check_epd_parallel_boards()
     check_coprocessor_link_images()
     check_shift_register_images()
+    check_epd_power_parts()
 
 
 MOTION_SENSOR_SWITCHES = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD_IO_MOTION_LSM6DS"}
@@ -420,7 +421,8 @@ MOTION_SENSOR_SWITCHES = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "
 def check_motion_sensor_images():
     """A motion sensor reaches no composed line, and every board that declares one builds an image that keeps that sensor's
     driver. @req DEV-44"""
-    check(set(MOTION_SENSOR_SWITCHES) == set(boardgen.PARTS_ONLY_IN_FIRMWARE), f"a switch for each motion sensor: {boardgen.PARTS_ONLY_IN_FIRMWARE}")
+    motion_sensors = set(boardgen.PARTS_ONLY_IN_FIRMWARE) - set(boardgen.EPD_POWER_PARTS)
+    check(set(MOTION_SENSOR_SWITCHES) == motion_sensors, f"a switch for each motion sensor: {motion_sensors}")
     declared = []
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text())
@@ -580,6 +582,32 @@ def check_coprocessor_link_images():
                                       "rts": 2, "cts": 1})):
         entry = yaml.safe_load((ROOT / f"boards/reference/boards/{name}.yaml").read_text())
         check(entry.get("coprocessor") == stated, f"{name} states its co-processor link: {entry.get('coprocessor')}")
+
+
+def check_epd_power_parts():
+    """An e-paper PMIC's VCOM and expander pins reach board_keys.h's part= text and no composed line, a value missing is refused, and
+    every board that declares one builds an image class that keeps its driver. @req HW-237"""
+    supply = {"name": "panel_power", "part": "TPS65185", "bus": "touch", "addr": "0x68", "driver": "tps65185", "vcom_millivolts": 1600,
+              "expander_pins": {"wakeup": 13, "pwrup": 11, "vcom_ctrl": 12}}   # boards/reference's T5 S3 Pro
+    check(boardgen.parts_text({"peripherals": [supply]}, in_firmware=True) == "tps65185:touch:0x68:-:1600:13:11:12",
+          "boardgen: the T5 S3 Pro's TPS65185 should be tps65185:touch:0x68:-:1600:13:11:12")
+    check(boardgen.parts_text({"peripherals": [supply]}) == "", "boardgen: no composed line names a PMIC yet")
+    check(boardgen.parts_text({"peripherals": [{**supply, "vcom_millivolts": "stored"}]}, in_firmware=True) == "tps65185:touch:0x68:-:-1:13:11:12",
+          "boardgen: a VCOM stored in the chip should be -1")
+    for what, entry in (("no VCOM", {**supply, "vcom_millivolts": None}), ("no PWRUP pin", {**supply, "expander_pins": {"wakeup": 13, "vcom_ctrl": 12}}),
+                        ("a VCOM given as a word", {**supply, "vcom_millivolts": "1600"}), ("no pins", {**supply, "expander_pins": None}), ("pins as a list", {**supply, "expander_pins": [13, 11, 12]})):
+        try:
+            boardgen.parts_text({"id": "x", "peripherals": [entry]}, in_firmware=True)
+            check(False, f"boardgen: {what} should be refused")
+        except SystemExit:
+            pass
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        text = "" if boardgen.is_inert(board) else boardgen.parts_text(board, in_firmware=True)
+        if not any(f"{driver}:" in text for driver in boardgen.EPD_POWER_PARTS):
+            continue
+        check(class_sets(board, "CONFIG_BOARD_IO_EPD_POWER"),
+              f"{path.name}: declares an e-paper PMIC, but its image class does not set CONFIG_BOARD_IO_EPD_POWER=y")
 
 
 def check_backlight_pwm():
