@@ -1,4 +1,5 @@
-/* @req HW-23 @req HW-46 @req HW-97. A black/white or tri-colour SPI e-paper (SSD1683 or UC8179) as an esp_lcd panel; epd_panel.c says how. */
+/* @req HW-23 @req HW-46 @req HW-97 @req HW-205. A black/white or tri-colour SPI e-paper (SSD1683, UC8179, SSD1677 or SSD2677) as an
+ * esp_lcd panel; epd_panel.c says how. */
 #pragma once
 
 #include <stdbool.h>
@@ -12,10 +13,19 @@
 #define PANEL_EPD_COLOUR 1
 #endif
 
-typedef enum { EPD_SSD1683, EPD_UC8179 } epd_controller_t;
+/* EPD_SSD1677 is the board's name for either part: the driver reads the chip id and drives the one that answers. */
+typedef enum { EPD_SSD1683, EPD_UC8179, EPD_SSD1677 } epd_controller_t;
+
+/* @req HW-205. The chip id an SSD2677 answers to command 0x70 (SSD2677 datasheet 1.0, 70h, A[7:0] = 07h at POR); any other
+ * answer, 0x00 and 0xFF from an SSD1677 or an undriven line included, is driven as an SSD1677, as Seeed's reference does. */
+#define EPD_SSD2677_CHIP_ID 0x07
+static inline bool epd_is_ssd2677(int chip_id)
+{
+    return chip_id == EPD_SSD2677_CHIP_ID;
+}
 
 typedef struct {
-    epd_controller_t controller;
+    epd_controller_t controller;   /* EPD_SSD1677 reads back over MOSI: its io is 3-wire (board_io_spi_io_t.read_back) */
     int rst, busy;      /* GPIOs; rst -1 when not wired, busy required */
     int width, height;  /* width a multiple of 8 */
     bool colour;        /* tri-colour: draw_bitmap takes the black plane then the colour plane */

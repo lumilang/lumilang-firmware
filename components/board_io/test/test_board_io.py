@@ -166,7 +166,7 @@ def epd_compile(flags, *extra):
 def epd_trace(directory):
     """HW-97: epd_panel.c's command, GPIO and settle-time trace equals the one taken before it moved into board_io."""
     program = Path(directory) / "epd_trace"
-    on = [f"-DCONFIG_{switch}=1" for switch in ("BOARD_IO_DRIVER_SSD1683", "BOARD_IO_DRIVER_UC8179")]
+    on = [f"-DCONFIG_{switch}=1" for switch in ("BOARD_IO_DRIVER_SSD1683", "BOARD_IO_DRIVER_UC8179", "BOARD_IO_DRIVER_SSD1677")]
     subprocess.run(epd_compile(on, "-O1", "-o", str(program), str(EPD_TEST), str(EPD_STUB / "epd_stub.c"),
                                str(COMPONENT / "epd_panel.c")), check=True)
     run = subprocess.run([str(program)], capture_output=True, text=True)
@@ -190,11 +190,14 @@ def check_epd(directory):
     """HW-97: the e-paper trace, and each controller's switch taking its code out of the object."""
     lines = epd_trace(directory)
     ssd1683_switch, uc8179_switch = "-DCONFIG_BOARD_IO_DRIVER_SSD1683=1", "-DCONFIG_BOARD_IO_DRIVER_UC8179=1"
-    both_bytes, ssd1683_bytes, uc8179_bytes = (epd_text_bytes(directory, flags) for flags in
-                                              ([ssd1683_switch, uc8179_switch], [ssd1683_switch], [uc8179_switch]))
-    check(ssd1683_bytes < both_bytes and uc8179_bytes < both_bytes,
-          f"a controller's switch off leaves epd_panel.c as large: both {both_bytes}, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
-    print(f"epd trace: {lines} lines identical; epd_panel.c text {both_bytes} bytes, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
+    ssd1677_switch = "-DCONFIG_BOARD_IO_DRIVER_SSD1677=1"
+    all_bytes, both_bytes, ssd1683_bytes, uc8179_bytes, ssd1677_bytes = (epd_text_bytes(directory, flags) for flags in
+        ([ssd1683_switch, uc8179_switch, ssd1677_switch], [ssd1683_switch, uc8179_switch], [ssd1683_switch], [uc8179_switch], [ssd1677_switch]))
+    check(ssd1683_bytes < both_bytes and uc8179_bytes < both_bytes and both_bytes < all_bytes and ssd1677_bytes < all_bytes,
+          f"a controller's switch off leaves epd_panel.c as large: all {all_bytes}, SSD1683 and UC8179 {both_bytes}, SSD1683 only "
+          f"{ssd1683_bytes}, UC8179 only {uc8179_bytes}, SSD1677 only {ssd1677_bytes}")
+    print(f"epd trace: {lines} lines identical; epd_panel.c text {all_bytes} bytes, without SSD1677 {both_bytes}, SSD1683 only "
+          f"{ssd1683_bytes}, UC8179 only {uc8179_bytes}, SSD1677 only {ssd1677_bytes}")
 
 
 EPD_PARALLEL_TEST = COMPONENT / "test" / "test_board_io_epd_parallel.c"

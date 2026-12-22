@@ -16,6 +16,7 @@ while, in the linked image:
 The handler printing address − 1 is checked in the source too. @req WEB-103
 """
 import argparse
+import os
 import re
 import struct
 import subprocess
@@ -176,12 +177,13 @@ def site_failures(calls, lines, read_line):
 
 
 def source_reader(root):
-    """read_line(file, number) over the build's sources; a path from another checkout (ccache) maps into this one."""
+    """read_line(file, number) over the build's sources; a path from another checkout (ccache) maps into this one, and a
+    `..` through a build directory that is gone is resolved by name."""
     cache = {}
 
     def read_line(file, number):
         if file not in cache:
-            candidates = [Path(file)]
+            candidates = [Path(file), Path(os.path.normpath(file))]
             if "/managed_components/" in file:
                 tail = file.split("/managed_components/", 1)[1]
                 candidates += [root / "panel" / "managed_components" / tail, root / "lumilang" / "minimal" / "managed_components" / tail]
@@ -351,6 +353,8 @@ def command_selftest(_arguments):
          not failures_of(MADE_UP.replace("42000018:	nop\n", "\n42000018 <lv_two>:\n42000018:	nop\n"), lines)),
         ("address − 1 in another function is refused", any("not to lv_one" in line for line in failures_of(MADE_UP, elsewhere))),
         ("the source must print address − 1", bool(source_failures("__builtin_return_address(0)")) and not source_failures(HOOK_SOURCE.read_text())),
+        ("a source path through a build directory that is gone is read",
+         source_reader(ROOT)(str(ROOT / "panel/gone/build/../../../tools/assert_sites.py"), 1) == "#!/usr/bin/env python3"),
         ("addr2line's chains parse, innermost first",
          parse_line_output("0x42000007\nlv_inner\nlv_a.c:10\nlv_one\nlv_a.c:99 (discriminator 1)\n")
          == {0x42000007: [("lv_inner", "lv_a.c:10"), ("lv_one", "lv_a.c:99")]}),

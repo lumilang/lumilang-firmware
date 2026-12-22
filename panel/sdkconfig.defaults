@@ -327,6 +327,9 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # @req HW-260: the IQS323 touch bar driver only in a board class that carries a board declaring one.
 # CONFIG_BOARD_IO_TOUCH_BAR is not set
 
+# @req HW-205: the SSD1677/SSD2677 e-paper row only in a board class that carries a board naming one; none does yet.
+# CONFIG_BOARD_IO_DRIVER_SSD1677 is not set
+
 # @req HW-215: the co-processor link only in a board class that carries a board declaring one (tools/test_boards.py).
 # CONFIG_BOARD_IO_COPROCESSOR_LINK is not set
 

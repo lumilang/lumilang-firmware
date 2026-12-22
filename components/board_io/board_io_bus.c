@@ -34,6 +34,12 @@ esp_err_t board_io_spi_io_open(const board_io_spi_io_t *config, esp_lcd_panel_io
         .trans_queue_depth = config->queue_depth,
         .on_color_trans_done = config->on_done,
     };
+#if BOARD_IO_WITH_SSD1677
+    if (config->read_back) {   /* half duplex on MOSI, slow enough to read */
+        io_config.flags.sio_mode = 1;
+        io_config.pclk_hz = config->pclk_hz < BOARD_IO_SPI_READ_HZ ? config->pclk_hz : BOARD_IO_SPI_READ_HZ;
+    }
+#endif
     return esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, io);
 }
 

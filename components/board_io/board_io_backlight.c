@@ -28,7 +28,8 @@ board_io_backlight_path_t board_io_backlight_path(const board_io_backlight_wirin
     if (board_io_backlight_emissive(wiring->kind)) {
         return BOARD_IO_BACKLIGHT_COMMAND;
     }
-    if (wiring->kind == BOARD_IO_PANEL_SSD1683 || wiring->kind == BOARD_IO_PANEL_UC8179) {
+    if (wiring->kind == BOARD_IO_PANEL_SSD1683 || wiring->kind == BOARD_IO_PANEL_UC8179
+        || (BOARD_IO_WITH_SSD1677 && wiring->kind == BOARD_IO_PANEL_SSD1677)) {
         return BOARD_IO_BACKLIGHT_NONE;
     }
     if (wiring->expander) {

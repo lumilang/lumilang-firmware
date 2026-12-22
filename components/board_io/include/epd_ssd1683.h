@@ -1,8 +1,8 @@
-/* @req HW-23 @req HW-46. SSD1683 black/white e-paper (HINK-E042A87, 400x300 on nm-epd-420): the command stream, portable so
- * panel/test/test_epd_frame.c checks it on the host; epd_panel.c sends it over esp_lcd and waits on BUSY.
- * Commands and bit fields: Solomon Systech SSD1683 datasheet, command table. The shared SSD168x subset (0x12, 0x11,
- * 0x3C=0x01, 0x18=0x80, 0x44/0x45/0x4E/0x4F, 0x24/0x26, 0x10) matches Espressif's esp_lcd_ssd1681 (Apache-2.0).
- * Written here; no GPL source (GxEPD2, Meshtastic) was copied - they supplied only the panel's identity. */
+/* @req HW-23 @req HW-46 @req HW-205. SSD1683 black/white e-paper (400x300 on nm-epd-420) and SSD1677 (800x480, reTerminal Sticky):
+ * the command stream, portable so host tests check it; epd_panel.c sends it and waits on BUSY. Commands: Solomon's SSD1683
+ * datasheet; the SSD168x subset matches Espressif's esp_lcd_ssd1681 (Apache-2.0). SSD1677 differences from Seeed's
+ * seeed_epaper2 ssd1677.c (MIT, reterminal-sticky-playground-registry @5f902482): soft start 0x0C, 0x01's third byte,
+ * two-byte x in pixels, no red-RAM bypass. Written here; no GPL source (GxEPD2, Meshtastic) was copied. */
 #pragma once
 
 #include <stdbool.h>
@@ -31,12 +31,40 @@
 
 typedef void (*epd_send_fn)(void *ctx, int cmd, const uint8_t *data, size_t len);
 
+/* 0 in an image without the SSD1677 row, so none of its branches are built; the host keeps them. */
+#ifndef EPD_WITH_SSD1677
+#define EPD_WITH_SSD1677 1
+#endif
+
 typedef struct {
     epd_send_fn send;
     void *ctx;
     int width, height;
     int partials; /* since the last full refresh; -1 until the controller holds a known image */
+#if EPD_WITH_SSD1677
+    bool ssd1677; /* the SSD1677's addressing and start values */
+#endif
 } epd_ssd1683_t;
+
+static inline bool epd_wide(const epd_ssd1683_t *stream)
+{
+#if EPD_WITH_SSD1677
+    return stream->ssd1677;
+#else
+    (void) stream;
+    return false;
+#endif
+}
+
+static inline void epd_ssd1683_set_wide(epd_ssd1683_t *stream, bool ssd1677)
+{
+#if EPD_WITH_SSD1677
+    stream->ssd1677 = ssd1677;
+#else
+    (void) stream;
+    (void) ssd1677;
+#endif
+}
 
 static inline void epd_cmd(const epd_ssd1683_t *e, int cmd, const uint8_t *d, size_t n)
 {
@@ -52,24 +80,35 @@ static inline void epd_ssd1683_swreset(epd_ssd1683_t *e)
 
 static inline void epd_ssd1683_init(const epd_ssd1683_t *e)
 {
-    uint8_t mux[3] = {(uint8_t) ((e->height - 1) & 0xff), (uint8_t) ((e->height - 1) >> 8), 0x00};
-    epd_cmd(e, 0x01, mux, 3);                          /* driver output: every gate line, not SSD1681's 200 */
+    uint8_t driver_output[3] = {(uint8_t) ((e->height - 1) & 0xff), (uint8_t) ((e->height - 1) >> 8), epd_wide(e) ? 0x02 : 0x00};
+    epd_cmd(e, 0x01, driver_output, 3);                          /* driver output: every gate line, not SSD1681's 200 */
     epd_cmd(e, 0x3c, (const uint8_t[]) {0x01}, 1);     /* border follows white */
     epd_cmd(e, 0x18, (const uint8_t[]) {0x80}, 1);     /* internal temperature sensor */
+    if (epd_wide(e)) {
+        epd_cmd(e, 0x0c, (const uint8_t[]) {0xae, 0xc7, 0xc3, 0xc0, 0x80}, 5);   /* booster soft start, Seeed's values */
+    }
 }
 
 static inline void epd_ssd1683_window(const epd_ssd1683_t *e)
 {
     uint8_t ys = (uint8_t) ((e->height - 1) & 0xff), yh = (uint8_t) ((e->height - 1) >> 8);
     epd_cmd(e, 0x11, (const uint8_t[]) {0x03}, 1);     /* x then y increasing */
-    epd_cmd(e, 0x44, (const uint8_t[]) {0x00, (uint8_t) ((e->width - 1) / 8)}, 2);
+    if (epd_wide(e)) {   /* x in pixels, two bytes each end */
+        epd_cmd(e, 0x44, (const uint8_t[]) {0x00, 0x00, (uint8_t) ((e->width - 1) & 0xff), (uint8_t) ((e->width - 1) >> 8)}, 4);
+    } else {
+        epd_cmd(e, 0x44, (const uint8_t[]) {0x00, (uint8_t) ((e->width - 1) / 8)}, 2);
+    }
     epd_cmd(e, 0x45, (const uint8_t[]) {0x00, 0x00, ys, yh}, 4);
 }
 
 /* The address counter is shared by both RAMs, so each write starts from the window's origin again. */
 static inline void epd_ssd1683_ram(const epd_ssd1683_t *e, int ram, const uint8_t *px)
 {
-    epd_cmd(e, 0x4e, (const uint8_t[]) {0x00}, 1);
+    if (epd_wide(e)) {
+        epd_cmd(e, 0x4e, (const uint8_t[]) {0x00, 0x00}, 2);
+    } else {
+        epd_cmd(e, 0x4e, (const uint8_t[]) {0x00}, 1);
+    }
     epd_cmd(e, 0x4f, (const uint8_t[]) {0x00, 0x00}, 2);
     epd_cmd(e, ram, px, (size_t) e->width / 8 * (size_t) e->height);
 }
@@ -84,7 +123,7 @@ static inline bool epd_ssd1683_frame(epd_ssd1683_t *e, const uint8_t *frame, con
     if (full) {
         epd_ssd1683_ram(e, 0x24, frame);
         epd_ssd1683_ram(e, 0x26, frame);               /* the base the next partial compares against */
-        epd_cmd(e, 0x21, (const uint8_t[]) {EPD_RED_RAM_BYPASS, 0x00}, 2); /* B/W panel: no red plane */
+        epd_cmd(e, 0x21, (const uint8_t[]) {epd_wide(e) ? 0x00 : EPD_RED_RAM_BYPASS, 0x00}, 2); /* B/W panel: no red plane */
         epd_cmd(e, 0x22, (const uint8_t[]) {EPD_UPD_FULL}, 1);
         e->partials = 0;
     } else {

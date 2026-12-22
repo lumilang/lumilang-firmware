@@ -63,6 +63,14 @@ menu "board_io display drivers"
         bool "UC8179 e-paper"
         default y
 
+    config BOARD_IO_DRIVER_SSD1677
+        bool "SSD1677 and SSD2677 e-paper"
+        default y
+        help
+            One row for both controllers, told apart by the chip id each answers to command 0x70. On in the probe;
+            off in the panel unless a board class carries a board whose file names one (panel/sdkconfig.defaults,
+            then the class's own fragment), which tools/test_boards.py holds.
+
     config BOARD_IO_DRIVER_AXS15231B
         bool "AXS15231B"
         depends on BOARD_IO_BUS_QSPI

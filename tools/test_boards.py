@@ -440,6 +440,22 @@ def check_firmware_part_images():
     check("m5stack-tab5:bmi270" in declared, f"the Tab5 declares its BMI270: {declared}")
 
 
+def check_ssd1677_images():
+    """A board whose panel names an SSD1677 or SSD2677 builds an image class that keeps that driver row; every other image leaves it out.
+    @req HW-205"""
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        controller = str((board.get("panel") or {}).get("controller") or "")
+        if boardgen.is_inert(board) or not re.search(r"[12]677", controller):
+            continue
+        image = (board.get("mcu") or {}).get("image_class")
+        fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
+        check(any("CONFIG_BOARD_IO_DRIVER_SSD1677=y" in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file()),
+              f"{path.name}: names {controller}, but image class {image} does not set CONFIG_BOARD_IO_DRIVER_SSD1677=y")
+    check("# CONFIG_BOARD_IO_DRIVER_SSD1677 is not set" in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines(),
+          "panel/sdkconfig.defaults must leave the SSD1677 row out of images whose class carries no such board")
+
+
 def class_sets(board, option):
     """Whether the panel fragments of a board file's image class turn a Kconfig option on."""
     image = (board.get("mcu") or {}).get("image_class")
@@ -766,6 +782,7 @@ def check_board_declarations():
     check_no_driver_only_file()
     check_outputs_text()
     check_parts_text()
+    check_ssd1677_images()
     check_battery_facts()
     check_backlight_pwm()
     check_rotation_shown()

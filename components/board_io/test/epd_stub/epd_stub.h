@@ -16,6 +16,8 @@ void epd_stub_advance(unsigned ms);
 void epd_stub_busy(int pin, int busy_level, unsigned until_ms);
 /* Called with every command the io carries (command -1 continues a data phase); the test arms BUSY from it. */
 extern void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
+/* Answers a read (esp_lcd_panel_io_rx_param; command -1 reads without one): the byte, or -1 for a bus refusal. */
+extern int (*epd_stub_on_rx)(int command);
 /* Called with every pixel transfer (esp_lcd_panel_io_tx_color). */
 extern void (*epd_stub_on_color)(int command, const void *color, size_t length);
 /* BUSY with nothing driving it: it reads whatever pull is on, as an unpowered panel or an unwired pin does. */

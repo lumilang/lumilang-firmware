@@ -21,7 +21,18 @@ typedef struct {
     int cs, dc;
     int pclk_hz, queue_depth;
     esp_lcd_panel_io_color_trans_done_cb_t on_done;   /* NULL: register later, or never */
+#if BOARD_IO_WITH_SSD1677
+    bool read_back;   /* @req HW-205: the controller answers over MOSI (3-wire), at most BOARD_IO_SPI_READ_HZ */
+#endif
 } board_io_spi_io_t;
+
+/* @req HW-205. SSD2677 datasheet 1.0, tSCYCR >= 400 ns; Seeed's reference reads and drives its SSD2677 at 2 MHz. */
+#define BOARD_IO_SPI_READ_HZ (2 * 1000 * 1000)
+/* The rows whose driver reads its controller back: their io is opened with read_back. */
+static inline bool board_io_spi_io_reads_back(board_io_panel_kind_t kind)
+{
+    return BOARD_IO_WITH_SSD1677 && kind == BOARD_IO_PANEL_SSD1677;
+}
 
 esp_err_t board_io_spi_bus_open(const board_io_spi_bus_t *bus);
 void      board_io_spi_bus_close(void);

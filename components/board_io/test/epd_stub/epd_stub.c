@@ -19,6 +19,7 @@ int epd_stub_dma_capable;
 void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
 void (*epd_stub_on_gpio)(int pin, int level);
 void (*epd_stub_on_color)(int command, const void *color, size_t length);
+int (*epd_stub_on_rx)(int command);
 
 int epd_stub_busy_floating;
 char epd_stub_info_lines[4096];
@@ -63,6 +64,17 @@ esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, c
     if (epd_stub_on_tx) {
         epd_stub_on_tx(command, parameters, size);
     }
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, void *parameters, size_t size)
+{
+    (void) io;
+    int answer = epd_stub_on_rx ? epd_stub_on_rx(command) : 0;
+    if (answer < 0) {
+        return ESP_FAIL;
+    }
+    memset(parameters, answer, size);
     return ESP_OK;
 }
 

@@ -6,6 +6,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* @req HW-205. The SSD1677 row's switch as portable code sees it, on on the host: an image without the row carries none
+ * of its names or checks, so it keeps its size. */
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_DRIVER_SSD1677
+#define BOARD_IO_WITH_SSD1677 1
+#else
+#define BOARD_IO_WITH_SSD1677 0
+#endif
+
 /* A display controller family. Matched on the part number, because the corpus spells one
  * part a dozen ways ("ST7789", "st7789v3", "ILI9342C"): the number is the part, the suffix the lot. */
 typedef enum {
@@ -33,6 +44,7 @@ typedef enum {
     BOARD_IO_PANEL_SSD1963,    /* @req HW-167, i80: its own sequence from TFT_eSPI with the datasheet's PLL wait, unseen on glass */
     BOARD_IO_PANEL_SSD1351,    /* @req HW-168, SPI: its own command set and sequence from TFT_eSPI, unseen on glass */
     BOARD_IO_PANEL_GC9107,     /* @req HW-170, SPI: the esp-iot-solution list with the datasheet's inter register enable, unseen on glass */
+    BOARD_IO_PANEL_SSD1677,    /* @req HW-205, e-paper: SSD1677 or SSD2677, told apart by the chip id; last, so an image without it keeps its tables */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 

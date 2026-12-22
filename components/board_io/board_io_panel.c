@@ -4,7 +4,7 @@
 #include "board_io_display.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
-#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179
+#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677
 #include "epd_panel.h"
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
@@ -169,7 +169,7 @@ static esp_err_t create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_
 }
 #endif
 
-#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179
+#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677
 /* @req HW-23. An e-paper's own driver (epd_panel.c) over the SPI io; it settles on BUSY, not on the transfer. */
 static esp_err_t create_epd(epd_controller_t controller, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
@@ -190,6 +190,14 @@ static esp_err_t create_ssd1683(const board_io_panel_args_t *args, esp_lcd_panel
 static esp_err_t create_uc8179(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     return create_epd(EPD_UC8179, args, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_SSD1677
+/* @req HW-205. SSD1677 or SSD2677, by the chip id; the io is 3-wire (board_io_spi_io_reads_back). */
+static esp_err_t create_ssd1677(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_epd(EPD_SSD1677, args, out);
 }
 #endif
 
@@ -216,6 +224,9 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #endif
 #if CONFIG_BOARD_IO_DRIVER_UC8179
     {BOARD_IO_PANEL_UC8179, BOARD_IO_BUS_EPD, create_uc8179},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_SSD1677
+    {BOARD_IO_PANEL_SSD1677, BOARD_IO_BUS_EPD, create_ssd1677},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
     {BOARD_IO_PANEL_AXS15231B, BOARD_IO_BUS_QSPI, create_axs15231b},

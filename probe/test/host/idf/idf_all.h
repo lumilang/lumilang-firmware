@@ -286,7 +286,7 @@ typedef struct {
     esp_lcd_panel_io_color_trans_done_cb_t on_color_trans_done;
     void *user_ctx;
     int lcd_cmd_bits, lcd_param_bits;
-    struct { unsigned quad_mode : 1; } flags;
+    struct { unsigned quad_mode : 1; unsigned sio_mode : 1; } flags;
 } esp_lcd_panel_io_spi_config_t;
 esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
                                    const esp_lcd_panel_io_spi_config_t *c,

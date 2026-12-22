@@ -1071,6 +1071,9 @@ bool probe_panel_up(const probe_board_t *b)
             .pclk_hz = s_pclk_hz,
             .queue_depth = 4,
             .on_done = on_trans_done,
+#if BOARD_IO_WITH_SSD1677
+            .read_back = board_io_spi_io_reads_back(driver->kind),
+#endif
         };
         if (!s_flushed) {
             s_flushed = xSemaphoreCreateCounting(16, 0);

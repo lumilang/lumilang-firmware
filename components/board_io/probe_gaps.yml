@@ -14,3 +14,9 @@ gaps:
     why: >-
       the probe fits an XPT2046 with its own corner pairs, the panel by least squares; they differ on 155 of 200000 random trials at +-400
       counts, 672 at +-800, none up to +-100 (host). Close it with a replay backtest on stored touch sessions that proves no change.
+  - id: G-09
+    keys: [driver:spi:ssd1677+epd]
+    policy: true
+    why: >-
+      the probe carries the SSD1677/SSD2677 row for boards nobody has listed; the panel leaves it out until a board class carries a board
+      that names one (panel/sdkconfig.defaults, tools/test_boards.py), so images of the other boards keep their size (HW-205).

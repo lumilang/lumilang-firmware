@@ -14,7 +14,8 @@ static const char *TAG = "disp";
 
 bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus)
 {
-    return bus == BOARD_IO_SCREEN_SPI && (strstr(controller, "SSD1683") || strstr(controller, "UC8179"));
+    return bus == BOARD_IO_SCREEN_SPI && (strstr(controller, "SSD1683") || strstr(controller, "UC8179")
+                                          || (BOARD_IO_WITH_SSD1677 && board_io_panel_kind(controller) == BOARD_IO_PANEL_SSD1677));
 }
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341
@@ -88,6 +89,9 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
         .dc = signals[4],
         .pclk_hz = epd ? 10 * 1000 * 1000 : BOARD_IO_SPI_PCLK_HZ,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
         .queue_depth = QUEUE_DEPTH,
+#if BOARD_IO_WITH_SSD1677
+        .read_back = board_io_spi_io_reads_back(kind),
+#endif
     };
     return board_io_spi_io_open(&io_config, io);
 }

@@ -37,13 +37,22 @@ static const struct {
     {"7121", BOARD_IO_PANEL_ST7121},     {"7735", BOARD_IO_PANEL_ST7735},
     {"8357D", BOARD_IO_PANEL_HX8357D}, {"1963", BOARD_IO_PANEL_SSD1963},
     {"1351", BOARD_IO_PANEL_SSD1351}, {"9107", BOARD_IO_PANEL_GC9107},
+#if BOARD_IO_WITH_SSD1677
+    {"1677", BOARD_IO_PANEL_SSD1677}, {"2677", BOARD_IO_PANEL_SSD1677},
+#endif
 };
 
-static const char *const PANEL_NAMES[BOARD_IO_PANEL_KIND_COUNT] = {
+/* Indexed by kind; SSD1677, the last kind, is absent where its switch is off, and its kind then reads "unknown". */
+static const char *const PANEL_NAMES[] = {
     "unknown", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7701", "ek79007", "ssd1683", "uc8179",
     "axs15231b", "sh8601", "co5300", "jd9365", "jd9165", "ili9881c", "st7703", "st7123", "st7121",
     "st7735", "hx8357d", "ssd1963", "ssd1351", "gc9107",
+#if BOARD_IO_WITH_SSD1677
+    "ssd1677",
+#endif
 };
+_Static_assert(sizeof PANEL_NAMES / sizeof PANEL_NAMES[0] == BOARD_IO_PANEL_KIND_COUNT - !BOARD_IO_WITH_SSD1677,
+               "PANEL_NAMES names every kind in order");
 
 board_io_panel_kind_t board_io_panel_kind(const char *controller)
 {
@@ -119,7 +128,7 @@ board_io_lcd_choice_t board_io_lcd_choice(const char *controller, const board_io
 
 const char *board_io_panel_name(board_io_panel_kind_t kind)
 {
-    return kind > 0 && kind < BOARD_IO_PANEL_KIND_COUNT ? PANEL_NAMES[kind] : PANEL_NAMES[0];
+    return kind > 0 && (size_t) kind < sizeof PANEL_NAMES / sizeof PANEL_NAMES[0] ? PANEL_NAMES[kind] : PANEL_NAMES[0];
 }
 
 /* @req HW-64 @req HW-97 @req HW-150. One row per touch family, matched in this order (first row whose token the
