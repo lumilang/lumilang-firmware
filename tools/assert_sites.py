@@ -90,22 +90,42 @@ def literal_loads(function, literals):
     return uses
 
 
+def within_symbols(functions, symbols):
+    """FUNCTIONS without the rows past each symbol's size in `objdump -t` SYMBOLS: objdump runs a symbol on through code that
+    has none (a binary blob's static functions, literal pools) and decodes it out of step, so those rows are no sites."""
+    sizes = {int(start, 16): int(size, 16) for start, size in re.findall(r"^([0-9a-f]+)\s.*\sF\s+\S+\s+([0-9a-f]+)\s+\S+$", symbols, re.M)}
+    for function in functions:
+        size = sizes.get(function["start"])
+        if size:
+            function["instructions"] = [row for row in function["instructions"] if row["address"] < function["start"] + size]
+    return [function for function in functions if function["instructions"]]
+
+
+def direct_sites(function, handler_address):
+    """(calls, failures) of the rows in FUNCTION that name the handler as their target."""
+    calls, failures = [], []
+    for row in function["instructions"]:
+        if row["target_name"] != HANDLER:
+            continue
+        where = f"{function['name']}+{row['address'] - function['start']:#x}"
+        if row["offset"] or row["target"] != handler_address:
+            failures.append(f"{where}: {row['mnemonic']} into the handler's middle")
+        elif is_link_call(row["mnemonic"], row["operands"]):
+            calls.append((function, row))
+        else:
+            failures.append(f"{where}: {row['mnemonic']} jumps to the handler instead of calling it, so its return address is not this site")
+    return calls, failures
+
+
 def handler_sites(functions, handler_address, literals):
     """(calls, failures): every call of the handler, and every other reference to it."""
     calls, failures = [], []
     for function in functions:
         if function["start"] == handler_address:
             continue
-        for row in function["instructions"]:
-            if row["target_name"] != HANDLER:
-                continue
-            if row["offset"] or row["target"] != handler_address:
-                failures.append(f"{function['name']}+{row['address'] - function['start']:#x}: {row['mnemonic']} into the handler's middle")
-            elif is_link_call(row["mnemonic"], row["operands"]):
-                calls.append((function, row))
-            else:
-                failures.append(f"{function['name']}+{row['address'] - function['start']:#x}: {row['mnemonic']} jumps to the handler "
-                                "instead of calling it, so its return address is not this site")
+        direct_calls, direct_failures = direct_sites(function, handler_address)
+        calls += direct_calls
+        failures += direct_failures
         for load, use, register in literal_loads(function, literals):
             if use and use["mnemonic"] in INDIRECT_CALLS and use["operands"].strip() == register:
                 calls.append((function, use))
@@ -254,7 +274,7 @@ def check_elf(elf, disassembler, line_tool):
         return ([f"{elf}: LVGL is linked without {HANDLER}, so a failed check prints nothing"] if linked_lvgl else []), 0
     handler_address = int(found.group(1), 16)
     text = subprocess.run([disassembler, "-d", "--no-show-raw-insn", str(elf)], capture_output=True, text=True, check=True).stdout
-    functions = parse_disassembly(text)
+    functions = within_symbols(parse_disassembly(text), symbols)
     calls, failures = handler_sites(functions, handler_address, elf_words(elf, handler_address))
     if not calls:
         failures.append(f"{elf}: no LVGL check calls {HANDLER}: the check that finds them is broken, or LV_ASSERT_HANDLER changed")
@@ -324,8 +344,8 @@ def command_selftest(_arguments):
     source = {("lv_a.c", 10): "    LV_ASSERT(a != NULL);", ("lv_a.c", 20): "    LV_ASSERT_NULL(b);", ("lv_a.c", 19): "    if(x ||",
               ("lv_a.c", 30): "    LV_ASSERT_MSG(c, \"c\");", ("lv_b.c", 5): "    LV_ASSERT(d);"}
 
-    def failures_of(text, line_map, literals=frozenset()):
-        calls, found = handler_sites(parse_disassembly(text), 0x42000100, literals)
+    def failures_of(text, line_map, literals=frozenset(), sizes=""):
+        calls, found = handler_sites(within_symbols(parse_disassembly(text), sizes), 0x42000100, literals)
         return found + site_failures(calls, line_map, lambda file, number: source.get((file, number)))
 
     merged = {**lines, 0x4200000c: [("lv_one", "lv_a.c:30")]}
@@ -348,6 +368,12 @@ def command_selftest(_arguments):
         ("jal into zero is a jump", any("jumps to the handler" in line for line in failures_of(zero, lines))),
         ("a literal load used by a jump is refused", any("not called" in line for line in failures_of(loaded, lines, {0x42000200}))),
         ("a literal load used by callx8 is a call", not failures_of(called, called_lines, {0x42000200})),
+        ("a row past its symbol's size is no site",
+         not failures_of(MADE_UP.replace("42000018:	nop\n", "42000018:	nop\n4200001c:	call4	42000102 <panel_lv_assert_fail+0x2>\n"), lines,
+                         sizes="42000000 l     F .text\t0000001c lv_one\n")),
+        ("the same row inside its symbol is refused",
+         any("handler's middle" in line for line in
+             failures_of(MADE_UP.replace("42000018:	nop\n", "42000018:	j	42000102 <panel_lv_assert_fail+0x2>\n"), lines))),
         ("address − 1 with no line is refused", any("no line" in line for line in failures_of(MADE_UP, unknown))),
         ("a call that ends its function takes its length from the next one",
          not failures_of(MADE_UP.replace("42000018:	nop\n", "\n42000018 <lv_two>:\n42000018:	nop\n"), lines)),
