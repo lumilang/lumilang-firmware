@@ -167,9 +167,11 @@ function nvsPower(text = '') {
 
 // @req HW-172. board_io_out_parse()'s form, or "": the panel drops any other at boot, so none is written.
 function nvsOutputs(text = '') {
-  const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])', item = new RegExp(`^(?:relay:${pin}|rgb:${pin}:${pin}:${pin}):[01](?::[A-Za-z0-9_]{1,8})?$`);
+  const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])';
+  const item = new RegExp(`^(?:(?:relay:${pin}|rgb:${pin}:${pin}:${pin}):[01](?::[A-Za-z0-9_]{1,8})?|buzzer:${pin}:[01])$`);
   const items = text.split(','), pins = items.flatMap(each => each.split(':').slice(1, each.startsWith('rgb') ? 4 : 2));
-  return text && items.length <= 4 && items.every(each => item.test(each)) && items.filter(each => each.startsWith('rgb')).length <= 1
+  const once = kind => items.filter(each => each.startsWith(kind)).length <= 1;
+  return text && items.length <= 4 && items.every(each => item.test(each)) && once('rgb') && once('buzzer')
     && new Set(pins).size === pins.length ? text : '';
 }
 

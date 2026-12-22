@@ -23,7 +23,7 @@ static void ok(int condition, const char *what)
     }
 }
 
-typedef enum { E_LEVEL, E_OUTPUT, E_ATTACH, E_DUTY, E_STORE_READ, E_STORE_WRITE, E_BATTERY, E_CHANGED } event_kind_t;
+typedef enum { E_LEVEL, E_OUTPUT, E_ATTACH, E_DUTY, E_STORE_READ, E_STORE_WRITE, E_BATTERY, E_CHANGED, E_SOUND } event_kind_t;
 typedef struct {
     event_kind_t kind;
     int          first, second;
@@ -80,10 +80,11 @@ static bool rig_battery(void *context)
     return ((rig_t *) context)->battery_low;
 }
 static void rig_changed(void *context) { note(context, E_CHANGED, 0, 0, 0); }
+static bool rig_sound(void *context, int pin, int level, unsigned frequency) { note(context, E_SOUND, pin, level, frequency); return true; }
 
 static panel_outputs_io_t io_of(rig_t *rig)
 {
-    return (panel_outputs_io_t) {rig, rig_level, rig_output, rig_attach, rig_duty, rig_read, rig_write, rig_battery, rig_changed};
+    return (panel_outputs_io_t) {rig, rig_level, rig_output, rig_attach, rig_duty, rig_read, rig_write, rig_battery, rig_changed, rig_sound};
 }
 
 static int count_of(const rig_t *rig, event_kind_t kind)
@@ -473,6 +474,54 @@ static void test_report(void)
     ok(strstr(text, "\"rate\":1") != NULL, "a deferred relay command is counted");
 }
 
+/* The last tone the buzzer was given, or -1 when it was given none. */
+static int last_sound(const rig_t *rig)
+{
+    int frequency = -1;
+    for (int at = 0; at < rig->length; at++) {
+        frequency = rig->log[at].kind == E_SOUND ? (int) rig->log[at].value : frequency;
+    }
+    return frequency;
+}
+
+/* @req HW-226: a buzzer starts silent, sounds a command's tone for its length and no longer, and touches no NVS. */
+static void test_buzzer(void)
+{
+    panel_outputs_t outputs;
+    rig_t rig = {0};
+    char text[PANEL_OUTPUTS_REPORT_BYTES];
+    ok(start(&outputs, &rig, "relay:40:1,buzzer:45:1", PANEL_OUTPUTS_CAUSE_POWER_ON) == 2, "a relay and a buzzer parse");
+    ok(count_of(&rig, E_SOUND) == 1 && last_sound(&rig) == 0 && rig.log[first_at(&rig, E_SOUND, 45)].second == 1,
+       "the buzzer starts silent, told its active level once");
+    ok(count_of(&rig, E_ATTACH) == 0 && first_at(&rig, E_LEVEL, 45) < 0 && first_at(&rig, E_OUTPUT, 45) < 0,
+       "its pin takes no plain level and none of the LED's channels");
+    ok(panel_outputs_command(&outputs, "buzzer", "{\"hz\":4000,\"ms\":150}", false, 1000) == PANEL_OUTPUTS_APPLIED
+       && last_sound(&rig) == 4000, "a command sounds its tone at once");
+    ok(panel_outputs_poll(&outputs, 1100) == 50 && last_sound(&rig) == 4000, "the poll waits out the length");
+    panel_outputs_report(&outputs, text, sizeof text);
+    ok(strstr(text, "\"buzzer\":{\"k\":\"buzzer\",\"on\":true,\"boot\":\"off\",\"start\":\"off\"}") != NULL, text);
+    ok(panel_outputs_poll(&outputs, 1150) == -1 && last_sound(&rig) == 0, "and silences it when the length is spent");
+    ok(rig.log[rig.length - 1].kind == E_CHANGED, "which it says");
+    panel_outputs_command(&outputs, "buzzer", "{\"on\":true}", false, 2000);
+    ok(last_sound(&rig) == PANEL_OUTPUTS_TONE_HZ && panel_outputs_poll(&outputs, 2000) == PANEL_OUTPUTS_TONE_MS,
+       "a bare on sounds the default tone for the default length");
+    panel_outputs_command(&outputs, "buzzer", "{\"on\":false}", false, 2010);
+    ok(last_sound(&rig) == 0 && panel_outputs_poll(&outputs, 2010) == -1, "off silences it at once");
+    const char *refused[] = {"{\"hz\":99}", "{\"hz\":10001}", "{\"ms\":0}", "{\"ms\":10001}", "{\"hz\":0400}",
+                             "{\"hz\":-1}", "{\"hz\":4000.5}", "{\"hz\":\"4000\"}", "{\"ms\":123456}", "{\"rgb\":[1,2,3]}"};
+    for (size_t at = 0; at < sizeof refused / sizeof refused[0]; at++) {
+        ok(panel_outputs_command(&outputs, "buzzer", refused[at], false, 3000) == PANEL_OUTPUTS_BAD, refused[at]);
+    }
+    ok(last_sound(&rig) == 0, "a refused command sounds nothing");
+    ok(panel_outputs_command(&outputs, "relay1", "{\"hz\":4000}", false, 3000) == PANEL_OUTPUTS_BAD, "a relay takes no tone");
+    ok(count_of(&rig, E_STORE_READ) == 0 && count_of(&rig, E_STORE_WRITE) == 0 && count_of(&rig, E_BATTERY) == 0,
+       "a buzzer reads and writes no NVS and asks for no battery");
+    ok(start(&outputs, &rig, "buzzer:45:0", PANEL_OUTPUTS_CAUSE_POWER_ON) == 1 && rig.log[first_at(&rig, E_SOUND, 45)].second == 0,
+       "an active-low buzzer is told so");
+    ok(start(&outputs, &rig, "buzzer:45:1:on", PANEL_OUTPUTS_CAUSE_POWER_ON) == -1 && rig.length == 0,
+       "a buzzer with a boot word is refused and drives nothing");
+}
+
 int main(void)
 {
     test_boot_levels();
@@ -485,6 +534,7 @@ int main(void)
     test_relay_interval();
     test_coalescing();
     test_report();
+    test_buzzer();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

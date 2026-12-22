@@ -344,3 +344,6 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 
 # @req HW-237: the e-paper PMIC driver only in a board class that carries a board declaring one.
 # CONFIG_BOARD_IO_EPD_POWER is not set
+
+# @req HW-226: the buzzer tone driver only in a board class that carries a board whose file states one (none yet).
+# CONFIG_BOARD_IO_BUZZER is not set

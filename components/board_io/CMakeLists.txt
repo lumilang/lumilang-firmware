@@ -57,6 +57,11 @@ if(CONFIG_BOARD_IO_EPD_POWER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_epd_power.c" "board_io_epd_power_i2c.c")
 endif()
 
+# @req HW-226. The buzzer of `out=buzzer:G:L` on LEDC; an image whose boards state none leaves it out.
+if(CONFIG_BOARD_IO_BUZZER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_buzzer.c")
+endif()
+
 # @req HW-220. The SD card over ESP-IDF's sdmmc and sdspi hosts and FAT, only in an image that turns CONFIG_BOARD_IO_STORAGE on.
 if(CONFIG_BOARD_IO_STORAGE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_keys.c" "board_io_storage_line.c" "board_io_storage.c")

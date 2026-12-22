@@ -66,6 +66,11 @@ static bool item_parse(char *item, board_io_out_t *entry)
     } else if (!strcmp(token[0], "rgb")) {
         entry->kind = BOARD_IO_OUT_RGB;
         entry->pin_count = 3;
+#if BOARD_IO_OUT_BUZZER_LINKED
+    } else if (!strcmp(token[0], "buzzer")) {
+        entry->kind = BOARD_IO_OUT_BUZZER;
+        entry->pin_count = 1;
+#endif
     } else {
         return false;
     }
@@ -83,6 +88,11 @@ static bool item_parse(char *item, board_io_out_t *entry)
         return false;
     }
     entry->level = token[level_at][0] - '0';
+#if BOARD_IO_OUT_BUZZER_LINKED
+    if (entry->kind == BOARD_IO_OUT_BUZZER) {
+        return tokens == level_at + 1;   /* no boot word: a buzzer starts silent */
+    }
+#endif
     return tokens == level_at + 1 || boot_of(token[level_at + 1], entry);
 }
 
@@ -105,7 +115,7 @@ int board_io_out_parse(const char *text, board_io_out_t *entries)
         return -1;
     }
     uint64_t used = 0;
-    int count = 0, leds = 0;
+    int count = 0, leds = 0, buzzers = 0;
     for (const char *at = text; *at; count++, at += *at == ',') {
         char item[ITEM_TEXT];
         if (count == BOARD_IO_OUT_MAX || !(at = board_io_item_cut(at, item, sizeof item)) || !item_parse(item, &entries[count])
@@ -113,7 +123,10 @@ int board_io_out_parse(const char *text, board_io_out_t *entries)
             return -1;
         }
         leds += entries[count].kind == BOARD_IO_OUT_RGB;
-        if (leds > 1) {
+#if BOARD_IO_OUT_BUZZER_LINKED
+        buzzers += entries[count].kind == BOARD_IO_OUT_BUZZER;
+#endif
+        if (leds > 1 || buzzers > 1) {
             return -1;
         }
     }
@@ -128,6 +141,10 @@ void board_io_out_name(const board_io_out_t *entries, int index, char name[BOARD
     }
     if (entries[index].kind == BOARD_IO_OUT_RGB) {
         strcpy(name, "led");
+#if BOARD_IO_OUT_BUZZER_LINKED
+    } else if (entries[index].kind == BOARD_IO_OUT_BUZZER) {
+        strcpy(name, "buzzer");
+#endif
     } else {
         snprintf(name, BOARD_IO_OUT_NAME, "relay%d", place);
     }

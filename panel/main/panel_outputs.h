@@ -1,4 +1,4 @@
-/* @req DEV-42 @req HW-172. The relays and the RGB LED a setup line's `out=` declares: boot policy, commands, the restore
+/* @req DEV-42 @req HW-172 @req HW-226. The relays, the RGB LED and the buzzer a setup line's `out=` declares: boot policy, commands, the restore
  * rule and its coalesced NVS write. The decisions are pure logic over `panel_outputs_io_t`, so panel/test/test_panel_outputs.c
  * runs them with a fake pin driver and a fake NVS; panel_outputs_esp.c is the hardware half. */
 #pragma once
@@ -14,6 +14,9 @@
 #define PANEL_OUTPUTS_PWM_HZ 5000               /* an RGB LED's PWM, over 4 kHz so a camera sees no flicker */
 #define PANEL_OUTPUTS_PWM_FULL 256              /* the duty that holds the pin on: LEDC's 8-bit timer reaches 1 << 8 */
 #define PANEL_OUTPUTS_REPORT_BYTES 640          /* four members and the counters always fit */
+#define PANEL_OUTPUTS_TONE_HZ 2700              /* a buzzer command's tone when it names none */
+#define PANEL_OUTPUTS_TONE_MS 200               /* and its length */
+#define PANEL_OUTPUTS_TONE_MS_MAX 10000         /* the longest; a lost stop never leaves a buzzer sounding */
 
 typedef enum {
     PANEL_OUTPUTS_CAUSE_POWER_ON,
@@ -45,6 +48,9 @@ typedef struct {
     bool (*store_write)(void *context, const void *bytes, size_t size);
     bool (*battery_low)(void *context);                          /* a battery panel below its floor */
     void (*changed)(void *context);                              /* an output moved: say so */
+#if BOARD_IO_OUT_BUZZER_LINKED
+    bool (*sound)(void *context, int pin, int level, unsigned frequency);   /* the buzzer sounds `frequency`, or is silent for 0 */
+#endif
 } panel_outputs_io_t;
 
 typedef struct {
@@ -60,6 +66,10 @@ typedef struct {
     int64_t               changed_ms;     /* a relay's last change */
     uint8_t               start, why;     /* panel_outputs_start_t and panel_outputs_why_t */
     int8_t                first_channel;  /* an RGB LED's first PWM channel */
+#if BOARD_IO_OUT_BUZZER_LINKED
+    uint16_t              frequency;      /* a buzzer's tone, and when it falls silent */
+    int64_t               silent_ms;
+#endif
 } panel_outputs_output_t;
 
 typedef struct {
@@ -81,7 +91,8 @@ typedef enum {
 int panel_outputs_start(panel_outputs_t *outputs, const panel_outputs_io_t *io, const char *text,
                         panel_outputs_cause_t cause, int first_pwm_channel, int64_t now_ms);
 
-/* One command `{"on":true,"rgb":[r,g,b],"br":n}` for `name`. A retained one is ignored, and so is one for a name the line
+/* One command `{"on":true,"rgb":[r,g,b],"br":n}` for `name`; a buzzer's is `{"hz":n,"ms":n}`, which sounds once, and
+ * `{"on":false}` silences it. A retained one is ignored, and so is one for a name the line
  * does not declare; a wrong type or a value out of range refuses it whole; each is counted. */
 panel_outputs_result_t panel_outputs_command(panel_outputs_t *outputs, const char *name, const char *json, bool retained,
                                              int64_t now_ms);

@@ -378,6 +378,7 @@ def check_outputs_text():
     board = mksite.read_board_text("id: x\nleds:   # @req HW-172\n  - {kind: rgb, r: 4, g: 16, b: 17, active: low}\n")
     check(mksite.output_setup(board) == ["out=rgb:4:16:17:0"], f"mksite: the small reader should carry leds into out=, got {mksite.output_setup(board)}")
     check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")
+    check_buzzer_images()
 
 
 def check_parts_text():
@@ -418,6 +419,32 @@ def check_parts_text():
     check_coprocessor_link_images()
     check_shift_register_images()
     check_epd_power_parts()
+
+
+def buzzer_image_faults(boards, fragment_lines):
+    """The board files that state a buzzer the panel sounds (`buzzer: {pin: G, active: high|low}`) whose image class leaves
+    CONFIG_BOARD_IO_BUZZER off; a pin listed under `buses` only reserves it. `boards` is [(file name, board)]. @req HW-226"""
+    faults = []
+    for name, board in boards:
+        if boardgen.is_inert(board) or not isinstance(board.get("buzzer"), dict):
+            continue
+        image = (board.get("mcu") or {}).get("image_class")
+        if "CONFIG_BOARD_IO_BUZZER=y" not in fragment_lines(image):
+            faults.append(f"{name}: states a buzzer, but image class {image} does not set CONFIG_BOARD_IO_BUZZER=y")
+    return faults
+
+
+def check_buzzer_images():
+    """Every board file that states a buzzer builds an image that keeps its tone driver, and a planted one without it is caught. @req HW-226"""
+    def fragment_lines(image):
+        return [line for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}") if (ROOT / "panel" / name).is_file()
+                for line in (ROOT / "panel" / name).read_text().splitlines()]
+    boards = [(path.name, yaml.safe_load(path.read_text())) for path in sorted((ROOT / "boards").glob("*.yml"))]
+    faults = buzzer_image_faults(boards, fragment_lines)
+    check(faults == [], "; ".join(faults))
+    planted = {"id": "x", "mcu": {"image_class": "esp32s3"}, "buzzer": {"pin": 45, "active": "high"}}
+    check(len(buzzer_image_faults([("x.yml", planted)], lambda image: [])) == 1, "a planted buzzer board on a class without the driver is not caught")
+    check(buzzer_image_faults([("x.yml", planted)], lambda image: ["CONFIG_BOARD_IO_BUZZER=y"]) == [], "a class with the driver is refused")
 
 
 def check_firmware_part_images():

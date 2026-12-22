@@ -6,6 +6,19 @@
 
 #include "esp_system.h"
 
+#if BOARD_IO_OUT_BUZZER_LINKED
+#include "board_io_buzzer.h"
+/* What a command's members are read for: the output's kind where a buzzer can be declared, else whether it is the LED, so an
+ * image without the buzzer compiles the reader it always had. */
+typedef board_io_out_kind_t member_kind_t;
+#define MEMBER_KIND(entry) ((entry)->kind)
+#define MEMBER_IS_LED(kind) ((kind) == BOARD_IO_OUT_RGB)
+#else
+typedef bool member_kind_t;
+#define MEMBER_KIND(entry) ((entry)->kind == BOARD_IO_OUT_RGB)
+#define MEMBER_IS_LED(kind) (kind)
+#endif
+
 #define IMAGE_VERSION 1
 #define PWM_CHANNELS_PER_LED 3
 #define COLOUR_MAX 255
@@ -57,11 +70,17 @@ static int relay_level(const board_io_out_t *entry, const panel_outputs_state_t 
     return state->on == (entry->level == 1) ? 1 : 0;
 }
 
-/* The pins show the output's state: a relay's level, an RGB LED's three duties. `first` is the first drive: each level is set
- * while its pin is still an input, then the pin turns to an output (or a PWM channel takes it). */
+/* The pins show the output's state: a relay's level, an RGB LED's three duties, a buzzer's tone. `first` is the first drive:
+ * each level is set while its pin is still an input, then the pin turns to an output (or a PWM channel takes it). */
 static void pins_drive(const panel_outputs_t *outputs, const panel_outputs_output_t *output, bool first)
 {
     const panel_outputs_io_t *io = outputs->io;
+#if BOARD_IO_OUT_BUZZER_LINKED
+    if (output->entry.kind == BOARD_IO_OUT_BUZZER) {
+        io->sound(io->context, output->entry.pins[0], output->entry.level, output->state.on ? output->frequency : 0);
+        return;
+    }
+#endif
     if (output->entry.kind == BOARD_IO_OUT_RELAY) {
         io->pin_level(io->context, output->entry.pins[0], relay_level(&output->entry, &output->state));
         if (first) {
@@ -184,6 +203,10 @@ static void output_set(panel_outputs_t *outputs, panel_outputs_output_t *output,
 typedef struct {
     bool    has_on, on, has_colour, has_brightness;
     uint8_t colour[3], brightness;
+#if BOARD_IO_OUT_BUZZER_LINKED
+    bool     has_frequency, has_length;
+    uint16_t frequency, length_ms;
+#endif
 } command_t;
 
 static const char *space_skip(const char *at)
@@ -212,6 +235,24 @@ static bool byte_read(const char **at, uint8_t *value)
     *at = text;
     return true;
 }
+
+#if BOARD_IO_OUT_BUZZER_LINKED
+/* A whole number in minimum..maximum at *at: digits only, no leading zero, at most five. */
+static bool count_read(const char **at, unsigned minimum, unsigned maximum, uint16_t *value)
+{
+    const char *start = space_skip(*at), *text = start;
+    unsigned number = 0;
+    while (*text >= '0' && *text <= '9' && text - start < 5) {
+        number = number * 10 + (unsigned) (*text++ - '0');
+    }
+    if (text == start || (*start == '0' && text - start > 1) || (*text >= '0' && *text <= '9') || number < minimum || number > maximum) {
+        return false;
+    }
+    *value = (uint16_t) number;
+    *at = text;
+    return true;
+}
+#endif
 
 static bool literal_read(const char **at, const char *word)
 {
@@ -304,10 +345,10 @@ static bool colour_read(const char **at, uint8_t colour[3])
 }
 
 /* One member's value into `command`: false when a member this output knows has the wrong type or a value out of range. */
-static bool member_read(const char *key, const char **at, command_t *command, bool is_led)
+static bool member_read(const char *key, const char **at, command_t *command, member_kind_t kind)
 {
     const char *text = space_skip(*at);
-    bool known = true, ok = true;
+    bool known = true, ok = true, is_led = MEMBER_IS_LED(kind);
     if (!strcmp(key, "on")) {
         command->has_on = true;
         command->on = literal_read(&text, "true");
@@ -318,6 +359,14 @@ static bool member_read(const char *key, const char **at, command_t *command, bo
     } else if (is_led && !strcmp(key, "br")) {
         command->has_brightness = true;
         ok = byte_read(&text, &command->brightness);
+#if BOARD_IO_OUT_BUZZER_LINKED
+    } else if (kind == BOARD_IO_OUT_BUZZER && !strcmp(key, "hz")) {
+        command->has_frequency = true;
+        ok = count_read(&text, BOARD_IO_BUZZER_HZ_MIN, BOARD_IO_BUZZER_HZ_MAX, &command->frequency);
+    } else if (kind == BOARD_IO_OUT_BUZZER && !strcmp(key, "ms")) {
+        command->has_length = true;
+        ok = count_read(&text, 1, PANEL_OUTPUTS_TONE_MS_MAX, &command->length_ms);
+#endif
     } else {
         known = false;
     }
@@ -328,8 +377,18 @@ static bool member_read(const char *key, const char **at, command_t *command, bo
     return value_skip(at, 0);
 }
 
+/* Whether the command holds a member some output takes. */
+static bool command_named(const command_t *command)
+{
+#if BOARD_IO_OUT_BUZZER_LINKED
+    return command->has_on || command->has_colour || command->has_brightness || command->has_frequency || command->has_length;
+#else
+    return command->has_on || command->has_colour || command->has_brightness;
+#endif
+}
+
 /* A command object; false for anything but one whole object with at least one member this output knows. */
-static bool command_parse(const char *json, bool is_led, command_t *command)
+static bool command_parse(const char *json, member_kind_t kind, command_t *command)
 {
     const char *text = space_skip(json);
     memset(command, 0, sizeof *command);
@@ -342,7 +401,7 @@ static bool command_parse(const char *json, bool is_led, command_t *command)
             return false;
         }
         text++;
-        if (!member_read(key, &text, command, is_led)) {
+        if (!member_read(key, &text, command, kind)) {
             return false;
         }
         text = space_skip(text);
@@ -352,7 +411,7 @@ static bool command_parse(const char *json, bool is_led, command_t *command)
             return false;
         }
     }
-    return !*space_skip(text + 1) && (command->has_on || command->has_colour || command->has_brightness);
+    return !*space_skip(text + 1) && command_named(command);
 }
 
 static panel_outputs_output_t *output_named(panel_outputs_t *outputs, const char *name)
@@ -364,6 +423,19 @@ static panel_outputs_output_t *output_named(panel_outputs_t *outputs, const char
     }
     return NULL;
 }
+
+#if BOARD_IO_OUT_BUZZER_LINKED
+/* A buzzer sounds at once, for the command's length, unless the command says off; a new command replaces the tone. */
+static void buzzer_command(panel_outputs_t *outputs, panel_outputs_output_t *output, const command_t *command, int64_t now_ms)
+{
+    panel_outputs_state_t target = output->state;
+    target.on = !command->has_on || command->on;
+    output->frequency = command->has_frequency ? command->frequency : PANEL_OUTPUTS_TONE_HZ;
+    output->silent_ms = now_ms + (command->has_length ? command->length_ms : PANEL_OUTPUTS_TONE_MS);
+    output->target = target;
+    output_set(outputs, output, &target, now_ms);
+}
+#endif
 
 panel_outputs_result_t panel_outputs_command(panel_outputs_t *outputs, const char *name, const char *json, bool retained,
                                              int64_t now_ms)
@@ -378,10 +450,16 @@ panel_outputs_result_t panel_outputs_command(panel_outputs_t *outputs, const cha
         outputs->counters.unknown_name++;
         return PANEL_OUTPUTS_UNKNOWN_NAME;
     }
-    if (!json || !command_parse(json, output->entry.kind == BOARD_IO_OUT_RGB, &command)) {
+    if (!json || !command_parse(json, MEMBER_KIND(&output->entry), &command)) {
         outputs->counters.bad_command++;
         return PANEL_OUTPUTS_BAD;
     }
+#if BOARD_IO_OUT_BUZZER_LINKED
+    if (output->entry.kind == BOARD_IO_OUT_BUZZER) {
+        buzzer_command(outputs, output, &command, now_ms);
+        return PANEL_OUTPUTS_APPLIED;
+    }
+#endif
     panel_outputs_state_t target = output->target;
     target.on = command.has_on ? command.on : target.on;
     if (command.has_colour) {
@@ -438,6 +516,18 @@ int64_t panel_outputs_poll(panel_outputs_t *outputs, int64_t now_ms)
     for (int index = 0; index < outputs->count; index++) {
         panel_outputs_output_t *output = &outputs->output[index];
         int64_t due = output->changed_ms + PANEL_OUTPUTS_RELAY_INTERVAL_MS;
+#if BOARD_IO_OUT_BUZZER_LINKED
+        if (output->entry.kind == BOARD_IO_OUT_BUZZER) {
+            if (output->state.on && now_ms >= output->silent_ms) {
+                output->target.on = false;   /* the tone ends when its length is spent */
+                panel_outputs_state_t silent = output->target;
+                output_set(outputs, output, &silent, now_ms);
+            } else if (output->state.on) {
+                wait = wait_least(wait, output->silent_ms - now_ms);
+            }
+            continue;
+        }
+#endif
         if (state_equal(&output->target, &output->state)) {
             continue;
         }
@@ -477,6 +567,12 @@ static const char *why_word(const panel_outputs_output_t *output)
            : output->why == PANEL_OUTPUTS_WHY_BAD_POLICY ? "bad_policy" : NULL;
 }
 
+#if BOARD_IO_OUT_BUZZER_LINKED
+#define KIND_WORD(entry) ((entry)->kind == BOARD_IO_OUT_BUZZER ? "buzzer" : (entry)->kind == BOARD_IO_OUT_RGB ? "rgb" : "relay")
+#else
+#define KIND_WORD(entry) ((entry)->kind == BOARD_IO_OUT_RGB ? "rgb" : "relay")
+#endif
+
 int panel_outputs_report(const panel_outputs_t *outputs, char *out, size_t size)
 {
     size_t used = 0;
@@ -489,7 +585,7 @@ int panel_outputs_report(const panel_outputs_t *outputs, char *out, size_t size)
         const panel_outputs_output_t *output = &outputs->output[index];
         const panel_outputs_state_t *state = &output->state;
         PUT("%s\"%s\":{\"k\":\"%s\",\"on\":%s", index ? "," : "", output->name,
-            output->entry.kind == BOARD_IO_OUT_RGB ? "rgb" : "relay", state->on ? "true" : "false");
+            KIND_WORD(&output->entry), state->on ? "true" : "false");
         if (output->entry.kind == BOARD_IO_OUT_RGB) {
             PUT(",\"rgb\":[%u,%u,%u],\"br\":%u", state->red, state->green, state->blue, state->brightness);
         }

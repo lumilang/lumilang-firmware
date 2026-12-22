@@ -1,5 +1,5 @@
-/* @req DEV-42 @req HW-172. The hardware half of panel_outputs.c: GPIO and LEDC for the pins, NVS for the restore image, one
- * timer for due work. Compiled to stubs where there is no chip (the bench, the host harness). */
+/* @req DEV-42 @req HW-172. The hardware half of panel_outputs.c: GPIO and LEDC for the pins, board_io's LEDC tone for a buzzer,
+ * NVS for the restore image, one timer for due work. Compiled to stubs where there is no chip (the bench, the host harness). */
 #include "panel_outputs_esp.h"
 
 #include <stdlib.h>
@@ -19,6 +19,9 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 #include "power_battery.h"
+#if BOARD_IO_OUT_BUZZER_LINKED
+#include "board_io_buzzer.h"
+#endif
 
 #define PWM_TIMER LEDC_TIMER_3          /* the backlight, when it dims, takes timer 0 and channel 0 */
 #define PWM_FIRST_CHANNEL LEDC_CHANNEL_3
@@ -114,7 +117,19 @@ static void changed(void *context)
     }
 }
 
-static const panel_outputs_io_t IO = {NULL, pin_level, pin_output, pwm_attach, pwm_duty, store_read, store_write, battery_low, changed};
+#if BOARD_IO_OUT_BUZZER_LINKED
+static bool sound(void *context, int pin, int level, unsigned frequency)
+{
+    (void) context;
+    return board_io_buzzer_sound(pin, level, frequency);
+}
+#endif
+
+static const panel_outputs_io_t IO = {NULL, pin_level, pin_output, pwm_attach, pwm_duty, store_read, store_write, battery_low, changed,
+#if BOARD_IO_OUT_BUZZER_LINKED
+                                      sound,
+#endif
+};
 
 /* Under the lock: do what is due and arm the timer for what is next. */
 static void schedule(void)
