@@ -102,6 +102,18 @@ class TargetDefinesAreAlwaysExplicit(unittest.TestCase):
         self.assertIn("-DCAP_PYTHON_SESSION=0 ", self.flags({"chip": "esp32s3"}))
 
 
+class SimulatorBuildOfABoardClass(unittest.TestCase):
+    """LAB-13: PANEL_SIM=1 reaches cmake for a class with its own fragments; dropped, the image is a board's and stops in QEMU's missing ADC."""
+
+    def environment(self, value):
+        return plugc.sdk_selection(plugc.target("esp32s3-4mb"), {"PANEL_SIM": value}, "")[0]
+
+    def test_the_simulator_backend_is_kept_when_asked_for(self):
+        self.assertEqual(self.environment("1").get("PANEL_SIM"), "1")
+
+    def test_any_other_value_builds_the_board(self):
+        self.assertNotIn("PANEL_SIM", self.environment("0"))
+
 
 class ControlStack(unittest.TestCase):
     """@req DEV-54: mqtt-link's task is sized from the set's declared verbs, and a verb without a declaration is refused."""
