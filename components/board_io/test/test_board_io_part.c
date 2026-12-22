@@ -81,6 +81,9 @@ static void test_motion_sensor(void)
     _Static_assert(sizeof longest == BOARD_IO_PART_TEXT, "the text is sized to the longest value of one chip per purpose");
     count = board_io_part_parse(longest, entries);
     check(count == 4 && entries[3].chip == BOARD_IO_PART_BMI270, "one chip of each purpose reads whole at the longest");
+    count = board_io_part_parse("ina226:touch:0x41:48:9999999:-1:8,pcf85063:touch:0x51:48,veml7700:touch:0x10:48,lsm6ds:touch:0x6a:48", entries);
+    check(count == 4 && entries[3].chip == BOARD_IO_PART_LSM6DS && entries[3].address == 0x6A && entries[3].interrupt == 48,
+          "an LSM6DS3TR-C is a motion sensor that fits the longest text");
 }
 
 static void test_ranges(void)
@@ -152,6 +155,9 @@ static void test_refused(void)
         "VEML7700:touch:0x10:-",
         "bmi270:touch:0x68:-:1",               /* a motion sensor takes no values */
         "bmi270:touch:0x68:-,bmi270:touch:0x69:-",                       /* two motion sensors */
+        "bmi270:touch:0x68:-,lsm6ds:touch:0x6a:-",                       /* two motion sensors of two kinds */
+        "lsm6ds:touch:0x6a:-:1",               /* takes no values */
+        "lsm6ds3tr-c:touch:0x6a:-",
     };
     for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
         expect_refused(REFUSED[index]);

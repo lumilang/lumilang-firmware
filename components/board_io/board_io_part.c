@@ -7,6 +7,10 @@
 #include <stddef.h>
 #include <string.h>
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
 #define ITEM_TEXT 34   /* "ina226:touch:0x41:48:9999999:-1:8", the longest item, and a terminator */
 #define TOKENS_MAX (4 + BOARD_IO_PART_VALUES)
 #define DIGITS_MAX 7
@@ -59,6 +63,9 @@ static const struct {
     [BOARD_IO_PART_PCF8563] = {"pcf8563", 0, PURPOSE_CLOCK},
     [BOARD_IO_PART_VEML7700] = {"veml7700", 0, PURPOSE_LIGHT_SENSOR},
     [BOARD_IO_PART_BMI270] = {"bmi270", 0, PURPOSE_MOTION_SENSOR},
+#if !defined(ESP_PLATFORM) || defined(CONFIG_BOARD_IO_MOTION_LSM6DS)   /* last, so an image without the driver keeps its table's size */
+    [BOARD_IO_PART_LSM6DS] = {"lsm6ds", 0, PURPOSE_MOTION_SENSOR},
+#endif
 };
 
 /* The chip `name` names, or -1. */

@@ -143,10 +143,10 @@ def outputs_text(board):
 
 
 PART_CHARGING = {"positive": 1, "negative": -1}
-PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", "bmi270")
+PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", "bmi270", "lsm6ds")
 # @req DEV-44: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole; board_keys.h
 # alone carries them to the panel.
-PARTS_ONLY_IN_FIRMWARE = ("bmi270",)
+PARTS_ONLY_IN_FIRMWARE = ("bmi270", "lsm6ds")
 
 
 def part_values(board, entry):

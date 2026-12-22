@@ -10,7 +10,7 @@
 
 typedef enum {
     BOARD_IO_PART_INA226, BOARD_IO_PART_RX8130, BOARD_IO_PART_PCF85063, BOARD_IO_PART_PCF8563, BOARD_IO_PART_VEML7700,
-    BOARD_IO_PART_BMI270
+    BOARD_IO_PART_BMI270, BOARD_IO_PART_LSM6DS
 } board_io_part_chip_t;
 typedef enum { BOARD_IO_PART_BUS_TOUCH } board_io_part_bus_t;   /* the line's tsda/tscl pair */
 
@@ -26,7 +26,8 @@ typedef struct {
 } board_io_part_t;
 
 /* `chip:bus:address:interrupt` items then the chip's values, comma apart: the power monitor ina226 (three values), a clock
- * rx8130, pcf85063 or pcf8563, the light sensor veml7700 or the motion sensor bmi270 (none), bus touch, address 0x08-0x77 as 0x
+ * rx8130, pcf85063 or pcf8563, the light sensor veml7700 or a motion sensor bmi270 or lsm6ds (none; lsm6ds only in an image
+ * built with its driver, every other image refuses the line), bus touch, address 0x08-0x77 as 0x
  * and two hex digits, interrupt a GPIO 0-48 without a leading zero or `-`; one chip of each purpose and each bus address once.
  * How many items, 0 for "", or -1 for anything else (entries then undefined). */
 int board_io_part_parse(const char *text, board_io_part_t entries[BOARD_IO_PART_MAX]);

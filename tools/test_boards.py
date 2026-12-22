@@ -414,18 +414,25 @@ def check_parts_text():
     check_shift_register_images()
 
 
+MOTION_SENSOR_SWITCHES = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD_IO_MOTION_LSM6DS"}
+
+
 def check_motion_sensor_images():
-    """A motion sensor reaches no composed line, and every board that declares one builds an image that keeps its driver. @req DEV-44"""
+    """A motion sensor reaches no composed line, and every board that declares one builds an image that keeps that sensor's
+    driver. @req DEV-44"""
+    check(set(MOTION_SENSOR_SWITCHES) == set(boardgen.PARTS_ONLY_IN_FIRMWARE), f"a switch for each motion sensor: {boardgen.PARTS_ONLY_IN_FIRMWARE}")
     declared = []
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text())
-        if boardgen.is_inert(board) or "bmi270:" not in boardgen.parts_text(board, in_firmware=True):
+        if boardgen.is_inert(board):
             continue
-        declared.append(board["id"])
-        check("bmi270" not in boardgen.parts_text(board), f"{path.name}: a composed line must not name bmi270 yet")
-        check(class_sets(board, "CONFIG_BOARD_IO_MOTION"),
-              f"{path.name}: declares a motion sensor, but its image class does not set CONFIG_BOARD_IO_MOTION=y")
-    check("m5stack-tab5" in declared, f"the Tab5 declares its BMI270: {declared}")
+        for chip, switch in MOTION_SENSOR_SWITCHES.items():
+            if f"{chip}:" not in boardgen.parts_text(board, in_firmware=True):
+                continue
+            declared.append((board["id"], chip))
+            check(chip not in boardgen.parts_text(board), f"{path.name}: a composed line must not name {chip} yet")
+            check(class_sets(board, switch), f"{path.name}: declares a {chip}, but its image class does not set {switch}=y")
+    check(("m5stack-tab5", "bmi270") in declared, f"the Tab5 declares its BMI270: {declared}")
 
 
 def class_sets(board, option):

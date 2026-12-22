@@ -10,16 +10,18 @@ idf_component_register(
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
     PRIV_REQUIRES pthread esp_driver_gpio esp_driver_uart esp_driver_ledc esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
 
-# @req DEV-44. The BMI270 driver, and Bosch's configuration array taken out of the source at deps/bmi270.json's pin (REG-7);
-# no Bosch code is compiled, and board_io_motion_i2c.c's static assert holds the array's length.
+# @req DEV-44. The motion sensor drivers; for the BMI270, Bosch's configuration array taken out of the source at deps/bmi270.json's
+# pin (REG-7): no Bosch code is compiled, and board_io_motion_i2c.c's static assert holds the array's length.
 if(CONFIG_BOARD_IO_MOTION AND NOT CMAKE_BUILD_EARLY_EXPANSION)
-    include(${CMAKE_CURRENT_LIST_DIR}/../../tools/fetchdep.cmake)
-    fetchdep(${CMAKE_CURRENT_LIST_DIR}/deps/bmi270.json)
-    file(READ "${bmi270_SOURCE_DIR}/bmi270_maximum_fifo.c" bosch_source)
-    string(REGEX MATCH "bmi270_maximum_fifo_config_file\\[\\] = {([^}]*)}" _ "${bosch_source}")
-    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bmi270_configuration.inc" CONTENT "${CMAKE_MATCH_1}\n")
+    if(CONFIG_BOARD_IO_MOTION_BMI270)
+        include(${CMAKE_CURRENT_LIST_DIR}/../../tools/fetchdep.cmake)
+        fetchdep(${CMAKE_CURRENT_LIST_DIR}/deps/bmi270.json)
+        file(READ "${bmi270_SOURCE_DIR}/bmi270_maximum_fifo.c" bosch_source)
+        string(REGEX MATCH "bmi270_maximum_fifo_config_file\\[\\] = {([^}]*)}" _ "${bosch_source}")
+        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bmi270_configuration.inc" CONTENT "${CMAKE_MATCH_1}\n")
+        target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_motion.c" "board_io_motion_i2c.c")
-    target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
 # @req HW-248. The raw parallel e-paper driver, only in an image whose board class names such a panel.

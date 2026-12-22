@@ -78,9 +78,9 @@ TEST_CALLABLE_LIMIT = 12
 # One switch: False prints findings and exits 0 (advisory); True fails the build on a finding.
 ENFORCING = False
 # A chip or protocol part number, one chunk: letters and 3+ digits (xpt2046, sha256, dis03024h);
-# letters, 1-4 digits, one letter, up to 3 digits (gc9a01, chsc6x, sht3x, esp32c3); a board code
+# letters, 1-4 digits, 1-2 letters, up to 3 digits (gc9a01, chsc6x, sht3x, esp32c3, lsm6ds, lis2dh12); a board code
 # of 3-4 digits, 1-2 letters, 2-3 digits (4848s040). `pass2`, `s3` and `abc` stay words to judge.
-PART_NUMBER = re.compile(r"[a-z]{2,5}\d{3,}[a-z]?|[a-z]{2,5}\d{1,4}[a-z]\d{0,3}|\d{3,4}[a-z]{1,2}\d{2,3}[a-z]?")
+PART_NUMBER = re.compile(r"[a-z]{2,5}\d{3,}[a-z]?|[a-z]{2,5}\d{1,4}[a-z]{1,2}\d{0,3}|\d{3,4}[a-z]{1,2}\d{2,3}[a-z]?")
 
 
 # A word part keeps the digits that follow it (`s3`, `bfp2`), so a finding names what the reader sees;
@@ -641,7 +641,7 @@ def selftest_names(word_list, expect):
     expect("a single letter is flagged", word_list.unknown_parts("pin_q"), ["q"])
     expect("alphanumeric part numbers are one chunk",
            word_list.unknown_parts("board_io_create_gc9a01 chsc6x_read_data sht3x_read esp32c3_boot "
-                                   "st7789_init ili9488_init xpt2046_read panel_4848s040_init".replace(" ", "_")), [])
+                                   "st7789_init ili9488_init xpt2046_read panel_4848s040_init lsm6ds_start lis2dh12_read".replace(" ", "_")), [])
     expect("a word with a digit tail is the word", word_list.unknown_parts("pass2_run"), [])
     expect("an unknown word with a digit tail is judged", word_list.unknown_parts("bfp2_run"), ["bfp2"])
     expect("a bare letter and digit is judged", word_list.unknown_parts("s3_run"), ["s3"])

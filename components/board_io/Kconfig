@@ -80,11 +80,19 @@ menu "board_io display drivers"
 
 endmenu
 
-# @req DEV-44. On in the probe; off in the panel unless a board class carries a board whose file declares the sensor
-# (panel/sdkconfig.defaults, then sdkconfig.defaults.esp32p4), which tools/test_boards.py holds.
-config BOARD_IO_MOTION
+# @req DEV-44. Each motion sensor's driver: on in the probe; off in the panel unless a board class carries a board whose file
+# declares that sensor (panel/sdkconfig.defaults, then sdkconfig.defaults.<class>), which tools/test_boards.py holds.
+config BOARD_IO_MOTION_BMI270
     bool "BMI270 motion sensor (wake on motion)"
     default y
+
+config BOARD_IO_MOTION_LSM6DS
+    bool "LSM6DS3TR-C motion sensor (wake on motion)"
+    default y
+
+config BOARD_IO_MOTION
+    bool
+    default y if BOARD_IO_MOTION_BMI270 || BOARD_IO_MOTION_LSM6DS
 
 # @req HW-248. Off in every image: a board class whose board file names a raw parallel e-paper (panel.parallel with a grey gamut)
 # turns it on, which tools/test_boards.py holds; the chip needs the i80 LCD peripheral.

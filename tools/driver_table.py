@@ -9,8 +9,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BOARD_IO = ROOT / "components/board_io"
 TABLE_SOURCE = BOARD_IO / "board_io_panel.c"
-# Switches that gate no display driver row: a bus, the SPI touch parts, the motion sensor, the co-processor links, the shift-register latch.
-ROWLESS_SWITCHES = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION", "BOARD_IO_COPROCESSOR_LINK", "BOARD_IO_SHIFT_REGISTER", "BOARD_IO_AT_MODEM"}
+# Switches that gate no display driver row: a bus, the SPI touch parts, the motion sensors, the co-processor links, the shift-register latch.
+ROWLESS_SWITCHES = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION_BMI270", "BOARD_IO_MOTION_LSM6DS", "BOARD_IO_MOTION",
+                    "BOARD_IO_COPROCESSOR_LINK", "BOARD_IO_SHIFT_REGISTER", "BOARD_IO_AT_MODEM"}
 
 
 def kconfig_switches():

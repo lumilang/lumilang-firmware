@@ -141,7 +141,8 @@ def check_switches(directory):
     check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
     check("# CONFIG_BOARD_IO_TOUCH_SPI is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the SPI touch drivers off by default")
     check("CONFIG_BOARD_IO_TOUCH_SPI=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries every SPI touch driver")
-    check("# CONFIG_BOARD_IO_MOTION is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the motion sensor driver off by default")   # @req DEV-44
+    for motion in ("BMI270", "LSM6DS"):   # @req DEV-44
+        check(f"# CONFIG_BOARD_IO_MOTION_{motion} is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), f"the panel leaves the {motion} driver off by default")
     check("# CONFIG_BOARD_IO_SHIFT_REGISTER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the shift-register latch off by default")   # @req HW-231
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses

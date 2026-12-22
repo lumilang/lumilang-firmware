@@ -1,6 +1,7 @@
-/* @req DEV-44. Wake on motion from a BMI270: configured once at start, suspended while the screen is lit, polled while it
- * rests (dim or off). The logic is IDF-free over a register callback, so plain cc tests it with a fake sensor. Register facts:
- * Bosch's BMI270_SensorAPI (bmi2.c, bmi2_defs.h) at deps/bmi270.json's commit. */
+/* @req DEV-44. Wake on motion from a BMI270 or an LSM6DS3TR-C: configured once at start, suspended while the screen is lit,
+ * polled while it rests (dim or off). The logic is IDF-free over a register callback, so plain cc tests it with a fake sensor.
+ * Register facts: Bosch's BMI270_SensorAPI (bmi2.c, bmi2_defs.h) at deps/bmi270.json's commit; ST's LSM6DS3TR-C datasheet
+ * (DocID030071 Rev 3, sections 9.12-9.18 and 9.35), as ST's lsm6ds3tr-c-pid (BSD-3-Clause) names the registers. */
 #pragma once
 
 #include <stdbool.h>
@@ -33,8 +34,15 @@ bool board_io_motion_start(board_io_motion_t *motion, const board_io_motion_io_t
 /* Every UI pass, with `resting` while the screen is dim or off: how far in thousandths of gravity (mg) the panel moved when that wakes it, else 0. */
 uint32_t board_io_motion_moved(board_io_motion_t *motion, bool resting, uint32_t now_milliseconds);
 
+/* Identity, software reset, block data update and the accelerometer's low-power mode, then the accelerometer powered down;
+ * false when the chip does not answer as an LSM6DS3TR-C or does not finish its reset. */
+bool board_io_motion_lsm6ds_start(board_io_motion_t *motion, const board_io_motion_io_t *io);
+
+/* board_io_motion_moved() for a sensor board_io_motion_lsm6ds_start() started. */
+uint32_t board_io_motion_lsm6ds_moved(board_io_motion_t *motion, bool resting, uint32_t now_milliseconds);
+
 /* The `part=` text to open the sensor from: the line's, else the board file's for a line that names other parts but no motion
- * sensor; NULL when neither declares one, and then no bus is touched. */
+ * sensor this build drives; NULL when neither declares one, and then no bus is touched. */
 const char *board_io_motion_parts(const char *line_parts, const char *board_file_parts);
 
 #ifdef ESP_PLATFORM
@@ -42,4 +50,7 @@ const char *board_io_motion_parts(const char *line_parts, const char *board_file
 
 /* board_io_motion_start() over `device` with the configuration the build fetched. */
 bool board_io_motion_open(board_io_motion_t *motion, i2c_master_dev_handle_t device);
+
+/* board_io_motion_lsm6ds_start() over `device`. */
+bool board_io_motion_lsm6ds_open(board_io_motion_t *motion, i2c_master_dev_handle_t device);
 #endif

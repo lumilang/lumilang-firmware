@@ -25,4 +25,4 @@ CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 # the panel's layers add 2,880 B, headroom 13,105 B, rounded up to 8 KiB (benchmarks/pool-floor.json). The 7" 1024x600 needs 40,960 B.
 CONFIG_PANEL_LVGL_POOL_SIZE=65536
 # @req DEV-44: this class carries the M5Stack Tab5, whose board file declares a BMI270.
-CONFIG_BOARD_IO_MOTION=y
+CONFIG_BOARD_IO_MOTION_BMI270=y

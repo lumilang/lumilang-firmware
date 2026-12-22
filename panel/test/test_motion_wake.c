@@ -1,5 +1,5 @@
-/* @req DEV-44. Wake on motion over a fake BMI270: the sensor's start, the idle timer it wakes through wake_poll_motion() and
- * what it never does. cc command in .github/workflows. */
+/* @req DEV-44. Wake on motion over a fake BMI270 and a fake LSM6DS3TR-C: each sensor's start, the idle timer it wakes through
+ * wake_poll_motion() and what it never does. cc command in .github/workflows. */
 #include <stdio.h>
 #include <string.h>
 
@@ -24,16 +24,18 @@ static struct {
     uint8_t registers[128], configuration[BOARD_IO_MOTION_CONFIGURATION_BYTES];
     size_t configured_bytes;
     int writes, data_reads;
-    bool refuses_configuration, silent;
+    uint8_t data_register;   /* x, y and z: 0x0C on the BMI270, 0x28 on the LSM6DS3TR-C */
+    bool refuses_configuration, silent, lsm6ds, reset_stuck;
 } s_chip;
 
 static board_io_motion_t s_motion;
+static uint32_t (*s_moved)(board_io_motion_t *, bool, uint32_t) = board_io_motion_moved;
 
 static bool fake_read(void *context, uint8_t register_address, uint8_t *data, size_t length)
 {
     (void) context;
     if (s_chip.silent) return false;
-    s_chip.data_reads += register_address == 0x0C;
+    s_chip.data_reads += register_address == s_chip.data_register;
     memcpy(data, &s_chip.registers[register_address], length);
     return true;
 }
@@ -43,6 +45,14 @@ static bool fake_write(void *context, uint8_t register_address, const uint8_t *d
     (void) context;
     if (s_chip.silent) return false;
     s_chip.writes++;
+    if (s_chip.lsm6ds) {
+        memcpy(&s_chip.registers[register_address], data, length);
+        if (register_address == 0x12 && (data[0] & 1) && !s_chip.reset_stuck) {
+            memset(&s_chip.registers[0x10], 0, 10);   /* CTRL1_XL..CTRL10_C to their defaults */
+            s_chip.registers[0x12] = 0x04;            /* IF_INC on, SW_RESET cleared */
+        }
+        return true;
+    }
     if (register_address == 0x5E) {
         s_chip.configured_bytes = length;
         memcpy(s_chip.configuration, data, length);
@@ -61,8 +71,8 @@ static void place(int x_counts, int z_counts)
 {
     const int counts[3] = {x_counts, 0, z_counts};
     for (int axis = 0; axis < 3; axis++) {
-        s_chip.registers[0x0C + 2 * axis] = (uint8_t) counts[axis];
-        s_chip.registers[0x0D + 2 * axis] = (uint8_t) (counts[axis] >> 8);
+        s_chip.registers[s_chip.data_register + 2 * axis] = (uint8_t) counts[axis];
+        s_chip.registers[s_chip.data_register + 2 * axis + 1] = (uint8_t) (counts[axis] >> 8);
     }
 }
 
@@ -73,13 +83,30 @@ static bool start_chip(bool refuses_configuration, uint8_t identity)
     memset(&s_chip, 0, sizeof s_chip);
     s_chip.registers[0x00] = identity;
     s_chip.refuses_configuration = refuses_configuration;
+    s_chip.data_register = 0x0C;
     place(0, REST_COUNTS);
+    s_moved = board_io_motion_moved;
     const board_io_motion_io_t io = {NULL, fake_read, fake_write, fake_wait};
     bool started = board_io_motion_start(&s_motion, &io, configuration);
     return started && !memcmp(s_chip.configuration, configuration, sizeof configuration);
 }
 
-static bool poll(bool resting, uint32_t ms) { return board_io_motion_moved(&s_motion, resting, ms) != 0; }
+static bool start_lsm6ds(uint8_t identity, bool reset_stuck)
+{
+    memset(&s_chip, 0, sizeof s_chip);
+    s_chip.lsm6ds = true;
+    s_chip.reset_stuck = reset_stuck;
+    s_chip.registers[0x0F] = identity;
+    s_chip.registers[0x10] = 0x60;   /* left at 416 Hz by an earlier owner */
+    s_chip.registers[0x12] = 0x04;
+    s_chip.data_register = 0x28;
+    place(0, REST_COUNTS);
+    s_moved = board_io_motion_lsm6ds_moved;
+    const board_io_motion_io_t io = {NULL, fake_read, fake_write, fake_wait};
+    return board_io_motion_lsm6ds_start(&s_motion, &io);
+}
+
+static bool poll(bool resting, uint32_t ms) { return s_moved(&s_motion, resting, ms) != 0; }
 
 /* The UI task's passes up to `until`, as panel_gesture_service() makes them. */
 static panel_present_t run(wake_t *machine, uint32_t *ms, uint32_t until)
@@ -99,6 +126,36 @@ static void test_start(void)
     check(!start_chip(true, 0x24), "a chip that does not take the configuration is not started");
     s_chip.silent = true;
     check(!board_io_motion_start(&s_motion, &s_motion.io, s_chip.configuration), "a silent address is not started");
+}
+
+static void test_lsm6ds_start(void)
+{
+    check(start_lsm6ds(0x6A, false), "an LSM6DS3TR-C starts");
+    check(s_chip.registers[0x10] == 0 && s_chip.registers[0x12] == 0x44 && s_chip.registers[0x15] == 0x10,
+          "it is reset, its accelerometer powered down, block data update and low power set");
+    check(!start_lsm6ds(0x69, false) && s_chip.writes == 0, "an LSM6DS3 (0x69) at the address is written nothing");
+    check(!start_lsm6ds(0x24, false) && s_chip.writes == 0, "a BMI270 at the address is written nothing");
+    check(!start_lsm6ds(0x6A, true) && s_chip.registers[0x15] == 0, "a chip whose reset does not finish is not started");
+    s_chip.silent = true;
+    check(!board_io_motion_lsm6ds_start(&s_motion, &s_motion.io), "a silent address is not started");
+}
+
+static void test_lsm6ds_wakes(void)
+{
+    wake_t machine;
+    uint32_t ms = 0;
+    start_lsm6ds(0x6A, false);
+    wake_init(&machine, DIM_MILLISECONDS, OFF_MILLISECONDS, ms);
+    place(3000, REST_COUNTS);
+    check(run(&machine, &ms, 4000) == PANEL_PRESENT_ACTIVE && s_chip.data_reads == 0 && s_chip.registers[0x10] == 0,
+          "an LSM6DS3TR-C: a lit screen reads nothing and leaves the accelerometer powered down");
+    check(run(&machine, &ms, 7000) == PANEL_PRESENT_DIM && s_chip.registers[0x10] == 0x20 && s_chip.data_reads > 0,
+          "a dim screen runs it at 26 Hz, 2 g, and reads it");
+    place(3000 + THRESHOLD_COUNTS, REST_COUNTS);
+    check(run(&machine, &ms, 8000) == PANEL_PRESENT_DIM, "a change at the threshold is noise");
+    place(3000 - THRESHOLD_COUNTS - 2, REST_COUNTS);
+    check(run(&machine, &ms, 8300) == PANEL_PRESENT_ACTIVE, "motion lights a dim screen");
+    check(run(&machine, &ms, 8600) == PANEL_PRESENT_ACTIVE && s_chip.registers[0x10] == 0, "and the accelerometer is powered down again");
 }
 
 static void test_wakes(void)
@@ -143,6 +200,13 @@ static void test_limits(void)
     check(wake_state(&machine) == PANEL_PRESENT_OFF, "a panel with no motion sensor stays dark");
 }
 
+static void test_declared_lsm6ds(void)
+{
+    static const char own[] = "lsm6ds:touch:0x6a:-", board_file[] = "lsm6ds:touch:0x6b:-,rx8130:touch:0x32:-";
+    check(board_io_motion_parts(own, board_file) == own, "the line's LSM6DS3TR-C is the one opened");
+    check(board_io_motion_parts("rx8130:touch:0x32:-", board_file) == board_file, "a line that predates it takes the board file's");
+}
+
 static void test_declared(void)
 {
     static const char own[] = "bmi270:touch:0x69:-", others[] = "rx8130:touch:0x32:-", board_file[] = "bmi270:touch:0x68:-,rx8130:touch:0x32:-";
@@ -159,6 +223,9 @@ int main(void)
     test_wakes();
     test_limits();
     test_declared();
+    test_lsm6ds_start();
+    test_lsm6ds_wakes();
+    test_declared_lsm6ds();
     printf("%s\n", s_failures ? "FAILED" : "all passed");
     return s_failures != 0;
 }

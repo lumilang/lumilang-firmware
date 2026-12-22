@@ -181,7 +181,7 @@ function nvsWake(text = '') {
     && new Set(pins).size === pins.length ? text : '';
 }
 
-const NVS_PART_CHIPS = ['ina226', 'rx8130', 'pcf85063', 'pcf8563', 'veml7700'];   // board_io_part.c's CHIPS less bmi270, which no composed line names yet (DEV-44)
+const NVS_PART_CHIPS = ['ina226', 'rx8130', 'pcf85063', 'pcf8563', 'veml7700'];   // board_io_part.c's CHIPS less bmi270 and lsm6ds, which no composed line names yet (DEV-44)
 
 // @req HW-172 @req DEV-43 @req DEV-51. board_io_part_parse()'s form, or "": the panel drops any other at boot, so none is written; a chip name it does not know is refused loudly.
 function nvsParts(text = '') {

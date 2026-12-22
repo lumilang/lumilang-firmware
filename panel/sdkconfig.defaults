@@ -320,8 +320,9 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # @req HW-40 @req HW-66: the SPI touch drivers (XPT2046, STMPE610) only in a board class that names one (sdkconfig.esp32-4mb).
 # CONFIG_BOARD_IO_TOUCH_SPI is not set
 
-# @req DEV-44: the motion sensor driver only in a board class that carries a board declaring one (sdkconfig.defaults.esp32p4).
-# CONFIG_BOARD_IO_MOTION is not set
+# @req DEV-44: each motion sensor driver only in a board class that carries a board declaring that sensor (sdkconfig.defaults.esp32p4).
+# CONFIG_BOARD_IO_MOTION_BMI270 is not set
+# CONFIG_BOARD_IO_MOTION_LSM6DS is not set
 
 # @req HW-215: the co-processor link only in a board class that carries a board declaring one (tools/test_boards.py).
 # CONFIG_BOARD_IO_COPROCESSOR_LINK is not set

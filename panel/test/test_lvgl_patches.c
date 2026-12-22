@@ -652,6 +652,7 @@ int main(void)
 
 /* The engine's picture formats and header check, compiled as lumilang.c compiles them; its pictures may be twice the surface. */
 #define LUMILANG_AMALGAMATION 1
+#include "lumilang_parts.h"
 static int32_t surface_width(void) { return 16; }
 static int32_t surface_height(void) { return 16; }
 #include "lumilang_image_bin.inc"
