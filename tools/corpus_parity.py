@@ -5,8 +5,8 @@
                                    [--out DIRECTORY] [--jobs 2] [--only TEXT] [--keep]
     python3 tools/corpus_parity.py selftest      a doctored head harness must be reported, an equal one must not
 
-The documents are the tracked `*.lumi.json` with a root (`git ls-files`; research/, vendored and node_modules
-copies left out; `--only TEXT`: those with TEXT in their path), each with the `.state.json` beside it when there is
+The documents are the tracked `*.lumi.json` with a root, the firmware's and the engine submodule's (`git ls-files` of
+each; the engine's lumilang/ named through the `lumilang` link; research/, vendored and node_modules copies left out; `--only TEXT`: those with TEXT in their path), each with the `.state.json` beside it when there is
 one and its `use` inlined as the product sends it (lumilang/libdoc.py), rendered at every size with `--dpi 150 --band 51`, the
 `--shape` given (rect unless `round`) and the compiled theme, lumen-dark. Build the
 head with `HOST_JOBS=2 python3 lumilang/render_harness/build.py`; build the base the same way in a worktree of the main
@@ -48,9 +48,24 @@ SIDES = ("base", "head")
 RECORDS_LINE = re.compile(r"^@@RECORDS (\{.*\})$", re.M)
 
 
+ENGINE = "lumilang-engine"   # the submodule holding the engine's examples; `git ls-files` of the firmware does not enter it
+
+
+def tracked(root):
+    """Every tracked `*.lumi.json` of the firmware and of its engine submodule, as paths under ROOT; exits when the engine is not checked out."""
+    def listed(folder):
+        return subprocess.run(["git", "-C", str(folder), "ls-files", "*.lumi.json"], capture_output=True, text=True, check=True).stdout.split()
+    engine = root / ENGINE
+    if not (engine / ".git").exists() or (root / "lumilang").resolve() != (engine / "lumilang").resolve():
+        sys.exit(f"corpus_parity: {engine} is not checked out behind the `lumilang` link "
+                 f"(git submodule update --init {ENGINE}); without it the corpus has none of the engine's examples")
+    # the engine's lumilang/ is reached through the firmware's `lumilang` link, so its names stay those of the bench sets
+    return listed(root) + [name if name.startswith("lumilang/") else f"{ENGINE}/{name}" for name in listed(engine)]
+
+
 def documents(root, only):
     """The tracked documents with a root, outside research/, vendored and node_modules copies."""
-    listed = subprocess.run(["git", "-C", str(root), "ls-files", "*.lumi.json"], capture_output=True, text=True, check=True).stdout.split()
+    listed = tracked(root)
     picked = []
     for name in listed:
         if name.startswith("research/") or "/vendor" in name or "node_modules" in name or (only and only not in name):

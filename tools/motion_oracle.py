@@ -50,6 +50,7 @@ PROBES = ROOT / "lumilang" / "fixtures" / "motion_oracle"
 sys.path.insert(0, str(ROOT / "lumilang"))
 import libdoc  # noqa: E402  a `use` inlined as every sender does (FMT-5)
 from pngread import decode_png  # noqa: E402
+import corpus_parity  # noqa: E402  the one listing of tracked documents, the engine submodule's included
 
 DRAW = ["--shape", "rect", "--dpi", "150", "--band", "51"]
 OPEN_TICKS = (0, 16, 50, 100, 200, 350, 600, 1000)
@@ -192,8 +193,7 @@ def has_root(path):
 
 def documents(root, only):
     """The tracked documents with a root; research/, vendored and node_modules copies left out, as corpus_parity.py does."""
-    listed = subprocess.run(["git", "-C", str(root), "ls-files", "*.lumi.json"], capture_output=True, text=True, check=True).stdout.split()
-    keep = [name for name in listed if not name.startswith("research/") and "/vendor" not in name and "node_modules" not in name
+    keep = [name for name in corpus_parity.tracked(root) if not name.startswith("research/") and "/vendor" not in name and "node_modules" not in name
             and (not only or only in name)]
     return [(name, root / name) for name in keep if has_root(root / name)]
 
