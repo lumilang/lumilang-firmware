@@ -7,7 +7,6 @@
   "key:debounce:test",
   "key:drag-cancel:example",
   "key:landscape:example",
-  "key:left:example",
   "key:max-radius:example",
   "key:overscan:example",
   "key:pattern:example",
@@ -15,7 +14,6 @@
   "key:pushed:example",
   "key:right:example",
   "key:shared:example",
-  "key:still:example",
   "key:swipe:example",
   "key:throttle:example",
   "key:throttle:test",
@@ -48,7 +46,6 @@
   "value:opacity:example",
   "value:orthogonal:example",
   "value:outward:example",
-  "value:overshoot:example",
   "value:page:example",
   "value:reverse:example",
   "value:round-outer:example",
@@ -59,7 +56,6 @@
   "value:stroke-width:example",
   "value:symmetrical:example",
   "value:text:example",
-  "value:to-left:example",
   "value:top:example",
   "value:vertical-right:example"
  ]
