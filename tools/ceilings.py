@@ -135,6 +135,7 @@ def meter_run(module, document, board, scratch):
     if result.returncode or not scopes:
         raise Refused(f"{document['name']} at {board}: the metered render failed: {result.stderr[-300:]}")
     counted = json.loads(scopes[1])
+    counted["ph_build"] += counted["ph_theme"]   # the boot derivation was in the build when the cap froze: counted there until a new freeze
     return {phase: counted[f"ph_{phase}"] for phase in PHASES}
 
 

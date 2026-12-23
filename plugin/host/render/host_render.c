@@ -30,6 +30,7 @@
 #include "lumilang_doc.h"
 #include "lumilang_debug.h"
 #include "lumilang_icons.h"
+#include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "plug_doc.h"
 #include "plug_view.h"
@@ -1557,10 +1558,17 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
  * file keeps between renders that a fresh process would not have. @req WEB-7 */
 static int s_engine_up;
 
+/* The theme a panel derives at boot, before its first page: no measured phase pays it (ph_ for wasmmeter's scope). */
+static __attribute__((noinline)) void ph_theme(void)
+{
+    (void) lumilang_theme_cfg();
+}
+
 static void engine_init(void)
 {
     if (s_engine_up) return;
     s_engine_up = 1;
+    ph_theme();
     if (!lv_is_initialized()) lv_init();   /* a context after the first finds LVGL up (lumilang_ctx_select) */
 #if PANEL_PYTHON
     lumilang_python_up();   /* @req PLG-103: the virtual panel's bundle runs a document's script */
@@ -1841,7 +1849,7 @@ static int run_phases(const render_opts_t *o)
     plug_doc_t *doc = ph_parse(o->doc_path, &why);
     int64_t t1 = ph_ns();
     if (!doc) { fprintf(stderr, "--phases: document refused (%s)\n", why.why); return 3; }
-    printf("@@PHASES {\"ok\":true");
+    printf("@@PHASES {\"ok\":true,\"theme\":\"boot\"");
     ph_mem("parse", t1 - t0);
     t0 = ph_ns();
     esp_err_t err = ph_build(doc, o->state, &rep);

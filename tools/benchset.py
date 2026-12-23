@@ -172,6 +172,7 @@ def phases_run(tree, command, item, scratch, functions):
         totals, by_phase = phase_costs(output)
     row = {phase: totals.get(phase) for phase in PHASES}
     row["status"] = "ok" if reported and reported.get("ok") and row["build"] and row["draw"] else lvbase.outcome(ran, reported)
+    row["theme"] = lvbase.theme_place(reported or {})
     if row["status"] == "ok":
         row["report"] = render_report(reported)
         if functions:
@@ -1261,6 +1262,7 @@ def command_bench(options):
     failed = [name for name, row in rows.items() if row["status"] not in ("ok", "refused")]
     if options.base:
         base = json.loads(Path(options.base).read_text())
+        lvbase.refuse_across_theme([(name, base["rows"][name], row) for name, row in rows.items() if name in base["rows"]])
         print(f"vs base {base['sha'][:12]} (tier {base['tier']}):")
         print("\n".join(bench_lines(base["rows"], rows)))
     else:
