@@ -493,7 +493,22 @@ def callgrind_run(tree, binaries, command, scratch):
         return {"status": f"callgrind_annotate {annotated.returncode}"}
     row = {phase: inclusive_ir(annotated.stdout, phase) for phase in PHASES}
     row["status"] = "ok" if reported and reported.get("ok") and row["build"] and row["draw"] else outcome(ran, reported)
+    row["theme"] = theme_place(reported or {})
     return row
+
+
+def theme_place(row):
+    """Where a row's render derived its theme: `boot`, before every measured phase, or `build`, inside it (a harness older than `"theme"`)."""
+    return row.get("theme", "build")
+
+
+def refuse_across_theme(pairs):
+    """Refuse (name, base row, head row) pairs measured with the theme derivation in different places: the build moves by a derivation."""
+    differ = [name for name, base, head in pairs
+              if base.get("status") == "ok" and head.get("status") == "ok" and theme_place(base) != theme_place(head)]
+    if differ:
+        raise Refused(f"{len(differ)} rows (first {differ[0]}) derive the theme in the build on one side and at boot on the other, "
+                      "so every build differs by one derivation: compare against a base whose harness derives at boot")
 
 
 def outcome(ran, reported):
@@ -1018,6 +1033,7 @@ def compare_chips(tree, base_chips, options):
 def compare_band(tree, binaries, base, only, jobs, scratch):
     names = [name for name in base["rows"] if selected(name, only)] if only else base["sample"]
     rows = measure_band(tree, binaries, names, base["patches"], 1, jobs, scratch)
+    refuse_across_theme([(name, base["rows"][name][0], runs[0]) for name, runs in rows.items()])
     changed = [(name, f"{base['rows'][name][0]['status']} -> {runs[0]['status']}") for name, runs in rows.items()
                if runs[0]["status"] != base["rows"][name][0]["status"]]
     return band_lines(band_verdicts(base["rows"], rows), changed)
@@ -1033,7 +1049,10 @@ def compare_parts(tree, directory, parts, options, only, scratch, state=None):
     if "band" in parts:
         lines += compare_band(tree, binaries, read_part(directory, "band"), only, options.jobs, scratch)
     if "screens" in parts:
-        lines += screen_lines(read_part(directory, "screens"), measure_screens(tree, binaries, directory / "screens", 1, scratch))
+        base_screens = read_part(directory, "screens")
+        head_screens = measure_screens(tree, binaries, directory / "screens", 1, scratch)
+        refuse_across_theme([(name, base_screens[name]["runs"][0], row["runs"][0]) for name, row in head_screens.items() if name in base_screens])
+        lines += screen_lines(base_screens, head_screens)
     documents = [name for name in load_module(tree, "corpus_parity").documents(tree, None) if not only or selected(name, only)]
     if "ram" in parts:
         lines += ram_lines(read_part(directory, "ram"), measure_ram(tree, binaries, documents, options.jobs))

@@ -55,6 +55,17 @@ class FailedRows(unittest.TestCase):
         self.assertEqual([failure.split(":")[0] for failure in lvbase.failed_rows("corpus", rows)], ["corpus a@480x480", "corpus b@480x480"])
 
 
+class ThemePlace(unittest.TestCase):
+    def test_a_base_with_the_theme_in_its_build_is_refused_against_a_head_with_it_at_boot(self):
+        old, new = {"status": "ok", "build": 344517}, {"status": "ok", "build": 235000, "theme": "boot"}
+        with self.assertRaises(lvbase.Refused):
+            lvbase.refuse_across_theme([("EMPTY", old, new)])
+
+    def test_rows_from_one_place_and_failed_rows_are_compared(self):
+        lvbase.refuse_across_theme([("EMPTY", {"status": "ok", "theme": "boot"}, {"status": "ok", "theme": "boot"}),
+                                    ("bad", {"status": "fail 1"}, {"status": "ok", "theme": "boot"})])
+
+
 class StoredBaseline(unittest.TestCase):
     def test_no_manifest_is_refused(self):
         with tempfile.TemporaryDirectory() as scratch, self.assertRaisesRegex(lvbase.Refused, "no manifest"):
