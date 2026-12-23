@@ -30,6 +30,7 @@
 #include "lumilang_doc.h"
 #include "lumilang_debug.h"
 #include "lumilang_icons.h"
+#include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "plug_doc.h"
 #include "plug_view.h"
@@ -285,6 +286,7 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep);
 #ifdef __WASMSIM__
 #include "cmp_heap.h"
 static cmp_heap_t s_heap_at_mark;
+static size_t s_theme_heap;   /* what the boot derivation left live: counted as when it ran in the build */
 static void heap_mark(void)
 {
     /* From the cold frame on: a resumed frame starts with its document already live. @req WEB-8 */
@@ -300,8 +302,8 @@ static void heap_print(void)
     cmp_heap_t now;
     cmp_heap_read(&now);
     size_t base = s_heap_at_mark.live;
-    printf(",\"heap_peak\":%zu,\"heap_live\":%zu", now.peak - base,
-           now.live > base ? now.live - base : 0);
+    printf(",\"heap_peak\":%zu,\"heap_live\":%zu", now.peak - base + s_theme_heap,
+           (now.live > base ? now.live - base : 0) + s_theme_heap);
 }
 #else
 #define heap_mark()  ((void) 0)
@@ -1558,10 +1560,26 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
  * file keeps between renders that a fresh process would not have. @req WEB-7 */
 static int s_engine_up;
 
+/* The theme a panel derives at boot, before its first page: no measured phase pays it (ph_ for wasmmeter's scope). */
+static __attribute__((noinline)) void ph_theme(void)
+{
+#ifdef __WASMSIM__
+    cmp_heap_t before, after;
+    (void) getenv("");   /* libc copies the environment into the heap here, so it is not counted as the theme's */
+    cmp_heap_read(&before);
+#endif
+    (void) lumilang_theme_cfg();
+#ifdef __WASMSIM__
+    cmp_heap_read(&after);
+    s_theme_heap = after.live > before.live ? after.live - before.live : 0;
+#endif
+}
+
 static void engine_init(void)
 {
     if (s_engine_up) return;
     s_engine_up = 1;
+    ph_theme();
     if (!lv_is_initialized()) lv_init();   /* a context after the first finds LVGL up (lumilang_ctx_select) */
 #if PANEL_PYTHON
     lumilang_python_up();   /* @req PLG-103: the virtual panel's bundle runs a document's script */
@@ -1653,8 +1671,8 @@ static void ph_mem(const char *tag, int64_t ns)
     cmp_heap_t h;
     cmp_heap_read(&h);
     size_t base = s_heap_at_mark.live;
-    printf(",\"heap_live\":%zu,\"heap_peak\":%zu", h.live > base ? h.live - base : 0,
-           h.peak > base ? h.peak - base : 0);
+    printf(",\"heap_live\":%zu,\"heap_peak\":%zu", (h.live > base ? h.live - base : 0) + s_theme_heap,
+           (h.peak > base ? h.peak - base : 0) + s_theme_heap);
 #endif
     printf("}");
 }
@@ -1842,7 +1860,7 @@ static int run_phases(const render_opts_t *o)
     plug_doc_t *doc = ph_parse(o->doc_path, &why);
     int64_t t1 = ph_ns();
     if (!doc) { fprintf(stderr, "--phases: document refused (%s)\n", why.why); return 3; }
-    printf("@@PHASES {\"ok\":true");
+    printf("@@PHASES {\"ok\":true,\"theme\":\"boot\"");
     ph_mem("parse", t1 - t0);
     t0 = ph_ns();
     esp_err_t err = ph_build(doc, o->state, &rep);
