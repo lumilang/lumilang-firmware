@@ -105,7 +105,7 @@ def direct_sites(function, handler_address):
     """(calls, failures) of the rows in FUNCTION that name the handler as their target."""
     calls, failures = [], []
     for row in function["instructions"]:
-        if row["target_name"] != HANDLER:
+        if row["target_name"] != HANDLER or row["mnemonic"] == "l32r":   # an l32r names its literal's address; literal_loads reads it
             continue
         where = f"{function['name']}+{row['address'] - function['start']:#x}"
         if row["offset"] or row["target"] != handler_address:
@@ -368,6 +368,8 @@ def command_selftest(_arguments):
         ("jal into zero is a jump", any("jumps to the handler" in line for line in failures_of(zero, lines))),
         ("a literal load used by a jump is refused", any("not called" in line for line in failures_of(loaded, lines, {0x42000200}))),
         ("a literal load used by callx8 is a call", not failures_of(called, called_lines, {0x42000200})),
+        ("an l32r whose literal address falls in the handler is no site (objdump out of step after fill)",
+         not failures_of(MADE_UP.replace("42000008:	nop", "42000008:	l32r	a0, 42000108 <panel_lv_assert_fail+0x8>"), lines)),
         ("a row past its symbol's size is no site",
          not failures_of(MADE_UP.replace("42000018:	nop\n", "42000018:	nop\n4200001c:	call4	42000102 <panel_lv_assert_fail+0x2>\n"), lines,
                          sizes="42000000 l     F .text\t0000001c lv_one\n")),
