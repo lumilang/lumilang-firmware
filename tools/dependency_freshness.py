@@ -35,23 +35,24 @@ ISSUE_TITLE = "Dependencies behind their latest release"
 ISSUE_LABEL = "dependencies-behind"
 FIRMWARE_LVGL = "panel/main/idf_component.yml"
 LVGL_TAGS = "github-tags lvgl/lvgl"
+LVGL_PIN = r'lvgl/lvgl:\s*"[~^=]*([0-9.]+)"'
 # (group, upstream, file, pattern): a version a file spells. Spellings in one group must agree (lab image and firmware,
 # or two images that share a cache); `upstream` says where its latest release is read.
 SPELLINGS = [
-    ("lvgl", LVGL_TAGS, FIRMWARE_LVGL, r'lvgl/lvgl:\s*"[~^=]*([0-9.]+)"'),
-    ("lvgl", LVGL_TAGS, "panel/test/*/main/idf_component.yml", r'lvgl/lvgl:\s*"[~^=]*([0-9.]+)"'),
-    ("lvgl", LVGL_TAGS, "panel/test/lvglcmp/chip/main/idf_component.yml", r'lvgl/lvgl:\s*"[~^=]*([0-9.]+)"'),
-    ("lvgl", LVGL_TAGS, "lumilang/minimal/main/idf_component.yml", r'lvgl/lvgl:\s*"[~^=]*([0-9.]+)"'),
+    ("lvgl", LVGL_TAGS, FIRMWARE_LVGL, LVGL_PIN),
+    ("lvgl", LVGL_TAGS, "panel/test/*/main/idf_component.yml", LVGL_PIN),
+    ("lvgl", LVGL_TAGS, "panel/test/lvglcmp/chip/main/idf_component.yml", LVGL_PIN),
+    ("lvgl", LVGL_TAGS, "lumilang/minimal/main/idf_component.yml", LVGL_PIN),
     ("lvgl", LVGL_TAGS, "lumilang-engine/host/deps/lvgl.json", r'releases/tag/v([0-9.]+)"'),
     ("esp-idf image", "github espressif/esp-idf", "k8s/esp32-lab/idf-image.yml", r"^base_image_ref:\s*\S+@(sha256:[0-9a-f]+)"),
     ("esp-idf image", "github espressif/esp-idf", "k8s/esp32-lab/Dockerfile.lab", r"^FROM\s+espressif/idf@(sha256:[0-9a-f]+)"),
     ("esp-idf", "github espressif/esp-idf", "k8s/esp32-lab/idf-image.yml", r"^base_image_tag:\s*\S+:v([0-9.]+)"),
     ("esp-idf plugin lab", "github espressif/esp-idf", "plugin-labs/Dockerfile", r"^ARG IDF_TAG=v([0-9.]+)"),
-    ("node 22", "node", "k8s/esp32-lab/Dockerfile.lab", r"nodejs\.org/dist/v([0-9.]+)/"),
-    ("node 22", "node", "k8s/esp32-lab/Dockerfile.tiny", r"nodejs\.org/dist/v([0-9.]+)/"),
-    ("node 22", "node", "k8s/esp32-lab/seed-shared.frag", r"NODE_VER=v([0-9.]+)"),
-    ("node 22", "node", "k8s/ci-runners/Dockerfile.ubuntu-runner", r"^ARG NODE22_VERSION=([0-9.]+)"),
-    ("node runner", "node", "k8s/ci-runners/Dockerfile.ubuntu-runner", r"^ARG NODE_VERSION=v([0-9.]+)"),
+    ("node 22", "node 22", "k8s/esp32-lab/Dockerfile.lab", r"nodejs\.org/dist/v([0-9.]+)/"),
+    ("node 22", "node 22", "k8s/esp32-lab/Dockerfile.tiny", r"nodejs\.org/dist/v([0-9.]+)/"),
+    ("node 22", "node 22", "k8s/esp32-lab/seed-shared.frag", r"NODE_VER=v([0-9.]+)"),
+    ("node 22", "node 22", "k8s/ci-runners/Dockerfile.ubuntu-runner", r"^ARG NODE22_VERSION=([0-9.]+)"),
+    ("node runner", "node 24", "k8s/ci-runners/Dockerfile.ubuntu-runner", r"^ARG NODE_VERSION=v([0-9.]+)"),
     ("gh", "github cli/cli", "k8s/esp32-lab/Dockerfile.lab", r"^ARG GH_VERSION=([0-9.]+)"),
     ("gh", "github cli/cli", "k8s/esp32-lab/Dockerfile.tiny", r"^ARG GH_VERSION=([0-9.]+)"),
     ("ccache", "github ccache/ccache", "k8s/esp32-lab/Dockerfile.lab", r"^ARG CCACHE_VERSION=([0-9.]+)"),
@@ -69,6 +70,10 @@ SPELLINGS = [
     ("binaryen", "github WebAssembly/binaryen", "k8s/esp32-lab/seed-tools.frag", r"^\s*BV=([0-9]+)"),
 ]
 LEVELS = ("major", "minor", "patch")
+
+
+class Answered(LookupError):
+    """Upstream answered no (a 4xx such as 404): definite, so it is never retried."""
 
 
 class Upstream:
@@ -89,10 +94,17 @@ class Upstream:
                     answer = github(address[3:])
                 else:
                     request = urllib.request.Request(address, headers={"User-Agent": "dependency_freshness"})
-                    with urllib.request.urlopen(request, timeout=60) as response:
-                        answer = json.loads(response.read())
+                    try:
+                        with urllib.request.urlopen(request, timeout=60) as response:
+                            answer = json.loads(response.read())
+                    except urllib.error.HTTPError as error:
+                        if error.code < 500:
+                            raise Answered(f"{error.code} for {address}") from None
+                        raise
                 self.recorded[address] = answer
                 return answer
+            except Answered:
+                raise
             except (OSError, ValueError, LookupError, subprocess.TimeoutExpired):
                 if attempt == 2:
                     raise
@@ -113,15 +125,34 @@ class Upstream:
         if registry == "pypi":
             return self.json(f"https://pypi.org/pypi/{name}/json")["info"]["version"]
         if registry == "github":
-            return self.json(f"gh:repos/{name}/releases/latest")["tag_name"]
+            return self.newest_release(name)
         if registry == "github-tags":
-            return newest(tag["name"] for tag in self.json(f"gh:repos/{name}/tags?per_page=100"))
+            return newest(self.tags(name))
         if registry == "node":
-            return newest(entry["version"] for entry in self.json("https://nodejs.org/dist/index.json"))
+            # "node 22": the newest of that line, the one a line-pinned lab can move to; "node": the newest of all.
+            line = numbers(name) if name else None
+            return newest(entry["version"] for entry in self.json("https://nodejs.org/dist/index.json")
+                          if not line or (numbers(entry["version"]) or ())[:1] == line)
         if registry == "chrome":
             answer = self.json("https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json")
             return answer["channels"]["Stable"]["version"]
         raise LookupError(f"no reader for {registry}")
+
+    def newest_release(self, repository):
+        """The highest released version, not GitHub's `releases/latest` (the newest made, which may be an older line)."""
+        released = [release["tag_name"] for release in self.json(f"gh:repos/{repository}/releases?per_page=100")
+                    if not release.get("prerelease") and not release.get("draft")]
+        return newest(released)
+
+    def tags(self, repository, prefix=""):
+        """Every tag name of `repository` starting with `prefix`, all pages (LVGL has more than one)."""
+        names, page = [], 1
+        while True:
+            answer = self.json(f"gh:repos/{repository}/git/matching-refs/tags/{prefix}?per_page=100&page={page}")
+            names += [ref["ref"].removeprefix("refs/tags/") for ref in answer]
+            if len(answer) < 100:
+                return names
+            page += 1
 
     def commits_behind(self, repository, commit, tag):
         answer = self.json(f"gh:repos/{repository}/compare/{commit}...{tag}")
@@ -135,7 +166,8 @@ def github(path, data=None, method=None):
         result = subprocess.run(command, input=json.dumps(data) if data is not None else None,
                                 capture_output=True, text=True, timeout=60)
         if result.returncode:
-            raise LookupError(result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "gh api failed")
+            said = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "gh api failed"
+            raise (Answered if re.search(r"HTTP 4\d\d", result.stderr) else LookupError)(said)
         return json.loads(result.stdout or "null")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "dependency_freshness"}
     if os.environ.get("GH_TOKEN"):
@@ -146,7 +178,8 @@ def github(path, data=None, method=None):
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.loads(response.read() or b"null")
     except urllib.error.HTTPError as error:
-        raise LookupError(f"GitHub answered {error.code} for {path.split('?')[0]}") from None
+        kind = Answered if error.code < 500 else LookupError
+        raise kind(f"GitHub answered {error.code} for {path.split('?')[0]}") from None
 
 
 def numbers(version):
@@ -183,7 +216,8 @@ def behind(pinned, latest):
 
 def floating(pinned, level):
     """A caret or tilde range resolves to a newer release inside it: said so, and not counted as behind."""
-    inside = {"^": ("minor", "patch"), "~": ("patch",)}.get(pinned[:1], ())
+    zero = (numbers(pinned) or (1,))[0] == 0   # ^0.6.9 is <0.7.0: a caret on 0.x takes patches only
+    inside = {"^": ("patch",) if zero else ("minor", "patch"), "~": ("patch",)}.get(pinned[:1], ())
     return f"{level}, the range takes it" if level in inside else level
 
 
@@ -199,18 +233,36 @@ def spelled(root):
     return found
 
 
+def unmatched(root, notes):
+    """SPELLINGS entries that read nothing: a renamed ARG or a moved pin would otherwise pass as agreeing (CI-14).
+
+    An entry inside a submodule that is not checked out goes to `notes`: the run could not see it, which it says.
+    """
+    found = []
+    for group, _, pattern_path, pattern in SPELLINGS:
+        paths = [path for path in sorted(root.glob(pattern_path)) if path.is_file()]
+        if any(re.search(pattern, path.read_text(errors="replace"), re.M) for path in paths):
+            continue
+        top = root / pattern_path.split("/")[0]
+        if not paths and top.is_dir() and not any(top.iterdir()):
+            notes.append(f"{group}: {pattern_path} is in {top.name}, which is not checked out; not compared")
+        else:
+            found.append(f"{group}: {pattern_path} no longer spells a version this tool can read; fix SPELLINGS")
+    return found
+
+
 def disagreements(root, upstream=None, lab_lvgl=None, notes=None):
     """Lines naming each group whose spellings differ, and the tinylab's LVGL when it is not the firmware's pin.
 
     lab_lvgl: the version the lab holds ($LVGL_DIR/library.json); without it, `upstream` resolves the seed's rule.
     A question upstream could not answer goes to `notes`, never into the disagreements.
     """
-    groups = {}
-    for group, _, path, version in spelled(root):
+    groups, spellings_found = {}, spelled(root)
+    for group, _, path, version in spellings_found:
         groups.setdefault(group, {}).setdefault(version, []).append(path)
     found = [f"{group}: " + "; ".join(f"{version} in {', '.join(paths)}" for version, paths in sorted(spellings.items()))
              for group, spellings in sorted(groups.items()) if len(spellings) > 1]
-    pin = next((version for _, _, path, version in spelled(root) if path == FIRMWARE_LVGL), None)
+    pin = next((version for _, _, path, version in spellings_found if path == FIRMWARE_LVGL), None)
     if pin and lab_lvgl is None and upstream is not None:
         lab_lvgl = seeded_lvgl(upstream, pin, notes if notes is not None else [])
     if pin and lab_lvgl and numbers(lab_lvgl) != numbers(pin):
@@ -223,14 +275,10 @@ def seeded_lvgl(upstream, pin, notes):
     """The tag k8s/esp32-lab/seed-shared.frag clones for `pin`: the newest of its minor; None, and a note, unanswered."""
     minor = numbers(".".join(pin.split(".")[:2]))
     try:
-        return newest(tag for tag in tag_names(upstream, "lvgl/lvgl") if (numbers(tag) or ())[:2] == minor)
+        return newest(upstream.tags("lvgl/lvgl", "v" + ".".join(map(str, minor)) + "."))
     except (LookupError, OSError, ValueError, subprocess.SubprocessError) as error:
         notes.append(f"lvgl: the tinylab's version could not be resolved ({error}); not compared")
         return None
-
-
-def tag_names(upstream, repository):
-    return [tag["name"] for tag in upstream.json(f"gh:repos/{repository}/tags?per_page=100")]
 
 
 def lab_lvgl_version():
@@ -281,7 +329,7 @@ def commit_row(upstream, key, repository, commit):
     """A pin at a bare commit: how many commits the newest release, or the default branch without one, has beyond it."""
     try:
         try:
-            target = upstream.json(f"gh:repos/{repository}/releases/latest")["tag_name"]
+            target = upstream.newest_release(repository)
         except (LookupError, KeyError):
             target = "HEAD"
         count = upstream.commits_behind(repository, commit, target)
@@ -396,14 +444,15 @@ def main(argv=None):
     issue.add_argument("--dry-run", action="store_true")
     arguments = parser.parse_args(argv)
     try:
+        notes = []
         if arguments.command == "check":
-            found = disagreements(ROOT, lab_lvgl=lab_lvgl_version())
-            print("\n".join(found) if found else f"lab and firmware agree: {len(spelled(ROOT))} spellings")
+            found = unmatched(ROOT, notes) + disagreements(ROOT, lab_lvgl=lab_lvgl_version())
+            print("\n".join(found + [f"NOTE {line}" for line in notes]) if found or notes else
+                  f"lab and firmware agree: {len(spelled(ROOT))} spellings")
             return 1 if found else 0
         upstream = Upstream(getattr(arguments, "replay", None), getattr(arguments, "record", None))
         table = rows(ROOT, upstream)
-        notes = []
-        found = disagreements(ROOT, upstream, lab_lvgl_version(), notes)
+        found = unmatched(ROOT, notes) + disagreements(ROOT, upstream, lab_lvgl_version(), notes)
         upstream.save()
     except scan.Unreadable as error:
         print(f"dependency_freshness: {error}", file=sys.stderr)

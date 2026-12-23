@@ -62,6 +62,17 @@ class Disagreements(unittest.TestCase):
         self.assertIn("could not be resolved", notes[0])
 
 
+    def test_a_spelling_that_reads_nothing_fails_and_an_unchecked_submodule_is_a_note(self):
+        root = firmware()
+        (root / "k8s/esp32-lab/Dockerfile.tiny").write_text("ENV GH_VERSION=2.101.0\n")
+        (root / "lumilang-engine").mkdir()
+        notes = []
+        found = freshness.unmatched(root, notes)
+        self.assertIn("gh: k8s/esp32-lab/Dockerfile.tiny no longer spells a version this tool can read; fix SPELLINGS", found)
+        self.assertFalse(any("Dockerfile.lab" in line and line.startswith("gh:") for line in found))
+        self.assertTrue(any("lumilang-engine/host/deps/lvgl.json is in lumilang-engine" in line for line in notes))
+
+
 class EmptyUpstream(freshness.Upstream):
     def __init__(self):
         super().__init__()
@@ -83,6 +94,7 @@ class Behind(unittest.TestCase):
         self.assertEqual(freshness.floating("^2.0.2", "minor"), "minor, the range takes it")
         self.assertEqual(freshness.floating("~3.0.7", "minor"), "minor")
         self.assertFalse(freshness.is_behind(freshness.floating("^2.0.2", "minor")))
+        self.assertEqual(freshness.floating("^0.6.9", "minor"), "minor")
 
     def test_prereleases_are_never_the_newest(self):
         self.assertEqual(freshness.newest(["v10.0.0-rc1", "v9.6.1", "v26.0.0-alpha.0"]), "v9.6.1")
@@ -97,7 +109,32 @@ class Registries(unittest.TestCase):
         self.assertEqual(upstream.latest("github actions/checkout"), "v7.0.1")
         self.assertEqual(upstream.latest("github-tags lvgl/lvgl"), "v9.6.1")
         self.assertEqual(upstream.latest("node"), "v26.15.1")
+        self.assertEqual(upstream.latest("node 22"), "v22.23.3")
         self.assertEqual(upstream.latest("chrome"), "159.0.8154.112")
+
+    def test_the_highest_release_wins_over_the_newest_made_and_drafts_are_left_out(self):
+        self.assertEqual(replayed().newest_release("example/library"), "v2.0.0")
+
+    def test_tags_are_read_over_every_page(self):
+        upstream = EmptyUpstream()
+        address = "gh:repos/lvgl/lvgl/git/matching-refs/tags/v9.?per_page=100&page={}"
+        upstream.answers = {address.format(1): [{"ref": f"refs/tags/v9.0.{number}"} for number in range(100)],
+                            address.format(2): [{"ref": "refs/tags/v9.6.2"}]}
+        self.assertEqual(freshness.newest(upstream.tags("lvgl/lvgl", "v9.")), "v9.6.2")
+
+    def test_a_definite_no_is_not_retried(self):
+        calls, saved = [], (freshness.github, freshness.time.sleep)
+
+        def refuse(path):
+            calls.append(path)
+            raise freshness.Answered("GitHub answered 404")
+        freshness.github, freshness.time.sleep = refuse, lambda seconds: self.fail("a 404 was retried")
+        try:
+            with self.assertRaises(freshness.Answered):
+                freshness.Upstream().json("gh:repos/example/none/releases?per_page=100")
+        finally:
+            freshness.github, freshness.time.sleep = saved
+        self.assertEqual(len(calls), 1)
 
     def test_a_commit_pin_counts_the_commits_the_release_has_beyond_it(self):
         row = freshness.commit_row(replayed(), "pin x", "example/library", "1" * 40)
