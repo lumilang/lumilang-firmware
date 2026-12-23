@@ -74,9 +74,9 @@ function call(inst, doc, tickMs, resume, state, same = resume) {
 /* -------------------------------------- N minutes, one instance, no crash */
 
 const FRAMES = 300, STEP_MS = 33;  // ~10s of simulated time per example
-/* Ambient motion the opening screen does not show - a page unbuilt or off screen, or a zone the example does not open in (parking_*): it must not repaint. */
+/* Ambient motion the opening screen does not show - a page unbuilt or off screen, a zone the example does not open in (parking_*), or a machine at rest (lever_espresso): it must not repaint. */
 const STILL_AT_OPEN = new Set(["pages", "pages_carousel", "pages_scroll", "pages_snap", "pages_overview", "pages_drill", "pages_sonos", "torture_home", "torture_home_full",
-    "parking_apron", "parking_chart", "parking_diorama", "parking_gauge", "parking_hud", "parking_tennis"]);
+    "parking_apron", "parking_chart", "parking_diorama", "parking_gauge", "parking_hud", "parking_tennis", "lever_espresso"]);
 for (const ex of docs) {
     const inst = await resident(module_, { env, files: new Map() });
     let ok = true, err = "";
@@ -111,7 +111,7 @@ for (const ex of docs) {
         check(!same || moved, `${ex.name}: declares ambient motion and a frame differs `
             + `from frame 0 (real, continuing lv_anim_t)`);
     } else {
-        check(same, `${ex.name}: ${STILL_AT_OPEN.has(ex.name) ? "its motion is off the opening screen" : "no declared motion"}, frame 0 equals frame ${FRAMES - 1}`);
+        check(same && !moved, `${ex.name}: ${STILL_AT_OPEN.has(ex.name) ? "its motion is off the opening screen" : "no declared motion"}, all ${FRAMES} frames are equal`);
     }
 }
 
