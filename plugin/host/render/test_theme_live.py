@@ -92,6 +92,8 @@ def own_state(doc):
 # A literal colour rebuilds the screen on a new theme, and a rebuilt flow starts its dots again (#1974: no 2D or 3D line keeps
 # its phase across a rebuild): these documents are compared with their flows held still, their colours all the same.
 STILL = {"turntable_house_3d.lumi.json"}
+# A rebuilt screen starts its eases again: these are compared once the eases have ended, every pixel all the same.
+EASED = {"aquarium.lumi.json"}
 
 
 def held_still(doc):
@@ -112,8 +114,9 @@ def check_live(exe):
     for source in docs:
         doc = held_still(source)
         for size in SIZES:
-            live, rep, _ = render(exe, doc, size, *own_state(source), "--again-theme-msg", msg)
-            fresh, _, _ = render(exe, doc, size, *own_state(source), "--theme-msg", msg)
+            shown = own_state(source) + (LATE if source.name in EASED else [])
+            live, rep, _ = render(exe, doc, size, *shown, "--again-theme-msg", msg)
+            fresh, _, _ = render(exe, doc, size, *shown, "--theme-msg", msg)
             if live != fresh:
                 fail(f"{doc.name} {size}: re-themed on the glass is not the theme drawn from the start "
                      f"(rebuilt {rep['rebuilt']})")
