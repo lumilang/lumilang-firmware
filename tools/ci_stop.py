@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -143,14 +144,14 @@ def calls_npm(script, root=ci_workflow.ROOT):
     return any(NPM.search(re.sub(r"^\s*#.*$", "", text, flags=re.M)) for text in [script, *scripts])
 
 
-def npm_findings(workflow):
+def npm_findings(workflow, root=ci_workflow.ROOT):
     """The first step of each job that calls npm before any actions/setup-node step."""
     out = []
     for job_id, job in (workflow.get("jobs") or {}).items():
         for step in ci_workflow.steps(job):
             if str(step.get("uses", "")).startswith("actions/setup-node@"):
                 break
-            if calls_npm(str(step.get("run", ""))):
+            if calls_npm(str(step.get("run", "")), root):
                 out.append(f"{job_id}/{ci_workflow.step_key(step)}: calls npm, which the runners' image lacks, with no actions/setup-node step before it")
                 break
     return out
@@ -507,12 +508,15 @@ def selftest():
 
 def selftest_npm(check):
     node = {"uses": "actions/setup-node@v4"}
-    found = lambda *steps: npm_findings({"jobs": {"docs": {"steps": list(steps)}}})
     runs = lambda script: {"name": "a", "run": script}
-    check("npm with no Node step before it is named", len(found(runs("cd docs && npm ci"), node)) == 1)
-    check("npm in a script the step runs is named", len(found(runs("bash docs/verify_edit.sh build"))) == 1)
-    check("npm after a Node step passes, as do a script that finds the image's Node and a word that holds npm",
-          not found(node, runs("npm ci")) + found(runs("bash tools/owner_flows/browser.sh")) + found(runs("python3 tools/localgate_npm.py check")))
+    with tempfile.TemporaryDirectory() as root:
+        Path(root, "page.sh").write_text("cd docs\nbounded 300 npm ci\n")
+        Path(root, "image.sh").write_text("node=$(ls -d /opt/node-v*/bin)\nnpm install\n")
+        found = lambda *steps: npm_findings({"jobs": {"docs": {"steps": list(steps)}}}, root)
+        check("npm with no Node step before it is named", len(found(runs("cd docs && npm ci"), node)) == 1)
+        check("npm in a script the step runs is named", len(found(runs("bash page.sh build"))) == 1)
+        check("npm after a Node step passes, as do a script that finds the image's Node and a word that holds npm",
+              not found(node, runs("npm ci")) + found(runs("bash image.sh")) + found(runs("python3 page_npm.py check")))
 
 
 def selftest_pull_request(check):
