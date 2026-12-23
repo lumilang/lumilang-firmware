@@ -7,8 +7,8 @@
 
 The references come from tools/dependency_references.py, the scanner depinventory checks the manifest with; the lab's
 toolchain versions (Dockerfiles, seed fragments) from SPELLINGS below. Being behind upstream never fails a command: only
-a disagreement does (a version two places must spell alike, or the tinylab's LVGL against the firmware's pin, which the
-seed resolves to the newest tag of the pin's minor). Every upstream read goes through `Upstream.json`, so the tests replay
+a disagreement does (a version two places must spell alike, or the tinylab's LVGL against the tag the firmware's pin
+names, which the seed clones). Every upstream read goes through `Upstream.json`, so the tests replay
 recorded answers offline (tools/testdata/dependency-freshness-upstream.json). GitHub through `gh api`, or the REST API with $GH_TOKEN where gh is missing.
 
 Exit 0 agree, 1 a disagreement, 2 could not ask (no git tree).
@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ISSUE_TITLE = "Dependencies behind their latest release"
 ISSUE_LABEL = "dependencies-behind"
 FIRMWARE_LVGL = "panel/main/idf_component.yml"
+SEED = "k8s/esp32-lab/seed-shared.frag"
+SEED_RULE = "lvgl-rule=pin"   # the seed's cache marker once it clones the tag the pin names
 LVGL_TAGS = "github-tags lvgl/lvgl"
 LVGL_PIN = r'lvgl/lvgl:\s*"[~^=]*([0-9.]+)"'
 # (group, upstream, file, pattern): a version a file spells. Spellings in one group must agree (lab image and firmware,
@@ -252,32 +254,53 @@ def unmatched(root, notes):
 
 
 def disagreements(root, upstream=None, lab_lvgl=None, notes=None):
-    """Lines naming each group whose spellings differ, and the tinylab's LVGL when it is not the firmware's pin.
+    """Lines naming each group whose spellings differ, a seed that does not clone the tag the pin names, and the tinylab's
+    LVGL when it is not the version the firmware's pin resolves to.
 
-    lab_lvgl: the version the lab holds ($LVGL_DIR/library.json); without it, `upstream` resolves the seed's rule.
-    A question upstream could not answer goes to `notes`, never into the disagreements.
+    lab_lvgl: the version the lab holds ($LVGL_DIR/library.json), None outside a lab. A range pin (~, ^) is resolved through
+    `upstream`; a question it could not answer goes to `notes`, never into the disagreements.
     """
     groups, spellings_found = {}, spelled(root)
     for group, _, path, version in spellings_found:
         groups.setdefault(group, {}).setdefault(version, []).append(path)
     found = [f"{group}: " + "; ".join(f"{version} in {', '.join(paths)}" for version, paths in sorted(spellings.items()))
              for group, spellings in sorted(groups.items()) if len(spellings) > 1]
-    pin = next((version for _, _, path, version in spellings_found if path == FIRMWARE_LVGL), None)
-    if pin and lab_lvgl is None and upstream is not None:
-        lab_lvgl = seeded_lvgl(upstream, pin, notes if notes is not None else [])
-    if pin and lab_lvgl and numbers(lab_lvgl) != numbers(pin):
-        found.append(f"lvgl: the tinylab holds {lab_lvgl.lstrip('v')}, {FIRMWARE_LVGL} pins {pin}"
-                     " (the seed takes the newest tag of the pin's minor: k8s/esp32-lab/seed-shared.frag)")
+    seed = root / SEED
+    if seed.is_file() and SEED_RULE not in seed.read_text():
+        found.append(f"lvgl: {SEED} does not clone the tag the pin names (no `{SEED_RULE}` in its cache marker)")
+    pin = firmware_lvgl_pin(root)
+    if pin and lab_lvgl:
+        expected = pinned_lvgl(upstream, pin, notes if notes is not None else [])
+        if expected and numbers(lab_lvgl) != numbers(expected):
+            found.append(f"lvgl: the tinylab holds {lab_lvgl.lstrip('v')}, {FIRMWARE_LVGL} pins {pin}"
+                         f" ({expected.lstrip('v')}); the seed ({SEED}) did not take the pinned tag")
     return found
 
 
-def seeded_lvgl(upstream, pin, notes):
-    """The tag k8s/esp32-lab/seed-shared.frag clones for `pin`: the newest of its minor; None, and a note, unanswered."""
-    minor = numbers(".".join(pin.split(".")[:2]))
+def firmware_lvgl_pin(root):
+    """The firmware's LVGL pin as written, its range operator included; None when the manifest names none."""
     try:
-        return newest(upstream.tags("lvgl/lvgl", "v" + ".".join(map(str, minor)) + "."))
+        match = re.search(r'lvgl/lvgl:\s*"([^"]+)"', (root / FIRMWARE_LVGL).read_text())
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
+
+def pinned_lvgl(upstream, pin, notes):
+    """The tag `pin` resolves to, by the component manager's rule the seed shares: an exact pin is itself, ~X.Y.Z the
+    newest vX.Y.*, ^X.Y.Z the newest vX.*; None, and a note, when a range cannot be resolved."""
+    version = re.match(r"[~^=]*([0-9.]+)", pin)
+    if not version:
+        return None
+    if pin[:1] not in "~^":
+        return version.group(1)
+    kept = version.group(1).split(".")[:2 if pin[0] == "~" else 1]
+    try:
+        if upstream is None:
+            raise LookupError("no upstream to ask")
+        return newest(upstream.tags("lvgl/lvgl", "v" + ".".join(kept) + "."))
     except (LookupError, OSError, ValueError, subprocess.SubprocessError) as error:
-        notes.append(f"lvgl: the tinylab's version could not be resolved ({error}); not compared")
+        notes.append(f"lvgl: the version {pin} resolves to could not be resolved ({error}); not compared")
         return None
 
 

@@ -22,9 +22,10 @@ def tree(files):
     return root
 
 
-def firmware(lvgl="9.6.0", gh_lab="2.101.0", gh_tiny="2.101.0"):
+def firmware(lvgl="9.6.0", gh_lab="2.101.0", gh_tiny="2.101.0", seed_rule=freshness.SEED_RULE):
     return tree({
         "panel/main/idf_component.yml": f'dependencies:\n  lvgl/lvgl: "{lvgl}"\n',
+        "k8s/esp32-lab/seed-shared.frag": f'SPEC="lvgl=$LVGL_PIN {seed_rule} cjson=$CJSON_PIN"\n',
         "k8s/esp32-lab/Dockerfile.lab": f"ARG GH_VERSION={gh_lab}\n",
         "k8s/esp32-lab/Dockerfile.tiny": f"ARG GH_VERSION={gh_tiny}\n",
     })
@@ -49,15 +50,19 @@ class Disagreements(unittest.TestCase):
         self.assertIn("the tinylab holds 9.6.1", found[0])
         self.assertEqual(freshness.disagreements(firmware(lvgl="9.6.1"), lab_lvgl="9.6.1"), [])
 
-    def test_the_seed_resolving_an_exact_pin_to_a_newer_patch_disagrees(self):
-        found = freshness.disagreements(firmware(lvgl="9.6.0"), replayed())
-        self.assertEqual(found, ["lvgl: the tinylab holds 9.6.1, panel/main/idf_component.yml pins 9.6.0"
-                                 " (the seed takes the newest tag of the pin's minor: k8s/esp32-lab/seed-shared.frag)"])
-        self.assertEqual(freshness.disagreements(firmware(lvgl="9.6.1"), replayed()), [])
+    def test_a_seed_that_does_not_clone_the_pinned_tag_disagrees(self):
+        found = freshness.disagreements(firmware(seed_rule="lvgl-rule=minor"))
+        self.assertEqual(found, ["lvgl: k8s/esp32-lab/seed-shared.frag does not clone the tag the pin names"
+                                 " (no `lvgl-rule=pin` in its cache marker)"])
+
+    def test_a_range_pin_agrees_with_the_newest_tag_it_takes(self):
+        self.assertEqual(freshness.disagreements(firmware(lvgl="~9.6.0"), replayed(), lab_lvgl="9.6.1"), [])
+        found = freshness.disagreements(firmware(lvgl="~9.6.0"), replayed(), lab_lvgl="9.6.0")
+        self.assertIn("pins ~9.6.0 (9.6.1)", found[0])
 
     def test_an_unreachable_tag_list_is_a_note_and_not_a_disagreement(self):
         notes = []
-        found = freshness.disagreements(firmware(), EmptyUpstream(), notes=notes)
+        found = freshness.disagreements(firmware(lvgl="~9.6.0"), EmptyUpstream(), lab_lvgl="9.6.1", notes=notes)
         self.assertEqual(found, [])
         self.assertIn("could not be resolved", notes[0])
 
