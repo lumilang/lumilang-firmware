@@ -286,6 +286,7 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep);
 #ifdef __WASMSIM__
 #include "cmp_heap.h"
 static cmp_heap_t s_heap_at_mark;
+static size_t s_theme_heap;   /* what the boot derivation left live (WASI's environment): counted as when it ran in the build */
 static void heap_mark(void)
 {
     /* From the cold frame on: a resumed frame starts with its document already live. @req WEB-8 */
@@ -300,8 +301,8 @@ static void heap_print(void)
     cmp_heap_t now;
     cmp_heap_read(&now);
     size_t base = s_heap_at_mark.live;
-    printf(",\"heap_peak\":%zu,\"heap_live\":%zu", now.peak - base,
-           now.live > base ? now.live - base : 0);
+    printf(",\"heap_peak\":%zu,\"heap_live\":%zu", now.peak - base + s_theme_heap,
+           (now.live > base ? now.live - base : 0) + s_theme_heap);
 }
 #else
 #define heap_mark()  ((void) 0)
@@ -1561,7 +1562,15 @@ static int s_engine_up;
 /* The theme a panel derives at boot, before its first page: no measured phase pays it (ph_ for wasmmeter's scope). */
 static __attribute__((noinline)) void ph_theme(void)
 {
+#ifdef __WASMSIM__
+    cmp_heap_t before, after;
+    cmp_heap_read(&before);
+#endif
     (void) lumilang_theme_cfg();
+#ifdef __WASMSIM__
+    cmp_heap_read(&after);
+    s_theme_heap = after.live > before.live ? after.live - before.live : 0;
+#endif
 }
 
 static void engine_init(void)
@@ -1660,8 +1669,8 @@ static void ph_mem(const char *tag, int64_t ns)
     cmp_heap_t h;
     cmp_heap_read(&h);
     size_t base = s_heap_at_mark.live;
-    printf(",\"heap_live\":%zu,\"heap_peak\":%zu", h.live > base ? h.live - base : 0,
-           h.peak > base ? h.peak - base : 0);
+    printf(",\"heap_live\":%zu,\"heap_peak\":%zu", (h.live > base ? h.live - base : 0) + s_theme_heap,
+           (h.peak > base ? h.peak - base : 0) + s_theme_heap);
 #endif
     printf("}");
 }
