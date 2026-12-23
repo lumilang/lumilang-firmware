@@ -8,7 +8,7 @@
 #include "esp_err.h"
 
 typedef enum {
-    CAP_IDENT_NONE = 0,   /* no key; a panel without valid time stays here */
+    CAP_IDENT_NONE = 0,   /* no key: no link yet */
     CAP_IDENT_KEY_MADE,
     CAP_IDENT_CLAIMED,    /* a request left this boot; RAM only */
     CAP_IDENT_CERTIFIED,  /* an issued certificate for our key is stored */
@@ -29,6 +29,10 @@ const char *cap_ident_state_name(void);
  * ESP_ERR_INVALID_STATE without a link (cap_tcp_up) and valid time: the RNG has true entropy only with the radio on.
  * Without time csr, cert_set and tls_acquire refuse too. Slow: off the UI task. */
 esp_err_t cap_ident_make(void);
+
+/* As make, but with no valid time the certificate starts at the floor (2026-01-01); the clock is left unset, so csr,
+ * cert_set and tls_acquire still refuse. For a panel with no time source, after a wait for one. */
+esp_err_t cap_ident_make_without_clock(void);
 
 /* The panel's id, derived from its key (CAP_IDENT_ID_LEN). ESP_ERR_NOT_FOUND before the key: there is no other id. */
 esp_err_t cap_ident_id(char out[CAP_IDENT_ID_LEN + 1]);

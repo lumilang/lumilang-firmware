@@ -1496,11 +1496,13 @@ static bool s_ident_done;
 static int64_t s_ident_next_us;
 static unsigned s_ident_waits;   /* answers of "no clock or link yet", said with the identity */
 
+/* With no time source answering by then (no internet), the identity is made without a clock. @req SEC-10 */
+#define MQTT_LINK_IDENT_CLOCK_WAITS 6
+
 static void ident_job(void *arg)
 {
-    (void) arg;
-    esp_err_t e = cap_ident_make();
-    plug_publish(&e, sizeof e);
+    esp_err_t made = arg ? cap_ident_make_without_clock() : cap_ident_make();
+    plug_publish(&made, sizeof made);
 }
 
 /* The identity job's answer: made, or not yet, asked again later; a failure that is not "no clock or link yet" is said
@@ -1538,7 +1540,9 @@ static void ident_step(void)
     if (s_ident_done || plug_working() || cap_tcp_up() != ESP_OK || esp_timer_get_time() < s_ident_next_us) {
         return;
     }
-    if (!plug_submit(ident_job, NULL)) {
+    char id[CAP_IDENT_ID_LEN + 1];
+    bool unclocked = s_ident_waits >= MQTT_LINK_IDENT_CLOCK_WAITS || cap_ident_id(id) == ESP_OK;   /* a kept key needs none */
+    if (!plug_submit(ident_job, unclocked ? (void *) 1 : NULL)) {
         s_ident_next_us = esp_timer_get_time() + MQTT_LINK_IDENT_RETRY_US;   /* no room for the worker: asked again */
     }
 }

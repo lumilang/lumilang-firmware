@@ -15,6 +15,7 @@
 esp_log_level_t host_log_level = ESP_LOG_WARN;
 
 #define T_NOW 1800000000
+#define TIME_FLOOR 1767225600   /* CAP_IDENT_TIME_FLOOR */
 
 static int fails, checks;
 static void ok(int c, const char *what)
@@ -285,6 +286,35 @@ static void test_self(void)
     fake_ident_reset();
 }
 
+/* No time source: made without a clock, the certificate from the floor; nothing that needs time is allowed. */
+static void test_without_clock(void)
+{
+    uint8_t csr[CAP_IDENT_CSR_MAX], cert[128] = {0x30};
+    char id[CAP_IDENT_ID_LEN + 1], again[CAP_IDENT_ID_LEN + 1];
+    size_t length = 0;
+
+    fake_captime_waiting();
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    ok(cap_ident_make_without_clock() == ESP_ERR_INVALID_STATE && fake_ident_made() == 0, "no link: still no key");
+    fake_tcp_set_up(ESP_OK);
+    ok(cap_ident_make_without_clock() == ESP_OK && cap_ident_id(id) == ESP_OK, "a link and no clock: a key and an id");
+    self_shape(TIME_FLOOR, "260101000000Z", "the certificate starts at the floor");
+    ok(cap_ident_csr(csr, sizeof csr, &length) == ESP_ERR_INVALID_STATE, "no request without time");
+    ok(cap_ident_cert_set(cert, sizeof cert) == ESP_ERR_INVALID_STATE, "no issued certificate without time");
+    ok(cap_ident_make() == ESP_ERR_INVALID_STATE, "the clocked make still refuses");
+    int signs = fake_ident_signs();
+    fake_captime_answers(1700000000);
+    ok(cap_ident_make_without_clock() == ESP_OK && fake_ident_signs() == signs, "a clock below the floor is not time");
+    fake_captime_answers(T_NOW);
+    ok(cap_ident_make() == ESP_OK && cap_ident_id(again) == ESP_OK && !strcmp(id, again) && fake_ident_made() == 1 &&
+       fake_ident_signs() == signs, "time arriving later: the same key, id and certificate");
+    self_shape(TIME_FLOOR, "260101000000Z", "the certificate still starts at the floor");
+    fake_ident_reset();
+    ok(cap_ident_make_without_clock() == ESP_OK, "with a clock it is the clocked make");
+    self_shape(T_NOW, "270115080000Z", "the certificate starts at the time it was made");
+    fake_ident_reset();
+}
+
 static void test_request(void)
 {
     uint8_t csr[CAP_IDENT_CSR_MAX], r[32], s[32];
@@ -386,6 +416,7 @@ int main(void)
     test_mqtt_id();
     test_taken();
     test_self();
+    test_without_clock();
     test_request();
     test_certificate();
     test_hook();

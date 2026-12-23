@@ -244,14 +244,18 @@ __attribute__((noinline)) static esp_err_t self_names(const char id[CAP_IDENT_ID
     return e != ESP_OK ? e : holds(der, n, name, sizeof name) ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t cap_ident_make(void)
+static esp_err_t make(bool clock_needed)
 {
     uint8_t pub[65];
     char id[CAP_IDENT_ID_LEN + 1];
     time_t now;
+    bool clock = time_ok(&now);
     /* The RNG is truly random only with the radio on (ESP-IDF "Random Number Generation"); a link says it is. */
-    if (cap_tcp_up() != ESP_OK || !time_ok(&now)) {
+    if (cap_tcp_up() != ESP_OK || (!clock && clock_needed)) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (!clock) {
+        now = CAP_IDENT_TIME_FLOOR;
     }
     esp_err_t e = ident_be_pub(pub);
     if (e == ESP_ERR_NOT_FOUND) {
@@ -262,6 +266,16 @@ esp_err_t cap_ident_make(void)
     }
     e = self_names(id);
     return e == ESP_ERR_NOT_FOUND ? make_self(now, pub, id) : e;
+}
+
+esp_err_t cap_ident_make(void)
+{
+    return make(true);
+}
+
+esp_err_t cap_ident_make_without_clock(void)
+{
+    return make(false);
 }
 
 esp_err_t cap_ident_self(uint8_t *out, size_t cap, size_t *len)

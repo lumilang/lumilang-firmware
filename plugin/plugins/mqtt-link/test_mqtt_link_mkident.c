@@ -1,8 +1,9 @@
 /* @req SEC-10
  *
  * Once the link and the clock are up, and not before, mqtt-link has the key, its id and its self-signed certificate
- * made, once, on the worker (asked again every 5 s while the clock is unset, counted); a panel that has them makes nothing, an unreadable key is never replaced, and no log
- * line holds the key.
+ * made, once, on the worker (asked again every 5 s while the clock is unset, counted); with no clock after 6 asks it
+ * makes them without one, the certificate starting at the floor; a panel that has them makes nothing, an unreadable
+ * key is never replaced, and no log line holds the key.
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */
@@ -40,6 +41,42 @@ static void restart(void)
     hp_eq_int(plug_start(plug_find("mqtt-link")), ESP_OK, "and starts again, as a reboot would");
 }
 
+/* No time source answers (no internet): the identity is made without a clock after 6 asks, kept across a reboot, and
+ * a clock arriving later changes nothing. */
+static void offline(void)
+{
+    uint8_t self[CAP_IDENT_SELF_MAX];
+    char id[CAP_IDENT_ID_LEN + 1], again[CAP_IDENT_ID_LEN + 1];
+    size_t length = sizeof self;
+
+    cap_ident_reset();
+    fake_captime_waiting();
+    fake_tcp_set_up(ESP_OK);
+    int made = fake_ident_made();
+    restart();
+    run(20);
+    hp_eq_int(fake_ident_made(), made, "offline: no key while a time source may still answer");
+    run(20);
+    hp_eq_int(fake_ident_made(), made + 1, "offline: a key once 6 asks for the clock went unanswered");
+    hp_check(cap_ident_id(id) == ESP_OK && cap_ident_self(self, sizeof self, &length) == ESP_OK &&
+             memmem(self, length, "260101000000Z", 13), "with its id, the certificate starting at the floor");
+    uint8_t request[CAP_IDENT_CSR_MAX];
+    size_t request_length = 0;
+    hp_check(cap_ident_csr(request, sizeof request, &request_length) == ESP_ERR_INVALID_STATE,
+             "and a request still refuses: the floor is not time");
+    int signs = fake_ident_signs();
+    restart();
+    run(3);
+    hp_check(cap_ident_id(again) == ESP_OK && !strcmp(id, again) && fake_ident_signs() == signs,
+             "a reboot offline: the same id at once, nothing made or signed");
+    fake_captime_answers(1800000000);
+    run(10);
+    length = sizeof self;
+    hp_check(cap_ident_id(again) == ESP_OK && !strcmp(id, again) && fake_ident_made() == made + 1 &&
+             fake_ident_signs() == signs && cap_ident_self(self, sizeof self, &length) == ESP_OK &&
+             memmem(self, length, "260101000000Z", 13), "time arriving later changes neither id nor certificate");
+}
+
 int main(void)
 {
     uint8_t key[128];
@@ -56,8 +93,8 @@ int main(void)
     hp_capture();
     host_log_level = ESP_LOG_VERBOSE;
     hp_check(hp_boot() == 0, "mqtt-link starts");
-    run(30);
-    hp_eq_int(fake_ident_made(), 0, "no key while the clock is unknown");
+    run(20);
+    hp_eq_int(fake_ident_made(), 0, "no key while the clock is unknown, for the first 20 s");
 
     fake_captime_answers(1800000000);
     fake_tcp_set_up(ESP_ERR_INVALID_STATE);
@@ -113,5 +150,6 @@ int main(void)
     free(said);
     fake_ident_pub_fails(ESP_OK);
 
+    offline();
     return hp_done("mqtt-link has the panel's identity made once it is online (plugin)");
 }

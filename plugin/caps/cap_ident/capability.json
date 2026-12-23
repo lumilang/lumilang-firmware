@@ -1,7 +1,7 @@
 {
   "capability": 1,
   "name": "ident",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "component": "cap_ident",
   "header": "cap_ident.h",
   "summary": "The panel's own P-256 identity: a key made on the panel once it has a link, never returned, the id derived from it, a self-signed bootstrap certificate naming that id, a certificate request, the issued certificate, and one hook that hands both to the TLS stack.",
@@ -10,6 +10,7 @@
     "cap_ident_state",
     "cap_ident_state_name",
     "cap_ident_make",
+    "cap_ident_make_without_clock",
     "cap_ident_id",
     "cap_ident_mqtt_id",
     "cap_ident_self",
@@ -20,5 +21,5 @@
     "cap_ident_tls_acquire",
     "cap_ident_tls_release"
   ],
-  "note": "No wasm_header: a module cannot reach it (SEC-10). It owns NVS namespace `ident` and is the one capability besides `keep` that includes nvs.h. It makes no key without a link and valid time, and signs nothing without valid time."
+  "note": "No wasm_header: a module cannot reach it (SEC-10). It owns NVS namespace `ident` and is the one capability besides `keep` that includes nvs.h. It makes no key without a link; cap_ident_make also wants valid time, cap_ident_make_without_clock starts the certificate at the floor instead; a request, an issued certificate and the TLS hook refuse without valid time."
 }

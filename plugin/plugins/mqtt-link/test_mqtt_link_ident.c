@@ -87,6 +87,7 @@ int main(void)
     /* A reset panel is back on its password. */
     cap_ident_reset();
     hp_check(plug_start(plug_find("mqtt-link")) == ESP_OK, "restarts");
+    wait_tick();   /* the new key is made on the worker; its answer is taken on the next pass */
     wait_tick();
     hp_eq_str(fake_mqtt_last_username(), "12345678", "with no identity it authenticates as before");
     hp_check(fake_mqtt_last_had_password(), "by password");

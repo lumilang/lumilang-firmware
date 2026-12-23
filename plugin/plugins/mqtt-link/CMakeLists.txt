@@ -46,7 +46,7 @@ endif()
 # A plaintext broker has nothing to verify, and a build that names no broker
 # has nothing to dial; neither has a certificate to embed, and demanding one
 # anyway produced placeholder CAs in people's build directories, which is worse
-# than an honest stub. So a `mqtt://` URI, or no URI at all, links a one-line
+# than an honest stub. So a `mqtt://` or `ws://` URI, or no URI at all, links a one-line
 # stub where the certificate would be - the C file's symbol still resolves,
 # esp-mqtt never reads it on a TCP transport, and `strings` on the image says
 # what it is. An `mqtts://` URI without a CA still refuses, because that is the
@@ -55,7 +55,7 @@ set(_broker_ca "${CMAKE_CURRENT_BINARY_DIR}/broker_ca.pem")
 if(DEFINED ENV{MQTT_LINK_CA})
     configure_file("$ENV{MQTT_LINK_CA}" "${_broker_ca}" COPYONLY)
     target_add_binary_data(${COMPONENT_LIB} "${_broker_ca}" TEXT)
-elseif(NOT DEFINED ENV{MQTT_LINK_URI} OR "$ENV{MQTT_LINK_URI}" MATCHES "^mqtt://")
+elseif(NOT DEFINED ENV{MQTT_LINK_URI} OR "$ENV{MQTT_LINK_URI}" MATCHES "^(mqtt|ws)://")
     file(WRITE "${_broker_ca}"
          "# mqtt-link: no broker CA embedded - plaintext or no broker (DEV-13)\n")
     target_add_binary_data(${COMPONENT_LIB} "${_broker_ca}" TEXT)
