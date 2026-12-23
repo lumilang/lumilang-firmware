@@ -414,13 +414,13 @@ def command_selftest(_arguments):
     unknown = {**lines, 0x42000017: [("??", "??:0")]}
     elsewhere = {**lines, 0x42000017: [("lv_two", "lv_b.c:5")], 0x4200000c: [("lv_two", "lv_b.c:5")]}
     # The padding after a jump decoded out of step, as objdump did in shape_update on esp32s3-4mb: the branch into 0x42000028
-    # lands inside the row at 0x42000026, and the l32r it makes of the next bytes names the handler's middle.
+    # lands inside the row at 0x42000026, and the call it makes of the next bytes names the handler's middle.
     padded = MADE_UP.replace("\n42000100 <panel_lv_assert_fail>:", """
 42000020 <lv_two>:
 42000020:	beqz	a2,42000028 <lv_two+0x8>
 42000023:	j	42000030 <lv_two+0x10>
 42000026:	mull	a0,a0,a0
-42000029:	l32r	a2,42000102 <panel_lv_assert_fail+0x2>
+42000029:	call4	42000102 <panel_lv_assert_fail+0x2>
 4200002c:	nop
 42000030:	ret
 
@@ -433,7 +433,7 @@ def command_selftest(_arguments):
     checks = [
         ("two calls, each reached by its own check, pass", not failures_of(MADE_UP, lines)),
         ("padding a jump leaves, decoded out of step, is refused when it is not decoded again",
-         any("lv_two+0x9: l32r into the handler's middle" in line for line in failures_of(padded, lines))),
+         any("lv_two+0x9: call4 into the handler's middle" in line for line in failures_of(padded, lines))),
         ("padding decoded again from the branch target that lands inside it is no site", not failures_of(padded, lines, decode=in_step)),
         ("code decoded again from that target is still checked",
          any("lv_two+0x8: call4 into the handler's middle" in line for line in failures_of(padded, lines, decode=real))),
