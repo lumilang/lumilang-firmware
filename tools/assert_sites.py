@@ -101,6 +101,42 @@ def within_symbols(functions, symbols):
     return [function for function in functions if function["instructions"]]
 
 
+RESYNC_BYTES = 64   # objdump falls back in step within a few instructions of a branch target it ran past
+
+
+def out_of_step(function):
+    """The branch targets inside FUNCTION that start no decoded row: objdump ran on through the padding after a jump and decoded
+    the code there out of step, so the rows around such a target are not the instructions the chip runs."""
+    rows = function["instructions"]
+    starts = {row["address"] for row in rows}
+    first, last = rows[0]["address"], rows[-1]["address"]
+    return sorted({row["target"] for row in rows if is_transfer(row) and row["target"] is not None
+                   and first < row["target"] <= last and row["target"] not in starts})
+
+
+def refers_to_handler(function, literals):
+    return any(row["target_name"] == HANDLER or (row["mnemonic"] == "l32r" and row["target"] in literals) for row in function["instructions"])
+
+
+def resynchronised(function, decode):
+    """FUNCTION decoded again from each target out_of_step() names, with decode(start, stop) giving the rows from START: the rows
+    objdump made of the padding between the jump before a target and the point where both decodes agree are dropped."""
+    for target in out_of_step(function):
+        rows = function["instructions"]
+        fresh = [row for row in decode(target, target + RESYNC_BYTES) if row["address"] >= target]
+        starts = {row["address"] for row in rows}
+        merge = next((row["address"] for row in fresh if row["address"] in starts), target + RESYNC_BYTES)
+        before = [row for row in rows if row["address"] < target]
+        jump = next((row for row in reversed(before) if row["mnemonic"] in NEVER_FALL_THROUGH), None)
+        cut = jump["address"] + 1 if jump else (before[-1]["address"] if before else target)
+        kept = [row for row in rows if not cut <= row["address"] < merge] + [row for row in fresh if row["address"] < merge]
+        function["instructions"] = sorted(kept, key=lambda row: row["address"])
+    rows = function["instructions"]
+    for row, after in zip(rows, rows[1:]):
+        row["length"] = after["address"] - row["address"]
+    return function
+
+
 def direct_sites(function, handler_address):
     """(calls, failures) of the rows in FUNCTION that name the handler as their target."""
     calls, failures = [], []
@@ -274,8 +310,14 @@ def check_elf(elf, disassembler, line_tool):
         return ([f"{elf}: LVGL is linked without {HANDLER}, so a failed check prints nothing"] if linked_lvgl else []), 0
     handler_address = int(found.group(1), 16)
     text = subprocess.run([disassembler, "-d", "--no-show-raw-insn", str(elf)], capture_output=True, text=True, check=True).stdout
-    functions = within_symbols(parse_disassembly(text), symbols)
-    calls, failures = handler_sites(functions, handler_address, elf_words(elf, handler_address))
+    functions, literals = within_symbols(parse_disassembly(text), symbols), elf_words(elf, handler_address)
+
+    def decode(start, stop):
+        ranged = subprocess.run([disassembler, "-d", "--no-show-raw-insn", f"--start-address={start:#x}", f"--stop-address={stop:#x}", str(elf)],
+                                capture_output=True, text=True, check=True).stdout
+        return [row for function in parse_disassembly(ranged) for row in function["instructions"]]
+    functions = [resynchronised(function, decode) if refers_to_handler(function, literals) else function for function in functions]
+    calls, failures = handler_sites(functions, handler_address, literals)
     if not calls:
         failures.append(f"{elf}: no LVGL check calls {HANDLER}: the check that finds them is broken, or LV_ASSERT_HANDLER changed")
     addresses = asked_addresses(calls)
@@ -344,8 +386,10 @@ def command_selftest(_arguments):
     source = {("lv_a.c", 10): "    LV_ASSERT(a != NULL);", ("lv_a.c", 20): "    LV_ASSERT_NULL(b);", ("lv_a.c", 19): "    if(x ||",
               ("lv_a.c", 30): "    LV_ASSERT_MSG(c, \"c\");", ("lv_b.c", 5): "    LV_ASSERT(d);"}
 
-    def failures_of(text, line_map, literals=frozenset(), sizes=""):
-        calls, found = handler_sites(within_symbols(parse_disassembly(text), sizes), 0x42000100, literals)
+    def failures_of(text, line_map, literals=frozenset(), sizes="", decode=None):
+        functions = within_symbols(parse_disassembly(text), sizes)
+        functions = [resynchronised(function, decode) for function in functions] if decode else functions
+        calls, found = handler_sites(functions, 0x42000100, literals)
         return found + site_failures(calls, line_map, lambda file, number: source.get((file, number)))
 
     merged = {**lines, 0x4200000c: [("lv_one", "lv_a.c:30")]}
@@ -358,8 +402,33 @@ def command_selftest(_arguments):
     unread = {**lines, 0x4200000c: [("lv_one", "lv_a.c:18")]}
     unknown = {**lines, 0x42000017: [("??", "??:0")]}
     elsewhere = {**lines, 0x42000017: [("lv_two", "lv_b.c:5")], 0x4200000c: [("lv_two", "lv_b.c:5")]}
+    # The padding after a jump decoded out of step, as objdump did in shape_update on esp32s3-4mb: the branch into 0x42000028
+    # lands inside the row at 0x42000026, and the l32r it makes of the next bytes names the handler's middle.
+    padded = MADE_UP.replace("\n42000100 <panel_lv_assert_fail>:", """
+42000020 <lv_two>:
+42000020:	beqz	a2,42000028 <lv_two+0x8>
+42000023:	j	42000030 <lv_two+0x10>
+42000026:	mull	a0,a0,a0
+42000029:	l32r	a2,42000102 <panel_lv_assert_fail+0x2>
+4200002c:	nop
+42000030:	ret
+
+42000100 <panel_lv_assert_fail>:""")
+
+    def in_step(start, _stop, at_target="42000028:	l32i	a8,a1,188"):
+        return [row for function in parse_disassembly(f"{start:x} <lv_two+0x8>:\n{at_target}\n4200002c:	nop\n")
+                for row in function["instructions"]]
+    real = lambda start, stop: in_step(start, stop, "42000028:	call4	42000102 <panel_lv_assert_fail+0x2>")
     checks = [
         ("two calls, each reached by its own check, pass", not failures_of(MADE_UP, lines)),
+        ("padding a jump leaves, decoded out of step, is refused when it is not decoded again",
+         any("lv_two+0x9: l32r into the handler's middle" in line for line in failures_of(padded, lines))),
+        ("padding decoded again from the branch target that lands inside it is no site", not failures_of(padded, lines, decode=in_step)),
+        ("code decoded again from that target is still checked",
+         any("lv_two+0x8: call4 into the handler's middle" in line for line in failures_of(padded, lines, decode=real))),
+        ("a function decoded in step is left as it is",
+         [row["address"] for row in resynchronised(parse_disassembly(MADE_UP)[0], None)["instructions"]]
+         == [row["address"] for row in parse_disassembly(MADE_UP)[0]["instructions"]]),
         ("a branch from another line into a call is a merge", any("share one call" in line for line in failures_of(MADE_UP, merged))),
         ("a branch from the line of the condition a check computes is the check's own",
          not failures_of(MADE_UP, condition)),
