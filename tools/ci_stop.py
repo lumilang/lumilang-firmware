@@ -19,7 +19,8 @@ step runs at most one test (TEST) outside `tools/ci_par.py`, whose `-j 1` runs e
 step of build.yml has a `timeout-minutes` no longer than its job's, so a hang ends in its own step. In no run block of any
 workflow or composite action can a test fail and leave its step green: a test before the last `&&` of a list that is not
 the script's last, one whose `||` neither exits nor records it, a pipe stage without pipefail, a background one, one in an
-`sh -c` without -e or a ci_par member, and one handed a program's output by `$( )` (`dropped`). @req CI-49
+`sh -c` without -e or a ci_par member, and one handed a program's output by `$( )` (`dropped`). A job that calls npm or npx, itself or in a shell script it runs, has an
+earlier actions/setup-node step, as the runners' PATH holds no npm (`npm_findings`). @req CI-49
 """
 import contextlib
 import datetime
@@ -131,6 +132,30 @@ def ends_red(last):
     return ("ci_stop.py red" in str(last.get("run", "")) or last.get("uses") == RED_STEPS) and "failure()" in str(last.get("if", ""))
 
 
+NPM = re.compile(r"(?:^|[\s;&|(])(?:npm|npx) ", re.M)
+SHELL_SCRIPT = re.compile(r"(?<![\w./-])([\w./-]+\.sh)\b")
+
+
+def calls_npm(script, root=ci_workflow.ROOT):
+    """Whether a run block calls npm or npx, or runs a shell script that does without taking the image's Node by its path."""
+    paths = [Path(root, name) for name in SHELL_SCRIPT.findall(script)]
+    scripts = [text for text in (path.read_text() for path in paths if path.is_file()) if "/opt/node-v" not in text]
+    return any(NPM.search(re.sub(r"^\s*#.*$", "", text, flags=re.M)) for text in [script, *scripts])
+
+
+def npm_findings(workflow):
+    """The first step of each job that calls npm before any actions/setup-node step."""
+    out = []
+    for job_id, job in (workflow.get("jobs") or {}).items():
+        for step in ci_workflow.steps(job):
+            if str(step.get("uses", "")).startswith("actions/setup-node@"):
+                break
+            if calls_npm(str(step.get("run", ""))):
+                out.append(f"{job_id}/{ci_workflow.step_key(step)}: calls npm, which the runners' image lacks, with no actions/setup-node step before it")
+                break
+    return out
+
+
 def findings(workflow):
     """run_all_findings for each RUN_ALL job, the stop step's exception, then each step of any job with no timeout of its own within its job's."""
     out = [finding for job_id in RUN_ALL for finding in run_all_findings(job_id, ci_workflow.steps(workflow["jobs"][job_id]))]
@@ -143,7 +168,7 @@ def findings(workflow):
         out += [f"{job_id}/{ci_workflow.step_key(step)}: no `timeout-minutes` at most its job's {job.get('timeout-minutes')}"
                 for step in ci_workflow.steps(job)
                 if not 0 < (step.get("timeout-minutes") or 0) <= (job.get("timeout-minutes") or 360)]
-    return out + drop_findings("", workflow)
+    return out + npm_findings(workflow) + drop_findings("", workflow)
 
 
 # Read as bash reads a step's script, not line by line: what drops a test's failure under GitHub's `bash -e {0}`.
@@ -476,7 +501,18 @@ def selftest():
     selftest_red(check)
     selftest_exempt(check)
     selftest_await(check)
+    selftest_npm(check)
     return 0 if ok else 1
+
+
+def selftest_npm(check):
+    node = {"uses": "actions/setup-node@v4"}
+    found = lambda *steps: npm_findings({"jobs": {"docs": {"steps": list(steps)}}})
+    runs = lambda script: {"name": "a", "run": script}
+    check("npm with no Node step before it is named", len(found(runs("cd docs && npm ci"), node)) == 1)
+    check("npm in a script the step runs is named", len(found(runs("bash docs/verify_edit.sh build"))) == 1)
+    check("npm after a Node step passes, as do a script that finds the image's Node and a word that holds npm",
+          not found(node, runs("npm ci")) + found(runs("bash tools/owner_flows/browser.sh")) + found(runs("python3 tools/localgate_npm.py check")))
 
 
 def selftest_pull_request(check):
