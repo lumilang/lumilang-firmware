@@ -118,19 +118,30 @@ def refers_to_handler(function, literals):
     return any(row["target_name"] == HANDLER or (row["mnemonic"] == "l32r" and row["target"] in literals) for row in function["instructions"])
 
 
+def padding_start(rows, target):
+    """Where the rows decoded out of step before TARGET begin: past the last jump before it, else at the row TARGET lands in."""
+    before = [row for row in rows if row["address"] < target]
+    jump = next((row for row in reversed(before) if row["mnemonic"] in NEVER_FALL_THROUGH), None)
+    if jump:
+        return jump["address"] + 1
+    return before[-1]["address"] if before else target
+
+
+def decoded_again(rows, target, decode):
+    """ROWS with those from padding_start() to where both decodes agree replaced by decode(start, stop)'s rows from TARGET."""
+    fresh = [row for row in decode(target, target + RESYNC_BYTES) if row["address"] >= target]
+    starts = {row["address"] for row in rows}
+    merge = next((row["address"] for row in fresh if row["address"] in starts), target + RESYNC_BYTES)
+    cut = padding_start(rows, target)
+    kept = [row for row in rows if not cut <= row["address"] < merge] + [row for row in fresh if row["address"] < merge]
+    return sorted(kept, key=lambda row: row["address"])
+
+
 def resynchronised(function, decode):
     """FUNCTION decoded again from each target out_of_step() names, with decode(start, stop) giving the rows from START: the rows
     objdump made of the padding between the jump before a target and the point where both decodes agree are dropped."""
     for target in out_of_step(function):
-        rows = function["instructions"]
-        fresh = [row for row in decode(target, target + RESYNC_BYTES) if row["address"] >= target]
-        starts = {row["address"] for row in rows}
-        merge = next((row["address"] for row in fresh if row["address"] in starts), target + RESYNC_BYTES)
-        before = [row for row in rows if row["address"] < target]
-        jump = next((row for row in reversed(before) if row["mnemonic"] in NEVER_FALL_THROUGH), None)
-        cut = jump["address"] + 1 if jump else (before[-1]["address"] if before else target)
-        kept = [row for row in rows if not cut <= row["address"] < merge] + [row for row in fresh if row["address"] < merge]
-        function["instructions"] = sorted(kept, key=lambda row: row["address"])
+        function["instructions"] = decoded_again(function["instructions"], target, decode)
     rows = function["instructions"]
     for row, after in zip(rows, rows[1:]):
         row["length"] = after["address"] - row["address"]
