@@ -1,5 +1,5 @@
 /* The language server over stdio as an editor drives it; each diagnostic and fix on its own fixture, exact ranges. @req WEB-12 */
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -239,6 +239,9 @@ ok(syntax.diagnostics.length > 0 && syntax.diagnostics.every((x) => x.source ===
 /* Covers every non-blank character, as the old document-start fallback did once mapped to XML. */
 const whole = (text, r) => offset(text, r.start) <= text.search(/\S/) && offset(text, r.end) >= text.trimEnd().length;
 
+/* A moved example is judged by its pixels in os-e2e (labelcheck.py --variants --floor 4.5), not by the contrast estimate here. */
+const moved = new Set(execFileSync("python3", [fileURLToPath(new URL("moved_examples.py", import.meta.url)), "names"], { encoding: "utf8" }).split("\n").filter(Boolean));
+ok(moved.size > 0 && moved.size < 40, `moved_examples.py names ${moved.size} examples, at least one and under 40`);
 for (const name of readdirSync(EXAMPLES).sort()) {
   let text;
   try { text = readFileSync(`${EXAMPLES}${name}/${name}.lumi.json`, "utf8"); } catch { continue; }
@@ -249,8 +252,8 @@ for (const name of readdirSync(EXAMPLES).sort()) {
     + `${d.length > e.length ? `; ${d.length - e.length} warning(s): ${d.filter((x) => x.severity !== ERROR).map((x) => x.message).join(" | ")}` : ""}`);
   const x = await openXml(jsonToXml(JSON.parse(text)));
   for (const [form, got] of [["JSON", doc], ["XML", x]]) {
-    const own = got.diagnostics.filter((g) => g.source === "lumilang-lsp");
-    ok(!own.length, `example ${name} (${form}): none of the server's own diagnostics (references, contrast)${own.length ? ` (${own[0].message})` : ""}`);
+    const own = got.diagnostics.filter((g) => g.source === "lumilang-lsp" && !(moved.has(name) && g.code === "contrast"));
+    ok(!own.length, `example ${name} (${form}): none of the server's own diagnostics (references${moved.has(name) ? "; contrast is judged by its pixels" : ", contrast"})${own.length ? ` (${own[0].message})` : ""}`);
     const spans = got.diagnostics.filter((g) => whole(got.text, g.range));
     ok(!spans.length && !unlocated.get(got.uri)?.length,
       `example ${name} (${form}): no diagnostic spans the document, none unlocated${spans.length ? ` (${spans[0].message})` : ""}`);
