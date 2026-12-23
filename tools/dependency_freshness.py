@@ -3,7 +3,7 @@
 
     dependency_freshness.py list [--replay FILE] [--record FILE]   pinned | latest | behind, one row per dependency; asks upstream
     dependency_freshness.py check                                  offline: every version the lab image and the firmware both spell agrees
-    dependency_freshness.py issue [--dry-run]                      the weekly run: `list`, then opens or updates the one issue it keeps
+    dependency_freshness.py issue [--dry-run]                      the daily run: `list`, then opens or updates the one issue it keeps
 
 The references come from tools/dependency_references.py, the scanner depinventory checks the manifest with; the lab's
 toolchain versions (Dockerfiles, seed fragments) from SPELLINGS below. Being behind upstream never fails a command: only
