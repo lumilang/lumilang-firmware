@@ -153,7 +153,6 @@ static void lumilang_hooks(void)
     lumilang_icons_set(&icons_compiled);
     panel_globals_init(NULL);
     theme_for_glass();
-    lumilang_theme_init();   /* derived at boot, so the first page's build does not pay it */
     panel_theme_start();   /* @req UI-194 */
 }
 
