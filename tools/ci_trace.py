@@ -37,6 +37,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SHARED = ("gperf, so the generated word table is actually checked", "cppcheck and clang-tidy", "Node dependencies",
           "The harness can run here", "lumilang render_harness builds", "The tier-2 render the parallel steps share is built",
           "The tier-2 renders and OS images the parallel steps share are built")
+# @req CI-54 @req CI-55 - a trace sees the engine's files under lumilang/, a pull request's diff only its pin: these steps read the pin
+# too, and it starts their job (ci_changes.web_reach), so an engine over a frozen ceiling is refused on the pull request that moves it.
+ENGINE_PIN = "lumilang-engine"
+PIN_GATES = ("The renderer's RAM stays under its frozen ceiling", "The renderer's instructions stay under their frozen ceiling")
 # The logic job's ungated steps that write what its gated steps read; they run on every pull request.
 LOGIC_SETUP = ("The derived firmware headers are written", "Node dependencies",
                "The host tests compile through ccache when the runner has the volume (CI-12)")

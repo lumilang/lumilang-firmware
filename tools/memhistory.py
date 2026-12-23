@@ -388,13 +388,24 @@ def build(rev, work, cache, here=False, log=print):
 # measuring
 # --------------------------------------------------------------------------
 
-def render(run, wasm, docdir, doc, board):
+def render(run, wasm, docdir, doc, board, environment=None):
     r = sh([str(run), "--dir", str(docdir), "--", str(wasm), "--size", board, "--doc", str(doc)],
-           timeout=120)
+           env=environment, timeout=120)
     status, nums = row_from_output(r.stdout, r.stderr)
     if status == "render_failed":
         print(f"memhistory: {board} rendered nothing (exit {r.returncode}): {r.stderr.strip()[-300:]}", file=sys.stderr)
     return status, nums
+
+
+def environment_charged(run, wasm, fixtures):
+    """The heap bytes a variable of the environment adds to a fixture's figures; None when a render counts none.
+
+    A pod's environment names every Kubernetes service of its namespace, so a charge moves every figure with the cluster."""
+    document = min(Path(fixtures).glob("*.lumi.json"))
+    plain = {name: value for name, value in os.environ.items() if not name.startswith("LUMILANG_")}
+    heaps = [render(run, wasm, document.parent, document, BOARDS[0], environment)[1].get("heap_live")
+             for environment in (plain, dict(plain, LUMILANG_PROBE_SERVICE_HOST="0" * 400))]
+    return None if None in heaps else heaps[1] - heaps[0]
 
 
 def make_row(meta, doc, board, source, text, status, nums, lvgl, renderer="wasm32"):
@@ -796,6 +807,12 @@ def measure_head(arguments):
     rows = measure_commit("HEAD", session.work, session.cache, session.docs, session.boards, session.fixtures, True, session.log)
     if rows[0]["status"] == "build_failed":
         print(f"memhistory {arguments.cmd}: the wasm renderer did not build, so nothing was measured", file=sys.stderr)
+        return None
+    module = ROOT / "tools" / "wasmsim" / "build" / "render.wasm"
+    charged = environment_charged(runner(session.work), module, session.fixtures) if session.fixtures else 0
+    if charged:   # None: the fixture did not render, and its own row says so
+        print(f"memhistory {arguments.cmd}: an environment variable adds {charged} B to a document's heap, so no figure holds. "
+              "Start the heap count after libc has copied the environment.", file=sys.stderr)
         return None
     now, bad = figures(rows)
     return session, base, rows, now, bad, ratchet(base["figures"], now, base["tolerance"])
