@@ -507,8 +507,8 @@ def refuse_across_theme(pairs):
     differ = [name for name, base, head in pairs
               if base.get("status") == "ok" and head.get("status") == "ok" and theme_place(base) != theme_place(head)]
     if differ:
-        raise Refused(f"{len(differ)} rows (first {differ[0]}) derive the theme in the build on one side and at boot on the other: "
-                      "measure the base again with a harness that prints `\"theme\"` in its @@PHASES line")
+        raise Refused(f"{len(differ)} rows (first {differ[0]}) derive the theme in the build on one side and at boot on the other, "
+                      "so every build differs by one derivation: compare against a base whose harness derives at boot")
 
 
 def outcome(ran, reported):
@@ -1049,7 +1049,10 @@ def compare_parts(tree, directory, parts, options, only, scratch, state=None):
     if "band" in parts:
         lines += compare_band(tree, binaries, read_part(directory, "band"), only, options.jobs, scratch)
     if "screens" in parts:
-        lines += screen_lines(read_part(directory, "screens"), measure_screens(tree, binaries, directory / "screens", 1, scratch))
+        base_screens = read_part(directory, "screens")
+        head_screens = measure_screens(tree, binaries, directory / "screens", 1, scratch)
+        refuse_across_theme([(name, base_screens[name]["runs"][0], row["runs"][0]) for name, row in head_screens.items() if name in base_screens])
+        lines += screen_lines(base_screens, head_screens)
     documents = [name for name in load_module(tree, "corpus_parity").documents(tree, None) if not only or selected(name, only)]
     if "ram" in parts:
         lines += ram_lines(read_part(directory, "ram"), measure_ram(tree, binaries, documents, options.jobs))

@@ -730,6 +730,7 @@ def load_rows(path):
         row = row[0] if isinstance(row, list) else row
         if row.get("status") == "ok":
             rows[name] = {phase: row[phase] for phase in PHASES if row.get(phase)}
+            rows[name].update(status="ok", theme=lvbase.theme_place(row))
             if row.get("functions"):
                 rows[name]["functions"] = row["functions"]
     return rows
@@ -908,6 +909,8 @@ def command_validate(options):
     sets = {"band": band_members(profile), **{tier: read_tier(tier, Path(options.sets)) for tier in TIERS}}
     pairs = json.loads(Path(options.pairs).read_text())
     changes = [(load_rows(pair["base"]), load_rows(pair["head"])) for pair in pairs]
+    for base, head in changes:
+        lvbase.refuse_across_theme([(name, row, head[name]) for name, row in base.items() if name in head])
     like = Similar(profile)
     report = {"changes": [{"name": pair["name"], "group": pair.get("group"), "sets": {}} for pair in pairs], "summary": {}, "grown": {}}
     for tier, members in sets.items():
