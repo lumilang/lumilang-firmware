@@ -10,3 +10,4 @@ the CHSC6x row opens a TT21100	s#BOARD_IO_CHSC6X_ADDRESS, board_io_touch_new_chs
 the ST7123 row opens a GT911	s#, esp_lcd_touch_new_i2c_st7123},#, esp_lcd_touch_new_i2c_gt911},#
 the TT21100 row opens a CHSC6x	s#, esp_lcd_touch_new_i2c_tt21100},#, board_io_touch_new_chsc6x},#
 the FT5x06 row opens a GT911	s#, esp_lcd_touch_new_i2c_ft5x06},#, esp_lcd_touch_new_i2c_gt911},#
+a GT911-family id is never identified	s#*identified = product > 0;#*identified = 0;#

@@ -189,7 +189,7 @@ static inline bool board_io_diodes_identity(uint8_t id)
  * panel and touch reset in Espressif's and Seeed's board support is; backlight and power active high. */
 #define BOARD_IO_EXPANDER_LOW_DEFAULT ((1 << BOARD_IO_EXPANDER_LCD_RESET) | (1 << BOARD_IO_EXPANDER_TOUCH_RESET))
 
-#define BOARD_IO_GT911_ID_REGISTER    0x8140   /* four bytes: "911" */
+#define BOARD_IO_GT911_ID_REGISTER    0x8140   /* four ASCII bytes: "911", a GT9271 "9271" */
 #define BOARD_IO_GT911_ADDRESS        0x5D   /* INT low while reset rises (Goodix GT911 datasheet) */
 #define BOARD_IO_GT911_ADDRESS_BACKUP 0x14   /* INT high while reset rises */
 
@@ -213,6 +213,10 @@ void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_i
 #define BOARD_IO_CST816_ID_REGISTER 0xA7
 char board_io_cst816_variant(uint8_t id);
 bool board_io_cst816_identified(const char *claimed, uint8_t id);
+
+/* @req HW-64 @req HW-123. The product number a GT911-family id (0x8140) names: 911, 9271 (a GT9271, the GT911's
+ * register map; Linux goodix.c's chip table), else -1. */
+int board_io_gt911_product(const uint8_t id[4]);
 
 /* @req HW-64. A GT911 reports in the output range stored in its own configuration (Goodix GT911
  * programming guide, registers 0x8048-0x804B: X max low/high, Y max low/high), not in the glass's

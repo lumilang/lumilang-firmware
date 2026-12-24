@@ -1520,7 +1520,10 @@ esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, v
         return id < 0 ? ESP_FAIL : ESP_OK;
     }
     if (getenv("SIM_TOUCH_PART") && !strncasecmp(getenv("SIM_TOUCH_PART"), "GT911", 5) && command == 0x8140 && size == 4) {
-        memcpy(parameters, "911", 4);   /* the product id; the range at 0x8048 stays unreadable and is logged by board_io */
+        /* The product id (SIM_GT911_ID=9271 a GT9271); the range at 0x8048 stays unreadable and is logged by board_io. */
+        const char *product = getenv("SIM_GT911_ID") ? getenv("SIM_GT911_ID") : "911";
+        memset(parameters, 0, 4);
+        memcpy(parameters, product, strnlen(product, 4));
         return ESP_OK;
     }
     return ESP_FAIL;

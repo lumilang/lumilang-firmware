@@ -198,8 +198,9 @@ int board_io_touch_identity(board_io_touch_kind_t kind, esp_lcd_panel_io_handle_
         return id[0];
     }
     if (kind == BOARD_IO_TOUCH_GT911 && esp_lcd_panel_io_rx_param(io, BOARD_IO_GT911_ID_REGISTER, id, sizeof id) == ESP_OK) {
-        *identified = !memcmp(id, "911", 3);
-        return *identified ? 911 : -1;
+        int product = board_io_gt911_product(id);
+        *identified = product > 0;
+        return product;
     }
     return -1;
 }

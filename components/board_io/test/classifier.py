@@ -145,6 +145,12 @@ int main(int count, char **words)
         printf("%d %d\n", board_io_cst816_variant(id), board_io_cst816_identified(words[2], id));
         return 0;
     }
+    if (count > 5 && !strcmp(words[1], "gt911id")) {   /* gt911id b0 b1 b2 b3: the product number, -1 none */
+        uint8_t id[4];
+        for (int byte = 0; byte < 4; byte++) id[byte] = (uint8_t) strtol(words[2 + byte], NULL, 0);
+        printf("%d\n", board_io_gt911_product(id));
+        return 0;
+    }
     if (count > 1 && !strcmp(words[1], "scale")) {   /* scale v from to */
         printf("%d\n", board_io_touch_scale((uint16_t) atoi(words[2]), atoi(words[3]), atoi(words[4])));
         return 0;

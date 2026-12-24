@@ -141,7 +141,7 @@ typedef struct {
 } touch_family_t;
 
 static const touch_family_t TOUCH_FAMILIES[] = {
-    {BOARD_IO_TOUCH_GT911, "GT911", false, {"gt911"}},
+    {BOARD_IO_TOUCH_GT911, "GT911", false, {"gt911", "gt9271"}},
     {BOARD_IO_TOUCH_CST816, "CST816", false, {"cst816"}},
     {BOARD_IO_TOUCH_XPT2046, "XPT2046", true, {"xpt2046"}},
     {BOARD_IO_TOUCH_CST328, "CST328", false, {"cst328"}},
@@ -278,6 +278,20 @@ bool board_io_cst816_identified(const char *claimed, uint8_t id)
     return true;
 }
 
+int board_io_gt911_product(const uint8_t id[4])
+{
+    static const struct {
+        const char *ascii;
+        int         number;
+    } PRODUCTS[] = {{"911", 911}, {"9271", 9271}};
+    for (size_t product = 0; product < sizeof PRODUCTS / sizeof PRODUCTS[0]; product++) {
+        if (!memcmp(id, PRODUCTS[product].ascii, strlen(PRODUCTS[product].ascii))) {
+            return PRODUCTS[product].number;
+        }
+    }
+    return -1;
+}
+
 board_io_range_t board_io_gt911_range(const uint8_t stored[4], int x_max, int y_max, int *range_x, int *range_y)
 {
     *range_x = stored[0] | stored[1] << 8;
@@ -314,7 +328,7 @@ const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
 const int BOARD_IO_KNOWN_I2C_COUNT = (int) (sizeof BOARD_IO_KNOWN_I2C / sizeof BOARD_IO_KNOWN_I2C[0]);
 
 static const board_io_chip_id_t CHIP_IDS[] = {
-    {0x5D, {0x81, 0x40}, 2, 4, true},    /* GT911 product id "911" */
+    {0x5D, {0x81, 0x40}, 2, 4, true},    /* GT911 product id "911", GT9271 "9271" */
     {0x14, {0x81, 0x40}, 2, 4, true},
     {0x38, {0xA8}, 1, 1, false},         /* FT6x36 vendor id */
     {0x15, {BOARD_IO_CST816_ID_REGISTER}, 1, 1, false},   /* CST816 chip id */

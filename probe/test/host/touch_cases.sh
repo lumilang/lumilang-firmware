@@ -23,6 +23,12 @@ for family in GT911 GT1151 CST328 AXS15231B CHSC6x ST7123 TT21100 FT5x06; do
 done
 # a GT911: the id it reads, 0x5D then 0x14 with no reset the board does not have, one reset only on the first try
 run GT911 '"chip_id":911,"identified":true' ctrl=GT911
+# a GT9271 is a GT911-family part: named GT911 by its controller name and identified by its id "9271"; an unknown id is not
+export SIM_GT911_ID=9271
+run GT911 '"outcome":"passed"|"ctrl":"GT9271","chip_id":9271,"identified":true' ctrl=GT9271
+export SIM_GT911_ID=1158
+run GT911 '"chip_id":-1,"identified":false' ctrl=GT911
+unset SIM_GT911_ID
 run 'GT911@0x14' '"outcome":"passed"|touch_i2c=GT911@0x5d reset=-1;GT911@0x14 reset=-1;' ctrl=GT911
 run 'GT911@0x5d' '"outcome":"passed"|touch_i2c=GT911@0x5d reset=3;' ctrl=GT911 rst=3
 run 'GT911@0x14' '"outcome":"passed"|touch_i2c=GT911@0x5d reset=3;GT911@0x14 reset=-1;' ctrl=GT911 rst=3

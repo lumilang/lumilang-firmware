@@ -175,7 +175,7 @@ static bool expected_id(uint8_t address, uint8_t byte)
            : address == 0x18 && byte == 0x83;
 }
 
-/* A part's id register (board_io's table): GT911 reads "911", the one-byte ids a byte expected_id knows. */
+/* A part's id register (board_io's table): a GT911-family product id board_io knows, the one-byte ids a byte expected_id knows. */
 static bool register_identity(bus_t *bus, uint8_t address, char *text)
 {
     uint8_t answer[4] = {0};
@@ -183,7 +183,7 @@ static bool register_identity(bus_t *bus, uint8_t address, char *text)
     if (!id || !read_registers(bus, address, id->register_bytes, id->register_length, answer, id->length)) {
         return false;
     }
-    bool sensible = id->text ? !memcmp(answer, "911", 3) : expected_id(address, answer[0]);
+    bool sensible = id->text ? board_io_gt911_product(answer) > 0 : expected_id(address, answer[0]);
     if (sensible) {
         board_io_chip_id_format(id, answer, text);
     }

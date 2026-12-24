@@ -60,7 +60,7 @@ SPELLINGS = {
 # Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
 TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AXS15231B", "CHSC6540": "CHSC6x",
                    "CHSC6X": "CHSC6x", "GSL3680": "unknown", "FT6336U": "FT5x06", "CST816T": "CST816",
-                   "TT21100": "TT21100", "GT1151": "GT1151", "STMPE610": "STMPE610",
+                   "TT21100": "TT21100", "GT1151": "GT1151", "STMPE610": "STMPE610", "GT9271": "GT911",
                    "TT21100 / GT911 (runtime auto-detected via I2C probe)": "GT911"}
 
 # No driver and no init to borrow: the panel refuses it and experimental_boards.py leaves the board out, so the corpus may hold it.
@@ -965,6 +965,15 @@ def check_cst816_identity(program):
         check(got == want, f"CST816 id 0x{byte:02X} claimed {claimed!r}: {got}, expected {want}")
 
 
+def check_gt911_products(program):
+    """A GT911-family product id (0x8140) names its part: 911 and the GT9271's 9271, nothing else. @req HW-64 @req HW-123"""
+    cases = ((b"911\0", 911), (b"9271", 9271), (b"1158", -1), (b"917S", -1), (b"9272", -1), (b"\0\0\0\0", -1),
+             (b"\xff\xff\xff\xff", -1))
+    for answer, want in cases:
+        got = run(program, "gt911id", *answer)
+        check(got == [str(want)], f"GT911 product id {answer!r}: {got}, expected {want}")
+
+
 def check_range(program):
     """A GT911's stored output range: kept, scaled from, or refused as no range. @req HW-64"""
     same, scale, unusable = 0, 1, 2
@@ -1010,6 +1019,7 @@ def main():
         check_tables_json(program)
         check_tries(program)
         check_range(program)
+        check_gt911_products(program)
         line_failures = test_board_io_line.Failures()
         test_board_io_line.run(line_failures)
         failures.extend(line_failures)
