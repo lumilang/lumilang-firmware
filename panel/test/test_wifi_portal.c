@@ -1,11 +1,15 @@
-/* @req PROV-1 @req SEC-2. panel_wifi.c's setup portal, unchanged, over the httpd, Wi-Fi and NVS doubles: what POST /save
- * stores is what the form named, or nothing, and a name of 32 bytes or a key of 64 digits reaches the radio whole.
+/* @req PROV-1 @req SEC-2. panel_wifi.c's setup portal, unchanged, over the httpd, Wi-Fi, NVS and keep doubles:
+ * what POST /save stores is what the form named, or nothing, and a name of 32 bytes or a key of 64 digits reaches the
+ * radio whole; a server line lands in mqtt-link's keep as address, login and secret password.
  * Run by build.yml's "The serial door's keep and Wi-Fi verbs". */
 #include <stdio.h>
 #include <string.h>
 
 #include "esp_http_server.h"
 #include "esp_wifi.h"
+#include "fakes.h"
+
+void fake_keep_reset(void);   /* fake_cap_keep.c's, which fakes.h leaves to fake_reset() */
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -31,6 +35,7 @@ static bool stored(const char *key, char *out, size_t room)
 static void portal_up(void)
 {
     fake_nvs_reset();
+    fake_keep_reset();
     nvs_flash_init();
     fake_wifi_reset();
     fake_httpd_reset();
@@ -62,15 +67,55 @@ static void sent(const char *what, const char *body, const char *ssid, const cha
     CHECK(!strcmp(fake_wifi_sta_pass(), password), "the radio was given another password", what);
 }
 
+/* A form with a server line: Wi-Fi as sent, and the broker kept as `uri`, `id` and secret `pass`; `uri` NULL: none kept. */
+static void server_sent(const char *what, const char *body, const char *uri, const char *login, const char *password)
+{
+    bool secret = false;
+    sent(what, body, "Home", "correcthorse");
+    const char *kept_uri = fake_keep_peek("mqtt-link", "uri", NULL);
+    if (!uri) {
+        CHECK(!kept_uri, "a broker was kept", what);
+        return;
+    }
+    const char *kept_login = fake_keep_peek("mqtt-link", "id", NULL);
+    const char *kept_password = fake_keep_peek("mqtt-link", "pass", &secret);
+    CHECK(kept_uri && !strcmp(kept_uri, uri), "another address was kept", what);
+    CHECK(kept_login && !strcmp(kept_login, login), "another login was kept", what);
+    CHECK(kept_password && !strcmp(kept_password, password) && secret, "the password was not kept as a secret", what);
+}
+
+/* An install link's line, as the page's script writes it: the claim is kept as a secret and is no part of the address. */
+static void claim_sent(void)
+{
+    bool secret = false;
+    server_sent("a server line with a claim", "ssid=Home&pass=correcthorse&server=mqtt%3A%2F%2Fdfp_01%3Apw%40192.168.1.10%3A1883%23Zm9vYmFy",
+                "mqtt://192.168.1.10:1883", "dfp_01", "pw");
+    const char *claim = fake_keep_peek("mqtt-link", "claim", &secret);
+    CHECK(claim && !strcmp(claim, "Zm9vYmFy") && secret, "the claim was not kept as a secret", "a server line with a claim");
+}
+
+/* A server line the panel cannot keep: nothing is stored, neither Wi-Fi nor broker. */
+static void server_refused(const char *what, const char *body)
+{
+    sent(what, body, NULL, NULL);
+    CHECK(!fake_keep_peek("mqtt-link", "uri", NULL), "a broker address was kept", what);
+}
+
 /* `count` copies of `piece` after `text`. */
 static void repeat(char *text, const char *piece, int count)
 {
     for (int copy = 0; copy < count; copy++) strcat(text, piece);
 }
 
-int main(void)
+int main(int count, char **arguments)
 {
-    char body[512], ssid[128], password[128];
+    if (count > 1 && !strcmp(arguments[1], "page")) {   /* for test_wifi_portal_link.js */
+        portal_up();
+        fake_httpd_request("/", HTTP_GET, NULL);
+        fputs(fake_httpd_reply(), stdout);
+        return 0;
+    }
+    char body[2048], ssid[128], password[128];
 
     sent("a plain form", "ssid=Home+Net&pass=correct+horse", "Home Net", "correct horse");
     sent("an open network", "ssid=Cafe&pass=", "Cafe", "");
@@ -101,7 +146,7 @@ int main(void)
     sent("a password of 65 bytes", body, NULL, NULL);
 
     strcpy(body, "ssid=Home&pass=correcthorse&more=");
-    repeat(body, "a", 300);
+    repeat(body, "a", 1200);
     sent("a body longer than the form can be", body, NULL, NULL);
 
     sent("no name", "pass=correcthorse", NULL, NULL);
@@ -113,6 +158,45 @@ int main(void)
     s_piece = 7;
     sent("a body that arrives in pieces", "ssid=Home+Net&pass=correct+horse", "Home Net", "correct horse");
     s_piece = 0;
+
+    server_sent("a server line", "ssid=Home&pass=correcthorse&server=mqtt%3A%2F%2Fpanel%3As%40cret%3A%2540%40192.168.1.10%3A1883",
+                "mqtt://192.168.1.10:1883", "panel", "s@cret:@");
+    server_sent("a WebSocket server line with a path",
+                "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt",
+                "ws://homeassistant.local:8123/api/lumilang/mqtt", "panel", "pw");
+    server_sent("a login without a password", "ssid=Home&pass=correcthorse&server=mqtt://panel@10.0.0.2", "mqtt://10.0.0.2",
+                "panel", "");
+    server_sent("an empty server line", "ssid=Home&pass=correcthorse&server=", NULL, NULL, "");
+    server_sent("no server field", "ssid=Home&pass=correcthorse", NULL, NULL, "");
+    server_refused("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2:1883");
+    server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
+    server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
+    server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");
+    strcpy(body, "ssid=Home&pass=correcthorse&server=mqtt://");
+    repeat(body, "a", 32);
+    strcat(body, ":pw@10.0.0.2");
+    server_refused("a login of 32 bytes", body);
+    strcpy(body, "ssid=Home&pass=correcthorse&server=mqtt://a:pw@");
+    repeat(body, "h", 90);
+    server_refused("an address of 97 bytes", body);
+    claim_sent();
+    strcpy(body, "ssid=Home&pass=correcthorse&server=mqtt://a:pw@10.0.0.2%23");
+    repeat(body, "c", 48);
+    server_refused("a claim of 48 bytes", body);
+    /* Every part as long as it may be and every byte escaped: panel_wifi.c's SERVER_LINE_BYTES holds it. */
+    char address[96] = "mqtt://", login[32] = "", key[96] = "";
+    repeat(address, "h", 88);
+    repeat(login, "l", 31);
+    repeat(key, "k", 95);
+    strcpy(body, "ssid=Home&pass=correcthorse&server=%6D%71%74%74%3A%2F%2F");
+    repeat(body, "%6C", 31);
+    strcat(body, "%3A");
+    repeat(body, "%6B", 95);
+    strcat(body, "%40");
+    repeat(body, "%68", 88);
+    strcat(body, "%23");
+    repeat(body, "%63", 47);
+    server_sent("the longest server line, all escaped", body, address, login, key);
 
     portal_up();
     fake_httpd_request("/", HTTP_GET, NULL);

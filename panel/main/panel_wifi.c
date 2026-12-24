@@ -46,6 +46,10 @@ static const char *TAG = "wifi";
 #define RETRY_MAX  6
 #define SSID_BYTES 32
 #define PASS_BYTES 64
+#define SERVER_LINE_BYTES 272   /* the longest line the capability keeps; test_wifi_portal.c sends it */
+
+/* Ships with the capability; weak so an image without it links. The page passes the line on unread. */
+__attribute__((weak)) bool cap_mqtt_server_line_keep(char *line);
 
 static panel_wifi_cb_t s_cb;
 static bool            s_connected;
@@ -255,9 +259,12 @@ static const char PAGE[] =
     "<style>body{font:16px system-ui;margin:2rem;max-width:22rem}"
     "input{width:100%;padding:.6rem;margin:.3rem 0 1rem;font-size:1rem}"
     "button{padding:.7rem 1.2rem;font-size:1rem}</style>"
-    "<h2>Panel setup</h2><form method=post action=/save>"
+    "<h2>Panel setup</h2><form method=post action=/save onsubmit=\""   /* an install link becomes the server line here */
+    "try{let t=JSON.parse(atob(server.value.split('#t=')[1].replace(/-/g,'+').replace(/_/g,'/'))),m=t.mqtt;"
+    "server.value=m.uri.replace('://','://'+m.id+':'+encodeURIComponent(m.pass||prompt('Broker password')||'')+'@')+(t.claim?'#'+t.claim:'')}catch(e){}\">"
     "<label>Network</label><input name=ssid autofocus>"
     "<label>Password</label><input name=pass type=password>"
+    "<label>Server or install link (optional)</label><input name=server autocapitalize=off placeholder='mqtt://login:password@address:1883'>"
     "<button>Connect</button></form>";
 
 static esp_err_t get_root(httpd_req_t *r)
@@ -266,10 +273,11 @@ static esp_err_t get_root(httpd_req_t *r)
     return httpd_resp_send(r, PAGE, HTTPD_RESP_USE_STRLEN);
 }
 
-/* @req PROV-1 @req SEC-2. The form's two values, decoded in place; false when one cannot be stored as it was sent. */
-static bool form_read(char *body, const char **ssid, const char **pass)
+/* @req PROV-1 @req SEC-2. The form's values, decoded in place; false when one cannot be stored as it was sent. */
+static bool form_read(char *body, const char **ssid, const char **pass, char **server)
 {
     char *name = NULL, *key = NULL, *field;
+    *server = NULL;
     while ((field = strsep(&body, "&")) != NULL) {
         for (char *plus = field; (plus = strchr(plus, '+')) != NULL;) {
             *plus = ' ';   /* before the escapes: %2B stays a plus */
@@ -278,6 +286,8 @@ static bool form_read(char *body, const char **ssid, const char **pass)
             name = field + 5;
         } else if (!strncmp(field, "pass=", 5)) {
             key = field + 5;
+        } else if (!strncmp(field, "server=", 7)) {
+            *server = field + 7;
         }
     }
     if (!name || !percent_decode(name) || !name[0] || strlen(name) > SSID_BYTES) {
@@ -293,24 +303,37 @@ static bool form_read(char *body, const char **ssid, const char **pass)
 
 static esp_err_t post_save(httpd_req_t *r)
 {
-    char body[sizeof "ssid=&pass=" + 3 * (SSID_BYTES + PASS_BYTES)];   /* every byte escaped */
-    size_t received = 0, expected = r->content_len < sizeof body ? r->content_len : 0;
-    while (received < expected) {
+    enum { BODY_BYTES = sizeof "ssid=&pass=&server=" + 3 * (SSID_BYTES + PASS_BYTES + SERVER_LINE_BYTES) };   /* every byte escaped */
+    char *body = malloc(BODY_BYTES);   /* the httpd task's stack is 4 KB */
+    size_t received = 0, expected = r->content_len < BODY_BYTES ? r->content_len : 0;
+    while (body && received < expected) {
         int piece = httpd_req_recv(r, body + received, expected - received);
         if (piece <= 0) {
-            return httpd_resp_send_500(r);
+            break;
         }
         received += (size_t) piece;
+    }
+    if (!body || received < expected) {
+        free(body);
+        return httpd_resp_send_500(r);
     }
     body[received] = '\0';
 
     const char *ssid, *pass;
+    char *server;
     httpd_resp_set_type(r, "text/html");
-    if (!form_read(body, &ssid, &pass)) {
+    if (!form_read(body, &ssid, &pass, &server)) {
+        free(body);
         return httpd_resp_send(r, "<p>The panel needs a network name of up to 32 bytes and a password of up to 64. "
                                   "<a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
     }
+    if (server && server[0] && (!percent_decode(server) || !cap_mqtt_server_line_keep || !cap_mqtt_server_line_keep(server))) {
+        free(body);
+        return httpd_resp_send(r, "<p>The server line needs a login: mqtt://login:password@address. "
+                                  "<a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
+    }
     panel_wifi_store(ssid, pass);
+    free(body);
     httpd_resp_send(r, "<p>Saved. The panel is restarting and will join that "
                        "network.", HTTPD_RESP_USE_STRLEN);
     /* Restarting is the honest way to change mode: tearing down an AP with a

@@ -1,8 +1,10 @@
 idf_component_register(
-    SRCS "mqtt_link.c"
+    SRCS "mqtt_link.c" "mqtt_link_server_line.c"
     INCLUDE_DIRS "include"
-    REQUIRES plug cap_control cap_tcp cap_keep cap_ident mbedtls
+    REQUIRES plug cap_control cap_tcp cap_keep cap_ident hex_text mbedtls
 )
+# The core reaches it by a weak name, which pulls nothing from an archive.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u cap_mqtt_server_line_keep")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="mqtt-link")
 
 # The build's fallback broker, identity, secret and cert name; a device provisioned into

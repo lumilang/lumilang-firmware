@@ -74,4 +74,8 @@ typedef enum {
  * else NULL; the string lives as long as the state. */
 cap_mqtt_state_t cap_mqtt_state(const char **why);
 
+/* The broker line of the panel's own setup page, `scheme://login:password@address#claim` (1.5): kept for the next boot, or
+ * false with no broker kept. `line` is changed. @req PROV-1 */
+bool cap_mqtt_server_line_keep(char *line);
+
 #endif

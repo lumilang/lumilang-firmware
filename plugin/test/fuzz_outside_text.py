@@ -56,11 +56,13 @@ TARGETS = {
                    [b"setup id=a w=320 h=240 bus=spi sig=1,2,3,4,5,6 pwr=1:1 out=led:1,2,3 wake=key:1:0",
                     b"setup ssid=Home%20Net pass=abcdefgh\nwifi Home%20Net secretpass1\nkeep set mqtt-link uri mqtt://host\nid",
                     b"ina226:touch:0x40:12:1000:1:2,pcf85063:touch:0x51:-", b"0x44:15:1,0x45:0:0", b"3:1,current_sign,-"]),
-    "wifi_form": ([PANEL_TEST / "fuzz_wifi_form.c", MAIN / "panel_wifi.c", HEX_TEXT / "hex_text.c", HOST / "platform" / "fake_httpd.c",
+    "wifi_form": ([PANEL_TEST / "fuzz_wifi_form.c", MAIN / "panel_wifi.c",
+                   ROOT / "plugin" / "plugins" / "mqtt-link" / "mqtt_link_server_line.c", HEX_TEXT / "hex_text.c", HOST / "platform" / "fake_httpd.c",
                    HOST / "platform" / "fake_wifi.c", HOST / "platform" / "fake_nvs.c", HOST / "core" / "host_shim.c",
-                   HOST / "core" / "host_tasks.c"],
-                  DOOR_INCLUDES,
-                  [b"ssid=Home+Net&pass=correct+horse", b"ssid=Caf%C3%A9&pass=a%26b%3Dc", b"pass=&ssid=x"]),
+                   HOST / "core" / "host_tasks.c", HOST / "fakes" / "fake_cap_keep.c"],
+                  DOOR_INCLUDES + [ROOT / "plugin" / "plugins" / "mqtt-link" / "include"],
+                  [b"ssid=Home+Net&pass=correct+horse", b"ssid=Caf%C3%A9&pass=a%26b%3Dc", b"pass=&ssid=x",
+                   b"ssid=Home&pass=correcthorse&server=mqtt://panel:s%40cret@192.168.1.10:1883%23claim"]),
 }
 ROUNDS = 3000   # mutations of each seed in a replay
 

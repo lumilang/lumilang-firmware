@@ -18,7 +18,7 @@
 
 #define MAX_URIS 8
 #define REPLY_MAX 1024
-#define BODY_MAX  512
+#define BODY_MAX  2048
 
 static httpd_uri_t s_uri[MAX_URIS];
 static int         s_nuri;
