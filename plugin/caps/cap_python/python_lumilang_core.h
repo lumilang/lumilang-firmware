@@ -12,6 +12,9 @@ extern const mp_obj_fun_builtin_var_t python_lumilang_set_obj, python_lumilang_e
 void python_literal_text(mp_obj_t value, vstr_t *out);
 /* python_vm.c: the bytes of the UTF-8 sequence at `at`, its code point in `point`; 0 for one cut short, overlong, a surrogate or past U+10FFFF. */
 size_t python_utf8_sequence(const byte *at, size_t left, uint32_t *point);
+/* python_vm.c: a device's bytes as a str, each byte that is not in whole UTF-8 as U+FFFD, never a UnicodeError;
+ * with `cut`, a sequence the end cuts short is dropped instead. */
+mp_obj_t python_device_text(const char *data, size_t length, bool cut);
 /* LumiLang's number functions, which lumilang.c defines (plugin/host/python_number_host.c on a host with no renderer): `second` is read by the two-argument ones.
  * Not in cap_python.h, which publishes what the capability provides. */
 float lumilang_python_number(cap_python_number_t function, float first, float second);

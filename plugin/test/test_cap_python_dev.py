@@ -121,6 +121,8 @@ class Server(http.server.BaseHTTPRequestHandler):
             return self.big()
         if self.path == "/api/states":
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
+        if self.path == "/latin":   # a Latin-1 header, as an older device sends one
+            return self.reply(200, b"", "text/plain; name=Z\xf6ne")
         if self.path == "/api/config":
             return self.reply(200, b'{"version": 1}', "application/json")
         if self.path == "/short":   # declares STATES bytes, sends 1000, closes
@@ -173,11 +175,13 @@ def start_ssdp_responders() -> None:
     listener.bind(("127.0.0.1", 0))
     second = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     second.bind(("127.0.0.1", 0))
+    third = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)   # a USN in Latin-1, not UTF-8
+    third.bind(("127.0.0.1", 0))
 
     def reply(room: str, port: int) -> bytes:
         return (f"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age = 1800\r\nEXT:\r\n"
                 f"LOCATION: http://127.0.0.1:{port}/xml/device_description.xml\r\nST: {SSDP_ZONE_PLAYER}\r\n"
-                + (f"USN: uuid:RINCON_{room}::{SSDP_ZONE_PLAYER}\r\n" if room else "") + "\r\n").encode()
+                + (f"USN: uuid:RINCON_{room}::{SSDP_ZONE_PLAYER}\r\n" if room else "") + "\r\n").encode("latin-1")
 
     crowd = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(32)]   # with `second`, one past the bound
     for member in crowd:
@@ -189,6 +193,7 @@ def start_ssdp_responders() -> None:
             if f"ST: {SSDP_ZONE_PLAYER}".encode() in datagram:
                 listener.sendto(reply("KITCHEN", 1400), sender)
                 second.sendto(reply("", 1401), sender)
+                third.sendto(reply("K\xdcCHE", 1402), sender)
             elif b"ST: ssdp:all" in datagram:
                 for port, member in enumerate([second, *crowd], start=2000):
                     member.sendto(reply("", port), sender)

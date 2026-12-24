@@ -14,6 +14,7 @@
 
 #include "cap_https.h"
 #include "python_dev.h"
+#include "python_lumilang_core.h"
 
 #define URL_MAX 1024u
 #define HEADER_TEXT_MAX 2048u
@@ -197,7 +198,7 @@ static void response_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destinatio
         long long length = self->job->reply.length;
         destination[0] = mp_obj_new_int(MP_SMALL_INT_FITS(length) ? (mp_int_t) length : -1);
     } else if (self->job && attribute == MP_QSTR_content_type) {
-        destination[0] = mp_obj_new_str(self->job->reply.content_type, strlen(self->job->reply.content_type));
+        destination[0] = python_device_text(self->job->reply.content_type, strlen(self->job->reply.content_type), false);
     }
 }
 

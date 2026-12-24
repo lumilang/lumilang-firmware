@@ -349,19 +349,23 @@ static void test_plain_text(void)
         "lumilang.set('a\\0b', 1)\n",
         "lumilang.set(**{'a\"b': 1})\n",
         "lumilang.set(k='a\\0b')\n",
-        "lumilang.set(str(b'\\xc8', 'utf-8'), 1)\n",
-        "lumilang.set(k=str(b'\\xc8', 'utf-8'))\n",
-        "lumilang.set(k=str(b'\\xe2\\x82', 'utf-8'))\n",         /* a sequence cut short */
         "lumilang.set(k=str(b'\\xc0\\xaf', 'utf-8'))\n",         /* a longer spelling than needed */
         "lumilang.set(k=str(b'\\xe0\\x80\\xaf', 'utf-8'))\n",
         "lumilang.set(k=str(b'\\xed\\xa0\\x80', 'utf-8'))\n",    /* a surrogate */
         "lumilang.set(k=str(b'\\xf4\\x90\\x80\\x80', 'utf-8'))\n",   /* past U+10FFFF */
-        "lumilang.set(k=str(b'\\x80', 'utf-8'))\n",
         "lumilang.emit('a\"b')\n",
         "lumilang.emit('a\\nb')\n",
+    };
+    /* Undecodable bytes stop at str() as a UnicodeError; the cases above reach the document build only past that check. */
+    static const char *const UNDECODABLE[] = {
+        "lumilang.set(str(b'\\xc8', 'utf-8'), 1)\n",
+        "lumilang.set(k=str(b'\\xe2\\x82', 'utf-8'))\n",   /* a sequence cut short */
+        "lumilang.set(k=str(b'\\x80', 'utf-8'))\n",
         "lumilang.emit(str(b'\\xc8', 'utf-8'), 1)\n",
     };
     int keys = s_state_count, emits = s_emit_count;
+    for (size_t script = 0; script < sizeof UNDECODABLE / sizeof UNDECODABLE[0]; script++)
+        check(!start(UNDECODABLE[script]) && strstr(cap_python_report(), "UnicodeError"), UNDECODABLE[script]);
     for (size_t script = 0; script < sizeof REFUSED / sizeof REFUSED[0]; script++)
         check(!start(REFUSED[script]) && strstr(cap_python_report(), "ValueError"), REFUSED[script]);
     check(s_state_count == keys && s_emit_count == emits, "and none of them writes or emits");

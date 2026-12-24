@@ -25,10 +25,10 @@ PLANTED = {
     "fine": ("import lumilang\nlumilang.on('go', lambda: lumilang.set(b=2))\nlumilang.set(a=1)\n", "ok"),
     "raises": ("import lumilang\nimport math\nlumilang.set(a=math.gcd(12, 18))\n", "raises"),
     "bound": ("import lumilang\nlumilang.set(a='x' * 2000)\n", "limit"),
-    "different": ("import lumilang\nlumilang.set(n=len('é'))\n", "differs"),
+    "different": ("import lumilang, math\nlumilang.set(n=str(math.sqrt(2)))\n", "differs"),
     "rejected": ("import lumilang\nraise ValueError('x')\n", "cpython"),
 }
-PLANTED_GOALS = {"fine": ("print(2 ** 10)\n", "pass"), "refused": ("import math\nprint(math.gcd(12, 18))\n", "refused"), "different": ("print(len('é'))\n", "different"),
+PLANTED_GOALS = {"fine": ("print(2 ** 10)\n", "pass"), "refused": ("import math\nprint(math.gcd(12, 18))\n", "refused"), "different": ("import math\nprint(math.sqrt(2))\n", "different"),
                  "app": ("import lumilang\nlumilang.set(a=1)\n", "pass")}
 STOPPING_GOALS = {"CPython rejects it": "raise ValueError('x')\n", "two runs differ": "import time\nprint(time.perf_counter_ns())\n"}
 CONSTRUCTS = {"str.upper": "ok", "str.zfill": "refused", "syntax:dict_order": "differs", "math.gcd": "refused"}

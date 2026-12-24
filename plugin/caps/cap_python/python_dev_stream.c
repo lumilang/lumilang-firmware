@@ -10,6 +10,7 @@
 #include "json_stream.h"
 #include "python_dev.h"
 #include "python_json.h"
+#include "python_lumilang_core.h"
 #include "xml_stream.h"
 
 #define STREAM_OPEN_MAX 4u      /* streams open at once in a session */
@@ -71,12 +72,12 @@ static void on_json(void *context, size_t path_index, const char *data, size_t l
 {
     stream_object_t *stream = context;
     bool text = truncated || json_stream_value_is_string(s_open[stream->slot].handle);
-    found(stream, path_index, text ? mp_obj_new_str(data, length) : (mp_obj_t) python_json_scalar(data, length), truncated);
+    found(stream, path_index, text ? python_device_text(data, length, truncated) : (mp_obj_t) python_json_scalar(data, length), truncated);
 }
 
 static void on_xml(void *context, size_t path_index, const char *data, size_t length, bool truncated)
 {
-    found(context, path_index, mp_obj_new_str(data, length), truncated);
+    found(context, path_index, python_device_text(data, length, truncated), truncated);
 }
 
 static const char *parsed_path(bool xml, size_t index, mp_obj_t object)

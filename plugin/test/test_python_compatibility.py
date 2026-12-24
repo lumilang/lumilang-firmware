@@ -21,7 +21,7 @@ import harness  # noqa: E402
 
 PROBES = Path(__file__).with_name("python_compatibility_probes.txt")
 RUNNER = Path(__file__).with_name("python_compatibility_runner.c")
-AGREE = {"00", "01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "13", "16", "19", "27", "28", "33", "44", "60", "61", "64"}   # on a 32-bit build, as a chip
+AGREE = {"00", "01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "13", "16", "19", "26", "27", "28", "33", "44", "60", "61", "64"}   # on a 32-bit build, as a chip
 WORD_SIZE = {"34"}   # struct.unpack("<I", ...) of 2^32-1: a 64-bit build holds it in a small int, a chip raises OverflowError
 
 

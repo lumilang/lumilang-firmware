@@ -28,6 +28,7 @@
 #define MICROPY_PY_STRUCT                       (1)   /* @req PLG-171 */
 #define MICROPY_PY_BUILTINS_REVERSED            (1)   /* @req PLG-171 */
 #define MICROPY_PY_BUILTINS_ENUMERATE           (1)   /* @req PLG-171 */
+#define MICROPY_PY_BUILTINS_STR_UNICODE         (1)   /* @req PLG-183: len, index and slice count characters, as CPython */
 #define MICROPY_PY_BUILTINS_DIR                 (1)   /* @req PLG-102: off at the minimum level since v1.29; scripts had it */
 #define MICROPY_PY_GC                           (0)
 #define MICROPY_PY_SYS                          (0)

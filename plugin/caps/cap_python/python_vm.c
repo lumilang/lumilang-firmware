@@ -112,6 +112,41 @@ size_t python_utf8_sequence(const byte *at, size_t left, uint32_t *point)
     return code < SHORTEST[follow] || code > 0x10FFFF || surrogate ? 0 : follow + 1;
 }
 
+/* The lead and continuation bytes at the end of `at` that a longer text would finish. */
+static bool cut_short(const byte *at, size_t left)
+{
+    size_t follow = at[0] >= 0xF0 ? 3 : at[0] >= 0xE0 ? 2 : 1;
+    if (at[0] < 0xC2 || at[0] > 0xF4 || left > follow) return false;
+    for (size_t taken = 1; taken < left; taken++) {
+        if ((at[taken] & 0xC0) != 0x80) return false;
+    }
+    return true;
+}
+
+/* @req PLG-183 */
+mp_obj_t python_device_text(const char *data, size_t length, bool cut)
+{
+    const byte *at = (const byte *) data;
+    vstr_t text;
+    vstr_init(&text, length + 1);
+    size_t plain = 0, used = 0;
+    uint32_t point;
+    while (used < length) {
+        size_t step = at[used] < 0x80 ? 1 : python_utf8_sequence(at + used, length - used, &point);
+        if (step) {
+            used += step;
+            continue;
+        }
+        vstr_add_strn(&text, data + plain, used - plain);
+        plain = used;
+        if (cut && cut_short(at + used, length - used)) break;
+        vstr_add_strn(&text, "\xEF\xBF\xBD", 3);   /* U+FFFD */
+        plain = ++used;
+    }
+    vstr_add_strn(&text, data + plain, used - plain);
+    return mp_obj_new_str_from_vstr(&text);
+}
+
 /* The screen's JSON holds a key and a verb as written and a string value escaped (PLG-120); its parser reads
  * neither a NUL nor bytes that are not whole UTF-8, and a str here may hold any. @req PLG-102 */
 static void require_screen_text(const char *text, size_t length, bool escaped)

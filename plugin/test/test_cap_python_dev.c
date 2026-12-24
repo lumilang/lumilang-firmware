@@ -609,8 +609,9 @@ static void case_http(void)
              "while True:\n    b = r.read(1024)\n    if not b:\n        break\n    size += len(b)\n    total = (total + sum(b)) %% 65521\n"
              "r.close()\nprint('got', size, total)\n"
              "r = lumilang.http.request('GET', 'http://user:pw-SECRET-2@127.0.0.1:%d/basic')\nprint('basic', r.status, r.read())\n"
-             "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'})\nprint('noauth', r.status)\nr.close()\n",
-             s_port, s_port, s_port);
+             "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'})\nprint('noauth', r.status)\nr.close()\n"
+             "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/latin')\nprint('kind', r.content_type)\nr.close()\n",
+             s_port, s_port, s_port, s_port);
     run_script("x1", source, NULL, 1, 60000);
     uint32_t total = 0;
     for (size_t index = 0; index < 5u * 1024u * 1024u; index++) total = (total + (uint8_t) ((index * 31 + 7) & 0xFF)) % 65521u;
@@ -621,6 +622,7 @@ static void case_http(void)
     ok(out_has(expected), "5 MB streamed through Response.read(1024) whole (%s)", expected);
     ok(out_has("basic 200 b'basic ok'"), "a URL's userinfo became Basic credentials");
     ok(out_has("noauth 401"), "without the bearer the server refuses: it checked the header");
+    ok(out_has("kind text/plain; name=Z\xef\xbf\xbdne\n"), "a header byte that is not UTF-8 reads as U+FFFD");
     ok(!any_event_has("tok-SECRET-1") && !any_event_has("pw-SECRET-2"), "no event carries a secret");
 }
 
@@ -824,7 +826,7 @@ static const char *STREAMS =
     "body = '/Envelope/Body/'\n"
     "print('transport', values(lumilang.xml.stream([body + 'GetTransportInfoResponse/CurrentTransportState']), '/fixture/AVTransport.GetTransportInfo.xml', 1))\n"
     "print('volume', values(lumilang.xml.stream([body + 'GetVolumeResponse/CurrentVolume']), '/fixture/RenderingControl.GetVolume.xml', 7))\n"
-    "print('zone', values(lumilang.xml.stream([body + '^/CurrentZoneName']), '/fixture/DeviceProperties.GetZoneAttributes.xml', 13) == ['Z\\xc3\\xb6ne 1'])\n"
+    "print('zone', values(lumilang.xml.stream([body + '^/CurrentZoneName']), '/fixture/DeviceProperties.GetZoneAttributes.xml', 13) == ['Z\\xf6ne 1'])\n"
     "print('fault', values(lumilang.xml.stream([body + 'Fault/detail/UPnPError/errorCode']), '/fixture/fault.SetVolume.xml', 64))\n"
     "print('services', len(values(lumilang.xml.stream(['/root/device/serviceList/service/controlURL']), '/fixture/device_description.xml', 64)))\n"
     "didl = values(lumilang.xml.stream([body + 'GetPositionInfoResponse/TrackMetaData'], scratch=4096), '/fixture/AVTransport.GetPositionInfo.xml', 37)[0]\n"
@@ -853,6 +855,13 @@ static const char *STREAMS =
     "short = lumilang.json.stream(['/a'], scratch=16)\n"
     "print('short', short.feed('{\"a\": \"' + 'x' * 40 + '\"}'))\n"
     "short.close()\n"
+    "def first(stream, text):\n"
+    "    found = stream.feed(text)\n"
+    "    stream.close()\n"
+    "    return found[0][1:]\n"
+    "print('cutoff', first(lumilang.json.stream(['/a'], scratch=16), '{\"a\": \"' + 'x' * 15 + '\\xf6\\xf6\"}'),\n"
+    "      first(lumilang.xml.stream(['/a'], scratch=16), '<a>' + 'x' * 15 + '\\u2588\\u2588</a>'))\n"
+    "print('latin', first(lumilang.json.stream(['/a']), b'{\"a\": \"Z\\xf6ne\\xe9\"}'), first(lumilang.xml.stream(['/a']), b'<a>Z\\xf6ne\\xe9</a>'))\n"
     "for grammar, text in (('json', '{\"a\":1,}'), ('json', '[' * 17), ('xml', '<a></b>'), ('xml', '<a>&nbsp;</a>')):\n"
     "    stream = (lumilang.json if grammar == 'json' else lumilang.xml).stream(['/a'])\n"
     "    try:\n"
@@ -893,6 +902,10 @@ static void case_stream(void)
        "the DIDL-Lite escaped inside a reply parses in a second stream; a repeated element answers per element");
     ok(out_has("big True 60000 59999 [60000, True]\n"), "a 2 MB JSON body, twice the session heap, streams to every value, typed");
     ok(out_has("short [(0, 'xxxxxxxxxxxxxxxx', True)]\n"), "a value past the scratch is its first bytes, flagged truncated");
+    ok(out_has("cutoff ('xxxxxxxxxxxxxxx', True) ('xxxxxxxxxxxxxxx', True)\n"),
+       "a character the scratch cuts in two is left out of the truncated value, not raised");
+    ok(out_has("latin ('Z\xef\xbf\xbdne\xef\xbf\xbd', False) ('Z\xef\xbf\xbdne\xef\xbf\xbd', False)\n"),
+       "a device's bytes that are not UTF-8 read as U+FFFD, the last one too");
     ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: the document is malformed by byte 17\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
@@ -1203,8 +1216,9 @@ static void case_ssdp(void)
                "    print(hit[0], '|' + hit[1] + '|')\n", NULL, 1, 3000);
     ok(!strcmp(c.done, "ok") && out_has("http://127.0.0.1:1400/xml/device_description.xml "
                                         "|uuid:RINCON_KITCHEN::urn:schemas-upnp-org:device:ZonePlayer:1|\n")
-           && out_has("http://127.0.0.1:1401/xml/device_description.xml ||\n"),
-       "search() lists both responders with their USNs (%s)", c.done_detail);
+           && out_has("http://127.0.0.1:1401/xml/device_description.xml ||\n")
+           && out_has("http://127.0.0.1:1402/xml/device_description.xml |uuid:RINCON_K\xef\xbf\xbd" "CHE::urn:schemas-upnp-org:device:ZonePlayer:1|\n"),
+       "search() lists every responder with its USN, a byte that is not UTF-8 as U+FFFD (%s)", c.done_detail);
     run_script("s2", "import lumilang\nprint(lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300))\n", NULL, 1, 3000);
     ok(!strcmp(c.done, "ok") && out_has("[]\n"), "a type nobody answers is [] (%s)", c.done_detail);
     run_script("s3", "import lumilang\nlumilang.ssdp.search('ssdp:all', 99)\n", NULL, 1, 3000);

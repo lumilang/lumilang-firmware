@@ -7,6 +7,7 @@
 
 #include "cap_ssdp.h"
 #include "cap_ssdp_python.h"
+#include "python_lumilang_core.h"
 #include "python_vm.h"
 
 #define SSDP_PYTHON_TARGET_MAX 128
@@ -25,8 +26,8 @@ static bool found(const char *location, const char *unique_service_name, void *d
         search->raised = frame.ret_val;
         return false;
     }
-    mp_obj_t pair[2] = { mp_obj_new_str(location, strlen(location)),
-                         mp_obj_new_str(unique_service_name, strlen(unique_service_name)) };
+    mp_obj_t pair[2] = { python_device_text(location, strlen(location), false),
+                         python_device_text(unique_service_name, strlen(unique_service_name), false) };
     mp_obj_list_append(search->list, mp_obj_new_tuple(2, pair));
     nlr_pop();
     size_t count;
