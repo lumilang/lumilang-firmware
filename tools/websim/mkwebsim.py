@@ -14,6 +14,8 @@ else - no server, no worker on the other end, no npm. It contains:
     render-2x.wasm the same with LUMILANG_DENSITY (lumilang.h): --density 2, which
                    render.wasm and its metered twin refuse. docs/'s "2x pixels"
                    switch fetches it; the virtual panel's bundle does not carry it.
+    render-2x-list.wasm  under `--list` alone: render-2x.wasm at 32-bit colour with the frame list (CAP-15), beside the
+                   painter and the shaders that draw it with WebGL2 (lumilang/frame_list/), copied to frame_list/.
     render.meter.wasm  the same module counting its own instructions
                    (tools/wasmsim/wasmmeter.py); docs.json's `meter` is its
                    calibration.
@@ -174,16 +176,15 @@ def build_meter(dest):
     return len(data)
 
 
-def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=False):
+def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=False, frame_list=False):
     """The real module, or - with `depth` - the full-colour-depth reference
     twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
     REF32_WASM_URL). Same build, same stripping, a different LV_COLOR_DEPTH
     (wasmsim.build_module()'s own `depth` argument)."""
     import wasmsim
     if rebuild:
-        wasmsim.build_module(mapfile=True, depth=depth, debug=debug, density=density, python=python)
-    suffix = (wasmsim.harness.depth_suffix(depth) + ("-2x" if density else "") + ("-debug" if debug else "")
-              + ("-py" if python else ""))
+        wasmsim.build_module(mapfile=True, depth=depth, debug=debug, density=density, python=python, frame_list=frame_list)
+    suffix = wasmsim.module_suffix(depth, "-2x" if density else "", debug, python, frame_list)
     src = wasmsim.BUILD / f"render{suffix}.wasm"
     if not src.exists():
         raise SystemExit(f"no module at {src} - drop --no-build, or run "
@@ -278,7 +279,22 @@ def published_variants(args):
     for name, left_out in (("2x", args.no_two_x), ("ref32", args.no_ref32)):
         if left_out:
             del variants[name]
+    if args.list:
+        variants["2x-list"] = {"density": True, "frame_list": True}
     return variants
+
+
+def place_list(future, out):
+    """render-2x-list.wasm and the browser files that draw its list into OUT, or none without --list."""
+    (out / "render-2x-list.wasm").unlink(missing_ok=True)
+    shutil.rmtree(out / "frame_list", ignore_errors=True)
+    if future is None:
+        return
+    shutil.copy2(future.result(), out / "render-2x-list.wasm")
+    (out / "frame_list").mkdir()
+    source = ROOT / "lumilang" / "frame_list"
+    for path in (source / "webgl" / "frame_list_painter.js", source / "shaders" / "frame_list.vert.glsl", source / "shaders" / "frame_list.frag.glsl"):
+        shutil.copy2(path, out / "frame_list" / path.name)
 
 
 def place_two_x(future, out):
@@ -304,6 +320,8 @@ def main():
                         help="skip the full-colour-depth reference module")
     parser.add_argument("--no-2x", dest="no_two_x", action="store_true",
                         help="skip render-2x.wasm, which only the docs site and its editor check load")
+    parser.add_argument("--list", action="store_true",
+                        help="also render-2x-list.wasm and frame_list/, for a page that draws with WebGL2 (CAP-15)")
     args = parser.parse_args()
     out = Path(args.out).resolve()
     if args.bundle is not None:
@@ -325,6 +343,7 @@ def main():
     shutil.copy2(wasmsim.BUILD / "render-py.ctx.json", out / "render.ctx.json")
     # Not in BUNDLE. A failure stops the publish. @req WEB-20
     two_x_bytes = place_two_x(built.get("2x"), out)
+    place_list(built.get("2x-list"), out)
     meter_bytes = build_meter(out / "render.meter.wasm")
     # Beside the site, never in it: pages copies OUT only (UI-65).
     debug = out.parent / f"{out.name}-debug"

@@ -41,6 +41,9 @@
 #include "png_write.h"
 #include "fb_format.h"
 #include "epd_frame.h"
+#if LUMILANG_FRAME_LIST
+#include "lumilang_frame_list.h"
+#endif
 #include "esp_timer.h"
 #if LUMILANG_DENSITY
 #endif
@@ -86,6 +89,9 @@ static lv_area_t s_dirty = { 0, 0, -1, -1 };
 /* The panel as RGB (--png, --raw) or as RGBA, a canvas ImageData's own layout (--fb). */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
+#if LUMILANG_FRAME_LIST
+    if (!frame_list_keeps())   /* the page draws the list: the CPU's frame holds its pieces alone */
+#endif
     fb_flush(s_cf, area, px, s_rgb, s_w, s_fb ? 4 : 3);
     bool none = s_dirty.x1 > s_dirty.x2;
     s_dirty.x1 = none ? area->x1 : LV_MIN(s_dirty.x1, area->x1);
@@ -142,6 +148,19 @@ static lumilang_icon_store_t s_icons;   /* lumilang's RAM store under host_icon_
 static int s_partial;
 static int s_band_lines = 40;   /* --band-lines: --partial's band height, 0 the whole frame */
 static int s_inv;               /* --inval: host_inval.inc */
+#if LUMILANG_FRAME_LIST
+static int s_listed, s_list_kept;   /* --list: this call's, and what the display was last told. @req CAP-15 */
+
+/* The display's draws go to the frame list or, after a call without --list, into its own frame again, the screen where it was. */
+static void list_follow(bool display_is_new)
+{
+    enum { MODE_OFF, MODE_KEPT };
+    if (s_listed != s_list_kept || (s_listed && display_is_new)) frame_list_start(s_listed ? MODE_KEPT : MODE_OFF, FRAME_TAKE_ALL);
+    s_list_kept = s_listed;
+}
+#else
+#define list_follow(display_is_new) ((void) 0)
+#endif
 static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
 static int s_resumed;      /* this call carried on the last one's tree and clock */
 static void *s_buf2;   /* --partial only: the second of two banded buffers */
@@ -534,6 +553,11 @@ static void usage(void)
         "                            frame, antialiasing off, drawn FULL, themed mono light)\n"
         "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
         "                            lumilang_fb_dirty(), not --raw or --png)\n"
+#if LUMILANG_FRAME_LIST
+        "              [--list]  (every draw into the frame list, read through\n"
+        "                            lumilang_frame_list_frame(); needs FULL,\n"
+        "                            so no --partial)\n"
+#endif
         "              [--board-loop]  (step the clock as panel/main/main.c's\n"
         "                            loop does, so a 33 ms refresh draws every\n"
         "                            33 ms rather than every third 16 ms step;\n"
@@ -718,6 +742,9 @@ typedef struct {
     int bracket_ms;
     int partial;
     int board_loop;
+#if LUMILANG_FRAME_LIST
+    int listed;
+#endif
     int fb;
     const char *color;   /* --color: fb_format.h */
     int resume;
@@ -795,6 +822,10 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--scale") && *i + 1 < argc) { s_scale = (float) atof(argv[++*i]); return 1; }
+    if (!strcmp(a, "--fb")) { o->fb = 1; return 1; }
+#if LUMILANG_FRAME_LIST
+    if (!strcmp(a, "--list")) { o->listed = 1; return 1; }
+#endif
 #if LUMILANG_EXACT_MOTION
     if (!strcmp(a, "--exact-motion")) { s_exact_motion = true; return 1; }
 #endif
@@ -926,7 +957,6 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--partial")) { o->partial = 1; return 1; }
     if (!strcmp(a, "--band-lines") && *i + 1 < argc) { s_band_lines = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--board-loop")) { o->board_loop = 1; return 1; }
-    if (!strcmp(a, "--fb")) { o->fb = 1; return 1; }
     if (!strcmp(a, "--color") && *i + 1 < argc) { o->color = argv[++*i]; return 1; }
     if (!strcmp(a, "--scroll") && *i + 1 < argc && o->n_scrolls < 8) {
         o->scrolls[o->n_scrolls++] = argv[++*i];
@@ -1618,11 +1648,13 @@ static void open_stage(render_opts_t *o, int w, int h)
 {
     s_resumed = s_resident && o->resume && s_disp && w == s_w && h == s_h;
     if (s_resumed) {
+        list_follow(false);
         s_tick_base_ms = esp_timer_get_time() / 1000;
         return;
     }
     if (s_resident) engine_reset();
     display_open(w, h, o->dpi);
+    list_follow(true);
     lumilang_set_seed(o->seed);
     mem_at("boot");
     host_clock_set_us(0);
@@ -2095,6 +2127,9 @@ static int render_cli(int argc, char **argv)
     if (s_epd) lumilang_theme_for_paper(s_ink);   /* main.c's theme_for_glass() */
     s_partial = o.partial && s_cf != LV_COLOR_FORMAT_I1 && !s_epd;   /* the e-paper board draws FULL, one whole frame */
     s_board_loop = o.board_loop;
+#if LUMILANG_FRAME_LIST
+    s_listed = o.listed;
+#endif
     s_fb = o.fb;
     s_icons = lumilang_icons_ram;
     s_icons.get = host_icon_get;

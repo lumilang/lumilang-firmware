@@ -1178,6 +1178,5 @@
 "tools/setupsession.js": ["tools/mksite.py"],
 "tools/shipcheck.py": ["tools/shipcheck.py"],
 "tools/wasmsim/wasm_noplug.c": ["tools/shipcheck.py"],
-"tools/wasmsim/wasmrun.c": ["tools/shipcheck.py"],
-"tools/webgl-poc/shape_sink.c": ["tools/shipcheck.py"]
+"tools/wasmsim/wasmrun.c": ["tools/shipcheck.py"]
 }}
