@@ -1006,6 +1006,33 @@ def test_a_class_gets_its_own_image():
             check_board_image(hidden)
 
 
+def test_the_install_site_offers_every_published_image():
+    """WEB-39: lumilang.ai's site (`--every-image`) is refused without a first flash for every published chip and class, and
+    release-image.yml builds every one of them and its chip's probe on every run, so no run's site is S3 alone."""
+    published_targets = sorted(name for name, target in json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"].items()
+                               if target.get("publish") in ("chip", "class"))
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t))
+        (root / "firmware" / "probe-esp32s3.bin").write_bytes(app_image(project="probe"))
+        refused = subprocess.run([sys.executable, str(MKSITE), str(root), "--every-image"], capture_output=True, text=True)
+        check("a site with the S3 image alone is refused", refused.returncode != 0 and "esp32c3-4mb" in refused.stderr
+              and "esp32s3," not in refused.stderr, refused.stderr.strip()[-300:])
+        plain = subprocess.run([sys.executable, str(MKSITE), str(root), "--no-board-pages"], capture_output=True, text=True)
+        owner = (root / "install" / "index.html").read_text() if plain.returncode == 0 else ""
+        check("--no-board-pages writes no page per board, and the owner page links none", plain.returncode == 0
+              and not (root / "boards").exists() and '"boardPages": false' in owner, plain.stderr.strip()[-300:])
+        firmware = Path(t) / "every"
+        for name in published_targets:
+            (firmware / f"first-{name}").mkdir(parents=True)
+        check("every published target's first flash is enough", mksite.missing_first_flashes(firmware) == [])
+    workflow = (ROOT / ".github" / "workflows" / "release-image.yml").read_text()
+    images = json.loads(re.search(r"image: (\[[^\]]*\])", workflow).group(1))
+    chips = json.loads(re.search(r"chip: (\[[^\]]*\])", workflow).group(1))
+    check("release-image.yml builds every published target on every run", sorted(images) == published_targets, images)
+    check("and the probe of each of their chips", sorted(chips) == sorted({mksite.chip_of(name) for name in published_targets}), chips)
+    check("and its install page asks for every image, with no page per board", "--every-image --no-board-pages" in workflow)
+
+
 def part_paths(hidden, board_id):
     """Every part path the manifest of a board would write; none when it has no manifest."""
     manifest = hidden / f"install-{board_id}.json"
@@ -1596,7 +1623,7 @@ def main():
     share = tempfile.TemporaryDirectory()   # the tree-only half of each mksite.py run, made once (derived_cache.shared, CI-42)
     os.environ.setdefault("TREE_SHARE", share.name)
     os.environ.pop(mksite.SIGNING_KEY_VARIABLE, None)   # a lab's own key would sign every fixture; the tests that sign bring a throwaway one
-    for test in (test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
+    for test in (test_the_install_site_offers_every_published_image, test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_an_unturned_glass_shown_turned_sends_its_shown_rotation,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
