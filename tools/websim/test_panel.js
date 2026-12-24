@@ -172,6 +172,39 @@ t.take("lumilang/emit");
 t.send("lumilang/patch", "[1]");
 check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "a patch that is not an object is refused");
 
+/* @req PLG-151 - each sender's values on dn/lumilang/state/<name> stand beside the state, a patch and a new document. */
+const GARDEN = JSON.stringify({ lumilang: 1, id: "garden", root: { type: "col", width: "fill", height: "fill",
+    children: [["level", "{level}"], ["temp", "{garden.temp}"], ["rain", "{roof.rain}"]].map(([id, text]) => ({ type: "label", id, text })) } });
+const senders = fakeTransport(), garden = await startPanel({ module, transport: senders, id: "garden", display: GEO });
+async function reads(want, what) {
+    await garden.frame(50);
+    const nodes = garden.tree(), got = ["level", "temp", "rain"].map((id) => nodes.find((node) => node.name === id)?.text || "-").join();
+    check(got === want, `${what} (${got}, want ${want})`);
+}
+senders.send("lumilang/state/garden", '{"temp":21}');
+senders.send("lumilang/doc", GARDEN);
+senders.send("lumilang/state", '{"level":40}');
+senders.send("lumilang/state/roof", '{"rain":3}');
+await reads("40,21,3", "two senders and the state fill one document, whichever came first");
+senders.send("lumilang/state/garden", '{"temp":22}');
+await reads("40,22,3", "a sender replaces its own values alone");
+senders.send("lumilang/state", '{"level":50}');
+senders.send("lumilang/patch", '{"level":60}');
+senders.send("lumilang/doc", GARDEN + " ");
+await reads("60,22,3", "a state, a patch and a new document keep every sender's values");
+senders.take("lumilang/report");
+for (const [name, text] of [["g", "{}"], ["Roof", "{}"], ["a".repeat(17), "{}"], ["garden", JSON.stringify({ temp: "x".repeat(2048) })], ["garden", "[1]"]])
+    senders.send(`lumilang/state/${name}`, text);
+for (let place = 0; place < 7; place++) senders.send(`lumilang/state/room_${place}`, '{"on":1}');
+const whys = senders.take("lumilang/report").map((sent) => JSON.parse(sent.text)).map((report) => `${report.what}:${report.why}`).join(" ");
+check(whys === `state/g:name state/Roof:name state/${"a".repeat(17)}:name state/garden:too_large state/garden:parse state/room_6:too_many`,
+    `a bad name, a long message, no object and a ninth sender are refused by name (${whys})`);
+senders.send("lumilang/state/roof", "");
+await garden.frame(50);
+check(!String(garden.tree().find((node) => node.name === "rain")?.text ?? "").includes("3"), "an empty message removes a sender's values");
+await reads("60,22," + (garden.tree().find((node) => node.name === "rain")?.text || "-"), "and leaves the others");
+garden.close();
+
 /* @req WEB-17 - pointer moves faster than frames coalesce as the board's do: the drag is where the finger is at lift. */
 const SPIN = JSON.stringify({ lumilang: 1, id: "spin", root: { type: "box", id: "stage", width: "fill", height: "fill",
     drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -3600, max: 3600, step: 1, direction: "to-right", travel: "100mm" } },

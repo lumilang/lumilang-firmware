@@ -10,6 +10,8 @@ const RETAINED = { qos: 1, retain: true };
 const REPORT = { qos: 0, retain: true };
 const LIVE = { qos: 0, retain: false };
 const enc = new TextEncoder();
+/* lumilang_remote.c's SOURCE_LEAF, SOURCES_MAX, SOURCE_BYTES_MAX and source_name_ok(). @req PLG-151 */
+const SOURCE_LEAF = "lumilang/state/", SOURCES_MAX = 8, SOURCE_BYTES_MAX = 2048, SOURCE_NAME = /^(?!g$)[a-z][a-z0-9_]{0,15}$/;
 
 /* A panel the size of the window, in CSS pixels, which are 96 to the inch. */
 export function viewport(win = globalThis) {
@@ -53,6 +55,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     /* Each document's provider's icon store, and whether an icon arrived after the tree on the glass was built. @req UI-85 */
     const iconsFor = new WeakMap();
     let stale = false;
+    const sources = new Map();   // name -> its values as state keys, `<name>.<key>`. @req PLG-151
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
 
     /* JSON that `ok` accepts, or undefined after the refusal glass reports. */
@@ -75,9 +78,21 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
     }
 
+    /* on_source(): a sender's values replace its own and nobody else's; "" removes them. */
+    function sourceState(name, text) {
+        const what = `state/${name}`, bytes = enc.encode(text).length;
+        const why = !SOURCE_NAME.test(name) ? "name" : bytes > SOURCE_BYTES_MAX ? "too_large"
+            : text && !sources.has(name) && sources.size === SOURCES_MAX ? "too_many" : "";
+        if (why) return say("lumilang/report", { t: "refused", what, why, bytes }, REPORT);
+        const values = parsed(what, text, (x) => typeof x === "object" && !Array.isArray(x));
+        if (values) sources.set(name, Object.fromEntries(Object.entries(values).map(([key, value]) => [`${name}.${key}`, value])));
+        else if (values === null) sources.delete(name);
+    }
+
     /* lumilang_remote.c: doc and state replace, and "" is a cleared retain. */
     function onMessage(leaf, text) {
         if (leaf === "lumilang/patch") return patchState(text);
+        if (leaf.startsWith(SOURCE_LEAF)) return sourceState(leaf.slice(SOURCE_LEAF.length), text);
         if (leaf === "lumilang/doc") {
             doc = text ? enc.encode(text) : null;   // into the live tree, as a board takes it: scroll survives (HA-2)
             const icons = text && iconsOf(text, fetcher);
@@ -143,7 +158,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
             "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--color", format, "--tick", String(Math.round(ms)),
             "--doc", "/doc.lumi.json", ...(icons?.args ?? [])];
-        if (state) args.push("--state", JSON.stringify(state));
+        if (state || sources.size) args.push("--state", JSON.stringify(Object.assign({}, state, ...sources.values())));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
         const time = JSON.stringify(timeGlobals(clock(), zone));
