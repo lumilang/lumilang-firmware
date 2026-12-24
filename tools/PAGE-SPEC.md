@@ -95,7 +95,7 @@ Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 
 
 ## 4. Web Serial
 
-`requestPort`, `getPorts`, `open({baudRate:115200,bufferSize:8192})`, `setSignals`, `close`; events `disconnect` (accelerator only) and `connect` (only while link is gone). Read failure is the loss signal. The port signature is `vendor:product`; two Espressif products (0x303a) are the same device, since native USB changes product id on reset. The signature is kept in sessionStorage `LumiLang:port-sig`. The ordinary pulse is DTR=0/RTS=0, RTS=1, hold, RTS=0. The fallback sequence is eight signal steps ending EN released, IO0 high. An adapter whose resets did nothing is remembered under `LumiLang:noreset` and cleared when a reset is seen to work. All signal refusals are logged once. During a write the page does not hold the port; `disconnect` then reports "interrupted" (writing) or "unplugged" (before).
+Firefox gets the browser card with its own reason (`page.browser.firefox`, display-fleet#548): its Web Serial fails esptool's reset and sync. `requestPort`, `getPorts`, `open({baudRate:115200,bufferSize:8192})`, `setSignals`, `close`; events `disconnect` (accelerator only) and `connect` (only while link is gone). Read failure is the loss signal. The port signature is `vendor:product`; two Espressif products (0x303a) are the same device, since native USB changes product id on reset. The signature is kept in sessionStorage `LumiLang:port-sig`. The ordinary pulse is DTR=0/RTS=0, RTS=1, hold, RTS=0. The fallback sequence is eight signal steps ending EN released, IO0 high. An adapter whose resets did nothing is remembered under `LumiLang:noreset` and cleared when a reset is seen to work. All signal refusals are logged once. During a write the page does not hold the port; `disconnect` then reports "interrupted" (writing) or "unplugged" (before).
 
 ## 5. esptool-js 0.7.0 and write plans
 
@@ -103,23 +103,25 @@ Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 
 
 | Plan | Parts | Erase | Settings |
 |---|---|---|---|
-| Install, board named | board's own class (largest `flashMb` <= measured, PSRAM mode fits) plus NVS image part | erase-all | replaced |
-| Install, tested board, room for both | `first-manifest` build in the same panel directory, no NVS | erase-all | erased |
-| Install, tested, no room | probe alone, then the panel (second write, same confirmation) | erase-all | erased |
+| Install, board named | board's own class (largest `flashMb` <= measured, PSRAM mode fits) plus NVS image part | data partitions | replaced |
+| Install, tested board, room for both | `first-manifest` build in the same panel directory, no NVS | data partitions | erased |
+| Install, tested, no room | probe alone, then the panel (second write, same confirmation) | data partitions | erased |
 | Detect, probe not answering | largest first build <= flash, else probe alone | none | kept if combined, else replaced |
 | Update | panel parts that fit an app slot or otadata only; refused if any part overlaps NVS or a data partition, or the build has no table, or the board's own table (read at 0x8000) differs from the build's or cannot be read (card: full install, erases settings) | none | kept |
 
-A wrong chip, no fitting image or a build with no NVS slot writes nothing. The erase checkbox is debug-only (§14). esptool-js, esp-web-tools and `yaml` come from the site's `third-party/` at their pins (`tools/deps/`); each page's policy runs only those and its own inline scripts (SEC-34).
+"Data partitions": every data partition of the build's table that no part covers whole is written blank (0xff) in the same write, app slots are left as they are; a build with no table, or a part covering a data partition in part, falls back to erase-all. A wrong chip, no fitting image or a build with no NVS slot writes nothing. The erase checkbox is debug-only (§14). esptool-js, esp-web-tools and `yaml` come from the site's `third-party/` at their pins (`tools/deps/`); each page's policy runs only those and its own inline scripts (SEC-34).
 
 ## 6. Manifests
 
-`panel-manifest.json`, `panel-dev-manifest.json`, `probe-manifest.json`, `first-manifest.json`: `{name, version, new_install_prompt_erase:true, new_install_improv_wait_time:0, builds[]}`. `install-<id>[-dev].json` adds `classes[]`. Build: `{chipFamily, parts[{path,offset,bytes}], nvs{offset,size,refused?}, table[{label,type,subtype,offset,size}], class?, flashMb, psram[], flash?}`. No hashes (size only). The page picks by chip, then measured flash, then PSRAM; the board file's `mcu.image_class` breaks ties.
+`panel-manifest.json`, `panel-dev-manifest.json`, `probe-manifest.json`, `first-manifest.json`: `{name, version, new_install_prompt_erase:true, new_install_improv_wait_time:0, builds[]}`. `install-<id>[-dev].json` adds `classes[]`. Build: `{chipFamily, parts[{path,offset,bytes,sha256}], nvs{offset,size,refused?}, table[{label,type,subtype,offset,size}], class?, flashMb, psram[], flash?}`. Every part carries its sha256; a download whose size or sha256 differs is refused before any write and not retried (`flash.download.hash`). The page picks by chip, then measured flash, then PSRAM; the board file's `mcu.image_class` breaks ties.
 
 ## 7. Probe protocol
 
 Lines end `\n`; JSON lines have `t`. Page sends: `!sync`, `hello`, `fingerprint <section>`, `lamp map ...`, step commands, `@<seq> <answer>`, `setup ...`, `boot panel`, `id`, `proof`, `screen ...`. Receives: `state{phase,asking,safe_mode}`, `ask{id,seq,q,opts}`, `hello{fwk,build,fw}`, `fp`, `board`, `panel`, `confirm`, `screen`, `err`. A `!sync` repeats the open question and is never an answer. A probe stopped on a question answers `hello` with `not one of the options`. Older probes answer `unknown command` (page treats as unsupported). Setup passwords are masked in the log.
 
 ## 8. API (all `credentials:omit`, CORS; no service means local pick only)
+
+`--identify-api` is an https origin or a path on the page's own origin (`/api/setup` on lumilang.ai). Every setup line the service sends (candidate or step) passes the panel's own grammar (`BoardSetup.parseLine`) whole, or none of it reaches the board (SEC-33). `--owner-page` names the owner page; a `#t=` link that opens the flashing page goes there.
 
 - `GET /v1/boards?fields=index` revalidated by ETag; `GET /v1/health` gives `{ok,decay}`.
 - `POST /v1/boards/{id}/setup` `{client:{kind:'page'}}` gives `{setup,source,experimental}`.

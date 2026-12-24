@@ -16,7 +16,7 @@ const {BOARD, STRONG, plain, inBox, asked} = require('./test_page_fp');
 
 const askStep = () => ({kind: 'ask', id: 'ask.touch', question_key: 'step.ask.touch', options: ['yes', 'no'], answer: 'touch', why: 'LEAK-service-text'});
 const MAP = 'lamp map id=dlc35010r ctrl=ST7789 bus=spi sig=14,13,12,15,2,-1,21';
-const touchStep = (extra = {}) => Object.assign({kind: 'touch', commands: ['lamp map clear', MAP, 'touch spi cs=33'], board: 'dlc35010r', line: 'L-b', why: 'the line declares a touch part'}, extra);
+const touchStep = (extra = {}) => Object.assign({kind: 'touch', commands: ['lamp map clear', MAP, 'touch spi cs=33'], board: 'dlc35010r', line: 'id=dlc35010r', why: 'the line declares a touch part'}, extra);
 const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Tap the green square.', 'Touch was not confirmed', 'Try again', 'Touch could not be checked on this board.', 'Confirming needs a passed touch test'],
                    ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Tippe auf das grüne Quadrat.', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen', 'Touch ließ sich auf diesem Board nicht prüfen.', 'Bestätigen braucht einen bestandenen Touch-Test']];
 const failed = hits => ({t: 'touch', bus: 'spi', outcome: 'failed', cause: null, cs: 33, hits: TOUCH_PASSED.hits.slice(0, hits)});
@@ -109,7 +109,7 @@ async function orientationScenarios({check, scenario}) {
 // @req WEB-77 - the clue in the question and the two cards that refuse to go on.
 async function clueScenarios({check, scenario}) {
   const CLUE = {address: '15', id: 'b6', family: 'CST816', could_be: ['CST816', 'CST820', 'CST716'], sure: 'id_read', shared: false};
-  const issueStep = (issue, answered, presence, found = [CLUE]) => ({kind: 'touch_issue', issue, answered, board: 'dlc35010r', line: 'L-b', why: 'x', measured: {presence, pair: [19, 45], found}});
+  const issueStep = (issue, answered, presence, found = [CLUE]) => ({kind: 'touch_issue', issue, answered, board: 'dlc35010r', line: 'id=dlc35010r', why: 'x', measured: {presence, pair: [19, 45], found}});
 
   await scenario('the touch question shows what the scan found as a clue in both languages, never as an identification, and drops service text outside the safe set (WEB-77)', async function clues() {
     for (const [language, row, caution] of [['en-US', 'Address 0x15 could be CST816, CST820, CST716.', 'is not certain'], ['de-DE', 'Adresse 0x15 könnte CST816, CST820, CST716 sein.', 'ist aber nicht sicher']]) {

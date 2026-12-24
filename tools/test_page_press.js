@@ -31,7 +31,7 @@ module.exports = async function pressScenarios({check, scenario, PARTS}) {
     const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[16]}, LEGACY);
     const write = page.writes[0];
     check(!/id="flashUse"/.test(page.$('banner').innerHTML) && !asking(page), 'no second question: ' + asked(page));
-    check(page.writes.length === 1 && write.eraseAll === true && write.addresses.includes(NVS_START), 'the write started: erase-all, the settings area written: ' + write.addresses);
+    check(page.writes.length === 1 && write.eraseAll === false && write.addresses.includes(NVS_START), 'the write started: the settings area written, no whole-chip erase (WEB-39): ' + write.addresses);
     const update = await connectedForBoard(false, {chip: 'ESP32-S3', flashId: FLASH_ID[16]}, PARTS);
     check(update.writes.length === 1 && update.writes[0].eraseAll === false && !touchesSettings(update.writes[0]) && !asking(update), 'Update starts too, and leaves the settings alone');
   });

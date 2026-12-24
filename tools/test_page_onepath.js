@@ -10,7 +10,7 @@ const {BOARD} = require('./test_page_fp');
 const {panelDoor, inOrder, writtenWifi} = require('./test_page_probefirst');
 
 const SSID = 'Owner Net 5', PASS = 'not-a-real-pass-7K';
-const CANDIDATE = {board: 'esp32-4848s040c', line: 'L-c', why: 'bench sample', source: 'builtin'};
+const CANDIDATE = {board: 'esp32-4848s040c', line: 'id=esp32-4848s040c', why: 'bench sample', source: 'builtin'};
 const BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-dev'}, 'panel-ota-esp32s3.bin'];
 const FLASH_16_MB = {chip: 'ESP32-S3', flashId: 0x1840ef};
 

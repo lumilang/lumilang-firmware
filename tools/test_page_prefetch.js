@@ -70,6 +70,15 @@ module.exports = async function prefetchScenarios({check, scenario}) {
     check(attempts.length === 1 && untouched && /bootloader-8mb\.bin is 7 bytes, not the \d+ the page expects\. Nothing was changed/.test(text), text);
   });
 
+  await scenario('a part whose bytes are not the published ones (same size, another sha256) is refused before any write and not retried (WEB-39)', async function hash() {
+    const {untouched, text, attempts} = await run({reply: name => (name === FIRST ? {flip: true} : null)});
+    check(attempts.length === 1 && untouched && /bootloader-8mb\.bin is not the one this page published \(its checksum differs\)\. Nothing was changed/.test(text), text);
+    const german = await run({language: 'de', reply: name => (name === FIRST ? {flip: true} : null)});
+    check(german.untouched && /ist nicht die, die diese Seite veröffentlicht hat/.test(german.text), german.text);
+    const fine = await run({});
+    check(fine.page.writes.length === 1, 'the published bytes pass: ' + fine.page.writes.length);
+  });
+
   await scenario('a set larger than the memory cap is refused before it is downloaded', async function cap() {
     const {page, untouched, text} = await run({rom: {partBytes: 12 * MEGABYTE}});
     check(page.parts.length === 0 && untouched && /more than this page holds in memory \(32 MB\)/.test(text), page.parts.length + ' ' + text);

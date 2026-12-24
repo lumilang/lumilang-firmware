@@ -413,7 +413,7 @@ def('Stop on a design made for another board sends nothing more and says so (WEB
 
 // @req WEB-16
 def('a typed broker that is not mqtt:// or an account with a space is refused before anything is kept (WEB-16)', async () => {
-  for (const [uri, account, said] of [['http://10.0.0.2:1883', 'kitchen', /^Fill in a broker address starting mqtt:\/\//], ['mqtt://10.0.0.2:1883', 'two words', /^Fill in the broker account, one word/]]) {
+  for (const [uri, account, said] of [['http://10.0.0.2:1883', 'kitchen', /^Fill in a plain broker address starting mqtt:\/\//], ['mqtt://10.0.0.2:1883', 'two words', /^Fill in the broker account, one word/]]) {
     const panelPage = await page({wpass: WIFI_PW});
     await panelPage.install('install');
     await panelPage.clock.advance(12000);

@@ -662,9 +662,9 @@ scenario('a service unreachable at load: Pick only, nothing sent, and the setup 
 
 const CANDIDATES = '/v1/setups/s1/candidates';
 const asked = P => sent(P).filter(r => r.url === API + CANDIDATES).map(r => JSON.parse(r.body));
-const THREE = [{board: 'nm-epd-420', line: 'L-a', why: 'same silicon and pins', source: 'verified'},
-               {board: 'dlc35010r', line: 'L-b', why: 'pins agree', source: 'learned'},
-               {board: 'esp32-4848s040c', line: 'L-c', why: 'bench sample', source: 'builtin'}];
+const THREE = [{board: 'nm-epd-420', line: 'id=nm-epd-420', why: 'same silicon and pins', source: 'verified'},
+               {board: 'dlc35010r', line: 'id=dlc35010r', why: 'pins agree', source: 'learned'},
+               {board: 'esp32-4848s040c', line: 'id=esp32-4848s040c', why: 'bench sample', source: 'builtin'}];
 const LAMP_QUESTION = {id: 'lamp.lit', text: 'Is it lit? On an IPS panel a faint grey glow counts (the service).',
                 options: [{value: 'lit', label: 'Lit'}, {value: 'dark', label: 'Dark'}]};
 const SCAN = {kind: 'scan', commands: ['i2cscan 8 18', 'i2cscan 18 17'], why: 'the pairs boards on this chip use'};
@@ -846,7 +846,7 @@ function cardOffers(page, expectInstall, ways, what) {
 }
 // @req WEB-34
 scenario('the loop: the lamp question and an e-paper confirm are the page’s own words in both languages, never the service’s English', async function epaperWords() {
-  const EPAPER = {kind: 'confirm', board: 'nm-epd-420', line: 'L-a', note: 'epaper_untested', why: 'the probe has no e-paper driver, so the screen is checked after the install'};
+  const EPAPER = {kind: 'confirm', board: 'nm-epd-420', line: 'id=nm-epd-420', note: 'epaper_untested', why: 'the probe has no e-paper driver, so the screen is checked after the install'};
   for (const [language, lamp, note] of [['en', ['The probe shows the screen white.', 'like the bar below?'], 'This probe cannot test e-paper screens yet. Check the picture on the screen yourself after install.'],
     ['de-DE', ['Die Probe zeigt den Bildschirm weiß an.', 'wie der Balken unten?'], 'Diese Probe kann E-Paper-Displays noch nicht testen. Prüfe das Bild nach der Installation selbst.']]) {
     const asking = await detected({identify: true, steps: probeSteps(), page: {lang: language}, svc: fpSession.service({candidates: [THREE[0]], steps: [Object.assign({}, LAMP)]})});
@@ -945,11 +945,11 @@ scenario('the loop: kept on the glass is posted and ends it; "Not this one" is p
   const P = await detected({identify: true, svc: fpSession.service({candidates: THREE})});
   P.click('fpNo');
   await P.clock.advance(10);
-  check(JSON.stringify(asked(P)[1].attempts) === '[{"line":"L-a","verdict":"cancelled","reason":"user"}]', 'declined: ' + JSON.stringify(asked(P)[1].attempts));
+  check(JSON.stringify(asked(P)[1].attempts) === '[{"line":"id=nm-epd-420","verdict":"cancelled","reason":"user"}]', 'declined: ' + JSON.stringify(asked(P)[1].attempts));
   check(shows(P, 'dlc35010r'), 'and the second is next');
   await installJudged(P, {state: 'kept', input: 'touch'});
   const last = asked(P).slice(-1)[0] || {};
-  check(JSON.stringify(last.attempts) === '[{"line":"L-b","verdict":"kept","observations":[{"kind":"touch.answering","value":true,"origin":"measured"}]}]', 'kept by touch, posted with what it measured: ' + JSON.stringify(last.attempts));
+  check(JSON.stringify(last.attempts) === '[{"line":"id=dlc35010r","verdict":"kept","observations":[{"kind":"touch.answering","value":true,"origin":"measured"}]}]', 'kept by touch, posted with what it measured: ' + JSON.stringify(last.attempts));
   check(!shows(P, 'esp32-4848s040c') && P.$('fpConfirm').innerHTML.includes('Kept:'), 'and the loop ends there');
 });
 
@@ -1661,8 +1661,8 @@ scenario('a detected board whose panel the first flash already wrote starts with
   const setups = page.sim.sent.filter(line => line.startsWith('setup '));
   check(page.sim.sent.includes('boot panel') && page.writes.length === 1, 'the panel is started, not written again: ' + page.sim.sent.slice(-4).join(' | '));
   check(setups.length === 1 && setups[0].startsWith('setup mac=' + page.sim.mac + ' ' + THREE[2].line), 'and the candidate’s line goes to it: ' + setups.join(' | '));
-  check(/The panel software is already on the board/.test(page.$('boardPick').innerHTML) && !/Already installed/.test(page.$('boardPick').innerHTML) && /Detected/.test(page.$('boardList').innerHTML) &&
-        page.$('boardList').innerHTML.includes('aria-pressed="true" data-pick="esp32-4848s040c"'), 'the board lands in the list selected and badged Detected, its card open');
+  check(/The panel software is already on the board/.test(page.$('boardPick').innerHTML) && !/Already installed/.test(page.$('boardPick').innerHTML) && /Recognised/.test(page.$('boardList').innerHTML) &&
+        page.$('boardList').innerHTML.includes('aria-pressed="true" data-pick="esp32-4848s040c"'), 'the board lands in the list selected and badged Recognised, its card open');
 });
 
 // @req WEB-39
@@ -1679,7 +1679,7 @@ scenario('after a combined first flash the passed candidate says Apply the setti
   check(card.includes('>Apply the settings and check the screen<') && card.includes('nothing is flashed again') && card.includes('The panel software is already on the board.') && !/install/i.test(card), 'the card: ' + card);
   page.click('fpUse');
   await page.clock.advance(1000);
-  check(page.progress() === 'The board restarts into the panel software.' && !/install/i.test(page.progress()), 'the progress after the press: ' + page.progress());
+  check(page.progress() === 'Your board restarts as a panel.' && !/install/i.test(page.progress()), 'the progress after the press: ' + page.progress());
 });
 
 scenario('after a combined first flash the German card, press and progress hold no English (WEB-39)', async function applyGerman() {
@@ -1690,7 +1690,7 @@ scenario('after a combined first flash the German card, press and progress hold 
   page.click('fpUse');
   await page.clock.advance(1000);
   const text = shown().replace(new RegExp('<[^>]*>', 'g'), ' ');
-  check(page.progress() === 'Das Board startet in die Panel-Software neu.' && page.$('boardPick').innerHTML.includes('Die Panel-Software ist schon auf dem Board') && !ENGLISH.test(text), 'German after the press: ' + text);
+  check(page.progress() === 'Dein Board startet als Panel neu.' && page.$('boardPick').innerHTML.includes('Die Panel-Software ist schon auf dem Board') && !ENGLISH.test(text), 'German after the press: ' + text);
 });
 
 scenario('with no panel beside the probe the passed candidate keeps Install and shows no consequence line of the apply case (WEB-39)', async function installWording() {
@@ -1761,7 +1761,7 @@ scenario('a panel that never keeps its settings is sent them three times at most
 // @req WEB-35
 scenario('a candidate the page has no configuration to install for says so and offers the list; nothing is written or sent (WEB-35)', async function noImage() {
   const page = await detectPage({builds: FIRST_BUILDS, rom: {chip: 'ESP32-S3', flashId: 0x1740ef},
-    probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true}, service: fpSession.service({candidates: [{board: 'adafruit_35_featherwing', line: 'L-x', why: 'pins agree', source: 'builtin'}]})});
+    probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true}, service: fpSession.service({candidates: [{board: 'adafruit_35_featherwing', line: 'id=adafruit_35_featherwing', why: 'pins agree', source: 'builtin'}]})});
   await page.install('probe');
   page.sim.helloSilent = false;
   await page.clock.advance(20000);
@@ -1909,8 +1909,8 @@ scenario('a restart on another board carries nothing', async function restartOth
 
 // @req WEB-34: no candidate's pins are driven until the person agrees to try that board.
 const SHORTLIST = (rank, score, i2c) => "the probe's shortlist, rank " + rank + ' (score ' + score + ', pin inventory); I2C evidence ' + i2c;
-const WEAK = {board: 'nm-epd-420', line: 'L-a', why: SHORTLIST(1, 6, 0), source: 'shortlist'};
-const STRONG = {board: 'dlc35010r', line: 'L-b', why: SHORTLIST(2, 5, 3), source: 'shortlist'};
+const WEAK = {board: 'nm-epd-420', line: 'id=nm-epd-420', why: SHORTLIST(1, 6, 0), source: 'shortlist'};
+const STRONG = {board: 'dlc35010r', line: 'id=dlc35010r', why: SHORTLIST(2, 5, 3), source: 'shortlist'};
 const SIGNED = (board, signature) => ({kind: 'lamp', commands: ['lamp map clear', 'lamp map id=' + board + ' ctrl=SSD1683 bus=spi sig=' + signature, 'lamp white=1 hold=20000'],
                                  question: LAMP_QUESTION, why: board + ' drawn white with its own pins'});
 const DRIVES = /^(lamp|draw|step|touchrst|expander|rail|xpt2046) /;
@@ -1929,7 +1929,7 @@ scenario('a candidate is a proposal: the card asks before any pin is driven, and
 });
 
 const hidden = page => !/shortlist|rank \d|score|pin inventory|I2C evidence|2026-09-18a-inv|same_model|decay insufficient|What the service|Was der Dienst/.test(page.step() + plain(page).join(' '));
-const LIBRARY_EVIDENCE = {board: 'nm-epd-420', line: 'L-a', source: 'shortlist', why: 'the same design as library sample 2026-09-18a-inv by its pin readings (decay insufficient, pin readings same_model)'};
+const LIBRARY_EVIDENCE = {board: 'nm-epd-420', line: 'id=nm-epd-420', source: 'shortlist', why: 'the same design as library sample 2026-09-18a-inv by its pin readings (decay insufficient, pin readings same_model)'};
 const pinsOf = page => ({innerHTML: (/<details id="fpConsentPins".*<\/details>/.exec(page.step()) || [''])[0]});
 
 scenario('the consent card names the board and one step button, keeps the pins in a closed disclosure, and shows the weak warning in its own words', async function consentWords() {

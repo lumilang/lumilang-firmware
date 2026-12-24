@@ -215,7 +215,7 @@ const STATES = [
   {name: 'detect panel before Start', spec: {step: 'run'}, make: async () => { const page = await detectPage({probe: {mode: 'boot-report', fp: PROBED}}); await page.clock.advance(60); await openDetect(page); return page; }},
   {name: 'detection: touch could not be checked, the error card blocks the confirmation (WEB-75)', spec: {step: 'run'}, make: async () => fpSession({fp: PROBED, identify: true, agree: true,
     steps: probeSteps([], () => ({t: 'touch', bus: 'spi', outcome: 'untestable', cause: 'map_unready', cs: -1, hits: []})),
-    svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [{kind: 'touch', commands: ['touch spi cs=33'], board: 'dlc35010r', line: 'L-b', why: ''}]})})},
+    svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [{kind: 'touch', commands: ['touch spi cs=33'], board: 'dlc35010r', line: 'id=dlc35010r', why: ''}]})})},
   {name: 'detection: the probe asks a question', spec: {step: 'run'}, make: async () => fpSession({fp: PROBED, identify: true, agree: false, steps: probeSteps(), wait: 16000})},
 ];
 

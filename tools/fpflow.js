@@ -2316,7 +2316,7 @@ function serviceExchange(environment, url, method, body, key) {
 const silenceSaid = (say, error) => (error && error.timedOut ? say('wait.timeout', {seconds: error.seconds}) : '');
 // @req WEB-39 - every part a run writes is fetched whole and size-checked before the board is erased. A 5xx, a 429 or a dropped
 // connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
-// The parts wait on `run`, so a retry after a failed write downloads nothing. The manifests carry no hash, so none is checked.
+// The parts wait on `run`, so a retry after a failed write downloads nothing. A part whose sha256 is not its manifest's is refused, never retried.
 const PART_BACKOFF_MS = [500, 1500, 4000], PART_WAIT_MAX_MS = 30000;
 // A port that died with the chip's own USB never settles a reset or a close: the flasher gives up on both after this.
 const RESET_WAIT_MS = 3000;
@@ -2343,6 +2343,7 @@ async function downloadPart(flasher, part) {
     } catch (error) { response = null; dropped = error; }
     if (data) {
       if (data.length !== part.bytes) throw failed('flash.download.size', {got: data.length, want: part.bytes});
+      if (await partDigest(flasher, data) !== part.sha256) throw failed('flash.download.hash');
       return data;
     }
     if (response && response.status !== 429 && response.status < 500) throw failed('flash.download.missing', {status: response.status});
@@ -2350,6 +2351,11 @@ async function downloadPart(flasher, part) {
     const header = response && response.headers && response.headers.get('retry-after'), seconds = header ? Number(header) : NaN;
     await flasher.wait(seconds >= 0 ? Math.min(seconds * 1000, PART_WAIT_MAX_MS) : PART_BACKOFF_MS[attempt]);
   }
+}
+// The part's sha256 as lowercase hex; a manifest part without one never matches, so it is refused. @req WEB-39
+async function partDigest(flasher, data) {
+  const subtle = flasher.crypto.subtle;   // the page's window.crypto
+  return [...new Uint8Array(await subtle.digest('SHA-256', data))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 // Why a part did not come: the status it answered with, the deadline it ran out, or a dropped connection.
 const notDownloaded = (flasher, response, dropped) => (response ? 'HTTP ' + response.status
@@ -2494,8 +2500,28 @@ async function romFlash(flasher, choose) {
   return result;
 }
 
+// @req WEB-39 - an install erases what the build's table holds, not the whole chip: every data partition no part covers is written blank
+// (0xFF, a few bytes compressed), so no setting, store or key of earlier firmware survives, and a 16 MB flash is not erased for 3 MB of image.
+// App slots no part covers are left: otadata, always written, boots the written slot, and an update erases a slot before it writes it.
+// A build without a table, or a part that covers a data partition only in part, keeps the whole-chip erase (null).
+function blankedData(table, files) {
+  if (!table || !table.length) return null;
+  const overlaps = (entry, file) => file.address < entry.offset + entry.size && entry.offset < file.address + file.data.length;
+  const covers = (entry, file) => file.address <= entry.offset && entry.offset + entry.size <= file.address + file.data.length;
+  const data = table.filter(entry => entry.type === 1);
+  if (data.some(entry => files.some(file => overlaps(entry, file) && !covers(entry, file)))) return null;
+  return data.filter(entry => !files.some(file => covers(entry, file))).map(entry => ({address: entry.offset, data: new Uint8Array(entry.size).fill(0xff)}));
+}
+
+// A first install blanks the data partitions no part covers and erases nothing else; a table-less build erases the chip; an update neither.
+async function writeChosen(flasher, loader, files, picked, note) {
+  const erasing = !!flasher.erase && !picked.update;
+  const blanks = erasing ? blankedData(picked.build.table, files) : null;
+  await writeImage(flasher, loader, blanks ? files.concat(blanks) : files, picked, note, erasing && !blanks);
+}
+
 // The erase and the write, with the progress line; from here the board is touched.
-async function writeImage(flasher, loader, fileArray, picked, note) {
+async function writeImage(flasher, loader, fileArray, picked, note, eraseAll) {
   flasher.busy('writing');
   const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
   const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text + note); };
@@ -2503,7 +2529,7 @@ async function writeImage(flasher, loader, fileArray, picked, note) {
   show();
   let confirmedBlocks = 0;
   try {
-    await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase && !picked.update, compress: true,
+    await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll, compress: true,
       reportProgress: (index, written, total) => { if (written > 0) confirmedBlocks++; progress.event(index, written, total); show(); }});
   } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0});
   } finally { stopTicking(); }
@@ -2553,8 +2579,7 @@ async function romSession(flasher, choose, baud, slower) {
     if (!picked.update) Object.assign(picked, await backupOffer(loader, board, flasher, picked.build, flash, baud));
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
-    fileArray = await fetchedFiles(flasher, fileArray);
-    await writeImage(flasher, loader, fileArray, picked, note);
+    await writeChosen(flasher, loader, await fetchedFiles(flasher, fileArray), picked, note);
     return picked;
   } catch (error) {
     throw raised ? Object.assign(error, {afterBaudChange: true}) : error;

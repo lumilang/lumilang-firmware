@@ -123,7 +123,7 @@ const squareNote = id => ({t: 'note', msg: 'touch the GREEN square (' + id + ') 
 async function touchRun(label, command, squares, silentMs = 0) {
   const words = require('./i18n/fingerprint.' + LANGUAGE + '.json');
   const page = await fpSession({fp: BOARD, identify: true, agree: true, page: {lang: LANGUAGE_TAG}, steps: probeSteps([], () => null),
-    svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [{kind: 'touch', commands: ['lamp map clear', TOUCH_MAP, command], board: 'dlc35010r', line: 'L-b', why: ''}]})});
+    svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [{kind: 'touch', commands: ['lamp map clear', TOUCH_MAP, command], board: 'dlc35010r', line: 'id=dlc35010r', why: ''}]})});
   await page.clock.advance(1000);
   page.$('flashSaid').textContent = 'ESP32-S3, 16 MB ' + (LANGUAGE === 'de' ? 'Flash' : 'flash') + ': ' + words['flash.first.combined'];
   page.$('flashSaid').hidden = false;
@@ -149,7 +149,7 @@ async function shellScenarios({check, scenario}) {
     note('load');
     const name = new RegExp('data-pick="' + LISTED + '"[^>]*><b>([^<]+)').exec(page.$('boardList').innerHTML)[1];
     pickBoard(page, LISTED); note('pick');
-    check(page.$('cardHead').innerHTML.startsWith(name) && !page.$('boardPick').innerHTML.includes(name), 'the board card names the board in its header: ' + page.$('cardHead').innerHTML);
+    check(page.$('cardHead').innerHTML.replace(new RegExp('<[^>]+>', 'g'), '').startsWith(name) && !page.$('boardPick').innerHTML.includes(name), 'the board card names the board in its header: ' + page.$('cardHead').innerHTML);
     await page.clock.advance(5000); note('idle');
     page.click('cardBack'); note('back');
     page.click('detectOpen'); note('detect');
@@ -262,7 +262,8 @@ async function runScenarios({check, scenario}) {
 // The detect card before and after the press, in one language: what it must show, hide and demote (WEB-76). Empty when all holds.
 const DETECT_MUTANTS = [
   ['Start detection not in the primary slot', "byId('slotPrimary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';", "byId('slotSecondary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';"],
-  ['the note missing', "$('detectNote').textContent = FP.say('probe.note');", "$('detectNote').textContent = '';"],
+  ['the note missing', "$('detectNote').textContent = FP.say('probe.note') + ' ' + FP.say('probe.sends');", "$('detectNote').textContent = '';"],
+  ['what detection sends unsaid', "FP.say('probe.note') + ' ' + FP.say('probe.sends');", "FP.say('probe.note');"],
   ['the safety strip removed', "['probe.warn.usb', 'probe.warn.external', 'probe.warn.mains'].map(", '[].map('],
   ['still shown after the press', 'byId(id).hidden = !!started;', 'byId(id).hidden = false;'],
   ['Tell us about the board a primary', "button('detectTell', 'detect.tell', 'btn ghost')", "button('detectTell', 'detect.tell', 'btn')"],
@@ -274,7 +275,7 @@ async function detectCardProblems(language, mutate) {
   await openDetect(page);
   const primary = page.$('slotPrimary').innerHTML, shown = id => page.$(id).hidden !== true;
   expect(count(primary, '<button') === 1 && primary.includes('class="btn" id="fpIdentify"') && primary.includes('>' + words['choice.identify'] + '<'), 'one primary Start detection: ' + primary);
-  expect(page.$('detectNote').textContent === words['probe.note'] && shown('detectNote'), 'the note is shown');
+  expect(page.$('detectNote').textContent === words['probe.note'] + ' ' + words['probe.sends'] && shown('detectNote'), 'the note, with what detection sends, is shown');
   const strip = page.$('probeWarn').innerHTML;
   expect(count(strip, '<li') === BUDGET.safetyBullets && ['usb', 'external', 'mains'].every(key => strip.includes(words['probe.warn.' + key])) && !strip.includes('warn"') && shown('probeWarn'), 'three safety lines, not styled as an error: ' + strip);
   expect(shown('detectMore') && page.$('detectMoreHead').textContent === words['choice.link'] && count(html, '<details id="detectMore">') === 1, 'the one disclosure');

@@ -13,9 +13,9 @@ const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, 
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef};
 const WORDS = {
   en: {left: seconds => 'Waiting up to ' + seconds + ' s more.', running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board', slow: 'Still reading; this board is slow to answer.',
-    writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board.', details: /^Part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
+    writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board.', details: /^Installing part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
   de: {left: seconds => 'Wartet noch höchstens ' + seconds + ' s.', running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet', slow: 'Ich lese noch; dieses Board antwortet langsam.',
-    writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
+    writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Installiere Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
 };
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
 const hasButton = page => page.choice().includes('id="fpIdentify"');

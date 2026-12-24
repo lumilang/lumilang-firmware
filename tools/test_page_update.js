@@ -7,7 +7,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {loadSettled, csvTable, partsTable, MERGED_BUILDS} = require('./pageharness');
+const {loadSettled, csvTable, partsTable, MERGED_BUILDS, wiped} = require('./pageharness');
 
 const FLASH_16 = 0x1840ef;
 const NVS = {offset: 0x9000, size: 0x6000};
@@ -71,9 +71,9 @@ module.exports = async function updateScenarios({check, scenario}) {
     check(/Nothing was written/.test(page.$('banner').innerHTML) && /one merged image, which would replace the board’s settings/.test(page.$('banner').innerHTML), page.$('banner').innerHTML);
   });
 
-  await scenario('Install is the write that erases: the whole chip, then the parts and the new NVS, and its button says so', async function install() {
+  await scenario('Install is the write that erases: every data partition, then the parts and the new NVS, and its button says so (WEB-39)', async function install() {
     const {page, written} = await update([{name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'], 'new');   // no probe build: nothing tests the board first
-    check(written && written.eraseAll === true && written.addresses.includes(0x9000), 'erased, and NVS written: ' + (written && written.eraseAll));
+    check(wiped(written) && written.addresses.includes(0x9000), 'erased, and NVS written: ' + (written && written.eraseAll));
     check(/Replaces everything on the board, its settings too/.test(page.$('installHint').textContent) &&
           /Keeps the board’s settings/.test(page.$('updateHint').textContent), 'each button says what it does to the settings');
     check(page.html.includes('class="btn" id="updateGo"') && page.html.includes('class="btn ghost" id="installGo"'), 'Update is the primary and the erasing Install the secondary button (WEB-82, WEB-108)');
@@ -108,13 +108,13 @@ module.exports = async function updateScenarios({check, scenario}) {
     }
   });
 
-  await scenario('Install with this software’s layout is the full install: the chip erased, the parts and the new NVS written', async function layoutInstall() {
+  await scenario('Install with this software’s layout is the full install: its data partitions blanked, the parts and the new NVS written (WEB-39)', async function layoutInstall() {
     const page = await loadSettled({probe: {mode: 'silent'}, builds: [CHAIN_BUILD, 'panel-ota-esp32s3.bin'], rom: {flashId: FLASH_16, table: partsTable(OLD_TABLE)}});   // no probe build: nothing tests the board first
     pick(page, 'esp32-4848s040c');
     await page.install('panel');
     page.$('layoutInstall').click();
     await page.clock.advance(5000);
-    check(page.writes.length === 1 && page.writes[0].eraseAll === true && page.writes[0].addresses.includes(0x9000), 'erased, and NVS written: ' + JSON.stringify(page.writes.map(write => write.addresses)));
+    check(page.writes.length === 1 && wiped(page.writes[0]) && page.writes[0].addresses.includes(0x9000), 'erased, and NVS written: ' + JSON.stringify(page.writes.map(write => write.addresses)));
   });
 
   await scenario('the table parser reads MD5-ended and erased-ended tables and rejects the rest', async function parser() {

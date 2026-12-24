@@ -43,13 +43,13 @@ module.exports = async function progressScenarios({check, scenario}) {
   await scenario('the write shows bytes, speed and time left, names erasing and verifying, and shows a stall and its end (WEB-35)', async function progress() {
     const {seen, shown} = await written();
     const text = label => (seen.find(line => line.startsWith(label + ':')) || '');
-    check(/erasing, 2 s/.test(text('erase')), text('erase'));
+    check(/Preparing, 2 s/.test(text('erase')), text('erase'));
     check(/MB · … KB\/s$/.test(text('steady1')) && /MB · 512 KB\/s$/.test(text('steady2')), 'speed from 1 s, no time left yet: ' + text('steady2'));
     check(/512 KB\/s · 0:16 left$/.test(text('steady4')), 'time left once steady: ' + text('steady4'));
     check(/307 KB\/s$/.test(text('stall2')), 'a stall drops the time left and the speed: ' + text('stall2'));
     check(!/left/.test(text('again1')) && /1024 KB\/s · \d:\d\d left$/.test(text('again6')), 'it stays hidden until the window is clean, then returns: ' + text('again1') + ' / ' + text('again6'));
     check(/ · 0 KB\/s$/.test(text('stall6')), 'and the speed: ' + text('stall6'));
-    check(/verifying, 2 s/.test(text('verify')) && shown.verify === '100%', text('verify'));
+    check(/Checking the install, 2 s/.test(text('verify')) && shown.verify === '100%', text('verify'));
     check(shown.steady4Percent === '20%' && shown.verifyPercent === '100%', 'the overall percent is large beside the bar: ' + shown.steady4Percent + ' ' + shown.verifyPercent);
     check(parseFloat(shown.steady4) > parseFloat(shown.steady1) && parseFloat(shown.again1) > parseFloat(shown.stall6), 'the bar follows the bytes: ' + JSON.stringify(shown));
   });
@@ -57,8 +57,8 @@ module.exports = async function progressScenarios({check, scenario}) {
   await scenario('the same line in German, with the decimal comma, when the browser speaks German', async function german() {
     const {seen} = await written('de');
     const text = label => (seen.find(line => line.startsWith(label + ':')) || '');
-    check(/^erase: löscht, 2 s$/.test(text('erase')), text('erase'));
-    check(/^steady4: Teil 2 von 5 · 2,0 von 10,0 MB · 512 KB\/s · noch 0:16$/.test(text('steady4')), text('steady4'));
-    check(/^verify: prüft, 2 s$/.test(text('verify')), text('verify'));
+    check(/^erase: Bereite vor, 2 s$/.test(text('erase')), text('erase'));
+    check(/^steady4: Installiere Teil 2 von 5 · 2,0 von 10,0 MB · 512 KB\/s · noch 0:16$/.test(text('steady4')), text('steady4'));
+    check(/^verify: Prüfe die Installation, 2 s$/.test(text('verify')), text('verify'));
   });
 };

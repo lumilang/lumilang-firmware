@@ -54,7 +54,7 @@ async function bridged(language) {
   await page.install('new', {chip: 'ESP32-S3'});
   return page;
 }
-const stale = page => /taking the port back/.test(page.progress());
+const stale = page => /Getting your board ready/.test(page.progress());
 const shown = page => page.progress() + ' | ' + page.$('banner').textContent;
 // Samples what the person reads every 100 ms while the clock runs.
 const watched = (page, texts) => page.clock.setInterval(() => texts.add(shown(page) + ' | ' + page.$('flashSaid').textContent), 100);
@@ -79,7 +79,7 @@ module.exports = async function handoverScenarios({check, scenario}) {
   await scenario('A. re-enumeration, the old object dies at once, a new one is listed after 3 s: the page recovers (control)', async () => {
     const page = await installed(3000);
     await page.clock.advance(30000);
-    check(!stale(page), 'progress left "taking the port back": ' + page.progress());
+    check(!stale(page), 'progress left "Getting your board ready": ' + page.progress());
   });
   await scenario('B. the same with the new object listed after 22 s: a card with a next action after the 20 s bound, and the page goes on when the board is listed', async () => {
     const page = await installed(22000);
@@ -94,7 +94,7 @@ module.exports = async function handoverScenarios({check, scenario}) {
   await scenario('C. the second reset kills the page\'s port with no stream error and no event, and setSignals never settles', async () => {
     const page = await installed(1500, {silent: true, hang: true});
     await page.clock.advance(90000);
-    check(!stale(page), 'progress left "taking the port back" within 90 s: "' + page.progress() + '" banner "' + page.$('banner').textContent.slice(0, 60) + '"');
+    check(!stale(page), 'progress left "Getting your board ready" within 90 s: "' + page.progress() + '" banner "' + page.$('banner').textContent.slice(0, 60) + '"');
   });
   await scenario('D. reload with a probe running, opening the port does not reset it: the probe is used, nothing is written (control)', async () => {
     const page = await reloaded(false);
@@ -109,7 +109,7 @@ module.exports = async function handoverScenarios({check, scenario}) {
   await scenario('F. the page\'s own reset pulse on a UART bridge never settles: the page does not freeze', async () => {
     const page = await bridged();
     await page.clock.advance(60000);
-    check(!stale(page), 'progress left "taking the port back": ' + shown(page));
+    check(!stale(page), 'progress left "Getting your board ready": ' + shown(page));
     check(/RESET button|Unplug the cable/.test(page.$('banner').textContent), 'a next action is shown: ' + shown(page));
   });
   await scenario('G. a chip on its own USB gets no reset pulse from the page after the flasher\'s: it listens and reaches the probe', async () => {
@@ -124,7 +124,7 @@ module.exports = async function handoverScenarios({check, scenario}) {
     check(!stale(page) && !/could not take|Another program/.test(shown(page)), 'the page went on: ' + shown(page));
   });
   await scenario('H. a German page says every handover and fallback state in German', async () => {
-    const english = /taking the port back|could not take|lost the port|asking the board|board is back|has not come back|not answering|looking for a running|Unplug the cable|Choose another|Try again|not on the cable|reset signals|wrote the|of flash|beside it/;
+    const english = /Getting your board ready|could not take|lost the port|asking the board|board is back|has not come back|not answering|looking for a running|Unplug the cable|Choose another|Try again|not on the cable|reset signals|wrote the|of flash|beside it/;
     for (const [name, make] of [['bridge', () => bridged('de')], ['late board', () => installed(22000, {}, 'de')]]) {
       const texts = new Set(), page = await make();
       watched(page, texts);
@@ -140,7 +140,7 @@ module.exports = async function handoverScenarios({check, scenario}) {
     page.$('detectOpen').click();
     page.$('fpIdentify').click();
     await page.clock.advance(5000);
-    check(/looking for a running probe/.test(page.progress()) && !flashAsked(page) && page.sim.sent.filter(line => line === 'hello').length >= 6, 'still looking at 5 s: ' + state(page));
+    check(/Looking for your board/.test(page.progress()) && !flashAsked(page) && page.sim.sent.filter(line => line === 'hello').length >= 6, 'still looking at 5 s: ' + state(page));
     await page.clock.advance(3000);
     check(flashAsked(page), 'asked about the flash once nothing answered: ' + state(page));
   });

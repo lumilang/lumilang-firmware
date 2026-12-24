@@ -75,7 +75,7 @@ async function listScenarios({check, scenario}) {
     const {page, all, problems} = await listShape();
     check(problems.length === 0, 'at most six, then More: ' + problems);
     check(/<summary>More boards<\/summary>/.test(page.$('boardList').innerHTML) && all.length > 6, 'the disclosure is named More boards and holds the rest: ' + all.length);
-    const flags = page.$('boardList').innerHTML.split('<button class="bpick"').slice(1).map(button => button.includes('>unverified<'));
+    const flags = page.$('boardList').innerHTML.split('<button class="bpick"').slice(1).map(button => button.includes('>untested<'));
     check(flags.includes(false) && flags.includes(true) && flags.join().indexOf('true') > flags.join().lastIndexOf('false'), 'verified boards come before unverified ones: ' + flags);
     check(all.length === new Set(all).size, 'no board twice');
     typed(page, '480x480 s3');

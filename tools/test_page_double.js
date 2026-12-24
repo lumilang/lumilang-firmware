@@ -114,7 +114,7 @@ module.exports = async function doubleScenarios({check, scenario}) {
   await scenario('a loader that never answers is named, counted down and stoppable; Stop lets the port go and ends on a defined step with nothing written', async function stopped() {
     const run = await stuck('connect', {stop: true, seconds: 1});
     check(run.waiting.stop && run.waiting.label === 'Stop' && /hold BOOT/.test(run.waiting.help) && /plug the USB cable in again/.test(run.waiting.help), 'the wait offers Stop and the manual download mode: ' + JSON.stringify(run.waiting));
-    check(/ROM loader/.test(run.waiting.where) && /\d+ s/.test(run.waiting.left), 'it names the wait and shows what is left: ' + run.waiting.where + ' / ' + run.waiting.left);
+    check(/Connecting to your board/.test(run.waiting.where) && /\d+ s/.test(run.waiting.left), 'it names the wait and shows what is left: ' + run.waiting.where + ' / ' + run.waiting.left);
     check(run.banner === 'Stopped. Nothing was written to the board.' && run.page.writes.length === 0 && run.hiddenAfter, 'Stop ends on one notice, nothing written: ' + run.banner);
     check(run.released.length >= 1 && run.freed.length === 0, 'the port was released and every control is back: ' + JSON.stringify([run.released, run.freed]));
     const german = await stuck('connect', {stop: true, seconds: 1, language: 'de'});

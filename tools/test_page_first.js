@@ -5,7 +5,7 @@
 // probe alone (tools/test_page.js runs this).
 
 'use strict';
-const {detectPage} = require('./pageharness');
+const {detectPage, wiped} = require('./pageharness');
 
 // Both panel layouts and the S3 probe, so the S3 has a first flash for 4, 8 and 16 MB; the ESP32 has the chain layout, 4 MB only.
 const BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true},
@@ -69,8 +69,8 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
 
   await scenario('erasing is a choice: unticked keeps what the board stored', async function erase() {
     const kept = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
-    const wiped = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[8]}, {erase: true});
-    check(kept.write.eraseAll === false && wiped.write.eraseAll === true, [kept.write.eraseAll, wiped.write.eraseAll].join());
+    const erased = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[8]}, {erase: true});
+    check(kept.write.eraseAll === false && !wiped(kept.write) && wiped(erased.write), [kept.write.eraseAll, erased.write.eraseAll].join());
   });
 
   await scenario('a chip the probe has no build for is told what to do, and nothing is written (HW-71)', async function noProbeBuild() {

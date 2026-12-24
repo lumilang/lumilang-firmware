@@ -86,6 +86,9 @@ await scenario('a probe command of the service that holds a control character re
 const BOARD_ID = 'esp32-4848s040c', FIXTURE_LINE = BOARDS_FIXTURE.lines[BOARD_ID].setup;
 // What a board's setup line may not bring: a network, a MAC, a person's choice, a secret's name, a second line.
 const SMUGGLED = [' ssid=theirs pass=secret', ' mac=AA:BB:CC:DD:EE:FF', ' devpy=60', ' share=1', ' token=x', '\nwifi theirs secret'];
+// What the panel's grammar does not hold: a key outside the setup table, a bare verb, a value of the wrong kind, a line past the panel's
+// 510 bytes, a byte outside printable ASCII. The line is refused whole, never trimmed to what fits.
+const UNGRAMMATICAL = [' boot=panel', ' ota', ' w=wide', ' bus=spi', ' ' + 'x'.repeat(600), ' note=caf\u00e9'];
 await scenario('a picked board whose line from the service brings a network or more is not set up, and the page says so (SEC-33)', async function smuggledPick() {
   for (const added of SMUGGLED) {
     const lines = Object.assign({}, BOARDS_FIXTURE.lines, {[BOARD_ID]: {setup: FIXTURE_LINE + added, source: 'verified'}});
@@ -106,6 +109,23 @@ await scenario('a detection answer whose line brings a network is a failed answe
     const page = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [candidate], steps})});
     check(page.step().includes('id="fpLoopDown"') && !page.step().includes('id="fpUse"') && !page.step().includes('id="fpTry"'), 'said as a failed answer: ' + page.step().slice(0, 300));
     check(!page.sim.written.some(line => line.includes('theirs')), 'nothing of it was written');
+  }
+});
+
+await scenario('a service line outside the panel\'s grammar, picked or detected, reaches no board and is said (SEC-33)', async function ungrammatical() {
+  for (const added of UNGRAMMATICAL) {
+    const lines = Object.assign({}, BOARDS_FIXTURE.lines, {[BOARD_ID]: {setup: FIXTURE_LINE + added, source: 'verified'}});
+    const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS, boards: {lines}});
+    page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === BOARD_ID).click();
+    await page.install('panel', {chip: 'ESP32-S3'});
+    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    await page.clock.advance(6000);
+    check(sentSetups(page.sim).length === 0 && !page.sim.written.some(line => line.startsWith('setup ')), JSON.stringify(added.slice(0, 20)) + ' picked: no setup line reached the board: ' + sentSetups(page.sim).map(line => line.slice(-40)));
+    check(page.screen().includes('no usable setup line') || page.$('flashLog').textContent.includes('no usable setup line'), JSON.stringify(added.slice(0, 20)) + ' picked: said');
+    const candidate = {board: 'dlc35010r', line: BOARDS_FIXTURE.lines.dlc35010r.setup + added, why: 'pins match the bench sample', source: 'verified'};
+    const detected = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [candidate], steps: []})});
+    check(detected.step().includes('id="fpLoopDown"') && !detected.step().includes('id="fpUse"') && !detected.sim.written.some(line => line.startsWith('setup ')),
+      JSON.stringify(added.slice(0, 20)) + ' detected: a failed answer, nothing offered or written: ' + detected.step().slice(0, 200));
   }
 });
 
@@ -134,7 +154,7 @@ await scenario('a board record saved before the check whose line brings a networ
 await scenario('an imported board record whose setup line brings a network is not taken (SEC-33)', async function smuggledImport() {
   const record = (mac, presetLine) => ({mac, chip: 'ESP32-S3', preset: true, presetLine, config: {}, board_id: BOARD_ID, probed_at: '2026-09-01T10:00:00.000Z'});
   const page = await loadSettled({env: {debug: true}});
-  page.$('io').value = JSON.stringify([record('C0:4E:30:00:8B:01', FIXTURE_LINE + ' borrow=1'), record('C0:4E:30:00:8B:02', FIXTURE_LINE + ' ssid=theirs pass=secret')]);
+  page.$('io').value = JSON.stringify([record('C0:4E:30:00:8B:01', FIXTURE_LINE), record('C0:4E:30:00:8B:02', FIXTURE_LINE + ' ssid=theirs pass=secret')]);
   page.$('io').hidden = false;
   page.click('impBtn');
   await page.clock.advance(100);

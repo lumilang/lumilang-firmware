@@ -2,6 +2,7 @@
 """releasecheck - a release image carries no broker, no broker credential and no push receiver. @req DEV-14 @req DEV-13
 
     python3 tools/releasecheck.py check BUILD... [--secret-env NAME...] [--expect-found]
+    python3 tools/releasecheck.py served SITE [--secret-env NAME...] [--accounts ACL]
     python3 tools/releasecheck.py selftest
 
 A release image takes its broker only from what the install page or the setup link writes into NVS. Each BUILD is an
@@ -11,6 +12,10 @@ ESP-IDF build directory (panel/sets/<chip>/<name>/build) and is refused when
   - a .bin under it holds a broker URI, or the value of an environment variable named by --secret-env (a secret, or
     the host of a URI held in one); a finding names the variable and the file, never the value.
 `--expect-found` exits 1 unless every BUILD has a finding: CI runs it on the dev image to show the check can fail.
+`served` reads a site as it is published (no defines or map left): it is refused when any file or folder is a dev build's
+(a `-dev` name under firmware/, or a dev manifest), when it holds no image, or when a .bin under it holds a broker URI, a
+broker scheme followed within 1 KB by a credential-shaped string, a string equal to an account the broker ACL file ACL
+names (read at check time; never printed), or a named variable's value.
 """
 import argparse
 import json
@@ -29,7 +34,9 @@ RECEIVER_FUNCTIONS = ("approval_read", "approval_write", "image_ok", "write_byte
                       "do_data", "do_end")
 # A map line names an input section, and the object it came from on the same line or, for a long name, the next one.
 MAP_SECTION = re.compile(r"^ \.(?:text|literal)\.([A-Za-z0-9_]+)(?:\s+0x[0-9a-f]+\s+0x[0-9a-f]+\s+(\S+))?", re.M)
-BROKER_URI = re.compile(rb"mqtts?://[A-Za-z0-9\[]")
+# A host a broker URI names: [IPv6], a dotted name or address, or a name with its port. The 8-byte "mqtts://" a scheme
+# compare leaves in rodata, unterminated and followed by whatever the linker put next, is none of these.
+BROKER_URI = re.compile(rb"mqtts?://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[A-Za-z0-9-]+:[0-9]{2,5})")
 SHORTEST_SECRET = 4
 
 
@@ -83,14 +90,102 @@ def findings(build, needles):
         if hits:
             found.append(f"{map_file}: links the push receiver ({', '.join(hits)})")
     images = sorted(path for path in build.rglob("*.bin") if path.is_file())
-    if not images:
-        found.append(f"{build}: no .bin image under it")
+    found += [f"{build}: no .bin image under it"] if not images else image_findings(images, needles)
+    if any(line.endswith("holds a broker URI") for line in found):
+        found += [f"{hit}: an object that holds a broker URI" for hit in uri_objects(build)]
+    return found
+
+
+def shape(data):
+    """Bytes with every letter as a, digit as 9 and any other unprintable byte as ~: where a match ends, never what it says."""
+    return "".join("a" if chr(byte).isalpha() and byte < 128 else "9" if chr(byte).isdigit() else chr(byte) if 32 < byte < 127 else "~"
+                   for byte in data).replace("aaaaa", "a+")
+
+
+def uri_objects(build, most=8):
+    """The objects and archives of a build whose bytes hold a broker URI: where it came from, by file name only."""
+    hits = []
+    for path in sorted(build.rglob("*")):
+        match = path.suffix in (".obj", ".o", ".a") and path.is_file() and BROKER_URI.search(path.read_bytes())
+        if match:
+            data, scheme_end = path.read_bytes(), match.group(0).index(b"//") + 2
+            hits.append(f"{path} (shape {match.group(0)[:scheme_end].decode()}{shape(data[match.start() + scheme_end:match.start() + 40])})")
+            if len(hits) == most:
+                break
+    return hits
+
+
+BROKER_SCHEME = re.compile(rb"mqtts?://")
+# A printable run between two unprintable bytes: the strings an image holds.
+IMAGE_STRING = re.compile(rb"[\x20-\x7e]{4,}")
+CREDENTIAL_WINDOW = 1024
+
+
+def credential_shaped(text):
+    """A secret's shape: 12 to 64 characters of one token, with an upper and a lower case letter and a digit."""
+    return (12 <= len(text) <= 64 and re.fullmatch(rb"[A-Za-z0-9_+=!@#$%^&*-]+", text) is not None
+            and re.search(rb"[A-Z]", text) and re.search(rb"[a-z]", text) and re.search(rb"[0-9]", text))
+
+
+def account_names(access_list):
+    """The account names of a mosquitto ACL file (`user NAME` lines); only compared, never printed."""
+    return {line.split()[1].encode() for line in Path(access_list).read_text().splitlines()
+            if len(line.split()) == 2 and line.split()[0] == "user"} if access_list else set()
+
+
+LONG_ACCOUNT = 8   # a name this long is no common word: it counts anywhere; a shorter one only beside a URI or a secret
+
+
+def accounts_held(data, accounts):
+    """How many ACL accounts the image holds as a whole string: a long name anywhere, a short one only within 1 KB of a broker
+    URI or a credential-shaped string."""
+    strings = [(text.start(), text.group(0)) for text in IMAGE_STRING.finditer(data)]
+    anchors = [match.start() for match in BROKER_URI.finditer(data)] + [at for at, text in strings if credential_shaped(text.strip())]
+    held = set()
+    for at, text in strings:
+        if text in accounts and (len(text) >= LONG_ACCOUNT or any(abs(at - anchor) <= CREDENTIAL_WINDOW for anchor in anchors)):
+            held.add(text)
+    return len(held)
+
+
+def image_findings(images, needles, accounts=frozenset()):
+    """A broker URI, a scheme with a secret behind it, an ACL account or a named value in any image's bytes; a finding names
+    the file and the kind, never the value."""
+    found = []
     for image in images:
         data = image.read_bytes()
         if BROKER_URI.search(data):
             found.append(f"{image}: holds a broker URI")
+        for scheme in BROKER_SCHEME.finditer(data):
+            window = data[scheme.end():scheme.end() + CREDENTIAL_WINDOW]
+            if any(credential_shaped(text.group(0).strip()) for text in IMAGE_STRING.finditer(window)):
+                found.append(f"{image}: a broker scheme at {scheme.start():#x} has a credential-shaped string within 1 KB")
+                break
+        held = accounts_held(data, accounts)
+        if held:
+            found.append(f"{image}: holds {held} account name(s) of the broker ACL")
         found += [f"{image}: holds the value of {name}" for name, needle in needles if needle in data]
     return found
+
+
+def served_findings(site, needles, accounts=frozenset()):
+    """What a published site may not carry: a dev build's file, no image at all, or an image that names a broker."""
+    found = [f"{path}: a dev build's file" for path in sorted(site.rglob("*"))
+             if path.name.endswith("-dev-manifest.json") or ("firmware" in path.relative_to(site).parts[:-1] and "-dev" in path.name)]
+    images = sorted(path for path in site.rglob("*.bin") if path.is_file())
+    return found + ([f"{site}: no .bin image under it"] if not images else image_findings(images, needles, accounts))
+
+
+def served(site, secret_envs, access_list=None):
+    needles, accounts = secret_needles(secret_envs), account_names(access_list)
+    if access_list and not accounts:
+        print(f"REFUSED: {access_list} names no account, so the account check cannot run")
+        return 1
+    found = served_findings(Path(site), needles, accounts)
+    for line in found:
+        print("REFUSED: " + line)
+    print(f"releasecheck: {site} served, {len(needles)} value(s) and {len(accounts)} account(s) looked for, " + ("refused" if found else "ok"))
+    return 1 if found else 0
 
 
 def unread_secrets(names):
@@ -141,11 +236,44 @@ def selftest():
             "receiver, one line": (build("receiver1", map_text=" .text.do_begin 0x4200 0x80 esp-idf/main/libmain.a(panel_plug_mqtt.c.obj)\n"), True),
             "same name elsewhere": (build("elsewhere", map_text=" .text.do_begin 0x4200 0x80 esp-idf/main/libmain.a(other.c.obj)\n"), False),
             "uri": (build("uri", image=b"\0mqtts://198.51.100.4:8883\0"), True),
+            "uri, name and port": (build("uriport", image=b"\0mqtt://core-mosquitto:1883\0"), True),
+            "uri, ipv6": (build("uri6", image=b"\0mqtt://[2001:db8::1]:1883\0"), True),
+            "scheme compare": (build("scheme", image=b"\0mqtts://a\x01\x02\x00\x00mqtt://\0"), False),
             "secret": (build("secret", image=b"\0" + secret.encode() + b"\0"), True),
             "host": (build("host", image=b"\0broker.example.test\0"), True),
         }
         wrong = [name for name, (path, should_find) in cases.items()
                  if bool(findings(Path(path), secret_needles(names))) != should_find]
+        def site(name, files):
+            directory = Path(scratch) / "site" / name
+            for relative, data in files.items():
+                (directory / relative).parent.mkdir(parents=True, exist_ok=True)
+                (directory / relative).write_bytes(data)
+            return directory
+        clean = {"firmware/panel-esp32s3/panel.bin": b"app", "firmware/probe-esp32s3.bin": b"probe", "index.html": b"<p>"}
+        sites = {
+            "site clean": (site("clean", clean), False),
+            "site dev file": (site("dev", {**clean, "firmware/panel-esp32s3-dev/panel.bin": b"app"}), True),
+            "site dev manifest": (site("devmanifest", {**clean, "first-dev-manifest.json": b"{}"}), True),
+            "site no image": (site("empty", {"index.html": b"<p>"}), True),
+            "site uri": (site("uri", {**clean, "firmware/probe-esp32s3.bin": b"\0mqtt://198.51.100.4\0"}), True),
+            "site host": (site("host", {**clean, "firmware/panel-esp32s3/panel.bin": b"\0broker.example.test\0"}), True),
+        }
+        sites.update({
+            "site scheme and secret": (site("cred", {**clean, "firmware/probe-esp32s3.bin": b"\0mqtts://\0\x01\x02k7Qm2xVb9LpZ\0"}), True),
+            "site scheme and words": (site("words", {**clean, "firmware/probe-esp32s3.bin": b"\0mqtts://\0version 1.2\0https://x\0"}), False),
+            "site account": (site("account", {**clean, "firmware/probe-esp32s3.bin": b"\0benchpanel\0"}), True),
+            "site account inside a word": (site("inword", {**clean, "firmware/probe-esp32s3.bin": b"\0the benchpanels\0"}), False),
+            "site short word alone": (site("shortword", {**clean, "firmware/probe-esp32s3.bin": b"\0relay\0" + b"\1" * 2048 + b"k7Qm2xVb9LpZ\0"}), False),
+            "site short account by a secret": (site("shortsecret", {**clean, "firmware/probe-esp32s3.bin": b"\0relay\0\1\1k7Qm2xVb9LpZ\0"}), True),
+        })
+        access_list = Path(scratch) / "access_list"
+        access_list.write_text("# accounts\nuser benchpanel\nuser relay\ntopic read disp/#\npattern write disp/%u/up/#\n")
+        wrong += [name for name, (path, should_find) in sites.items()
+                  if bool(served_findings(path, secret_needles(names), account_names(access_list))) != should_find]
+        uri = b"\0mqtt://198.51.100.4:1883\0\1relay\0"
+        if accounts_held(uri, account_names(access_list)) != 1:
+            wrong.append("short account by a broker URI")
         os.environ["RELEASECHECK_SELFTEST_EMPTY"] = ""
         if unread_secrets([*names, "RELEASECHECK_SELFTEST_EMPTY"]) != ["RELEASECHECK_SELFTEST_EMPTY"]:
             wrong.append("a named secret with no value")
@@ -162,10 +290,16 @@ def main():
     check_parser.add_argument("builds", nargs="+")
     check_parser.add_argument("--secret-env", action="append", default=[])
     check_parser.add_argument("--expect-found", action="store_true")
+    served_parser = commands.add_parser("served")
+    served_parser.add_argument("site")
+    served_parser.add_argument("--secret-env", action="append", default=[])
+    served_parser.add_argument("--accounts")
     commands.add_parser("selftest")
     arguments = parser.parse_args()
     if arguments.command == "selftest":
         return selftest()
+    if arguments.command == "served":
+        return served(arguments.site, arguments.secret_env, arguments.accounts)
     return check(arguments.builds, arguments.secret_env, arguments.expect_found)
 
 

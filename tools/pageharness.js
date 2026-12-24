@@ -794,9 +794,25 @@ if (!process.env.TREE_SHARE) {
 function generatePage(builds, page = 'index.html', files = null, environment = {}) {
   const key = JSON.stringify([builds, page, environment]);
   if (!generated.has(key)) generated.set(key, generateFresh(builds, page, environment));
-  const {html, manifests} = generated.get(key);
-  if (files) for (const [name, text] of manifests) files.set(name, text);
+  const {html, manifests, partData} = generated.get(key);
+  if (files) {
+    for (const [name, text] of manifests) files.set(name, text);
+    PUBLISHED_PARTS.set(files, new Map([...(PUBLISHED_PARTS.get(files) || []), ...partData]));
+  }
   return html;
+}
+// The bytes of every part a generated site publishes, by the manifests' map it was generated into: the page checks each part's sha256.
+const PUBLISHED_PARTS = new WeakMap();
+function publishedParts(directory) {
+  const found = new Map();
+  const walk = relative => {
+    for (const entry of fs.readdirSync(path.join(directory, relative), {withFileTypes: true})) {
+      const name = relative + '/' + entry.name;
+      if (entry.isDirectory()) walk(name); else found.set(name, fs.readFileSync(path.join(directory, name)));
+    }
+  };
+  if (fs.existsSync(path.join(directory, 'firmware'))) walk('firmware');
+  return found;
 }
 
 function generateFresh(builds, page, environment) {
@@ -816,7 +832,7 @@ function generateFresh(builds, page, environment) {
     const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
     const manifests = fs.readdirSync(path.join(dir, 'cvsfl')).filter(name => name.endsWith('.json'))
       .map(name => [name, fs.readFileSync(path.join(dir, 'cvsfl', name), 'utf8')]);
-    return {html, manifests};
+    return {html, manifests, partData: publishedParts(path.join(dir, 'cvsfl'))};
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
@@ -851,12 +867,19 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     const body = watched(init.method || 'GET', name, r);
     return {ok: 400 > r.status, status: r.status, json: r.stallBody ? () => new Promise(() => {}) : async () => body, blob: async () => new Blob([r.bytes || ''], {type: h['content-type'] || ''}), headers: {get: name => h[name.toLowerCase()] || null}};
   };
-  // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size; a promise holds the answer back).
+  // A firmware part as the Pages CDN serves it: its published bytes, or what `partReply(name, attempt)` says (a status, headers, a size, `flip` for one bit changed; a promise holds the answer back).
   const partResponse = async name => {
     parts.push(name);
     const reply = partReply && await partReply(name, parts.filter(part => part === name).length);
     if (reply && reply.bytes !== undefined) return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(reply.bytes)};
+    if (reply && reply.flip) {   // the published bytes with one bit changed: same size, another sha256
+      const bytes = Uint8Array.from((PUBLISHED_PARTS.get(files) || new Map()).get(name) || new Uint8Array(publishedBytes(files, name)));
+      bytes[bytes.length >> 1] ^= 1;
+      return {ok: true, status: 200, arrayBuffer: async () => bytes.buffer};
+    }
     if (reply) return {ok: false, status: reply.status, headers: {get: key => (reply.headers || {})[key.toLowerCase()] || null}};
+    const published = partBytes === null && (PUBLISHED_PARTS.get(files) || new Map()).get(name);
+    if (published) return {ok: true, status: 200, arrayBuffer: async () => published.buffer.slice(published.byteOffset, published.byteOffset + published.length)};
     return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(partBytes === null ? publishedBytes(files, name) : partBytes)};
   };
   const fetch = async (name, init = {}) => {
@@ -873,7 +896,9 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     if (name.startsWith('firmware/') && !missingParts.includes(name)) return partResponse(name);   // a part the page writes itself (WEB-39)
     if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); },
                                   arrayBuffer: async () => new TextEncoder().encode('<h1>404</h1>').buffer};
-    return {ok: true, status: 200, json: async () => JSON.parse(files.get(name), (key, value) => key === 'bytes' && partBytes !== null ? partBytes : value)};
+    // A size override serves zeros of that size, so the manifest names their sha256 too.
+    const zeros = partBytes === null ? null : require('crypto').createHash('sha256').update(Buffer.alloc(partBytes)).digest('hex');
+    return {ok: true, status: 200, json: async () => JSON.parse(files.get(name), (key, value) => (partBytes === null ? value : key === 'bytes' ? partBytes : key === 'sha256' ? zeros : value))};
   };
   const pageConsole = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(k =>
     [k, (...a) => { consoleLines.push(a.map(String).join(' ')); }]));
@@ -1544,4 +1569,14 @@ function detectPage(options = {}) {
   return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
 }
 
-module.exports = {cardsShown, csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};
+// What an install leaves of the board's old data: a whole-chip erase, or (WEB-39) every data partition no part covers written blank.
+// The page appends the blanks after every part (a published part may itself be blank, an otadata), so they are the write's blank tail.
+const isBlank = data => data.length > 0 && data.every(byte => byte === 0xff);
+function blankAddresses(write) {
+  const files = [...write.files];
+  let first = files.length;
+  while (first > 0 && isBlank(files[first - 1][1])) first--;
+  return files.slice(first).map(([address]) => address);
+}
+const wiped = write => !!write && (write.eraseAll === true || blankAddresses(write).length > 0);
+module.exports = {wiped, blankAddresses, cardsShown, csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};

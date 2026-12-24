@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The two-slot update path in QEMU esp32s3 (the 16 MB A/B table), from an origin served on the lab's loopback.
 
-    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals|lab|outage|cut]
+    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals|lab|release|outage|cut]
 
 One PANEL_SIM build (launcher, mqtt-link, the OpenCores NIC), unsigned, stamped as v1 to v4; NVS holds Wi-Fi
 credentials and `ota/url`, so the bench watches the origin and probation needs it to answer. Proves (OTA-4, DEC-187):
@@ -17,14 +17,16 @@ unsigned, one signed by key B and one changed after signing are each refused bef
 and the same offer signed then installs although every answer carried one ETag. Then (DEV-58) a build made as a lab
 makes one, signed with a throwaway dev key that the origin's manifest names in its dev row while a throwaway release
 key signs the manifest: it embeds the release key, installs a newer build and confirms it, and refuses a manifest the
-dev key signed. Last (OTA-23), the origin answers 404 for v2's image three times while its manifest stays up, then
+dev key signed. Then (OTA-18) a release build, with no channel switch and no broker, finds the next build
+in the install page's layout (firmware/firmware.json, written by mksite) under its firmware origin, takes it and keeps it (ota/url names that
+default, since the bench watches only a named channel). Then (OTA-23) the origin answers 404 for v2's image three times while its manifest stays up, then
 serves it: a download that never finished costs no try, so v2 is installed and kept, power cycles between the
-failures included. Then (OTA-23) the origin cuts v2's image off a third of the way three times, then serves it whole:
+failures included. Last (OTA-23) the origin cuts v2's image off a third of the way three times, then serves it whole:
 the first cut restarts the panel into a boot that starts no app, and v2 is installed there and kept, no cut costing a
 try. A tinylab or a full lab; OTA_HTTPS_PORT (default 8071) for a second tree's run beside it. Exit 0 when every check
 passed.
 
-@req OTA-4 @req OTA-1 @req OTA-2 @req DEV-58 @req OTA-23
+@req OTA-4 @req OTA-1 @req OTA-2 @req DEV-58 @req OTA-18 @req OTA-23
 """
 import argparse
 import http.server
@@ -47,10 +49,11 @@ import plugc  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import mksite  # noqa: E402  - signs a manifest as CI publishes it
 import ota_signature  # noqa: E402
+import releasecheck  # noqa: E402  - refuses a broker in the release build
 
 PORT = int(os.environ.get("OTA_HTTPS_PORT", "8071"))   # another lets a second tree run beside this one
 ORIGIN = f"http://10.0.2.2:{PORT}/"          # SLIRP's view of this pod
-SET_NAME, SIGNED_SET, LAB_SET = "otahttps", "otasigned", "otalab"
+SET_NAME, SIGNED_SET, LAB_SET, RELEASE_SET = "otahttps", "otasigned", "otalab", "otarelease"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET_NAME / "build"
 SIGNED_BUILD = ROOT / "panel" / "sets" / "esp32s3" / SIGNED_SET / "build"
 NVS_OFFSET, NVS_SIZE = 0x9000, 0x6000
@@ -198,7 +201,7 @@ def flash_image(work, first, build_directory=BUILD, ota_rows=None):
         sys.exit(f"qemu_ota_https: merge failed\n{made.stdout[-2000:]}{made.stderr[-2000:]}")
     rows = ["key,type,encoding,value", "wifi,namespace,,", "ssid,data,string,bench-net",
             "pass,data,string,not-a-password", "ota,namespace,,",
-            *(ota_rows or [f"url,data,string,{ORIGIN}firmware.json"])]
+            *(ota_rows if ota_rows is not None else [f"url,data,string,{ORIGIN}firmware.json"])]
     (work / "nvs.csv").write_text("\n".join(rows) + "\n")
     generator = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py"
     subprocess.run([sys.executable, str(generator), "generate", str(work / "nvs.csv"), str(work / "nvs.bin"),
@@ -390,6 +393,54 @@ def lab_confirms(work, fresh):
         (work / "console-lab.log").write_text("\n".join(board.log) + "\n")
 
 
+def release_takes_next(work, fresh):
+    print("10. a release build, no channel switch and no broker, takes the next build from the install page's firmware folder", flush=True)
+    release_build = ROOT / "panel" / "sets" / "esp32s3" / RELEASE_SET / "build"
+    if fresh:
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.startswith(("PANEL_MQTT_", "MQTT_LINK_"))   # as lvbase.CREDENTIAL_ENVIRONMENT
+                       and name not in ("MQTT_USERNAME", "MQTT_PASSWORD", "PANEL_OTA_DEV_KEY", "LAB_NAME", "PANEL_OTA_MANIFEST")}
+        environment.update(PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=f"{ORIGIN}store/",
+                           PANEL_FIRMWARE_ORIGIN=f"{ORIGIN}install/", PANEL_UPDATE_CHANNEL="0", PANEL_OTA_KEY="", PANEL_RELEASE="1",
+                           PLUG_BUILD_NUMBER=str(RUNNING_NUMBER))
+        subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link",
+                        "--name", RELEASE_SET], cwd=ROOT, env=environment, check=True)
+    shutil.copy2(release_build / "panel.bin", work / "release.bin")
+    # A lab whose profile predates PANEL_RELEASE builds its broker in (lumilang-firmware#143).
+    check(not releasecheck.image_findings([work / "release.bin"], []), "the release build holds no broker address")
+    stem = (work / "release.bin").read_bytes()[plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
+    running, _ = stamped(work / "release.bin", work / "app-r1.bin", f"{stem}.r1", RUNNING_NUMBER, None)
+    firmware = work / "install" / "firmware"
+    shutil.rmtree(firmware, ignore_errors=True)
+    firmware.mkdir(parents=True)
+    _, next_version = stamped(work / "release.bin", firmware / "panel-ota-esp32s3.bin", f"{stem}.r2", RUNNING_NUMBER + 1, None)
+    mksite.ota_manifest(firmware)                 # the manifest exactly as the install page's build writes it
+    Origin.offer, Origin.gets = None, {}
+    # The bench starts its watch only for a named channel (bench_connection_start), so ota/url names the image's own default: this proves
+    # the served path and the image's default string, not the default being read with nothing stored (that branch is manifest_url's).
+    default = f"{ORIGIN}install/firmware/firmware.json"
+    check(default.encode() + b"\0" in running.read_bytes(), "the release build's default manifest is its firmware origin's firmware/firmware.json")
+    flash = flash_image(work, running, release_build, ota_rows=[f"url,data,string,{default}"])
+    board = Board(flash)
+    try:
+        check(board.wait(r"mqtt-link: no broker", 300) is not None, "r1 has no broker of its own: mqtt-link does not start")
+        # The broker the install page's setup writes (keep), as a person gives it; nothing listens there. On the bench mqtt-link
+        # brings the NIC up, so without it the watch would never start.
+        for line in ("keep set mqtt-link id bench-panel", "keep secret mqtt-link pass not-a-password", "keep set mqtt-link uri mqtt://10.0.2.2:9"):
+            board.send(line)
+            check(board.wait(r'"t":"keep".*"ok":true', 30) is not None, f"{line.split()[1]} {line.split()[3]} is kept")
+        board.stop()
+        board = Board(flash)
+        check(board.running(300) == f"{stem}.r1", "with that broker r1 boots and starts the watch")
+        check(installed(board, next_version, 900), "r1 read install/firmware/firmware.json, downloaded r2 and booted it")
+        check({"install/firmware/firmware.json", "install/firmware/panel-ota-esp32s3.bin"} <= set(Origin.gets),
+              "both came from the install page's firmware folder")
+        check(board.wait(KEPT, 300) is not None, "r2 confirmed itself once the origin answered")
+    finally:
+        board.stop()
+        (work / "console-release.log").write_text("\n".join(board.log) + "\n")
+
+
 def first_version_flashed(work, fresh):
     """The stamped images, a flash holding v1, and v2's image name; the bench built when a lab's set pruning dropped it."""
     if fresh or not (BUILD / "flash_args").exists():   # a lab's set pruning drops it once the signed benches build
@@ -494,7 +545,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", default="/tmp/qemu_ota_https")
     parser.add_argument("--no-build", action="store_true", help="reuse the builds already in the set directories")
-    parser.add_argument("--only", choices=("probation", "refusals", "lab", "outage", "cut"), help="run one part")
+    parser.add_argument("--only", choices=("probation", "refusals", "lab", "release", "outage", "cut"), help="run one part")
     args = parser.parse_args()
     work = Path(args.work)
     server = serve(work, Origin)
@@ -507,6 +558,9 @@ def main():
         if args.only in (None, "lab"):
             Origin.offer, Origin.dark = None, False
             lab_confirms(work, not args.no_build)
+        if args.only in (None, "release"):
+            Origin.offer, Origin.dark, Origin.key, Origin.fault, Origin.rows = None, False, None, None, None
+            release_takes_next(work, not args.no_build)
         if args.only in (None, "outage"):
             Origin.offer, Origin.dark, Origin.key, Origin.fault, Origin.rows = None, False, None, None, None
             outage(work, not args.no_build and args.only == "outage")

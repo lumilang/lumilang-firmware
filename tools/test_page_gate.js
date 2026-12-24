@@ -30,6 +30,24 @@ async function connectedForBoard(settings, rom, builds) {
   return page;
 }
 
+// @req WEB-39 - a first install writes the data partitions blank instead of erasing the whole chip.
+async function blankScenario({check, scenario, PARTS}) {
+  await scenario('an install erases no whole chip: every data partition of the image\'s table that no part covers is written blank, no app slot is (WEB-39)', async function blanks() {
+    const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[16]}, PARTS);
+    const write = page.writes[0], manifest = JSON.parse(page.files.get('install-esp32-4848s040c.json'));
+    const table = manifest.builds[0].table, blank = data => data.every(byte => byte === 0xff);
+    const at = address => write.files.get(address);
+    check(page.writes.length === 1 && write.eraseAll === false, 'one write, no erase-all: ' + page.writes.length + ' ' + write.eraseAll);
+    for (const entry of table.filter(entry => entry.type === 1)) {
+      const data = at(entry.offset);
+      check(!!data && data.length >= entry.size && (entry.subtype === 2 || entry.label === 'otadata' || blank(data)),
+            entry.label + ' at 0x' + entry.offset.toString(16) + ' is written (blank unless a part or the new settings hold it): ' + (data ? data.length : 'not written'));
+    }
+    const apps = table.filter(entry => entry.type === 0);
+    check(apps.every(entry => ![...write.files].some(([address, data]) => address >= entry.offset && address < entry.offset + entry.size && blank(data))), 'no app slot is blanked');
+  });
+}
+
 module.exports = async function gateScenarios({check, scenario, PARTS}) {
   await scenario('detection on a board in download mode asks first, starts nothing, and starts once on confirm (DEC-131)', async function detection() {
     const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
@@ -46,6 +64,8 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     check(write.eraseAll === false && !touchesSettings(write) && write.addresses.includes(0x320000),
           'regions: ' + JSON.stringify(regions(write).map(([address, length]) => [address.toString(16), length])));
   });
+
+  await blankScenario({check, scenario, PARTS});
 
   await scenario('a board whose table is not the build\'s is warned about, and a copy of its flash can be read first (WEB-79)', async function backup() {
     const ours = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
@@ -112,8 +132,10 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     const inFlow = flow.match(call) || [], inSite = site.match(call) || [];
     check(inFlow.length === 1 && inFlow[0] === '.writeFlash(' && inSite.length === 0, 'one call site in all: ' + inFlow + ' / ' + inSite);
     const body = flow.slice(flow.indexOf('async function romSession(')), writers = flow.match(new RegExp('writeImage\\(', 'g')) || [];
-    check(body.indexOf('ownerConfirmed(flasher, picked)') > 0 && body.indexOf('ownerConfirmed(flasher, picked)') < body.indexOf('await writeImage(') && writers.length === 2,
-          'and it comes after the question');
+    const chosen = flow.match(new RegExp('writeChosen\\(', 'g')) || [], chooser = flow.slice(flow.indexOf('async function writeChosen('));
+    check(body.indexOf('ownerConfirmed(flasher, picked)') > 0 && body.indexOf('ownerConfirmed(flasher, picked)') < body.indexOf('await writeChosen(') && chosen.length === 2 &&
+          writers.length === 2 && chooser.indexOf('await writeImage(') > 0 && chooser.indexOf('await writeImage(') < chooser.indexOf('\n}'),
+          'and it comes after the question: romSession asks, then writeChosen, the one caller of writeImage, writes');
     check(flow.match(/romFlash\(/g).length === 3 && /new flasher\.esptool\.ESPLoader/.test(flow) && flow.match(/new flasher\.esptool\.ESPLoader/g).length === 1,
           'every flash goes through romFlash, which opens the one loader');
   });
