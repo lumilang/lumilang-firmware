@@ -10,7 +10,8 @@ or sibling leg (a chip's budget step) must not cost the other chips theirs.
 Elsewhere only the OS jobs watch (LEGACY_JOBS), and only for logic or validate ending failed, cancelled or timed out: main's panel legs
 publish the size figures every pull request compares with, so they always run to the end.
 Once it stops, it writes the reason to $RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each
-fails at once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log. A step whose script names
+fails at once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log; a step too short for that
+sweep is failed before its first line by tools/ci_stop_guard.sh, which the action sets as BASH_ENV. A step whose script names
 `ci-trees`, `ci9-stop` or `ci_stop.py red` (taking back and parking the build trees, the reports) is left to run. A job that ends
 first is untouched: its result is its own. Its tests and the workflow rules around it are ci_stop's selftest and check. @req CI-9
 """

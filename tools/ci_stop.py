@@ -119,6 +119,15 @@ def park_findings(workflow):
     return out
 
 
+def after_stop_findings(workflow):
+    """A step meant to run after a red one (`always()` or `failure()`: a report, a cleanup) names a word the stop spares. @req CI-49"""
+    return [f"{job_id}/{ci_workflow.step_key(step)}: it runs after a red step but names none of {', '.join(ci_stop_watch.SPARE)}, "
+            "so a CI-9 stop fails it before it starts"
+            for job_id in WATCHED for step in ci_workflow.steps((workflow.get("jobs") or {}).get(job_id) or {"steps": []})
+            if "run" in step and re.search(r"\b(?:always|failure)\(\)", str(step.get("if", "")))
+            and not any(word in str(step["run"]) for word in ci_stop_watch.SPARE)]
+
+
 def stop_findings(action_text):
     """The step that starts `watch` must skip itself on the exempt head branch, or a red cheap job hides that pull request's OS steps. @req CI-9"""
     want = f"github.head_ref != '{EXEMPT_BRANCH}'"
@@ -162,6 +171,7 @@ def findings(workflow):
     out = [finding for job_id in RUN_ALL for finding in run_all_findings(job_id, ci_workflow.steps(workflow["jobs"][job_id]))]
     out += stop_findings(Path(ci_workflow.ROOT, STOP_ACTION).read_text())
     out += park_findings(workflow)
+    out += after_stop_findings(workflow)
     action = Path(ci_workflow.ROOT, RED_STEPS, "action.yml")
     if "run: python3 tools/ci_stop.py red\n" not in (action.read_text() if action.exists() else ""):
         out.append(f"{RED_STEPS}/action.yml does not run `python3 tools/ci_stop.py red`")
@@ -498,12 +508,49 @@ def selftest():
     got = os.read(step.stdout.fileno(), 200).decode()
     step.kill()
     check("the stopped step's own stdout receives the line", "failed first (CI-9 stop)" in got)
+    selftest_guard(check)
+    selftest_after_stop(check)
     selftest_pull_request(check)
     selftest_red(check)
     selftest_exempt(check)
     selftest_await(check)
     selftest_npm(check)
     return 0 if ok else 1
+
+
+def selftest_guard(check):
+    """After the stop, a step under the CPU shell or plain bash fails before its first line; a SPARE one and any before it run."""
+    guard = Path(__file__).resolve().parent / "ci_stop_guard.sh"
+    with tempfile.TemporaryDirectory() as temp:
+        def step(body, wrapper=True):
+            script = Path(temp) / "step.sh"
+            script.write_text(body)
+            command = (["bash", "--noprofile", "--norc", "-c", "time bash -e $1", "ci-cpu", str(script)] if wrapper
+                       else ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)])
+            done = subprocess.run(command, capture_output=True, text=True, env=dict(os.environ, RUNNER_TEMP=temp, BASH_ENV=str(guard)))
+            return done.returncode, done.stdout
+        check("before the stop, a step runs", step("echo ran") == (0, "ran\n"))
+        (Path(temp) / "ci9-stop").write_text(f"CI-9: {LOGIC}: failure, so this job stopped\n")
+        code, out = step("echo ran")
+        check("after it, a step fails before its first line and says why", code == 137 and "ran" not in out
+              and "cancelled before it started: CI-9" in out)
+        check("so does a plain bash step", step("echo ran", wrapper=False)[0] == 137)
+        check("a step naming ci9-stop or ci-trees still runs", step("echo ran # ci9-stop") == (0, "ran\n")
+              and step("echo ran; true ci-trees") == (0, "ran\n"))
+        check("the guard spares what the watcher spares",
+              all(step(f"echo ran  # {word}") == (0, "ran\n") for word in ci_stop_watch.SPARE))
+        check("the verdict step still runs", step("echo ran; true python3 tools/ci_stop.py red") == (0, "ran\n"))
+        check("a script the step starts is not judged by the guard", step(f"printf 'echo inner' > {temp}/x; bash {temp}/x # ci-trees")
+              == (0, "inner\n"))
+
+
+def selftest_after_stop(check):
+    """A report or cleanup step (always(), failure()) that names no spared word is found; one that does, and a plain one, are not."""
+    def flow(*steps):
+        return {"jobs": {"logic": {"steps": [{"name": name, "if": when, "run": run, "timeout-minutes": 1} for name, when, run in steps]}}}
+    found = after_stop_findings(flow(("report", "always() && x", "cat memguard"), ("named", "failure()", "python3 tools/ci_stop.py red"),
+                                     ("plain", "!cancelled()", "make test"), ("park", "always()", 'mv "$HOME/ci-trees/os" .')))
+    check("a cleanup or report step the guard would stop is named, and only it", len(found) == 1 and found[0].startswith("logic/report"))
 
 
 def selftest_npm(check):
@@ -610,7 +657,7 @@ def selftest_await(check):
 
 def selftest_red(check):
     """A red early step, held against the rule GitHub applies to the steps after it, and named at the end."""
-    def job_with(condition, last="python3 tools/ci_stop.py red", run="true", minutes=5, setup="!cancelled()"):
+    def job_with(condition, last="python3 tools/ci_stop.py red", run="true  # ci9-stop", minutes=5, setup="!cancelled()"):
         steps = [{"id": "gate", "run": "true"}, {"name": "build", "if": f"steps.gate.outputs.run == 'true' && {setup}", "run": "true"},
                  *({"name": until, "if": "steps.gate.outputs.run == 'true' && !cancelled()", "run": "exit 1"} for until in SETUP_UNTIL.values()),
                  {"name": "later", "if": condition, "run": run}, {"name": "off", "if": False, "run": "true"},
@@ -625,7 +672,7 @@ def selftest_red(check):
           not any(findings(job_with(f"steps.gate.outputs.run == 'true' && {status}"))
                   for status in ("!cancelled()", "always()", "failure()", "success()")))
     check("a job that does not end naming its red steps is named",
-          findings(job_with("!cancelled()", last="true"))[-1] == f"{RUN_ALL[-1]}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"
+          findings(job_with("!cancelled()", last="true  # ci9-stop"))[-1] == f"{RUN_ALL[-1]}: its last step does not run `python3 tools/ci_stop.py red` under `failure()`"
           and not run_all_findings("panel", [{"name": SETUP_UNTIL["panel"]}, {"if": "failure()", "uses": RED_STEPS}]))
     setup = findings(job_with("!cancelled()", setup="true"))
     check("a plain `if:` in the setup of panel or lvglcmp is no finding, in another job it is, and so is a setup step that is gone",
