@@ -557,11 +557,12 @@ static int run_fault_case(const char *name)
 }
 
 /* One built-in call no budget reaches, from the top level, a timer or a tap (`--stall <where>`, one per process: the
- * interpreter is still inside it when the case ends). The caller must be back inside 2 s and the script off. */
+ * interpreter is still inside it when the case ends). The caller must be back within 2 s of the process's CPU time, the
+ * clock the wait is timed on, and the script off. */
 static int64_t clock_ms(void)
 {
     struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
     return (int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
@@ -585,7 +586,7 @@ static int run_stall_case(const char *where)
         stopped = timer ? !cap_python_tick(s_now += 200) : !cap_python_verb("long");
     }
     int64_t waited = clock_ms() - began;
-    printf("  the caller waited %lld ms\n", (long long) waited);
+    printf("  the caller waited %lld ms of CPU time\n", (long long) waited);
     check(stopped, "the call that never ends is reported as stopped");
     check(waited < 2000, "the caller is back within 2 s");
     check(!cap_python_running(), "the script is off");

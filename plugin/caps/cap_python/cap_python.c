@@ -60,11 +60,12 @@ void doc_python_budget_poll(void);
 #else
 #include <time.h>
 #if !defined(__wasm__)
-#include <errno.h>
 #include <pthread.h>
 #endif
 #define PYTHON_STACK_BYTES (256u * 1024u)
 #define PYTHON_STACK_MARGIN (32u * 1024u)   /* guard page, TLS and a sanitizer's larger frames below the check */
+#define DISPATCH_SLICE_MS 10L
+#define DISPATCH_WALL_FACTOR 10
 #endif
 /* A script's top level compiles with at most 2 KB of the stack in use, so it gets the whole nesting bound. */
 _Static_assert(2048u + PYTHON_COMPILE_BASE_BYTES + CAP_PYTHON_NESTING_MAX * PYTHON_COMPILE_NODE_BYTES
@@ -88,14 +89,21 @@ __attribute__((weak)) bool doc_guard_script_allowed(void) { return true; }
 __attribute__((weak)) void doc_guard_script_stalled(void) {}
 static bool s_stalled;   /* a job outlived its budget inside C: its task is suspended, so no script runs again */
 
+#ifndef ESP_PLATFORM
+static int64_t clock_microseconds(clockid_t clock)
+{
+    struct timespec now;
+    clock_gettime(clock, &now);
+    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+#endif
+
 static int64_t clock_us(void)
 {
 #ifdef ESP_PLATFORM
     return esp_timer_get_time();
 #else
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+    return clock_microseconds(CLOCK_MONOTONIC);
 #endif
 }
 
@@ -105,9 +113,7 @@ static int64_t budget_clock_us(void)
 #if defined(ESP_PLATFORM) || defined(__wasm__)
     return clock_us();
 #else
-    struct timespec now;
-    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now)) return clock_us();
-    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+    return clock_microseconds(CLOCK_THREAD_CPUTIME_ID);
 #endif
 }
 
@@ -383,6 +389,7 @@ void gc_collect(void)
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_wake = PTHREAD_COND_INITIALIZER;
 static bool s_job_pending, s_job_done;
+static pthread_t s_thread;
 
 static void *python_thread(void *unused)
 {
@@ -402,23 +409,29 @@ static void *python_thread(void *unused)
     return NULL;
 }
 
-/* A thread cannot be ended inside a call: the stalled one is left to it, so only a process that ends soon may stall. */
+/* A stalled thread is left inside its call; the wait is its CPU time, as its budget is, so load cannot stall a script. */
 static bool dispatch(uint32_t wait_ms)
 {
-    struct timespec limit;
-    clock_gettime(CLOCK_REALTIME, &limit);
-    limit.tv_sec += wait_ms / 1000u;
-    limit.tv_nsec += (long) (wait_ms % 1000u) * 1000000L;
-    if (limit.tv_nsec >= 1000000000L) {
-        limit.tv_sec++;
-        limit.tv_nsec -= 1000000000L;
-    }
+    clockid_t interpreter_clock;
+    if (pthread_getcpuclockid(s_thread, &interpreter_clock)) interpreter_clock = CLOCK_MONOTONIC;
+    int64_t limit_us = (int64_t) wait_ms * 1000, began_us = clock_microseconds(interpreter_clock), wall_began_us = clock_us();
     pthread_mutex_lock(&s_lock);
     s_job_done = false;
     s_job_pending = true;
     pthread_cond_broadcast(&s_wake);
-    while (!s_job_done)
-        if (pthread_cond_timedwait(&s_wake, &s_lock, &limit) == ETIMEDOUT) break;
+    while (!s_job_done) {
+        struct timespec slice;
+        clock_gettime(CLOCK_REALTIME, &slice);
+        slice.tv_nsec += DISPATCH_SLICE_MS * 1000000L;
+        if (slice.tv_nsec >= 1000000000L) {
+            slice.tv_sec++;
+            slice.tv_nsec -= 1000000000L;
+        }
+        pthread_cond_timedwait(&s_wake, &s_lock, &slice);
+        if (s_job_done) break;
+        /* a call blocked off the CPU still ends the wait, after a wall time no busy machine reaches */
+        if (clock_microseconds(interpreter_clock) - began_us >= limit_us || clock_us() - wall_began_us >= limit_us * DISPATCH_WALL_FACTOR) break;
+    }
     bool answered = s_job_done;
     pthread_mutex_unlock(&s_lock);
     return answered;
@@ -427,12 +440,11 @@ static bool dispatch(uint32_t wait_ms)
 static bool make_room(void)
 {
     pthread_attr_t attributes;
-    pthread_t thread;
     s_room = calloc(1, sizeof *s_room);
     bool started = s_room && !pthread_attr_init(&attributes) &&
                    !pthread_attr_setstacksize(&attributes, PYTHON_STACK_BYTES) &&
-                   !pthread_create(&thread, &attributes, python_thread, NULL);
-    if (started) pthread_detach(thread);
+                   !pthread_create(&s_thread, &attributes, python_thread, NULL);
+    if (started) pthread_detach(s_thread);
     else fprintf(stderr, "python: no %u-byte heap or %u-byte thread: `python` is not announced\n",
                  (unsigned) sizeof *s_room, PYTHON_STACK_BYTES);
     if (!started) {
