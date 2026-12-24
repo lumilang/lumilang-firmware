@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # @req HW-1 @req HW-173
 """
-Generate the panel's board headers (board_hold.h, board_env.h, board_ports.h, board_keys.h) from boards/*.yml, never
+Generate the panel's board headers (board_hold.h, board_ports.h, board_keys.h) from boards/*.yml, never
 committed: the panel's image build writes them through tools/firmware_headers.py (CI-42). Also holds the pin
 helpers tools/boardnvs.py and tools/mksite.py read a board file with. The probe carries no board table. Before writing, it
 refuses code under components/board_io and panel/ that is named after a board or selects one by id (HW-181).
@@ -19,7 +19,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 HOLD_OUT = ROOT / "panel" / "main" / "board_hold.h"
-ENV_OUT = ROOT / "panel" / "main" / "board_env.h"
 PORTS_OUT = ROOT / "panel" / "main" / "board_ports.h"
 KEYS_OUT = ROOT / "panel" / "main" / "board_keys.h"
 TARGETS = ROOT / "plugin" / "targets.json"
@@ -143,17 +142,31 @@ def outputs_text(board):
 
 
 PART_CHARGING = {"positive": 1, "negative": -1}
-PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", "bmi270", "lsm6ds")
-# @req DEV-44 @req HW-237 @req HW-260: no composed setup line carries these yet, because lumilang-tools refuses a part= value naming one, whole;
-# board_keys.h alone carries them to the panel.
-PARTS_ONLY_IN_FIRMWARE = ("bmi270", "lsm6ds", "tps65185", "tps65186", "iqs323")
+# @req DEV-44: the motion sensors.
+MOTION_PARTS = ("bmi270", "lsm6ds", "qmi8658", "icm42670", "kxtj3", "bma530")
+# @req PWR-11 @req PWR-12 @req PWR-13 @req PWR-15: the battery and charger chips, whose entry carries no values.
+POWER_PARTS = ("bq27220", "bq27427", "max17048", "axp192", "axp202", "axp2101", "sy6970")
+PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", *MOTION_PARTS, *POWER_PARTS)
+# @req DEV-67: the climate sensors, whose values are the GPIO that switches their supply and the level that powers it.
+PARTS_WITH_RAIL = ("aht20", "aht30", "sht4x", "shtc3", "sht3x")
 # @req HW-237: an e-paper PMIC's VCOM in millivolts below ground (`stored`: the value its maker programmed into the chip, -1), then its
 # lines' pins on the board's IO expander.
 EPD_POWER_PARTS = ("tps65185", "tps65186")
 EPD_POWER_LINES = ("wakeup", "pwrup", "vcom_ctrl")
-# @req DEV-44 @req HW-237 @req HW-260: the build flag that keeps each such driver in an image (tools/test_boards.py holds the board classes to it).
-PART_FLAGS = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD_IO_MOTION_LSM6DS", "tps65185": "CONFIG_BOARD_IO_EPD_POWER",
-              "tps65186": "CONFIG_BOARD_IO_EPD_POWER", "iqs323": "CONFIG_BOARD_IO_TOUCH_BAR"}
+# @req DEV-44 @req DEV-67 @req HW-237 @req HW-260: no composed setup line carries these yet, because lumilang-tools refuses a part= value
+# naming one, whole; board_keys.h alone carries them to the panel.
+PARTS_ONLY_IN_FIRMWARE = (*MOTION_PARTS, *PARTS_WITH_RAIL, *POWER_PARTS, *EPD_POWER_PARTS, "iqs323")
+# @req DEV-44 @req DEV-67 @req DEV-43 @req PWR-8 @req HW-237 @req HW-260: the build flag that keeps each driver only the boards naming the part need
+# (tools/test_boards.py holds the board classes to it); a part a setup line attaches by hand to any board has none.
+PART_FLAGS = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD_IO_MOTION_LSM6DS",
+              "qmi8658": "CONFIG_BOARD_IO_MOTION_QMI8658", "icm42670": "CONFIG_BOARD_IO_MOTION_ICM42670",
+              "kxtj3": "CONFIG_BOARD_IO_MOTION_KXTJ3", "bma530": "CONFIG_BOARD_IO_MOTION_BMA530", "tps65185": "CONFIG_BOARD_IO_EPD_POWER",
+              "tps65186": "CONFIG_BOARD_IO_EPD_POWER", "iqs323": "CONFIG_BOARD_IO_TOUCH_BAR", "aht20": "CONFIG_PANEL_SENSOR_AHT20",
+              "aht30": "CONFIG_PANEL_SENSOR_AHT30", "sht4x": "CONFIG_PANEL_SENSOR_SHT4X", "sht3x": "CONFIG_PANEL_SENSOR_SHT3X",
+              "shtc3": "CONFIG_PANEL_SENSOR_SHTC3",
+              "pcf85063": "CONFIG_PANEL_CLOCK_CHIP", "pcf8563": "CONFIG_PANEL_CLOCK_CHIP", "ina226": "CONFIG_PANEL_POWER_INA226", "bq27220": "CONFIG_PANEL_POWER_TI_GAUGE",
+              "bq27427": "CONFIG_PANEL_POWER_TI_GAUGE", "max17048": "CONFIG_PANEL_POWER_MAX17048", "axp192": "CONFIG_PANEL_POWER_PMIC",
+              "axp202": "CONFIG_PANEL_POWER_PMIC", "axp2101": "CONFIG_PANEL_POWER_PMIC", "sy6970": "CONFIG_PANEL_POWER_SY6970"}
 
 
 def touch_bar_zones(board, entry):
@@ -164,22 +177,38 @@ def touch_bar_zones(board, entry):
     return zones
 
 
+def rail_values(board, entry):
+    """A climate sensor's rail GPIO (-1 for none) and the level that powers it. @req DEV-67"""
+    rail = entry.get("power") or {}
+    if rail and (type(rail.get("gpio")) is not int or rail.get("level") not in LEVELS):
+        raise SystemExit(f"{board.get('id')}: sensor {entry.get('name')!r} has power {rail!r}; it is {{gpio, level: high|low}} or absent")
+    return [rail.get("gpio", -1), LEVELS.get(rail.get("level"), 1)]
+
+
+def epd_power_values(board, entry):
+    """An e-paper PMIC's VCOM and the expander pins of its lines. @req HW-237"""
+    lines = entry.get("expander_pins") if isinstance(entry.get("expander_pins"), dict) else {}
+    vcom = -1 if entry.get("vcom_millivolts") == "stored" else entry.get("vcom_millivolts")
+    values = [vcom, *(lines.get(line) for line in EPD_POWER_LINES)]
+    if not all(isinstance(value, int) and not isinstance(value, bool) for value in values):
+        raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}, which needs vcom_millivolts (or stored) and "
+                         f"expander_pins {{{', '.join(EPD_POWER_LINES)}}}")
+    return values
+
+
 def part_values(board, entry):
-    """A `driver` peripheral's values after its interrupt: an INA226's shunt in micro-ohms, charging sign and cells in series (the
-    sign may be unknown, then 0 and the panel reports no current); an IQS323 touch bar's channel for each key in role order (`zones`,
-    0-2 each once, and its RDY pin as `int`); the other chips' none. A value missing is an error, never a guess."""
+    """A `driver` part's values after its interrupt: an INA226's shunt in micro-ohms, charging sign and cells in series (the
+    sign may be unknown, then 0 and the panel reports no current); a climate sensor's rail GPIO (-1 for none) and the level that
+    powers it; an IQS323 touch bar's channel for each key in role order; an e-paper PMIC's VCOM and expander pins; the other chips'
+    none. A value missing is an error, never a guess."""
     if entry["driver"] in PARTS_WITHOUT_VALUES:
         return []
+    if entry["driver"] in PARTS_WITH_RAIL:
+        return rail_values(board, entry)
     if entry["driver"] == "iqs323":
         return touch_bar_zones(board, entry)
     if entry["driver"] in EPD_POWER_PARTS:
-        lines = entry.get("expander_pins") if isinstance(entry.get("expander_pins"), dict) else {}
-        vcom = -1 if entry.get("vcom_millivolts") == "stored" else entry.get("vcom_millivolts")
-        values = [vcom, *(lines.get(line) for line in EPD_POWER_LINES)]
-        if not all(isinstance(value, int) and not isinstance(value, bool) for value in values):
-            raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}, which needs vcom_millivolts (or stored) and "
-                             f"expander_pins {{{', '.join(EPD_POWER_LINES)}}}")
-        return values
+        return epd_power_values(board, entry)
     values = [entry.get("shunt_micro_ohms"), PART_CHARGING.get(entry.get("charging"), 0), entry.get("cells")]
     if entry["driver"] != "ina226" or not all(isinstance(value, int) for value in values):
         raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}; known are ina226 with shunt_micro_ohms "
@@ -187,15 +216,26 @@ def part_values(board, entry):
     return values
 
 
+def part_bus(board, entry):
+    """@req HW-172: a peripheral's or sensor's `bus` as `part=` writes it: `touch` for the touch pair (by name or by its pins), `sda.scl` for any
+    other bus the file declares; a name the file does not declare is refused."""
+    buses, name = i2c_buses(board), entry.get("bus")
+    if name not in buses and name != "touch":
+        raise SystemExit(f"{board.get('id')}: part {entry.get('name')!r} names bus {name!r}; the file's I2C buses are "
+                         f"{sorted(buses) or 'none'}. Fix: name a buses: entry with sda and scl, or `touch`")
+    pins = buses.get(name)
+    return "touch" if name == "touch" or pins == buses.get("touch") else "%d.%d" % pins
+
+
 def parts_text(board, in_firmware=False):
-    """@req HW-172 @req PWR-8 @req DEV-43 @req DEV-44: the `peripherals` a board file gives a `driver` as `part=`'s text, "" for none:
-    for a setup line, or `in_firmware` for board_keys.h; the twins and the panel hold the ranges."""
+    """@req HW-172 @req PWR-8 @req DEV-43 @req DEV-44 @req DEV-67: the `peripherals` and `sensors` a board file gives a `driver` as
+    `part=`'s text, "" for none: for a setup line, or `in_firmware` for board_keys.h; the twins and the panel hold the ranges."""
     items = []
-    for entry in board.get("peripherals") or []:
+    for entry in [entry for key in ("peripherals", "sensors") if isinstance(board.get(key), list) for entry in board[key]]:
         if not isinstance(entry, dict) or not entry.get("driver") or (entry["driver"] in PARTS_ONLY_IN_FIRMWARE and not in_firmware):
             continue
         interrupt = entry.get("int")
-        items.append(":".join(str(value) for value in [entry["driver"], entry.get("bus"), str(entry.get("addr")).strip("\"").lower(),
+        items.append(":".join(str(value) for value in [entry["driver"], part_bus(board, entry), str(entry.get("addr")).strip("\"").lower(),
                                                         "-" if interrupt is None else interrupt, *part_values(board, entry)]))
     return ",".join(items)
 
@@ -256,12 +296,15 @@ def whole_millimetres(panel):
 
 
 def diagonal_millimetres(board):
-    """The diagonal in decimal mm: panel.diagonal_mm, else diagonal_inch x 25.4 where no active area is stated (inch stays the stored unit); None without one."""
+    """The pixel grid's corner-to-corner length in decimal mm, as `dmm` carries it: from panel.diagonal_mm, else diagonal_inch
+    where no active area is stated (inch stays the stored unit); None without one. A round panel's stated size is its
+    diameter, the side of that grid. @req HW-109"""
     panel = board.get("panel") or {}
     inch = board.get("diagonal_inch")
-    if panel.get("diagonal_mm") is None and isinstance(inch, (int, float)) and not isinstance(inch, bool) and not active_area(panel):
-        return inch * 25.4
-    return panel.get("diagonal_mm")
+    size = panel.get("diagonal_mm")
+    if size is None and isinstance(inch, (int, float)) and not isinstance(inch, bool) and not active_area(panel):
+        size = inch * 25.4
+    return size * 2 ** 0.5 if panel.get("shape") == "round" and isinstance(size, (int, float)) else size
 
 
 def pixel_aspect(panel):
@@ -505,37 +548,6 @@ def check_i2c(b):
         raise SystemExit(f"{who}: declares {len(pairs)} I2C bus(es) but {chip} has {I2C_PORTS.get(chip, 'no known number of')} "
                          f"port(s); share a bus or drop one")
     return buses
-
-
-def env_rows(b):
-    """sensors: entries with `driver: aht20` - what the panel reads from this board. @req HW-47"""
-    out, buses = [], check_i2c(b)
-    for s in b.get("sensors") or []:
-        if s.get("driver") is None:
-            continue
-        sda, scl = buses[s["bus"]]
-        pw = s.get("power") or {}
-        if s["driver"] != "aht20" or not isinstance(pw.get("gpio"), int):
-            raise SystemExit(f"{b['id']}: sensor {s.get('chip')} needs driver aht20 and power.gpio")
-        out.append((b["id"], pin(sda), pin(scl), int(str(s["addr"]), 0), pin(pw["gpio"]),
-                    1 if pw.get("level", "high") == "high" else 0, b["mcu"]["chip"]))
-    return out
-
-
-def env_header(docs):
-    """panel/main/board_env.h: the sensor a board file declares and the panel reads (`sensors:` with a `driver`). @req HW-47"""
-    rows = [r for b in docs for r in env_rows(b)]
-    chips = sorted({"CONFIG_IDF_TARGET_" + r[6].replace("-", "") for r in rows})
-    L = ["/* Generated by tools/boardgen.py from the board files' `sensors:` - do not edit. @req HW-47 */",
-         "#pragma once", "",
-         "/* Targets with a row: any other compiles the sensor module out. @req HW-48 */",
-         "#define PANEL_ENV_TARGETS (%s)" % (" || ".join(chips) or "0"), "",
-         "typedef struct { const char *board; int sda, scl, addr, power, power_level; } board_env_t;", "",
-         "static const board_env_t BOARD_ENV[] = {"]
-    for bid, sda, scl, addr, pw, lvl, _ in rows:
-        L.append("    {%s, %d, %d, 0x%02x, %d, %d}," % (c_str(bid), sda, scl, addr, pw, lvl))
-    L += ["    {0, -1, -1, 0, -1, 0},", "};", ""]
-    return "\n".join(L)
 
 
 # The console UART0's TX/RX and the USB-Serial-JTAG D-/D+ per chip (ESP-IDF soc/<chip>/include/soc/*_pins.h). @req HW-58
@@ -1167,7 +1179,7 @@ def board_code_refusals(docs, root=ROOT):
     import setupfields
     keys = {key: board["id"] for board in docs for key in board_name_keys(board)}
     ids = {board["id"]: board["id"] for board in docs} | {alias: board["id"] for board in docs for alias in board.get("aliases") or []}
-    generated = {path.relative_to(ROOT).as_posix() for path in (HOLD_OUT, ENV_OUT, PORTS_OUT, KEYS_OUT, setupfields.OUT, setupfields.SLOTS_OUT)}
+    generated = {path.relative_to(ROOT).as_posix() for path in (HOLD_OUT, PORTS_OUT, KEYS_OUT, setupfields.OUT, setupfields.SLOTS_OUT)}
     refusals = []
     for path in board_code_files(root):
         if path.as_posix() in BOARD_CODE_TABLES or path.as_posix() in generated or path.suffix not in SOURCE_SUFFIXES:
@@ -1187,13 +1199,13 @@ def outputs():
     """Each header's path and text, from every board file that is not inert, once no code is named after a board (HW-181)."""
     docs = [doc for doc in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))) if not is_inert(doc)]
     refuse_board_code(docs)
-    return {HOLD_OUT: hold_header(docs), ENV_OUT: env_header(docs), PORTS_OUT: ports_header(docs), KEYS_OUT: keys_header(docs)}
+    return {HOLD_OUT: hold_header(docs), PORTS_OUT: ports_header(docs), KEYS_OUT: keys_header(docs)}
 
 
 def main():
     from firmware_headers import write_changed
     changed = [path for path, text in outputs().items() if write_changed(path, text)]
-    print(f"boardgen: {len(changed)} of 4 headers written")
+    print(f"boardgen: {len(changed)} of 3 headers written")
     return 0
 
 

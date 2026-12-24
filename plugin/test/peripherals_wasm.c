@@ -1,5 +1,6 @@
 /* @req PLG-104
  * @req PLG-105
+ * @req PLG-184
  *
  * sensor-echo-wasm's module under the real WAMR, through cap_i2c_wasm.h and cap_uart_wasm.h onto the real
  * cap_i2c.c and cap_uart.c, over fake_cap_i2c.c's mock SHT3x and fake_cap_uart.c's loopback port. Built and run
@@ -11,9 +12,11 @@
 
 #define CAP_GRANT_ID "sensor-echo-wasm"
 #include "cap_i2c_wasm.h"
+#include "cap_reading_wasm.h"
 #include "cap_uart_wasm.h"
 #include "cap_wasm.h"
 #include "fakes.h"
+#include "reading.h"
 
 /* What plugc compiles from sensor-echo-wasm's manifest `hardware`. */
 const size_t uart_grant_count = 1;
@@ -39,6 +42,7 @@ static const cap_wasm_host_t HOSTS[] = {
     { "plug_refresh", CAP_WASM_HOST_S, (void *) on_refresh },
     CAP_I2C_WASM_HOSTS,
     CAP_UART_WASM_HOSTS,
+    CAP_READING_WASM_HOSTS,
 };
 
 static uint8_t *s_module;
@@ -78,6 +82,9 @@ static void reads_the_sensor_and_echoes(void)
     tick(app);
     ok(strstr(s_state, "\"temp\":\"23.40 C\"") && strstr(s_state, "\"rh\":\"45.19 %RH\""),
        "the second reads it, CRC-checked, through the real capability");
+    char env[128];
+    ok(reading_env_json(env, sizeof env) && !strcmp(env, "{\"temp_c\":23.40,\"rh\":45.19}"),
+       "and publishes it as up/env's temp_c and rh through the reading capability");
     ok(cap_wasm_call_with_text(app, "plug_event", "ping"), "the ping verb is delivered");
     tick(app);
     ok(strstr(s_state, "\"uart\":\"ping\"") != NULL, "the ping came back over the loopback and is shown");
@@ -100,6 +107,9 @@ static void says_what_was_refused(void)
     cap_wasm_app_t *app = start();   /* nothing answers at 0x44 */
     tick(app);
     ok(strstr(s_state, "\"status\":\"I2C: no sensor at 0x44\"") != NULL, "a scan that finds no sensor says so");
+    char env[128] = "";
+    reading_env_json(env, sizeof env);
+    ok(!strstr(env, "temp_c") && !strstr(env, "rh"), "and publishes no reading for it");
     fake_i2c_add_climate_sensor(0x44, 2341, 4520);
     fake_i2c_fail_next(CAP_I2C_ERR_NACK);   /* the scan finds it; the measure command is then refused */
     tick(app);

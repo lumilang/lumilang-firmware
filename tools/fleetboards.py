@@ -79,11 +79,12 @@ def pool_of_class(image_class):
     return pool
 
 
-def dpi_of(panel):
-    """panel_dpi(): the whole-millimetre glass's diagonal, else panel.diagonal_mm, else 150."""
+def dpi_of(board):
+    """panel_dpi(): the whole-millimetre glass's diagonal, else boardgen.diagonal_millimetres(), else 150."""
+    panel = board["panel"]
     width_millimetres, height_millimetres = boardgen.whole_millimetres(panel)
     diagonal = ((width_millimetres ** 2 + height_millimetres ** 2) ** 0.5 if width_millimetres and height_millimetres
-                else float(panel.get("diagonal_mm") or 0))
+                else float(boardgen.diagonal_millimetres(board) or 0))
     if diagonal <= 0:
         return PANEL_DPI_DEFAULT
     return int((panel["width"] ** 2 + panel["height"] ** 2) ** 0.5 / (diagonal / 25.4) + 0.5)
@@ -101,7 +102,7 @@ def profile(board):
     degrees = mount if shown is None else shown
     width, height = (panel["height"], panel["width"]) if degrees in (90, 270) else (panel["width"], panel["height"])
     shape = panel.get("shape", "rect")
-    dpi = dpi_of(panel)
+    dpi = dpi_of(board)
     epaper = panel.get("tech") == "epaper"
     image_class = board["mcu"]["image_class"]
     psram = board["mcu"].get("psram_mb") not in (None, "none", 0)

@@ -32,6 +32,9 @@ board_io_backlight_path_t board_io_backlight_path(const board_io_backlight_wirin
         || (BOARD_IO_WITH_SSD1677 && wiring->kind == BOARD_IO_PANEL_SSD1677)) {
         return BOARD_IO_BACKLIGHT_NONE;
     }
+    if (BOARD_IO_WITH_IT8951 && wiring->kind == BOARD_IO_PANEL_IT8951) {   /* @req HW-241: e-paper, no lamp */
+        return BOARD_IO_BACKLIGHT_NONE;
+    }
     if (wiring->expander) {
         return BOARD_IO_BACKLIGHT_SWITCH;
     }

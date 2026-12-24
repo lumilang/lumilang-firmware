@@ -1,6 +1,7 @@
 /* @req HW-67. board_io_expander_lines_start() and the PI4IOE5V6408 driver over two simulated chips at their power-on
  * registers (Diodes DS40583 rev 3-5, table 2); prints every register write to the second chip (0x44, the Tab5's
  * power pins) and fails when 0x44's P4 (PWROFF_PULSE) turns to an output or its P0 (the C6's supply) falls once high.
+ * A CH32V003 at 0x24 (Waveshare's firmware) prints its writes too; HOLDS_LEFT is the output register a warm restart left it (else 0x00).
  * Arguments: chip address sda scl pin*7 low pull_up touch_interrupt touch_address exhold chg, as test_board_io.py gives them. */
 #include <stdbool.h>
 #include <stdio.h>
@@ -10,17 +11,17 @@
 #include "board_io_expander_lines.h"
 #include "board_io_expander_map.h"
 #include "board_io_i2c.h"
-#include "esp_io_expander_tca9554.h"
+#include "expander_unused.h"
 
 enum { REGISTER_COUNT = 0x14 };
-enum { WATCHED_ADDRESS = 0x44, SUPPLY_PIN = 0, POWER_OFF_PIN = 4 };
+enum { WATCHED_ADDRESS = 0x44, SUPPLY_PIN = 0, POWER_OFF_PIN = 4, CH32V003_ADDRESS = 0x24 };
 
 typedef struct {
     uint16_t address;
     uint8_t  registers[REGISTER_COUNT];
 } simulated_chip_t;
 
-static simulated_chip_t s_chips[] = {{0x43, {0}}, {0x44, {0}}};
+static simulated_chip_t s_chips[] = {{0x43, {0}}, {0x44, {0}}, {CH32V003_ADDRESS, {0}}};
 static int s_violations;
 
 static bool pin_driven_high(const simulated_chip_t *chip, int pin)
@@ -53,6 +54,10 @@ esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *byt
     }
     bool supply_was_high = pin_driven_high(chip, SUPPLY_PIN);
     chip->registers[bytes[0]] = bytes[1];
+    if (chip->address == CH32V003_ADDRESS) {
+        printf("0x%02x %02x=%02x\n", chip->address, bytes[0], bytes[1]);
+        return ESP_OK;
+    }
     if (chip->address != WATCHED_ADDRESS) {
         return ESP_OK;
     }
@@ -78,18 +83,6 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint
     return ESP_OK;
 }
 
-esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t device)   // namecheck: ok ESP-IDF's name
-{
-    (void) device;
-    return ESP_OK;
-}
-
-esp_err_t i2c_master_probe(i2c_master_bus_handle_t bus, uint16_t address, int timeout_ms)
-{
-    (void) bus, (void) address, (void) timeout_ms;
-    return ESP_ERR_NOT_FOUND;
-}
-
 i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pulse_clocks)
 {
     (void) sda, (void) scl, (void) ignored_pulse_clocks;
@@ -100,12 +93,6 @@ esp_err_t board_io_i2c_release(i2c_master_bus_handle_t bus)
 {
     (void) bus;
     return ESP_OK;
-}
-
-esp_err_t esp_io_expander_new_i2c_tca9554(i2c_master_bus_handle_t bus, uint32_t address, esp_io_expander_handle_t *out)
-{
-    (void) bus, (void) address, (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t esp_io_expander_new_i2c_tca95xx_16bit(i2c_master_bus_handle_t bus, uint32_t address, esp_io_expander_handle_t *out)
@@ -123,17 +110,6 @@ esp_err_t esp_io_expander_set_level(esp_io_expander_handle_t chip, uint32_t mask
 {
     (void) chip, (void) mask, (void) level;
     return ESP_ERR_NOT_SUPPORTED;
-}
-
-esp_err_t esp_io_expander_del(esp_io_expander_handle_t chip)
-{
-    (void) chip;
-    return ESP_OK;
-}
-
-const char *esp_err_to_name(esp_err_t error)
-{
-    return error == ESP_OK ? "ESP_OK" : "error";
 }
 
 void vTaskDelay(TickType_t ticks)   // namecheck: ok FreeRTOS's name
@@ -171,6 +147,9 @@ int main(int argc, char **argv)
         registers[BOARD_IO_DIODES_ID_REGISTER] = 0xA2;   /* DS40583 table 2; direction, output and pull select power on 0 */
         registers[BOARD_IO_PI4IOE_HIGH_Z_REGISTER] = registers[BOARD_IO_PI4IOE_PULL_ENABLE_REGISTER] = 0xFF;
     }
+    uint8_t *ch32v003 = s_chips[2].registers;   /* custom_io_expander_ch32v003.c lines 30-31: every line an output at low */
+    ch32v003[BOARD_IO_CH32V003_DIRECTION_REGISTER] = 0xFF;
+    ch32v003[BOARD_IO_CH32V003_OUTPUT_REGISTER] = getenv("HOLDS_LEFT") ? (uint8_t) strtol(getenv("HOLDS_LEFT"), NULL, 0) : 0;
     board_io_expander_wiring_t wiring = {.address = atoi(argv[2]), .bus = {atoi(argv[3]), atoi(argv[4])}};
     snprintf(wiring.chip, sizeof wiring.chip, "%s", argv[1]);
     for (int role = 0; role < BOARD_IO_EXPANDER_ROLE_COUNT; role++) {

@@ -1,4 +1,4 @@
-# ESP32-S3 (the Waveshare 3.5 and 4B, the Freenove FNK0104S): 16 MB flash, PSRAM optional. @req AUD-1
+# ESP32-S3 (the Waveshare 3.5 and 4B, the Freenove FNK0104S, the codec-less JC3248W535, 8048 and WT32-SC01 Plus): 16 MB flash, PSRAM optional. @req AUD-1 @req AUD-10
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y

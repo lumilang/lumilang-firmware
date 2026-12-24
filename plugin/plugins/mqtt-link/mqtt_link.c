@@ -1371,12 +1371,18 @@ static void publish_health(void)
     hand_over(HANDOFF_PUBLISH, s_health, s_line, 0, 0, /* retain */ true);
 }
 
-/* The display went active, dim or off: health says so now, not at the next tick. UI task. @req DEV-18 */
+static void publish_env(void);
+
+/* The display went active, dim or off, or a reading sent on change moved: health and env say so now, not at the next tick.
+ * UI task. @req DEV-18 @req DEV-68 @req DEV-71 @req PLG-184 */
 static void present_changed(void)
 {
     if (s_connected) {
         publish_health();
-        publish_brightness();   /* @req DEV-47: the level moved on the sheet, a touch or Home Assistant */
+        publish_brightness();   /* @req DEV-47: the level moved on the sheet, a touch or the server */
+#if CONFIG_BOARD_IO_MOTION || CONFIG_PANEL_SENSOR_PRESENCE || PANEL_READINGS
+        publish_env();   /* only motion, presence and a plugin's readings are sent on change; other images keep their size */
+#endif
     }
 }
 

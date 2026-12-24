@@ -1,81 +1,44 @@
-/* @req DEV-29 @req HW-172. Which parts attach live, and the swap. A chip without a row (the INA226, read by power_sleep.c from boot,
- * and every chip added later) restarts until it gets one. */
+/* @req DEV-29 @req HW-172 @req DEV-67. Which parts attach live, and the swap. A chip not named here (the INA226, read by
+ * power_sleep.c from boot, and every chip added later) restarts until it is. */
 #include "part_attach.h"
 
-#include <stddef.h>
 #include <string.h>
 
 #include "board_io_part.h"
-#include "light_sensor.h"
+#include "sensor_attach.h"
 
-typedef struct {
-    board_io_part_chip_t chip;
-    void (*open)(const char *parts, int touch_sda, int touch_scl);   /* NULL: no driver reads it, it is only stored */
-    void (*close)(void);
-} part_driver_t;
-
-static const part_driver_t DRIVERS[] = {
-    {BOARD_IO_PART_VEML7700, light_sensor_open, light_sensor_close},
-    {BOARD_IO_PART_RX8130, NULL, NULL},
-    {BOARD_IO_PART_PCF85063, NULL, NULL},
-    {BOARD_IO_PART_PCF8563, NULL, NULL},
-};
-
-typedef struct {
-    board_io_part_t before[BOARD_IO_PART_MAX], after[BOARD_IO_PART_MAX];
-    int before_count, after_count;
-} part_change_t;
-
-static bool change_parsed(part_change_t *change, const char *before, const char *after)
-{
-    change->before_count = board_io_part_parse(before, change->before);
-    change->after_count = board_io_part_parse(after, change->after);
-    return change->before_count >= 0 && change->after_count >= 0;
-}
+/* The sensors sensor_attach.c opens, and the clocks, which are only stored. */
+static const uint32_t LIVE_CHIPS = BOARD_IO_PART_BIT(BOARD_IO_PART_VEML7700) | BOARD_IO_PART_BIT(BOARD_IO_PART_AHT20) | BOARD_IO_PART_BIT(BOARD_IO_PART_AHT30) | BOARD_IO_PART_BIT(BOARD_IO_PART_SHT4X)
+                                 | BOARD_IO_PART_BIT(BOARD_IO_PART_SHTC3) | BOARD_IO_PART_BIT(BOARD_IO_PART_SHT3X) | BOARD_IO_PART_BIT(BOARD_IO_PART_RX8130)
+                                 | BOARD_IO_PART_BIT(BOARD_IO_PART_PCF85063) | BOARD_IO_PART_BIT(BOARD_IO_PART_PCF8563);
+_Static_assert(BOARD_IO_PART_CHIPS <= 32, "LIVE_CHIPS holds one bit per chip");
 
 /* Entries are zeroed whole before they are parsed, so memcmp sees no padding. */
-static bool chip_changed(const part_change_t *change, board_io_part_chip_t chip)
+uint32_t part_attach_changes(const char *before, const char *after)
 {
-    const board_io_part_t *was = board_io_part_find(change->before, change->before_count, chip);
-    const board_io_part_t *now = board_io_part_find(change->after, change->after_count, chip);
-    return !was != !now || (was && memcmp(was, now, sizeof(*was)));
-}
-
-static bool chip_has_row(board_io_part_chip_t chip)
-{
-    for (size_t driver = 0; driver < sizeof(DRIVERS) / sizeof(DRIVERS[0]); driver++) {
-        if (DRIVERS[driver].chip == chip) {
-            return true;
+    board_io_part_t was[BOARD_IO_PART_MAX], now[BOARD_IO_PART_MAX];
+    int was_count = board_io_part_parse(before, was), now_count = board_io_part_parse(after, now);
+    uint32_t changed = was_count < 0 || now_count < 0 ? UINT32_MAX : 0;
+    for (int chip = 0; chip < BOARD_IO_PART_CHIPS; chip++) {
+        const board_io_part_t *old_entry = board_io_part_find(was, was_count, chip), *new_entry = board_io_part_find(now, now_count, chip);
+        if (!old_entry != !new_entry || (old_entry && memcmp(old_entry, new_entry, sizeof *old_entry))) {
+            changed |= 1u << chip;
         }
     }
-    return false;
+    return changed;
 }
 
-bool part_attach_live(const char *before, const char *after)
+bool part_attach_live(uint32_t changes)
 {
-    part_change_t change;
-    if (!change_parsed(&change, before, after)) {
-        return false;
-    }
-    for (int entry = 0; entry < change.before_count + change.after_count; entry++) {
-        const board_io_part_t *part = entry < change.before_count ? &change.before[entry] : &change.after[entry - change.before_count];
-        if (!chip_has_row(part->chip) && chip_changed(&change, part->chip)) {
-            return false;
-        }
-    }
-    return true;
+    return !(changes & ~LIVE_CHIPS);
 }
 
-void part_attach_swap(const char *before, const char *after, int touch_sda, int touch_scl)
+void part_attach_swap(uint32_t changes, const char *parts, int touch_sda, int touch_scl)
 {
-    part_change_t change;
-    if (!change_parsed(&change, before, after)) {
-        return;
-    }
-    for (size_t driver = 0; driver < sizeof(DRIVERS) / sizeof(DRIVERS[0]); driver++) {
-        if (DRIVERS[driver].open && chip_changed(&change, DRIVERS[driver].chip)) {
-            DRIVERS[driver].close();
-            DRIVERS[driver].open(after, touch_sda, touch_scl);
+    for (int chip = 0; chip < BOARD_IO_PART_CHIPS; chip++) {
+        if (changes >> chip & 1) {
+            sensor_attach_close(chip);
+            sensor_attach_open(parts, chip, touch_sda, touch_scl);
         }
     }
 }

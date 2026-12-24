@@ -28,7 +28,11 @@ esp_err_t board_io_spi_io_open(const board_io_spi_io_t *config, esp_lcd_panel_io
         .dc_gpio_num = config->dc,
         .cs_gpio_num = config->cs,
         .pclk_hz = config->pclk_hz,
+#if BOARD_IO_WITH_IT8951
+        .lcd_cmd_bits = config->command_bits ? config->command_bits : 8,
+#else
         .lcd_cmd_bits = 8,
+#endif
         .lcd_param_bits = 8,
         .spi_mode = 0,
         .trans_queue_depth = config->queue_depth,

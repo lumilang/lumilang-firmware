@@ -1,9 +1,10 @@
-/* @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21
+/* @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21 @req OTA-23
  *
  *     cc -Wall -Wextra -Werror -o test_ota_probation test_ota_probation.c ../main/ota_probation.c -I../main -I../../plugin/host/shim
  *
  * The rule on a fake clock, then a two-slot board driven through installs, probation, rollbacks and a power cut at
- * every step, in the order panel_ota.c and main.c take them: the try is counted in NVS before the download.
+ * every step, in the order panel_ota.c and main.c take them: the try is counted in NVS once the download is whole, before
+ * the image boots. Last, the restarts into a boot that only receives an update.
  */
 #include <stdio.h>
 #include <string.h>
@@ -85,14 +86,14 @@ static void boot_fresh(board_t *board, const char *version)
 static int watch_pass(board_t *board, const char *published, int cut_download)
 {
     if (!strcmp(published, board->running) || !strcmp(published, board->refused)) return 0;
-    board->count = ota_tries_after(board->tried, board->count, published);
-    snprintf(board->tried, sizeof board->tried, "%s", published);
-    if (ota_tries_spent(board->count)) {
+    if (ota_tries_spent(ota_tries_after(board->tried, board->count, published))) {
         snprintf(board->refused, sizeof board->refused, "%s", published);
         return 0;
     }
     board->downloads++;
-    if (cut_download) return 0;   /* the power went mid-write: the running slot was never touched */
+    if (cut_download) return 0;   /* the power or the store went mid-download: nothing was touched, no try spent */
+    board->count = ota_tries_after(board->tried, board->count, published);
+    snprintf(board->tried, sizeof board->tried, "%s", published);
     snprintf(board->other, sizeof board->other, "%s", board->running);
     snprintf(board->running, sizeof board->running, "%s", published);
     board->pending = 1;
@@ -170,12 +171,30 @@ static void dark_release_is_refused_after_three_tries(void)
     ok(watch_pass(&board, "2.1", 0) && board.count == 1, "the next release starts with three tries of its own");
 }
 
-static void three_cut_downloads_refuse(void)
+static void cut_downloads_cost_no_try(void)
 {
     board_t board;
     boot_fresh(&board, "1.0");
-    for (int pass = 0; pass < OTA_TRIES_MAX; pass++) watch_pass(&board, "2.0", 1);
-    ok(!watch_pass(&board, "2.0", 0) && !strcmp(board.refused, "2.0"), "three failed installs are three tries too");
+    for (int pass = 0; pass < 3 * OTA_TRIES_MAX; pass++) watch_pass(&board, "2.0", 1);
+    ok(!board.refused[0] && !board.count, "downloads that never finished spend no try");
+    ok(watch_pass(&board, "2.0", 0) && board.count == 1, "so the version still installs once the store serves it");
+}
+
+/* @req OTA-23 */
+static void receive_restarts(void)
+{
+    ota_receive_t kept;
+    memset(&kept, 0xa5, sizeof kept);   /* RTC memory at power-on */
+    ok(!ota_receive_boot(&kept), "a power-on starts every app");
+    ok(ota_receive_restart(&kept, "2.0") && ota_receive_boot(&kept), "a failed transfer restarts into a boot that only receives");
+    ok(!ota_receive_boot(&kept), "the mark goes as it is read: the next reset starts every app");
+    ok(ota_receive_restart(&kept, "2.0") && ota_receive_boot(&kept), "the version gets a second restart");
+    ok(!ota_receive_restart(&kept, "2.0") && !ota_receive_boot(&kept), "and no third until a power-on");
+    ok(ota_receive_restart(&kept, "2.1") && ota_receive_boot(&kept), "a newer version has restarts of its own");
+    ok(ota_receive_restart(&kept, "2.0") && ota_receive_boot(&kept), "versions taking turns start afresh, up to four restarts");
+    ok(!ota_receive_restart(&kept, "2.1") && !ota_receive_boot(&kept), "and no fifth since power-on, whatever the version");
+    kept.magic ^= 1;
+    ok(!ota_receive_boot(&kept) && ota_receive_restart(&kept, "2.0"), "a power-on gives every version its restarts back");
 }
 
 int main(void)
@@ -185,7 +204,8 @@ int main(void)
     crashes();
     power_cut_at_each_step();
     dark_release_is_refused_after_three_tries();
-    three_cut_downloads_refuse();
+    cut_downloads_cost_no_try();
+    receive_restarts();
     printf("test_ota_probation: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -478,7 +478,8 @@ static void every_field_round_trips_and_defaults(void)
     want.width = 400, want.height = 300, want.sig[0] = 5, want.rotation_mount = want.rotation = 90;
     want.bus = PANEL_BUS_I80, want.expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT, want.from_nvs = true;
     want.keys[0] = 45, want.keys[1] = 0;   /* the board file's (board_keys.h): no k0 stored */
-    check(reads_as(NS, &want), "a key never written reads its default: rot as mounted, bat -1,0,-1,0, the board file's keys");
+    strcpy(want.parts, "aht20:39.38:0x38:-:40:1");   /* the same, @req HW-172 @req DEV-67 */
+    check(reads_as(NS, &want), "a key never written reads its default: rot as mounted, bat -1,0,-1,0, the board file's keys and parts");
     panel_config_settle();
     check(fake_nvs_blob(NS, BLOB_KEY, &size) && reads_as(NS, &want), "and the same from the blob it moved into");
 }

@@ -1407,6 +1407,8 @@ function colourOutcome(drawn) {
 const MAP_KEYS = ['ctrl', 'bus', 'w', 'h', 'dw', 'sig', 'data', 'ispi', 'rgb', 'invert', 'bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'pwr', 'bgr', 'swap_bytes', 'gap', 'exp', 'expa', 'expbus', 'expio', 'explow', 'expup', 'exhold', 'dsi', 'borrow'];   // borrow: HW-164, set only by the page for a card that has shown the borrowed callout
 const MAP_BUSES = ['spi', 'i80', 'rgb', 'dsi', 'qspi'], REPAIR_FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y', 'swap_bytes'];
 const SPACES = new RegExp('\\s+'), MAP_ID = new RegExp('^[A-Za-z0-9_.-]{1,39}$'), EPAPER = new RegExp('^(SSD168|UC81)');
+// An e-paper by its controller's family, or by the BUSY pin an SPI line names eighth, which only an e-paper's line carries (HW-23).
+const epaperLine = fields => EPAPER.test(fields.ctrl || '') || (fields.bus === 'spi' && Number((fields.sig || '').split(',')[7]) >= 0);
 const lineFields = line => Object.fromEntries(String(line || '').split(SPACES).filter(word => word.includes('=') && !word.startsWith('mac=')).map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
 // The console lines that stage a setup line on the probe (`lamp map`, 95 bytes at most each), `lamp map clear` first; null when a word does not fit.
 // MAP_KEYS is the probe's lamp-map key table (probe/main/logic.c): a key missing here is dropped silently and the panel stays dark.
@@ -1428,7 +1430,7 @@ function testPlan(chip, line, probeChips) {
   if (!line) return {why: 'line'};
   if (!(probeChips || []).includes(chip)) return {why: 'chip'};
   if (!MAP_BUSES.includes(fields.bus)) return {why: 'bus'};
-  if (EPAPER.test(fields.ctrl || '')) return {why: 'epaper'};
+  if (epaperLine(fields)) return {why: 'epaper'};
   const lines = mapLines(line);
   return lines ? {lines} : {why: 'long'};
 }
@@ -1522,7 +1524,7 @@ function touchFailedHtml(record, tx) {
 }
 // @req WEB-73 - the button listen: one card on an e-paper shortlist, before any pin is driven. It waits for the person as long as it takes and re-asks the probe after each closing line.
 const LISTEN_COMMAND = 'listen pins=auto ms=4000', LISTEN_HELLO_MS = 500, LISTEN_REFUSED = new RegExp('^(listen|usage: listen|a panel is up)');
-const epaperLeads = (candidates, answered) => answered.tech === 'epaper' || (candidates.length > 0 && candidates.every(candidate => EPAPER.test(lineFields(candidate.line).ctrl || '')));
+const epaperLeads = (candidates, answered) => answered.tech === 'epaper' || (candidates.length > 0 && candidates.every(candidate => epaperLine(lineFields(candidate.line))));
 function makeListen({env, $, t, button, draw, hold, lines}) { // namecheck: ok env and t are this file's own names for the page environment and the translator
   let now = null;
   const wanted = (reply, hello, loop) => stepOf(reply).kind !== 'ask' && !now && !!hello && hello.fwk === 'probe' && !loop.probeGone && epaperLeads(reply.candidates || [], loop.answered);
@@ -2238,7 +2240,8 @@ function measuredFlash(chip, flashId, efuseCode) {
 // The published directory a build's panel parts live in, which names its image class (panel-esp32s3-4mb-quad).
 const panelDirectory = build => ((build.parts || []).map(part => part.path.split('/')).find(path => path[1] && path[1].startsWith('panel-')) || [])[1] || null;
 function firstFlashBuild(builds, chip, mb, directory) {
-  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb && (!directory || panelDirectory(build) === directory))
+  // @req HW-274 - an experimental image only for the board whose pick named its directory, never by chip and flash alone
+  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb && (directory ? panelDirectory(build) === directory : !build.experimental))
     .sort((smaller, larger) => larger.flash - smaller.flash)[0] || null;
 }
 

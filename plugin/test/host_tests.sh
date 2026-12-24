@@ -95,6 +95,12 @@ $CC -o "$OUT/test_cap_wol_wasm" test_cap_wol_wasm.c \
     -I../host/shim -I../host/fakes
 run test_cap_wol_wasm
 
+# The `reading` capability: the key table over the panel's readings, and its one wasm verb. @req PLG-184
+$CC -o "$OUT/test_cap_reading" test_cap_reading.c ../caps/cap_reading/cap_reading.c ../../panel/components/reading/reading.c \
+    -I../../panel/components/reading/include \
+    -I../caps/cap_reading/include -I../caps/cap_wasm/include -I../host/shim
+run test_cap_reading
+
 # The `keep` capability has two implementations that have to agree - NVS on
 # the device, a table in memory here - and this pins the four rules both
 # follow. It links the fake, because the fake is what a plugin under

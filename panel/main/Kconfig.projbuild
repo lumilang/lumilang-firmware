@@ -49,3 +49,89 @@ config LV_DRAW_SW_SUPPORT_RGB565_SWAPPED # ignore: multiple-definition
 	default n if !PANEL_LVGL_SWAP_RGB565
 
 rsource "lvhook/Kconfig.pool"
+
+# The chips that read a battery or a charger, each on only in a board class whose boards name it (tools/test_boards.py holds both
+# ways); an image without one also refuses its name on the setup line, but for the INA226's, which composed lines carry.
+config PANEL_POWER_INA226
+	bool "Read a pack behind an INA226 power monitor"   # @req PWR-8
+	default y
+
+config PANEL_POWER_TI_GAUGE
+	bool "Read a BQ27220 or BQ27427 fuel gauge"   # @req PWR-11
+	default y
+
+config PANEL_POWER_MAX17048
+	bool "Read a MAX17048 fuel gauge"   # @req PWR-15
+	default y
+
+config PANEL_POWER_PMIC
+	bool "Read the cell and USB power from an AXP192, AXP202 or AXP2101"   # @req PWR-12
+	default y
+	select PANEL_POWER_CHARGER
+
+config PANEL_POWER_SY6970
+	bool "Read the cell and the input from an SY6970 charger"   # @req PWR-13
+	default y
+	select PANEL_POWER_CHARGER
+
+config PANEL_CHARGE_STATUS
+	bool "Read a charger's status pin and an external-power pin that bsense= names"   # @req PWR-14
+	default y
+	select PANEL_POWER_CHARGER
+
+# Any of the chips that read the pack.
+config PANEL_POWER_MONITOR
+	bool
+	default y if PANEL_POWER_INA226 || PANEL_POWER_TI_GAUGE || PANEL_POWER_MAX17048 || PANEL_POWER_PMIC || PANEL_POWER_SY6970
+
+# Selected by a part that knows the charger or the input: `ext` and `charge` on up/power.
+config PANEL_POWER_CHARGER
+	bool
+
+# @req DEV-67 Each board sensor's driver: off in panel/sdkconfig.defaults, on in a board class whose boards name that sensor
+# (tools/test_boards.py holds both ways), so an image of boards without it keeps its size.
+config PANEL_SENSOR_AHT20
+	bool "Read an AHT20 temperature and humidity sensor"
+	default y
+	select PANEL_SENSOR_ON_BOARD
+
+config PANEL_SENSOR_AHT30
+	bool "Read an AHT30 temperature and humidity sensor"
+	default y
+	select PANEL_SENSOR_ON_BOARD
+
+config PANEL_SENSOR_SHT4X
+	bool "Read an SHT4x temperature and humidity sensor"
+	default y
+	select PANEL_SENSOR_ON_BOARD
+
+config PANEL_SENSOR_SHT3X
+	bool "Read an SHT3x temperature and humidity sensor"
+	default y
+	select PANEL_SENSOR_ON_BOARD
+
+config PANEL_SENSOR_SHTC3
+	bool "Read an SHTC3 temperature and humidity sensor"
+	default y
+	select PANEL_SENSOR_ON_BOARD
+
+# @req DEV-71 A presence sensor on a GPIO that the wake= line names: off in panel/sdkconfig.defaults, on in a board class whose
+# boards declare a presence wake source (tools/test_boards.py holds both ways).
+config PANEL_SENSOR_PRESENCE
+	bool "Report presence from a sensor on a GPIO, such as a PIR module"
+	default y
+
+# @req DEV-67 Selected by the driver of a sensor a board carries: it is opened from the board file whatever the line says, and its
+# supply may hang on a rail.
+config PANEL_SENSOR_ON_BOARD
+	bool
+
+# @req DEV-43 The clock chip a board names (PCF8563, PCF85063A), on in the board classes whose boards name one, like the sensors.
+config PANEL_CLOCK_CHIP
+	bool "Set the clock from a PCF8563 or PCF85063A at boot and keep it set"
+	default y
+
+# @req DEV-51 On in every image: the VEML7700 is an add-on a setup line attaches to any board's touch pair.
+config PANEL_SENSOR_VEML7700
+	bool "Read a VEML7700 light sensor"
+	default y

@@ -85,6 +85,12 @@ esp_err_t board_io_expander_release(board_io_expander_handle_t expander, int pin
     return board_io_expander_set(expander, pin, true);
 }
 
+esp_err_t board_io_expander_dim(board_io_expander_handle_t expander, int pin, int level)
+{
+    (void) expander, (void) pin, (void) level;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t gpio_config(const gpio_config_t *config)
 {
     s_outputs |= config->mode == GPIO_MODE_OUTPUT ? config->pin_bit_mask : 0;

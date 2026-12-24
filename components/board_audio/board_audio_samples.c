@@ -77,6 +77,13 @@ void board_audio_to_stereo(const int16_t *mono, size_t count, int16_t *stereo)
     }
 }
 
+void board_audio_to_dac(const int16_t *stereo, size_t count, uint8_t *codes)
+{
+    for (size_t frame = 0; frame < count; frame++) {
+        codes[frame] = (uint8_t) (((int) stereo[frame * 2] + 32768) >> 8);
+    }
+}
+
 void board_audio_downsampler_reset(board_audio_downsampler_t *downsampler)
 {
     /* Hamming-windowed sinc, cut-off 7 kHz at 48 kHz, in Q15 and scaled to unity gain at DC. */

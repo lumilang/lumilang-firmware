@@ -71,5 +71,10 @@
   "ss.request.answered": "support request answered",
   "ss.request.supported": "now supported: {name}",
   "ss.request.install": "Set it up",
-  "ss.late": "The board service did not answer within {seconds} s ({n} failed so far). Nothing was sent; try again."
+  "ss.late": "The board service did not answer within {seconds} s ({n} failed so far). Nothing was sent; try again.",
+  "board.untried.badge": "Experimental: not yet run on a real board by us",
+  "board.untried.notice": "This board needs the {drivers} driver. We wrote it from the maker's documents and have not yet run it on a real board.",
+  "board.untried.compared": "It was compared with {count} reference implementations that run on real boards.",
+  "board.untried.look": "Check: {look}",
+  "board.untried.back": "If the screen stays dark or looks wrong, nothing is damaged: install again from this page, and tell us what you saw."
 }

@@ -87,6 +87,13 @@ static inline bool panel_time_zone_ok(const char *p)
  * flash for the next boot. ESP_ERR_INVALID_ARG for anything else; any task. @req HA-40 */
 esp_err_t panel_time_zone(const char *posix);
 
+#if CONFIG_PANEL_CLOCK_CHIP
+/* @req DEV-43. The clock as the board's clock chip held it: a time, but not synced until the network answers. */
+void panel_time_set_from_chip(time_t seconds);
+/* Called on the lwIP task each time the network's answer is applied. */
+void panel_time_on_answer(void (*callback)(void));
+#endif
+
 /* Hand this clock to the `time` capability, if this image was composed with
  * one. Called once from app_main; a no-op in an image without it. */
 void panel_time_publish(void);

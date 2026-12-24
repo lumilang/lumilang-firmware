@@ -1,4 +1,4 @@
-/* @req DEV-42 @req HW-172. The hardware half of panel_outputs.c: GPIO and LEDC for the pins, board_io's LEDC tone for a buzzer,
+/* @req DEV-42 @req HW-172. The hardware half of panel_outputs.c: GPIO and LEDC for the pins, board_io's LEDC tone for a buzzer and RMT for a WS2812,
  * NVS for the restore image, one timer for due work. Compiled to stubs where there is no chip (the bench, the host harness). */
 #include "panel_outputs_esp.h"
 
@@ -21,6 +21,9 @@
 #include "power_battery.h"
 #if BOARD_IO_OUT_BUZZER_LINKED
 #include "board_io_buzzer.h"
+#endif
+#if BOARD_IO_OUT_WS2812_LINKED
+#include "board_io_pixel.h"
 #endif
 
 #define PWM_TIMER LEDC_TIMER_3          /* the backlight, when it dims, takes timer 0 and channel 0 */
@@ -125,9 +128,20 @@ static bool sound(void *context, int pin, int level, unsigned frequency)
 }
 #endif
 
+#if BOARD_IO_OUT_WS2812_LINKED
+static bool pixel_show(void *context, int pin, const uint8_t colour[3])
+{
+    (void) context;
+    return board_io_pixel_show(pin, colour[0], colour[1], colour[2]);
+}
+#endif
+
 static const panel_outputs_io_t IO = {NULL, pin_level, pin_output, pwm_attach, pwm_duty, store_read, store_write, battery_low, changed,
 #if BOARD_IO_OUT_BUZZER_LINKED
                                       sound,
+#endif
+#if BOARD_IO_OUT_WS2812_LINKED
+                                      pixel_show,
 #endif
 };
 

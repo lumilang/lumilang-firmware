@@ -538,6 +538,14 @@ esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bo
     return ESP_OK;
 }
 
+#if BOARD_IO_EXPANDER_HELPER
+esp_err_t board_io_expander_dim(board_io_expander_handle_t expander, int pin, int level)
+{
+    expander_note("0x%02x.P%d~%d", expander->address, pin, level);
+    return ESP_OK;
+}
+#endif
+
 esp_err_t board_io_expander_release(board_io_expander_handle_t expander, int pin)
 {
     expander_note("0x%02x.P%d=up", expander->address, pin);
@@ -837,6 +845,8 @@ static struct {
     epd_done_cb_t done;
     void *context;
     bool stuck;
+    unsigned inks;   /* @req HW-251: a 4 bpp colour glass's, else 0 */
+    int bits;   /* a pixel in the frame: 2 on a JD79676, else 1 */
 } s_epd;
 static char s_epd_log[640];   /* one entry per refresh, kept for the whole run */
 struct sim_lcd_i80 { int dummy; };
@@ -1122,10 +1132,18 @@ esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
 }
 
 #if SOC_MIPI_DSI_SUPPORTED
+static const char *s_dsi_controller;
+
+const char *board_io_dsi_driven_controller(void)
+{
+    return s_dsi_controller;
+}
+
 /* SIM_DSI_FAIL=1: the panel does not come up. The frame is the panel's size, as the DPI panel's PSRAM frame is. */
 esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel, esp_lcd_panel_io_handle_t *command_io)
 {
     HAL_DRIVE();
+    s_dsi_controller = config->controller;
     expander_note("dsi:open:%s@%dx%d/%dx%d/ldo%d:%d/pclk%d/sync%d,%d,%d,%d,%d,%d/rst%d%s", config->controller, config->width, config->height, config->lanes, config->lane_mbps,
                   config->ldo_channel, config->ldo_millivolts, config->pclk_hz, config->sync.hsync_pulse, config->sync.hsync_back, config->sync.hsync_front, config->sync.vsync_pulse,
                   config->sync.vsync_back, config->sync.vsync_front, config->reset_gpio, config->bgr ? "/bgr" : "");
@@ -1210,11 +1228,13 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
 {
     (void) io;
     HAL_DRIVE();
-    lcd_trace_line("panel_new driver=%s reset=%d busy=%d size=%dx%d colour=%d", config->controller == EPD_UC8179 ? "uc8179" : "ssd1683",
+    bool busy_low = config->controller == EPD_UC8179 || config->controller == EPD_JD79676 || config->controller == EPD_FOUR_BIT;   /* SSD1677 too only once it reads as an SSD2677 */
+    lcd_trace_line("panel_new driver=%s reset=%d busy=%d size=%dx%d colour=%d",
+                   config->controller == EPD_FOUR_BIT ? "epd_colour" : config->controller == EPD_UC8179 ? "uc8179" : config->controller == EPD_JD79676 ? "jd79676" : "ssd1683",
                    config->rst, config->busy, config->width, config->height, config->colour);
     gpio_config_t reset_pin = {.pin_bit_mask = 1ULL << config->rst, .mode = GPIO_MODE_OUTPUT};
     gpio_config_t busy_pin = {.pin_bit_mask = 1ULL << config->busy, .mode = GPIO_MODE_INPUT,
-                              .pull_down_en = config->controller != EPD_UC8179, .pull_up_en = config->controller == EPD_UC8179};
+                              .pull_down_en = !busy_low, .pull_up_en = busy_low};
     if (config->rst >= 0) {
         gpio_config(&reset_pin);
     }
@@ -1223,6 +1243,12 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
     g_lcd.rst = config->rst;
     memset(&s_epd, 0, sizeof s_epd);
     s_epd.live = true;
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    for (int ink = 0; config->controller == EPD_FOUR_BIT && ink < EPD_COLOUR_INKS; ink++) {
+        s_epd.inks |= (config->profile->codes[ink] != EPD_COLOUR_NO_INK) << ink;
+    }
+#endif
+    s_epd.bits = config->controller == EPD_JD79676 ? 2 : 1;
     *out = &s_panel_obj;
     return ESP_OK;
 }
@@ -1234,28 +1260,84 @@ void epd_panel_on_done(esp_lcd_panel_handle_t panel, epd_done_cb_t callback, voi
     s_epd.context = context;
 }
 
+unsigned epd_panel_inks(esp_lcd_panel_handle_t panel)
+{
+    (void) panel;
+    return s_epd.inks;
+}
+
 bool epd_panel_busy(esp_lcd_panel_handle_t panel)
 {
     (void) panel;
     return s_epd.stuck;
 }
 
-/* The driver takes a whole 1 bpp frame, 1 = white; SIM_EPD_STUCK keeps BUSY high through the cap, SIM_EPD_SILENT never calls back. */
+/* @req HW-251: 4 bpp inks, two a byte; the first row's inks in the order they appear, and its ink changes. */
+static esp_err_t epd_draw_inks(int x0, int y0, int x1, int y1, const uint8_t *frame)
+{
+    int width = x1 - x0, height = y1 - y0;
+    unsigned long white = 0;
+    char order[EPD_COLOUR_INKS + 1] = "";
+    int edges = 0;
+    for (int x = 0; x < width; x++) {
+        int ink = frame[x / 2] >> (x % 2 ? 0 : 4) & 0x0f;
+        edges += x > 0 && ink != (frame[(x - 1) / 2] >> ((x - 1) % 2 ? 0 : 4) & 0x0f);
+        if (!strchr(order, '0' + ink) && strlen(order) < EPD_COLOUR_INKS) {
+            order[strlen(order)] = (char) ('0' + ink);
+        }
+    }
+    for (size_t at = 0; at < (size_t) width / 2 * (size_t) height; at++) {
+        white += (frame[at] >> 4) == EPD_COLOUR_WHITE;
+        white += (frame[at] & 0x0f) == EPD_COLOUR_WHITE;
+    }
+    snprintf(s_epd_log + strlen(s_epd_log), sizeof s_epd_log - strlen(s_epd_log), "%s%dx%d:inks=%s,white=%lu,edges=%d",
+             s_epd_log[0] ? " " : "", width, height, order, white, edges);
+    lcd_trace_line("epd_draw %d,%d-%d,%d", x0, y0, x1, y1);
+    if (s_epd.done && !getenv("SIM_EPD_SILENT")) {
+        s_epd.done(s_epd.context);
+    }
+    return ESP_OK;
+}
+
+int epd_panel_cap_ms(esp_lcd_panel_handle_t panel)
+{
+    (void) panel;
+    return 10000;
+}
+
+int epd_panel_pixel_bits(esp_lcd_panel_handle_t panel)
+{
+    (void) panel;
+    return s_epd.bits;
+}
+
+/* Pixel x of a row: 1 is white at 1 bpp and at 2 (JD79676's code 01). */
+static int epd_pixel(const uint8_t *row, int x)
+{
+    int bit = x * s_epd.bits;
+    return row[bit / 8] >> (8 - s_epd.bits - bit % 8) & ((1 << s_epd.bits) - 1);
+}
+
+/* The driver takes a whole frame of s_epd.bits a pixel, 1 = white; SIM_EPD_STUCK keeps BUSY high through the cap, SIM_EPD_SILENT never calls back. */
 static esp_err_t epd_draw_frame(int x0, int y0, int x1, int y1, const uint8_t *frame)
 {
     HAL_DRIVE();
-    int width = x1 - x0, height = y1 - y0, row_bytes = width / 8, edges = 0;
+    if (s_epd.inks) {
+        return epd_draw_inks(x0, y0, x1, y1, frame);
+    }
+    int width = x1 - x0, height = y1 - y0, row_bytes = width * s_epd.bits / 8, edges = 0;
     unsigned long white = 0;
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
-            white += frame[y * row_bytes + x / 8] >> (7 - x % 8) & 1;
+            white += epd_pixel(frame + y * row_bytes, x) == 1;
         }
     }
     for (int x = 1; x < width; x++) {
-        edges += (frame[x / 8] >> (7 - x % 8) & 1) != (frame[(x - 1) / 8] >> (7 - (x - 1) % 8) & 1);
+        edges += epd_pixel(frame, x) != epd_pixel(frame, x - 1);
     }
     snprintf(s_epd_log + strlen(s_epd_log), sizeof s_epd_log - strlen(s_epd_log), "%s%dx%d:white=%lu,tl=%d,br=%d,edges=%d",
-             s_epd_log[0] ? " " : "", width, height, white, frame[0] >> 7 & 1, frame[(size_t) (height - 1) * row_bytes + row_bytes - 1] & 1, edges);
+             s_epd_log[0] ? " " : "", width, height, white, epd_pixel(frame, 0) == 1,
+             epd_pixel(frame + (size_t) (height - 1) * row_bytes, width - 1) == 1, edges);
     lcd_trace_line("epd_draw %d,%d-%d,%d", x0, y0, x1, y1);
     s_epd.stuck = getenv("SIM_EPD_STUCK") != NULL;
     if (s_epd.done && !getenv("SIM_EPD_SILENT")) {

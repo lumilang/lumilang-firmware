@@ -202,7 +202,6 @@ lumilang/fuzz/lumilang.dict
 lumilang/hit_golden.txt
 # tools/firmware_headers.py write: the image builds, the host harness and CI's logic job (CI-42).
 panel/main/board_hold.h
-panel/main/board_env.h
 panel/main/board_ports.h
 panel/main/board_keys.h
 panel/main/setup_fields.inc

@@ -1,5 +1,5 @@
 #pragma once
-/* The glass while an update writes. @req OTA-14 */
+/* The glass while an update writes. @req OTA-14 @req OTA-23 */
 #include <stdbool.h>
 
 /* Any task but the UI one, once an update is accepted and before its first write: waits up to 3 s for the
@@ -14,5 +14,8 @@ void ota_screen_progress(int percent);
 /* Any task: the update stopped without a restart; `why` must outlive it (a literal). Said for 3 s, then
  * what was on the glass comes back. */
 void ota_screen_failed(const char *why);
+/* The UI task, in a boot that only receives (OTA-23), in place of the first app: the glass says an update is under way
+ * from the start, and a failure or two minutes without progress end the boot with a restart into one with every app. */
+void ota_screen_receive_only(void);
 /* The UI task, once per loop pass. */
 void ota_screen_service(void);

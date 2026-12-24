@@ -65,6 +65,7 @@ Console (`NET-3`): a line from the broker writes one line on the panel's console
 | `NET`, `DNS`, `SSDP`, `OPEN`, `SEND`, `STREAM`, `RECV`, `CLOSE`, `UDP`, `HTTPS` | `plugin/plugins/net-agent/net_agent.c` | raw network access for an MCP-driven agent (`PLG-13`'s worked example) |
 | `CONTRACT` | `plugin/plugins/cap-contract/cap_contract_plugin.c` | run every capability's contract test against the real device and print the verdicts |
 | `TV` | `plugin/plugins/samsung-tv/samsung_tv.c` | drive a paired Samsung TV — see below (`PLG-52`) |
+| `RADAR` | `plugin/plugins/ld2410-presence/ld2410_presence.c` | an LD2410 radar on the plugin UART: bare, the port, frames, target and last exchange; `READ` asks the radar for its gates and hold; `SET <moving gate> <still gate> <hold s>` writes them only where the radar stores others (`PLG-185`) |
 
 ### `TV` — the Samsung TV remote
 

@@ -1,4 +1,4 @@
-/* @req AUD-1 @req AUD-3 @req AUD-7. board_audio over esp_codec_dev's own ES8388, ES8311 and ES7210 drivers, and a PDM microphone, on a recorded bus
+/* @req AUD-1 @req AUD-3 @req AUD-9 @req AUD-7 @req AUD-10. board_audio over esp_codec_dev's own ES8388, ES8311 and ES7210 drivers, and a PDM microphone, on a recorded bus
  * and fake port; `trace` prints the logs held to golden/. */
 #include <stdarg.h>
 #include <stdio.h>
@@ -139,10 +139,15 @@ static int data_read(const audio_codec_data_if_t *interface, uint8_t *data, int 
     return 0;
 }
 
+static int written_peak;   /* the loudest sample any write carried */
+
 static int data_write(const audio_codec_data_if_t *interface, uint8_t *data, int size)
 {
     fake_data_t *fake = (fake_data_t *) interface;
-    (void) data; (void) size;
+    const int16_t *samples = (const int16_t *) data;
+    for (int sample = 0; sample < size / (int) sizeof(int16_t); sample++) {
+        written_peak = abs(samples[sample]) > written_peak ? abs(samples[sample]) : written_peak;
+    }
     if (fake->transmit_fresh) {
         note("i2s transmit first write, amplifier %s", amplifier_is_on ? "on" : "off");
         fake->transmit_fresh = false;
@@ -211,7 +216,7 @@ static void reset(void)
 {
     trace[0] = '\0';
     trace_length = 0;
-    absent_address = closed_count = lock_depth = lock_deepest = controls_opened = 0;
+    absent_address = closed_count = lock_depth = lock_deepest = controls_opened = written_peak = 0;
     amplifier_is_on = false;
     microphone_powered = true;   /* as a board may come up: the layer must switch it off */
 }
@@ -504,6 +509,65 @@ static void pdm_unswitched_cases(void)
     CHECK(!strstr(trace, "microphone power"), "and no switch is touched");
 }
 
+/* The E32R40T: the chip's DAC is the data path, no part is addressed, the volume is esp_codec_dev's software scale. */
+static void dac_cases(void)
+{
+    reset();
+    esp_err_t result;
+    board_audio_t *audio = open_with(board_audio_for_board("hosyond_esp32_32e_e32r40t"), &result);
+    CHECK(result == ESP_OK && audio, "a DAC speaker opens with no part on a bus");
+    CHECK(!strcmp(trace, "amplifier off\n") && controls_opened == 0, "open drives the amplifier off and addresses nothing");
+    CHECK(board_audio_capture_start(audio) == ESP_ERR_NOT_SUPPORTED && line_count("indicator on") == 0, "no microphones, no sign");
+    CHECK(board_audio_play_tone(audio, 1000, 40, 100) == ESP_OK, "a tone plays");
+    size_t on = line_find("amplifier on", 0), first = line_find("i2s transmit first write, amplifier on", 0);
+    CHECK(line_find("i2s transmit format 16 bit 2 channels mask 0x0 16000 Hz mclk x0", 0) != SIZE_MAX, "16-bit stereo at the row's 16 kHz");
+    CHECK(on != SIZE_MAX && first != SIZE_MAX && on < first, "the amplifier is on before the first sample");
+    CHECK(line_find("i2s transmit off", 0) < line_find("amplifier off", on == SIZE_MAX ? 0 : on) && !amplifier_is_on, "the DAC stops before the amplifier is cut");
+    board_audio_close(audio);
+    CHECK(closed_count == 1 && !amplifier_is_on && lock_depth == 0, "close: the platform once, the amplifier off");
+    int peak[2];
+    for (int volume_index = 0; volume_index < 2; volume_index++) {   /* each on a fresh open: a volume change ramps over 50 ms */
+        audio = open_with(board_audio_for_board("hosyond_esp32_32e_e32r40t"), &result);
+        written_peak = 0;
+        board_audio_play_tone(audio, 1000, 400, volume_index ? 100 : 40);
+        peak[volume_index] = written_peak;
+        board_audio_close(audio);
+    }
+    CHECK(peak[1] > 15000 && peak[0] > peak[1] / 10 && peak[0] < peak[1] / 6, "volume 40 is 18 dB under 100: the 30 dB software scale");
+}
+
+/* A codec-less I2S amplifier: no register written, 16-bit stereo at the row's rate, the enable line around the play, the default 50 dB volume span. */
+static void plain_cases(void)
+{
+    board_audio_wiring_t wiring;
+    char reason[BOARD_AUDIO_REASON_MAX];
+    CHECK(board_audio_line_parse("acodec=i2s ai2s=-1,22,21,23,-1 aampg=30:0", &wiring, reason, sizeof reason) == 0, "the line parses");
+    reset();
+    esp_err_t result;
+    board_audio_t *audio = open_with(&wiring, &result);
+    CHECK(result == ESP_OK && audio, "a plain I2S amplifier opens with nothing on a bus");
+    CHECK(!strcmp(trace, "amplifier off\n") && controls_opened == 0, "open drives the switch off and addresses nothing");
+    CHECK(board_audio_capture_start(audio) == ESP_ERR_NOT_SUPPORTED && line_count("indicator on") == 0, "no microphones, no sign");
+    CHECK(board_audio_play_tone(audio, 440, 40, 40) == ESP_OK, "a tone plays");
+    size_t on = line_find("amplifier on", 0), first = line_find("i2s transmit first write, amplifier on", 0);
+    CHECK(on != SIZE_MAX && first != SIZE_MAX && on < first, "the switch is on before the first sample");
+    CHECK(line_find("i2s transmit format 16 bit 2 channels mask 0x0 16000 Hz mclk x0", 0) != SIZE_MAX, "16-bit stereo at 16 kHz");
+    CHECK(line_find("i2s transmit off", 0) < line_find("amplifier off", on == SIZE_MAX ? 0 : on) && !amplifier_is_on, "the lines stop before the switch is cut");
+    board_audio_close(audio);
+    CHECK(closed_count == 1 && !amplifier_is_on && lock_depth == 0 && controls_opened == 0, "close: the platform once, the switch off, no part ever addressed");
+    int peak[2];
+    for (int volume_index = 0; volume_index < 2; volume_index++) {   /* each on a fresh open: a volume change ramps over 50 ms */
+        reset();
+        audio = open_with(board_audio_for_board("esp32_8048s070c"), &result);
+        written_peak = 0;
+        board_audio_play_tone(audio, 1000, 400, volume_index ? 100 : 40);
+        peak[volume_index] = written_peak;
+        board_audio_close(audio);
+    }
+    CHECK(line_count("amplifier on") + line_count("amplifier off") == 0, "a strapped amplifier has no switch to drive");
+    CHECK(peak[1] > 15000 && peak[0] > peak[1] / 50 && peak[0] < peak[1] / 20, "volume 40 is 30 dB under 100: esp_codec_dev's default span");
+}
+
 /* A board's row with microphones allowed. */
 static board_audio_wiring_t allowed(const char *board)
 {
@@ -592,6 +656,8 @@ void core_cases(void)
     es8311_shared_cases();
     es8311_variant_cases();
     es8311_pair_cases();
+    dac_cases();
+    plain_cases();
     order_cases();
     capture_cases();
     mute_cases();

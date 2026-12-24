@@ -16,6 +16,7 @@ i2c_stuck	18 17	"outcome":"stuck_low","low":"stuck","sda_mv":0
 i2c_clamped	18 17	"outcome":"clamped","low":"clamp","sda_mv":1450,"scl_mv":1450
 i2c_pca9554	8 9	"confirmed":{},"acked_only":["0x20"],"id_read":{"0x20":"skipped"},"id_why":{"0x20":"no_pointer_proven"}|i2c_writes=none
 i2c_aw9523	6 5 addrs=58,5a	"phase":"short_full","short":"58,5a"|"confirmed":{"0x58":"AW9523"}
+i2c_m5pm1	8 9 addrs=6e	"phase":"short_full","short":"6e"|"confirmed":{"0x6E":"50"},"acked_only":[],"id_read":{"0x6E":"ok"}
 i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G"}|"id_read":{"0x23":"skipped","0x24":"skipped","0x26":"skipped","0x38":"skipped"},"id_why":{"0x23":"address_group"|i2c_writes=none
 exp_tca9555	8 9	"confirmed":{},"acked_only":["0x21"],"id_read":{"0x21":"skipped"},"id_why":{"0x21":"no_pointer_proven"}|i2c_writes=none
 exp_pi4ioe	8 9 addrs=44,43	"phase":"short_full","short":"44,43"|"confirmed":{"0x43":"PI4IOE5V6408"},"acked_only":[]
@@ -34,3 +35,8 @@ i2c_eeprom	18 17	"phase":"short","short":"|"probes":16|"confirmed":{},"acked_onl
 i2c_eeprom	18 17 addrs=50,51	"phase":"short_full","short":"50,51","probes":115|"acked_only":["0x50"]
 i2c_dense	18 17 addrs=5d,14,38	"phase":"short","short":"5d,14,38"|"probes":3|"confirmed":{},"acked_only":[]
 i2c_empty	18 17 full=1	"phase":"full","probes":112|"confirmed":{},"acked_only":[]
+# PWR-12: the X-Powers PMICs by their IC type at 0x03, the AXP202 at the 0x35 its boards use; asked by address, as no
+# board file ranks them yet.
+i2c_axp192	18 17 addrs=34	"phase":"short_full","short":"34"|"confirmed":{"0x34":"03"},"acked_only":[]|"id_read":{"0x34":"ok"}
+i2c_axp202	18 17 addrs=35	"phase":"short_full","short":"35"|"confirmed":{"0x35":"41"},"acked_only":[]|"id_read":{"0x35":"ok"}
+i2c_axp2101	18 17 addrs=34	"phase":"short_full","short":"34"|"confirmed":{"0x34":"4a"},"acked_only":[]|"id_read":{"0x34":"ok"}

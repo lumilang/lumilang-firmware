@@ -49,7 +49,7 @@
  *    running one, and - in an image built with PANEL_OTA_KEY -
  *    esp_ota_end() has verified its ESP-IDF signature against the key the
  *    running image carries (OTA-2, SEC-5). And after all of that the image
- *    is still only on probation: main.c's panel_ota_confirm() is what
+ *    is still only on probation: ota_probation.h's verdict is what
  *    cancels the rollback, exactly as for an image that came from the store.
  *
  * And one thing it does have, which is not a safety property so much as a
@@ -442,11 +442,25 @@ static void drop(const char *why)
 
 void panel_ota_mqtt_reset(const char *why)
 {
-    if (s.active) {
+    bool lost = s.active;
+    if (lost) {
         drop(why ? why : "the link went away");
     }
     s.stream = ST_NONE;
+    if (lost) panel_ota_receive_restart("a push", "a push lost its broker session");   /* @req OTA-23 */
 }
+
+#if PANEL_OTA_RECEIVE
+/* A publisher whose push this board lost waits for this line, then sends again. @req OTA-23 */
+void panel_ota_mqtt_connected(void)
+{
+    static bool said;
+    if (!said && panel_ota_receive_only()) {
+        said = true;   /* once: a later session is not that push's */
+        say("receive-only: no app is started, send the push again");
+    }
+}
+#endif
 
 /* -------------------------------------------------------------- the header
  *
@@ -706,9 +720,8 @@ static void do_begin(const char *json)
         panel_ota_release();
         if (e == ESP_ERR_OTA_ROLLBACK_INVALID_STATE) {
             /* The safety net, not a fault in the push: the running image is on
-             * probation and its slot is the only one known to work. Every bench
-             * boot (main.c compiles panel_ota_confirm() out under PANEL_SIM);
-             * on a board it clears once the panel has drawn and is online. */
+             * probation and its slot is the only one known to work. It clears
+             * once probation keeps the image (ota_probation.h). */
             say("refused: the running image is still on probation and has not "
                 "confirmed itself, so nothing may overwrite the slot it would "
                 "roll back to. Reboot, or let it confirm first.");
@@ -834,10 +847,10 @@ static void do_end(const char *verb)
     }
 
     /* On probation from here, exactly like an image from the store: nothing
-     * in this file calls esp_ota_mark_app_valid_cancel_rollback(). main.c's
-     * panel_ota_confirm() does, once the panel has drawn, and a firmware that
-     * cannot get that far costs a reboot rather than a board. It is the only
-     * backstop against an image that installs and does not work. */
+     * in this file calls esp_ota_mark_app_valid_cancel_rollback(), probation
+     * does (ota_probation.h), and a firmware that fails it costs a reboot
+     * rather than a board. It is the only backstop against an image that
+     * installs and does not work. */
     say("installed %u bytes on %s - restarting into it, on probation",
         (unsigned) s.declared, s.part->label);
     vTaskDelay(pdMS_TO_TICKS(1500));    /* let the publish and the log drain */
@@ -998,5 +1011,9 @@ bool panel_ota_mqtt_data(const char *topic, int topic_len,
 }
 
 void panel_ota_mqtt_reset(const char *why) { (void) why; }
+
+#if PANEL_OTA_RECEIVE
+void panel_ota_mqtt_connected(void) {}
+#endif
 
 #endif

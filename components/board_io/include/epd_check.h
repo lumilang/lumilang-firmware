@@ -8,10 +8,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board_io.h"   /* BOARD_IO_WITH_IT8951 */
+
 typedef enum { EPD_FIRST_NOT_YET, EPD_FIRST_SENT, EPD_FIRST_SETTLED, EPD_FIRST_CAPPED } epd_first_t;
 
 /* A full refresh of any panel here takes seconds (GDEY075T7: 3.5 s at 25 C); BUSY active for less did not drive it. */
 #define EPD_CHECK_SHORT_MS 500
+/* @req HW-241. An IT8951's GC16 runs about 450 ms (M5EPD's mode table); its LUTAFSR active this long drove the glass. */
+#define EPD_CHECK_SHORT_TIMING_CONTROLLER_MS 200
 /* BUSY active for less than this, in PON's wait and the refresh together, is no answer from the controller. */
 #define EPD_CHECK_ANSWER_MS 40
 
@@ -56,6 +60,9 @@ typedef struct epd_check {
     int power_on_ms, busy_ms;        /* BUSY active during PON's wait and during the first refresh, -1 not measured */
     epd_first_t first;
     bool active_low;            /* BUSY is active low (UC8179), else high */
+#if BOARD_IO_WITH_IT8951
+    bool timing_controller;     /* an IT8951: "BUSY" is its LUTAFSR, held to the shorter threshold */
+#endif
 } epd_check_t;
 
 static inline void epd_check_clear(epd_check_t *check, bool active_low)
@@ -91,7 +98,11 @@ static inline const char *epd_check_verdict(const epd_check_t *check)
         return "busy_undriven";
     }
     int active = (check->power_on_ms > 0 ? check->power_on_ms : 0) + (check->busy_ms > 0 ? check->busy_ms : 0);
-    return active < EPD_CHECK_ANSWER_MS ? "no_answer" : check->busy_ms < EPD_CHECK_SHORT_MS ? "busy_short" : "busy_ok";
+    int short_ms = EPD_CHECK_SHORT_MS;
+#if BOARD_IO_WITH_IT8951
+    short_ms = check->timing_controller ? EPD_CHECK_SHORT_TIMING_CONTROLLER_MS : short_ms;
+#endif
+    return active < EPD_CHECK_ANSWER_MS ? "no_answer" : check->busy_ms < short_ms ? "busy_short" : "busy_ok";
 }
 
 /* What the verdict means for the person, in one sentence. */

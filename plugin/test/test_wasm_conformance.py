@@ -122,7 +122,7 @@ REGISTER = [
     # Its i2c and uart imports reach the real cap_i2c.c and cap_uart.c over the
     # mock bus (no SHT3x answers, so it shows "I2C: nack") and the loopback
     # port; the resource check sees both handles closed with the app. The
-    # sensor reading itself is test_peripherals_wasm.py's. @req PLG-104 @req PLG-105
+    # sensor reading and its up/env members are test_peripherals_wasm.py's. @req PLG-104 @req PLG-105 @req PLG-184
     module("sensor-echo-wasm", verbs="ping"),
     module("cap-contract", kind="none",
            why="native: it runs the capability contract against the real "

@@ -11,3 +11,6 @@ the pins are held after the panel goes	s/^    epd_release_pins();$//
 an e-paper gets a backlight	s/    if (!s_epd_board) {/    if (1) {/
 the busy-less map is accepted	s/(driver->buses \& BOARD_IO_BUS_EPD) \&\& busy_pin < 0/0/
 a fill is accepted	s/bool known = !strcmp(pattern, "corner") ||/bool known = 1 || !strcmp(pattern, "corner") ||/
+a colour glass's bars skip its first ink	s/if ((inks >> ink \& 1) \&\& bar-- == 0) {/if ((inks >> ink \& 1) \&\& --bar == 0) {/
+a colour frame puts the left pixel in the low nibble	s/<< (x % 2 ? 0 : 4));/<< (x % 2 ? 4 : 0));/
+the colour driver is not told its board	s/    args.board = board->id;/    args.board = NULL;/

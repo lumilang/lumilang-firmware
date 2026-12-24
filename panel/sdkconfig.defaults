@@ -320,9 +320,21 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # @req HW-40 @req HW-66: the SPI touch drivers (XPT2046, STMPE610) only in a board class that names one (sdkconfig.esp32-4mb).
 # CONFIG_BOARD_IO_TOUCH_SPI is not set
 
-# @req DEV-44: each motion sensor driver only in a board class that carries a board declaring that sensor (sdkconfig.defaults.esp32p4).
+# @req HW-161 @req HW-274: the PCAL6416A name row only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_EXPANDER_PCAL6416 is not set
+
+# @req DEV-44: each motion sensor's driver only in a board class that carries a board declaring that sensor (sdkconfig.defaults.esp32p4).
 # CONFIG_BOARD_IO_MOTION_BMI270 is not set
 # CONFIG_BOARD_IO_MOTION_LSM6DS is not set
+# CONFIG_BOARD_IO_MOTION_QMI8658 is not set
+# CONFIG_BOARD_IO_MOTION_ICM42670 is not set
+# CONFIG_BOARD_IO_MOTION_KXTJ3 is not set
+# CONFIG_BOARD_IO_MOTION_BMA530 is not set
+
+# @req HW-207 @req HW-274: the UC8179's four-grey waveform only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_EPD_GREY4 is not set
+# @req HW-236 @req HW-274: two cascaded SSD1683 only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE is not set
 
 # @req HW-201: an ST7701 init bus mixing expander lines and GPIOs only in a class that carries such a board (sdkconfig.esp32s3-4mb).
 # CONFIG_BOARD_IO_ST7701_MIXED_BUS is not set
@@ -333,8 +345,37 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # @req HW-205: the SSD1677/SSD2677 e-paper row only in a board class that carries a board naming one; none does yet.
 # CONFIG_BOARD_IO_DRIVER_SSD1677 is not set
 
+# @req HW-161: the CH32V003 expander driver is untried, so only the experimental images carry it (sdkconfig.experimental).
+# CONFIG_BOARD_IO_EXPANDER_CH32V003 is not set
+
+# @req HW-251: the 4 bpp colour e-paper driver only in the experimental images (panel/sdkconfig.experimental); no board of ours ran it.
+# CONFIG_BOARD_IO_DRIVER_EPD_COLOUR is not set
+
 # @req HW-215: the co-processor link only in a board class that carries a board declaring one (tools/test_boards.py).
 # CONFIG_BOARD_IO_COPROCESSOR_LINK is not set
+# @req HW-241: the IT8951 e-paper driver only in the experimental images (panel/sdkconfig.experimental); no board of ours ran it.
+# CONFIG_BOARD_IO_DRIVER_IT8951 is not set
+
+# @req HW-161: the M5IOE1 and M5PM1 rows are untried, so only the experimental images carry them (sdkconfig.experimental).
+# CONFIG_BOARD_IO_EXPANDER_M5STACK is not set
+
+# @req DEV-67 @req DEV-43: each board sensor's and clock chip's driver only in a board class that carries a board naming it (sdkconfig.defaults.esp32s3).
+# CONFIG_PANEL_SENSOR_AHT20 is not set
+# CONFIG_PANEL_SENSOR_AHT30 is not set
+# CONFIG_PANEL_SENSOR_SHT4X is not set
+# CONFIG_PANEL_SENSOR_SHT3X is not set
+# CONFIG_PANEL_SENSOR_SHTC3 is not set
+# CONFIG_PANEL_CLOCK_CHIP is not set
+# CONFIG_PANEL_SENSOR_PRESENCE is not set
+
+# @req PWR-8 @req PWR-11 @req PWR-12 @req PWR-13 @req PWR-14 @req PWR-15: each battery and charger chip's reader only in a board class
+# that carries a board naming it (the INA226: sdkconfig.defaults.esp32p4).
+# CONFIG_PANEL_POWER_INA226 is not set
+# CONFIG_PANEL_POWER_TI_GAUGE is not set
+# CONFIG_PANEL_POWER_MAX17048 is not set
+# CONFIG_PANEL_POWER_PMIC is not set
+# CONFIG_PANEL_POWER_SY6970 is not set
+# CONFIG_PANEL_CHARGE_STATUS is not set
 
 # @req HW-248: the raw parallel e-paper driver only in a board class that carries a board naming one; none does yet.
 # CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL is not set
@@ -350,3 +391,18 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 
 # @req HW-226: the buzzer tone driver only in a board class that carries a board whose file states one (none yet).
 # CONFIG_BOARD_IO_BUZZER is not set
+
+# @req HW-172: the WS2812 LED driver only in a board class that carries a board whose file states one (none yet).
+# CONFIG_BOARD_IO_LED_STRIP is not set
+
+# @req HW-161 @req HW-274: the MCP23017 expander only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_EXPANDER_MCP23017 is not set
+
+# @req HW-161: the STC8H1K28 helper is untried, so only the experimental images carry it (sdkconfig.experimental).
+# CONFIG_BOARD_IO_EXPANDER_STC8H1K28 is not set
+
+# @req HW-228 @req HW-274: the JD79676 four-colour e-paper row only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_DRIVER_JD79676 is not set
+
+# @req HW-90: the DSI glass ID read only in a board class that carries a board board_io_panel_id.c lists (sdkconfig.defaults.esp32p4).
+# CONFIG_BOARD_IO_DSI_PANEL_ID is not set

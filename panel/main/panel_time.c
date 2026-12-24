@@ -86,6 +86,22 @@ static const char *TAG = "panel.time";
 
 static bool          s_asked;
 static volatile bool s_answered;
+#if CONFIG_PANEL_CLOCK_CHIP
+static bool s_from_chip;
+static void (*s_on_answer)(void);
+
+void panel_time_set_from_chip(time_t seconds)
+{
+    struct timeval chip = {.tv_sec = seconds};
+    settimeofday(&chip, NULL);
+    s_from_chip = true;
+}
+
+void panel_time_on_answer(void (*callback)(void))
+{
+    s_on_answer = callback;
+}
+#endif
 
 /* Called by the SNTP client on the lwIP task when a reply is applied. It does
  * one store and nothing else: this runs on somebody else's task, and a flag
@@ -94,6 +110,9 @@ static void on_sync(struct timeval *tv)
 {
     (void) tv;
     s_answered = true;
+#if CONFIG_PANEL_CLOCK_CHIP
+    if (s_on_answer) s_on_answer();
+#endif
 }
 
 esp_err_t panel_time_sync(void)
@@ -186,6 +205,11 @@ bool panel_time_now(time_t *out)
 panel_time_state_t panel_time_state(void)
 {
     time_t t;
+#if CONFIG_PANEL_CLOCK_CHIP
+    if (s_from_chip && !s_answered) {   /* a time, not an answer */
+        return s_asked ? PANEL_TIME_WAITING : PANEL_TIME_UNASKED;
+    }
+#endif
     if (panel_time_now(&t)) {
         return PANEL_TIME_SYNCED;
     }

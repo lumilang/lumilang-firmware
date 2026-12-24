@@ -80,3 +80,221 @@ bare set 8 1
   -> -2
 bare set -1 1
   -> -2
+MCP23017 writes equal the reference drivers' bytes
+# MCP23017: power on, OE GPA0 low, WAKEUP GPA3 high, a GPB pin, then OE high
+read 14 -> 00
+read 00 -> ff
+read 15 -> 00
+read 01 -> ff
+open -> 0
+set 0 0
+write 00 fe
+set 3 1
+write 14 08
+write 00 f6
+set 9 1
+write 15 02
+write 01 fd
+set 0 1
+write 14 09
+latch 09 02 direction f6 fd
+# a write the bus refuses leaves the cache as the chip is
+read 14 -> 00
+read 00 -> ff
+read 15 -> 00
+read 01 -> ff
+set 12 1
+write 15 10
+  -> 263
+cache output1 00 direction1 ff
+# a pin the chip does not have
+set 16 1
+  -> -2
+# M5IOE1 addresses: 0x4F, then the strap range
+4f 6f 70 71 72 73 74 75 76 00
+# PaperMono M5IOE1 at power-on: panel supply IO3 high, panel reset IO5 pulsed, touch supply IO13 high
+read 04 -> 00
+read 06 -> 00
+read 05 -> 00
+read 03 -> 00
+read 06 -> 00
+read 04 -> 00
+write 23 00
+open -> 0
+m5 set 2 1
+write 05 04
+write 03 04
+read 13 -> ff
+write 13 fb
+m5 set 4 0
+write 03 14
+read 13 -> fb
+write 13 eb
+m5 set 4 1
+write 05 14
+m5 set 12 1
+write 06 10
+write 04 10
+read 14 -> 3f
+write 14 2f
+drive eb 2f mode 14 10 out 14 10
+# pins the M5IOE1 does not have
+m5 set 14 1
+  -> -2
+m5 set -1 1
+  -> -2
+# a part whose reserved bits read set is no M5IOE1: refused, nothing written
+read 04 -> 00
+read 06 -> 80
+open -> -1
+# PaperDIY M5PM1 at power-on: panel supply PYG2 high, push-pull, its function plain GPIO
+read 00 -> 50
+read 00 -> 50
+read 11 -> 00
+read 10 -> 00
+write 09 00
+open -> 0
+m5 set 2 1
+write 11 04
+write 10 04
+read 16 -> 30
+write 16 00
+read 13 -> 1f
+write 13 1b
+m5 set 2 1
+function 00 drive 1b mode 04 out 04
+m5 set 5 1
+  -> -2
+# an M5PM1 in I2C idle sleep spends the first read waking
+read 00 -> asleep
+read 00 -> answered
+read 00 -> answered
+read 11 -> answered
+read 10 -> answered
+write 09 00
+open -> 0
+# another chip at 0x6E: refused
+read 00 -> 51
+read 00 -> 51
+open -> -1
+# a write the bus refuses leaves the pin to be prepared again
+read 00 -> 50
+read 00 -> 50
+read 11 -> 00
+read 10 -> 00
+write 09 00
+m5 set 1 1
+write 11 02
+write 10 02
+read 16 -> 00
+read 13 -> 1f
+write 13 1d
+  -> 263
+m5 set 1 1
+read 16 -> 00
+read 13 -> 1f
+write 13 1d
+drive 1d
+read 04 -> 00
+read 06 -> 00
+read 05 -> 00
+read 03 -> 00
+read 06 -> 00
+read 04 -> 00
+write 23 00
+write 05 04
+write 03 04
+read 13 -> ff
+write 13 fb
+write 03 14
+read 13 -> fb
+write 13 eb
+write 03 34
+read 13 -> eb
+write 13 cb
+write 05 14
+write 05 34
+write 06 10
+write 04 10
+read 14 -> 3f
+write 14 2f
+write 06 30
+write 04 30
+read 14 -> 2f
+write 14 0f
+reference PaperMono M5IOE1: same as M5GFX and M5Unified
+read 00 -> 50
+read 00 -> 50
+read 11 -> 00
+read 10 -> 00
+write 09 00
+write 11 04
+write 10 04
+read 16 -> 30
+write 16 00
+read 13 -> 1f
+write 13 1b
+reference PaperDIY M5PM1: same as M5GFX and M5Unified
+# STC8H1K28 V1.2: dark, touch reset held then released, lit, level 50, dark, lit again at 50, level 1
+bare present -> acknowledged
+open -> 0
+helper set 0 0
+bare write 05 (1 byte)
+helper set 1 0
+helper set 1 1
+bare write 19 (1 byte)
+helper set 0 1
+bare write 10 (1 byte)
+helper dim 50
+bare write 08 (1 byte)
+helper set 0 0
+bare write 05 (1 byte)
+helper set 0 1
+bare write 10 (1 byte)
+bare write 08 (1 byte)
+helper dim 1
+bare write 06 (1 byte)
+bytes 0:05 10:06 20:06 30:07 40:07 50:08 60:08 70:09 80:09 90:10 100:10 99:10 100:10 101:10
+# STC8H1K28 V1.3: dark, touch reset held then released, lit, level 50, dark, lit again at 50, level 1
+bare present -> acknowledged
+open -> 0
+helper set 0 0
+bare write f5 (1 byte)
+helper set 1 0
+helper set 1 1
+bare write fa (1 byte)
+helper set 0 1
+bare write 00 (1 byte)
+helper dim 50
+bare write 7c (1 byte)
+helper set 0 0
+bare write f5 (1 byte)
+helper set 0 1
+bare write 7c (1 byte)
+helper dim 1
+bare write f4 (1 byte)
+bytes 0:f5 10:de 20:c6 30:ad 40:94 50:7c 60:63 70:4a 80:32 90:19 100:00 99:03 100:00 101:00
+helper pcf8574 none
+# a helper that does not answer its address: nothing written
+bare present -> silent
+open -> 263
+# a refused full byte from dark sends no step and leaves the light dark; the next try sends both
+bare present -> acknowledged
+helper dim 30
+bare write 10 (1 byte)
+  -> 263
+lit 0 level 100
+helper dim 30
+bare write 10 (1 byte)
+bare write 07 (1 byte)
+lit 1 level 30
+# a refused dark byte leaves the light lit
+helper dim 0
+bare write 05 (1 byte)
+  -> 263
+lit 1 level 30
+# a line the helper does not have
+helper set 2 1
+  -> -2
+helper set -1 1
+  -> -2

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # @req PLG-104
 # @req PLG-105
+# @req PLG-184
 """sensor-echo-wasm's module under the real WAMR, onto the real cap_i2c and cap_uart over a mock bus and port.
 
     python3 plugin/test/test_peripherals_wasm.py
@@ -33,9 +34,10 @@ def main():
     except (conformance.Refused, harness.Refused) as refusal:
         print(f"test_peripherals_wasm: refused: {refusal}", file=sys.stderr)
         return 2
-    sources = [ROOT / "plugin" / "test" / "peripherals_wasm.c"] + harness.fake_for("cap_i2c") + harness.fake_for("cap_uart") + interpreter
+    sources = [ROOT / "plugin" / "test" / "peripherals_wasm.c"] + harness.fake_for("cap_i2c") + harness.fake_for("cap_uart") + harness.fake_for("cap_reading") + interpreter
     includes = [harness.HOST / "shim", harness.HOST / "fakes", harness.CAPS / "cap_wasm" / "include",
-            harness.CAPS / "cap_i2c" / "include", harness.CAPS / "cap_uart" / "include"] + wamr_includes
+            harness.CAPS / "cap_i2c" / "include", harness.CAPS / "cap_uart" / "include",
+            harness.CAPS / "cap_reading" / "include", harness.READING / "include"] + wamr_includes
     objects, _ = harness.compile_all([(source, f"peripherals__{source.stem}") for source in sources], harness.base_flags(includes),
                                   work / "objects", "peripherals_wasm")
     driver = work / "peripherals_wasm"

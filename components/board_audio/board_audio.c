@@ -1,4 +1,4 @@
-/* @req AUD-1 @req AUD-3 @req AUD-7. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves;
+/* @req AUD-1 @req AUD-3 @req AUD-9 @req AUD-7 @req AUD-10. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves;
  * the ES8311's follow the vendor BSPs its rows cite: slave, MCLK when the row wires one, 5 V amplifier. */
 #include <stdlib.h>
 #include <string.h>
@@ -65,9 +65,30 @@ static const audio_codec_if_t *es8311_new(const board_audio_wiring_t *wiring, co
     return es8311_codec_new(&part);
 }
 
+/* A speaker with no part to address, the chip's DAC or an I2S amplifier: esp_codec_dev scales the volume in software. */
+static esp_err_t software_speaker_open(board_audio_t *audio, bool dac)
+{
+    esp_codec_dev_cfg_t config = {.dev_type = ESP_CODEC_DEV_TYPE_OUT, .data_if = audio->platform.data};
+    audio->speaker = esp_codec_dev_new(&config);
+    if (!audio->speaker || !dac) {
+        return audio->speaker ? ESP_OK : ESP_ERR_NO_MEM;   /* a 16-bit amplifier keeps the default 50 dB span */
+    }
+    /* 0 to 100 spans 30 dB, not the default 50: an 8-bit DAC has about 48 dB, and 50 would leave volume 40 two codes high. */
+    esp_codec_dev_vol_map_t points[] = {{.vol = 0, .db_value = -30.0f}, {.vol = 100, .db_value = 0.0f}};
+    esp_codec_dev_vol_curve_t curve = {.vol_map = points, .count = 2};
+    return esp_codec_dev_set_vol_curve(audio->speaker, &curve) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+}
+
 static esp_err_t speaker_open(board_audio_t *audio)
 {
     const board_audio_wiring_t *wiring = &audio->wiring;
+    if (!wiring->codec[0] && !wiring->dac_pin) {
+        return ESP_OK;   /* no speaker */
+    }
+    bool dac = wiring->dac_pin > 0, plain = !strcmp(wiring->codec, BOARD_AUDIO_PLAIN_I2S);
+    if (dac || plain) {
+        return software_speaker_open(audio, dac);
+    }
     bool es8388 = !strcmp(wiring->codec, "es8388"), es8311 = !strcmp(wiring->codec, "es8311");
     if (!es8388 && !es8311) {
         return ESP_ERR_NOT_SUPPORTED;
@@ -161,7 +182,7 @@ esp_err_t board_audio_open_on(const board_audio_config_t *config, const board_au
     audio->choices = board_audio_privacy_initial(loaded, stored, audio->wiring.allowed_at_start);
     esp_err_t error = amplifier_set(audio, false);   /* the vendor's own init leaves the amplifier on from boot; here it is off until something plays */
     error = error != ESP_OK ? error : microphone_power_set(audio, false);
-    error = error != ESP_OK || !audio->wiring.codec[0] ? error : speaker_open(audio);
+    error = error != ESP_OK ? error : speaker_open(audio);
     error = error != ESP_OK || !audio->wiring.microphone[0] ? error : microphones_open(audio);
     error = error != ESP_OK || !audio->wiring.microphone[0] ? error : buffers_allocate(audio);
     if (error != ESP_OK) {

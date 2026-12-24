@@ -192,7 +192,7 @@ async function render() {
 /* The glass: its size on this screen, its shape, and the honest caption.
  *
  * "Actual size" is the reason the dpi column in TOUCH.md section 13 exists. A
- * 466x466 round panel is 461 dpi and 1.43 inches across - shown at one image
+ * 466x466 round panel is 326 dpi and 1.43 inches across - shown at one image
  * pixel per CSS pixel it looks like a large display, and it is smaller than a
  * wristwatch face. Drawing it at its physical size is what makes the tap
  * targets that rule 1 is about mean anything. It assumes the browser's

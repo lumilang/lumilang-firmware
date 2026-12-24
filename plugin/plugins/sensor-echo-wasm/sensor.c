@@ -1,11 +1,13 @@
 /*
  * An SHT3x over I2C and a line echoed over UART, as a WebAssembly module: the example for PLG-104 and PLG-105.
- * Everything it reaches is an import from cap_i2c_wasm.h or cap_uart_wasm.h; it never names a plugin id or a bus
- * pin, and it never waits: the measurement is started on one tick and read on the next, and the UART is polled.
+ * Everything it reaches is an import from cap_i2c_wasm.h, cap_uart_wasm.h or cap_reading_wasm.h; it never names a
+ * plugin id or a bus pin, and it never waits: the measurement is started on one tick and read on the next, and the UART
+ * is polled. Each reading is also published as temp_c and rh, so it reaches the server like a board's own sensor.
  * -nostdlib for wasm32, so there is no libc here.
  */
 /* @req PLG-104 */
 /* @req PLG-105 */
+/* @req PLG-184 */
 #include "sensor_doc.h"
 
 #define IMPORT(name) __attribute__((import_module("env"), import_name(name)))
@@ -25,6 +27,7 @@ IMPORT("cap_uart_poll") extern int uart_poll(const char *arguments);
 IMPORT("cap_uart_take") extern int uart_take(char *bytes, int room);
 IMPORT("cap_uart_dropped") extern int uart_dropped(const char *arguments);
 IMPORT("cap_uart_close") extern int uart_close(const char *arguments);
+IMPORT("cap_reading_set") extern int reading_set(const char *arguments);
 
 #define SENSOR_ADDRESS 0x44   /* an SHT3x */
 
@@ -61,6 +64,27 @@ static int put_hundredths(char *out, int hundredths)
     out[written++] = (char) ('0' + hundredths / 10 % 10);
     out[written++] = (char) ('0' + hundredths % 10);
     return written;
+}
+
+/* "temp_c 2341" to the reading capability; the key alone clears it, and so does a value the capability refuses. */
+static void publish(const char *key, int hundredths, int valid)
+{
+    char arguments[24];
+    int written = put_text(arguments, key);
+    if (valid) {
+        arguments[written] = ' ';
+        arguments[written + 1 + put_number(arguments + written + 1, hundredths)] = '\0';
+        if (reading_set(arguments) == 1) return;
+    }
+    arguments[written] = '\0';
+    reading_set(arguments);
+}
+
+/* A failed measurement: the server gets no stale reading. */
+static void forget(void)
+{
+    publish("temp_c", 0, 0);
+    publish("rh", 0, 0);
 }
 
 static int same(const char *left, const char *right)
@@ -139,8 +163,11 @@ static void measure(void)
 {
     char arguments[32];
     unsigned char frame[6];
-    if (!s_present) s_present = find_sensor();
-    if (!s_present) return;
+    s_present = s_present || find_sensor();
+    if (!s_present) {
+        forget();
+        return;
+    }
     if (!s_measuring) {
         static const char command[2] = {0x24, 0x00};   /* single shot, high repeatability, no clock stretching */
         i2c_stage(command, 2);
@@ -158,18 +185,23 @@ static void measure(void)
     int got = i2c_transfer(arguments);
     if (got != 6 || i2c_take((char *) frame, 6) != 6) {
         say("I2C", got < 0 ? got : -9, 0);
+        forget();
         return;
     }
     if (!word_ok(frame) || !word_ok(frame + 3)) {
         s_status[put_text(s_status, "I2C: checksum")] = '\0';
+        forget();
         return;
     }
     int raw_temperature = frame[0] << 8 | frame[1], raw_humidity = frame[3] << 8 | frame[4];
-    int written = put_hundredths(s_temperature, -4500 + 17500 * raw_temperature / 65535);
+    int temperature = -4500 + 17500 * raw_temperature / 65535, humidity = 10000 * raw_humidity / 65535;
+    int written = put_hundredths(s_temperature, temperature);
     s_temperature[written + put_text(s_temperature + written, " C")] = '\0';
-    written = put_hundredths(s_rh, 10000 * raw_humidity / 65535);
+    written = put_hundredths(s_rh, humidity);
     s_rh[written + put_text(s_rh + written, " %RH")] = '\0';
     s_status[0] = '\0';
+    publish("temp_c", temperature, 1);
+    publish("rh", humidity, 1);
 }
 
 /* What arrived since the last tick: printable bytes gather into a line, shown once its newline arrives. */

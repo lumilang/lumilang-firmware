@@ -4,11 +4,16 @@
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_revision_i2c.c" "board_io_bus.c" "board_io_panel.c"
          "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_ppa_recovery.c" "board_io_touch.c" "board_io_touch_spi.c" "board_io_chsc6x.c"
-         "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_registers_i2c.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c"
+         "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_clock.c" "board_io_registers_i2c.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c" "epd_colour.c"
          "board_io_screen.c" "board_io_flush_cost.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c" "board_io_letter.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
     PRIV_REQUIRES pthread esp_driver_gpio esp_driver_uart esp_driver_ledc esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
+
+# @req HW-90. The DSI glass ID read and the tables of the boards that need it.
+if(CONFIG_BOARD_IO_DSI_PANEL_ID AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_panel_id.c" "board_io_dsi_id.c")
+endif()
 
 # @req DEV-44. The motion sensor drivers; for the BMI270, Bosch's configuration array taken out of the source at deps/bmi270.json's
 # pin (REG-7): no Bosch code is compiled, and board_io_motion_i2c.c's static assert holds the array's length.
@@ -66,6 +71,11 @@ endif()
 if(CONFIG_BOARD_IO_STORAGE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_keys.c" "board_io_storage_line.c" "board_io_storage.c")
     idf_component_optional_requires(PRIVATE fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi esp_hal_sd)
+endif()
+
+# @req HW-172. The WS2812 LED of `out=ws2812:G` on RMT through led_strip; an image whose boards state none leaves it out.
+if(CONFIG_BOARD_IO_LED_STRIP AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_pixel.c")
 endif()
 
 # @req HW-93. WORKAROUND(esp-idf#19096): ppa_reset() in board_io_dsi.c ends a hung job in the driver's own structures, which only its private

@@ -71,5 +71,10 @@
   "ss.request.answered": "Support-Anfrage beantwortet",
   "ss.request.supported": "jetzt unterstützt: {name}",
   "ss.request.install": "Einrichten",
-  "ss.late": "Der Board-Dienst hat nicht innerhalb von {seconds} s geantwortet (bisher {n} Fehler). Es wurde nichts gesendet; versuch es noch einmal."
+  "ss.late": "Der Board-Dienst hat nicht innerhalb von {seconds} s geantwortet (bisher {n} Fehler). Es wurde nichts gesendet; versuch es noch einmal.",
+  "board.untried.badge": "Experimentell: von uns noch auf keiner echten Platine ausprobiert",
+  "board.untried.notice": "Diese Platine braucht den Treiber für {drivers}. Wir haben ihn nach den Unterlagen des Herstellers geschrieben und noch auf keiner echten Platine ausprobiert.",
+  "board.untried.compared": "Er wurde mit {count} Referenzimplementierungen verglichen, die auf echten Platinen laufen.",
+  "board.untried.look": "Achte auf: {look}",
+  "board.untried.back": "Bleibt der Bildschirm dunkel oder sieht falsch aus, ist nichts kaputt: installiere noch einmal von dieser Seite und sag uns, was du gesehen hast."
 }

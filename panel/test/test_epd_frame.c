@@ -1,6 +1,7 @@
 /* What the nm-epd-420 and trmnl-og-75 flushes put on the wire, rendered by real LVGL into a buffer sized and packed
  * through panel/main/epd_frame.h exactly as panel_display.c's flush_epd() does, then sent through
- * components/board_io/include/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 @req HW-46 @req UI-102 */
+ * components/board_io/include/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 @req HW-46 @req UI-102
+ * @req HW-228 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -323,6 +324,22 @@ static void check_pack(void)
            "a ragged row ends in white padding");
 }
 
+/* @req HW-251. The 4 bpp ink pack: an ink's own RGB565 goes as that ink, anything else as the nearest one the glass shows, counted. */
+static void check_pack_inks(void)
+{
+    enum { INK_WIDTH = 8 };
+    uint16_t rgb565[INK_WIDTH] = {EPD_RGB565(0x000000), EPD_RGB565(0xffffff), EPD_RGB565(0xffff00), EPD_RGB565(0xff0000),
+                                  EPD_RGB565(0x0000ff), EPD_RGB565(0x00ff00), EPD_RGB565(0xff8000), EPD_RGB565(0xe02020)};
+    uint8_t out[INK_WIDTH / 2];
+    unsigned six_inks = 0x3f, seven_inks = 0x7f;
+    expect(epd_frame_pack_inks((const uint8_t *) rgb565, INK_WIDTH, 1, seven_inks, out) == 1 && out[0] == 0x01 && out[1] == 0x23 && out[2] == 0x45
+               && out[3] == 0x63, "every ink packs as itself, left pixel high; a dark red goes as red, counted");
+    expect(epd_frame_pack_inks((const uint8_t *) rgb565, INK_WIDTH, 1, six_inks, out) == 2 && (out[3] >> 4) != 6,
+           "orange on a glass without it goes as the nearest ink it shows, counted");
+    expect(epd_frame_nearest_ink(EPD_RGB565(0x808080), 0x03) <= 1, "grey on black and white goes as one of the two");
+    expect(epd_frame_ink_bytes(800, 480) == 192000 && epd_frame_ink_bytes(1200, 1600) == 960000, "two pixels a byte");
+}
+
 static lv_obj_t *shape(lv_obj_t *scr, int x, int y, int r, lv_opa_t opa)
 {
     lv_obj_t *o = lv_obj_create(scr);
@@ -482,6 +499,32 @@ static void check_colour(void)
     free(buf);
 }
 
+/* @req HW-228. A JD79676 frame: the four inks exact to their two-bit codes, first pixel in the top bits, and a stray colour
+ * counted and packed as the nearest ink; 128 columns (the EE05's stride) is 32 bytes a row. */
+static void check_four(void)
+{
+    enum { FOUR_W = 128, FOUR_H = 2 };
+    size_t stride = lv_draw_buf_width_to_stride(FOUR_W, LV_COLOR_FORMAT_RGB565);
+    uint8_t *rgb = calloc(FOUR_H, stride), packed[FOUR_W / 4 * FOUR_H];
+    uint16_t *row = (uint16_t *) rgb;
+    const uint16_t white = 0xffff, black = EPD_RGB565(0x000000), yellow = EPD_RGB565(EPD_INK_RGB[EPD_INK_YELLOW]),
+                   red = EPD_RGB565(EPD_INK_RGB[EPD_INK_RED]);
+    for (int x = 0; x < FOUR_W; x++) {
+        row[x] = white;
+        ((uint16_t *) (rgb + stride))[x] = white;
+    }
+    row[0] = black, row[1] = white, row[2] = yellow, row[3] = red;            /* K W Y R: 0x1b */
+    row[4] = EPD_RGB565(0xe00000), row[5] = EPD_RGB565(0x202020), row[6] = EPD_RGB565(0xf0d040);   /* near red, black, yellow */
+    ((uint16_t *) (rgb + stride))[FOUR_W - 1] = black;
+    uint32_t other = epd_frame_pack_four(rgb, FOUR_W, FOUR_H, packed);
+    expect(epd_frame_packed_bytes_four(FOUR_W, FOUR_H) == sizeof packed, "four inks: 32 bytes a 128-pixel row");
+    expect(packed[0] == 0x1b, "black, white, yellow, red pack to 00 01 10 11, first pixel in the top bits");
+    expect(packed[1] == (EPD_FOUR_RED << 6 | EPD_FOUR_BLACK << 4 | EPD_FOUR_YELLOW << 2 | EPD_FOUR_WHITE), "a stray colour lands on the nearest ink");
+    expect(other == 3, "three pixels outside the palette are counted, not rounded quietly");
+    expect(packed[2] == EPD_FOUR_WHITE_BYTE && packed[FOUR_W / 4 * 2 - 1] == 0x54, "white is 01, and the last pixel of the frame is its last two bits");
+    free(rgb);
+}
+
 /* Every command, its length and its data bytes, folded into one hash: the stream as the bus carries it. */
 static uint64_t stream_hash;
 static void hash_capture(void *ctx, int cmd, const uint8_t *d, size_t n)
@@ -564,6 +607,7 @@ int main(void)
 {
     lv_init();
     check_pack();
+    check_pack_inks();
     lv_display_t *d = lv_display_create(W, H);
     size_t bytes = epd_frame_bytes(W, H);
     expect(bytes == W * H && epd_frame_packed_bytes(W, H) == sizeof wire, "the 400x300 frame: 120000 bytes of L8, 15000 packed");
@@ -599,6 +643,7 @@ int main(void)
     check_uc8179();
     check_colour_stream();
     check_colour();
+    check_four();
     check_text_spacing(scr);   /* a document loaded sets the theme up for every screen after it */
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");

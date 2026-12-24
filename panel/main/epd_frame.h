@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "epd_jd79676.h"
 #include "lvgl.h"
 
 /* Where a value that is neither black nor white lands; reaching it is a fault counted, never the design. */
@@ -67,7 +68,8 @@ static inline uint32_t epd_frame_pack(const uint8_t *l8, int w, int h, uint8_t *
 
 /* ---- tri-colour: LVGL draws RGB565, three inks, two planes. ---- */
 
-typedef enum { EPD_INK_BW, EPD_INK_RED, EPD_INK_YELLOW } epd_ink_t;
+/* EPD_INK_FOUR: black, white, yellow and red at once (JD79676, HW-228); the tables below index the first three only. */
+typedef enum { EPD_INK_BW, EPD_INK_RED, EPD_INK_YELLOW, EPD_INK_FOUR } epd_ink_t;
 
 /* lumilang/theme.json's palettes; panel/test/test_epd_frame.py holds the two equal. */
 static const uint32_t EPD_INK_RGB[] = {0x000000, 0xc02020, 0xd8b020};
@@ -111,6 +113,115 @@ static inline uint32_t epd_frame_pack_colour(const uint8_t *rgb565, int w, int h
             }
             *black++ = b;
             *colour++ = p ^ EPD_COLOUR_PLANE_XOR[ink];
+        }
+    }
+    return other;
+}
+
+/* ---- @req HW-251. 4 bpp colour: LVGL draws RGB565, each pixel goes as the nearest ink the glass shows. ---- */
+
+/* epd_colour.h's inks in its order: black, white, yellow, red, blue, green, orange; the primaries, not the glass's measured shades. */
+static const uint32_t EPD_INKS_RGB[] = {0x000000, 0xffffff, 0xffff00, 0xff0000, 0x0000ff, 0x00ff00, 0xff8000};
+#define EPD_INK_COUNT (int) (sizeof EPD_INKS_RGB / sizeof EPD_INKS_RGB[0])
+
+static inline size_t epd_frame_ink_bytes(int width, int height)
+{
+    return (size_t) width / 2 * (size_t) height;
+}
+
+/* The nearest of `inks` (one bit per ink) to an RGB565 value, by squared distance in 8-bit RGB; ties go to the lower ink. */
+static inline uint8_t epd_frame_nearest_ink(uint16_t value, unsigned inks)
+{
+    int red = (value >> 11) * 255 / 31, green = (value >> 5 & 63) * 255 / 63, blue = (value & 31) * 255 / 31;
+    uint8_t best = 1;
+    int best_distance = 1 << 30;
+    for (int ink = 0; ink < EPD_INK_COUNT; ink++) {
+        if (!(inks >> ink & 1)) continue;
+        int red_gap = red - (int) (EPD_INKS_RGB[ink] >> 16), green_gap = green - (int) (EPD_INKS_RGB[ink] >> 8 & 0xff);
+        int blue_gap = blue - (int) (EPD_INKS_RGB[ink] & 0xff);
+        int distance = red_gap * red_gap + green_gap * green_gap + blue_gap * blue_gap;
+        if (distance < best_distance) {
+            best_distance = distance;
+            best = (uint8_t) ink;
+        }
+    }
+    return best;
+}
+
+/* Two pixels a byte, the left in the high nibble; a run of one value is looked up once. Returns the pixels that were no ink exactly.
+ * width is even: every glass with a table is (epd_colour.c). */
+static inline uint32_t epd_frame_pack_inks(const uint8_t *rgb565, int width, int height, unsigned inks, uint8_t *out)
+{
+    size_t stride = lv_draw_buf_width_to_stride((uint32_t) width, LV_COLOR_FORMAT_RGB565);
+    uint32_t other = 0;
+    uint16_t last = 0xffff;
+    uint8_t last_ink = epd_frame_nearest_ink(last, inks);
+    bool last_exact = (inks >> 1 & 1) != 0;
+    for (int y = 0; y < height; y++) {
+        const uint16_t *row = (const uint16_t *) (rgb565 + (size_t) y * stride);
+        for (int x = 0; x < width; x += 2) {
+            uint8_t pair = 0;
+            for (int half = 0; half < 2; half++) {
+                uint16_t value = row[x + half];
+                if (value != last) {
+                    last = value;
+                    last_ink = epd_frame_nearest_ink(value, inks);
+                    last_exact = EPD_RGB565(EPD_INKS_RGB[last_ink]) == value;
+                }
+                other += !last_exact;
+                pair = (uint8_t) (pair << 4 | last_ink);
+            }
+            *out++ = pair;
+        }
+    }
+    return other;
+}
+
+/* ---- four colours (JD79676): LVGL draws RGB565, epd_jd79676.h's codes two bits a pixel. @req HW-228 ---- */
+
+/* Rows of (width + 3) / 4 bytes, the first pixel in the top bits. */
+static inline size_t epd_frame_packed_bytes_four(int width, int height)
+{
+    return (size_t) (width + 3) / 4 * (size_t) height;
+}
+
+/* The ink nearest `value` in RGB565 space, each channel scaled to 5 bits. */
+static inline uint8_t epd_frame_nearest_four(uint16_t value)
+{
+    const uint32_t inks[4] = {EPD_INK_RGB[EPD_INK_BW], 0xffffff, EPD_INK_RGB[EPD_INK_YELLOW], EPD_INK_RGB[EPD_INK_RED]};   /* code order */
+    int red = value >> 11, green = (value >> 5 & 63) >> 1, blue = value & 31;
+    uint8_t best = EPD_FOUR_WHITE;
+    int best_distance = 1 << 30;   /* above any distance: three channels of at most 31 squared */
+    for (uint8_t code = 0; code < 4; code++) {
+        int ink_red = (int) (inks[code] >> 19), ink_green = (int) (inks[code] >> 11 & 31), ink_blue = (int) (inks[code] >> 3 & 31);
+        int distance = (red - ink_red) * (red - ink_red) + (green - ink_green) * (green - ink_green) + (blue - ink_blue) * (blue - ink_blue);
+        if (distance < best_distance) {
+            best_distance = distance;
+            best = code;
+        }
+    }
+    return best;
+}
+
+/* The four inks exact to their codes; returns the pixels that were none of them, packed as the nearest ink. A pixel past
+ * the row's end is white. */
+static inline uint32_t epd_frame_pack_four(const uint8_t *rgb565, int width, int height, uint8_t *out)
+{
+    size_t stride = lv_draw_buf_width_to_stride((uint32_t) width, LV_COLOR_FORMAT_RGB565);
+    const uint16_t black = EPD_RGB565(EPD_INK_RGB[EPD_INK_BW]), yellow = EPD_RGB565(EPD_INK_RGB[EPD_INK_YELLOW]),
+                   red = EPD_RGB565(EPD_INK_RGB[EPD_INK_RED]);
+    uint32_t other = 0;
+    for (int y = 0; y < height; y++) {
+        const uint16_t *row = (const uint16_t *) (rgb565 + (size_t) y * stride);
+        for (int x = 0; x < width; x += 4) {
+            uint8_t byte = 0;
+            for (int pixel_index = 0; pixel_index < 4; pixel_index++) {
+                uint16_t value = x + pixel_index < width ? row[x + pixel_index] : 0xffff;
+                uint8_t code = value == 0xffff ? EPD_FOUR_WHITE : value == black ? EPD_FOUR_BLACK : value == yellow ? EPD_FOUR_YELLOW
+                             : value == red ? EPD_FOUR_RED : (other++, epd_frame_nearest_four(value));
+                byte = (uint8_t) (byte << 2 | code);
+            }
+            *out++ = byte;
         }
     }
     return other;

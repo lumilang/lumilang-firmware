@@ -1,8 +1,8 @@
-/* @req HW-23. UC8179 black/white e-paper (GDEY075T7, 800x480 on trmnl-og-75): the command stream, portable so
- * panel/test/test_epd_uc8179.c checks it on the host; epd_panel.c sends it over esp_lcd and waits on BUSY_N.
- * Commands and bit fields: UltraChip UC8179c datasheet C0.6 (Good Display's copy), sections R00h-RE5h. The KW-mode
- * start values (PWR 07 07 3F 3F, TRES, DUSPI 00, TCON 22) agree with Adafruit_EPD's Adafruit_UC8179 (MIT).
- * Written here; no GPL source (TRMNL firmware, bb_epaper, GxEPD2) was copied - they supplied facts only. */
+/* @req HW-23 @req HW-207. UC8179 e-paper (GDEY075T7, 800x480 on trmnl-og-75): the command stream, portable so
+ * panel/test/test_epd_frame.c and components/board_io/test/test_board_io_epd.c check it on the host; epd_panel.c sends it
+ * over esp_lcd and waits on BUSY_N. Commands and bit fields: UltraChip UC8179c datasheet C0.6 (Good Display's copy), sections
+ * R00h-RE5h. The KW-mode start values (PWR 07 07 3F 3F, TRES, DUSPI 00, TCON 22) agree with Adafruit_EPD's Adafruit_UC8179
+ * (MIT). The four-grey values are Seeed_GFX's (NOTICE). No GPL source (TRMNL firmware, bb_epaper, GxEPD2) was copied. */
 #pragma once
 
 #include <stdbool.h>
@@ -20,18 +20,24 @@ typedef void (*epd_uc8179_send_fn)(void *ctx, int cmd, const uint8_t *data, size
 #define UC_PWR 0x01
 #define UC_POF 0x02
 #define UC_PON 0x04
+#define UC_BTST 0x06
 #define UC_DSLP 0x07
 #define UC_DTM1 0x10   /* KW mode: OLD data */
 #define UC_DRF 0x12
 #define UC_DTM2 0x13   /* KW mode: NEW data */
 #define UC_DUSPI 0x15
+#define UC_LUTC 0x20   /* then LUTWW 0x21, LUTKW 0x22, LUTWK 0x23, LUTKK 0x24 */
+#define UC_PLL 0x30
 #define UC_CDI 0x50
+#define UC_EVS 0x52
 #define UC_TCON 0x60
 #define UC_TRES 0x61
+#define UC_VDCS 0x82
 #define UC_PTL 0x90
 #define UC_PTIN 0x91
 #define UC_PTOUT 0x92
 #define UC_CCSET 0xe0
+#define UC_PWS 0xe3
 #define UC_TSSET 0xe5
 
 /* R00h: LUT from OTP (REG=0), KW mode, scan up, shift right, booster on, no soft reset. */
@@ -156,4 +162,80 @@ static inline void epd_uc8179_sleep(epd_uc8179_t *e)
     uc_cmd(e, EPD_UC_WAIT, NULL, 0);
     uc_cmd(e, UC_DSLP, (const uint8_t[]) {UC_DSLP_CHECK}, 1);
     e->partials = -1;
+}
+
+/* @req HW-207. Four greys from register LUTs: Seeed_GFX's reTerminal E1001 set (TFT_eSPI's licence, NOTICE; TFT_Drivers/UC8179_Defines.h @0dfdd713,
+ * LUT_*_GRAY, CMD_USER_GRAY, EPD_INIT_GRAY's register branch). A pixel's level 0 (black) to 3 (white) is split across the
+ * two RAMs: its low bit to DTM1, its high bit to DTM2, as that driver's EPD_PUSH_NEW_GRAY_COLORS does. Unseen on glass. */
+#define UC_GREY_LUT_BYTES 42   /* KW mode reads 7 of a LUT's 10 groups of 6 (UC8179c C0.6, R20h) */
+#define UC_PSR_KW_REGISTER 0x3f   /* R00h: LUT from the registers below, else as UC_PSR_KW_OTP */
+/* R50h as the vendor's update sends it last: border Hi-Z, N2OCP on, DDX=01. */
+#define UC_CDI_GREY 0xa9
+
+static const uint8_t UC_GREY_LUTS[5][UC_GREY_LUT_BYTES] = {
+    {0x00, 0x00, 0x06, 0x08, 0x07, 0x01, 0x00, 0x06, 0x0a, 0x0b, 0x0a, 0x01, 0x00, 0x03, 0x03, 0x00, 0x00, 0x03,
+     0x00, 0x05, 0x09, 0x06, 0x06, 0x01, 0x00, 0x02, 0x02, 0x0a, 0x0a, 0x01, 0x00, 0x0a, 0x11, 0x06, 0x07, 0x01,
+     0x00, 0x02, 0x01, 0x02, 0x01, 0x01},
+    {0x15, 0x00, 0x06, 0x08, 0x07, 0x01, 0x54, 0x06, 0x0a, 0x0b, 0x0a, 0x01, 0x90, 0x03, 0x03, 0x00, 0x00, 0x03,
+     0x2a, 0x05, 0x09, 0x06, 0x06, 0x01, 0xaa, 0x02, 0x02, 0x0a, 0x0a, 0x01, 0x00, 0x0a, 0x11, 0x06, 0x07, 0x01,
+     0x28, 0x02, 0x01, 0x02, 0x01, 0x01},
+    {0x2a, 0x00, 0x06, 0x08, 0x07, 0x01, 0x59, 0x06, 0x0a, 0x0b, 0x0a, 0x01, 0x90, 0x03, 0x03, 0x00, 0x00, 0x03,
+     0x5a, 0x05, 0x09, 0x06, 0x06, 0x01, 0xa8, 0x02, 0x02, 0x0a, 0x0a, 0x01, 0x45, 0x0a, 0x11, 0x06, 0x07, 0x01,
+     0xa8, 0x02, 0x01, 0x02, 0x01, 0x01},
+    {0x16, 0x00, 0x06, 0x08, 0x07, 0x01, 0xa0, 0x06, 0x0a, 0x0b, 0x0a, 0x01, 0x90, 0x03, 0x03, 0x00, 0x00, 0x03,
+     0x99, 0x05, 0x09, 0x06, 0x06, 0x01, 0xa0, 0x02, 0x02, 0x0a, 0x0a, 0x01, 0x40, 0x0a, 0x11, 0x06, 0x07, 0x01,
+     0x20, 0x02, 0x01, 0x02, 0x01, 0x01},
+    {0x26, 0x00, 0x06, 0x08, 0x07, 0x01, 0x6a, 0x06, 0x0a, 0x0b, 0x0a, 0x01, 0x90, 0x03, 0x03, 0x00, 0x00, 0x03,
+     0x65, 0x05, 0x09, 0x06, 0x06, 0x01, 0x50, 0x02, 0x02, 0x0a, 0x0a, 0x01, 0x10, 0x0a, 0x11, 0x06, 0x07, 0x01,
+     0x10, 0x02, 0x01, 0x02, 0x01, 0x01},
+};
+
+/* After a hardware reset, in place of epd_uc8179_init: every register the grey waveform needs. PON waits for the frame. */
+static inline void epd_uc8179_grey_init(const epd_uc8179_t *sequence)
+{
+    uc_cmd(sequence, UC_PWR, (const uint8_t[]) {0x07, 0x17, 0x3f, 0x3f, 0x07}, 5);  /* VGH/VGL 20 V, VDH/VDL 15 V, VDHR 3.8 V */
+    uc_cmd(sequence, UC_PLL, (const uint8_t[]) {0x06}, 1);                          /* 50 Hz frames */
+    uc_cmd(sequence, UC_VDCS, (const uint8_t[]) {0x12}, 1);                         /* VCOM_DC -1.0 V */
+    uc_cmd(sequence, UC_BTST, (const uint8_t[]) {0x27, 0x27, 0x28, 0x17}, 4);
+    uc_cmd(sequence, UC_PSR, (const uint8_t[]) {UC_PSR_KW_REGISTER}, 1);
+    uc_cmd(sequence, UC_PWS, (const uint8_t[]) {0x88}, 1);
+    uc_cmd(sequence, UC_CDI, (const uint8_t[]) {0x10, UC_CDI_INTERVAL_10}, 2);
+    uc_cmd(sequence, UC_EVS, (const uint8_t[]) {0x00}, 1);
+    uc_cmd(sequence, UC_TRES, (const uint8_t[]) {(uint8_t) (sequence->width >> 8), (uint8_t) (sequence->width & 0xff),
+                                                (uint8_t) (sequence->height >> 8), (uint8_t) (sequence->height & 0xff)}, 4);
+    for (int table_index = 0; table_index < 5; table_index++)
+        uc_cmd(sequence, UC_LUTC + table_index, UC_GREY_LUTS[table_index], UC_GREY_LUT_BYTES);
+}
+
+/* One whole grey frame: `low` and `high` are planes of rows of width / 8 bytes, MSB first, as epd_uc8179_grey_planes()
+ * makes them. Always a full refresh; ends with DRF, so arm the BUSY_N wait before calling. */
+static inline void epd_uc8179_frame_grey(epd_uc8179_t *sequence, const uint8_t *low, const uint8_t *high)
+{
+    epd_uc_win_t all = {0, sequence->width / 8 - 1, 0, sequence->height - 1};
+    uc_cmd(sequence, UC_PON, NULL, 0);
+    uc_cmd(sequence, EPD_UC_WAIT, NULL, 0);
+    uc_cmd(sequence, UC_CDI, (const uint8_t[]) {UC_CDI_GREY, UC_CDI_INTERVAL_10}, 2);
+    uc_plane(sequence, UC_DTM1, low, &all);
+    uc_plane(sequence, UC_DTM2, high, &all);
+    uc_cmd(sequence, UC_DRF, NULL, 0);
+    sequence->partial = false;
+    sequence->partials = -1;
+}
+
+/* An L8 frame (rows `stride` bytes apart, 0 black) to the two planes, each pixel at the nearest of 0, 85, 170 and 255. */
+static inline void epd_uc8179_grey_planes(const uint8_t *luminance, int width, int height, size_t stride, uint8_t *low, uint8_t *high)
+{
+    for (int y = 0; y < height; y++) {
+        const uint8_t *row = luminance + (size_t) y * stride;
+        for (int x = 0; x < width; x += 8) {
+            uint8_t low_byte = 0, high_byte = 0;
+            for (int bit = 0; bit < 8; bit++) {
+                int level = x + bit < width ? (row[x + bit] + 42) / 85 : 3;   /* past the edge: white */
+                low_byte = (uint8_t) (low_byte << 1 | (level & 1));
+                high_byte = (uint8_t) (high_byte << 1 | level >> 1);
+            }
+            *low++ = low_byte;
+            *high++ = high_byte;
+        }
+    }
 }

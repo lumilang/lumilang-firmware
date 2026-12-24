@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include "esp_log.h"
+#include "sdkconfig.h"
 
 #include "board_wake.h"
 #include "target_wake.h"
@@ -68,12 +69,18 @@ static bool unbuilt_arm(const wake_source_config_t *source, sleep_mode_t mode, u
 
 /* A class this image has no hardware for refuses to arm, so a source of it is reported and never silently "armed". */
 #define UNBUILT { unbuilt_arm, NULL, NULL, NULL }
+/* @req DEV-71: a presence sensor is a pad at its active level, in an image that reads one. */
+#if CONFIG_PANEL_SENSOR_PRESENCE
+#define PRESENCE_OPERATIONS { pad_arm, pad_disarm, pad_owns, pad_commit }
+#else
+#define PRESENCE_OPERATIONS UNBUILT
+#endif
 static const wake_class_operations_t OPERATIONS[WAKE_CLASS_COUNT] = {
     [WAKE_CLASS_TIMER] = { timer_arm, timer_disarm, timer_owns, NULL },
     [WAKE_CLASS_GPIO] = { pad_arm, pad_disarm, pad_owns, pad_commit },
     [WAKE_CLASS_TOUCH] = UNBUILT, [WAKE_CLASS_CONTROL] = { NULL, NULL, NULL, NULL }, [WAKE_CLASS_SERIAL] = UNBUILT,
     [WAKE_CLASS_NETWORK] = UNBUILT, [WAKE_CLASS_EXPANDER] = UNBUILT, [WAKE_CLASS_PMIC] = UNBUILT, [WAKE_CLASS_RTC_ALARM] = UNBUILT,
-    [WAKE_CLASS_MOTION] = UNBUILT, [WAKE_CLASS_PRESENCE] = UNBUILT, [WAKE_CLASS_VOICE] = UNBUILT, [WAKE_CLASS_ULP] = UNBUILT,
+    [WAKE_CLASS_MOTION] = UNBUILT, [WAKE_CLASS_PRESENCE] = PRESENCE_OPERATIONS, [WAKE_CLASS_VOICE] = UNBUILT, [WAKE_CLASS_ULP] = UNBUILT,
     [WAKE_CLASS_TOUCH_PAD] = UNBUILT,
 };
 

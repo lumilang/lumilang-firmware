@@ -137,6 +137,7 @@ esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t panel);
     typedef struct {                                                                                                        \
         const void *init_cmds;                                                                                              \
         uint16_t init_cmds_size;                                                                                            \
+        bool init_in_command_mode;                                                                                          \
         struct {                                                                                                            \
             esp_lcd_dsi_bus_handle_t dsi_bus;                                                                               \
             const esp_lcd_dpi_panel_config_t *dpi_config;                                                                   \

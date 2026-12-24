@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+import boardgen  # noqa: E402
 import firmware_headers  # noqa: E402
 import mksite  # noqa: E402
 
@@ -44,8 +45,13 @@ def claimed(setup, holds):
 
 
 def holds_of(b):
-    return {int(m) for v in (b.get("hold") or {}).values()
-            for m in re.findall(r"gpio:\s*(\d+)", str(v))}
+    """The holds' GPIOs, and those of the parts the board file names for the firmware: a `sda.scl` bus, an interrupt, a rail. @req DEV-67"""
+    pins = {int(gpio) for hold in (b.get("hold") or {}).values() for gpio in re.findall(r"gpio:\s*(\d+)", str(hold))}
+    for item in filter(None, boardgen.parts_text(b, in_firmware=True).split(",")):
+        chip, bus, _, interrupt, *values = item.split(":")
+        pins |= {int(pin) for pin in bus.split(".") if "." in bus} | ({int(interrupt)} if interrupt != "-" else set())
+        pins |= {int(values[0])} if chip == "aht20" and int(values[0]) >= 0 else set()
+    return pins
 
 
 def board_lines(fails):
@@ -67,10 +73,10 @@ def collect(boards):
     firmware_headers.write(["panel"])
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "test_panel_fp"
-        cc = ["cc", "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(ROOT / "panel/test/test_panel_fp.c"),
-              str(ROOT / "panel/main/panel_fp.c"), str(FP / "bfp_core.c"), str(ROOT / "components/board_io/board_io_power.c"), str(ROOT / "components/board_io/board_io_out.c"), str(ROOT / "components/board_io/board_io_part.c"),
-              f"-I{ROOT / 'panel/main'}", f"-I{ROOT / 'components/board_io/include'}", f"-I{ROOT / 'plugin/host/shim'}", f"-I{FP / 'include'}"]
-        subprocess.run(cc, check=True)
+        command = ["cc", "-Wall", "-Wextra", "-Werror", "-DCONFIG_PANEL_SENSOR_ON_BOARD=1", "-o", str(exe), str(ROOT / "panel/test/test_panel_fp.c"),
+                   str(ROOT / "panel/main/panel_fp.c"), str(FP / "bfp_core.c"), str(ROOT / "components/board_io/board_io_power.c"), str(ROOT / "components/board_io/board_io_out.c"), str(ROOT / "components/board_io/board_io_part.c"),
+                   f"-I{ROOT / 'panel/main'}", f"-I{ROOT / 'components/board_io/include'}", f"-I{ROOT / 'plugin/host/shim'}", f"-I{FP / 'include'}"]
+        subprocess.run(command, check=True)
         return subprocess.run([str(exe)], input="".join(f"{c} {s}\n" for _, c, s, _ in boards),
                               capture_output=True, text=True, check=True).stdout.splitlines()
 

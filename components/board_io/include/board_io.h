@@ -1,5 +1,5 @@
 /* @req HW-64. Which driver a board's controller names, for the panel and the probe alike.
- * Portable C: no ESP-IDF here, so a host test runs it over every board file. */
+ * Portable C: of ESP-IDF only sdkconfig.h's switches, so a host test runs it over every board file. */
 #pragma once
 
 #include <stdbool.h>
@@ -15,6 +15,50 @@
 #define BOARD_IO_WITH_SSD1677 1
 #else
 #define BOARD_IO_WITH_SSD1677 0
+#endif
+/* @req HW-228. The JD79676 row's switch, likewise. */
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_DRIVER_JD79676
+#define BOARD_IO_WITH_JD79676 1
+#else
+#define BOARD_IO_WITH_JD79676 0
+#endif
+/* @req HW-207. 1 when this image carries the UC8179's four greys; else no grey field or check is compiled. */
+#if CONFIG_BOARD_IO_DRIVER_UC8179 && CONFIG_BOARD_IO_EPD_GREY4
+#define BOARD_IO_WITH_EPD_GREY4 1
+#else
+#define BOARD_IO_WITH_EPD_GREY4 0
+#endif
+
+/* @req HW-161. The untried expander kinds and their rows: in an image that turns the chip's switch on, and always off ESP-IDF.
+ * An image without one has no such kind, so KIND_COUNT and its size stay what they were. */
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_EXPANDER_CH32V003
+#define BOARD_IO_CH32V003_LINKED 1
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_EXPANDER_MCP23017
+#define BOARD_IO_MCP23017_LINKED 1
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_EXPANDER_M5STACK
+#define BOARD_IO_M5_EXPANDERS 1
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_EXPANDER_PCAL6416
+#define BOARD_IO_PCAL6416_LINKED 1   /* a name row, and the latch-first write of the TCA9535 map */
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_EXPANDER_STC8H1K28
+#define BOARD_IO_EXPANDER_HELPER 1
+#endif
+
+/* @req HW-241. The IT8951 row's switch as portable code sees it, on on the host: an image without the row carries none of
+ * its names or checks, so it keeps its size. */
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_DRIVER_IT8951
+#define BOARD_IO_WITH_IT8951 1
+#else
+#define BOARD_IO_WITH_IT8951 0
+#endif
+/* @req HW-251. The 4 bpp colour row's switch, likewise. */
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+#define BOARD_IO_WITH_EPD_COLOUR 1
+#else
+#define BOARD_IO_WITH_EPD_COLOUR 0
 #endif
 
 /* A display controller family. Matched on the part number, because the corpus spells one
@@ -44,7 +88,10 @@ typedef enum {
     BOARD_IO_PANEL_SSD1963,    /* @req HW-167, i80: its own sequence from TFT_eSPI with the datasheet's PLL wait, unseen on glass */
     BOARD_IO_PANEL_SSD1351,    /* @req HW-168, SPI: its own command set and sequence from TFT_eSPI, unseen on glass */
     BOARD_IO_PANEL_GC9107,     /* @req HW-170, SPI: the esp-iot-solution list with the datasheet's inter register enable, unseen on glass */
-    BOARD_IO_PANEL_SSD1677,    /* @req HW-205, e-paper: SSD1677 or SSD2677, told apart by the chip id; last, so an image without it keeps its tables */
+    BOARD_IO_PANEL_SSD1677,    /* @req HW-205, e-paper: SSD1677 or SSD2677, as named or by the chip id; the kinds from here on have switches, so an image without them keeps its tables */
+    BOARD_IO_PANEL_JD79676,    /* @req HW-228, e-paper: four colours at two bits a pixel; it draws them through the UC8179's stream */
+    BOARD_IO_PANEL_IT8951,     /* @req HW-241, e-paper timing controller on SPI, 16-bit packets and HRDY */
+    BOARD_IO_PANEL_EPD_COLOUR, /* @req HW-251, e-paper: 4 bpp Spectra 6 or ACeP (ED2208, T133A01, UC8159/SPD1656), unseen on glass */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 
@@ -52,6 +99,11 @@ typedef enum {
 board_io_panel_kind_t board_io_panel_kind(const char *controller);
 /* Lower-case family name ("st7789"), "unknown" for UNKNOWN. */
 const char *board_io_panel_name(board_io_panel_kind_t kind);
+
+/* @req HW-205. The part of the SSD1677 row a controller name means: naming one of SSD1677 and SSD2677 drives that part without
+ * reading the controller (a board with no line back); naming both leaves it to the chip id. */
+typedef enum { BOARD_IO_SSD1677_BY_CHIP_ID, BOARD_IO_SSD1677_NAMED, BOARD_IO_SSD2677_NAMED } board_io_ssd1677_part_t;
+board_io_ssd1677_part_t board_io_ssd1677_part(const char *controller);
 
 /* What an SPI or i80 panel image does with a board's controller. */
 typedef enum {
@@ -130,6 +182,51 @@ const board_io_revisions_t *board_io_revisions(const char *board);
 /* The first revision in `table` the bus confirms, or NULL. */
 const board_io_revision_t *board_io_revision_pick(const board_io_revisions_t *table, const board_io_revision_bus_t *bus);
 
+/* @req HW-90. A DSI board whose glass ships with one of several controllers under one name, told apart by the ID the
+ * controller reads back after its reset: register writes that open the ID's page (none for DCS 0x04), then up to two
+ * reads, each matching byte for byte; then the controller, its own init and, where it differs from the board's, its timing. */
+typedef struct {
+    uint8_t command, length, expected[3];
+} board_io_panel_id_read_t;
+
+typedef struct {
+    const char                   *controller;          /* as a setup line names it */
+    const uint8_t               (*unlock)[2];          /* command, value pairs written before the reads */
+    int                           unlock_count;
+    board_io_panel_id_read_t      reads[2];
+    int                           read_count;
+    const uint8_t               (*writes)[2];          /* its init's one-byte writes, two bytes each in flash; sent first */
+    int                           write_count;
+    const board_io_lcd_command_t *init;                /* the rest of its init */
+    int                           init_count;
+    int                           pclk_hz;             /* 0: the board's own timing; else this and the porches below */
+    int                           hsync_pulse, hsync_back, hsync_front, vsync_pulse, vsync_back, vsync_front;
+} board_io_panel_id_t;
+
+typedef struct {
+    const char                *board;
+    const board_io_panel_id_t *panels;   /* in the order they are asked */
+    int                        count;
+} board_io_panel_ids_t;
+
+/* What the pick asks of the DSI command channel: a one-byte DCS write, and a DCS read of `length` bytes. */
+typedef struct {
+    bool  (*write)(void *context, uint8_t command, uint8_t value);
+    bool  (*read)(void *context, uint8_t command, uint8_t *bytes, int length);
+    void  *context;
+} board_io_panel_id_bus_t;
+
+/* `board`'s table, or NULL for a board whose glass has one controller. */
+const board_io_panel_ids_t *board_io_panel_ids(const char *board);
+/* The first panel in `table` whose reads all match, or NULL. `*bus_failed` is set when a write or read failed: the
+ * DSI host's command engine is then in an unknown state, nothing more is asked and the caller rebuilds the bus. */
+const board_io_panel_id_t *board_io_panel_id_pick(const board_io_panel_ids_t *table, const board_io_panel_id_bus_t *bus,
+                                                  bool *bus_failed);
+/* Fills `out` (room for write_count + init_count steps) with `panel`'s whole init; the number of steps. */
+int board_io_panel_id_steps(const board_io_panel_id_t *panel, board_io_lcd_command_t *out);
+/* The row of `table` for `controller` (the setup line's), driven when no ID matched; NULL when the table has none. */
+const board_io_panel_id_t *board_io_panel_id_named(const board_io_panel_ids_t *table, const char *controller);
+
 /* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. GSL3680/GSL3670 is absent on purpose: every
  * driver is GPL or loads a firmware table no licence covers (HW-66, #2150). XPT2046 and STMPE610 are SPI. */
 typedef enum {
@@ -163,6 +260,20 @@ typedef enum {
     BOARD_IO_EXPANDER_PI4IOE5V6408,   /* M5Stack Tab5: 0x43 and 0x44 */
     BOARD_IO_EXPANDER_AW9523,    /* AW9523B: M5Stack CoreS3 0x58, AD35-S3 0x59 */
     BOARD_IO_EXPANDER_PCF8574,   /* also PCF8574A: no registers, one byte is the port; Elecrow CrowPanel 2.1 rotary 0x21 */
+#if BOARD_IO_CH32V003_LINKED
+    BOARD_IO_EXPANDER_CH32V003,  /* Waveshare's firmware on a CH32V003 (ESP32-S3-Touch-LCD-7B, -4.3C at 0x24); its own Kconfig switch */
+#endif
+#if BOARD_IO_MCP23017_LINKED
+    BOARD_IO_EXPANDER_MCP23017,  /* e-radionica Inkplate 10 v1.0: 0x20 and 0x22; its own Kconfig switch */
+#endif
+#if BOARD_IO_M5_EXPANDERS
+    BOARD_IO_EXPANDER_M5IOE1,    /* M5Stack PaperMono 0x4F, else the 0x6F-0x76 strap range; behind its own Kconfig switch */
+    BOARD_IO_EXPANDER_M5PM1,     /* the M5PM1 power chip's five GPIOs at 0x6E (M5Stack PaperDIY's panel supply), behind the same switch */
+#endif
+#if BOARD_IO_EXPANDER_HELPER
+    BOARD_IO_EXPANDER_STC8H1K28_V12,   /* Elecrow's board helper at 0x30 taking one-byte commands, CrowPanel Advance V1.2 set */
+    BOARD_IO_EXPANDER_STC8H1K28_V13,   /* the same helper with the V1.3-V1.5 command set; both behind their own Kconfig switch */
+#endif
     BOARD_IO_EXPANDER_KIND_COUNT
 } board_io_expander_kind_t;
 

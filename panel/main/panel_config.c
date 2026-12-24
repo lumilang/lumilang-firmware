@@ -1488,7 +1488,7 @@ void panel_config_report(const panel_config_t *c)
 
 /* @req UI-1 @req HW-11
  * Density for lumilang/TOUCH.md's millimetres: diagonal pixels over diagonal inches. The 150 dpi default suits
- * the rectangular boards (133-167) and is under a third of a 1.43" round AMOLED's 461, so an unsized panel is
+ * the rectangular boards (133-167) and is under half of a 1.43" round AMOLED's 326, so an unsized panel is
  * logged, never quiet. */
 
 /* The diagonal in millimetres: Pythagoras on the width-and-height pair, else `dmm`, else 0; one density for the panel,

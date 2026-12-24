@@ -56,6 +56,10 @@ dependencies:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
     why: the TCA9535 register map the XL9535 expander shares (HW-67); license.txt read, Apache-2.0, 2026-10-12
+  idf-component espressif/led_strip:
+    license: Apache-2.0
+    source: https://github.com/espressif/idf-extra-components
+    why: one WS2812 LED on RMT, `out=ws2812:G` (HW-172), linked only with CONFIG_BOARD_IO_LED_STRIP; the registry says Custom from 3.1.0, license.txt of 3.1.1 is Apache-2.0 (read 2026-12-21)
   idf-component espressif/esp_io_expander:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
@@ -530,6 +534,20 @@ dependencies:
     version: esp-bsp f259a6a (M5Stack Tab5), Seeed reTerminal-D1001 BSP esp_lcd_jd9365_8, waveshare/esp32_s3_touch_lcd_4b 2.0.0
     why: a board's own controller init where the driver's default does not fit its glass (HW-69, HW-90, HW-89)
     note: command tables transcribed from Apache-2.0 BSPs, each source named beside its table; the Waveshare 7B's and the Guition 4848S040's are first-party or measured
+  asset Waveshare P4-86 glass IDs and JD9365DA init table:
+    files: [components/board_io/board_io_panel_id.c]
+    license: Apache-2.0
+    source: https://github.com/waveshareteam/waveshare_boards/tree/ea1460dd27fbe620810666b599d283141ce2b08b/boards/esp32_p4_wifi6_touch_lcd_4b
+    version: waveshare/waveshare_boards 0.3.9 (ea1460dd)
+    why: the IDs that tell the Waveshare ESP32-P4-86 panel's two glasses apart, and the JD9365DA glass's init and timing (HW-90)
+    note: lcd_panel_probe.c's ID reads, setup_device.c's timing and jd9365_720_720_init.h's 210 writes, read out by a script; board_io_dsi_id.c's bounded read follows lcd_panel_probe.c in code of its own
+  asset Waveshare P4-86 ST7703 init table:
+    files: [components/board_io/board_io_panel_id.c]
+    license: MIT
+    source: https://github.com/waveshareteam/Waveshare-ESP32-components/tree/9daffb7168b3c093a330da700988a22092294eef/display/lcd/esp_lcd_st7703
+    version: waveshare/esp_lcd_st7703 2.0.0 (9daffb71)
+    why: the ST7703 glass's 720x720 init (HW-90)
+    note: esp_lcd_st7703.c's vendor_specific_init_default, read out by a script; the component's manifest and license.txt say MIT
   asset HX8357D init table:
     files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/hx8357d.sequence]
     covers: [copied adafruit/Adafruit_HX8357_Library]
@@ -549,6 +567,14 @@ dependencies:
     note: >-
       license.txt puts Bodmer's own code under FreeBSD; the SSD1963 800BD list says it was copied from Buy Display code,
       which names no licence; the lists are register values (read 2026-11-30)
+  asset e-paper init tables of Seeed_GFX:
+    files: [components/board_io/epd_colour.c]
+    covers: [copied Seed-Studio/Seeed_GFX]
+    version: "0dfdd713"
+    license: MIT AND BSD-2-Clause
+    source: https://github.com/Seeed-Studio/Seeed_GFX
+    why: the ED2208 and T133A01 colour e-paper init lists, byte for byte (HW-251)
+    note: TFT_eSPI's licence, whose text is in NOTICE; the lists are register values (read 2026-12-21)
   asset GC9107 init table:
     files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/gc9107.sequence]
     covers: [copied espressif/esp-iot-solution]
@@ -810,7 +836,7 @@ groups:
     source: https://github.com/espressif/esp-idf
     why: ESP-IDF's own components (idf-part esp-idf); a name goes here only if it carries no third-party code
     names: [
-      app_update, bootloader_support, driver, efuse, esp-tls, esp_adc, esp_app_format, esp_common, esp_driver_gpio,
+      app_update, bootloader_support, driver, efuse, esp-tls, esp_adc, esp_app_format, esp_common, esp_driver_dac, esp_driver_gpio,
       esp_driver_i2c, esp_driver_i2s, esp_driver_jpeg, esp_driver_ledc, esp_driver_ppa, esp_driver_sdmmc, esp_driver_sdspi, esp_driver_spi,
       esp_driver_tsens, esp_driver_uart, esp_driver_usb_serial_jtag, esp_eth, esp_event, esp_http_client, esp_https_ota,
       esp_hw_support, esp_lcd, esp_mm, esp_netif, esp_partition, esp_psram, esp_system, esp_timer, hal, log, nvs_flash,

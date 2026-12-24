@@ -152,3 +152,11 @@ const char *store_pick_url(const char *mine, int n, const char *const digests[],
 #define PANEL_TARGET NULL
 #endif
 
+/* The update entry this image follows: its chip's, or "<chip>-exp" for an experimental image (plugc PLUG_EXPERIMENTAL), which
+ * so takes only `chips.<chip>-exp` and never the proven image of its chip. @req HW-274 */
+#if defined(ESP_PLATFORM) && PANEL_EXPERIMENTAL
+#define PANEL_OTA_TARGET CONFIG_IDF_TARGET "-exp"
+#else
+#define PANEL_OTA_TARGET PANEL_TARGET
+#endif
+

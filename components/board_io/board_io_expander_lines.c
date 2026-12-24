@@ -197,3 +197,23 @@ void board_io_expander_lines_stop(void)
         s_bus = NULL;
     }
 }
+
+#if BOARD_IO_EXPANDER_HELPER
+bool board_io_expander_lines_dims(void)
+{
+    return s_chip && s_wiring.pins[BOARD_IO_EXPANDER_BACKLIGHT] == BOARD_IO_HELPER_BACKLIGHT_LINE
+           && board_io_helper_commands_of(board_io_expander_kind(s_wiring.chip));
+}
+
+bool board_io_expander_lines_dim(int level)
+{
+    if (!board_io_expander_lines_dims()) {
+        return false;
+    }
+    esp_err_t result = board_io_expander_dim(s_chip, BOARD_IO_HELPER_BACKLIGHT_LINE, level);
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "backlight level %d refused (%s)", level, esp_err_to_name(result));
+    }
+    return true;
+}
+#endif

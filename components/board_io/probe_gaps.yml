@@ -20,3 +20,21 @@ gaps:
     why: >-
       the probe carries the SSD1677/SSD2677 row for boards nobody has listed; the panel leaves it out until a board class carries a board
       that names one (panel/sdkconfig.defaults, tools/test_boards.py), so images of the other boards keep their size (HW-205).
+  - id: G-10
+    keys: [driver:spi:it8951+epd]
+    policy: true
+    why: >-
+      the probe and the experimental images carry the IT8951 row, which no board of ours has run; the proven panel images leave it out
+      (panel/sdkconfig.defaults, tools/test_boards.py), so they keep their size (HW-241, HW-274).
+  - id: G-11
+    keys: [driver:spi:jd79676+epd]
+    policy: true
+    why: >-
+      the probe carries the JD79676 four-colour row for boards nobody has listed; the proven panel images leave it out and only the
+      experimental images carry it (panel/sdkconfig.experimental, HW-274), until a board with one is seen on glass (HW-228).
+  - id: G-12
+    keys: [driver:spi:epd_colour+epd]
+    policy: true
+    why: >-
+      HW-251: the probe carries the 4 bpp colour e-paper driver so any board can be tested; the proven panel images leave it out and
+      only the experimental images carry it (panel/sdkconfig.experimental, HW-274), until a board with such a controller is seen on glass.

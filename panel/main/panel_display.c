@@ -29,8 +29,9 @@
 #include "board_io_i2c.h"
 #include "board_io_st7701.h"
 #include "board_io_touch.h"
-#include "light_sensor.h"
-#include "panel_env.h"
+#include "i2c_part.h"
+#include "sensor_attach.h"
+#include "clock_chip.h"
 #include "panel_ports.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
@@ -87,6 +88,11 @@ static void backlight_drive(void)
         }
         return;
     }
+#if BOARD_IO_EXPANDER_HELPER
+    if (board_io_expander_lines_dim(s_backlight_on ? s_backlight_level : 0)) {   /* @req HW-161 */
+        return;
+    }
+#endif
     if (board_io_expander_lines_role(BOARD_IO_EXPANDER_BACKLIGHT, s_backlight_on)) {
         return;
     }
@@ -356,15 +362,28 @@ bool panel_display_is_epd(void)
     return s_is_epd;
 }
 
-/* @req HW-46. "SSD1683:bwy" in the controller string (a board file's `color_mode`, via boardnvs and boardgen). */
-#if PANEL_EPD_COLOUR
+/* @req HW-46. "SSD1683:bwy" in the controller string (a board file's `color_mode`, via boardnvs and boardgen); a JD79676 is
+ * always four inks (HW-228). */
+#if PANEL_EPD_COLOUR || BOARD_IO_WITH_JD79676
 static epd_ink_t s_ink;
 #else
 #define s_ink EPD_INK_BW
 #endif
+/* @req HW-228. False, folded away, in an image without the JD79676 row. */
+#define INK_IS_FOUR (BOARD_IO_WITH_JD79676 && s_ink == EPD_INK_FOUR)
+
+/* @req HW-251. The glass takes 4 bpp inks (epd_colour.h): LVGL draws RGB565 and each pixel goes as the nearest ink it shows. */
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+static bool s_four_bit;
+#else
+#define s_four_bit false
+#endif
 
 const char *panel_display_epd_palette(void)
 {
+    if (INK_IS_FOUR) {
+        return "bwry";
+    }
     return s_ink == EPD_INK_RED ? "bwr" : s_ink == EPD_INK_YELLOW ? "bwy" : NULL;
 }
 
@@ -394,8 +413,8 @@ void panel_display_describe(panel_display_desc_t *out)
     out->bus = bus_name(s_cfg.bus);
     /* esp_lcd_ili9488 converts each RGB565 pixel to RGB666 on its way out. */
     bool rgb666 = !s_is_epd && strstr(s_cfg.controller, "9488");
-    out->wire = s_is_epd ? "bw" : rgb666 ? "rgb666" : "rgb565";
-    out->bits = s_is_epd ? 1 : rgb666 ? 18 : 16;
+    out->wire = s_four_bit ? "inks4" : s_is_epd ? (INK_IS_FOUR ? "bwry" : "bw") : rgb666 ? "rgb666" : "rgb565";
+    out->bits = s_four_bit ? 4 : s_is_epd ? (INK_IS_FOUR ? 2 : 1) : rgb666 ? 18 : 16;
     out->epd_partials = s_is_epd && s_panel ? epd_panel_partials(s_panel) : 0;
     out->pixel_by = pixel_fix_name(s_pixel_mode);   /* @req HW-95 */
     out->pixel_why = s_pixel_why;
@@ -605,6 +624,24 @@ static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     panel_input_flush_begin(d);   /* @req UI-90 */
     s_epd_out = true;
     int w = lv_area_get_width(a), h = lv_area_get_height(a);
+    if (s_four_bit) {   /* @req HW-251 */
+        uint32_t other = epd_frame_pack_inks(px, w, h, epd_panel_inks(s_panel), s_epd_packed);
+        if (other) {
+            ESP_LOGD(TAG, "epd: %u pixels drawn as their nearest ink", (unsigned) other);
+        }
+        if (epd_frame_unwanted(d, epd_frame_ink_bytes(w, h))) return;
+        flush_whole(d, a, s_epd_packed);
+        return;
+    }
+    if (INK_IS_FOUR) {   /* @req HW-228 */
+        uint32_t other = epd_frame_pack_four(px, w, h, s_epd_packed);
+        if (other) {
+            ESP_LOGW(TAG, "epd: %u pixels not in the palette, packed as the nearest ink", (unsigned) other);
+        }
+        if (epd_frame_unwanted(d, epd_frame_packed_bytes_four(w, h))) return;
+        flush_whole(d, a, s_epd_packed);
+        return;
+    }
     if (s_ink != EPD_INK_BW) {   /* @req UI-102 */
         uint32_t other = epd_frame_pack_colour(px, w, h, s_ink, s_epd_packed, s_epd_packed + epd_frame_packed_bytes(w, h));
         if (other) {
@@ -823,6 +860,12 @@ static esp_err_t start_dsi(const panel_config_t *c)
 static void choose_epd_ink(const panel_config_t *config)
 {
     s_is_epd = controller_is_epd(config);
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    s_four_bit = s_is_epd && epd_colour_named(config->controller);   /* @req HW-251 */
+    if (s_four_bit) {
+        return;
+    }
+#endif
     if (s_is_epd) {
 #if PANEL_EPD_COLOUR
         const char *mode = strstr(config->controller, ":bw");   /* a confirmed default */
@@ -831,6 +874,12 @@ static void choose_epd_ink(const panel_config_t *config)
         s_ink = !strcmp(mode, "bwr") ? EPD_INK_RED : !strcmp(mode, "bwy") ? EPD_INK_YELLOW : EPD_INK_BW;
         if (s_ink != EPD_INK_BW) {
             ESP_LOGW(TAG, "tri-colour driver: unconfirmed on glass (%s); setup epd=proven returns to black and white", mode);
+        }
+#endif
+#if BOARD_IO_WITH_JD79676
+        if (board_io_panel_kind(config->controller) == BOARD_IO_PANEL_JD79676) {   /* @req HW-228: its frame is two bits a pixel */
+            s_ink = EPD_INK_FOUR;
+            ESP_LOGW(TAG, "four-colour driver: unconfirmed on glass");
         }
 #endif
     }
@@ -843,6 +892,9 @@ static board_io_screen_config_t screen_config(const panel_config_t *config, int 
     const size_t buffer_pixels = (size_t) span * draw_buffer_lines(config, span);
     return (board_io_screen_config_t) {
         .controller = config->controller,
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+        .board = config->id,   /* @req HW-251 */
+#endif
         .bus = config->bus == PANEL_BUS_I80 ? BOARD_IO_SCREEN_I80 : config->bus == PANEL_BUS_QSPI ? BOARD_IO_SCREEN_QSPI : BOARD_IO_SCREEN_SPI,
         .width = config->width, .height = config->height,
         .signals = {config->sig[0], config->sig[1], config->sig[2], config->sig[3], config->sig[4], config->sig[5], config->sig[6], config->sig[7]},
@@ -852,7 +904,7 @@ static board_io_screen_config_t screen_config(const panel_config_t *config, int 
         .max_transfer = buffer_pixels * (config->bus == PANEL_BUS_QSPI ? DRAW_BYTES_PER_PIXEL : WIRE_BYTES_PER_PIXEL)
                         + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
         .buffer_pixels = buffer_pixels,
-        .bgr = config->bgr, .colour = s_ink != EPD_INK_BW,
+        .bgr = config->bgr, .colour = s_ink != EPD_INK_BW && !INK_IS_FOUR,   /* the SSD1683's colour plane */
         .gap_x = config->gap_x, .gap_y = config->gap_y, .invert = config->invert,
     };
 }
@@ -1124,20 +1176,21 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     if (s_is_epd) {
         /* @req HW-23 @req UI-96. No i80 alignment to keep (HW-15). In PSRAM: the
          * whole-frame L8 buffer LVGL draws in FULL mode, and the 1 bpp frame
-         * epd_panel.c bounces to the wire 1 KB at a time. */
-        size_t buf_bytes = s_ink != EPD_INK_BW ? epd_frame_bytes_colour(c->width, c->height)
-                                               : epd_frame_bytes(c->width, c->height);
-        size_t packed = epd_frame_packed_bytes(c->width, c->height) * (s_ink != EPD_INK_BW ? 2 : 1);
-        b1 = heap_caps_aligned_alloc(4, buf_bytes + packed, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+         * epd_panel.c bounces to the wire 1 KB at a time. Four inks pack into the two planes' room (width a multiple of 8). */
+        bool rgb = s_ink != EPD_INK_BW || s_four_bit;   /* @req HW-251: inks are picked from RGB565 too */
+        size_t buffer_bytes = rgb ? epd_frame_bytes_colour(c->width, c->height) : epd_frame_bytes(c->width, c->height);
+        size_t packed = s_four_bit ? epd_frame_ink_bytes(c->width, c->height)
+                                   : epd_frame_packed_bytes(c->width, c->height) * (s_ink != EPD_INK_BW ? 2 : 1);
+        b1 = heap_caps_aligned_alloc(4, buffer_bytes + packed, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!b1) {
-            ESP_LOGE(TAG, "no PSRAM for the epaper frames (%u bytes)", (unsigned) (buf_bytes + packed));
+            ESP_LOGE(TAG, "no PSRAM for the epaper frames (%u bytes)", (unsigned) (buffer_bytes + packed));
             return ESP_ERR_NO_MEM;
         }
-        s_epd_packed = (uint8_t *) b1 + buf_bytes;
-        if (s_ink != EPD_INK_BW) {
-            epd_frame_attach_colour(s_lv_disp, b1, buf_bytes);
+        s_epd_packed = (uint8_t *) b1 + buffer_bytes;
+        if (rgb) {
+            epd_frame_attach_colour(s_lv_disp, b1, buffer_bytes);
         } else {
-            epd_frame_attach(s_lv_disp, b1, buf_bytes);
+            epd_frame_attach(s_lv_disp, b1, buffer_bytes);
         }
         s_desc = (panel_display_desc_t) {.buf = "full", .buf_mem = "psram", .bufs = 1};
     } else {
@@ -1257,9 +1310,21 @@ static void apply_board_holds(const panel_config_t *config)
             epd_panel_note_power(h->gpio, h->level, false);
         }
     }
-    panel_env_start(config->id);   /* @req DEV-32: the board's own sensor, if its file declares one */
-    light_sensor_open(config->parts, config->touch_sda, config->touch_scl);   /* @req DEV-51: a light sensor the line attaches */
+    /* @req DEV-67: the sensors the line attaches and the board's own */
+#if CONFIG_PANEL_SENSOR_ON_BOARD
+    sensor_attach_board(panel_config_board_parts(config->id));
+#endif
+    sensor_attach_open(config->parts, BOARD_IO_PART_CHIPS, config->touch_sda, config->touch_scl);
+    i2c_part_warn_undriven(config->parts);
+#if CONFIG_PANEL_CLOCK_CHIP   /* else the board's parts would still be looked up for nothing */
+    clock_chip_start(config->parts, panel_config_board_parts(config->id), config->touch_sda, config->touch_scl);   /* @req DEV-43 */
+#endif
+#if CONFIG_BOARD_IO_MOTION
     motion_sensor_open(config);   /* @req DEV-44 */
+#endif
+#if CONFIG_PANEL_SENSOR_PRESENCE
+    presence_sensor_open(config);   /* @req DEV-71 */
+#endif
     panel_ports_start(config->id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }
 
@@ -1472,6 +1537,9 @@ static esp_err_t rails_up(const panel_config_t *c)
     board_io_backlight_path_t path = board_io_backlight_path(&wiring);
     s_backlight_command = path == BOARD_IO_BACKLIGHT_COMMAND;
     s_backlight_dims = s_backlight_command;
+#if BOARD_IO_EXPANDER_HELPER
+    s_backlight_dims = s_backlight_dims || board_io_expander_lines_dims();   /* @req HW-161 */
+#endif
     if (bl >= 0) {
         gpio_config_t g = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_OUTPUT};
         gpio_config(&g);

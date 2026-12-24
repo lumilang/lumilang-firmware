@@ -167,11 +167,11 @@ function nvsPower(text = '') {
 
 // @req HW-172. board_io_out_parse()'s form, or "": the panel drops any other at boot, so none is written.
 function nvsOutputs(text = '') {
-  const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])';
-  const item = new RegExp(`^(?:(?:relay:${pin}|rgb:${pin}:${pin}:${pin}):[01](?::[A-Za-z0-9_]{1,8})?|buzzer:${pin}:[01])$`);
+  const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])', boot = '(?::[A-Za-z0-9_]{1,8})?';
+  const item = new RegExp(`^(?:(?:(?:relay:${pin}|rgb:${pin}:${pin}:${pin}):[01]|ws2812:${pin})${boot}|buzzer:${pin}:[01])$`);
   const items = text.split(','), pins = items.flatMap(each => each.split(':').slice(1, each.startsWith('rgb') ? 4 : 2));
-  const once = kind => items.filter(each => each.startsWith(kind)).length <= 1;
-  return text && items.length <= 4 && items.every(each => item.test(each)) && once('rgb') && once('buzzer')
+  const once = kind => items.filter(each => kind.test(each)).length <= 1;
+  return text && items.length <= 4 && items.every(each => item.test(each)) && once(/^(rgb|ws2812)/) && once(/^buzzer/)
     && new Set(pins).size === pins.length ? text : '';
 }
 
@@ -183,17 +183,19 @@ function nvsWake(text = '') {
     && new Set(pins).size === pins.length ? text : '';
 }
 
-const NVS_PART_CHIPS = ['ina226', 'rx8130', 'pcf85063', 'pcf8563', 'veml7700'];   // board_io_part.c's CHIPS less bmi270, lsm6ds, tps65185 and tps65186, which no composed line names yet (DEV-44, HW-237)
+const NVS_PART_CHIPS = ['ina226', 'rx8130', 'pcf85063', 'pcf8563', 'veml7700'];   // board_io_part.c's CHIPS less boardgen.py's PARTS_ONLY_IN_FIRMWARE, which no composed line names yet
 
-// @req HW-172 @req DEV-43 @req DEV-51. board_io_part_parse()'s form, or "": the panel drops any other at boot, so none is written; a chip name it does not know is refused loudly.
+// @req HW-172 @req DEV-43 @req DEV-51. board_io_part_parse()'s form (bus `touch` or `sda.scl`), or "": the panel drops any other at boot, so none is written; a chip name it does not know is refused loudly.
 function nvsParts(text = '') {
   const unknown = text.split(',').map(each => each.split(':')[0]).find(name => name && !NVS_PART_CHIPS.includes(name));
   if (unknown) throw new Error(`part= names ${unknown}, a chip the panel does not drive: nothing is written for a name it would drop`);
-  const head = 'touch:0[xX](?:0[89a-fA-F]|[1-6][0-9a-fA-F]|7[0-7]):(?:[0-9]|[1-3][0-9]|4[0-8]|-)';
+  const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])';
+  const head = `(?:touch|${pin}\\.${pin}):0[xX](?:0[89a-fA-F]|[1-6][0-9a-fA-F]|7[0-7]):(?:${pin}|-)`;
   const item = new RegExp(`^(?:ina226:${head}:[1-9][0-9]{0,6}:(?:1|-1|0):[1-8]|(?:rx8130|pcf85063|pcf8563|veml7700):${head})$`);
   const items = text.split(',');
   const distinct = (field) => new Set(items.map(field)).size === items.length;
-  return text && items.every(each => item.test(each)) && distinct(each => (each.startsWith('ina226:') ? 'power monitor' : each.startsWith('veml7700:') ? 'light sensor' : 'clock'))
+  const ownPair = (each) => each.split(':')[1].split('.');
+  return text && items.every(each => item.test(each) && new Set(ownPair(each)).size === ownPair(each).length) && distinct(each => (each.startsWith('ina226:') ? 'power monitor' : each.startsWith('veml7700:') ? 'light sensor' : 'clock'))
     && distinct(each => each.toLowerCase().split(':').slice(1, 3).join(':')) ? text : '';
 }
 

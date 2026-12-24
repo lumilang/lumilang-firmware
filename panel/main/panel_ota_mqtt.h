@@ -162,3 +162,6 @@ bool panel_ota_mqtt_data(const char *topic, int topic_len,
  * when the broker session drops: an OTA handle left open holds the update
  * partition and panel_ota.c's in-progress flag for ever. */
 void panel_ota_mqtt_reset(const char *why);
+
+/* The broker session is up and the push topics are subscribed: a boot that only receives says so, once. @req OTA-23 */
+void panel_ota_mqtt_connected(void);

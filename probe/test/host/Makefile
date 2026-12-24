@@ -24,7 +24,7 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_sequences.c board_io_rgb.c board_io_touch.c board_io_touch_spi.c \
-             board_io_orient.c board_io_power.c board_io_expander_map.c board_io_expander_lines.c board_io_init.c board_io_revision.c board_io_letter.c)
+             board_io_orient.c board_io_power.c board_io_expander_map.c board_io_expander_lines.c board_io_init.c board_io_revision.c board_io_letter.c epd_colour.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c lcdread.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
@@ -41,7 +41,8 @@ ifneq ($(lastword $(HEADERS)),written)
 $(error the probe's derived headers were not written: $(HEADERS))
 endif
 FW_FLAGS  := $(COMMON) -DESP_PLATFORM -Wall -Wextra -Wno-unused-parameter $(SWITCHES)
-SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
+# board_io's switches shape epd_panel_config_t, which the fake epd_panel_new reads (HW-251).
+SIM_FLAGS := $(COMMON) $(filter -DCONFIG_BOARD_IO_%,$(SWITCHES)) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
              -Wno-missing-field-initializers
 
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))

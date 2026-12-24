@@ -37,6 +37,25 @@ static bool sim_read(void *context, uint8_t address, uint16_t register_index, ui
     }
     return false;
 }
+/* A DSI command channel: each word is a read's answer as hex bytes ("38211f"), in the order asked, or "fail"; writes are counted. */
+static int s_answer, s_writes;
+static bool sim_id_write(void *context, uint8_t command, uint8_t value)
+{
+    (void) context, (void) command, (void) value;
+    s_writes++;
+    return true;
+}
+static bool sim_id_read(void *context, uint8_t command, uint8_t *bytes, int length)
+{
+    (void) context, (void) command;
+    if (s_answer >= s_simulated_count || !strcmp(s_simulated[s_answer], "fail")) return false;
+    const char *hex = s_simulated[s_answer++];
+    for (int byte = 0; byte < length && hex[2 * byte] && hex[2 * byte + 1]; byte++) {
+        char pair[3] = {hex[2 * byte], hex[2 * byte + 1], 0};
+        bytes[byte] = (uint8_t) strtol(pair, NULL, 16);
+    }
+    return true;
+}
 int main(int count, char **words)
 {
     char line[256];
@@ -45,6 +64,10 @@ int main(int count, char **words)
         printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
                       : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_PI4IOE5V6408 ? "pi4ioe5v6408"
                       : kind == BOARD_IO_EXPANDER_AW9523 ? "aw9523" : kind == BOARD_IO_EXPANDER_PCF8574 ? "pcf8574"
+                      : kind == BOARD_IO_EXPANDER_CH32V003 ? "ch32v003"
+                      : kind == BOARD_IO_EXPANDER_MCP23017 ? "mcp23017"
+                      : kind == BOARD_IO_EXPANDER_M5IOE1 ? "m5ioe1" : kind == BOARD_IO_EXPANDER_M5PM1 ? "m5pm1"
+                      : kind == BOARD_IO_EXPANDER_STC8H1K28_V12 ? "stc8h1k28_v12" : kind == BOARD_IO_EXPANDER_STC8H1K28_V13 ? "stc8h1k28_v13"
                       : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
         return 0;
     }
@@ -98,6 +121,30 @@ int main(int count, char **words)
                    found->lane_mbps, found->pclk_hz, found->hsync_pulse, found->hsync_back, found->hsync_front,
                    found->vsync_pulse, found->vsync_back, found->vsync_front);
         }
+        return 0;
+    }
+    if (count > 2 && !strcmp(words[1], "panelid")) {   /* panelid <board> [answer]...: picked (or none), reads used, writes, failed */
+        const board_io_panel_ids_t *table = board_io_panel_ids(words[2]);
+        board_io_panel_id_bus_t bus = {.write = sim_id_write, .read = sim_id_read, .context = NULL};
+        s_simulated = words + 3;
+        s_simulated_count = count - 3;
+        bool failed = false;
+        const board_io_panel_id_t *found = board_io_panel_id_pick(table, &bus, &failed);
+        printf("%s %d %d %d\n", !table ? "no-table" : found ? found->controller : "none", s_answer, s_writes, failed);
+        return 0;
+    }
+    if (count > 3 && !strcmp(words[1], "panelinit")) {   /* panelinit <board> <controller>: that glass's init, then its timing */
+        const board_io_panel_id_t *found = board_io_panel_id_named(board_io_panel_ids(words[2]), words[3]);
+        board_io_lcd_command_t steps[512];
+        int step_count = found && found->write_count + found->init_count <= 512 ? board_io_panel_id_steps(found, steps) : 0;
+        for (int step = 0; step < step_count; step++) {
+            const board_io_lcd_command_t *command = &steps[step];
+            printf("%02x %u %u", command->command, (unsigned) command->length, command->delay_ms);
+            for (size_t byte = 0; byte < command->length; byte++) printf(" %02x", ((const unsigned char *) command->data)[byte]);
+            printf("\n");
+        }
+        if (found) printf("timing %d %d %d %d %d %d %d\n", found->pclk_hz, found->hsync_pulse, found->hsync_back, found->hsync_front,
+                          found->vsync_pulse, found->vsync_back, found->vsync_front);
         return 0;
     }
     if (count > 3 && !strcmp(words[1], "override")) {
@@ -155,9 +202,9 @@ int main(int count, char **words)
         printf("%d\n", board_io_touch_scale((uint16_t) atoi(words[2]), atoi(words[3]), atoi(words[4])));
         return 0;
     }
-    board_io_panel_kind_t carried[16];
+    board_io_panel_kind_t carried[BOARD_IO_PANEL_KIND_COUNT];
     int carried_count = 0;
-    for (int word = 2; count > 1 && !strcmp(words[1], "choose") && word < count && carried_count < 16; word++) {
+    for (int word = 2; count > 1 && !strcmp(words[1], "choose") && word < count && carried_count < BOARD_IO_PANEL_KIND_COUNT; word++) {
         for (int kind = 0; kind < BOARD_IO_PANEL_KIND_COUNT; kind++) {
             if (!strcmp(words[word], board_io_panel_name((board_io_panel_kind_t) kind))) {
                 carried[carried_count++] = (board_io_panel_kind_t) kind;
@@ -166,6 +213,11 @@ int main(int count, char **words)
     }
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\n")] = 0;
+        if (count > 1 && !strcmp(words[1], "ssd1677_part")) {
+            static const char *const PARTS[] = {"chip_id", "ssd1677", "ssd2677"};
+            printf("%s\n", PARTS[board_io_ssd1677_part(line)]);
+            continue;
+        }
         if (count > 1 && !strcmp(words[1], "choose")) {
             board_io_panel_kind_t kind;
             static const char *const CHOICES[] = {"own", "fallthrough", "refused"};
@@ -187,7 +239,8 @@ def build(directory):
     program = Path(directory) / "board_io_driver"
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
                     str(source), str(COMPONENT / "board_io_select.c"), str(COMPONENT / "board_io_init.c"),
-                    str(COMPONENT / "board_io_revision.c"), str(COMPONENT / "board_io_st7701.c")], check=True)
+                    str(COMPONENT / "board_io_revision.c"), str(COMPONENT / "board_io_st7701.c"),
+                    str(COMPONENT / "board_io_panel_id.c")], check=True)
     return program
 
 

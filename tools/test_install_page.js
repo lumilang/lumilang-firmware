@@ -591,6 +591,30 @@ def('an experimental board is installable: its line is one request when the inst
   check(loaded.sim.sent.some(line => line.startsWith('setup mac=') && line.endsWith(BOARDS_FIXTURE.lines[pick.id].setup)), 'and the panel gets exactly that line');
 });
 
+// @req HW-274 - a board that needs a driver no board of ours has run: marked so on its button and in its notice, in English and German.
+const WITH_EXPERIMENTAL = {builds: WITH_CLASS.builds.concat([{name: 'panel-esp32s3-exp'}, {name: 'panel-esp32s3-4mb-exp'}])};
+const SAYS_UNTRIED = {en: /not yet run on a real board by us/, de: /noch auf keiner echten Platine ausprobiert/};
+def('a board that needs an untried driver says so where it is chosen, in English and German (HW-274)', async () => {
+  const plain = await page({}, WITH_CLASS);
+  check(Object.keys(plain.win.INSTALL.untried || {}).length === 0, 'without an experimental image no board is offered as untried: ' + JSON.stringify(plain.win.INSTALL.untried));
+  const loaded = await page({}, WITH_EXPERIMENTAL), untried = loaded.win.INSTALL.untried || {};
+  check(Object.values(untried).some(entry => entry.drivers.includes('SSD1677')), 'the SSD1677 boards are untried: ' + JSON.stringify(untried));
+  check(Object.keys(untried).every(id => loaded.win.INSTALL.installable.includes(id)), 'and each has an image to install');
+  const pick = BOARDS_FIXTURE.boards.find(card => card.status === 'ready' && loaded.win.INSTALL.installable.includes(card.id));
+  for (const language of ['en', 'de']) {
+    const shown = await page({}, Object.assign({lang: language, mutate: [["const untried = b => (D.untried || {})[b.id] || null;",
+      "const untried = b => b.id === '" + pick.id + "' ? {drivers: ['SSD1677'], comparedWith: 3, lookFor: {en: 'the seam', de: 'die Naht'}} : null;"]]}, WITH_EXPERIMENTAL));
+    check(SAYS_UNTRIED[language].test(shown.$('boardList').innerHTML), language + ': its button says untried: ' + shown.$('boardList').innerHTML.slice(0, 300));
+    shown.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === pick.id).click();
+    const notice = shown.$('boardChosen').innerHTML;
+    check(shown.$('boardChosen').hidden === false && SAYS_UNTRIED[language].test(notice) && notice.includes('SSD1677') && notice.includes('3') && notice.includes(language === 'de' ? 'die Naht' : 'the seam'),
+          language + ': its notice names the driver, the comparisons, what to look for and that no board of ours ran it: ' + notice);
+  }
+  const quiet = await page({}, Object.assign({mutate: [["esc(say('board.untried.badge'))", "''"]]}, WITH_EXPERIMENTAL));
+  const mark = Object.keys(quiet.win.INSTALL.untried || {})[0];
+  check(!mark || !SAYS_UNTRIED.en.test(quiet.$('boardList').innerHTML), 'mutation: a button without the words is caught by the check above');
+});
+
 def('a board offered an image built for less flash than it has, or for a flash nobody stated, says so (HW-54)', async () => {
   const loaded = await page({}, WITH_CLASS);
   const notes = loaded.win.INSTALL.flashNote || {};

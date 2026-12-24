@@ -9,7 +9,6 @@
 #include <string.h>
 
 #include "board_fp.h"
-#include "panel_env.h"
 #include "board_hold.h"
 #include "board_io_out.h"
 #include "board_io_part.h"
@@ -20,6 +19,15 @@ static void own(uint64_t *m, int gpio)
 {
     if (gpio >= 0 && gpio < 64) {
         *m |= 1ULL << gpio;
+    }
+}
+
+/* @req HW-172: a part's interrupt line, its own bus pair and its rail are its own. */
+static void own_parts(uint64_t *owned, const char *text)
+{
+    board_io_part_t parts[BOARD_IO_PART_MAX];
+    for (int part = 0, count = board_io_part_parse(text, parts); part < count; part++) {
+        for (int pin = 0; pin < BOARD_IO_PART_PINS; pin++) own(owned, parts[part].pins[pin]);
     }
 }
 
@@ -57,22 +65,15 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
     for (int entry = 0, outputs = board_io_out_parse(c->outputs, entries); entry < outputs; entry++) {
         for (int slot = 0; slot < entries[entry].pin_count; slot++) own(&m, entries[entry].pins[slot]);
     }
-    board_io_part_t parts[BOARD_IO_PART_MAX];   /* @req HW-172: a part's interrupt line is its own */
-    for (int part = 0, count = board_io_part_parse(c->parts, parts); part < count; part++) own(&m, parts[part].interrupt);
+    own_parts(&m, c->parts);
+#if CONFIG_PANEL_SENSOR_ON_BOARD
+    own_parts(&m, panel_config_board_parts(c->id));   /* @req DEV-67: opened whatever the line says */
+#endif
     int power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];   /* @req HW-83 */
     for (int power_index = board_io_power_parse(c->power_enable, power_pins, power_levels) - 1; power_index >= 0;
          power_index--) {
         own(&m, power_pins[power_index]);
     }
-#if PANEL_ENV
-    for (const board_env_t *e = BOARD_ENV; e->board; e++) {
-        if (!strcmp(e->board, c->id)) {
-            own(&m, e->sda);
-            own(&m, e->scl);
-            own(&m, e->power);
-        }
-    }
-#endif
     return m;
 }
 

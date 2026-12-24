@@ -1,8 +1,5 @@
-/* @req DEV-51 @req HW-172. The VEML7700's count to lux and the gain it is read at; light_sensor_esp.c is the bus. */
+/* @req DEV-51 @req HW-172 @req DEV-67. The VEML7700's count to lux and the gain it is read at; sensor_attach.c is the bus. */
 #include "light_sensor.h"
-
-#include <stdio.h>
-#include <string.h>
 
 #define DIM_COUNT 100                   /* below it one step finer */
 #define UNITS_PER_CENTILUX 100u         /* the working unit is 100 microlux: each resolution below is a whole number of them */
@@ -55,27 +52,25 @@ int light_sensor_next_step(uint16_t count, int gain_step)
     return count < DIM_COUNT && gain_step > 0 ? gain_step - 1 : gain_step;
 }
 
-bool light_sensor_start(light_sensor_t *sensor, const light_sensor_io_t *io)
+bool light_sensor_start(light_sensor_t *sensor, void *part)
 {
     uint16_t identity;
     *sensor = (light_sensor_t) { .gain_step = LIGHT_SENSOR_START_STEP, .settling = true, .centilux = LIGHT_SENSOR_NONE };   /* the first count needs a whole integration at this gain */
-    sensor->started = io->read_register(io->context, LIGHT_SENSOR_REGISTER_IDENTITY, &identity) && (identity & 0xFF) == LIGHT_SENSOR_IDENTITY
-        && io->write_register(io->context, LIGHT_SENSOR_REGISTER_CONFIGURATION, light_sensor_configuration(sensor->gain_step));
-    return sensor->started;
+    return i2c_part_read_word(part, LIGHT_SENSOR_REGISTER_IDENTITY, &identity) && (identity & 0xFF) == LIGHT_SENSOR_IDENTITY
+        && i2c_part_write_word(part, LIGHT_SENSOR_REGISTER_CONFIGURATION, light_sensor_configuration(sensor->gain_step));
 }
 
-bool light_sensor_sample(light_sensor_t *sensor, const light_sensor_io_t *io)
+bool light_sensor_sample(light_sensor_t *sensor, void *part)
 {
     uint16_t count;
-    if (!sensor->started) return false;
-    if (!io->read_register(io->context, LIGHT_SENSOR_REGISTER_LIGHT, &count)) {
+    if (!i2c_part_read_word(part, LIGHT_SENSOR_REGISTER_LIGHT, &count)) {
         if (++sensor->failures >= LIGHT_SENSOR_FAILURES_MAX) sensor->centilux = LIGHT_SENSOR_NONE;
     } else if (sensor->failures = 0, sensor->settling) {
         sensor->settling = false;
     } else {
-        sensor->centilux = light_sensor_centilux(count, sensor->gain_step);
+        sensor->centilux = (int32_t) light_sensor_centilux(count, sensor->gain_step);
         int next = light_sensor_next_step(count, sensor->gain_step);
-        if (next != sensor->gain_step && io->write_register(io->context, LIGHT_SENSOR_REGISTER_CONFIGURATION, light_sensor_configuration(next))) {
+        if (next != sensor->gain_step && i2c_part_write_word(part, LIGHT_SENSOR_REGISTER_CONFIGURATION, light_sensor_configuration(next))) {
             sensor->gain_step = (uint8_t) next;
             sensor->settling = true;
         }
@@ -83,11 +78,20 @@ bool light_sensor_sample(light_sensor_t *sensor, const light_sensor_io_t *io)
     return sensor->centilux != LIGHT_SENSOR_NONE;
 }
 
-bool light_sensor_env_json(char *out, size_t size, bool climate, uint32_t centilux)
+static bool light_open(sensor_part_t *part, void *state)
 {
-    size_t length = climate ? strlen(out) - 1 : 0;   /* the members, without the closing brace */
-    if (centilux == LIGHT_SENSOR_NONE) return climate;
-    out[length++] = climate ? ',' : '{';
-    int written = snprintf(out + length, size - length, "\"lux\":%lu.%02lu}", (unsigned long) (centilux / 100), (unsigned long) (centilux % 100));
-    return written > 0 && (size_t) written < size - length;
+    return light_sensor_start(state, part->part);
 }
+
+/* Past the 100 ms integration, quick enough for a room whose light is switched. */
+static uint32_t light_step(sensor_part_t *part, void *state)
+{
+    light_sensor_t *sensor = state;
+    light_sensor_sample(sensor, part->part);
+    reading_store(part->readings[0], sensor->centilux);
+    return LIGHT_SENSOR_PERIOD_MS;
+}
+
+const sensor_driver_t LIGHT_SENSOR_DRIVER = {
+    BOARD_IO_PART_VEML7700, sizeof(light_sensor_t), {&READING_ILLUMINANCE}, light_open, light_step,
+};

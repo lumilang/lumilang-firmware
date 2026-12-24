@@ -1,4 +1,4 @@
-/* @req AUD-1. Test tone, chime, TDM slot pick and 48 to 16 kHz step: plain C over int16, no hardware, computed so they cost no flash. */
+/* @req AUD-1 @req AUD-9. Test tone, chime, TDM slot pick, 48 to 16 kHz step and the DAC codes: plain C over int16, no hardware, computed so they cost no flash. */
 #pragma once
 
 #include <stddef.h>
@@ -16,6 +16,9 @@ void board_audio_tdm_mix(const int16_t *frames, size_t frame_count, int slots, i
 
 /* A mono sample duplicated into both channels of a stereo frame, for a speaker that hears the left only, and the left alone. */
 void board_audio_to_stereo(const int16_t *mono, size_t count, int16_t *stereo);
+
+/* The left channel of `count` stereo frames as the 8-bit unsigned codes a chip DAC takes, 128 the silent midpoint. */
+void board_audio_to_dac(const int16_t *stereo, size_t count, uint8_t *codes);
 
 #define BOARD_AUDIO_DOWNSAMPLE_TAPS 33
 typedef struct {

@@ -1,8 +1,13 @@
 /* @req HW-152 @req HW-97 @req HW-68 @req HW-65 @req HW-23. The panel's bring-up of an SPI, i80, QSPI or e-paper display, logged under the display's tag. */
 #include <string.h>
 
+#include "sdkconfig.h"
+
 #include "board_io_display.h"
 #include "board_io_flush_cost.h"
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+#include "epd_colour.h"
+#endif
 #include "driver/gpio.h"
 #include "esp_log.h"
 
@@ -14,8 +19,28 @@ static const char *TAG = "disp";
 
 bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus)
 {
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    if (bus == BOARD_IO_SCREEN_SPI && epd_colour_named(controller)) {   /* @req HW-251 */
+        return true;
+    }
+#endif
     return bus == BOARD_IO_SCREEN_SPI && (strstr(controller, "SSD1683") || strstr(controller, "UC8179")
-                                          || (BOARD_IO_WITH_SSD1677 && board_io_panel_kind(controller) == BOARD_IO_PANEL_SSD1677));
+                                          || (BOARD_IO_WITH_SSD1677 && board_io_panel_kind(controller) == BOARD_IO_PANEL_SSD1677)
+                                          || (BOARD_IO_WITH_JD79676 && board_io_panel_kind(controller) == BOARD_IO_PANEL_JD79676)
+                                          || (BOARD_IO_WITH_IT8951 && board_io_panel_kind(controller) == BOARD_IO_PANEL_IT8951));
+}
+
+/* SSD1683 writes to 20 MHz, UC8179 to 10, IT8951 to 24; a colour e-paper at its vendor's clock (HW-251). */
+static int spi_clock_hz(const board_io_screen_config_t *config, bool epd)
+{
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    if (epd) {
+        return epd_colour_clock_hz(config->board, config->controller, 10 * 1000 * 1000);
+    }
+#else
+    (void) config;
+#endif
+    return epd ? 10 * 1000 * 1000 : BOARD_IO_SPI_PCLK_HZ;
 }
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341
@@ -87,10 +112,13 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     board_io_spi_io_t io_config = {
         .cs = signals[3],
         .dc = signals[4],
-        .pclk_hz = epd ? 10 * 1000 * 1000 : BOARD_IO_SPI_PCLK_HZ,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
+        .pclk_hz = spi_clock_hz(config, epd),
         .queue_depth = QUEUE_DEPTH,
 #if BOARD_IO_WITH_SSD1677
-        .read_back = board_io_spi_io_reads_back(kind),
+        .read_back = board_io_spi_io_reads_back(kind, config->controller),
+#endif
+#if BOARD_IO_WITH_IT8951
+        .command_bits = board_io_spi_command_bits(kind),
 #endif
     };
     return board_io_spi_io_open(&io_config, io);
@@ -115,6 +143,16 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .width = config->width,
         .height = config->height,
         .colour = config->colour,
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+        .board = config->board,
+        .controller = config->controller,
+        .cs_gpio = bus == BOARD_IO_SCREEN_SPI ? config->signals[3] : -1,
+        .dc_gpio = bus == BOARD_IO_SCREEN_SPI ? config->signals[4] : -1,
+        .pclk_hz = bus == BOARD_IO_SCREEN_SPI ? spi_clock_hz(config, screen->epd) : 0,
+#endif
+#if BOARD_IO_WITH_SSD1677
+        .ssd1677_part = board_io_ssd1677_part(config->controller),
+#endif
     };
     error = board_io_panel_driver(screen->kind)->create(&args, &screen->panel);
     if (error) {

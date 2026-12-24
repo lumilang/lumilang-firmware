@@ -17,7 +17,7 @@ set(WASM_CHECK ${HERE}/../../wasmcheck.py)
 
 idf_component_register(
     SRCS "sensor_echo_wasm.c"
-    REQUIRES plug cap_wasm cap_i2c cap_uart
+    REQUIRES plug cap_wasm cap_i2c cap_uart cap_reading
     EMBED_FILES "${WASM_OUT}")
 
 # The plugin whose manifest grant the module's i2c and uart calls run under (PLG-104, PLG-105).

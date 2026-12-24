@@ -51,12 +51,21 @@ static bool boot_of(const char *token, board_io_out_t *entry)
     return true;
 }
 
-/* One item, already cut from the value, into `entry`; false when it is not whole. */
-static bool item_parse(char *item, board_io_out_t *entry)
+#if BOARD_IO_OUT_WS2812_LINKED
+/* `ws2812:G[:boot]`, already split: one data pin and no level. */
+static bool pixel_parse(char **token, int tokens, board_io_out_t *entry)
 {
-    char *token[TOKENS_MAX];
-    int tokens = board_io_tokens_split(item, token, TOKENS_MAX);
-    memset(entry, 0, sizeof *entry);
+    entry->kind = BOARD_IO_OUT_PIXEL;
+    entry->pin_count = 1;
+    entry->level = 1;
+    entry->pins[0] = pin_of(token[1]);
+    return entry->pins[0] >= 0 && (tokens == 2 || (tokens == 3 && boot_of(token[2], entry)));
+}
+#endif
+
+/* A relay, an RGB LED or a buzzer, already split: its pins, then the level that switches it on. */
+static bool levelled_parse(char **token, int tokens, board_io_out_t *entry)
+{
     if (tokens < 3) {
         return false;
     }
@@ -96,6 +105,20 @@ static bool item_parse(char *item, board_io_out_t *entry)
     return tokens == level_at + 1 || boot_of(token[level_at + 1], entry);
 }
 
+/* One item, already cut from the value, into `entry`; false when it is not whole. */
+static bool item_parse(char *item, board_io_out_t *entry)
+{
+    char *token[TOKENS_MAX];
+    int tokens = board_io_tokens_split(item, token, TOKENS_MAX);
+    memset(entry, 0, sizeof *entry);
+#if BOARD_IO_OUT_WS2812_LINKED
+    if (tokens >= 2 && !strcmp(token[0], "ws2812")) {
+        return pixel_parse(token, tokens, entry);
+    }
+#endif
+    return levelled_parse(token, tokens, entry);
+}
+
 /* True when none of the entry's pins is in `used`, which then gains them. */
 static bool pins_claimed(const board_io_out_t *entry, uint64_t *used)
 {
@@ -122,7 +145,7 @@ int board_io_out_parse(const char *text, board_io_out_t *entries)
             || !pins_claimed(&entries[count], &used)) {
             return -1;
         }
-        leds += entries[count].kind == BOARD_IO_OUT_RGB;
+        leds += BOARD_IO_OUT_IS_LED(entries[count].kind);
 #if BOARD_IO_OUT_BUZZER_LINKED
         buzzers += entries[count].kind == BOARD_IO_OUT_BUZZER;
 #endif
@@ -139,7 +162,7 @@ void board_io_out_name(const board_io_out_t *entries, int index, char name[BOARD
     for (int earlier = 0; earlier < index; earlier++) {
         place += entries[earlier].kind == entries[index].kind;
     }
-    if (entries[index].kind == BOARD_IO_OUT_RGB) {
+    if (BOARD_IO_OUT_IS_LED(entries[index].kind)) {
         strcpy(name, "led");
 #if BOARD_IO_OUT_BUZZER_LINKED
     } else if (entries[index].kind == BOARD_IO_OUT_BUZZER) {

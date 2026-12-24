@@ -69,9 +69,9 @@ static bool expander_at(int address)
 /* Output and direction registers by chip; direction 1 is input on all of them but the PI4IOE5V6408's. */
 static void expander_registers(int *output, int *direction)
 {
-    bool diodes = expander_is("PI4IOE5V6408");
-    *output = expander_is("PCA9554") ? 0x01 : diodes ? 0x05 : 0x02;
-    *direction = expander_is("PCA9554") || diodes ? 0x03 : expander_is("AW9523") ? 0x04 : 0x06;
+    bool diodes = expander_is("PI4IOE5V6408"), banked = expander_is("MCP23017");   /* MCP23017 at IOCON.BANK 0 */
+    *output = expander_is("PCA9554") ? 0x01 : diodes ? 0x05 : banked ? 0x14 : 0x02;
+    *direction = expander_is("PCA9554") || diodes ? 0x03 : expander_is("AW9523") ? 0x04 : banked ? 0x00 : 0x06;
 }
 
 /* True when the chip drives `pin` as an output; its level into *level. */
@@ -90,9 +90,12 @@ static bool expander_output(int pin, int *level)
     return T.expander_chip && !(s_bus.expander[direction + pin / 8] >> pin % 8 & 1);
 }
 
-/* Where an undriven pin rests: the PI4IOE5V6408's pull as its registers set it, else the chip's pull-up. */
+/* Where an undriven pin rests: the PI4IOE5V6408's pull as its registers set it, the MCP23017's GPPU, else the chip's pull-up. */
 static int expander_rest(int pin)
 {
+    if (expander_is("MCP23017")) {
+        return s_bus.expander[0x0C + pin / 8] >> pin % 8 & 1;
+    }
     if (expander_is("PI4IOE5V6408")) {
         return (s_bus.expander[0x0B] >> pin & 1) && (s_bus.expander[0x0D] >> pin & 1);
     }
@@ -119,7 +122,7 @@ static uint8_t expander_inputs(int port)
     return value;
 }
 
-/* The register a read's `index`th byte comes from: PCA9554 repeats, TCA9555 toggles in its pair, AW9523 counts. */
+/* The register a read's `index`th byte comes from: PCA9554 repeats, TCA9555 toggles in its pair, AW9523 and MCP23017 count. */
 static int expander_pointer(int index)
 {
     int first = s_bus.pointer[0];
@@ -134,8 +137,9 @@ static uint8_t expander_read(int index)
     }
     int at = expander_pointer(index) & 0x1F;
     bool diodes = expander_is("PI4IOE5V6408");
-    bool input = expander_is("PCA9554") ? at == 0 : diodes ? at == 0x0F : at <= 1;
-    return input ? expander_inputs(diodes ? 0 : at) : s_bus.expander[at];
+    bool banked = expander_is("MCP23017");
+    bool input = expander_is("PCA9554") ? at == 0 : diodes ? at == 0x0F : banked ? at == 0x12 || at == 0x13 : at <= 1;
+    return input ? expander_inputs(diodes ? 0 : banked ? at - 0x12 : at) : s_bus.expander[at];
 }
 
 static void expander_write(uint8_t value)
@@ -168,6 +172,10 @@ static void expander_defaults(void)
         s_bus.expander[0x01] = 0xA2;
         s_bus.expander[0x07] = s_bus.expander[0x0B] = 0xFF;
     }
+    if (expander_is("MCP23017")) {   /* DS20001952D table 3-3: IODIR 0xFF, every other register 0 */
+        memset(s_bus.expander, 0, sizeof s_bus.expander);
+        s_bus.expander[0x00] = s_bus.expander[0x01] = 0xFF;
+    }
     s_bus.ch422g_mode = 0;
     s_bus.ch422g_out = 0xFF;
 }
@@ -191,10 +199,16 @@ static uint8_t register_byte(int index)
     }
     int register_address = s_bus.pointer_bytes == 2 ? s_bus.pointer[0] << 8 | s_bus.pointer[1] : s_bus.pointer[0];
     const char *chip = T.t_chip ? T.t_chip : "";
+    static const struct {
+        const char *chip;
+        int         register_address;
+        uint8_t     value;
+    } IDENTITIES[] = {{"CST816", 0xA7, 0xB5}, {"FT6236", 0xA8, 0x11}, {"AW9523", 0x10, 0x23}, {"M5PM1", 0x00, 0x50},
+                      {"AXP192", 0x03, 0x03}, {"AXP202", 0x03, 0x41}, {"AXP2101", 0x03, 0x4A}};   /* @req PWR-12: the X-Powers IC type */
     if (!strcmp(chip, "GT911") && register_address == 0x8140) return (uint8_t) "9110"[index & 3];
-    if (!strcmp(chip, "CST816") && register_address == 0xA7) return 0xB5;
-    if (!strcmp(chip, "FT6236") && register_address == 0xA8) return 0x11;
-    if (!strcmp(chip, "AW9523") && register_address == 0x10) return 0x23;
+    for (size_t entry = 0; entry < sizeof IDENTITIES / sizeof IDENTITIES[0]; entry++) {
+        if (!strcmp(chip, IDENTITIES[entry].chip) && register_address == IDENTITIES[entry].register_address) return IDENTITIES[entry].value;
+    }
     if (!strcmp(chip, "PCA9554")) return register_address == 2 ? 0x00 : 0xFF;   /* power-on defaults, no increment */
     return 0xFF;
 }

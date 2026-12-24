@@ -47,8 +47,7 @@
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "board_io_display.h"
 #endif
-#include "light_sensor.h"
-#include "panel_env.h"
+#include "reading.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
 #include "plug_bundle.h"
@@ -1169,10 +1168,10 @@ bool ctrl_input(char *out, size_t n)
     return true;
 }
 
-/* @req DEV-32 @req DEV-51: the board's climate sensor and an attached light sensor, one object */
+/* @req DEV-32 @req DEV-51 @req DEV-67: every sensor's readings, one object */
 bool ctrl_env(char *out, size_t n)
 {
-    return light_sensor_env_json(out, n, panel_env_json(out, n), light_sensor_lux());
+    return reading_env_json(out, n);
 }
 
 /* @req DEV-47 */

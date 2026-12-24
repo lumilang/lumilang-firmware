@@ -67,7 +67,7 @@ EXPANDER_ROLES = {"backlight": "backlight", "lcd_rst": "lcd_reset", "touch_rst":
                   "lcd_init_sck": "lcd_init_sck", "lcd_init_mosi": "lcd_init_sda", "lcd_power": "lcd_power", "lcd_en": "lcd_power",
                   "lcd_enable_power": "lcd_power", "lcd_vdd_en": "lcd_power", "disp_en": "lcd_power", "bl_en": "backlight"}
 HELD_ROLES = {"touch_en": 1, "touch_enable": 1}   # @req HW-161: a supply held from start, so an exhold= entry and no eighth expio= role
-IGNORED_ROLES = ("touch_int",)   # no field: the touch part is polled, a GT911 tried on both addresses
+IGNORED_ROLES = ("touch_int",)   # no field: the touch part is polled, a GT911 tried on both addresses; its line stays an input
 SCREEN_ROLE = re.compile(r"^(?:lcd|disp|bl_|backlight|touch)")
 EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset", "cs": "lcd_cs"}   # a display pin role an expander line may carry instead
 REVISION_MAX_BOOTED = 2   # the ESP32-P4's: panel/sdkconfig.defaults.esp32p4 builds for rev 1, which a rev 3 chip does not boot
@@ -262,6 +262,9 @@ def display_pins(entry, expander=None):
 def spi_data(entry, shown, data):
     pins = entry.get("pins") or {}
     shown["miso"] = -1 if int_pin(pins.get("miso")) is None else pins["miso"]
+    busy = int_pin(pins.get("busy"))
+    if busy is not None and busy >= 0:
+        shown["busy"] = busy   # an e-paper's: without it the page leaves the board out (mksite.busy_missing)
     return ((shown, None), None) if data is None else (None, "an SPI entry carrying a data bus is ambiguous")
 
 
@@ -440,7 +443,15 @@ def expander_pins(roles, chip, bus, address, gpio_init=False):
         pins[name] = pin
         low += [name] if name in ("backlight", "lcd_power") and stated_level(roles[role], 1) == 0 else []
     holds, why = hold_entries(roles, held, pins, low, chip)
+    why = why or interrupt_clash(roles, pins, holds or [], chip)
     return (None, None, None, why) if why else (pins, low, holds, None)
+
+
+def interrupt_clash(roles, pins, holds, chip):
+    """@req HW-67. Why a driven or held role sits on the touch_int line, which must stay an input the touch part drives; else None."""
+    line = pin_of_role(roles.get("touch_int"))
+    drivers = [name for name, pin in pins.items() if pin == line] + [hold["role"] for hold in holds if hold["pin"] == line]
+    return f"the {drivers[0]} on the {chip} expander drives the touch_int line" if line is not None and drivers else None
 
 
 def hold_entries(roles, held, pins, low, chip):
@@ -507,6 +518,36 @@ def relays_beside(entry, used, extra, table):
             found.append(relay)
             taken.add(relay["gpio"])
     return found[:4]
+
+
+# @req DEV-43: the catalogue's clock chips the panel reads, by the part= name it knows them by.
+CLOCK_DRIVERS = {"PCF85063A": "pcf85063", "PCF85063": "pcf85063", "PCF8563": "pcf8563", "BM8563": "pcf8563"}
+
+
+def clock_address(clock):
+    """The clock's one address, also when the catalogue gives a datasheet's one address as a list; None for none or several."""
+    address = clock.get("addr")
+    address = address[0] if isinstance(address, list) and len(address) == 1 else address
+    return address.lower() if isinstance(address, str) else None
+
+
+def on_touch_pair(entry, touch, chip):
+    """Whether `chip` sits on the touch pair: the bus on that pair lists it, or the entry states that one I2C bus alone."""
+    buses = [bus for bus in entry.get("i2c") or [] if isinstance(bus, dict)]
+    on_pair = [bus for bus in buses if (bus.get("sda"), bus.get("scl")) == (touch["sda"], touch["scl"])]
+    devices = [device for bus in on_pair for device in bus.get("devices") or [] if isinstance(device, dict)]
+    return any(str(device.get("chip")).upper() == chip for device in devices) or (len(on_pair) == 1 and len(buses) == 1)
+
+
+def clock_of(entry, touch):
+    """@req DEV-43: the entry's clock chip as a part on the touch pair; None for a chip the panel does not read or one on
+    another bus."""
+    clock = entry.get("rtc") if isinstance(entry.get("rtc"), dict) else {}
+    chip = str(clock.get("chip")).upper()
+    driver, address = CLOCK_DRIVERS.get(chip), clock_address(clock)
+    if not driver or not address or not touch or touch.get("bus") != "i2c" or not on_touch_pair(entry, touch, chip):
+        return None
+    return {"driver": driver, "addr": address}
 
 
 def coprocessor_of(entry):
@@ -584,6 +625,7 @@ def candidate(entry, table, support, taken):
         return None, why
     extra["led"] = led_beside(entry, pins_in_use(shown, data, touch), extra, table)
     extra["relays"] = relays_beside(entry, pins_in_use(shown, data, touch), extra, table)
+    extra["clock"] = clock_of(entry, touch)
     return build_record(entry, shown, data, touch, touch_note, taken) | extra, None
 
 
@@ -631,6 +673,17 @@ def facts_of(panel):
     return {key: panel[key] for key in FACT_KEYS if panel.get(key) is not None}
 
 
+SENSED_FACTS = ("charging", "external")   # @req PWR-14: the battery facts a catalogue entry states as a pin, in bsense='s order
+
+
+def battery_sense_of(entry):
+    """{fact: (pin, level, source)} of the catalogue's charger status and external-power pins, each with the document citing it."""
+    battery = entry.get("battery") or {}
+    cited = {path: key.removeprefix("vendor:") for key, paths in (entry.get("provenance") or {}).items() if isinstance(paths, dict) for path in paths}
+    return {fact: (battery[fact]["pin"], battery[fact]["level"], cited.get(f"battery.{fact}", "catalogue"))
+            for fact in SENSED_FACTS if isinstance(battery.get(fact), dict) and isinstance(battery[fact].get("pin"), int)}
+
+
 def flips_of(entry, touch):
     """The corpus's hand-written flips: the picture's, and those the touch alone needs (HW-191)."""
     stated = (entry.get("touch") or {}).get("flipped") or [] if touch else []
@@ -651,7 +704,7 @@ def build_record(entry, shown, data, touch, touch_note, taken):
             "width": panel["width"], "height": panel["height"], "pins": shown, "data": data, "touch": touch,
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
             "offset": window_of(panel), "size": size_of(entry), "facts": facts_of(panel), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
-            "rgb_order": panel.get("rgb_order") if panel.get("rgb_order") in ("rgb", "bgr") else None,
+            "rgb_order": panel.get("rgb_order") if panel.get("rgb_order") in ("rgb", "bgr") else None, "battery_sense": battery_sense_of(entry),
             **flips_of(entry, touch),
             "sources": sources_of(entry), "rank": source_rank(entry), "touch_note": touch_note,
             "conflict_on": [str(role) for role in entry.get("conflict_on") or []], "names": names}
@@ -673,7 +726,7 @@ def name_key(record):
 
 
 def hand_written(root):
-    """{id: (bus, panel pins) or None} of boards/*.yml, so a catalogue entry for a board already on file is not a second one."""
+    """{id: (bus, panel pins, [controller, width, height]) or None} of boards/*.yml, so a catalogue entry for a board already on file is not a second one."""
     out = {}
     for path in sorted((root / "boards").glob("*.yml")):
         try:
@@ -685,7 +738,7 @@ def hand_written(root):
                       if isinstance(pin, int) and pin >= 0 and role != "backlight_active")
         ident = board.get("id") or next(iter(re.findall(r"^# id: (\S+)", path.read_text(), re.M)), None)
         if ident:
-            out[ident] = (panel.get("interface"), pins) if pins else None
+            out[ident] = (panel.get("interface"), pins, [str(panel.get("controller")).upper(), panel.get("width"), panel.get("height")]) if pins else None
     return out
 
 
@@ -729,7 +782,8 @@ def refusal(record, offered, hand):
     if record["id"] in hand:
         return "a hand-written board file has this id"
     own = sorted((role, pin) for role, pin in record["pins"].items() if pin >= 0)
-    same = next((ident for ident, shape in hand.items() if shape and shape[0] == record["bus"] and list(shape[1]) == own), None)
+    glass = [record["controller"].upper(), record["width"], record["height"]]   # one driver board carries several panels
+    same = next((ident for ident, shape in hand.items() if shape and shape[0] == record["bus"] and list(shape[1]) == own and list(shape[2]) == glass), None)
     if same:
         return f"the same board as hand-written {same}"
     return "its shortened id is taken by another board" if record["id"] in offered else None
@@ -861,8 +915,9 @@ def panel_lines(record):
         lines.append(f"  offset: [{record['offset'][0]}, {record['offset'][1]}]")
     lines += colour_flag_lines(record)
     lines.append("  pins:")
-    for role in ROLES[record["bus"]] + (("miso",) if record["bus"] == "spi" else ()):
-        lines.append(f"    {role}: {pin_text(record['pins'][role])}")
+    for role in ROLES[record["bus"]] + (("miso", "busy") if record["bus"] == "spi" else ()):
+        if role in record["pins"]:
+            lines.append(f"    {role}: {pin_text(record['pins'][role])}")
     if record["data"]:
         lines.append("    data: [" + ", ".join(str(line) for line in record["data"]) + "]")
     init = record["scan"].get("init_spi")
@@ -904,6 +959,13 @@ def relay_lines(record):
         if record["relays"] else []
 
 
+def battery_lines(record):
+    """The charger's pins as board-file battery facts (HW-183), each with its source on the line; mksite makes bsense= of them."""
+    sensed = record.get("battery_sense") or {}
+    return ["", "battery:   # @req PWR-14"] + [f"  {fact}: {{pin: {pin}, level: {level}}}   # {source}" for fact, (pin, level, source) in sensed.items()] \
+        if sensed else []
+
+
 def expander_lines(record):
     """The io_expander (HW-67) on the touch pair, else on a `buses:` entry of its own (HW-48)."""
     expander, touch = record["expander"], record["touch"] or {}
@@ -917,6 +979,11 @@ def expander_lines(record):
     lines += [f"  active_low: [{', '.join(expander['low'])}]"] if expander["low"] else []
     return lines + (["", "expander_hold:   # @req HW-67"] + [f'  - {{addr: "{expander["address"]}", pin: {hold["pin"]}, level: {"high" if hold["level"] else "low"}}}'
                                                       for hold in expander["holds"]] if expander["holds"] else [])
+
+
+def clock_lines(record):
+    clock = record.get("clock")
+    return ["", "peripherals:   # @req DEV-43", f'  - {{name: rtc, driver: {clock["driver"]}, bus: touch, addr: "{clock["addr"]}"}}'] if clock else []
 
 
 def coprocessor_lines(record):
@@ -952,7 +1019,7 @@ def render(record):
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
     return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record) + relay_lines(record)
-                     + expander_lines(record) + coprocessor_lines(record) + [""])
+                     + battery_lines(record) + expander_lines(record) + coprocessor_lines(record) + clock_lines(record) + [""])
 
 
 def catalogue(support=None, root=ROOT):
@@ -965,9 +1032,11 @@ def catalogue(support=None, root=ROOT):
     boards = []
     for ident, record in sorted(offered.items()):
         board = mksite.read_board_text(render(record))
-        borrowed = support.result_of(board)["verdict"] == "borrowed"
+        result = support.result_of(board)
+        borrowed, drivers = result["verdict"] == "borrowed", mksite.experimental_drivers(result)
         boards.append({"id": ident, "catalogue_id": record["catalogue_id"], "name": record["name"], "maker": record["vendor"],
-                       "chip": record["chip"], "image_class": image_class_of(record), "bus": record["bus"], "controller": record["controller"],
+                       "chip": record["chip"], "image_class": image_class_of(record), "experimental_drivers": drivers,   # @req HW-274: its -exp image
+                       "bus": record["bus"], "controller": record["controller"],
                        "width": record["width"], "height": record["height"], **fact_columns(record["facts"]), "status": "experimental", "confirmations": 0, "borrowed": borrowed,
                        "source": record["sources"][0] if record["sources"] else None, "sources": record["sources"],
                        "also_listed_as": sorted(record.get("also_listed_as", [])), "disagrees": record.get("disagrees", []),

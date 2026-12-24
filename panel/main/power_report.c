@@ -1,4 +1,4 @@
-/* @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-8 @req PWR-9 */
+/* @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-8 @req PWR-9 @req PWR-12 @req PWR-13 @req PWR-14 */
 #include "power_report.h"
 
 #include <stdarg.h>
@@ -100,6 +100,61 @@ static void put_wake(sink_t *sink, const power_report_t *report)
     put(sink, "]");
 }
 
+#if POWER_CHARGER
+power_charge_t power_charge_state(int charging, int external, int fault)
+{
+    if (fault == 1) return POWER_CHARGE_FAULT;
+    if (charging == 1) return POWER_CHARGE_CHARGING;
+    if (external < 0) return charging < 0 ? POWER_CHARGE_NONE : POWER_CHARGE_IDLE;
+    if (!external) return POWER_CHARGE_BATTERY;
+    return charging < 0 ? POWER_CHARGE_EXTERNAL : POWER_CHARGE_FULL;
+}
+
+uint8_t power_charge_glass_state(power_charge_t charge, uint8_t otherwise)
+{
+    static const uint8_t STATES[POWER_CHARGE_COUNT] = { 0, 1, 2, 3, 0, 4, 4 };
+    return charge ? STATES[charge] : otherwise;
+}
+
+static power_charge_t charge_of(const power_report_t *report)
+{
+    return power_charge_state(report->charging, report->external, report->fault);
+}
+#endif
+
+#if POWER_CHARGER
+/* What a charger says, each key only where something can tell; `lead` comes before the first. */
+static void put_charger(sink_t *sink, const power_report_t *report, const char *lead)
+{
+    const struct { const char *key; int8_t fact; } FACTS[] = { { "chg", report->charging }, { "ext", report->external }, { "fault", report->fault } };
+    for (size_t index = 0; index < sizeof FACTS / sizeof FACTS[0]; index++) {
+        if (FACTS[index].fact < 0) continue;
+        put(sink, "%s\"%s\":%s", lead, FACTS[index].key, FACTS[index].fact ? "true" : "false");
+        lead = ",";
+    }
+}
+#endif
+
+/* `batt`: the cell's reading, then the charger's, either alone where the board has only that. */
+static void put_battery(sink_t *sink, const power_report_t *report)
+{
+    if (report->has_battery) {
+        put(sink, ",\"batt\":{\"mv\":%u,\"pct\":%u", report->battery_millivolts, report->battery_percent);
+        if (report->has_current) put(sink, ",\"ma\":%ld", (long) report->battery_milliamperes);
+#if POWER_CHARGER
+        put_charger(sink, report, ",");
+#endif
+        put(sink, "}");
+    }
+#if POWER_CHARGER
+    else if (charge_of(report)) {
+        put(sink, ",\"batt\":{");
+        put_charger(sink, report, "");
+        put(sink, "}");
+    }
+#endif
+}
+
 bool power_report_json(const power_report_t *report, char *out, size_t size)
 {
     sink_t sink = { out, size, 0 };
@@ -119,12 +174,7 @@ bool power_report_json(const power_report_t *report, char *out, size_t size)
         (unsigned) report->timings.broker_ms, (unsigned) report->timings.render_ms, (unsigned) report->timings.total_ms);
     put_optional_timings(&sink, &report->timings);
     put(&sink, "}");
-    if (report->has_battery) {
-        put(&sink, ",\"batt\":{\"mv\":%u,\"pct\":%u", report->battery_millivolts, report->battery_percent);
-        if (report->has_current) put(&sink, ",\"ma\":%ld", (long) report->battery_milliamperes);
-        if (report->charging >= 0) put(&sink, ",\"chg\":%s", report->charging ? "true" : "false");
-        put(&sink, "}");
-    }
+    put_battery(&sink, report);
     put(&sink, "}");
     if (sink.used >= size) {
         if (size) out[0] = '\0';
@@ -192,6 +242,9 @@ bool power_awake_due(power_awake_t *awake, const power_report_t *reading, power_
     if (since < POWER_AWAKE_SPACING_MS) return false;
     bool turned = sign != awake->sign && now_ms - awake->pending_since_ms >= POWER_AWAKE_AGREEMENT_MS;
     if (reading->has_battery != awake->has_battery || band != awake->band || turned) return true;
+#if POWER_CHARGER
+    if (charge_of(reading) != awake->charge) return true;
+#endif
     return since >= POWER_AWAKE_PERIOD_MS && drifted(awake, reading);
 }
 
@@ -202,4 +255,7 @@ void power_awake_sent(power_awake_t *awake, const power_report_t *reading, power
         .sent = true, .has_battery = reading->has_battery, .percent = reading->battery_percent, .band = (uint8_t) band,
         .sign = sign, .pending_sign = sign, .milliamperes = reading->battery_milliamperes, .sent_ms = now_ms, .pending_since_ms = now_ms,
     };
+#if POWER_CHARGER
+    awake->charge = charge_of(reading);
+#endif
 }

@@ -62,11 +62,10 @@ SAME_LAYOUT(st7701_lcd_init_cmd_t);
         .mipi_config = {.dsi_bus = (bus), .dpi_config = (dpi)},                                 \
     }
 
-static esp_err_t create(board_io_panel_kind_t kind, const board_io_dsi_t *config, esp_lcd_panel_io_handle_t io,
-                        esp_lcd_dsi_bus_handle_t bus, const esp_lcd_dpi_panel_config_t *dpi,
+static esp_err_t create(board_io_panel_kind_t kind, const board_io_dsi_t *config, const board_io_init_override_t *override,
+                        esp_lcd_panel_io_handle_t io, esp_lcd_dsi_bus_handle_t bus, const esp_lcd_dpi_panel_config_t *dpi,
                         esp_lcd_panel_dev_config_t *device, esp_lcd_panel_handle_t *panel)
 {
-    const board_io_init_override_t *override = board_io_init_override(config->board, kind);
     switch (kind) {
     case BOARD_IO_PANEL_EK79007: {
         ek79007_vendor_config_t vendor = DSI_VENDOR(ek79007_vendor_config_t, override, bus, dpi);
@@ -93,6 +92,7 @@ static esp_err_t create(board_io_panel_kind_t kind, const board_io_dsi_t *config
     }
     case BOARD_IO_PANEL_ST7703: {
         st7703_vendor_config_t vendor = DSI_VENDOR(st7703_vendor_config_t, override, bus, dpi);
+        vendor.init_in_command_mode = override != NULL;   /* a vendor table is sent before DPI scans, as its vendor sends it */
         device->vendor_config = &vendor;
         return esp_lcd_new_panel_st7703(io, device, panel);
     }
@@ -120,6 +120,72 @@ static esp_err_t create(board_io_panel_kind_t kind, const board_io_dsi_t *config
 /* What the open in force took, for board_io_dsi_close(). */
 static esp_ldo_channel_handle_t s_ldo;
 static esp_lcd_dsi_bus_handle_t s_bus;
+static const char *s_driven;
+
+const char *board_io_dsi_driven_controller(void)
+{
+    return s_driven;
+}
+
+/* What board_io_dsi_open() drives: the setup line's controller, or the glass that read back its ID. */
+typedef struct {
+    const char                     *controller;
+    board_io_panel_kind_t           kind;
+    const board_io_init_override_t *override;
+    int                             pclk_hz;
+    board_io_sync_t                 sync;
+#if CONFIG_BOARD_IO_DSI_PANEL_ID
+    board_io_init_override_t        identified_init;
+    board_io_lcd_command_t         *glass_steps;   /* the identified glass's init, unpacked until it is sent */
+#endif
+} driven_t;
+
+#if CONFIG_BOARD_IO_DSI_PANEL_ID
+/* @req HW-90. A board whose glass ships with one of several controllers drives the one that reads back its ID. */
+static esp_err_t identify_glass(const board_io_dsi_t *config, const esp_lcd_dsi_bus_config_t *bus_config,
+                                const esp_lcd_dbi_io_config_t *dbi, esp_lcd_dsi_bus_handle_t *bus,
+                                esp_lcd_panel_io_handle_t *io, driven_t *driven)
+{
+    const board_io_panel_ids_t *ids = board_io_panel_ids(config->board);
+    if (!ids) {
+        return ESP_OK;
+    }
+    bool bus_failed = false;
+    const board_io_panel_id_t *found = board_io_dsi_identify(ids, config->reset_gpio, &bus_failed);
+    if (bus_failed) {   /* the command engine's state is unknown: a fresh bus and channel */
+        esp_lcd_panel_io_del(*io);
+        *io = NULL;
+        esp_lcd_del_dsi_bus(*bus);
+        *bus = NULL;
+        ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(bus_config, bus), TAG, "the DSI bus");
+        ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(*bus, dbi, io), TAG, "the DBI channel");
+    }
+    if (found) {
+        ESP_LOGI(TAG, "%s: the glass reads back the %s's ID", config->board, found->controller);
+    } else {
+        found = board_io_panel_id_named(ids, config->controller);
+        ESP_LOGE(TAG, "%s: %s - driving the line's %s", config->board,
+                 bus_failed ? "the DSI channel failed during the ID read" : "the glass answered none of its IDs",
+                 config->controller);
+    }
+    if (!found) {
+        return ESP_OK;
+    }
+    driven->controller = found->controller;
+    driven->kind = board_io_panel_kind(found->controller);
+    driven->glass_steps = malloc(sizeof *driven->glass_steps * (size_t) (found->write_count + found->init_count));
+    ESP_RETURN_ON_FALSE(driven->glass_steps, ESP_ERR_NO_MEM, TAG, "the %s's init", found->controller);
+    driven->identified_init = (board_io_init_override_t) {config->board, driven->kind, driven->glass_steps,
+                                                          board_io_panel_id_steps(found, driven->glass_steps)};
+    driven->override = &driven->identified_init;
+    if (found->pclk_hz > 0) {
+        driven->pclk_hz = found->pclk_hz;
+        driven->sync = (board_io_sync_t) {found->hsync_pulse, found->hsync_back, found->hsync_front,
+                                          found->vsync_pulse, found->vsync_back, found->vsync_front};
+    }
+    return ESP_OK;
+}
+#endif
 
 esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
                             esp_lcd_panel_io_handle_t *command_io)
@@ -140,6 +206,8 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
     esp_lcd_panel_io_handle_t io = NULL;
     *panel = NULL;
     esp_err_t ret = ESP_OK;   /* ESP_GOTO_ON_ERROR writes ret */
+    driven_t driven = {.controller = config->controller, .kind = kind, .override = board_io_init_override(config->board, kind),
+                       .pclk_hz = config->pclk_hz, .sync = config->sync};
     if (config->ldo_channel > 0) {
         esp_ldo_channel_config_t ldo_config = {.chan_id = config->ldo_channel, .voltage_mv = config->ldo_millivolts};
         ESP_GOTO_ON_ERROR(esp_ldo_acquire_channel(&ldo_config, &ldo), fail, TAG, "the DSI PHY's LDO");
@@ -153,17 +221,20 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
     ESP_GOTO_ON_ERROR(esp_lcd_new_dsi_bus(&bus_config, &bus), fail, TAG, "the DSI bus");
     esp_lcd_dbi_io_config_t dbi = {.virtual_channel = 0, .lcd_cmd_bits = 8, .lcd_param_bits = 8};
     ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_dbi(bus, &dbi, &io), fail, TAG, "the DBI channel");
+#if CONFIG_BOARD_IO_DSI_PANEL_ID
+    ESP_GOTO_ON_ERROR(identify_glass(config, &bus_config, &dbi, &bus, &io, &driven), fail, TAG, "the glass's ID");
+#endif
     esp_lcd_dpi_panel_config_t dpi = {
         .virtual_channel = 0,
         .dpi_clk_src = 0,
-        .dpi_clock_freq_mhz = (float) config->pclk_hz / 1e6f,
+        .dpi_clock_freq_mhz = (float) driven.pclk_hz / 1e6f,
         .in_color_format = ESP_COLOR_FOURCC_RGB16,
         .out_color_format = ESP_COLOR_FOURCC_RGB16,
         .num_fbs = 2,
         .video_timing = {
             .h_size = (uint32_t) config->width,
             .v_size = (uint32_t) config->height,
-            BOARD_IO_SYNC_FIELDS(config->sync),
+            BOARD_IO_SYNC_FIELDS(driven.sync),
         },
     };
     esp_lcd_panel_dev_config_t device = {
@@ -171,9 +242,14 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
         .rgb_ele_order = config->bgr ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
     };
-    ESP_GOTO_ON_ERROR(create(kind, config, io, bus, &dpi, &device, panel), fail, TAG, "the %s", config->controller);
+    ESP_GOTO_ON_ERROR(create(driven.kind, config, driven.override, io, bus, &dpi, &device, panel), fail, TAG, "the %s",
+                      driven.controller);
     ESP_GOTO_ON_ERROR(esp_lcd_panel_reset(*panel), fail, TAG, "panel reset");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_init(*panel), fail, TAG, "panel init");
+#if CONFIG_BOARD_IO_DSI_PANEL_ID
+    free(driven.glass_steps);   /* the driver reads its init during esp_lcd_panel_init() only */
+    driven.glass_steps = NULL;
+#endif
     /* DPI scans from here on: both framebuffers are uninitialised PSRAM until cleared and
      * written back. Partial flushes then land in the one on show. */
     void *framebuffers[2] = {NULL, NULL};
@@ -184,14 +260,18 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
         memset(framebuffers[frame], 0, frame_bytes);
         esp_cache_msync(framebuffers[frame], frame_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
     }
-    ESP_LOGI(TAG, "dsi panel scanning: %dx%d, %d lanes at %d Mbps, dpi %d Hz", config->width,
-             config->height, config->lanes, config->lane_mbps, config->pclk_hz);
+    ESP_LOGI(TAG, "dsi panel scanning: %s %dx%d, %d lanes at %d Mbps, dpi %d Hz", driven.controller, config->width,
+             config->height, config->lanes, config->lane_mbps, driven.pclk_hz);
+    s_driven = driven.controller;
     *command_io = io;
     s_ldo = ldo;
     s_bus = bus;
     return ESP_OK;
 
 fail:
+#if CONFIG_BOARD_IO_DSI_PANEL_ID
+    free(driven.glass_steps);
+#endif
     if (*panel) {
         esp_lcd_panel_del(*panel);
         *panel = NULL;

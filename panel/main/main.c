@@ -86,6 +86,9 @@ __attribute__((weak)) void cap_store_provide(
     void (*channel)(char *, size_t),
     bool (*set)(char *, size_t),
     esp_err_t (*follow)(const char *, char *, size_t));
+#if PANEL_SIM
+__attribute__((weak)) esp_err_t cap_tcp_up(void);   /* namecheck: ok the capability's own function */
+#endif
 
 /* ------------------------------------------------------------- the plugins
  *
@@ -460,6 +463,27 @@ static const plug_entry_t *boot_open(void)
     return plug_resume(v[0] ? v : NULL, esp_reset_reason());
 }
 
+/* The update's screen in a boot that only receives one, else the last app's; false when nothing opened. @req OTA-23 */
+static bool first_screen_open(void)
+{
+    if (!panel_ota_receive_only()) return boot_open() != NULL;
+    ota_screen_receive_only();
+    return true;
+}
+
+/* Every app, except in a boot that only receives an update: their RAM is the update's. @req OTA-23 */
+static void apps_start(void)
+{
+    if (!panel_ota_receive_only()) {
+        plug_start_all();
+        return;
+    }
+    ESP_LOGW(TAG, "receiving only: no app is started");
+#if PANEL_SIM
+    if (cap_tcp_up) cap_tcp_up();   /* the bench's link comes up when something asks, and only apps did */
+#endif
+}
+
 #if PANEL_SIM
 /* Out of line: its report stays off lvgl_task's frame. */
 static __attribute__((noinline)) void bench_first_screen(void)
@@ -467,7 +491,7 @@ static __attribute__((noinline)) void bench_first_screen(void)
     if (panel_nvs_error() != ESP_OK) {
         lumilang_report_t report;
         lumilang_load_local(NVS_DOWN_VIEW, NULL, &report);   /* @req DEV-21: the bench has no setup mode to wait in */
-    } else if (!boot_open()) {
+    } else if (!first_screen_open()) {
         /* No app to hand the screen to: a set of libraries only, or an image
          * nobody composed a set into. Neither may leave the glass blank
          * (DEV-9), so the view that says so goes up; on the bench there is no
@@ -669,7 +693,7 @@ static void lvgl_task(void *arg)
                                           ? "own screen, connecting" : "own screen, offline");
     ui_lock_show();
     panel_display_backlight(true);
-    boot_open();
+    first_screen_open();
 
     /* And the last resort, which the bench above has had all along and this
      * path never did. Nothing so far is guaranteed to have drawn: a panel
@@ -825,7 +849,7 @@ void app_main(void)
      * to nothing in every other build - ctrl_channel.h says why the position
      * matters and what is still outside the window. @req MEA-2 */
     ctrl_heaptrace_boot();
-    crash_report_init(), doc_guard_boot();   /* @req DEV-21 @req SEC-22 */
+    crash_report_init(), doc_guard_boot(), panel_ota_receive_only();   /* @req DEV-21 @req SEC-22 @req OTA-23: read before a second task can */
     panel_nvs_start(), panel_ota_crash_boot();   /* @req DEV-21: before anything reads NVS; a failure leaves the panel running. @req OTA-21 */
 
 #if PANEL_SIM
@@ -929,7 +953,7 @@ void app_main(void)
     panel_chain_boot();   /* after the log sink, so the loader's outcome reaches up/log. @req OTA-11 */
 
     panel_plug_req_publish(); panel_plug_install_start();   /* the board's plugin storage: @req PLG-77 @req PLG-107 */
-    plug_start_all();
+    apps_start();
     panel_lumip_start();   /* @req HW-37 @req HW-39 */
     panel_confirm_start();   /* @req HW-73: the board-settings test, on this task's timers */
 

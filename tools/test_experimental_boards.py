@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-@req HW-74 @req HW-155 @req HW-161
+@req HW-74 @req HW-155 @req HW-161 @req HW-67
 
 tools/experimental_boards.py: the board files it generates are a pure function of the catalogue, the same physical board is one
 file from the best source, a hand-written file is never replaced, and every file gives a setup line the page can send.
@@ -126,6 +126,44 @@ def test_a_relay_with_a_pin_and_a_level_reaches_the_line():
     check("only the relay with a pin and a level is carried", line.endswith(" out=relay:33:1"), (line, why))
 
 
+def test_a_clock_chip_on_the_touch_pair_reaches_the_line():
+    """DEV-43: a PCF85063A or PCF8563 the touch bus lists, or on a board that states that one I2C bus alone, becomes `part=`; one on
+    another bus, a chip the panel does not read and a board without I2C touch carry none."""
+    touch = {"controller": "GT911", "bus": "i2c", "sda": 17, "scl": 18}
+    pair = {"name": "main", "sda": 17, "scl": 18}
+    clock = {"chip": "PCF85063A", "addr": "0x51"}
+    def own(chip_select, **over):   # a chip select of its own, so no two are one board
+        return {"pins": {**entry("pins", "").get("pins"), "cs": chip_select}, **over}
+    offered, why = planned([
+        entry("listed", "https://example.org/l", **own(1, touch=touch, rtc=clock,
+              i2c=[{**pair, "devices": [{"chip": "PCF85063A", "addr": "0x51"}]}, {"name": "other", "sda": 4, "scl": 5}])),
+        entry("one_bus", "https://example.org/o", **own(2, touch=touch, rtc={"chip": "PCF8563", "addr": ["0x51"]}, i2c=[pair])),
+        entry("elsewhere", "https://example.org/e", **own(3, touch=touch, rtc=clock, i2c=[pair, {"name": "sensors", "sda": 4, "scl": 5}])),
+        entry("unread", "https://example.org/u", **own(14, touch=touch, rtc={"chip": "DS3231", "addr": "0x68"}, i2c=[pair])),
+        entry("no_touch", "https://example.org/n", **own(15, rtc=clock, i2c=[pair]))])
+    check("all five are generated", sorted(offered) == ["elsewhere", "listed", "no_touch", "one_bus", "unread"], (list(offered), why))
+    check("a listed PCF85063A reaches the line", line_of(offered["listed"]).endswith(" part=pcf85063:touch:0x51:-"), line_of(offered["listed"]))
+    check("a PCF8563 on the one bus, its one address a list, reaches the line", line_of(offered["one_bus"]).endswith(" part=pcf8563:touch:0x51:-"), line_of(offered["one_bus"]))
+    check("a clock on another bus, one the panel does not read and one without touch carry none",
+          not any("part=" in line_of(offered[ident]) for ident in ("elsewhere", "unread", "no_touch")))
+
+
+def test_a_charger_status_pin_reaches_the_battery_sense_field():
+    """PWR-14, HW-183: a catalogue entry's charger status and external-power pins become the board file's battery facts, with the
+    document citing each, and `bsense=` on the line; an entry that states neither carries none."""
+    cited = {"vendor:https://example.org/schematic.pdf": {"battery.charging": "page", "battery.external": "page", "licence": "facts only"}}
+    battery = {"charging": {"pin": 40, "level": "low"}, "external": {"pin": 14, "level": "high"}}
+    pins = {"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8}
+    offered, why = planned([entry("charger", "https://example.org/c", battery=battery, provenance=cited),
+                            entry("status_only", "https://example.org/s", battery={"charging": {"pin": 4, "level": "low"}}, pins={**pins, "backlight": 6}),
+                            entry("plain", "https://example.org/p", pins={**pins, "backlight": 5})])
+    text = generator.render(offered["charger"])
+    check("the facts are written with their source", "  charging: {pin: 40, level: low}   # https://example.org/schematic.pdf" in text, text)
+    check("the line carries both pins", " bsense=40:0,14:1 " in line_of(offered["charger"]) + " ", (line_of(offered["charger"]), why))
+    check("a status pin alone travels alone", " bsense=4:0 " in line_of(offered["status_only"]) + " ", line_of(offered["status_only"]))
+    check("no pin, no bsense", "bsense=" not in line_of(offered["plain"]), line_of(offered["plain"]))
+
+
 RGB_TIMING = {"pclk_hz": 16000000, "hsync_pulse_width": 4, "hsync_back_porch": 8, "hsync_front_porch": 8, "vsync_pulse_width": 4,
               "vsync_back_porch": 8, "vsync_front_porch": 8, "hsync_idle_low": True, "vsync_idle_low": False, "pclk_active_neg": True}
 RGB_PINS = {"de": 40, "vsync": 41, "hsync": 39, "pclk": 42, "backlight": 2, "data": [1, *range(3, 18)]}   # R0-R4 1, 3-6; G0-G5 7-12; B0-B4 13-17
@@ -201,7 +239,7 @@ def test_an_expander_the_panel_drives_is_written_and_another_says_why():
 
 
 def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
-    """HW-161, HW-67: touch_en and an SPI lcd_cs are exhold= entries, bl_en is the backlight, lcd_cs beside the init bus is its chip select, touch_int is ignored."""
+    """HW-161, HW-67: touch_en and an SPI lcd_cs are exhold= entries, bl_en is the backlight, lcd_cs beside the init bus is its chip select, touch_int adds no field and nothing may drive its line."""
     bus = [{"name": "touch_bus", "sda": 8, "scl": 7}]
     def on(chip, roles, *, cs=True, backlight=True):
         pins = {"sck": 12, "mosi": 11, "miso": 13, "dc": 9} | ({"cs": 10} if cs else {}) | ({"backlight": 7} if backlight else {})
@@ -215,6 +253,11 @@ def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
         entry("two_levels", "https://example.org/e", **on("TCA9554", {"lcd_en": (3, {}), "touch_en": (3, {"active": "low"})})),
         entry("low_enable", "https://example.org/f", **on("TCA9554", {"touch_enable": (6, {"active": "low"})})),
         entry("no_address", "https://example.org/g", **on("CH422G", {"touch_en": (6, {})})),
+        rgb("rgb_reset_on_interrupt", i2c=bus, expanders=[{"chip": "TCA9554", "bus": "touch_bus", "addr": "0x20",
+                                                          "roles": {"touch_rst": {"pin": 2}, "touch_int": {"pin": 2}}}]),
+        rgb("rgb_interrupt_apart", i2c=bus, expanders=[{"chip": "TCA9554", "bus": "touch_bus", "addr": "0x20",
+                                                       "roles": {"touch_rst": {"pin": 1}, "touch_int": {"pin": 2}}}]),
+        entry("reset_on_interrupt", "https://example.org/i", **on("TCA9554", {"touch_rst": (2, {}), "touch_int": (2, {})})),
         rgb("cs_without_init", i2c=bus, expanders=[{"chip": "TCA9554", "bus": "touch_bus", "addr": "0x20", "roles": {"lcd_cs": {"pin": 1}}}]),
         rgb("init_cs", panel={**RGB_PANEL, "controller": "ST7701"}, i2c=bus,
             expanders=[{"chip": "TCA9554", "bus": "touch_bus", "addr": "0x20", "roles": {"lcd_cs": {"pin": 1}, "lcd_init_sck": {"pin": 2}, "lcd_init_mosi": {"pin": 3}}}])])
@@ -229,6 +272,9 @@ def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
     check("at another level the SPI file is left without the expander", " exp=" not in lines("two_levels"), lines("two_levels"))
     check("a stated low enable is held low", "exhold=0x20:6:0" in lines("low_enable"), why)
     check("a chip with no address cannot hold", " exp=" not in lines("no_address"), lines("no_address"))
+    check("a hold or a reset on the touch_int line is refused, the line stays an input",
+          "touch_int" in why.get("rgb_reset_on_interrupt", "") and " exp=" not in lines("reset_on_interrupt")
+          and " expio=-1,-1,-1,1,-1,-1,-1 " in lines("rgb_interrupt_apart"), (why, lines("reset_on_interrupt"), lines("rgb_interrupt_apart")))
     check("an RGB lcd_cs without the init bus has no field", "lcd_cs" in why.get("cs_without_init", ""), why)
     check("lcd_cs beside the init clock and data is the init chip select", " expio=-1,-1,-1,-1,1,2,3 " in lines("init_cs"), lines("init_cs"))
 
@@ -346,6 +392,19 @@ def test_an_id_with_a_hand_written_file_is_left_out():
         check("and the hand-written file is as it was", (root / "boards" / "mine.yml").read_text() == "id: mine\nname: Mine\n")
 
 
+def test_another_panel_on_one_driver_board_is_not_a_twin():
+    """HW-74: a hand-written board with the same pins and glass is listed once; the same pins under another panel are another board."""
+    hand = ("id: mine\npanel:\n  interface: spi\n  controller: ST7789\n  width: 240\n  height: 320\n  pins:\n"
+            "    sck: 12\n    mosi: 11\n    miso: 13\n    cs: 10\n    dc: 9\n    rst: 8\n    backlight: 7\n")
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("again", "https://example.org/a"), entry("taller", "https://example.org/t",
+                    panel={"width": 240, "height": 280, "bus": "spi", "controller": "ST7789"})], {"mine.yml": hand})
+        offered, left_out = generator.plan(SUPPORT, root)
+        check("the same pins and glass as a board on file are left out", "again" not in offered and any(item["id"] == "again" for item in left_out))
+        check("the same pins under other glass are generated", "taller" in offered, list(offered))
+
+
 def test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -440,8 +499,10 @@ def main():
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
-               test_a_relay_with_a_pin_and_a_level_reaches_the_line,
-               test_an_id_with_a_hand_written_file_is_left_out, test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
+               test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
+               test_a_charger_status_pin_reaches_the_battery_sense_field,
+               test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
+               test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)
         test()

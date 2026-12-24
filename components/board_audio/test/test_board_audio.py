@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req AUD-1 @req AUD-3 @req AUD-7
+# @req AUD-1 @req AUD-3 @req AUD-9 @req AUD-7 @req AUD-10
 """board_audio on the host: the portable half, and the layer over fakes with esp_codec_dev's own drivers.
 
     python3 components/board_audio/test/test_board_audio.py          run every check
@@ -7,7 +7,7 @@
 
 test_board_audio.c: the board rows and their tolerant id lookup, the `a...=` line grammar, the tone, the chime, the TDM pick, the 48 to 16 kHz step.
 test_board_audio_core.c: board_audio.c over a recorded I2C bus, a fake I2S port and a fake amplifier; the ES8388, ES8311 and ES7210 drivers are esp_codec_dev
-1.5.11 (deps/esp-codec-dev.json, the release the firmware takes), compiled for the host. golden/NAME.trace is the register writes and port events of one
+1.5.11 (deps/esp-codec-dev.json, the release the firmware takes), compiled for the host; a DAC or plain I2S row plays through the fake port with no part addressed. golden/NAME.trace is the register writes and port events of one
 scenario per board kind (Tab5, one ES8311, ES8311 beside ES7210), in order. The Tab5's row is held to the codec and echo_canceller entries of
 boards/m5stack-tab5.yml, every other row to its board's audio facts in boards/reference/boards/,
 each PDM row to its file's microphone entry. AUD-3's gate: no source of the component reaches the network or
@@ -41,19 +41,33 @@ MUTANTS = [
     ("board_audio_config.c", 'if (board_io_id_equal(BOARDS[row].board, board_id))', 'if (!strcmp(BOARDS[row].board, board_id))'),
     ("board_audio_config.c", ".slot_left = 0, .slot_right = 2, .slot_reference = 1", ".slot_left = 0, .slot_right = 1, .slot_reference = 2"),
     ("board_audio_config.c", ".codec_address = 0x10", ".codec_address = 0x11"),
-    ("board_audio_config.c", "if (!seen[KEY_CODEC] && !seen[KEY_MICROPHONE] && !seen[KEY_PDM])", "if (0)"),
+    ("board_audio_config.c", "if (!clocked && !seen[KEY_DAC] && !seen[KEY_PDM])", "if (0)"),
     ("board_audio_config.c", "{\"seeed_reterminal_sticky\", PDM_ROW(19, 20, 38, 1)}", "{\"seeed_reterminal_sticky\", PDM_ROW(20, 19, 38, 1)}"),
     ("board_audio_config.c", "if (pins[first] >= 0 && pins[first] == pins[second])", "if (pins[first] == pins[second])"),
     ("board_audio_config.c", "return seen[KEY_MICROPHONE_POWER] && !seen[KEY_PDM] ?", "return 0 ?"),
     ("board_audio_config.c", " && !*after && !board_audio_microphone_is_pdm(wiring);", " && !*after;"),
     ("board_audio_config.c", "int amplifier_gpio = wiring->amplifier_expander_address ? -1 : wiring->amplifier_pin;", "int amplifier_gpio = -1;"),
-    ("board_audio_config.c", "|| seen[KEY_BUS] || seen[KEY_I2S])) {", ")) {"),
+    ("board_audio_config.c", "if (seen[KEY_PDM] && (wired || seen[KEY_SLOT_MAP])) {", "if (seen[KEY_PDM] && seen[KEY_SLOT_MAP]) {"),
     ("board_audio.c", "error = error != ESP_OK ? error : microphone_power_set(audio, false);", "(void) 0;"),
     ("board_audio.c", "        error = microphone_power_set(audio, true);", "        error = ESP_OK;"),
     ("board_audio.c", "        esp_codec_dev_close(audio->microphones);\n        microphone_power_set(audio, false);", "        esp_codec_dev_close(audio->microphones);"),
     ("board_audio.c", "        indicate(audio, true);   /* before the ADC runs, so the screen never lags the microphones */\n        error = microphone_power_set(audio, true);",
      "        error = microphone_power_set(audio, true);\n        indicate(audio, true);"),
     ("board_audio_config.c", "                return \"a GPIO is named twice\";", "                continue;"),
+    ("board_audio_config.c", "if (seen[KEY_DAC] && (wired || seen[KEY_PDM]))", "if (0)"),
+    ("board_audio_config.c", ".dac_pin = 26, GPIO_AMPLIFIER(4, 0)", ".dac_pin = 26, GPIO_AMPLIFIER(4, 1)"),
+    ("board_audio_config.c", ".dac_pin = 26, .amplifier_pin = -1", ".dac_pin = 25, .amplifier_pin = -1"),
+    ("board_audio_samples.c", "+ 32768) >> 8)", ") >> 8)"),
+    ("board_audio.c", "    if (dac || plain) {", "    if (plain) {"),
+    ("board_audio.c", "    if (dac || plain) {", "    if (dac) {"),
+    ("board_audio.c", "bool dac = wiring->dac_pin > 0,", "bool dac = wiring->dac_pin >= 0,"),
+    ("board_audio.c", "if (!audio->speaker || !dac) {", "if (!audio->speaker) {"),
+    ("board_audio_config.c", '{"jc3248w535", PLAIN_I2S(42, 2, 41)}', '{"jc3248w535", PLAIN_I2S(2, 42, 41)}'),
+    ("board_audio_config.c", '{"esp32_8048s070c", PLAIN_I2S(0, 18, 17)}', '{"esp32_8048s070c", PLAIN_I2S(0, 17, 18)}'),
+    ("board_audio_config.c", "(registers || (clocked && seen[KEY_AMPLIFIER_EXPANDER]))", "registers"),
+    ("board_audio_config.c", "!*after && strcmp(wiring->codec, BOARD_AUDIO_PLAIN_I2S);", "!*after;"),
+    ("board_audio_config.c", "wiring->dac_pin ? wiring->dac_pin : -1, amplifier_gpio}", "amplifier_gpio}"),
+    ("board_audio_config.c", "    if (clocked\n        && (wiring->i2s[1] < 0", "    if ((wiring->i2s[1] < 0"),
     ("board_audio_samples.c", "float envelope = index < fade", "float envelope = 1.0f; (void) fade; float unused = index < fade"),
     ("board_audio_samples.c", "(float) cycles / (float) rate_hz)", "(float) index * hz / (float) rate_hz)"),
     ("board_audio_samples.c", "if (++downsampler->phase < 3)", "if (++downsampler->phase < 2)"),
@@ -82,7 +96,7 @@ MUTANTS = [
     ("board_audio_config.c", "#define UNSWITCHED_AT_16KHZ .microphone_power_pin = -1,", "#define UNSWITCHED_AT_16KHZ .microphone_power_pin = 0,"),
     ("board_audio_config.c", ".i2c = {8, 7}, .i2s = {12, 13, 15, 16, 14}", ".i2c = {8, 7}, .i2s = {12, 13, 16, 15, 14}"),
     ("board_audio_config.c", "#define ES8311_MICROPHONE .microphone = \"es8311\", .microphone_address = 0x18", "#define ES8311_MICROPHONE .microphone = \"es8311\", .microphone_address = 0x19"),
-    ("board_audio_config.c", "    if (seen[KEY_AMPLIFIER_CHIP] && !seen[KEY_AMPLIFIER_EXPANDER]) {", "    if (0) {"),
+    ("board_audio_config.c", "return seen[KEY_AMPLIFIER_CHIP] && !seen[KEY_AMPLIFIER_EXPANDER] ?", "return 0 ?"),
 ]
 
 
@@ -176,7 +190,10 @@ def audio_problems(audio, keys):
     codec = keys.get("acodec", "").split("@")[0]
     if audio.get("codec") and audio["codec"].lower() != codec:
         problems.append(f"codec {codec}, the catalogue says {audio['codec']}")
-    pins = dict(zip(("mclk", "bclk", "ws", "dout", "din"), map(int, keys["ai2s"].split(","))))
+    dac = audio.get("dac", audio.get("speaker"))   # an analogue speaker on the chip's DAC, `speaker` as harvested
+    if str(dac) != keys.get("adac", "None"):
+        problems.append(f"DAC {keys.get('adac')}, the catalogue says {dac}")
+    pins = dict(zip(("mclk", "bclk", "ws", "dout", "din"), map(int, keys.get("ai2s", "-1,-1,-1,-1,-1").split(","))))
     return problems + [f"I2S {name} {pins[name]}, the catalogue says {gpio}" for name, gpio in (audio.get("i2s") or {}).items() if pins.get(name) != gpio]
 
 
@@ -210,7 +227,7 @@ def row_problems(board, keys):
         return [] if " ".join(f"{key}={value}" for key, value in keys.items()) == stated else [f"PDM row {keys}, the catalogue says {stated}"]
     problems = audio_problems(entry.get("audio") or {}, keys) + amplifier_problems(entry, keys)
     buses = [(bus.get("sda"), bus.get("scl")) for bus in entry.get("i2c") or []]
-    if buses and tuple(map(int, keys["abus"].split(","))) not in buses:
+    if buses and "abus" in keys and tuple(map(int, keys["abus"].split(","))) not in buses:
         problems.append(f"I2C {keys['abus']}, the catalogue's buses are {buses}")
     return problems
 

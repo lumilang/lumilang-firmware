@@ -833,44 +833,55 @@ static bool config_refused(const panel_config_t *c, int nsig)
     return c->bus == PANEL_BUS_RGB && rgb_refused(c);
 }
 
-/* Every GPIO a configuration drives, -1s included; how many. */
-static int pins_of(const panel_config_t *c, int *out)
+/* Every GPIO a configuration drives, -1s included; how many. The outputs' pins start at `outputs_at`, the power enables' at
+ * `power_at`, and they stay last. */
+static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int *power_at)
 {
-    int n = 0;
-    for (int i = 0; i < 8; i++) out[n++] = c->sig[i];
-    for (int i = 0; i < 16; i++) out[n++] = c->data[i];
-    for (int i = 0; i < 3; i++) out[n++] = c->init_spi[i];
-    out[n++] = c->touch_sda;
-    out[n++] = c->touch_scl;
-    out[n++] = c->touch_rst;
-    out[n++] = c->touch_int;
-    out[n++] = c->expander_bus[0];   /* @req HW-67 */
-    out[n++] = c->expander_bus[1];
-    for (int line = 0; line < 7; line++) out[n++] = c->coprocessor_pins[line];   /* @req HW-88 */
-    board_io_out_t entries[BOARD_IO_OUT_MAX];   /* @req HW-172: before the power enables, which stay last */
-    int outputs = board_io_out_parse(c->outputs, entries);
-    for (int entry = 0; entry < outputs; entry++) {
-        for (int slot = 0; slot < entries[entry].pin_count; slot++) out[n++] = entries[entry].pins[slot];
+    int count = 0;
+    for (int signal = 0; signal < 8; signal++) out[count++] = config->sig[signal];
+    for (int line = 0; line < 16; line++) out[count++] = config->data[line];
+    for (int line = 0; line < 3; line++) out[count++] = config->init_spi[line];
+    out[count++] = config->touch_sda;
+    out[count++] = config->touch_scl;
+    out[count++] = config->touch_rst;
+    out[count++] = config->touch_int;
+    out[count++] = config->expander_bus[0];   /* @req HW-67 */
+    out[count++] = config->expander_bus[1];
+    for (int line = 0; line < 7; line++) out[count++] = config->coprocessor_pins[line];   /* @req HW-88 */
+    board_io_part_t parts[BOARD_IO_PART_MAX];   /* @req HW-172: a part's own bus pair and rail, -1s for none */
+    int part_count = board_io_part_parse(config->parts, parts);
+    for (int part = 0; part < part_count; part++) {
+        for (int pin = 0; pin < BOARD_IO_PART_INTERRUPT; pin++) out[count++] = parts[part].pins[pin];
     }
+    *outputs_at = count;
+    board_io_out_t entries[BOARD_IO_OUT_MAX];   /* @req HW-172 */
+    int outputs = board_io_out_parse(config->outputs, entries);
+    for (int entry = 0; entry < outputs; entry++) {
+        for (int slot = 0; slot < entries[entry].pin_count; slot++) out[count++] = entries[entry].pins[slot];
+    }
+    *power_at = count;
     int power_levels[BOARD_IO_POWER_MAX];   /* @req HW-83 */
-    int powered = board_io_power_parse(c->power_enable, out + n, power_levels);
-    return n + (powered > 0 ? powered : 0);
+    int powered = board_io_power_parse(config->power_enable, out + count, power_levels);
+    return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (40 + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX)   /* the outputs' pins: three of the LED, one a relay */
+#define PINS_MAX (40 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 2)   /* the outputs' pins: three of the LED, one a relay; the cell's two */
 
-/* @req HW-172. An output pin the line also gives another role: driving it at boot would fight that role. */
-static bool outputs_refused(const panel_config_t *config)
+/* @req HW-132. The cell's ADC and enable pins appended at `count`: they may share a rail, so only the reserved and strap scan reads them. */
+static int cell_pins_add(const panel_config_t *config, int *out, int count)
 {
-    board_io_out_t entries[BOARD_IO_OUT_MAX];
-    int outputs = board_io_out_parse(config->outputs, entries), own = 0;
-    for (int entry = 0; entry < outputs; entry++) own += entries[entry].pin_count;
-    int pin[PINS_MAX], power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];
-    int powered = board_io_power_parse(config->power_enable, power_pins, power_levels);
-    int others = pins_of(config, pin) - own - (powered > 0 ? powered : 0);
-    for (int claimed = 0; claimed < own; claimed++) {
-        for (int other = 0; other < others; other++) {
-            if (pin[others + claimed] == pin[other] && pin[other] >= 0) {
+    out[count++] = config->battery[0];
+    out[count++] = config->battery[2];
+    return count;
+}
+
+/* @req HW-172. An output pin (pins_of's `pin[outputs_at..power_at)`) the line also gives another role: driving it at boot would
+ * fight that role. */
+static bool outputs_refused(const int *pin, int outputs_at, int power_at)
+{
+    for (int claimed = outputs_at; claimed < power_at; claimed++) {
+        for (int other = 0; other < outputs_at; other++) {
+            if (pin[claimed] == pin[other] && pin[other] >= 0) {
                 emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an output pin the line also uses\",\"gpio\":%d,"
                      "\"note\":\"out= names pins driven from boot; one of them has another role in this line.\"}", pin[other]);
                 return true;
@@ -880,19 +891,15 @@ static bool outputs_refused(const panel_config_t *config)
     return false;
 }
 
-/* @req HW-83. A power enable the line also gives another role: driving it at boot would fight that role. */
-static bool power_refused(const panel_config_t *config)
+/* @req HW-83. A power enable (pins_of's `pin[power_at..count)`) the line also gives another role: driving it at boot would
+ * fight that role. */
+static bool power_refused(const int *pin, int power_at, int count)
 {
-    int pin[PINS_MAX], others = pins_of(config, pin);
-    int power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];
-    int powered = board_io_power_parse(config->power_enable, power_pins, power_levels);
-    others -= powered > 0 ? powered : 0;
-    for (int power_index = 0; power_index < powered; power_index++) {
-        for (int other = 0; other < others; other++) {
-            if (pin[other] == power_pins[power_index]) {
+    for (int powered = power_at; powered < count; powered++) {
+        for (int other = 0; other < power_at; other++) {
+            if (pin[other] == pin[powered]) {
                 emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a power enable the line also uses\",\"gpio\":%d,"
-                     "\"note\":\"pwr= names pins held from boot; one of them has another role in this line.\"}",
-                     power_pins[power_index]);
+                     "\"note\":\"pwr= names pins held from boot; one of them has another role in this line.\"}", pin[powered]);
                 return true;
             }
         }
@@ -905,27 +912,29 @@ static bool power_refused(const panel_config_t *config)
  * setup_pins.h says why the two differ. @req DEV-29 */
 static bool pins_refused(const panel_config_t *c, const panel_config_t *was, bool remote)
 {
-    int pin[PINS_MAX], old[PINS_MAX];
-    int n = pins_of(c, pin), m = was ? pins_of(was, old) : 0;
-    if (power_refused(c) || outputs_refused(c)) {
+    int pin[PINS_MAX], old[PINS_MAX], outputs_at, power_at, old_outputs_at, old_power_at;
+    int count = pins_of(c, pin, &outputs_at, &power_at), m = was ? pins_of(was, old, &old_outputs_at, &old_power_at) : 0;
+    if (power_refused(pin, power_at, count) || outputs_refused(pin, outputs_at, power_at)) {
         return true;
     }
-    for (int i = 0; i < n; i++) {
-        if (pin[i] < 0) {
+    count = cell_pins_add(c, pin, count);
+    m = was ? cell_pins_add(was, old, m) : 0;
+    for (int at = 0; at < count; at++) {
+        if (pin[at] < 0) {
             continue;
         }
-        const char *why = setup_pin_reserved(s_chip, s_ext && psram_bus_held(), pin[i]);
+        const char *why = setup_pin_reserved(s_chip, s_ext && psram_bus_held(), pin[at]);
         bool known = false;
         for (int j = 0; j < m && !known; j++) {
-            known = old[j] == pin[i];
+            known = old[j] == pin[at];
         }
-        if (!why && remote && setup_pin_strap(s_chip, pin[i]) && !known) {
+        if (!why && remote && setup_pin_strap(s_chip, pin[at]) && !known) {
             why = "a boot strap the stored configuration does not drive";
         }
         if (why) {
             emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a pin this board cannot give the panel\","
                  "\"gpio\":%d,\"why\":\"%s\",\"note\":\"nothing was changed. A strap is taken from the serial "
-                 "console, where somebody is at the board.\"}", pin[i], why);
+                 "console, where somebody is at the board.\"}", pin[at], why);
             return true;
         }
     }
@@ -1175,7 +1184,7 @@ static bool length_kept(char **args)
 /* @req DEV-29. Whether a line over a stored `was` takes effect without a restart: no Wi-Fi, only parts, each attachable live. */
 static bool applies_live(const char *args, const panel_config_t *config, const panel_config_t *was)
 {
-    return !arg(args, "ssid") && !arg(args, "pass") && changes_live(config, was) && part_attach_live(was->parts, config->parts);
+    return !arg(args, "ssid") && !arg(args, "pass") && changes_live(config, was) && part_attach_live(part_attach_changes(was->parts, config->parts));
 }
 
 /* Whether the line's fields over `was` (or the defaults) were stored and need a restart; a part-only change is applied here
@@ -1210,7 +1219,7 @@ static __attribute__((noinline)) bool setup_change(char *args, panel_config_t *c
         return false;
     }
     if (live) {
-        part_attach_swap(was->parts, config->parts, config->touch_sda, config->touch_scl);
+        part_attach_swap(part_attach_changes(was->parts, config->parts), config->parts, config->touch_sda, config->touch_scl);
     }
     return !live;
 }

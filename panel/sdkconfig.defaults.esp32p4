@@ -26,3 +26,7 @@ CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 CONFIG_PANEL_LVGL_POOL_SIZE=65536
 # @req DEV-44: this class carries the M5Stack Tab5, whose board file declares a BMI270.
 CONFIG_BOARD_IO_MOTION_BMI270=y
+# @req HW-90: this class carries the Waveshare ESP32-P4-86 panel, sold with an ST7703 or a JD9365DA glass that only its ID tells apart.
+CONFIG_BOARD_IO_DSI_PANEL_ID=y
+# @req PWR-8: and an INA226.
+CONFIG_PANEL_POWER_INA226=y

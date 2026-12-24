@@ -108,7 +108,8 @@ def check_caps(failures, directory):
     carried = {family.lower() for switch, family, _, _ in lcdgolden.table_rows() if switch in lcdgolden.switches_on("panel")}
     failures.check(panel_families == carried, f"panel caps families {sorted(panel_families ^ carried)} differ from the driver table")
     failures.check("qspi" in reports["panel"]["buses"] and "qspi" in reports["probe"]["buses"], "QSPI is a panel bus and a probe bus")
-    failures.check(panel_families <= probe_families, f"the probe lacks {sorted(panel_families - probe_families)}")
+    every = {family.lower() for _, family, _, _ in lcdgolden.table_rows()}   # @req HW-241 @req HW-251: a row the panel leaves to a board class's flag stays in the probe
+    failures.check(probe_families == every, f"the probe lacks {sorted(every - probe_families)}")
     failures.check({row["family"] for row in reports["probe"]["display"] if "qspi" in row["buses"]} == {"axs15231b", "sh8601", "co5300"}, "the probe's QSPI rows are the panel's")
     short = ask(build(directory, "panel"), "caps")[1]
     failures.check(short == "-1", f"a 20-byte buffer gave {short}, not -1")

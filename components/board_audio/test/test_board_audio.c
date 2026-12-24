@@ -1,4 +1,4 @@
-/* @req AUD-1 @req AUD-7. The portable half: board row, id lookup, line grammar, tone, chime, TDM pick, 48 to 16 kHz. Host tier only. */
+/* @req AUD-1 @req AUD-9 @req AUD-7 @req AUD-10. The portable half: board row, id lookup, line grammar, tone, chime, TDM pick, 48 to 16 kHz. Host tier only. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,15 +99,22 @@ static void row_line(const board_audio_wiring_t *row, char *line, size_t size)
         }
         return;
     }
-    if (row->codec[0]) {
+    if (!strcmp(row->codec, BOARD_AUDIO_PLAIN_I2S)) {
+        used += (size_t) snprintf(line + used, size - used, "acodec=i2s ");
+    } else if (row->codec[0]) {
         used += (size_t) snprintf(line + used, size - used, "acodec=%s@0x%02x ", row->codec, row->codec_address);
     }
     if (row->microphone[0]) {
         used += (size_t) snprintf(line + used, size - used, "amic=%s@0x%02x/%d amicmap=%d,%d,%d,%d ", row->microphone, row->microphone_address, row->microphone_slots,
                                   row->slot_left, row->slot_right, row->slot_reference, row->slot_headset);
     }
-    used += (size_t) snprintf(line + used, size - used, "abus=%d,%d ai2s=%d,%d,%d,%d,%d arate=%d", row->i2c[0], row->i2c[1], row->i2s[0], row->i2s[1], row->i2s[2],
-                              row->i2s[3], row->i2s[4], row->rate_hz);
+    if (row->dac_pin > 0) {
+        used += (size_t) snprintf(line + used, size - used, "adac=%d arate=%d", row->dac_pin, row->rate_hz);
+    } else {
+        used += row->i2c[0] < 0 ? 0 : (size_t) snprintf(line + used, size - used, "abus=%d,%d ", row->i2c[0], row->i2c[1]);
+        used += (size_t) snprintf(line + used, size - used, "ai2s=%d,%d,%d,%d,%d arate=%d", row->i2s[0], row->i2s[1], row->i2s[2], row->i2s[3], row->i2s[4],
+                                  row->rate_hz);
+    }
     if (row->amplifier_expander[0]) {
         snprintf(line + used, size - used, " aampc=%s aamp=0x%02x:%d:%d", row->amplifier_expander, row->amplifier_expander_address, row->amplifier_pin,
                  row->amplifier_level);
@@ -149,6 +156,49 @@ static void refused_check(const char *const *lines, size_t count)
     }
 }
 
+static void dac_row_cases(void)
+{
+    const board_audio_wiring_t *four_inch = board_audio_for_board("hosyond_esp32_32e_e32r40t"), *two_point_eight = board_audio_for_board("esp32_2432s028r");
+    CHECK(four_inch && four_inch->dac_pin == 26 && !four_inch->codec[0] && !four_inch->microphone[0] && four_inch->i2c[0] == -1 && four_inch->i2s[3] == -1,
+          "the E32R40T plays through the DAC on IO26, no part on a bus");
+    CHECK(four_inch && four_inch->amplifier_expander_address == 0 && four_inch->amplifier_pin == 4 && four_inch->amplifier_level == 0, "its SC8002B is enabled by IO4 low");
+    CHECK(two_point_eight && two_point_eight->dac_pin == 26 && two_point_eight->amplifier_pin == -1, "the 2432S028R's amplifier has no switch");
+    CHECK(board_audio_for_board("m5stack-tab5")->dac_pin == 0 && board_audio_for_board("jc8012p4a1")->dac_pin == 0, "a codec row has no DAC speaker");
+}
+
+/* The codec-less rows: plain I2S out on three lines, no bus, no microphone, no switch; test_board_audio.py holds the pins to the corpus. */
+static void plain_row_cases(void)
+{
+    static const char *const BOARDS[] = {"jc3248w535", "jc8048w550c", "esp32_8048s070c", "WT32_SC01_PLUS"};
+    for (size_t board_index = 0; board_index < sizeof BOARDS / sizeof BOARDS[0]; board_index++) {
+        const board_audio_wiring_t *row = board_audio_for_board(BOARDS[board_index]);
+        CHECK(row && !strcmp(row->codec, BOARD_AUDIO_PLAIN_I2S) && !row->microphone[0] && row->i2c[0] == -1 && row->i2c[1] == -1, "a plain I2S row, no bus");
+        CHECK(row && row->i2s[0] == -1 && row->i2s[4] == -1 && row->i2s[1] >= 0 && row->i2s[2] >= 0 && row->i2s[3] >= 0, "BCLK, LRCLK and DOUT only");
+        CHECK(row && row->amplifier_pin == -1 && row->dac_pin == 0 && row->rate_hz == 16000, "no switch, no DAC, 16 kHz");
+    }
+}
+
+/* `acodec=i2s` and the -1 of an unused line: accepted forms, then each refused whole with a reason. */
+static void plain_line_cases(void)
+{
+    board_audio_wiring_t wiring;
+    char reason[BOARD_AUDIO_REASON_MAX];
+    CHECK(board_audio_line_parse("acodec=i2s ai2s=-1,42,2,41,-1", &wiring, reason, sizeof reason) == 0 && !memcmp(&wiring, board_audio_for_board("jc3248w535"), sizeof wiring),
+          "a plain I2S line needs no bus and equals its row");
+    CHECK(board_audio_line_parse("acodec=i2s ai2s=-1,22,21,23,-1 aampg=30:0", &wiring, reason, sizeof reason) == 0 && wiring.amplifier_pin == 30 && wiring.amplifier_level == 0
+          && wiring.i2c[0] == -1, "a plain I2S amplifier with an enable line, low to play");
+    CHECK(board_audio_line_parse("amic=es7210@0x40/1 amicmap=0,-1,-1,-1 abus=31,32 ai2s=30,27,29,-1,28", &wiring, reason, sizeof reason) == 0 && wiring.slot_right == -1
+          && wiring.i2s[3] == -1, "one microphone, no speaker line: -1 is a value");
+    static const char *const REFUSED[] = {
+        "acodec=i2s ai2s=-1,42,2,-1,-1", "acodec=i2s ai2s=-1,-1,2,41,-1", "acodec=i2s ai2s=-1,42,-1,41,-1",           /* no DOUT, no BCLK, no LRCLK */
+        "acodec=i2s ai2s=-1,42,2,41,-1 aampg=41:1", "acodec=i2s ai2s=-1,42,2,41,-1 aamp=0x43:1:1",                   /* switch on DOUT; expander, no bus */
+        "acodec=i2s", "acodec=i2s@0x10 ai2s=-1,42,2,41,-1", "acodec=es8388@0x10 ai2s=-1,42,2,41,-1",                 /* no lines; i2s has no address; a codec, no bus */
+        "acodec=i2s ai2s=-1,42,2,41,-2", "acodec=i2s ai2s=-1,42,2,41,-", "acodec=i2s adac=26 ai2s=-1,42,2,41,-1",    /* -2, a bare sign, a DAC too */
+        "amic=es7210@0x40/1 amicmap=0,-1,-1,-1 abus=31,32 ai2s=30,27,29,26,-1",                                      /* a microphone, no DIN */
+    };
+    refused_check(REFUSED, sizeof REFUSED / sizeof REFUSED[0]);
+}
+
 static void line_cases(void)
 {
     board_audio_wiring_t wiring;
@@ -164,6 +214,10 @@ static void line_cases(void)
     CHECK(board_audio_line_parse(allowed_line, &wiring, reason, sizeof reason) == 0 && !wiring.allowed_at_start, "aon=0 keeps them off");
     CHECK(board_audio_line_parse("acodec=ES8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aampg=53:0", &wiring, reason, sizeof reason) == 0 && !strcmp(wiring.codec, "es8388")
           && wiring.amplifier_expander_address == 0 && wiring.amplifier_pin == 53 && wiring.amplifier_level == 0 && wiring.rate_hz == 16000, "a GPIO amplifier, codec only, case folded");
+    CHECK(board_audio_line_parse("adac=26 aampg=4:0", &wiring, reason, sizeof reason) == 0
+          && !memcmp(&wiring, board_audio_for_board("hosyond_esp32_32e_e32r40t"), sizeof wiring), "a DAC line equals the E32R40T's row");
+    CHECK(board_audio_line_parse("adac=26", &wiring, reason, sizeof reason) == 0 && !memcmp(&wiring, board_audio_for_board("esp32_2432s028r"), sizeof wiring),
+          "a DAC alone equals the 2432S028R's row");
 }
 
 /* The ES8311 rows' forms: an amplifier on a TCA9554, lines not wired, -1 slots. */
@@ -187,6 +241,10 @@ static void refused_cases(void)
     board_audio_wiring_t wiring;
     char reason[BOARD_AUDIO_REASON_MAX];
     static const char *const REFUSED[] = {
+        "adac=26 acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,25,28", "adac=26 amic=es7210@0x40/1 amicmap=0,-1,-1,-1 abus=31,32 ai2s=30,27,29,25,28",
+        "adac=26 apdm=19,20", "adac=26 abus=31,32", "adac=26 ai2s=30,27,29,25,28",                                                       /* a DAC with a bus */
+        "adac=26 aampg=26:0", "adac=55", "adac=-1", "adac=0", "adac=26x", "adac=26 adac=25",                                 /* a pin twice, range, twice */
+        "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aampg=27:1",                                           /* the amplifier on an I2S pin */
         "", "acodec=es8388@0x10", "abus=31,32 ai2s=30,27,29,26,28",                                               /* nothing to drive, no bus, no codec */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 acodec=es8388@0x10",                                   /* a key twice */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 anything=1",                                           /* an unknown key */
@@ -308,6 +366,10 @@ static void mix_cases(void)
     int16_t stereo[6] = {1, 2, 3};
     board_audio_to_stereo(stereo, 3, stereo);
     CHECK(stereo[0] == 1 && stereo[1] == 1 && stereo[2] == 2 && stereo[3] == 2 && stereo[4] == 3 && stereo[5] == 3, "mono to stereo in place");
+    const int16_t pairs[] = {-32768, 0, -1, 0, 0, 0, 255, 0, 256, -32768, 32767, 0};
+    uint8_t codes[6];
+    board_audio_to_dac(pairs, 6, codes);
+    CHECK(codes[0] == 0 && codes[1] == 127 && codes[2] == 128 && codes[3] == 128 && codes[4] == 129 && codes[5] == 255, "16-bit left channel to 8-bit DAC codes, 0 at 128");
 }
 
 /* The level of a sine at `hz` (48 kHz in) after the downsampler, against what went in, in dB, over the settled half. */
@@ -393,9 +455,12 @@ int main(int argc, char **argv)
     pdm_row_cases();
     es8311_row_cases();
     speaker_only_row_cases();
+    dac_row_cases();
+    plain_row_cases();
     every_row_cases();
     line_cases();
     pdm_line_cases();
+    plain_line_cases();
     es8311_line_cases();
     refused_cases();
     tone_cases();

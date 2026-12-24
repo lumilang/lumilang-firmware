@@ -1,8 +1,9 @@
 /*
  * OTA-14 on the host: an accepted update clears the glass - the document, its state and its screen gone and
  * every render refused - shows one label, and a failure puts the app's view back after 3 s. On the records build; the
- * UI task's pass draws a frame after each service.
- * @req OTA-14
+ * UI task's pass draws a frame after each service. And a boot that only receives an update shows it from the start and
+ * ends by a restart once a failure is said or nothing moves for two minutes.
+ * @req OTA-14 @req OTA-23
  *
  *     python3 panel/test/test_ota_screen.py
  */
@@ -16,11 +17,23 @@ static const char *APP_DOC =
 
 static int64_t s_clock_us;
 static bool s_epd, s_gestures = true, s_has_app = true;
-static int s_settings_hidden, s_taken_back, s_refreshes, s_locks;
+static int s_settings_hidden, s_taken_back, s_refreshes, s_locks, s_restarts;
 static const plug_entry_t s_app;
 static bool s_rebuilt;
 
-int64_t esp_timer_get_time(void) { return s_clock_us; }
+static bool s_progress_after_read;   /* the next clock read is followed at once by progress 1 ms later */
+
+int64_t esp_timer_get_time(void)
+{
+    int64_t now = s_clock_us;
+    if (s_progress_after_read) {
+        s_progress_after_read = false;
+        s_clock_us += 1000;
+        ota_screen_progress(50);
+        s_clock_us = now;
+    }
+    return now;
+}
 void vTaskDelay(TickType_t ticks)   // namecheck: ok FreeRTOS names it; the UI task runs a pass
 {
     s_clock_us += (int64_t) ticks * 1000;
@@ -33,6 +46,7 @@ void panel_gesture_enable(bool on) { s_gestures = on; }
 void ui_settings_hide(void) { s_settings_hidden++; }
 void ui_settings_took_back(void) { s_taken_back++; }
 void ui_lock_show(void) { s_locks++; }
+void panel_ota_leave_receive_only(void) { s_restarts++; }
 const plug_entry_t *plug_active(void) { return s_has_app ? &s_app : NULL; }
 bool plug_view_on_glass(void) { return s_has_app; }
 void plug_refresh(const char *state_json)
@@ -181,6 +195,23 @@ static void a_stalled_update_gives_the_glass_back(void)
            && !lumilang_unloaded());
 }
 
+static void progress_between_two_reads_is_no_stall(void)
+{
+    up();
+    s_restarts = 0;
+    ota_screen_receive_only();
+    pass_ms(10);
+    ota_screen_progress(40);
+    s_progress_after_read = true;   /* lands between the service's read of the clock and of the last progress */
+    pass_ms(10);
+    pass_ms(10);
+    pass_ms(3000);
+    snprintf(got, sizeof got, "'%s', restarts %d", shown(), s_restarts);
+    expect("progress that lands while the service reads the clock is no stall, and the boot goes on",
+           !strcmp(shown(), "Updating firmware\n50 %") && !s_restarts);
+    s_receive_only = false;
+}
+
 static void a_store_retry_of_the_same_version_leaves_the_glass_alone(void)
 {
     bool first = ota_screen_store_clears("2.1", false), retry = ota_screen_store_clears("2.1", false);
@@ -190,6 +221,39 @@ static void a_store_retry_of_the_same_version_leaves_the_glass_alone(void)
            first && !retry && asked && next);
 }
 
+static void a_boot_that_only_receives_ends_by_a_restart(void)
+{
+    up();
+    s_restarts = 0;
+    ota_screen_receive_only();
+    pass_ms(10);
+    snprintf(got, sizeof got, "'%s', doc %llx", shown(), (unsigned long long) lumilang_doc_id());
+    expect("a boot that only receives says an update is under way from its first pass", !strcmp(shown(), "Updating firmware\n0 %")
+           && !lumilang_doc_id());
+    bool cleared = ota_screen_begin();
+    pass_ms(118000);
+    ota_screen_progress(40);
+    pass_ms(119000);
+    int moving = s_restarts;
+    pass_ms(2000);
+    pass_ms(10);
+    pass_ms(3000);
+    snprintf(got, sizeof got, "begin cleared %d, restarts while it moved %d, after 120 s still %d", cleared, moving, s_restarts);
+    expect("a push into it begins at once, and it restarts only once nothing moved for two minutes",
+           cleared && !moving && s_restarts == 1);
+    up();
+    s_restarts = 0;
+    ota_screen_receive_only();
+    pass_ms(10);
+    ota_screen_failed("download refused");
+    pass_ms(10);
+    pass_ms(3000);
+    snprintf(got, sizeof got, "restarts %d", s_restarts);
+    expect("a failure in it is said for 3 s, then the panel restarts into the boot with every app", s_restarts == 1);
+    s_receive_only = false;
+}
+
 RUN_ALL(clear_lets_the_document_go, progress_on_lcd_and_paper, failure_puts_the_view_back,
         no_app_gets_the_lock_screen, end_without_begin_changes_nothing, a_stalled_update_gives_the_glass_back,
-        a_store_retry_of_the_same_version_leaves_the_glass_alone)
+        a_store_retry_of_the_same_version_leaves_the_glass_alone, a_boot_that_only_receives_ends_by_a_restart,
+        progress_between_two_reads_is_no_stall)

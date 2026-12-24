@@ -1,0 +1,37 @@
+{
+  "plugin": 1,
+  "id": "ld2410-presence",
+  "version": "0.1.0",
+  "title": "LD2410 presence radar",
+  "kind": "library",
+  "control_stack": 4096,
+  "component": "ld2410_presence",
+  "symbol": "ld2410_presence_api",
+  "icon": "",
+  "summary": "Reads an HLK-LD2410 presence radar (LD2410, B or C) a user wires to the UART the board lends plugins: whether someone is in the room reaches the server at once as presence, and the target's distance as distance_cm; the RADAR verb reads or changes the farthest gates and the hold, written to the radar only when they differ from what it stores.",
+  "requires": [
+    { "cap": "uart", "range": "^0.1.0" },
+    { "cap": "reading", "range": "^1.1.0" },
+    { "cap": "control", "range": "^1.18" }
+  ],
+  "provides": [],
+  "hardware": {
+    "uart": { "port": 0, "baud_max": 256000, "rx_ring": 512 }
+  },
+  "uses": [
+    {
+      "header": "esp_timer.h",
+      "why": "esp_timer_get_time() for a monotonic millisecond clock: it times the radar's silence and each configuration answer. It reads a counter and changes nothing."
+    }
+  ],
+  "provenance": {
+    "origin": "generated",
+    "request": "A plugin reports presence from an LD2410 radar on a board's plugin UART: frame parser, occupancy with hold time and target distance as readings, module settings written only when the user changes them.",
+    "source": "plugin/plugins/ld2410-presence",
+    "tested_against": [
+      "plugin/plugins/ld2410-presence/test_ld2410_presence.c"
+    ],
+    "note": "Frames and commands from Hi-Link's HLK-LD2410 serial protocol V1.02 (LD2410B V1.04, LD2410C V1.00 the same). Not composed into any shipped set; no radar has been on a real plugin port yet."
+  },
+  "runtime_bounds": "the uart capability's grant: port 0 at up to 256000 baud with a 512-byte receive ring, read without waiting. A 64-byte frame buffer and the exchange state in static memory; one tick every 100 ms reads at most 512 bytes."
+}

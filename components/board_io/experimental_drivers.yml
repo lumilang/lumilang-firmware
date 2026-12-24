@@ -1,0 +1,75 @@
+# @req HW-274
+# Drivers only the experimental images carry (panel/sdkconfig.experimental), never run on a real board by us. Per row: the part
+# `names` a board file gives, `compared_with` (reference implementations on real hardware), `look_for` (open unknowns, en/de),
+# and `unlikely` (boards a cross-check expects to fail). The flashing page shows all of it; tools/test_boards.py checks it.
+drivers:
+  - switch: BOARD_IO_DRIVER_SSD1677
+    names: [SSD1677, SSD2677]
+    compared_with: 5
+    look_for:
+      en: whether the picture is mirrored, and along which axis, on each screen; whether the Xteink X4 carries an SSD1677; and how long a full and a partial refresh take.
+      de: ob das Bild auf jedem Bildschirm gespiegelt ist und entlang welcher Achse, ob im Xteink X4 ein SSD1677 steckt und wie lange ein volles und ein teilweises Neuzeichnen dauert.
+    unlikely:
+      boards: [m5stack_papermono, seeed_reterminal_sticky]
+      en: "Unlikely to work: the screen's orientation is unverified, its board file gives the size turned."
+      de: "Wird wahrscheinlich nicht funktionieren: die Ausrichtung des Bildschirms ist ungeprüft, seine Platinendatei gibt die Größe gedreht an."
+  - switch: BOARD_IO_EPD_GREY4
+    names: [UC8179 four greys]
+    compared_with: 3
+    look_for:
+      en: whether the four greys look distinct and even; on some panels the maker uses the panel's own grey waveform, here a fixed one is loaded.
+      de: ob die vier Grautöne gut unterscheidbar und gleichmäßig sind; bei manchen Panels nutzt der Hersteller die eigene Grau-Ansteuerung des Panels, hier wird eine feste geladen.
+  - switch: BOARD_IO_EXPANDER_CH32V003
+    names: [CH32V003]
+    compared_with: 4
+    look_for:
+      en: how bright the backlight is right after power-on, and whether the expander lines no board file names may stay low.
+      de: wie hell die Hintergrundbeleuchtung direkt nach dem Einschalten ist und ob die Leitungen des Expanders, die keine Platinendatei nennt, low bleiben dürfen.
+  - switch: BOARD_IO_EXPANDER_MCP23017
+    names: [MCP23017]
+    compared_with: 3
+    look_for:
+      en: whether both expanders answer on the I2C bus and whether the three touchpads react.
+      de: ob beide Port-Expander auf dem I2C-Bus antworten und ob die drei Touch-Tasten reagieren.
+  - switch: BOARD_IO_EXPANDER_M5STACK
+    names: [M5IOE1, M5PM1]
+    compared_with: 2
+    look_for:
+      en: whether the M5IOE1 answers in time after power-on, and whether the PaperMono's screen gets power without its M5PM1 supply rails being set.
+      de: ob der M5IOE1 nach dem Einschalten rechtzeitig antwortet und ob der Bildschirm des PaperMono Strom bekommt, ohne dass die Versorgungen seines M5PM1 gesetzt werden.
+  - switch: BOARD_IO_EXPANDER_PCAL6416
+    names: [PCAL6416, TCA6416]
+    compared_with: 3
+    look_for:
+      en: whether the expanders answer on the I2C bus, so the screen powers up.
+      de: ob die Port-Expander auf dem I2C-Bus antworten, sodass der Bildschirm Strom bekommt.
+  - switch: BOARD_IO_EXPANDER_STC8H1K28
+    names: [STC8H1K28, STC8H1K28_V12, STC8H1K28_V13]
+    compared_with: 3
+    look_for:
+      en: whether a V1.2 board dims in the right order, whether touch starts reliably after the helper releases its reset, and whether the helper answers without a wait after power-on.
+      de: ob eine Platine V1.2 in der richtigen Reihenfolge dimmt, ob die Touch-Erkennung nach dem Freigeben durch den Helfer zuverlässig startet und ob der Helfer ohne Wartezeit nach dem Einschalten antwortet.
+  - switch: BOARD_IO_DRIVER_SSD1683_CASCADE
+    names: [SSD1683 cascade]
+    compared_with: 2
+    look_for:
+      en: whether the picture stands upright, whether a line shows where the two halves meet, and how long a full and a partial refresh take.
+      de: ob das Bild richtig herum steht, ob in der Mitte ein Streifen zu sehen ist, wo die beiden Hälften aneinanderstoßen, und wie lange ein volles und ein teilweises Neuzeichnen dauert.
+  - switch: BOARD_IO_DRIVER_JD79676
+    names: [JD79676]
+    compared_with: 3
+    look_for:
+      en: whether black, white, yellow and red each show as that colour, whether the picture is cut off or shifted at one long edge, and how long a refresh takes.
+      de: ob Schwarz, Weiß, Gelb und Rot jeweils als diese Farbe erscheinen, ob das Bild an einer langen Seite abgeschnitten oder verschoben ist und wie lange ein Neuzeichnen dauert.
+  - switch: BOARD_IO_DRIVER_IT8951
+    names: [IT8951]
+    compared_with: 5
+    look_for:
+      en: whether the picture is mirrored left to right, whether black is deep and even, and how long a full and a partial refresh take.
+      de: ob das Bild seitenverkehrt ist, ob Schwarz satt und gleichmäßig ist und wie lange ein volles und ein teilweises Neuzeichnen dauert.
+  - switch: BOARD_IO_DRIVER_EPD_COLOUR
+    names: [ED2208, T133A01, UC8159, SPD1656]
+    compared_with: 5
+    look_for:
+      en: whether every ink shows as its own colour, whether the picture stands upright and is not mirrored, and how long a refresh takes.
+      de: ob jede Farbe als sie selbst erscheint, ob das Bild richtig herum steht und nicht gespiegelt ist und wie lange ein Neuzeichnen dauert.

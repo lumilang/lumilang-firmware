@@ -12,10 +12,10 @@
  * image without the buzzer compiles the reader it always had. */
 typedef board_io_out_kind_t member_kind_t;
 #define MEMBER_KIND(entry) ((entry)->kind)
-#define MEMBER_IS_LED(kind) ((kind) == BOARD_IO_OUT_RGB)
+#define MEMBER_IS_LED(kind) BOARD_IO_OUT_IS_LED(kind)
 #else
 typedef bool member_kind_t;
-#define MEMBER_KIND(entry) ((entry)->kind == BOARD_IO_OUT_RGB)
+#define MEMBER_KIND(entry) BOARD_IO_OUT_IS_LED((entry)->kind)
 #define MEMBER_IS_LED(kind) (kind)
 #endif
 
@@ -56,11 +56,17 @@ static panel_outputs_state_t state_dark(void)
     return (panel_outputs_state_t) {.on = false, .red = COLOUR_MAX, .green = COLOUR_MAX, .blue = COLOUR_MAX, .brightness = COLOUR_MAX};
 }
 
+/* One colour at the state's brightness, 0..COLOUR_MAX; 0 while the LED is off. */
+static unsigned colour_of(const panel_outputs_state_t *state, int slot)
+{
+    unsigned colour = slot == 0 ? state->red : slot == 1 ? state->green : state->blue;
+    return state->on ? (colour * state->brightness + COLOUR_MAX / 2) / COLOUR_MAX : 0;
+}
+
 /* LEDC duty 0..PWM_FULL for one colour at the entry's active level: a pin that is on at a low level takes the complement. */
 static uint32_t duty_of(const board_io_out_t *entry, const panel_outputs_state_t *state, int slot)
 {
-    unsigned colour = slot == 0 ? state->red : slot == 1 ? state->green : state->blue;
-    unsigned value = state->on ? (colour * state->brightness + COLOUR_MAX / 2) / COLOUR_MAX : 0;
+    unsigned value = colour_of(state, slot);
     unsigned active = value == COLOUR_MAX ? PANEL_OUTPUTS_PWM_FULL : value;
     return entry->level ? active : PANEL_OUTPUTS_PWM_FULL - active;
 }
@@ -70,7 +76,7 @@ static int relay_level(const board_io_out_t *entry, const panel_outputs_state_t 
     return state->on == (entry->level == 1) ? 1 : 0;
 }
 
-/* The pins show the output's state: a relay's level, an RGB LED's three duties, a buzzer's tone. `first` is the first drive:
+/* The pins show the output's state: a relay's level, an RGB LED's three duties, a WS2812's colour, a buzzer's tone. `first` is the first drive:
  * each level is set while its pin is still an input, then the pin turns to an output (or a PWM channel takes it). */
 static void pins_drive(const panel_outputs_t *outputs, const panel_outputs_output_t *output, bool first)
 {
@@ -78,6 +84,16 @@ static void pins_drive(const panel_outputs_t *outputs, const panel_outputs_outpu
 #if BOARD_IO_OUT_BUZZER_LINKED
     if (output->entry.kind == BOARD_IO_OUT_BUZZER) {
         io->sound(io->context, output->entry.pins[0], output->entry.level, output->state.on ? output->frequency : 0);
+        return;
+    }
+#endif
+#if BOARD_IO_OUT_WS2812_LINKED
+    if (output->entry.kind == BOARD_IO_OUT_PIXEL) {
+        uint8_t colour[PWM_CHANNELS_PER_LED];
+        for (int slot = 0; slot < PWM_CHANNELS_PER_LED; slot++) {
+            colour[slot] = (uint8_t) colour_of(&output->state, slot);
+        }
+        io->pixel_show(io->context, output->entry.pins[0], colour);
         return;
     }
 #endif
@@ -568,9 +584,9 @@ static const char *why_word(const panel_outputs_output_t *output)
 }
 
 #if BOARD_IO_OUT_BUZZER_LINKED
-#define KIND_WORD(entry) ((entry)->kind == BOARD_IO_OUT_BUZZER ? "buzzer" : (entry)->kind == BOARD_IO_OUT_RGB ? "rgb" : "relay")
+#define KIND_WORD(entry) ((entry)->kind == BOARD_IO_OUT_BUZZER ? "buzzer" : BOARD_IO_OUT_IS_LED((entry)->kind) ? "rgb" : "relay")
 #else
-#define KIND_WORD(entry) ((entry)->kind == BOARD_IO_OUT_RGB ? "rgb" : "relay")
+#define KIND_WORD(entry) (BOARD_IO_OUT_IS_LED((entry)->kind) ? "rgb" : "relay")
 #endif
 
 int panel_outputs_report(const panel_outputs_t *outputs, char *out, size_t size)
@@ -586,7 +602,7 @@ int panel_outputs_report(const panel_outputs_t *outputs, char *out, size_t size)
         const panel_outputs_state_t *state = &output->state;
         PUT("%s\"%s\":{\"k\":\"%s\",\"on\":%s", index ? "," : "", output->name,
             KIND_WORD(&output->entry), state->on ? "true" : "false");
-        if (output->entry.kind == BOARD_IO_OUT_RGB) {
+        if (BOARD_IO_OUT_IS_LED(output->entry.kind)) {
             PUT(",\"rgb\":[%u,%u,%u],\"br\":%u", state->red, state->green, state->blue, state->brightness);
         }
         PUT(",\"boot\":\"%s\",\"start\":\"%s\"", board_io_out_boot_word(output->entry.boot), start_word(output));

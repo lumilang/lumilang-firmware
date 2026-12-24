@@ -93,6 +93,25 @@ static void buzzer_fields(void)
     }
 }
 
+/* @req HW-172: a WS2812 takes one data pin and no level, and counts as the line's one LED. */
+static void pixel_fields(void)
+{
+    board_io_out_t entries[BOARD_IO_OUT_MAX];
+    checks++;
+    if (board_io_out_parse("relay:40:1,ws2812:26:restore", entries) != 2 || entries[1].kind != BOARD_IO_OUT_PIXEL
+        || entries[1].pin_count != 1 || entries[1].pins[0] != 26 || entries[1].level != 1 || entries[1].boot != BOARD_IO_OUT_BOOT_RESTORE) {
+        failures++;
+        printf("FAIL the WS2812 of relay:40:1,ws2812:26:restore\n");
+    }
+    char name[BOARD_IO_OUT_NAME];
+    board_io_out_name(entries, 1, name);
+    checks++;
+    if (strcmp(name, "led")) {
+        failures++;
+        printf("FAIL a WS2812 is named %s, wanted led\n", name);
+    }
+}
+
 static void names(void)
 {
     board_io_out_t entries[BOARD_IO_OUT_MAX];
@@ -130,6 +149,18 @@ int main(void)
     expect_refused("buzzer:45:1,buzzer:46:1");                              /* two buzzers */
     expect_refused("buzzer:45:1,relay:45:1");                               /* its pin twice */
     expect_refused("BUZZER:45:1");
+    expect_ok("ws2812:26", 1, 0);
+    expect_ok("ws2812:42:on,relay:40:1", 2, 0);
+    expect_ok("ws2812:0:later", 1, 1);
+    expect_refused("ws2812");                                               /* a WS2812 with no pin */
+    expect_refused("ws2812:");
+    expect_refused("ws2812:26:1:on");                                       /* a level it does not take */
+    expect_refused("ws2812:49");
+    expect_refused("ws2812:026");
+    expect_refused("ws2812:26,rgb:4:16:17:0");                              /* two LEDs */
+    expect_refused("ws2812:26,ws2812:27");
+    expect_refused("ws2812:26,relay:26:1");                                 /* its pin twice */
+    expect_refused("WS2812:26");
     expect_refused("relay:1:1,relay:2:1,relay:3:1,relay:4:1,relay:5:1");   /* a fifth entry */
     expect_refused("relay:4:1,rgb:4:16:17:0");                              /* a pin twice across entries */
     expect_refused("rgb:4:4:17:0");                                         /* and within one */
@@ -160,6 +191,7 @@ int main(void)
     expect_refused("relay:4:1 ");
     fields();
     buzzer_fields();
+    pixel_fields();
     names();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;

@@ -389,7 +389,7 @@ static const board_io_panel_driver_t *choose_driver(const char *controller, prob
     return driver;
 }
 
-/* @req HW-98. The map's controller is an SSD1683 or UC8179: it draws one refreshed picture and has no lamp. */
+/* @req HW-98. The map's controller is an SSD1683, UC8179 or IT8951: it draws one refreshed picture and has no lamp. */
 bool probe_epaper_map(const lamp_map_t *map)
 {
     const board_io_panel_driver_t *driver = board_io_panel_driver(board_io_panel_kind(map->controller));
@@ -785,6 +785,7 @@ static bool dsi_panel_up(const probe_board_t *board)
         s_io = NULL;
         return false;
     }
+    dsi.controller = board_io_dsi_driven_controller();   /* HW-90: the glass's own where it named another */
     s_dsi = true;
     s_sync_draw = true;
     panel_now_up(board, (board_io_flip_t) {0});   /* board_io_dsi_open takes no flip: the marks stay in the glass's own frame */
@@ -870,6 +871,18 @@ static bool bring_up_refused(const probe_board_t *b)
     return false;
 }
 
+/* @req HW-251. The ladder's clock, at most a colour e-paper's vendor clock (the Inkplate 6COLOR's UC8159 runs at 2 MHz), as the
+ * panel drives it. */
+static int spi_clock_hz(const probe_board_t *board)
+{
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    return epd_colour_clock_hz(board->id, board->controller, s_pclk_hz);
+#else
+    (void) board;
+    return s_pclk_hz;
+#endif
+}
+
 /* The controller's driver on s_io, reset, initialised, oriented and lit. The swap goes in
  * before any pixel: addressing a portrait-native window as landscape puts every column past
  * its end, which looks like a dead data bus and is not one. False, said, with the bus down. */
@@ -878,6 +891,16 @@ static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t 
     s_epd_board = (driver->buses & BOARD_IO_BUS_EPD) ? board : NULL;
     board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI,
                                   .width = board->width, .height = board->height};
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR   /* @req HW-251 */
+    args.board = board->id;
+    args.controller = board->controller;
+    args.cs_gpio = board->bus == BUS_SPI ? lcd_pin(board->sig[3]) : -1;
+    args.dc_gpio = board->bus == BUS_SPI ? lcd_pin(board->sig[4]) : -1;
+    args.pclk_hz = spi_clock_hz(board);
+#endif
+#if BOARD_IO_WITH_SSD1677
+    args.ssd1677_part = board_io_ssd1677_part(board->controller);
+#endif
     if (driver->create(&args, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
         probe_panel_down();
@@ -1068,11 +1091,14 @@ bool probe_panel_up(const probe_board_t *b)
         board_io_spi_io_t io_cfg = {
             .cs = lcd_pin(b->sig[3]),
             .dc = lcd_pin(b->sig[4]),
-            .pclk_hz = s_pclk_hz,
+            .pclk_hz = spi_clock_hz(b),
             .queue_depth = 4,
+#if BOARD_IO_WITH_IT8951
+            .command_bits = board_io_spi_command_bits(driver->kind),   /* @req HW-241 */
+#endif
             .on_done = on_trans_done,
 #if BOARD_IO_WITH_SSD1677
-            .read_back = board_io_spi_io_reads_back(driver->kind),
+            .read_back = board_io_spi_io_reads_back(driver->kind, b->controller),
 #endif
         };
         if (!s_flushed) {
@@ -1836,7 +1862,7 @@ void probe_display_id(const lamp_map_t *map)
 /* @req HW-98. ---- e-paper: one picture, one refresh ---- */
 #define EPD_REFRESH_MAX 3
 #define EPD_SQUARE      48        /* probe_mark_corner()'s */
-#define EPD_WAIT_MS     12000     /* the driver's BUSY cap is 10 s */
+#define EPD_WAIT_MARGIN_MS 2000   /* past the driver's BUSY cap, which hands the frame back itself */
 
 static int s_epd_refreshes;
 static SemaphoreHandle_t s_epd_done;
@@ -1850,7 +1876,7 @@ int probe_epd_refreshes(void)
 bool probe_epd_may_draw(const char *id, const char *pattern)
 {
     bool known = !strcmp(pattern, "corner") || !strcmp(pattern, "corners") || !strcmp(pattern, "bars") || !strcmp(pattern, "stripes") || !strcmp(pattern, "letter");
-    const char *why = !known ? "an e-paper draws corner, corners, bars, stripes or letter in black and white"
+    const char *why = !known ? "an e-paper draws corner, corners, bars, stripes or letter in black and white (bars in every ink on a colour glass)"
                              : s_epd_refreshes >= EPD_REFRESH_MAX ? "this session's 3 e-paper refreshes are spent: each wears the glass" : NULL;
     if (why) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"refreshes\":%d,\"msg\":\"%s\"}", id, s_epd_refreshes, why);
@@ -1874,32 +1900,61 @@ static bool epd_white(const char *pattern, int x, int y, int width, int height)
     return top_left || (!strcmp(pattern, "corners") && x >= width - EPD_SQUARE && y >= height - EPD_SQUARE);
 }
 
+/* @req HW-251. A colour glass's ink at a pixel: bars run through every ink it shows, left to right; the rest is black on white. */
+static uint8_t epd_ink(const char *pattern, unsigned inks, int x, int y, int width, int height)
+{
+    if (strcmp(pattern, "bars")) {
+        return epd_white(pattern, x, y, width, height) ? EPD_COLOUR_WHITE : EPD_COLOUR_BLACK;
+    }
+    int count = __builtin_popcount(inks), bar = x * count / width;
+    for (int ink = 0; ink < EPD_COLOUR_INKS; ink++) {
+        if ((inks >> ink & 1) && bar-- == 0) {
+            return (uint8_t) ink;
+        }
+    }
+    return EPD_COLOUR_WHITE;
+}
+
+/* 1 or 2 bits a pixel, a white pixel's low bit set, MSB first; or 4 bpp inks, left pixel high (HW-251). */
+static void epd_fill(uint8_t *frame, size_t bytes, const char *pattern, unsigned inks, int bits, int width, int height)
+{
+    size_t row_bytes = (size_t) width * (size_t) bits / 8;
+    memset(frame, 0, bytes);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            if (inks) {
+                frame[(size_t) y * row_bytes + (size_t) (x / 2)] |= (uint8_t) (epd_ink(pattern, inks, x, y, width, height) << (x % 2 ? 0 : 4));
+            } else {
+                int bit = x * bits;
+                frame[(size_t) y * row_bytes + (size_t) (bit / 8)] |= (uint8_t) (epd_white(pattern, x, y, width, height) << (7 - bit % 8 - (bits - 1)));
+            }
+        }
+    }
+}
+
 static void epd_done(void *context)
 {
     (void) context;
     xSemaphoreGive(s_epd_done);
 }
 
-/* The panel is up. One frame, one full refresh, BUSY waited out for at most EPD_WAIT_MS, then the controller to sleep. */
+/* The panel is up. One frame, one full refresh, BUSY waited out for at most the driver's cap and a margin, then the controller to sleep. */
 probe_epd_t probe_epd_draw(const char *pattern)
 {
     if (!panel_drawable()) {
         return PROBE_EPD_NONE;
     }
     int width = s_up->width, height = s_up->height;
-    size_t bytes = (size_t) width / 8 * (size_t) height;
+    unsigned inks = epd_panel_inks(s_panel);
+    int bits = inks ? 4 : epd_panel_pixel_bits(s_panel);   /* @req HW-228: 2 on a four-colour JD79676, white 01 and black 00 */
+    size_t bytes = (size_t) width * (size_t) bits / 8 * (size_t) height;
     uint8_t *frame = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
     if (!frame) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"no memory for the %u-byte e-paper frame\",\"largest_free\":%u}", (unsigned) bytes,
                     (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         return PROBE_EPD_NONE;
     }
-    memset(frame, 0, bytes);
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            frame[(size_t) y * (size_t) (width / 8) + (size_t) (x / 8)] |= (uint8_t) (epd_white(pattern, x, y, width, height) << (7 - x % 8));
-        }
-    }
+    epd_fill(frame, bytes, pattern, inks, bits, width, height);
     s_epd_done = s_epd_done ? s_epd_done : xSemaphoreCreateBinary();
     if (!s_epd_done) {
         free(frame);
@@ -1909,7 +1964,7 @@ probe_epd_t probe_epd_draw(const char *pattern)
     epd_panel_on_done(s_panel, epd_done, NULL);
     s_epd_refreshes++;
     bool settled = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, width, height, frame) == ESP_OK
-                   && xSemaphoreTake(s_epd_done, pdMS_TO_TICKS(EPD_WAIT_MS)) == pdTRUE && !epd_panel_busy(s_panel);
+                   && xSemaphoreTake(s_epd_done, pdMS_TO_TICKS(epd_panel_cap_ms(s_panel) + EPD_WAIT_MARGIN_MS)) == pdTRUE && !epd_panel_busy(s_panel);
     free(frame);
     if (settled) {
         esp_lcd_panel_disp_on_off(s_panel, false);

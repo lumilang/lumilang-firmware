@@ -1,4 +1,4 @@
-/* @req AUD-1. Audio bench: tone, chime, microphone levels, mute; logs levels only, built by hand, in no default image. */
+/* @req AUD-1 @req AUD-9. Audio bench: tone, chime, microphone levels, mute; logs levels only, built by hand, in no default image. */
 #include <math.h>
 #include <stdlib.h>
 
@@ -44,7 +44,14 @@ void app_main(void)
     board_audio_play_tone(audio, 440, 800, CONFIG_BENCH_VOLUME);
     ESP_LOGI(TAG, "chime");
     board_audio_play_chime(audio, CONFIG_BENCH_VOLUME);
-    if (board_audio_capture_start(audio) != ESP_OK) {
+    esp_err_t started = board_audio_capture_start(audio);
+    if (started == ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGI(TAG, "no microphones on this board");
+        board_audio_close(audio);
+        ESP_LOGI(TAG, "done");
+        return;
+    }
+    if (started != ESP_OK) {
         ESP_LOGE(TAG, "capture did not start");
         return;
     }

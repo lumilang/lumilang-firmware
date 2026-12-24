@@ -1,4 +1,4 @@
-/* @req AUD-1. board_audio on ESP-IDF: I2C through board_io's bus lease, I2S channels from the wiring's pins, the amplifier on an expander pin or a GPIO. */
+/* @req AUD-1 @req AUD-9. board_audio on ESP-IDF: I2C through board_io's bus lease, I2S channels from the wiring's pins or the chip's DAC, the amplifier on an expander pin or a GPIO. */
 #pragma once
 
 #include "board_audio.h"

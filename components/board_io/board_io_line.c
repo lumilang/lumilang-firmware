@@ -336,6 +336,7 @@ static void read_words(board_io_line_t *line)
 }
 
 #define ENTRY_PINS_MAX (BOARD_IO_OUT_MAX * 3 + BOARD_IO_WAKE_MAX)
+_Static_assert(BOARD_IO_PART_MAX * BOARD_IO_PART_PINS <= ENTRY_PINS_MAX, "a part's interrupt, own bus pair and rail, for every entry");
 
 /* The GPIOs an `out=`, `wake=`, `part=` or battery value names, already parsed whole: how many, or -1 for any other kind. */
 static int entry_pins(kind_t kind, const char *value, int pins[ENTRY_PINS_MAX])
@@ -354,7 +355,9 @@ static int entry_pins(kind_t kind, const char *value, int pins[ENTRY_PINS_MAX])
     } else if (kind == KIND_PARTS) {
         board_io_part_t entries[BOARD_IO_PART_MAX];
         for (int entry = 0, parts = board_io_part_parse(value, entries); entry < parts; entry++) {
-            if (entries[entry].interrupt >= 0) pins[count++] = entries[entry].interrupt;
+            for (int pin = 0; pin < BOARD_IO_PART_PINS; pin++) {
+                if (entries[entry].pins[pin] >= 0) pins[count++] = entries[entry].pins[pin];
+            }
         }
     } else if (kind == KIND_SENSE) {
         board_io_sense_t facts[BOARD_IO_SENSE_FACTS];

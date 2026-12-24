@@ -675,8 +675,12 @@ MUTATIONS = {
             (OTA, "    } else if (!updating && s_phase == SHOWN) {\n        fail();",
              "    } else if (!updating && s_phase != FAILED) {\n        if (s_phase == IDLE) clear();\n        fail();")]),
         ("a stalled update fails", "two minutes without progress is a failure", [
-            (OTA, "        if (now_ms() - atomic_load(&s_heard_ms) > STALL_MS) ota_screen_failed(",
-             "        if (0) ota_screen_failed(")]),
+            (OTA, "        if ((int32_t) (now_ms() - heard) > STALL_MS) ota_screen_failed(",
+             "        if (0 && heard) ota_screen_failed(")]),
+        ("progress read after the clock is no stall", "progress that lands while the service reads the clock", [
+            (OTA, "        if ((int32_t) (now_ms() - heard) > STALL_MS) ota_screen_failed(",
+             "        uint32_t now = now_ms();\n        heard = atomic_load(&s_heard_ms);\n"
+             "        if (now - heard > STALL_MS) ota_screen_failed(")]),
         ("a store version clears once", "a store version clears once unasked", [
             (OTA, "    return asked || !again;", "    return asked || again;")]),
     ],

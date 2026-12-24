@@ -264,7 +264,7 @@ static const char PAGE[] =
     "server.value=m.uri.replace('://','://'+m.id+':'+encodeURIComponent(m.pass||prompt('Broker password')||'')+'@')+(t.claim?'#'+t.claim:'')}catch(e){}\">"
     "<label>Network</label><input name=ssid autofocus>"
     "<label>Password</label><input name=pass type=password>"
-    "<label>Server or install link (optional)</label><input name=server autocapitalize=off placeholder='mqtt://login:password@address:1883'>"
+    "<label>Server or install link (optional)</label><input name=server autocapitalize=off placeholder='Broker address, port 1883'>"
     "<button>Connect</button></form>";
 
 static esp_err_t get_root(httpd_req_t *r)
@@ -329,7 +329,7 @@ static esp_err_t post_save(httpd_req_t *r)
     }
     if (server && server[0] && (!percent_decode(server) || !cap_mqtt_server_line_keep || !cap_mqtt_server_line_keep(server))) {
         free(body);
-        return httpd_resp_send(r, "<p>The server line needs a login: mqtt://login:password@address. "
+        return httpd_resp_send(r, "<p>The server line needs the broker's login, password, address and port. "
                                   "<a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
     }
     panel_wifi_store(ssid, pass);

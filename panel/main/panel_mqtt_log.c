@@ -345,6 +345,9 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
          * the last one ended rather than papering over the hole. @req DEV-14 */
         if (panel_ota_mqtt_available()) {
             esp_mqtt_client_subscribe(s_cli, panel_ota_mqtt_filter(), 1);
+#if PANEL_OTA_RECEIVE
+            panel_ota_mqtt_connected();   /* after the subscribe, so the push it asks for is heard */
+#endif
         }
         /* Same shape, one topic subtree over: disp/<id>/dn/plug/+ for a
          * plugin module instead of a whole image. QoS 1 for the same reason

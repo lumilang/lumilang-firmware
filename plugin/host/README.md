@@ -134,7 +134,7 @@ fastest:
 
 - **The OS screens are graded at five geometries and one density.** `harness.py
   os` takes `--size` and `--shape` and has no `--dpi`, so every dump says 150
-  dpi — while the 466x466 panel is 461 and the 240x240 round one is 188. The
+  dpi — while the 466x466 panel is 326 and the 240x240 round one is 188. The
   rules that do not convert millimetres (TOUCH-13's corners, UI-11's contrast)
   are graded correctly; every rule that does (TOUCH-16, the target-size rules
   in section 13) is being graded against a density no panel in the table has.

@@ -1,11 +1,12 @@
 #pragma once
-/* AHT20 frame maths: the 7-byte reading (status, 20-bit RH, 20-bit T, CRC-8) to centi-units. No bus, no float. @req DEV-32 */
+/* AHT20 and AHT30 frame maths: the 7-byte reading (status, 20-bit RH, 20-bit T, CRC-8) to centi-units; both chips send the same
+ * frame. No bus, no float. @req DEV-32 @req DEV-67 */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define AHT20_BUSY       0x80   /* status bit 7: conversion running, the frame is not a reading */
-#define AHT20_CALIBRATED 0x08   /* status bit 3: set once the factory calibration is loaded */
+#define AHT20_READY      0x18   /* status bits 4 and 3: both set once the chip is ready to measure (AHT20 V1.0.03 section 7.4) */
 
 /* CRC-8, polynomial 0x31, start 0xFF, no reflection or final xor. */
 static inline uint8_t aht20_crc8(const uint8_t *p, size_t n)

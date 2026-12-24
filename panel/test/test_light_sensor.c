@@ -1,9 +1,10 @@
-/* @req DEV-51 @req HW-172. The VEML7700 reading against counts worked out by hand from Vishay's 84286 (register map) and
+/* @req DEV-51 @req HW-172 @req DEV-67. The VEML7700 reading against counts worked out by hand from Vishay's 84286 (register map) and
  * 84323 (resolution a count at 100 ms: x2 0.0336, x1 0.0672, x1/4 0.2688, x1/8 0.5376 lx; the correction above 1000 lx),
  * never from the code under test, and the integer conversion against the datasheet's formula in double over every raw
- * count; the gain stepping, a dead sensor going quiet, and up/env's object.
+ * count; the gain stepping, a dead sensor going quiet, and the driver's reading in up/env's object.
  *
- *     cc -Wall -Wextra -Werror -o test_light_sensor test_light_sensor.c ../main/light_sensor.c -I../main
+ *     cc -Wall -Wextra -Werror -o test_light_sensor test_light_sensor.c ../main/light_sensor.c ../components/reading/reading.c -I../components/reading/include -I../main \
+ *        -I../../components/board_io/include
  */
 #include <stdio.h>
 #include <string.h>
@@ -34,18 +35,19 @@ typedef struct {
     int failing, failing_writes;
 } chip_t;
 
-static bool chip_read(void *context, uint8_t register_index, uint16_t *value)
+/* i2c_part.c's words, answered by the chip handed over as the part. */
+bool i2c_part_read_word(void *part, uint8_t register_index, uint16_t *value)
 {
-    chip_t *chip = context;
+    chip_t *chip = part;
     bool answers = chip->failing == 0 && register_index < 8;
     if (chip->failing > 0) chip->failing--;
     if (answers) *value = chip->registers[register_index];
     return answers;
 }
 
-static bool chip_write(void *context, uint8_t register_index, uint16_t value)
+bool i2c_part_write_word(void *part, uint8_t register_index, uint16_t value)
 {
-    chip_t *chip = context;
+    chip_t *chip = part;
     bool takes = chip->failing_writes == 0 && register_index < 8;
     if (chip->failing_writes > 0) chip->failing_writes--;
     if (takes) chip->registers[register_index] = value;
@@ -111,56 +113,65 @@ static void test_gain_steps(void)
 static void test_start_and_sample(void)
 {
     chip_t chip = { .registers = { [LIGHT_SENSOR_REGISTER_IDENTITY] = 0xC481, [LIGHT_SENSOR_REGISTER_LIGHT] = 1000 } };
-    light_sensor_io_t io = { &chip, chip_read, chip_write };
     light_sensor_t sensor;
 
-    ok(light_sensor_start(&sensor, &io) && sensor.started, "the VEML7700 answering 0x81 starts");
+    ok(light_sensor_start(&sensor, &chip), "the VEML7700 answering 0x81 starts");
     ok(CONFIGURATION(chip) == 0x1800, "at x1/4, powered on");
-    ok(!light_sensor_sample(&sensor, &io) && sensor.centilux == LIGHT_SENSOR_NONE, "the first count, integrated while it started, is dropped");
-    ok(light_sensor_sample(&sensor, &io) && sensor.centilux == 26880, "1000 counts read 268.80 lx");
+    ok(!light_sensor_sample(&sensor, &chip) && sensor.centilux == LIGHT_SENSOR_NONE, "the first count, integrated while it started, is dropped");
+    ok(light_sensor_sample(&sensor, &chip) && sensor.centilux == 26880, "1000 counts read 268.80 lx");
 
     COUNT(chip) = 20000;
-    ok(light_sensor_sample(&sensor, &io) && near(sensor.centilux, 678645), "20000 counts at x1/4 (5376 lx) read 6786.45 lx before the step");
-    uint32_t reading = sensor.centilux;
+    ok(light_sensor_sample(&sensor, &chip) && near(sensor.centilux, 678645), "20000 counts at x1/4 (5376 lx) read 6786.45 lx before the step");
+    int32_t reading = sensor.centilux;
     ok(CONFIGURATION(chip) == 0x1000, "and the gain steps to x1/8");
     COUNT(chip) = 9999;
-    ok(light_sensor_sample(&sensor, &io) && sensor.centilux == reading, "the count integrated across the step is dropped, the reading kept");
+    ok(light_sensor_sample(&sensor, &chip) && sensor.centilux == reading, "the count integrated across the step is dropped, the reading kept");
     COUNT(chip) = 10000;
-    ok(light_sensor_sample(&sensor, &io) && sensor.centilux == reading, "the next count reads at x1/8");
+    ok(light_sensor_sample(&sensor, &chip) && sensor.centilux == reading, "the next count reads at x1/8");
 
     chip.failing = 1;
-    ok(light_sensor_sample(&sensor, &io) && sensor.centilux == reading, "one failed read keeps the reading");
+    ok(light_sensor_sample(&sensor, &chip) && sensor.centilux == reading, "one failed read keeps the reading");
     chip.failing = 2;
-    light_sensor_sample(&sensor, &io);
-    ok(!light_sensor_sample(&sensor, &io) && sensor.centilux == LIGHT_SENSOR_NONE, "two in a row drop it");
+    light_sensor_sample(&sensor, &chip);
+    ok(!light_sensor_sample(&sensor, &chip) && sensor.centilux == LIGHT_SENSOR_NONE, "two in a row drop it");
 }
 
 static void test_refusals(void)
 {
     chip_t chip = { .registers = { [LIGHT_SENSOR_REGISTER_LIGHT] = 1000 } };
-    light_sensor_io_t io = { &chip, chip_read, chip_write };
     light_sensor_t sensor;
-    ok(!light_sensor_start(&sensor, &io) && !sensor.started, "another identity does not start");
-    ok(!light_sensor_sample(&sensor, &io), "and is never sampled");
+    ok(!light_sensor_start(&sensor, &chip), "another identity does not start");
     IDENTITY(chip) = 0xC481;
     chip.failing = 1;
-    ok(!light_sensor_start(&sensor, &io), "no answer does not start");
+    ok(!light_sensor_start(&sensor, &chip), "no answer does not start");
     chip.failing_writes = 1;
-    ok(!light_sensor_start(&sensor, &io), "a refused configuration does not start");
+    ok(!light_sensor_start(&sensor, &chip), "a refused configuration does not start");
 }
 
-static void test_env_json(void)
+/* @req DEV-67: the driver as sensor_attach.c steps it, its lux in up/env's object. */
+static void test_driver(void)
 {
-    char out[96];
-    strcpy(out, "{\"temp_c\":22.41,\"rh\":41.20}");
-    ok(light_sensor_env_json(out, sizeof out, true, 26880) && !strcmp(out, "{\"temp_c\":22.41,\"rh\":41.20,\"lux\":268.80}"), "climate and light in one object");
-    ok(light_sensor_env_json(out, sizeof out, false, 336) && !strcmp(out, "{\"lux\":3.36}"), "light alone");
-    strcpy(out, "{\"temp_c\":22.41,\"rh\":41.20}");
-    ok(light_sensor_env_json(out, sizeof out, true, LIGHT_SENSOR_NONE) && !strcmp(out, "{\"temp_c\":22.41,\"rh\":41.20}"), "climate alone, unchanged");
-    ok(!light_sensor_env_json(out, sizeof out, false, LIGHT_SENSOR_NONE), "neither: nothing to publish");
-    ok(!light_sensor_env_json(out, 12, false, 12000000), "a buffer too short refuses");
-    strcpy(out, "{\"temp_c\":22.41,\"rh\":41.20}");
-    ok(!light_sensor_env_json(out, 40, true, 26880), "and so does one the climate fills");
+    chip_t chip = { .registers = { [LIGHT_SENSOR_REGISTER_IDENTITY] = 0xC481, [LIGHT_SENSOR_REGISTER_LIGHT] = 1000 } };
+    sensor_part_t part = { &chip, { reading_claim(&READING_ILLUMINANCE), NULL } };
+    light_sensor_t state;
+    char out[64];
+    ok(LIGHT_SENSOR_DRIVER.chip == BOARD_IO_PART_VEML7700 && !LIGHT_SENSOR_DRIVER.kinds[1]
+           && LIGHT_SENSOR_DRIVER.kinds[0] == &READING_ILLUMINANCE && LIGHT_SENSOR_DRIVER.state_size == sizeof state, "the driver's row");
+    ok(LIGHT_SENSOR_DRIVER.open(&part, &state), "opens a VEML7700");
+    ok(LIGHT_SENSOR_DRIVER.step(&part, &state) == 2000 && !reading_env_json(out, sizeof out), "the first count is dropped: nothing to publish");
+    ok(LIGHT_SENSOR_DRIVER.step(&part, &state) == 2000 && reading_env_json(out, sizeof out) && !strcmp(out, "{\"lux\":268.80}"), "then lux alone");
+    chip.failing = 2;
+    LIGHT_SENSOR_DRIVER.step(&part, &state);
+    LIGHT_SENSOR_DRIVER.step(&part, &state);
+    ok(reading_env_json(out, sizeof out) && !strcmp(out, "{}"), "a dead sensor's lux leaves up/env");
+    COUNT(chip) = 65535;
+    CONFIGURATION(chip) = 0;
+    state.gain_step = 3;
+    LIGHT_SENSOR_DRIVER.step(&part, &state);
+    ok(reading_env_json(out, sizeof out) && !strcmp(out, "{\"lux\":120000.00}"), "the brightest reading is written whole");
+    reading_release(part.readings[0]);
+    chip.registers[LIGHT_SENSOR_REGISTER_IDENTITY] = 0;
+    ok(!LIGHT_SENSOR_DRIVER.open(&part, &state), "another chip at its address does not open");
 }
 
 int main(void)
@@ -170,7 +181,7 @@ int main(void)
     test_gain_steps();
     test_start_and_sample();
     test_refusals();
-    test_env_json();
+    test_driver();
     printf("light_sensor: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

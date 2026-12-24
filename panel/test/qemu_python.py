@@ -134,12 +134,12 @@ def check(ok, what):
 class Panel:
     """qemu-system-xtensa -M esp32s3 on the merged flash, its console as lines."""
 
-    def __init__(self, flash, psram=True, icount="shift=3,sleep=off", reboot=True):
+    def __init__(self, flash, psram=True, icount="shift=3,sleep=off", reboot=True, extra=()):
         env = dict(os.environ, SDL_VIDEODRIVER="dummy")
         self.process = subprocess.Popen(
             [qemu_bin(), "-M", "esp32s3", *(["-m", "8M"] if psram else []), *(["-icount", icount] if icount else []),
              *([] if reboot else ["-no-reboot"]), "-display", "sdl", "-serial", "stdio", "-nic", "user,model=open_eth",
-             "-drive", f"file={flash},if=mtd,format=raw"],
+             "-drive", f"file={flash},if=mtd,format=raw", *extra],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1,
             errors="replace")   # the ROM prints bytes that are not UTF-8
         self.lines = queue.Queue()

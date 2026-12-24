@@ -20,7 +20,7 @@ typedef enum {
 /* The bus's word ("spi"), NULL for COUNT or beyond. */
 const char *board_io_line_bus_word(board_io_line_bus_t bus);
 
-#define BOARD_IO_CAPS_DRIVERS_MAX 16
+#define BOARD_IO_CAPS_DRIVERS_MAX (16 + BOARD_IO_WITH_JD79676 + BOARD_IO_WITH_IT8951 + BOARD_IO_WITH_EPD_COLOUR)   /* an image without those rows keeps its size */
 
 typedef struct {
     board_io_panel_kind_t kind;

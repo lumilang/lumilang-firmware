@@ -45,6 +45,7 @@ import html.parser
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -840,13 +841,24 @@ def test_an_epaper_line_carries_busy():
     lcd = {"panel": {"interface": "spi", "unverified": False, "width": 240, "height": 320, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5},
            "mcu": {"unverified": False}, "id": "x"}
     check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd) + " ")
+    support = mksite.firmware_support()
+    with tempfile.TemporaryDirectory() as scratch:
+        unready, _ = mksite.install_entry({**b, "panel": {key: value for key, value in b["panel"].items() if key != "busy"}}, [], [], Path(scratch), "1", support)
+        ready, _ = mksite.install_entry(b, [], [], Path(scratch), "1", support)
+    check("an e-paper whose line names no BUSY is not offered, and says why", unready["status"] == "unsupported" and "BUSY" in unready["why"], unready)
+    check("with its BUSY it is refused for nothing of the kind", "BUSY" not in ready.get("why", ""), ready)
+    generated = [board for board in experimental_boards.install_inputs(mksite.read_board_text, support)[0] if support.result_of(board)["epaper"]]
+    busy_absent = [board["id"] for board in generated if mksite.busy_missing(support.result_of(board), mksite.board_setup(board, unverified_ok=True) or "")]
+    check("every generated e-paper board carries the BUSY its catalogue entry states", generated and busy_absent == [], (len(generated), busy_absent))
 
 
 def test_a_diagonal_stated_in_inch_reaches_the_line():
-    """HW-11: diagonal_inch alone gives dmm = round(inch x 25.4); a stated diagonal_mm wins."""
+    """HW-11: diagonal_inch alone gives dmm = round(inch x 25.4), a round panel's sqrt(2) more; a stated diagonal_mm wins."""
     panel = {"interface": "spi", "unverified": False, "width": 240, "height": 320, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5}
     board = {"panel": panel, "mcu": {"unverified": False}, "id": "x", "diagonal_inch": 2.8}
     check("2.8 in is 71 mm", " dmm=71" in mksite.board_setup(board), mksite.board_setup(board))
+    round_board = {**board, "diagonal_inch": 1.28, "panel": {**panel, "height": 240, "shape": "round"}}
+    check("1.28 in across a round panel is 46 mm corner to corner", " dmm=46" in mksite.board_setup(round_board), mksite.board_setup(round_board))
     check("a stated diagonal_mm wins", " dmm=60" in mksite.board_setup({**board, "panel": {**panel, "diagonal_mm": 60}}))
     sized = mksite.board_setup({**board, "panel": {**panel, "width_mm": 40, "height_mm": 50}})
     check("a stated active area carries wmm and hmm, and the composer derives dmm from them (HW-11)", " wmm=40 hmm=50 dmm=64 " in sized + " ", sized)
@@ -860,6 +872,45 @@ def catalogue_lines():
     boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
     boards += experimental_boards.install_inputs(mksite.read_board_text, mksite.firmware_support())[0]
     return {board["id"]: mksite.board_setup(board, unverified_ok=True) for board in boards}
+
+
+def line_density(line):
+    """The density the panel derives from a setup line, as panel_dpi() does; None without a size."""
+    stated = {key: int(value) for key, value in (word.split("=", 1) for word in line.split()) if key in ("w", "h", "wmm", "hmm", "dmm")}
+    millimetres = math.hypot(stated["wmm"], stated["hmm"]) if stated.get("wmm") and stated.get("hmm") else stated.get("dmm")
+    return math.hypot(stated["w"], stated["h"]) / (millimetres / 25.4) if millimetres else None
+
+
+def wrong_round_densities():
+    """{id: (density of its line, width over diameter)} of the round boards whose line is off by more than whole-mm rounding."""
+    import boardgen
+    boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
+    boards += experimental_boards.install_inputs(mksite.read_board_text, mksite.firmware_support())[0]
+    checked, wrong = 0, {}
+    for board in boards:
+        panel = board.get("panel") or {}
+        area = boardgen.active_area(panel)
+        diameter = area[0] / 25.4 if area else board.get("diagonal_inch")
+        if panel.get("shape") != "round" or not diameter:
+            continue
+        checked += 1
+        density, expected = line_density(mksite.board_setup(board, unverified_ok=True)), panel["width"] / diameter
+        if density is None or abs(density - expected) > expected * 0.5 / (diameter * 25.4 - 0.5):
+            wrong[board["id"]] = (density, expected)
+    return checked, wrong
+
+
+def test_a_round_board_is_as_dense_as_width_over_diameter():
+    """@req HW-109: a round panel's stated size is its diameter, so no line may carry it as the diagonal of a square."""
+    import boardgen
+    checked, wrong = wrong_round_densities()
+    check("every round board's line gives width over diameter", checked >= 10 and not wrong, (checked, wrong))
+    fixed = boardgen.diagonal_millimetres
+    boardgen.diagonal_millimetres = lambda board: (board.get("panel") or {}).get("diagonal_mm") or (board.get("diagonal_inch") or 0) * 25.4 or None
+    try:
+        check("mutant: the diameter sent as a diagonal is caught", len(wrong_round_densities()[1]) >= 6)
+    finally:
+        boardgen.diagonal_millimetres = fixed
 
 
 def keys_of(line):
@@ -1002,6 +1053,60 @@ def test_a_new_board_of_a_class_needs_no_rule():
           mksite.chip_builds(builds))
     check("a 4 MB board file of a chip with no class waits, never the other flash size's image",
           mksite.pick_build({"mcu": {"chip": "ESP32-S2", "flash_mb": 4}}, builds) is None)
+
+
+def test_only_a_board_needing_an_untried_driver_gets_the_experimental_image():
+    """HW-274: the experimental images go to the boards whose drivers only they carry, and to no other board or list."""
+    part = [{"path": "firmware/x/panel.bin", "offset": 0}]
+    builds = [{"chipFamily": "ESP32-S3", "parts": part}, {"chipFamily": "ESP32-S3", "parts": part, "experimental": True},
+              {"chipFamily": "ESP32-S3", "parts": part, "class": "esp32s3-4mb"},
+              {"chipFamily": "ESP32-S3", "parts": part, "class": "esp32s3-4mb", "experimental": True},
+              {"chipFamily": "ESP32-C3", "parts": part, "class": "esp32c3-4mb", "experimental": True}]
+    proven, untried = {"mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, {"mcu": {"chip": "ESP32-S3", "flash_mb": 16}, "experimental_drivers": ["SSD1677"]}
+    check("a proven 16 MB board keeps the proven image", mksite.pick_build(proven, builds) == builds[0])
+    check("a 16 MB board that needs an untried driver takes the experimental 16 MB image", mksite.pick_build(untried, builds) == builds[1])
+    check("an 8 MB one takes the experimental 4 MB class",
+          mksite.pick_build({**untried, "mcu": {"chip": "ESP32-S3", "flash_mb": 8}}, builds) == builds[3])
+    check("a proven ESP32-C3 board is never handed the experimental image of its chip",
+          mksite.pick_build({"mcu": {"chip": "ESP32-C3", "flash_mb": 4}}, builds) is None)
+    check("the all-boards manifest names no experimental image", not any(x.get("experimental") for x in mksite.chip_builds(builds)))
+    with tempfile.TemporaryDirectory() as temporary:
+        for board, want in ((proven, False), (untried, True)):
+            out = mksite.board_manifests({"id": "x", **board}, builds, [], Path(temporary), "1", "pick")
+            classes = json.loads((Path(temporary) / out["manifest"]).read_text())["classes"]
+            check(f"the flash-size choices of a {'board needing an untried driver' if want else 'proven board'} are only "
+                  f"{'experimental' if want else 'proven'} images", classes and all(bool(x.get("experimental")) == want for x in classes), classes)
+    facts = mksite.untried_facts(["SSD1677"])
+    check("a driver named in experimental_drivers.yml carries its comparison count and what to look for in both languages",
+          facts["comparedWith"] >= 0 and all(facts["lookFor"][language] for language in ("en", "de")))
+    check("a board the cross-check expects to fail says so first, and another board of the driver does not",
+          all(mksite.untried_facts(["SSD1677"], "m5stack_papermono")["unlikely"][language] for language in ("en", "de"))
+          and not any(facts["unlikely"].values()))
+    check("the drivers come from the support result's experimental nodes",
+          mksite.experimental_drivers({"experimental": ["controller:SSD1677@spi"]}) == ["SSD1677"])
+    import yaml
+    rows = yaml.safe_load((ROOT / "components/board_io/experimental_drivers.yml").read_text())["drivers"]
+    for row in rows:   # an expander node marks a board as a controller node does, and each row's own facts reach it
+        name = row["names"][0]
+        drivers = mksite.experimental_drivers({"experimental": [f"expander:{name}"]})
+        check(f"a board needing the untried {name} takes the experimental image with that row's comparison count",
+              drivers == [name] and mksite.pick_build({**untried, "experimental_drivers": drivers}, builds) == builds[1]
+              and mksite.untried_facts(drivers)["comparedWith"] == row["compared_with"])
+
+
+def test_an_experimental_image_has_its_own_update_entry():
+    """HW-274: panel-ota-esp32s3-exp.bin is chips.esp32s3-exp, beside the proven S3 image, inside the panel's read."""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = site(Path(temporary))
+        (root / "firmware" / "panel-ota-esp32s3-exp.bin").write_bytes(app_image("0.1.0+expset.build"))
+        result = run_mksite(root)
+        check("an experimental update image is published", result.returncode == 0, result.stderr.strip()[-200:])
+        body = (root / "cvsfl" / "firmware" / "firmware.json").read_text()
+        manifest = json.loads(body)
+        check("the proven S3 image stays the top level", [manifest[field] for field in ("url", "target")] == ["panel-ota-esp32s3.bin", "esp32s3"])
+        check("the experimental image is its own entry, naming no table",
+              manifest.get("chips") == {"esp32s3-exp": {"version": "0.1.0+expset.build", "url": "panel-ota-esp32s3-exp.bin"}}, str(manifest.get("chips")))
+        check("it stays inside the panel's read", len(body) < 1024, str(len(body)))
 
 
 def test_the_flash_a_board_has_decides_its_image():
@@ -1517,6 +1622,7 @@ def main():
                test_a_flash_that_skips_otadata_is_refused,
                test_a_missing_part_is_refused,
                test_two_chips_ota_images_share_one_manifest,
+               test_an_experimental_image_has_its_own_update_entry, test_only_a_board_needing_an_untried_driver_gets_the_experimental_image,
                test_an_update_image_without_a_build_number_is_not_published,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
@@ -1531,7 +1637,8 @@ def main():
                test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds,
                test_the_pages_run_only_the_sites_own_scripts, test_a_page_without_its_charset_line_is_not_published_without_policy,
                test_a_changed_third_party_file_is_not_published,
-               test_a_marketed_size_changes_no_setup_line):
+               test_a_marketed_size_changes_no_setup_line, test_a_diagonal_stated_in_inch_reaches_the_line,
+               test_a_round_board_is_as_dense_as_width_over_diameter):
         print(f"{test.__name__}:")
         test()
     print()

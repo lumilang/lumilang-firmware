@@ -11,5 +11,11 @@ CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.chain-4mb.csv"
 
+# @req DEV-67: no board of the 4 MB S3 classes names an AHT20, so their image leaves its driver out.
+# CONFIG_PANEL_SENSOR_AHT20 is not set
+# @req DEV-43: nor a clock chip.
+# CONFIG_PANEL_CLOCK_CHIP is not set
+# @req DEV-44: nor a QMI8658.
+# CONFIG_BOARD_IO_MOTION_QMI8658 is not set
 # @req HW-201. The SenseCAP Indicator (8 MB flash, octal PSRAM) takes this class; its ST7701 init has CS on the expander.
 CONFIG_BOARD_IO_ST7701_MIXED_BUS=y

@@ -164,7 +164,7 @@ const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio);   
 bool probe_i2c_read(probe_i2c_bus_t *bus, uint8_t address, int register_byte, uint8_t *out, int count);   /* -1: none */
 bool probe_i2c_write(probe_i2c_bus_t *bus, uint8_t address, const uint8_t *bytes, int count);
 bool probe_i2c_answers(probe_i2c_bus_t *bus, uint8_t address);
-const char *probe_i2c_expander(probe_i2c_bus_t *bus, uint8_t address);   /* AW9523, TCA9555, PCA9554 or NULL */
+const char *probe_i2c_expander(probe_i2c_bus_t *bus, uint8_t address);   /* AW9523, PI4IOE5V6408, TCA9555, PCA9554, MCP23017 or NULL */
 void probe_i2c_close(probe_i2c_bus_t *bus);   /* both lines released as inputs */
 /* expander [clear | sda=S scl=C addr=A chip=K pin=N level=L [hold=MS] [pairs=...]] - expander.c. @req HW-84 */
 void probe_expander_command(char *words);

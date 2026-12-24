@@ -20,7 +20,7 @@ static int failures;
 static board_io_i80_bus_t s_bus;
 static int s_bus_data[16];
 static esp_lcd_panel_io_i80_config_t s_io;
-static int s_io_opens, s_io_closes, s_bus_closes;
+static int s_io_opens, s_bus_closes;   /* io closes: epd_stub_ios_deleted */
 static int s_stuck_after = -1;   /* the transfer that never ends, -1 none */
 
 #define MAX_ROWS 64
@@ -48,13 +48,6 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t bus, const esp_lcd_p
     s_io = *config;
     s_io_opens++;
     *out = (esp_lcd_panel_io_handle_t) &s_io;
-    return ESP_OK;
-}
-
-esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
-{
-    (void) io;
-    s_io_closes++;
     return ESP_OK;
 }
 
@@ -98,7 +91,7 @@ static void reset_world(int gate_clock, int start_vertical)
 {
     memset(&s_bus, 0, sizeof s_bus);
     memset(&s_io, 0, sizeof s_io);
-    s_io_opens = s_io_closes = s_bus_closes = s_rows_sent = s_frames_seen = s_event_count = s_rows_in_frame = 0;
+    s_io_opens = epd_stub_ios_deleted = s_bus_closes = s_rows_sent = s_frames_seen = s_event_count = s_rows_in_frame = 0;
     s_row_bytes = 0;
     s_stuck_after = -1;
     s_gate_clock = gate_clock;
@@ -294,7 +287,7 @@ static void check_papers3(void)
     check_papers3_supplies();
     CHECK(count_events(15, 1) == (H - 1) * frames, "%d latch pulses, expected one before each row but a frame's first", count_events(15, 1));
     CHECK(panel->draw_bitmap(panel, 0, 0, W / 2, H, s_frame) == ESP_ERR_INVALID_ARG, "a window is refused");
-    CHECK(panel->del(panel) == ESP_OK && s_io_closes == 1 && s_bus_closes == 1, "del closes the io and the bus");
+    CHECK(panel->del(panel) == ESP_OK && epd_stub_ios_deleted == 1 && s_bus_closes == 1, "del closes the io and the bus");
 }
 
 static void check_sixteen_bit_mirrored(void)

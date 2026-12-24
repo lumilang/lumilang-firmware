@@ -19,6 +19,7 @@ int epd_stub_dma_capable;
 void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
 void (*epd_stub_on_gpio)(int pin, int level);
 void (*epd_stub_on_color)(int command, const void *color, size_t length);
+void (*epd_stub_on_read)(int command, uint8_t *data, size_t length);
 int (*epd_stub_on_rx)(int command);
 
 int epd_stub_busy_floating;
@@ -58,9 +59,19 @@ void epd_stub_advance(unsigned ms)
     }
 }
 
-esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
+esp_lcd_panel_io_handle_t epd_stub_last_io;
+int epd_stub_ios_deleted;
+
+esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 {
     (void) io;
+    epd_stub_ios_deleted++;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
+{
+    epd_stub_last_io = io;
     if (epd_stub_on_tx) {
         epd_stub_on_tx(command, parameters, size);
     }
@@ -70,6 +81,11 @@ esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, c
 esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, void *parameters, size_t size)
 {
     (void) io;
+    memset(parameters, 0, size);
+    if (epd_stub_on_read) {
+        epd_stub_on_read(command, parameters, size);
+        return ESP_OK;
+    }
     int answer = epd_stub_on_rx ? epd_stub_on_rx(command) : 0;
     if (answer < 0) {
         return ESP_FAIL;

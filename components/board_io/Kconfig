@@ -59,9 +59,32 @@ menu "board_io display drivers"
         bool "SSD1683 e-paper"
         default y
 
+    config BOARD_IO_DRIVER_SSD1683_CASCADE
+        bool "Two SSD1683 e-paper controllers in cascade"
+        depends on BOARD_IO_DRIVER_SSD1683
+        default y
+        help
+            A glass wider than one SSD1683's 400 sources, driven by a master and a slave on one chip select (HW-236).
+            On in the probe and the experimental images (panel/sdkconfig.experimental), off in the proven ones (HW-274).
+
     config BOARD_IO_DRIVER_UC8179
         bool "UC8179 e-paper"
         default y
+
+    config BOARD_IO_DRIVER_EPD_COLOUR
+        bool "4 bpp colour e-paper (Spectra 6, ACeP: ED2208, T133A01, UC8159)"
+        default y
+        help
+            @req HW-251 @req HW-274. On in the probe and the experimental images (panel/sdkconfig.experimental), off in the
+            proven ones.
+
+    config BOARD_IO_EPD_GREY4
+        bool "UC8179 four grey levels"
+        depends on BOARD_IO_DRIVER_UC8179
+        default y
+        help
+            @req HW-207 @req HW-274. The register-LUT waveform that shows four greys. On in the probe and the experimental
+            images (panel/sdkconfig.experimental), off in the proven ones.
 
     config BOARD_IO_DRIVER_SSD1677
         bool "SSD1677 and SSD2677 e-paper"
@@ -70,6 +93,20 @@ menu "board_io display drivers"
             One row for both controllers, told apart by the chip id each answers to command 0x70. On in the probe;
             off in the panel unless a board class carries a board whose file names one (panel/sdkconfig.defaults,
             then the class's own fragment), which tools/test_boards.py holds.
+
+    config BOARD_IO_DRIVER_JD79676
+        bool "JD79676 four-colour e-paper"
+        default y
+        help
+            Black, white, yellow and red at two bits a pixel. On in the probe and the experimental images
+            (panel/sdkconfig.experimental), off in the proven ones (HW-274).
+
+    config BOARD_IO_DRIVER_IT8951
+        bool "IT8951 e-paper timing controller"
+        default y
+        help
+            On in the probe and in the experimental images (panel/sdkconfig.experimental); off in every proven
+            panel image (panel/sdkconfig.defaults), which tools/test_boards.py holds.
 
     config BOARD_IO_DRIVER_AXS15231B
         bool "AXS15231B"
@@ -88,6 +125,30 @@ menu "board_io display drivers"
 
 endmenu
 
+# @req HW-161. On in the probe and the experimental images (panel/sdkconfig.experimental); off in the proven panel images
+# (panel/sdkconfig.defaults), which tools/test_boards.py holds.
+config BOARD_IO_EXPANDER_CH32V003
+    bool "CH32V003 IO expander running Waveshare's firmware"
+    default y
+
+# @req HW-161. As above.
+config BOARD_IO_EXPANDER_M5STACK
+    bool "M5Stack's M5IOE1 IO expander and the M5PM1 power chip's GPIOs"
+    default y
+
+# @req HW-161. As above.
+config BOARD_IO_EXPANDER_STC8H1K28
+    bool "Elecrow's STC8H1K28 board helper (CrowPanel Advance V1.2 and later: backlight and touch reset by command)"
+    default y
+# @req HW-90. On in the probe; off in the panel unless a board class carries a board whose glass board_io_panel_id.c tells
+# apart by its DSI ID (panel/sdkconfig.defaults, then sdkconfig.defaults.esp32p4), which tools/test_boards.py holds.
+config BOARD_IO_DSI_PANEL_ID
+    bool "DSI glass told apart by its controller's ID (ST7703 or JD9365DA)"
+    default y
+    help
+        Reads the ID a DSI controller sends back after its reset and drives the controller, init and timing of the glass
+        that answers, for boards sold with more than one glass under one name. Links board_io_panel_id.c's tables.
+
 # @req HW-201. On in the probe; off in the panel unless an image class carries a board whose ST7701 init bus mixes
 # expander lines and GPIOs (panel/sdkconfig.defaults, then the class's fragment), which tools/test_boards.py holds.
 config BOARD_IO_ST7701_MIXED_BUS
@@ -95,18 +156,36 @@ config BOARD_IO_ST7701_MIXED_BUS
     default y
 
 # @req DEV-44. Each motion sensor's driver: on in the probe; off in the panel unless a board class carries a board whose file
-# declares that sensor (panel/sdkconfig.defaults, then sdkconfig.defaults.<class>), which tools/test_boards.py holds.
+# declares that sensor (panel/sdkconfig.defaults, then the class's fragments), which tools/test_boards.py holds.
 config BOARD_IO_MOTION_BMI270
-    bool "BMI270 motion sensor (wake on motion)"
+    bool "BMI270 motion sensor"
+    default y
+
+config BOARD_IO_MOTION_QMI8658
+    bool "QMI8658 motion sensor"
+    default y
+
+config BOARD_IO_MOTION_ICM42670
+    bool "ICM-42607-P or ICM-42670-P motion sensor"
     default y
 
 config BOARD_IO_MOTION_LSM6DS
-    bool "LSM6DS3TR-C motion sensor (wake on motion)"
+    bool "LSM6DS3TR-C motion sensor"
     default y
 
+config BOARD_IO_MOTION_KXTJ3
+    bool "KXTJ3-1057 motion sensor"
+    default y
+
+config BOARD_IO_MOTION_BMA530
+    bool "BMA530 motion sensor"
+    default y
+
+# Wake on motion and the orientation and moved readings, with any of them.
 config BOARD_IO_MOTION
     bool
-    default y if BOARD_IO_MOTION_BMI270 || BOARD_IO_MOTION_LSM6DS
+    default y if BOARD_IO_MOTION_BMI270 || BOARD_IO_MOTION_LSM6DS || BOARD_IO_MOTION_QMI8658 || BOARD_IO_MOTION_ICM42670 \
+                 || BOARD_IO_MOTION_KXTJ3 || BOARD_IO_MOTION_BMA530
 
 # @req HW-260. On in the probe; off in the panel unless a board class carries a board whose file declares the bar, which
 # tools/test_boards.py holds.
@@ -154,3 +233,19 @@ config BOARD_IO_BUZZER
 config BOARD_IO_STORAGE
     bool "SD card storage (SDMMC and SPI, FAT)"
     default n
+
+# @req HW-172. On in the probe; off in the panel unless a board class carries a board whose file states a WS2812 LED
+# (panel/sdkconfig.defaults, then the class's own fragment), which tools/test_boards.py holds.
+config BOARD_IO_LED_STRIP
+    bool "WS2812 addressable LED on RMT (led_strip)"
+    default y
+
+# @req HW-161 @req HW-274. On in the probe and the experimental images (panel/sdkconfig.experimental); off in the proven ones.
+config BOARD_IO_EXPANDER_MCP23017
+    bool "MCP23017 IO expander"
+    default y
+
+# @req HW-161 @req HW-274. As above.
+config BOARD_IO_EXPANDER_PCAL6416
+    bool "PCAL6416A and TCA6416A IO expanders (driven as the TCA9535 map)"
+    default y

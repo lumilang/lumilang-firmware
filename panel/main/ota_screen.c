@@ -1,6 +1,7 @@
 /* The glass while an update writes: the document and what LumiLang keeps for it go, one label says how far the
  * write got, and a failure is said for 3 s before the view comes back. Only ota_screen_service() touches the
- * glass. @req OTA-14 */
+ * glass. In a boot that only receives an update, that screen is the first one and its end is a restart. @req OTA-14
+ * @req OTA-23 */
 #include "ota_screen.h"
 
 #include <stdatomic.h>
@@ -33,7 +34,7 @@ static atomic_uint s_heard_ms;                /* when progress last arrived */
 static const char *_Atomic s_why;
 
 static int s_phase;                          /* UI task only from here down */
-static bool s_app_was_up, s_measured;
+static bool s_app_was_up, s_measured, s_receive_only;
 static uint32_t s_restore_ms;
 
 typedef struct { size_t internal, largest, external; } memory_t;
@@ -55,6 +56,7 @@ bool ota_screen_begin(void)
     atomic_store(&s_why, NULL);
     atomic_store(&s_percent, 0);
     atomic_store(&s_heard_ms, now_ms());
+    if (PANEL_OTA_RECEIVE && atomic_load(&s_updating) && atomic_load(&s_cleared)) return true;   /* a boot that only receives shows it already */
     atomic_store(&s_cleared, false);
     atomic_store(&s_updating, true);
     for (int waited = 0; waited < WAIT_MS && !atomic_load(&s_cleared); waited += 10) vTaskDelay(pdMS_TO_TICKS(10));
@@ -121,9 +123,19 @@ static void fail(void)
     s_phase = FAILED;
 }
 
-/* What was up comes back: the app's view (a server document is asked for again), else the lock screen. */
+void ota_screen_receive_only(void)
+{
+    s_receive_only = true;
+    atomic_store(&s_percent, 0);
+    atomic_store(&s_heard_ms, now_ms());   /* the two minutes count from here, not from power-on */
+    atomic_store(&s_updating, true);
+}
+
+/* What was up comes back: the app's view (a server document is asked for again), else the lock screen; in a boot that
+ * only receives, every app, by a restart. */
 static void restore(void)
 {
+    if (PANEL_OTA_RECEIVE && s_receive_only) panel_ota_leave_receive_only();
     lumilang_resume();
     panel_gesture_enable(true);
     if (s_app_was_up && plug_active()) plug_refresh(NULL);
@@ -144,7 +156,8 @@ void ota_screen_service(void)
     }
     if (s_phase == SHOWN) {
         show_progress();
-        if (now_ms() - atomic_load(&s_heard_ms) > STALL_MS) ota_screen_failed("no progress for two minutes");
+        uint32_t heard = atomic_load(&s_heard_ms);   /* before the clock: progress landing between them is not a stall */
+        if ((int32_t) (now_ms() - heard) > STALL_MS) ota_screen_failed("no progress for two minutes");
     }
     if (s_phase == FAILED && (int32_t) (now_ms() - s_restore_ms) >= 0) restore();
 }

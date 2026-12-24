@@ -8,11 +8,12 @@
   "symbol": "sensor_echo_wasm_api",
   "icon": "",
   "designed_for": { "shape": "any", "class": "compact", "min": [240, 240] },
-  "summary": "Example: a WebAssembly module reads an SHT3x temperature and humidity sensor over the board's plugin I2C bus and shows what arrives on its plugin UART; a button sends a ping.",
+  "summary": "Example: a WebAssembly module reads an SHT3x temperature and humidity sensor over the board's plugin I2C bus, shows it and sends it to the server as temp_c and rh, and shows what arrives on its plugin UART; a button sends a ping.",
   "requires": [
     { "cap": "wasm", "range": "^0.2.1" },
     { "cap": "i2c", "range": "^0.1.0" },
-    { "cap": "uart", "range": "^0.1.0" }
+    { "cap": "uart", "range": "^0.1.0" },
+    { "cap": "reading", "range": "^1.0.0" }
   ],
   "provides": [],
   "hardware": {

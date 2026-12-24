@@ -60,6 +60,7 @@ sdmmc  # bus name: SD and MMC cards, ESP-IDF's host driver
 gpio  # pin peripheral name, ESP-IDF term
 nvs  # ESP-IDF non-volatile storage, the name of the API
 adc  # peripheral name
+pmic  # power management IC, the part class datasheets, board data and wake classes name
 dac  # peripheral name
 pwm  # peripheral name
 dma  # peripheral name
@@ -147,6 +148,9 @@ bss  # linker section name
 glb  # glTF binary file format
 ssdp  # UPnP discovery protocol name
 aht  # sensor family prefix (AHT20), a part name
+shtc3  # Sensirion humidity sensor, a part name (part numbers with a trailing letter pass PART_NUMBER; this one ends in a digit)
+sensirion  # the maker of the SHT4x, SHT3x and SHTC3, whose frames one decoder reads
+kxtj3  # Kionix (ROHM) accelerometer, a part name ending in a digit, which PART_NUMBER does not cover
 # --- units and symbols ---
 ms  # milliseconds
 ohms  # the SI unit of resistance, a whole word
@@ -235,7 +239,6 @@ tft  # thin-film transistor display, datasheet and every library's term
 arduino  # the Arduino project's name (arduino-esp32, Arduino_GFX)
 gfx  # Arduino_GFX, the library's name
 lovyangfx  # LovyanGFX, the library's name
-tesserae  # Tesserae, the e-paper project's name (dmellok/tesserae), a proper noun
 espi  # TFT_eSPI, the library's name
 gxepd2  # GxEPD2, the library's name
 sunton  # Sunton, the board maker's name

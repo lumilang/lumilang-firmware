@@ -1,7 +1,8 @@
 /* @req PLG-104
  * @req PLG-105
+ * @req PLG-184
  *
- * The shim, against the fake cap_wasm: it publishes plug_refresh, `i2c` and `uart` and nothing else, shows the
+ * The shim, against the fake cap_wasm: it publishes plug_refresh, `i2c`, `uart` and `reading` and nothing else, shows the
  * module's document, and shows a stopped screen once the module traps. The module itself runs under the real WAMR
  * in plugin/test/test_peripherals_wasm.py.
  *
@@ -23,7 +24,7 @@ int main(void)
     hp_open(PLUGIN);
     const char *doc = hp_doc();
     hp_check(doc && strstr(doc, "23.41 C"), "the module's document is on the glass (got %s)", doc ? doc : "(none)");
-    hp_eq_int(fake_wasm_imports(), 1 + 6 + 7 + 1, "plug_refresh, six i2c, seven uart entries and cap_wasm_text");
+    hp_eq_int(fake_wasm_imports(), 1 + 6 + 7 + 1 + 1, "plug_refresh, six i2c, seven uart, one reading entry and cap_wasm_text");
     hp_eq_int(fake_wasm_open_apps(), 1, "the module is open while the app is in front");
     fake_wasm_trap("plug_tick");
     hp_tick();

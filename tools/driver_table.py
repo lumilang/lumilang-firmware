@@ -10,10 +10,14 @@ ROOT = Path(__file__).resolve().parent.parent
 BOARD_IO = ROOT / "components/board_io"
 TABLE_SOURCE = BOARD_IO / "board_io_panel.c"
 # Switches that gate no display driver row: a bus, the SPI touch parts, the motion sensors, the co-processor links, the shift-register latch,
-# the e-paper PMIC, the touch bar, the buzzer, the mixed ST7701 init bus.
-ROWLESS_SWITCHES = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION_BMI270", "BOARD_IO_MOTION_LSM6DS", "BOARD_IO_MOTION",
+# the e-paper PMIC, the touch bar, the buzzer, the WS2812 LED, the e-paper greys, the untried expanders, the SSD1683 row's cascade, the DSI glass ID read,
+# the mixed ST7701 init bus.
+ROWLESS_SWITCHES = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION_BMI270", "BOARD_IO_MOTION_LSM6DS", "BOARD_IO_MOTION_QMI8658",
+                    "BOARD_IO_MOTION_ICM42670", "BOARD_IO_MOTION_KXTJ3", "BOARD_IO_MOTION_BMA530", "BOARD_IO_MOTION",
                     "BOARD_IO_COPROCESSOR_LINK", "BOARD_IO_SHIFT_REGISTER", "BOARD_IO_AT_MODEM", "BOARD_IO_EPD_POWER", "BOARD_IO_TOUCH_BAR",
-                    "BOARD_IO_BUZZER", "BOARD_IO_ST7701_MIXED_BUS"}
+                    "BOARD_IO_BUZZER", "BOARD_IO_LED_STRIP", "BOARD_IO_EPD_GREY4", "BOARD_IO_EXPANDER_CH32V003", "BOARD_IO_EXPANDER_MCP23017",
+                    "BOARD_IO_EXPANDER_M5STACK", "BOARD_IO_EXPANDER_PCAL6416", "BOARD_IO_EXPANDER_STC8H1K28", "BOARD_IO_DRIVER_SSD1683_CASCADE",
+                    "BOARD_IO_DSI_PANEL_ID", "BOARD_IO_ST7701_MIXED_BUS"}
 
 
 def kconfig_switches():
@@ -35,6 +39,23 @@ def switches_on(firmware):
     off = {match.group(1) or match.group(2) for match in
            re.finditer(r"^# CONFIG_(BOARD_IO_\w+) is not set$|^CONFIG_(BOARD_IO_\w+)=n$", defaults, re.M)}
     return [switch for switch, needs in kconfig_switches().items() if switch not in off and not off & set(needs)]
+
+
+EXPERIMENTAL_FRAGMENT = ROOT / "panel" / "sdkconfig.experimental"
+
+
+def experimental_names():
+    """The lower-case part names of every driver only the experimental images carry (components/board_io/experimental_drivers.yml, HW-274)."""
+    import yaml
+    path = ROOT / "components" / "board_io" / "experimental_drivers.yml"
+    rows = yaml.safe_load(path.read_text())["drivers"] if path.is_file() else []
+    return {name.lower() for row in rows for name in row["names"]}
+
+
+def experimental_switches():
+    """The switches the experimental images turn on over the panel's own (panel/sdkconfig.experimental, HW-274)."""
+    text = EXPERIMENTAL_FRAGMENT.read_text() if EXPERIMENTAL_FRAGMENT.is_file() else ""
+    return re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M)
 
 
 def table_rows():

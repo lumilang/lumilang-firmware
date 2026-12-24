@@ -33,7 +33,7 @@ int touch_bar_open(const panel_config_t *config)
     if (!parts) return 0;
     state_t *state = i2c_part_open(sizeof *state, parts, BOARD_IO_PART_IQS323, true, config->touch_sda, config->touch_scl);
     if (!state) return 0;
-    state->bus = (board_io_touch_bar_bus_t) {state->part.device, state->part.part.interrupt};
+    state->bus = (board_io_touch_bar_bus_t) {state->part.device, state->part.part.pins[BOARD_IO_PART_INTERRUPT]};
     for (int key = 0; key < BOARD_IO_TOUCH_BAR_ZONES; key++) state->channels[key] = (uint8_t) state->part.part.values[key];
     if (!board_io_touch_bar_open(&state->bar, &state->bus, state->channels)) {
         i2c_part_warn(state->part.part.address, "no IQS323 answers, or its calibration fails");

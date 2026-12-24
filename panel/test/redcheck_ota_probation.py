@@ -6,6 +6,7 @@
 Each mutant breaks one rule in a copy of the core under a temporary directory, builds the test against it and expects
 it red. A mutant the test does not see prints NOT RED, one that does not build prints BROKEN MUTATION; either exits
 non-zero, as does a test that is not green on the unbroken core. The tree is never written. @req OTA-4 @req OTA-21
+@req OTA-23
 """
 
 import argparse
@@ -44,6 +45,16 @@ MUTANTS = [
      "return count > OTA_TRIES_MAX;", "(void) count; return false;"),
     ("the count follows the version",
      "if (strcmp(tried, version)) return 1;", "if (strcmp(tried, version)) return (uint8_t) (count + 1);"),
+    ("a version has a bounded number of restarts to receive (OTA-23)",
+     "kept->restarts >= OTA_RECEIVE_RESTARTS || ", ""),
+    ("the receive-only mark goes as it is read (OTA-23)",
+     "    kept->receive_next = 0;\n", ""),
+    ("a power-on clears the record (OTA-23)",
+     "if (kept->magic != RECEIVE_MAGIC)", "if (kept->magic == 0)"),
+    ("a newer version has restarts of its own (OTA-23)",
+     "        kept->restarts = 0;\n", ""),
+    ("versions taking turns are bounded too (OTA-23)",
+     " || kept->all >= OTA_RECEIVE_RESTARTS_ALL", ""),
 ]
 
 

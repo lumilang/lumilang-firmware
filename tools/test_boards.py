@@ -124,7 +124,8 @@ def check_board_physics(b):
     who = b["id"]
     p = b.get("panel", {}) or {}
     w, h = p.get("width"), p.get("height")
-    diagonal, shape = p.get("diagonal_mm"), p.get("shape")
+    stated, shape = p.get("diagonal_mm"), p.get("shape")
+    diagonal = boardgen.diagonal_millimetres({"panel": p})   # corner to corner of the pixel grid, a round panel's too
 
     # Shape is required, because nothing can derive it and because the
     # cost of the wrong answer is not symmetric: a round panel silently
@@ -157,9 +158,9 @@ def check_board_physics(b):
                   f"the file states {diagonal} - two statements of one size")
         inch = b.get("diagonal_inch")
         if isinstance(inch, (int, float)):
-            check(abs(inch * 25.4 - diagonal) / diagonal <= SAME_TOL,
+            check(abs(inch * 25.4 - stated) / stated <= SAME_TOL,
                   f"{who}: diagonal_inch {inch} is {inch * 25.4:.1f} mm and "
-                  f"panel.diagonal_mm is {diagonal} - the same fact twice, "
+                  f"panel.diagonal_mm is {stated} - the same fact twice, "
                   f"disagreeing")
     return {"width_mm": area and area[0], "height_mm": area and area[1], "diagonal_mm": diagonal, "shape": shape}
 
@@ -200,15 +201,12 @@ def check_physics():
 
 
 def board_density(board):
-    """dpi from a board file's physical size: across the diagonal, or across the diameter of a round panel."""
+    """dpi from a board file's physical size, across the pixel grid's diagonal."""
     panel = board.get("panel") or {}
     area, columns, rows = boardgen.active_area(panel), panel["width"], panel["height"]
     if area:
         return dpi_of(columns, rows, (area[0] ** 2 + area[1] ** 2) ** 0.5)
-    diagonal = boardgen.diagonal_millimetres(board)
-    if panel.get("shape") == "round":
-        return columns / (diagonal / 25.4)
-    return dpi_of(columns, rows, diagonal)
+    return dpi_of(columns, rows, boardgen.diagonal_millimetres(board))
 
 
 def touch_panel_rows(text):
@@ -378,7 +376,7 @@ def check_outputs_text():
     board = mksite.read_board_text("id: x\nleds:   # @req HW-172\n  - {kind: rgb, r: 4, g: 16, b: 17, active: low}\n")
     check(mksite.output_setup(board) == ["out=rgb:4:16:17:0"], f"mksite: the small reader should carry leds into out=, got {mksite.output_setup(board)}")
     check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")
-    check_buzzer_images()
+    check_output_driver_images()
 
 
 def check_parts_text():
@@ -397,6 +395,16 @@ def check_parts_text():
     check(boardgen.parts_text({"peripherals": [monitor, clock]}) == "ina226:touch:0x41:-:5000:1:2,rx8130:touch:0x32:-", "boardgen: a clock takes no values")
     check(boardgen.parts_text({"peripherals": [{**clock, "driver": "pcf85063", "addr": "0x51", "int": 8}]}) == "pcf85063:touch:0x51:8", "boardgen: a PCF85063 with its interrupt")
     check(boardgen.parts_text({"peripherals": [{**clock, "driver": "pcf8563", "addr": "0X5A"}]}) == "pcf8563:touch:0x5a:-", "boardgen: a PCF8563, its address written lower-case")
+    sensor = {"name": "light", "part": "VEML7700", "bus": "sensor", "addr": "0x10", "driver": "veml7700"}
+    own_bus = {"id": "x", "buses": {"sensor": {"sda": 19, "scl": 20}, "pair": {"sda": 8, "scl": 9}}, "touch": {"pins": {"sda": 8, "scl": 9}}}
+    check(boardgen.parts_text({**own_bus, "peripherals": [sensor]}) == "veml7700:19.20:0x10:-", "boardgen: a part on another declared bus names its pins")
+    check(boardgen.parts_text({**own_bus, "peripherals": [{**sensor, "bus": "pair"}]}) == "veml7700:touch:0x10:-", "boardgen: a bus on the touch pins is `touch`")
+    for what, board in (("an undeclared bus", {**own_bus, "peripherals": [{**sensor, "bus": "sensors"}]}), ("no buses", {"id": "x", "peripherals": [sensor]})):
+        try:
+            boardgen.parts_text(board)
+            check(False, f"boardgen: a part on {what} should be refused")
+        except SystemExit:
+            pass
     bar = {"name": "touch_bar", "part": "IQS323", "bus": "touch", "addr": "0x44", "int": 3, "driver": "iqs323", "zones": [0, 2, 1]}
     check(boardgen.parts_text({"peripherals": [bar]}, in_firmware=True) == "iqs323:touch:0x44:3:0:2:1" and boardgen.parts_text({"peripherals": [bar]}) == "",
           "boardgen: a touch bar gives its RDY pin and channels in role order, to the firmware's board table only (@req HW-260)")
@@ -414,57 +422,56 @@ def check_parts_text():
     board = mksite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
     check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
-    check_firmware_part_images()
     check_epd_parallel_boards()
     check_coprocessor_link_images()
+    check_part_images()
+    check_firmware_only_parts()
     check_shift_register_images()
     check_epd_power_parts()
 
 
-def buzzer_image_faults(boards, fragment_lines):
-    """The board files that state a buzzer the panel sounds (`buzzer: {pin: G, active: high|low}`) whose image class leaves
-    CONFIG_BOARD_IO_BUZZER off; a pin listed under `buses` only reserves it. `boards` is [(file name, board)]. @req HW-226"""
+def driver_image_faults(boards, fragment_lines, states, part, flag):
+    """The board files that state `part` (`states(board)`) whose image class leaves its driver's `flag` off. `boards` is
+    [(file name, board)], `fragment_lines(image)` the lines of that class's sdkconfig fragments. @req HW-226 @req HW-172"""
     faults = []
     for name, board in boards:
-        if boardgen.is_inert(board) or not isinstance(board.get("buzzer"), dict):
+        if boardgen.is_inert(board) or not states(board):
             continue
         image = (board.get("mcu") or {}).get("image_class")
-        if "CONFIG_BOARD_IO_BUZZER=y" not in fragment_lines(image):
-            faults.append(f"{name}: states a buzzer, but image class {image} does not set CONFIG_BOARD_IO_BUZZER=y")
+        if f"{flag}=y" not in fragment_lines(image):
+            faults.append(f"{name}: states a {part}, but image class {image} does not set {flag}=y")
     return faults
 
 
-def check_buzzer_images():
-    """Every board file that states a buzzer builds an image that keeps its tone driver, and a planted one without it is caught. @req HW-226"""
+def states_buzzer(board):
+    """A buzzer the panel sounds (`buzzer: {pin: G, active: high|low}`); a pin listed under `buses` only reserves it."""
+    return isinstance(board.get("buzzer"), dict)
+
+
+def states_ws2812(board):
+    """A WS2812 (`leds: [{kind: addressable}]`)."""
+    return any(isinstance(led, dict) and led.get("kind") == "addressable" for led in board.get("leds") or [])
+
+
+OUTPUT_DRIVERS = [   # (states, part, flag, a planted board that states it)
+    (states_buzzer, "buzzer", "CONFIG_BOARD_IO_BUZZER", {"buzzer": {"pin": 45, "active": "high"}}),
+    (states_ws2812, "WS2812 LED", "CONFIG_BOARD_IO_LED_STRIP", {"leds": [{"name": "rgb", "kind": "addressable", "pin": 26}]}),
+]
+
+
+def check_output_driver_images():
+    """Every board file that states a buzzer or a WS2812 builds an image that keeps its driver, and a planted one without it is caught.
+    @req HW-226 @req HW-172"""
     def fragment_lines(image):
         return [line for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}") if (ROOT / "panel" / name).is_file()
                 for line in (ROOT / "panel" / name).read_text().splitlines()]
     boards = [(path.name, yaml.safe_load(path.read_text())) for path in sorted((ROOT / "boards").glob("*.yml"))]
-    faults = buzzer_image_faults(boards, fragment_lines)
-    check(faults == [], "; ".join(faults))
-    planted = {"id": "x", "mcu": {"image_class": "esp32s3"}, "buzzer": {"pin": 45, "active": "high"}}
-    check(len(buzzer_image_faults([("x.yml", planted)], lambda image: [])) == 1, "a planted buzzer board on a class without the driver is not caught")
-    check(buzzer_image_faults([("x.yml", planted)], lambda image: ["CONFIG_BOARD_IO_BUZZER=y"]) == [], "a class with the driver is refused")
-
-
-def check_firmware_part_images():
-    """A part only the firmware reads (a motion sensor, a touch bar) reaches no composed line, and every board that declares one builds
-    an image that keeps its driver. @req DEV-44 @req HW-260"""
-    check(set(boardgen.PART_FLAGS) == set(boardgen.PARTS_ONLY_IN_FIRMWARE), f"boardgen: a build flag for each firmware-only part: {boardgen.PART_FLAGS}")
-    default = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
-    check(all(f"# {flag} is not set" in default for flag in boardgen.PART_FLAGS.values()), "panel/sdkconfig.defaults must leave each part's driver out")
-    declared = []
-    for path in sorted((ROOT / "boards").glob("*.yml")):
-        board = yaml.safe_load(path.read_text())
-        if boardgen.is_inert(board):
-            continue
-        firmware_parts = [item.split(":")[0] for item in boardgen.parts_text(board, in_firmware=True).split(",") if item]
-        for driver in set(firmware_parts) & set(boardgen.PART_FLAGS):
-            declared.append(f"{board['id']}:{driver}")
-            check(f"{driver}:" not in boardgen.parts_text(board), f"{path.name}: a composed line must not name {driver} yet")
-            flag = boardgen.PART_FLAGS[driver]
-            check(class_sets(board, flag), f"{path.name}: declares {driver}, but its image class does not set {flag}=y")
-    check("m5stack-tab5:bmi270" in declared, f"the Tab5 declares its BMI270: {declared}")
+    for states, part, flag, stated in OUTPUT_DRIVERS:
+        faults = driver_image_faults(boards, fragment_lines, states, part, flag)
+        check(faults == [], "; ".join(faults))
+        planted = [("x.yml", {"id": "x", "mcu": {"image_class": "esp32s3"}, **stated})]
+        check(len(driver_image_faults(planted, lambda image: [], states, part, flag)) == 1, f"a planted {part} board on a class without the driver is not caught")
+        check(driver_image_faults(planted, lambda image, flag=flag: [f"{flag}=y"], states, part, flag) == [], f"a class with the {part} driver is refused")
 
 
 def check_ssd1677_images():
@@ -483,6 +490,52 @@ def check_ssd1677_images():
           "panel/sdkconfig.defaults must leave the SSD1677 row out of images whose class carries no such board")
 
 
+def experimental_image_faults(register, fragment, panel_defaults, probe_on, kconfig, probe_only_rows):
+    """What breaks the one list of untried drivers (HW-274): the register and panel/sdkconfig.experimental name the same
+    switches, each a board_io option the proven images leave out and the probe carries, and every display row only the probe
+    carries is among them, so a board that needs it can be flashed."""
+    named = [row["switch"] for row in register]
+    faults = [f"experimental_drivers.yml and sdkconfig.experimental differ: {sorted(set(named) ^ set(fragment))}"] if set(named) != set(fragment) else []
+    faults += [f"{switch}: no such board_io option" for switch in fragment if switch not in kconfig]
+    faults += [f"{switch}: panel/sdkconfig.defaults must leave it out of the proven images" for switch in fragment if f"# CONFIG_{switch} is not set" not in panel_defaults]
+    faults += [f"{switch}: the probe does not carry it" for switch in fragment if switch not in probe_on]
+    faults += [f"{switch}: only the probe drives this row, so the experimental images must carry it" for switch in probe_only_rows if switch not in fragment]
+    return faults + register_row_faults(register)
+
+
+def register_row_faults(register):
+    """Each row of components/board_io/experimental_drivers.yml names its parts and counts its comparisons (HW-274)."""
+    faults = [f"{row['switch']}: names no controller or expander" for row in register if not row.get("names")]
+    faults += [f"{row['switch']}: unlikely needs boards and an English and a German sentence" for row in register if "unlikely" in row
+               and not (row["unlikely"].get("boards") and all(isinstance(row["unlikely"].get(language), str) for language in ("en", "de")))]
+    faults += [f"{row['switch']}: look_for needs an English and a German sentence" for row in register
+               if not all(isinstance((row.get("look_for") or {}).get(language), str) for language in ("en", "de"))]
+    return faults + [f"{row['switch']}: compared_with is a count" for row in register if not isinstance(row.get("compared_with"), int) or row["compared_with"] < 0]
+
+
+def check_experimental_images():
+    """The experimental images carry every untried driver and the proven ones none; a planted slip of each kind is caught. @req HW-274"""
+    import driver_table
+    register = yaml.safe_load((ROOT / "components/board_io/experimental_drivers.yml").read_text())["drivers"]
+    panel_defaults = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
+    probe_on, kconfig = set(driver_table.switches_on("probe")), driver_table.kconfig_switches()
+    rows = [row[0] for row in driver_table.table_rows()]
+    probe_only = [switch for switch in rows if switch in probe_on and switch not in driver_table.switches_on("panel")]
+    fragment = driver_table.experimental_switches()
+    faults = experimental_image_faults(register, fragment, panel_defaults, probe_on, kconfig, probe_only)
+    check(faults == [], "; ".join(faults))
+    good = (register, fragment, panel_defaults, probe_on, kconfig, probe_only)
+    for slip, planted in (("a switch the register lacks", (register[:0], *good[1:])),
+                          ("a switch the proven images carry", (register, fragment, [], *good[3:])),
+                          ("a probe-only row left out", (register, fragment, panel_defaults, probe_on, kconfig, [*probe_only, "BOARD_IO_DRIVER_PLANTED"])),
+                          ("an unknown option", ([*register, {"switch": "BOARD_IO_PLANTED", "names": ["X"], "compared_with": 0, "look_for": {"en": "x", "de": "x"}}],
+                                                 [*fragment, "BOARD_IO_PLANTED"], *good[2:]))):
+        check(experimental_image_faults(*planted) != [], f"a planted slip is not caught: {slip}")
+    targets = json.loads((ROOT / "plugin/targets.json").read_text())["targets"]
+    check(not any("sdkconfig.experimental" in record.get("fragments", []) + record.get("psram_fragments", []) for record in targets.values()),
+          "no proven image class may name panel/sdkconfig.experimental; plugc adds it for PLUG_EXPERIMENTAL=1 only")
+
+
 def class_sets(board, option):
     """Whether the panel fragments of a board file's image class turn a Kconfig option on."""
     image = (board.get("mcu") or {}).get("image_class")
@@ -495,12 +548,12 @@ EPD_PARALLEL_LINES = {"clock": "epd_clock", "start_horizontal": "epd_start_horiz
                       "latch": "epd_latch", "start_vertical": "epd_start_vertical", "data_command": "epd_dummy_dc"}
 # What each reference board's data leaves to another part than a GPIO: the line, then who carries it.
 EPD_PARALLEL_ELSEWHERE = {
-    "m5stack_papers3": {},
+    "m5stack_papers3": {"data_command": "a free pin the board names (GPIO47 is its microSD chip select)"},
     "m5stack_paperdiy": {"data_command": "a free pin the board names (the FPC-SPI chip select without an accessory)"},
     "lilygo_t5s3_pro": {},
     "lilygo_t5s3_epd47": {"latch": "the 74HCT4094 shift register", "start_vertical": "the 74HCT4094 shift register",
                           "data_command": "the start pulse on the i80 D/C line"},
-    "epdiy_v7_ed133ut2": {},
+    "epdiy_v7_ed133ut2": {"data_command": "a free pin the board names (no epdiy source states one)"},
     "trmnl_x": {},
 }
 
@@ -545,6 +598,20 @@ def check_epd_parallel_boards():
               f"{path.name}: has a raw parallel e-paper, but its image class does not set CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL=y")
     check("# CONFIG_BOARD_IO_DRIVER_EPD_PARALLEL is not set" in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines(),
           "panel/sdkconfig.defaults must leave the parallel e-paper driver out of images whose class carries no such board")
+
+
+def check_cascade_images():
+    """A board whose SSD1683 glass is wider than one controller's 400 sources has the cascade in its image class or in the experimental
+    images it is then offered; the proven ones leave it out. @req HW-236 @req HW-274"""
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        panel = board.get("panel") or {}
+        if boardgen.is_inert(board) or "1683" not in str(panel.get("controller") or "") or int(panel.get("width") or 0) <= 400:
+            continue
+        check("CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE=y" in class_fragments_text(board).splitlines(),
+              f"{path.name}: a {panel.get('width')}-wide SSD1683 glass, but no image sets CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE=y")
+    check("# CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE is not set" in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines(),
+          "panel/sdkconfig.defaults must leave the SSD1683 cascade out of images whose class carries no such board")
 
 
 SHIFT_CHIPS = {"74HC4094", "74HCT4094"}
@@ -630,9 +697,58 @@ def check_coprocessor_link_images():
         check(entry.get("coprocessor") == stated, f"{name} states its co-processor link: {entry.get('coprocessor')}")
 
 
+def class_switch(image, switch):
+    """Whether `switch` ends up on in image class `image`: sdkconfig.defaults, then each of the class's fragments, each followed by
+    its .<chip> file, as ESP-IDF reads SDKCONFIG_DEFAULTS (plugin/plugc.py); the last line naming the switch wins."""
+    target = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"][image]
+    names = [name for fragment in ["sdkconfig.defaults", *target.get("fragments", [])] for name in (fragment, f"{fragment}.{target['chip']}")]
+    state = None
+    for path in (ROOT / "panel" / name for name in names):
+        for line in path.read_text().splitlines() if path.is_file() else []:
+            state = True if line == f"{switch}=y" else False if line in (f"{switch}=n", f"# {switch} is not set") else state
+    return bool(state)
+
+
+def part_switches_of(board):
+    """The switches an image needs for the parts a board file names: its part= chips, a presence sensor's wake source, a charger's pin."""
+    text = boardgen.parts_text(board, in_firmware=True)
+    chips = [chip for chip in boardgen.PART_FLAGS if f"{chip}:" in text]
+    for chip in chips:
+        check(chip not in boardgen.PARTS_ONLY_IN_FIRMWARE or chip not in boardgen.parts_text(board), f"{board['id']}: a composed line must not name {chip} yet")
+    switches = {boardgen.PART_FLAGS[chip] for chip in chips}
+    if any(source.get("class") == "presence" for source in (board.get("wake") or {}).get("sources") or []):   # @req DEV-71
+        switches.add("CONFIG_PANEL_SENSOR_PRESENCE")
+    if any(":" in fact for fact in boardgen.battery_sense_text(board).split(",")[:2]):   # @req PWR-14
+        switches.add("CONFIG_PANEL_CHARGE_STATUS")
+    return switches
+
+
+def check_part_images():
+    """Every board whose file names a switched part builds an image that keeps its driver, and an image class keeps a driver only
+    when one of its boards names it, so the others keep their size. @req DEV-67 @req DEV-43 @req PWR-8 @req PWR-11 @req PWR-12 @req PWR-13
+    @req HW-237 @req HW-260"""
+    boards = [yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))]
+    needed = {(board["mcu"]["image_class"], switch) for board in boards if not boardgen.is_inert(board) for switch in part_switches_of(board)}
+    for image, switch in (("esp32s3", "CONFIG_PANEL_SENSOR_AHT20"), ("esp32p4", "CONFIG_BOARD_IO_MOTION_BMI270"), ("esp32s3", "CONFIG_BOARD_IO_MOTION_QMI8658"), ("esp32p4", "CONFIG_PANEL_POWER_INA226"),
+                          ("esp32s3", "CONFIG_PANEL_CLOCK_CHIP")):
+        check((image, switch) in needed, f"no {image} board names the part behind {switch}: {needed}")
+    for image in json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]:
+        for switch in sorted({*boardgen.PART_FLAGS.values(), "CONFIG_PANEL_CHARGE_STATUS", "CONFIG_PANEL_SENSOR_PRESENCE"}):
+            on, wanted = class_switch(image, switch), (image, switch) in needed
+            check(on == wanted, f"image class {image}: {switch} is {'on' if on else 'off'}, but {'a' if wanted else 'no'} board of it needs it")
+
+
+def check_firmware_only_parts():
+    """The parts no composed line names yet reach board_keys.h alone. @req DEV-44 @req PWR-11 @req PWR-12 @req PWR-13"""
+    for chip in (*boardgen.MOTION_PARTS, *boardgen.POWER_PARTS):
+        part = {"name": "part", "bus": "touch", "addr": "0x34", "int": 5, "driver": chip}
+        check(boardgen.parts_text({"id": "x", "peripherals": [part]}, in_firmware=True) == f"{chip}:touch:0x34:5"
+              and boardgen.parts_text({"id": "x", "peripherals": [part]}) == "", f"boardgen: {chip} reaches board_keys.h and no composed line")
+
+
 def check_epd_power_parts():
-    """An e-paper PMIC's VCOM and expander pins reach board_keys.h's part= text and no composed line, a value missing is refused, and
-    every board that declares one builds an image class that keeps its driver. @req HW-237"""
+    """An e-paper PMIC's VCOM and expander pins reach board_keys.h's part= text and no composed line, a value missing is
+    refused. @req HW-237"""
     supply = {"name": "panel_power", "part": "TPS65185", "bus": "touch", "addr": "0x68", "driver": "tps65185", "vcom_millivolts": 1600,
               "expander_pins": {"wakeup": 13, "pwrup": 11, "vcom_ctrl": 12}}   # boards/reference's T5 S3 Pro
     check(boardgen.parts_text({"peripherals": [supply]}, in_firmware=True) == "tps65185:touch:0x68:-:1600:13:11:12",
@@ -647,13 +763,20 @@ def check_epd_power_parts():
             check(False, f"boardgen: {what} should be refused")
         except SystemExit:
             pass
+
+
+def check_it8951_images():
+    """A board whose panel names an IT8951 has its driver in its image class or in the experimental images it is then offered; the
+    proven ones leave it out. @req HW-241 @req HW-274"""
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text())
-        text = "" if boardgen.is_inert(board) else boardgen.parts_text(board, in_firmware=True)
-        if not any(f"{driver}:" in text for driver in boardgen.EPD_POWER_PARTS):
+        controller = str((board.get("panel") or {}).get("controller") or "")
+        if boardgen.is_inert(board) or "8951" not in controller:
             continue
-        check(class_sets(board, "CONFIG_BOARD_IO_EPD_POWER"),
-              f"{path.name}: declares an e-paper PMIC, but its image class does not set CONFIG_BOARD_IO_EPD_POWER=y")
+        check("CONFIG_BOARD_IO_DRIVER_IT8951=y" in class_fragments_text(board).splitlines(),
+              f"{path.name}: names {controller}, but no image sets CONFIG_BOARD_IO_DRIVER_IT8951=y")
+    check("# CONFIG_BOARD_IO_DRIVER_IT8951 is not set" in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines(),
+          "panel/sdkconfig.defaults must leave the IT8951 row out of images whose class carries no such board")
 
 
 def check_backlight_pwm():
@@ -810,6 +933,9 @@ def check_board_declarations():
     check_outputs_text()
     check_parts_text()
     check_ssd1677_images()
+    check_experimental_images()
+    check_cascade_images()
+    check_it8951_images()
     check_battery_facts()
     check_backlight_pwm()
     check_rotation_shown()
@@ -822,7 +948,7 @@ def check_board_declarations():
     check_key_nvs()
     check_battery_nvs()
 
-SENSOR_DRIVERS = {"aht20"}
+SENSOR_DRIVERS = {"aht20", "aht30"}
 SENSOR_MEASURES = {"temperature_c", "humidity_pct"}
 
 
@@ -845,9 +971,9 @@ def check_one_sensor(who, b, s):
     check(set(s.get("measures") or []) and set(s["measures"]) <= SENSOR_MEASURES,
           f"{who}: sensor {s.get('chip')} measures {s.get('measures')} - one of {sorted(SENSOR_MEASURES)}")
     check(s.get("driver") in (None, *SENSOR_DRIVERS), f"{who}: sensor driver {s.get('driver')!r} is not one the panel has")
-    if s.get("driver"):
+    if s.get("driver") and pw:
         check(isinstance(pw.get("gpio"), int) and pw.get("level") in ("low", "high"),
-              f"{who}: a read sensor needs power: {{gpio, level: low|high}}, the rail the panel switches")
+              f"{who}: a read sensor's power is {{gpio, level: low|high}}, the rail the panel switches, or absent for a supply always on")
 
 
 def check_sensors_and_peripherals():
@@ -925,15 +1051,16 @@ def check_i2c_boards():
     one_port = copy.deepcopy(boards["esp32-2424s012"])
     one_port["sensors"] = [dict(aht)]   # sharing the touch bus: CST816 0x15, AHT20 0x38
     check(i2c_refused(one_port) is None, "esp32-2424s012: a sensor on the touch bus must pass on a one-port C3")
-    check("CONFIG_IDF_TARGET_ESP32C3" in boardgen.env_header([one_port]) and '"esp32-2424s012", 4, 5, 0x38'
-          in boardgen.env_header([one_port]), "esp32-2424s012: the C3 sensor must reach board_env.h with its chip")
+    check(boardgen.parts_text(one_port, in_firmware=True) == "aht20:touch:0x38:-:40:1",
+          "esp32-2424s012: a sensor on the touch bus reaches board_keys.h on the touch pair")
     refused("esp32-2424s012", lambda b: b["buses"].update(second), "ESP32-C3", "1", "port")
     refused("waveshare-p4-7b", lambda b: b["buses"].update(second, i2c2={"sda": 43, "scl": 44}), "ESP32-P4", "2", "port")
     refused("nm-epd-420", lambda b: b["sensors"][0].update(bus="nope"), "nope")
     refused("nm-epd-420", lambda b: b["buses"].update(other={"sda": 38, "scl": 41}), "share a pin")
     refused("nm-epd-420", lambda b: b["sensors"][0].update(addr="0x18"), "sensor AHT20", "codec", "0x18")
-    epd = boardgen.env_header([boards["nm-epd-420"]])
-    check('{"nm-epd-420", 39, 38, 0x38, 40, 1},' in epd, "nm-epd-420: its BOARD_ENV row changed")
+    epd = boardgen.parts_text(boards["nm-epd-420"], in_firmware=True)
+    check(epd == "aht20:39.38:0x38:-:40:1", f"nm-epd-420: its AHT20 reaches board_keys.h on its own bus with its rail, got {epd!r}")
+    check("aht20" not in boardgen.parts_text(boards["nm-epd-420"]), "nm-epd-420: no composed line names the AHT20 yet")
     check_plugin_ports(boards)
 
 
@@ -1252,6 +1379,41 @@ def check_color_modes():
     check(boardgen.controller_of(ok["panel"]) == "SSD1683", "a bw board's controller string changed")
 
 
+# @req HW-207 @req HW-274. Four greys are a UC8179 register-LUT waveform behind CONFIG_BOARD_IO_EPD_GREY4: a board that states them
+# names that controller, and its image class or the experimental images it is then offered turn the switch on.
+def grey_levels_problem(board, fragments_text):
+    panel = board.get("panel") or {}
+    if "grey_levels" not in panel:
+        return None
+    if panel["grey_levels"] != 4:
+        return f"{board['id']}: panel.grey_levels is {panel['grey_levels']!r}; 4 is the only level count a driver draws"
+    if panel.get("controller") != "UC8179":
+        return f"{board['id']}: panel.grey_levels needs controller UC8179, the only grey driver"
+    if "CONFIG_BOARD_IO_EPD_GREY4=y" not in fragments_text.splitlines():
+        return f"{board['id']}: states four greys, but neither its image class nor the experimental images set CONFIG_BOARD_IO_EPD_GREY4=y"
+    return None
+
+
+def class_fragments_text(board):
+    image = (board.get("mcu") or {}).get("image_class")
+    paths = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}", "sdkconfig.experimental")]
+    return "\n".join(path.read_text() for path in paths if path.is_file())
+
+
+def check_grey_levels():
+    for board in live_boards():
+        problem = grey_levels_problem(board, class_fragments_text(board))
+        check(problem is None, problem)
+    good = {"id": "t", "panel": {"controller": "UC8179", "grey_levels": 4}}
+    check(grey_levels_problem(good, "CONFIG_BOARD_IO_EPD_GREY4=y") is None, "a UC8179 with four greys in an image that carries them is refused")
+    for bad, fragments, why in (
+        ({"controller": "UC8179", "grey_levels": 16}, "CONFIG_BOARD_IO_EPD_GREY4=y", "sixteen greys"),
+        ({"controller": "SSD1683", "grey_levels": 4}, "CONFIG_BOARD_IO_EPD_GREY4=y", "greys on an SSD1683"),
+        ({"controller": "UC8179", "grey_levels": 4}, "# CONFIG_BOARD_IO_EPD_GREY4 is not set", "an image without the switch"),
+    ):
+        check(grey_levels_problem({"id": "t", "panel": bad}, fragments), f"{why} is accepted: the check cannot fail")
+
+
 # @req HW-94 - a board file names the image it takes, and it is the one its chip, flash and PSRAM give.
 def check_image_classes():
     for board in live_boards():
@@ -1267,6 +1429,7 @@ def check_board_buses():
     check_rgb_nvs()
     check_touch_int_nvs()
     check_color_modes()
+    check_grey_levels()
     check_init_bus_forms()
     for b in live_boards():
         check_init_bus(b)

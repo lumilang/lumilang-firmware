@@ -1,15 +1,17 @@
 /*
  * The sensor-and-echo example, hosted: the translation between plug_api_t and the module's exports, and the import
- * table, which is plug.h's outward half, `i2c` and `uart` - each from its capability's own wasm header. Nothing here
+ * table, which is plug.h's outward half, `i2c`, `uart` and `reading` - each from its capability's own wasm header. Nothing here
  * reads a bus: the module does, through cap_i2c.h and cap_uart.h, under this plugin's manifest grant (CAP_GRANT_ID,
  * CMakeLists.txt). Closing the module, or its trapping, closes the handles it opened (cap_wasm_track).
  */
 /* @req PLG-104 */
 /* @req PLG-105 */
+/* @req PLG-184 */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "cap_i2c_wasm.h"
+#include "cap_reading_wasm.h"
 #include "cap_uart_wasm.h"
 #include "cap_wasm.h"
 #include "esp_log.h"
@@ -38,6 +40,7 @@ static const cap_wasm_host_t HOSTS[] = {
     { "plug_refresh", CAP_WASM_HOST_S, (void *) on_refresh },
     CAP_I2C_WASM_HOSTS,
     CAP_UART_WASM_HOSTS,
+    CAP_READING_WASM_HOSTS,
 };
 
 static const char BROKEN_VIEW[] =
@@ -59,6 +62,8 @@ static void drop(void)
         cap_wasm_close(s_app);   /* releases the module's i2c and uart handles */
         s_app = NULL;
     }
+    cap_reading_clear("temp_c");   /* a closed or trapped module measures nothing: the server gets no stale reading */
+    cap_reading_clear("rh");
 }
 
 /* Registered here rather than in init(): cap_wasm_host() replaces the table, so another hosted plugin's would win. */

@@ -26,6 +26,9 @@
 #include "panel_backlight.h"
 #include "plug.h"
 #include "sdkconfig.h"
+#if CONFIG_PANEL_SENSOR_PRESENCE && !PANEL_SIM
+#include "presence.h"
+#endif
 
 static const char *TAG = "gesture";
 
@@ -680,6 +683,17 @@ static void pan_service(void)
     }
 }
 
+/* The sensors that light the screen, each in an image that reads one. @req DEV-44 @req DEV-71 */
+static void sensors_service(void)
+{
+#if CONFIG_BOARD_IO_MOTION
+    wake_poll_motion(&s_w, s_motion_poll, now_ms());
+#endif
+#if CONFIG_PANEL_SENSOR_PRESENCE && !PANEL_SIM
+    presence_sensor_service(&s_w, now_ms());   /* the emulated panel has no sensor GPIO */
+#endif
+}
+
 void panel_gesture_service(void)
 {
     ui_settings_service();   /* @req OTA-18 */
@@ -693,10 +707,8 @@ void panel_gesture_service(void)
     display_test_service(&s_w, now_ms());   /* @req UI-118: before the timeout, which it holds off */
     display_options_service();   /* @req UI-119: after the test's, a pass behind an overlay it closed */
 
-    /* The motion sensor, then the timeout, before anything is drawn or acted on. @req DEV-44 @req UI-13 */
-#if CONFIG_BOARD_IO_MOTION
-    wake_poll_motion(&s_w, s_motion_poll, now_ms());
-#endif
+    /* The motion and presence sensors, then the timeout, before anything is drawn or acted on. @req DEV-44 @req UI-13 */
+    sensors_service();
     panel_present_t now = wake_tick(&s_w, now_ms());
     if (now != s_applied) {
         panel_present_t was = s_applied;

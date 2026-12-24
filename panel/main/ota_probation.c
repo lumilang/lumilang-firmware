@@ -1,6 +1,7 @@
-/* @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21 */
+/* @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21 @req OTA-23 */
 #include "ota_probation.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "crash_report.h"
@@ -31,4 +32,27 @@ bool ota_crash_loop(uint8_t count)
 bool ota_tries_spent(uint8_t count)
 {
     return count > OTA_TRIES_MAX;
+}
+
+#define RECEIVE_MAGIC 0x52435659u   /* "RCVY" */
+
+bool ota_receive_boot(ota_receive_t *kept)
+{
+    if (kept->magic != RECEIVE_MAGIC) *kept = (ota_receive_t) {.magic = RECEIVE_MAGIC};   /* a power-on */
+    bool only = kept->receive_next;
+    kept->receive_next = 0;
+    return only;
+}
+
+bool ota_receive_restart(ota_receive_t *kept, const char *version)
+{
+    if (strncmp(kept->version, version, sizeof kept->version - 1)) {
+        snprintf(kept->version, sizeof kept->version, "%s", version);
+        kept->restarts = 0;
+    }
+    if (kept->restarts >= OTA_RECEIVE_RESTARTS || kept->all >= OTA_RECEIVE_RESTARTS_ALL) return false;
+    kept->restarts++;
+    kept->all++;
+    kept->receive_next = 1;
+    return true;
 }

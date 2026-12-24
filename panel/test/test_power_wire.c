@@ -219,7 +219,7 @@ static bool fake_publish(const char *leaf, const char *bytes, size_t length, int
 static power_report_t sample(void)
 {
     power_report_t report = { .mode = POWER_MODE_DEEP, .wake = POWER_WAKE_TIMER, .interval_seconds = 900, .sequence = 42, .config_revision = 7,
-                              .revision_seen = 12, .timings = { 1100, 600, 3500, 6100 }, .charging = -1 };
+                              .revision_seen = 12, .timings = { 1100, 600, 3500, 6100 }, .charging = -1, .external = -1, .fault = -1 };
     return report;
 }
 
@@ -278,6 +278,8 @@ static void report(void)
     report.sequence = 0xFFFFFFFFu;
     report.timings = (power_timings_t) { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
     report.charging = 0;
+    report.external = 0;
+    report.fault = 0;   /* @req PWR-14: three `false`s, the longest */
     report.failures = 255;
     report.document_hash = report.state_hash = 0xFFFFFFFFFFFFFFFFULL;
     report.update_refused = true;

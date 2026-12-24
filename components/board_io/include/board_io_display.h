@@ -20,6 +20,9 @@ typedef struct {
 typedef struct {
     int cs, dc;
     int pclk_hz, queue_depth;
+#if BOARD_IO_WITH_IT8951
+    int command_bits;                                 /* 0: 8; board_io_spi_command_bits() names the controller's */
+#endif
     esp_lcd_panel_io_color_trans_done_cb_t on_done;   /* NULL: register later, or never */
 #if BOARD_IO_WITH_SSD1677
     bool read_back;   /* @req HW-205: the controller answers over MOSI (3-wire), at most BOARD_IO_SPI_READ_HZ */
@@ -28,15 +31,26 @@ typedef struct {
 
 /* @req HW-205. SSD2677 datasheet 1.0, tSCYCR >= 400 ns; Seeed's reference reads and drives its SSD2677 at 2 MHz. */
 #define BOARD_IO_SPI_READ_HZ (2 * 1000 * 1000)
-/* The rows whose driver reads its controller back: their io is opened with read_back. */
-static inline bool board_io_spi_io_reads_back(board_io_panel_kind_t kind)
+/* The rows whose driver reads its controller back: their io is opened with read_back. The SSD1677 row reads only when the
+ * name leaves the part to the chip id; `controller` is read only then. */
+static inline bool board_io_spi_io_reads_back(board_io_panel_kind_t kind, const char *controller)
 {
-    return BOARD_IO_WITH_SSD1677 && kind == BOARD_IO_PANEL_SSD1677;
+#if BOARD_IO_WITH_SSD1677
+    return kind == BOARD_IO_PANEL_SSD1677 && board_io_ssd1677_part(controller) == BOARD_IO_SSD1677_BY_CHIP_ID;
+#else
+    (void) kind, (void) controller;
+    return false;
+#endif
 }
 
 esp_err_t board_io_spi_bus_open(const board_io_spi_bus_t *bus);
 void      board_io_spi_bus_close(void);
 esp_err_t board_io_spi_io_open(const board_io_spi_io_t *config, esp_lcd_panel_io_handle_t *io);
+/* @req HW-241. The command width a controller's SPI io takes: 16 for an IT8951, whose packets open with a 16-bit preamble, else 8. */
+static inline int board_io_spi_command_bits(board_io_panel_kind_t kind)
+{
+    return BOARD_IO_WITH_IT8951 && kind == BOARD_IO_PANEL_IT8951 ? 16 : 8;
+}
 
 /* ---- QSPI: SPI2_HOST four data lines, 32-bit commands (HW-68) ---- */
 
@@ -92,6 +106,15 @@ typedef struct {
     int    busy_gpio;             /* e-paper: BUSY, required; reset_gpio is its RST */
     int    width, height;         /* e-paper: the glass, width a multiple of 8 */
     bool   colour;                /* e-paper: SSD1683 tri-colour (HW-46) */
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR   /* an image without the driver keeps main's layout and bytes */
+    /* @req HW-251. A 4 bpp colour e-paper's table and second chip select come from its board id and controller name; two controllers
+     * get an io without a chip select, on the first one's chip select, D/C line and clock. */
+    const char *board, *controller;
+    int    cs_gpio, dc_gpio, pclk_hz;
+#endif
+#if BOARD_IO_WITH_SSD1677
+    board_io_ssd1677_part_t ssd1677_part;   /* @req HW-205: the SSD1677 row's part, from the controller name */
+#endif
 } board_io_panel_args_t;
 
 typedef esp_err_t (*board_io_panel_create_t)(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
@@ -125,6 +148,9 @@ typedef enum { BOARD_IO_SCREEN_SPI = 1, BOARD_IO_SCREEN_I80, BOARD_IO_SCREEN_QSP
 
 typedef struct {
     const char           *controller;
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    const char           *board;          /* the board id, where a row keyed by it holds a fact (HW-251's second chip select) */
+#endif
     board_io_screen_bus_t bus;
     int                   width, height;
     int                   signals[8];     /* the setup line's sig, in the order of its bus (board_io_golden/cases.tsv) */
@@ -146,7 +172,7 @@ typedef struct {
     bool                      epd;
 } board_io_screen_t;
 
-/* An e-paper controller (SSD1683, UC8179) on SPI. */
+/* An e-paper controller (SSD1683, UC8179, IT8951, a 4 bpp colour family) on SPI. */
 bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus);
 /* NOT_SUPPORTED, said, for a controller with no driver here, a QSPI one without its own, or a bus this chip lacks. */
 esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_screen_t *screen);
@@ -213,6 +239,11 @@ typedef struct {
  * framebuffers. ESP_ERR_NOT_SUPPORTED, said, for a controller with no DSI driver here. */
 esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
                             esp_lcd_panel_io_handle_t *command_io);
+/* @req HW-90. With CONFIG_BOARD_IO_DSI_PANEL_ID: resets the glass on `reset_gpio` (-1: none) and asks `table`'s IDs over the
+ * DSI command channel, each step bounded in time; board_io_panel_id_pick()'s answer and `*bus_failed`. */
+const board_io_panel_id_t *board_io_dsi_identify(const board_io_panel_ids_t *table, int reset_gpio, bool *bus_failed);
+/* The controller the last board_io_dsi_open() drove: the board's own, or the one its glass named (HW-90). */
+const char *board_io_dsi_driven_controller(void);
 /* @req HW-154. What the last open took, given back in reverse: the panel, the DBI channel, the bus, the LDO. The panel never calls it; the probe does between steps. */
 void board_io_dsi_close(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t command_io);
 

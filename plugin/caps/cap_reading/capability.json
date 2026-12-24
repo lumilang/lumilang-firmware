@@ -1,0 +1,15 @@
+{
+  "capability": 1,
+  "name": "reading",
+  "version": "1.1.0",
+  "component": "cap_reading",
+  "header": "cap_reading.h",
+  "wasm_header": "cap_reading_wasm.h",
+  "summary": "Publish a sensor reading a plugin takes from a part on a port the board lends it (temperature, humidity, light, pressure, CO2, VOC index, presence, motion, a target's distance) under a key of up/env's fixed table, so it reaches the server beside the board's own sensors.",
+  "requires": [],
+  "exposes": [
+    "cap_reading_set",
+    "cap_reading_clear"
+  ],
+  "note": "Composing it defines PANEL_READINGS build-wide: mqtt-link then sends up/env at once when presence or moved changes. The readings go into the panel's own list (panel/components/reading), so a key the board's sensor holds goes out as `<key>_2`; an image without the capability carries none of it. cap_reading_wasm.h is the module-facing adapter."
+}

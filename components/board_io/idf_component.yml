@@ -64,3 +64,5 @@ dependencies:
   # @req HW-67 - IO expanders: TCA9554 and the TCA9535 map the XL9535 shares (Apache-2.0); the CH422G is board_io's own.
   espressif/esp_io_expander_tca9554: "^2.0.3"
   espressif/esp_io_expander_tca95xx_16bit: "^2.0.2"
+  # @req HW-172 - one WS2812 LED on RMT (Apache-2.0); linked only with CONFIG_BOARD_IO_LED_STRIP.
+  espressif/led_strip: "3.1.1"

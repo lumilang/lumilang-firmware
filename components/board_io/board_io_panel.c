@@ -4,7 +4,8 @@
 #include "board_io_display.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
-#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677
+#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677 || CONFIG_BOARD_IO_DRIVER_JD79676 || \
+    CONFIG_BOARD_IO_DRIVER_IT8951 || CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
 #include "epd_panel.h"
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
@@ -169,12 +170,16 @@ static esp_err_t create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_
 }
 #endif
 
-#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677
+#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677 || CONFIG_BOARD_IO_DRIVER_JD79676 || \
+    CONFIG_BOARD_IO_DRIVER_IT8951
 /* @req HW-23. An e-paper's own driver (epd_panel.c) over the SPI io; it settles on BUSY, not on the transfer. */
 static esp_err_t create_epd(epd_controller_t controller, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     epd_panel_config_t config = {.controller = controller, .rst = args->reset_gpio, .busy = args->busy_gpio,
                                  .width = args->width, .height = args->height, .colour = args->colour};
+#if BOARD_IO_WITH_SSD1677
+    config.ssd1677_part = args->ssd1677_part;
+#endif
     return epd_panel_new(args->io, &config, out);
 }
 #endif
@@ -193,11 +198,59 @@ static esp_err_t create_uc8179(const board_io_panel_args_t *args, esp_lcd_panel_
 }
 #endif
 
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+/* @req HW-251. The board row's vendor table; a glass with two controllers gets an io without a chip select on the same bus, and
+ * epd_panel.c drives both selects. Another device on this bus must not talk while a select is low. */
+static esp_err_t create_epd_colour(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    int second_cs;
+    const epd_colour_profile_t *profile = epd_colour_profile(args->board, args->controller, &second_cs);
+    if (!profile) {
+        ESP_LOGE("disp", "no colour e-paper table for board \"%s\" and controller \"%s\": two controllers need the board's row "
+                 "for the second chip select", args->board ? args->board : "", args->controller ? args->controller : "");
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    epd_panel_config_t config = {.controller = EPD_FOUR_BIT, .rst = args->reset_gpio, .busy = args->busy_gpio,
+                                 .width = args->width, .height = args->height, .profile = profile};
+    esp_lcd_panel_io_handle_t io = args->io;
+    if (profile->dual) {
+        board_io_spi_io_t framed = {.cs = -1, .dc = args->dc_gpio, .pclk_hz = args->pclk_hz, .queue_depth = 10};
+        esp_err_t error = board_io_spi_io_open(&framed, &io);
+        if (error != ESP_OK) {
+            return error;
+        }
+        config.chip_selects[0] = args->cs_gpio;
+        config.chip_selects[1] = second_cs;
+    }
+    esp_err_t error = epd_panel_new(io, &config, out);
+    if (error != ESP_OK && io != args->io) {
+        esp_lcd_panel_io_del(io);
+    }
+    return error;
+}
+#endif
+
 #if CONFIG_BOARD_IO_DRIVER_SSD1677
-/* @req HW-205. SSD1677 or SSD2677, by the chip id; the io is 3-wire (board_io_spi_io_reads_back). */
+/* @req HW-205. SSD1677 or SSD2677, as named or by the chip id; only the latter's io is 3-wire (board_io_spi_io_reads_back). */
 static esp_err_t create_ssd1677(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     return create_epd(EPD_SSD1677, args, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_JD79676
+/* @req HW-228. Four colours, two bits a pixel: draw_bitmap takes epd_jd79676.h's frame. */
+static esp_err_t create_jd79676(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_epd(EPD_JD79676, args, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_IT8951
+/* @req HW-241. Over an io with 16-bit commands (board_io_spi_command_bits); HRDY is its BUSY. */
+static esp_err_t create_it8951(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_epd(EPD_IT8951, args, out);
 }
 #endif
 
@@ -225,8 +278,17 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #if CONFIG_BOARD_IO_DRIVER_UC8179
     {BOARD_IO_PANEL_UC8179, BOARD_IO_BUS_EPD, create_uc8179},
 #endif
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    {BOARD_IO_PANEL_EPD_COLOUR, BOARD_IO_BUS_EPD, create_epd_colour},
+#endif
 #if CONFIG_BOARD_IO_DRIVER_SSD1677
     {BOARD_IO_PANEL_SSD1677, BOARD_IO_BUS_EPD, create_ssd1677},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_JD79676
+    {BOARD_IO_PANEL_JD79676, BOARD_IO_BUS_EPD, create_jd79676},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_IT8951
+    {BOARD_IO_PANEL_IT8951, BOARD_IO_BUS_EPD, create_it8951},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
     {BOARD_IO_PANEL_AXS15231B, BOARD_IO_BUS_QSPI, create_axs15231b},

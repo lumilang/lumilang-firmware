@@ -111,8 +111,9 @@ bool cap_control_health(char *out, size_t n);
  * of this, apart from HEALTH and the console's health log. @req DEV-56 */
 bool cap_control_health_published(char *out, size_t size);
 
-/* Calls `watcher` on the UI task whenever the display goes active, dim or off, or the backlight level moves, so a transport
- * can publish at once; one watcher, NULL stops it (do so in stop()). Nothing on an image with no panel. @req DEV-18 @req DEV-47 */
+/* Calls `watcher` on the UI task whenever the display goes active, dim or off, the backlight level moves, or an up/env reading
+ * sent on change moves, so a transport can publish at once; one watcher, NULL stops it (do so in stop()). Nothing on an image
+ * with no panel. @req DEV-18 @req DEV-47 @req DEV-68 */
 void cap_control_watch_present(void (*watcher)(void));
 
 /* How far the glass trails a drag, and how evenly the finger is sampled: one
@@ -122,8 +123,8 @@ void cap_control_watch_present(void (*watcher)(void));
  * @req UI-90 */
 bool cap_control_input(char *out, size_t n);
 
-/* {"temp_c","rh"} from the sensor the board file declares; false while there is no reading, and on an
- * image with no panel. 48 bytes fit. @req DEV-32 */
+/* up/env: every reading of the panel's list (panel/components/reading), {"temp_c":21.50,"moved":false,...}, `{}` once the last is
+ * gone; false before the first, and on an image with no panel. 256 bytes fit. @req DEV-32 @req DEV-67 @req PLG-184 */
 bool cap_control_env(char *out, size_t n);
 
 /* The backlight level a person chose, 1-100, or -1 where the board cannot dim (1.16). `backlight_set` asks for one from any

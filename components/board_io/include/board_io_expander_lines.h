@@ -36,5 +36,11 @@ board_io_expander_handle_t board_io_expander_lines_chip(void);
 const st7701_port_t *board_io_expander_lines_init_port(void);
 /* The wiring the chip came up on, for a touch part that may share its bus; NULL when none is up. */
 const board_io_expander_wiring_t *board_io_expander_lines_wiring(void);
+#if BOARD_IO_EXPANDER_HELPER
+/* @req HW-161. Whether the backlight is a line that dims (the STC8H1K28 helper's), and `level` (0 dark, 1-100) shown on it; false
+ * when it is not, so the caller switches it. */
+bool board_io_expander_lines_dims(void);
+bool board_io_expander_lines_dim(int level);
+#endif
 /* Backlight and power off, the chips and their bus closed. The panel never calls it; the probe does between steps. */
 void board_io_expander_lines_stop(void);

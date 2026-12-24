@@ -156,9 +156,13 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         {"i2c_empty", "", 18, 17, -1, 2, 0, 0, false, false, false, false, false},
         {"i2c_pca9554", "PCA9554", 8, 9, 0x20, 2, 0, 0, false, false, false, false, false},
         {"i2c_aw9523", "AW9523", 6, 5, 0x58, 2, 0, 0, false, false, false, false, false},
+        {"i2c_m5pm1", "M5PM1", 8, 9, 0x6E, 2, 0, 0, false, false, false, false, false},
         {"i2c_ch422g", "CH422G", 8, 9, -1, 2, 0, 0, false, false, false, false, false},
         {"i2c_s3_straps", "CST816", 3, 46, 0x15, 2, 0, 0, false, false, false, false, false},
         {"i2c_esp32_strap", "CST816", 12, 13, 0x15, 2, 0, 0, false, false, false, false, false},
+        {"i2c_axp192", "AXP192", 18, 17, 0x34, 2, 0, 0, false, false, false, false, false},   /* @req PWR-12 */
+        {"i2c_axp202", "AXP202", 18, 17, 0x35, 2, 0, 0, false, false, false, false, false},
+        {"i2c_axp2101", "AXP2101", 18, 17, 0x34, 2, 0, 0, false, false, false, false, false},
     };
     /* The Tab5's system bus: ES8388, RX8130, a camera, ES7210, INA226, two PI4IOE5V6408, the ST7123 touch, BMI270. */
     static const uint8_t DENSE[] = {0x10, 0x32, 0x36, 0x40, 0x41, 0x43, 0x44, 0x68};
@@ -195,6 +199,7 @@ bool truth_expander_case(const char *id, truth_t *truth)
         {"exp_tca9554", "PCA9554", "CST816", 0x20, 0x15, 2, 5, -1, 1u << 6, 0},
         {"exp_tca9555", "TCA9555", "CST816", 0x21, 0x15, 9, -1, -1, 0, 0},
         {"exp_aw9523", "AW9523", "CST816", 0x58, 0x15, 9, -1, -1, 0, 0},
+        {"exp_mcp23017", "MCP23017", "CST816", 0x20, 0x15, 9, -1, -1, 0, 0},   /* the e-radionica Inkplate 10 v1.0's first expander */
         {"exp_ch422g", "CH422G", "CST816", -1, 0x15, 3, -1, -1, 0, 0},
         {"exp_ch422g_gt911", "CH422G", "GT911", -1, 0x5D, -1, -1, -1, 0, 0},   /* three corpus boards share a bus so */
         {"exp_ft_pca9554", "PCA9554", "FT6236", 0x20, 0x38, -1, -1, -1, 0, 0},

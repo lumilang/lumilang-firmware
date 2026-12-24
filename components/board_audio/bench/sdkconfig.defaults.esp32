@@ -1,0 +1,3 @@
+# @req AUD-9. The Hosyond E32R40T (ESP32-32E, 4 MB flash, no PSRAM): the DAC on IO26 into its SC8002B; esp32_2432s028r for the CYD.
+CONFIG_BENCH_BOARD="hosyond_esp32_32e_e32r40t"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

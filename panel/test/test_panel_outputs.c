@@ -23,7 +23,7 @@ static void ok(int condition, const char *what)
     }
 }
 
-typedef enum { E_LEVEL, E_OUTPUT, E_ATTACH, E_DUTY, E_STORE_READ, E_STORE_WRITE, E_BATTERY, E_CHANGED, E_SOUND } event_kind_t;
+typedef enum { E_LEVEL, E_OUTPUT, E_ATTACH, E_DUTY, E_STORE_READ, E_STORE_WRITE, E_BATTERY, E_CHANGED, E_SOUND, E_PIXEL } event_kind_t;
 typedef struct {
     event_kind_t kind;
     int          first, second;
@@ -82,9 +82,16 @@ static bool rig_battery(void *context)
 static void rig_changed(void *context) { note(context, E_CHANGED, 0, 0, 0); }
 static bool rig_sound(void *context, int pin, int level, unsigned frequency) { note(context, E_SOUND, pin, level, frequency); return true; }
 
+/* A WS2812's colour, packed 0xRRGGBB into the event's value. */
+static bool rig_pixel(void *context, int pin, const uint8_t colour[3])
+{
+    note(context, E_PIXEL, pin, 0, (uint32_t) colour[0] << 16 | (uint32_t) colour[1] << 8 | colour[2]);
+    return true;
+}
+
 static panel_outputs_io_t io_of(rig_t *rig)
 {
-    return (panel_outputs_io_t) {rig, rig_level, rig_output, rig_attach, rig_duty, rig_read, rig_write, rig_battery, rig_changed, rig_sound};
+    return (panel_outputs_io_t) {rig, rig_level, rig_output, rig_attach, rig_duty, rig_read, rig_write, rig_battery, rig_changed, rig_sound, rig_pixel};
 }
 
 static int count_of(const rig_t *rig, event_kind_t kind)
@@ -522,6 +529,32 @@ static void test_buzzer(void)
        "a buzzer with a boot word is refused and drives nothing");
 }
 
+/* @req HW-172: a WS2812 boots dark, takes no PWM channel and no plain pin, shows colour times brightness, and reports as rgb. */
+static void test_pixel(void)
+{
+    panel_outputs_t outputs;
+    rig_t rig = {0};
+    char text[PANEL_OUTPUTS_REPORT_BYTES];
+    ok(start(&outputs, &rig, "relay:40:1,ws2812:26", PANEL_OUTPUTS_CAUSE_POWER_ON) == 2, "a relay and a WS2812 parse");
+    ok(count_of(&rig, E_PIXEL) == 1 && rig.log[first_at(&rig, E_PIXEL, 26)].value == 0, "the WS2812 boots dark, written once");
+    ok(count_of(&rig, E_ATTACH) == 0 && first_at(&rig, E_LEVEL, 26) < 0 && first_at(&rig, E_OUTPUT, 26) < 0,
+       "the WS2812 takes no PWM channel and its data pin no plain level");
+    ok(panel_outputs_command(&outputs, "led", "{\"on\":true,\"rgb\":[255,128,0],\"br\":128}", false, 0) == PANEL_OUTPUTS_APPLIED,
+       "the LED takes a colour command at once");
+    uint32_t shown = rig.log[rig.length - 2].value;   /* the pixel write, then the change */
+    ok(rig.log[rig.length - 2].kind == E_PIXEL && shown == (128u << 16 | 64u << 8 | 0u), "it shows colour times brightness, rounded");
+    ok(rig.log[rig.length - 1].kind == E_CHANGED, "and says that it changed");
+    panel_outputs_command(&outputs, "led", "{\"on\":false}", false, 10);
+    ok(rig.log[rig.length - 2].kind == E_PIXEL && rig.log[rig.length - 2].value == 0, "off writes black, with no relay interval");
+    panel_outputs_report(&outputs, text, sizeof text);
+    ok(strstr(text, "\"led\":{\"k\":\"rgb\",\"on\":false,\"rgb\":[255,128,0],\"br\":128") != NULL, "the server sees an rgb LED");
+    ok(start(&outputs, &rig, "rgb:4:16:17:0,ws2812:26", PANEL_OUTPUTS_CAUSE_POWER_ON) == -1 && rig.length == 0,
+       "a line with two LEDs is refused and drives nothing");
+    nvs_with_relay_on(&rig, "relay:40:1:restore,ws2812:26:on");
+    start(&outputs, &rig, "relay:40:1:restore,ws2812:26:on", PANEL_OUTPUTS_CAUSE_POWER_ON);
+    ok(rig.log[first_at(&rig, E_PIXEL, 26)].value == 0xffffffu, "boot on lights it white at full brightness");
+}
+
 int main(void)
 {
     test_boot_levels();
@@ -535,6 +568,7 @@ int main(void)
     test_coalescing();
     test_report();
     test_buzzer();
+    test_pixel();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

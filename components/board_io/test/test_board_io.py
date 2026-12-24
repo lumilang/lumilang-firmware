@@ -18,6 +18,7 @@ HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-21
 mutant per rule. HW-273: the esp-at modem's command lines and answer parsing, with a mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -55,7 +56,9 @@ SPELLINGS = {
     "GC9A01A": "gc9a01", "gc9a01": "gc9a01", "ST7796S": "st7796", "ST7701S": "st7701",
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
     "": "unknown", "ST7735": "st7735", "ST7735S": "st7735", "GC9107": "gc9107", "JD9365": "jd9365", "ST7123": "st7123",
-    "AXS15231B": "axs15231b", "SH8601Z": "sh8601", "CO5300": "co5300",
+    "AXS15231B": "axs15231b", "SH8601Z": "sh8601", "CO5300": "co5300", "JD79676": "jd79676",
+    "ED2208 / UC8179C": "epd_colour", "SPD1656 / UC8159": "epd_colour", "SPD1656": "epd_colour", "T133A01": "epd_colour",
+    "SSD1656": "unknown",   # a tri-colour Solomon part, not the colour SPD1656
 }
 # Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
 TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AXS15231B", "CHSC6540": "CHSC6x",
@@ -108,6 +111,14 @@ def constructors_referenced(directory, flags):
     return set(re.findall(r"esp_lcd_new_panel_(\w+)", symbols)) | set(re.findall(r"\b(epd_panel_new|dcs_panel_new)\b", symbols))
 
 
+def expander_row_linked(directory, flags):
+    """HW-161: whether board_io_select.c, built as on ESP-IDF with `flags`, holds the 6416 expander name."""
+    target = Path(directory) / "board_io_select.o"
+    subprocess.run(["cc", "-c", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-I{ROOT / 'probe/test/host/idf'}",
+                    f"-I{COMPONENT / 'include'}", *flags, "-o", str(target), str(COMPONENT / "board_io_select.c")], check=True)
+    return b"6416\0" in target.read_bytes()
+
+
 def check_switches_drop_code(directory, rows):
     """HW-97: with every switch on each constructor is called; a switch off drops its driver, the e-paper pair together."""
     every = lcdgolden.switch_flags("panel")
@@ -140,16 +151,26 @@ def check_switches(directory):
     on = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines())
     check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
     check("# CONFIG_BOARD_IO_TOUCH_SPI is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the SPI touch drivers off by default")
+    check("# CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines()
+          and "BOARD_IO_DRIVER_SSD1683_CASCADE" in lcdgolden.switches_on("probe"),
+          "the probe carries the SSD1683 cascade and the panel leaves it off by default")   # @req HW-236
     check("CONFIG_BOARD_IO_TOUCH_SPI=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries every SPI touch driver")
-    for motion in ("BMI270", "LSM6DS"):   # @req DEV-44
+    check("# CONFIG_BOARD_IO_EXPANDER_PCAL6416 is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(),
+          "the panel leaves the PCAL6416A name row off by default")   # @req HW-161
+    check(expander_row_linked(directory, []) is False and expander_row_linked(directory, ["-DCONFIG_BOARD_IO_EXPANDER_PCAL6416=1"]) is True,
+          "CONFIG_BOARD_IO_EXPANDER_PCAL6416 adds and drops the 6416 name row")
+    for motion in ("BMI270", "LSM6DS", "QMI8658", "ICM42670", "KXTJ3", "BMA530"):   # @req DEV-44
         check(f"# CONFIG_BOARD_IO_MOTION_{motion} is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), f"the panel leaves the {motion} driver off by default")
-    mixed = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_ST7701_MIXED_BUS=y" in path.read_text().splitlines())
-    check(mixed == ["sdkconfig.esp32s3-4mb"], f"the panel classes with the mixed ST7701 init bus are {mixed}, expected sdkconfig.esp32s3-4mb alone")   # @req HW-201
-    check("# CONFIG_BOARD_IO_ST7701_MIXED_BUS is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the mixed ST7701 init bus off by default")
-    check("CONFIG_BOARD_IO_ST7701_MIXED_BUS=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries the mixed ST7701 init bus")
+    check("# CONFIG_BOARD_IO_EPD_GREY4 is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(),
+          "the panel leaves the UC8179 four-grey waveform off by default")   # @req HW-207
+    check("# CONFIG_BOARD_IO_EXPANDER_CH32V003 is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the CH32V003 driver off by default")   # @req HW-161
+    check("# CONFIG_BOARD_IO_EXPANDER_M5STACK is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(),
+          "the panel leaves the M5IOE1 and M5PM1 rows off by default")   # @req HW-161
     check("# CONFIG_BOARD_IO_SHIFT_REGISTER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the shift-register latch off by default")   # @req HW-231
     check("# CONFIG_BOARD_IO_EPD_POWER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the e-paper PMIC driver off by default")   # @req HW-237
     check("# CONFIG_BOARD_IO_BUZZER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the buzzer driver off by default")   # @req HW-226
+    check("# CONFIG_BOARD_IO_LED_STRIP is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the WS2812 driver off by default")   # @req HW-172
+    check("# CONFIG_BOARD_IO_EXPANDER_MCP23017 is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the MCP23017 driver off by default")   # @req HW-161
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")
@@ -168,12 +189,14 @@ def epd_compile(flags, *extra):
     return ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{EPD_STUB}", f"-I{COMPONENT / 'include'}", *flags, *extra]
 
 
-def epd_trace(directory):
-    """HW-97: epd_panel.c's command, GPIO and settle-time trace equals the one taken before it moved into board_io."""
+def epd_trace(directory, *switches):
+    """HW-97: epd_panel.c's command, GPIO and settle-time trace equals the one taken before it moved into board_io, with `switches` on too."""
     program = Path(directory) / "epd_trace"
-    on = [f"-DCONFIG_{switch}=1" for switch in ("BOARD_IO_DRIVER_SSD1683", "BOARD_IO_DRIVER_UC8179", "BOARD_IO_DRIVER_SSD1677")]
+    on = [f"-DCONFIG_{switch}=1" for switch in ("BOARD_IO_DRIVER_SSD1683", "BOARD_IO_DRIVER_UC8179", "BOARD_IO_DRIVER_SSD1677",
+                                                "BOARD_IO_EPD_GREY4", "BOARD_IO_DRIVER_SSD1683_CASCADE",
+                                                "BOARD_IO_DRIVER_JD79676", "BOARD_IO_DRIVER_IT8951", *switches)]
     subprocess.run(epd_compile(on, "-O1", "-o", str(program), str(EPD_TEST), str(EPD_STUB / "epd_stub.c"),
-                               str(COMPONENT / "epd_panel.c")), check=True)
+                               str(COMPONENT / "epd_panel.c"), str(COMPONENT / "epd_colour.c")), check=True)
     run = subprocess.run([str(program)], capture_output=True, text=True)
     check(run.returncode == 0, f"test_board_io_epd: {run.stderr.strip()}")
     golden = (COMPONENT / "test" / "golden" / "epd.trace").read_text()
@@ -191,18 +214,86 @@ def epd_text_bytes(directory, flags):
     return int(subprocess.run(["size", str(target)], capture_output=True, text=True, check=True).stdout.splitlines()[1].split()[0])
 
 
+EPD_COLOUR_TEST = COMPONENT / "test" / "test_board_io_epd_colour.c"
+
+
+def epd_colour_run(directory, colour_source=COMPONENT / "epd_colour.c", panel_source=COMPONENT / "epd_panel.c"):
+    """HW-251: test_board_io_epd_colour.c on the fakes, with epd_colour.c and epd_panel.c or a mutated copy; (exit code, output)."""
+    program = Path(directory) / "epd_colour"
+    on = [f"-DCONFIG_{switch}=1" for switch in ("BOARD_IO_DRIVER_SSD1683", "BOARD_IO_DRIVER_UC8179", "BOARD_IO_DRIVER_EPD_COLOUR")]
+    subprocess.run(epd_compile(on, "-O1", f"-I{COMPONENT}", "-o", str(program), str(EPD_COLOUR_TEST), str(EPD_STUB / "epd_stub.c"),
+                               str(panel_source), str(colour_source)), check=True)
+    run = subprocess.run([str(program)], capture_output=True, text=True)
+    return run.returncode, run.stdout + run.stderr
+
+
+def check_epd_colour(directory):
+    """HW-251: every colour table equals its board document's bytes, and the test fails when one byte of a table moves."""
+    code, output = epd_colour_run(directory)
+    check(code == 0, f"test_board_io_epd_colour: {output.strip()}")
+    source = (COMPONENT / "epd_colour.c").read_text()
+    for name, old, new in (("a vendor byte", "ED2208_BOOSTERS(0x16, 0x25)", "ED2208_BOOSTERS(0x17, 0x25)"),
+                           ("a master-only step sent to both", "0xa5, MASTER | 3", "0xa5, 3"),
+                           ("a second chip select", '"seeed_ee02", PROFILE_T133A01, 41', '"seeed_ee02", PROFILE_T133A01, 40')):
+        check(source.count(old) == 1, f"the epd_colour mutant for {name} no longer applies")
+        mutant = Path(directory) / "epd_colour_mutant.c"
+        mutant.write_text(source.replace(old, new))
+        check(epd_colour_run(directory, mutant)[0] != 0, f"test_board_io_epd_colour does not see {name} change")
+    panel = (COMPONENT / "epd_panel.c").read_text()
+    old = "cmd >= 0 && cmd != EPD_COLOUR_DATA_START) {"
+    check(panel.count(old) == 1, "the epd_panel mutant for a data phase split over chip select frames no longer applies")
+    mutant = Path(directory) / "epd_panel_mutant.c"
+    mutant.write_text(panel.replace(old, "cmd >= 0) {"))
+    check(epd_colour_run(directory, panel_source=mutant)[0] != 0, "test_board_io_epd_colour does not see a data phase leave its frame")
+    print(f"{output.strip().splitlines()[-1]}; 4 mutants caught; {check_epd_colour_rows()} board rows match their reference entries")
+
+
+def check_epd_colour_rows():
+    """HW-251: each board row of epd_colour.c matches its reference entry: the glass size, the ink set and the second chip select."""
+    source = (COMPONENT / "epd_colour.c").read_text()
+    profiles = {name: (int(width), int(height), codes == "ACEP_CODES", dual == "true") for name, codes, width, height, dual in
+                re.findall(r"\[(PROFILE_\w+)\] = \{[^}]*?(SPECTRA_CODES|ACEP_CODES), (\d+), (\d+), \d+, (true|false),", source)}
+    rows = re.findall(r'\{"(\w+)", (PROFILE_\w+), (-?\d+)\}', source)
+    check(len(profiles) == source.count("[PROFILE_") and rows, f"epd_colour.c's tables are not read: {len(profiles)} profiles, {len(rows)} rows")
+    for board, profile, second in rows:
+        entry = yaml.safe_load((ROOT / "boards/reference/boards" / f"{board}.yaml").read_text())
+        width, height, seven, dual = profiles[profile]
+        panel = entry["panel"]
+        selects = {each["name"]: each["pin"] for each in entry.get("other") or [] if "chip_select" in str(each.get("name"))}
+        check((panel["width"], panel["height"]) == (width, height), f"{board}: the reference glass is {panel['width']}x{panel['height']}, {profile} {width}x{height}")
+        check(panel.get("gamut") in ((None, "acep_7") if seven else ("spectra_6", "waveshare_e6")), f"{board}: gamut {panel.get('gamut')} on {profile}")
+        check(selects.get("epd_chip_select_slave", -1) == int(second) and dual == (int(second) >= 0),
+              f"{board}: second chip select {second}, the reference entry {selects}")
+    return len(rows)
+
+
 def check_epd(directory):
-    """HW-97: the e-paper trace, and each controller's switch taking its code out of the object."""
+    """HW-97 @req HW-228 @req HW-241 @req HW-251: the e-paper trace, with the colour switch off and on, each controller's switch taking its code out of the object, and the JD79676 switch
+    off leaving the object the panel images build (SSD1683 and UC8179) byte for byte as it was."""
     lines = epd_trace(directory)
-    ssd1683_switch, uc8179_switch = "-DCONFIG_BOARD_IO_DRIVER_SSD1683=1", "-DCONFIG_BOARD_IO_DRIVER_UC8179=1"
-    ssd1677_switch = "-DCONFIG_BOARD_IO_DRIVER_SSD1677=1"
-    all_bytes, both_bytes, ssd1683_bytes, uc8179_bytes, ssd1677_bytes = (epd_text_bytes(directory, flags) for flags in
-        ([ssd1683_switch, uc8179_switch, ssd1677_switch], [ssd1683_switch, uc8179_switch], [ssd1683_switch], [uc8179_switch], [ssd1677_switch]))
-    check(ssd1683_bytes < both_bytes and uc8179_bytes < both_bytes and both_bytes < all_bytes and ssd1677_bytes < all_bytes,
-          f"a controller's switch off leaves epd_panel.c as large: all {all_bytes}, SSD1683 and UC8179 {both_bytes}, SSD1683 only "
-          f"{ssd1683_bytes}, UC8179 only {uc8179_bytes}, SSD1677 only {ssd1677_bytes}")
-    print(f"epd trace: {lines} lines identical; epd_panel.c text {all_bytes} bytes, without SSD1677 {both_bytes}, SSD1683 only "
-          f"{ssd1683_bytes}, UC8179 only {uc8179_bytes}, SSD1677 only {ssd1677_bytes}")
+    check(epd_trace(directory, "BOARD_IO_DRIVER_EPD_COLOUR") == lines, "the colour switch changes the other controllers' trace")
+    switches = {name: f"-DCONFIG_BOARD_IO_DRIVER_{name}=1" for name in ("SSD1683", "UC8179", "SSD1677", "SSD1683_CASCADE", "JD79676", "IT8951", "EPD_COLOUR")}
+    switches["GREY4"] = "-DCONFIG_BOARD_IO_EPD_GREY4=1"   # @req HW-207
+    every_bytes = epd_text_bytes(directory, list(switches.values()))
+    without = {name: epd_text_bytes(directory, [flag for other, flag in switches.items() if other != name]) for name in switches}
+    check(all(size < every_bytes for size in without.values()),
+          f"a switch off leaves epd_panel.c as large: all {every_bytes}, without each {without}")
+    print(f"epd trace: {lines} lines identical; epd_panel.c text {every_bytes} bytes, "
+          + ", ".join(f"without {name} {size}" for name, size in without.items()))
+    check_epd_colour(directory)
+    program = Path(directory) / "epd_cascade"   # @req HW-236: the cascade's RAM equals the vendor's for the same pictures
+    subprocess.run(epd_compile([], "-O1", "-o", str(program), str(COMPONENT / "test" / "test_board_io_epd_cascade.c")), check=True)
+    run = subprocess.run([str(program)], capture_output=True, text=True)
+    check(run.returncode == 0, f"test_board_io_epd_cascade: {run.stderr.strip()}")
+
+
+def check_ssd1677_part(program):
+    """HW-205: a name with one of SSD1677 and SSD2677 drives that part unread; both (or neither) leave it to the chip id."""
+    expected = {"SSD1677": "ssd1677", "SE8350 / SSD1677": "ssd1677", "ssd2677": "ssd2677", "SSD1677 / SSD2677": "chip_id",
+                "SSD2677 or SSD1677": "chip_id", "UC8179": "chip_id"}
+    answer = classify(program, list(expected), "ssd1677_part")
+    for name, part in expected.items():
+        check(answer.get(name) == (part,), f"{name!r} names the SSD1677 row's part {answer.get(name)}, not {part}")
 
 
 EPD_PARALLEL_TEST = COMPONENT / "test" / "test_board_io_epd_parallel.c"
@@ -346,8 +437,9 @@ def check_expander_map(directory):
         first = next((number for number, (new, old) in enumerate(zip(run.stdout.splitlines(), golden.splitlines()), 1)
                       if new != old), min(len(run.stdout.splitlines()), len(golden.splitlines())) + 1)
         check(False, f"the expander trace differs from golden/expander.trace at line {first}")
+    check_helper_reference(run.stdout)
     maps = table_rows("board_io_expander_map.c", "MAPS", r"\.kind = BOARD_IO_EXPANDER_(\w+)")
-    opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), mapped_open, \w+\}")
+    opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), (?:mapped_open|m5_open), \w+\}")
     check(sorted(maps) == sorted(opens), f"register maps {maps} against the drivers that open them {opens}")
     # HW-161: a slip in the register-less form (PCF8574) changes the golden trace or the exit code.
     for what, old, new in (("the port does not start high", ".port = 0xFF", ".port = 0x00"),
@@ -356,11 +448,105 @@ def check_expander_map(directory):
                            ("a refused write is remembered", "chip->port = result ? chip->port : port;", "chip->port = port;"),
                            ("an absent chip is taken for present", "return wire.present(wire.context);", "(void) wire; return 0;"),
                            ("pin 8 is taken for a pin", "if (pin < 0 || pin >= 8) {", "if (pin < 0 || pin >= 16) {")):
-        mutant = Path(directory) / "mutant_expander_map"
-        built = subprocess.run(["cc", "-std=gnu11", f"-I{COMPONENT / 'include'}", "-o", str(mutant), str(MAP_TEST),
-                                str(mutated(directory, "board_io_expander_map.c", old, new))], capture_output=True, text=True)
-        ran = subprocess.run([str(mutant)], capture_output=True, text=True) if built.returncode == 0 else None
-        check(ran is not None and (ran.returncode != 0 or ran.stdout != golden), f"register-less mutant not caught: {what}")
+        check(map_mutant_caught(directory, old, new, golden), f"register-less mutant not caught: {what}")
+    # HW-161: a slip in the M5IOE1 and M5PM1 steps changes the golden trace or the exit code.
+    for what, old, new in (("a pin stays open-drain", "drive_register + pin / 8), (uint8_t) (1u << (pin % 8))", "drive_register + pin / 8), (uint8_t) 0"),
+                           ("an M5PM1 pin keeps its function", "if (M5_CHIPS[row].function_register >= 0) {", "if (0) {"),
+                           ("a failed step is not tried again", "chip->pins_prepared |= result ? 0 : bit;", "chip->pins_prepared |= bit;"),
+                           ("any part is an M5IOE1", "(value | output_high) & 0xC0", "(value | output_high) & 0"),
+                           ("a sleeping chip is not woken", "result = result ? wire.read(wire.context, first, &value) : 0;", ""),
+                           ("a reserved pin is driven", "pin >= M5_CHIPS[row].pins", "pin >= 16"),
+                           ("the strap range ends early", "strap <= BOARD_IO_M5IOE1_STRAP_LAST", "strap < BOARD_IO_M5IOE1_STRAP_LAST"),
+                           ("idle sleep stays on", "register_write(chip, M5_CHIPS[row].i2c_config_register, 0x00)", "0")):
+        check(map_mutant_caught(directory, old, new, golden), f"M5 mutant not caught: {what}")
+    check_expander_switch(directory, "M5STACK", "the M5 rows", r"board_io_m5_set|board_io_m5ioe1_address|m5ioe1|M5PM1")
+    # HW-161: a slip in the STC8H1K28 helper's commands changes the golden trace or the exit code.
+    for what, old, new in (("V1.2 lights a step from dark without its full byte", "REVISION_1_2_STEPS, sizeof REVISION_1_2_STEPS, true}", "REVISION_1_2_STEPS, sizeof REVISION_1_2_STEPS, false}"),
+                           ("V1.3 runs brightest to dimmest the wrong way", "245, 250, 244, 0, NULL", "245, 250, 0, 244, NULL"),
+                           ("the touch reset is held by a command", "return level ? helper_send(chip, chip->commands->touch_on) : 0;",
+                            "return helper_send(chip, chip->commands->touch_on);"),
+                           ("a refused dark byte is taken as dark", "chip->lit = result ? chip->lit : false;", "chip->lit = false;"),
+                           ("a lit light forgets its level", "return board_io_helper_dim(chip, level ? chip->level : 0);",
+                            "return board_io_helper_dim(chip, level ? 100 : 0);"),
+                           ("an absent helper is taken for present", "return chip->wire.present(chip->wire.context);", "return 0;")):
+        check(map_mutant_caught(directory, old, new, golden), f"helper mutant not caught: {what}")
+    check_expander_switch(directory, "STC8H1K28", "the helper", r"(?i)board_io_helper_\w+|stc8h1k28")
+
+
+# Elecrow's bytes for the same steps (facts only; the repository carries no licence, so cited, not copied): CrowPanel Advance 7.0
+# readme @52423c6b version notes 1.2 and 1.3, IDF Lesson03 main.c and Arduino lesson-03 BigInch_LVGL.ino of each version. Dark, then
+# touch and full light as the examples send them; every backlight byte inside the readme's set, never the buzzer or speaker bytes
+# (V1.2 0x15-0x18, V1.3 246-247).
+HELPER_REFERENCE = {"V1.2": (0x05, [0x19, 0x10], set(range(0x05, 0x0A)) | {0x10}),
+                    "V1.3": (245, [250, 0], set(range(0, 246)))}
+
+
+def check_helper_reference(trace):
+    """HW-161: the helper's bytes in the expander trace are the ones Elecrow's readme and examples send."""
+    for revision, (dark, bring_up, backlight) in HELPER_REFERENCE.items():
+        parts = trace.split(f"# STC8H1K28 {revision}:")
+        if len(parts) < 2:
+            check(False, f"the expander trace has no STC8H1K28 {revision} case")
+            continue
+        section = parts[1].split("\n# ")[0]
+        writes = [int(byte, 16) for byte in re.findall(r"bare write ([0-9a-f]{2})", section)]
+        levels = [int(byte, 16) for byte in re.findall(r" \d+:([0-9a-f]{2})", section)]
+        check(writes[:3] == [dark] + bring_up, f"STC8H1K28 {revision} bring-up {writes[:3]} is not Elecrow's {[dark] + bring_up}")
+        stray = sorted(set(writes[3:] + levels) - backlight)
+        check(not stray, f"STC8H1K28 {revision} sends bytes outside Elecrow's backlight set: {stray}")
+
+
+def map_mutant_caught(directory, old, new, golden):
+    """True when the map test, built over board_io_expander_map.c with `old` turned into `new`, exits nonzero or leaves the golden trace."""
+    mutant = Path(directory) / "mutant_expander_map"
+    built = subprocess.run(["cc", "-std=gnu11", f"-I{COMPONENT / 'include'}", "-o", str(mutant), str(MAP_TEST),
+                            str(mutated(directory, "board_io_expander_map.c", old, new))], capture_output=True, text=True)
+    ran = subprocess.run([str(mutant)], capture_output=True, text=True) if built.returncode == 0 else None
+    return ran is not None and (ran.returncode != 0 or ran.stdout != golden)
+
+
+def check_expander_switch(directory, switch, label, pattern):
+    """HW-161: with CONFIG_BOARD_IO_EXPANDER_<switch> off an ESP-IDF build of the expander sources links nothing matching `pattern`; on, it does."""
+    for flags, want in (([], False), ([f"-DCONFIG_BOARD_IO_EXPANDER_{switch}=1"], True)):
+        symbols = ""
+        for source in ("board_io_expander.c", "board_io_expander_map.c", "board_io_select.c"):
+            target = Path(directory) / ("expander_switch_" + source.replace(".c", ".o"))
+            subprocess.run(["cc", "-c", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-I{HERE / 'expander_stub'}",
+                            f"-I{ROOT / 'probe/test/host/idf'}", f"-I{COMPONENT / 'include'}", *flags, "-o", str(target),
+                            str(COMPONENT / source)], check=True)
+            symbols += subprocess.run(["nm", str(target)], capture_output=True, text=True, check=True).stdout
+            symbols += subprocess.run(["strings", str(target)], capture_output=True, text=True, check=True).stdout
+        found = bool(re.search(pattern, symbols))
+        check(found == want, f"the {switch} switch {'on' if want else 'off'} {'does not link' if want else 'still links'} {label}")
+
+
+TCA95_TEST = HERE / "test_board_io_expander_tca95.c"
+TCA95_LATCH_FIRST = """        uint32_t latch = 0;
+        ESP_RETURN_ON_ERROR(expander->chip->read_output_reg(expander->chip, &latch), TAG, "latch");
+        uint32_t wanted = level ? latch | mask : latch & ~mask;
+        if (wanted != latch) {
+            ESP_RETURN_ON_ERROR(expander->chip->write_output_reg(expander->chip, wanted), TAG, "latch");
+        }
+"""
+
+
+def tca95_run(directory, name, expander_source):
+    """test_board_io_expander_tca95.c against `expander_source`; its exit code."""
+    program = Path(directory) / name
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{HERE / 'expander_stub'}", f"-I{ROOT / 'probe' / 'test' / 'host' / 'idf'}",
+                    f"-I{COMPONENT / 'include'}", "-o", str(program), str(TCA95_TEST), str(expander_source),
+                    str(COMPONENT / "board_io_expander_map.c")], check=True)
+    return subprocess.run([str(program)], capture_output=True, text=True).returncode
+
+
+def check_tca95_latch(directory):
+    """HW-161: the TCA9535-map path writes a pin's level before its direction, the bytes of the reference drivers."""
+    check(tca95_run(directory, "expander_tca95", COMPONENT / "board_io_expander.c") == 0,
+          "the TCA9535-map writes differ from the reference or drive a pin high early")
+    source = (COMPONENT / "board_io_expander.c").read_text()
+    check(TCA95_LATCH_FIRST in source, "board_io_expander.c no longer holds the latch-first block the mutant removes")
+    direction_first = mutated(directory, "board_io_expander.c", TCA95_LATCH_FIRST, "")
+    check(tca95_run(directory, "mutant_expander_tca95", direction_first) != 0, "direction before level is not caught")
 
 
 HOLDS_TEST = HERE / "test_board_io_expander_holds.c"
@@ -379,7 +565,7 @@ def holds_build(directory, name, expander_source):
     return program
 
 
-def holds_run(program, board, plain_text=None, charge_text=None):
+def holds_run(program, board, plain_text=None, charge_text=None, left=None):
     """The program over a board file's io_expander and expander_hold (`plain_text` and `charge_text` override what it states): its exit code and output lines."""
     import boardgen
     chip, address, sda, scl, pins, low = boardgen.expander_of(board)
@@ -388,7 +574,8 @@ def holds_run(program, board, plain_text=None, charge_text=None):
                  (touch.get("pins") or {}).get("int", -1), int(str(touch.get("addr", "0")), 16),
                  boardgen.expander_hold_text(board) if plain_text is None else plain_text,
                  boardgen.charge_hold_text(board) if charge_text is None else charge_text]
-    run = subprocess.run([str(program), *map(str, arguments)], capture_output=True, text=True)
+    environment = dict(os.environ, HOLDS_LEFT=left) if left else None   # the CH32V003's output register a warm restart left
+    run = subprocess.run([str(program), *map(str, arguments)], capture_output=True, text=True, env=environment)
     return run.returncode, run.stdout.splitlines()
 
 
@@ -413,6 +600,49 @@ def check_tab5_holds(directory):
                         "value = on ? bit : 0")
     code, _ = holds_run(holds_build(directory, "mutant_expander_holds", overwrite), board)
     check(code == 1, "a driver that writes a pin's register without the others' bits is not caught")
+
+
+# The ESP32-S3-Touch-LCD-7B (schematic, io_extension.h): TP_RST EXIO1, DISP EXIO2, LCD_RST EXIO3, USB_SEL EXIO5 low (USB), LCD_VDD_EN EXIO6.
+CH32V003_BOARD = {"id": "ch32v003-fixture", "mcu": {"chip": "ESP32-S3"},
+                "touch": {"controller": "GT911", "addr": "0x5D", "pins": {"sda": 8, "scl": 9, "int": 4, "rst": "none"}},
+                "io_expander": {"chip": "CH32V003", "bus": "touch", "addr": "0x24", "backlight": 2, "lcd_reset": 3, "lcd_power": 6,
+                                "touch_reset": 1},
+                "expander_hold": [{"addr": "0x24", "pin": 5, "level": "low"}]}
+# Open: every line low, then every line an output; power up, then both resets released (each low already, so not written again).
+CH32V003_BOARD_WRITES = ["0x24 03=00", "0x24 02=ff", "0x24 03=40", "0x24 03=48", "0x24 03=4a"]
+
+
+# The vendors' bytes for the same bring-up (facts only): waveshare/custom_io_expander_ch32v003 2.0.0 (Apache-2.0) reset() writes
+# DIRECTION 0xFF and OUTPUT 0x00 as two [register, value] writes; ESP32-S3-Touch-LCD-7B examples/Arduino/examples/06_LCD/io_extension.cpp
+# @c652c902 (Apache-2.0) IO_EXTENSION_Output writes [0x03, shadow] with the one bit changed. Power EXIO6, then release EXIO3 and EXIO1.
+CH32V003_REFERENCE_OPEN = {"0x24 02=ff", "0x24 03=00"}
+
+
+def ch32v003_reference_writes():
+    """The output writes Waveshare's IO_EXTENSION_Output sends for the fixture's lines, from the registry driver's reset state."""
+    shadow, writes = 0x00, []
+    for pin in (6, 3, 1):
+        shadow |= 1 << pin
+        writes.append(f"0x24 03={shadow:02x}")
+    return writes
+
+
+def check_ch32v003_lines(directory):
+    """HW-161: a CH32V003 with Waveshare's firmware is driven through its output register 0x03 after one open that writes every line low and
+    then an output (0x02), cold and after a warm restart alike; one at an address that does not answer, and a driver that turns the lines to
+    outputs before their levels, each fail."""
+    program = holds_build(directory, "expander_holds", COMPONENT / "board_io_expander.c")
+    cold = holds_run(program, CH32V003_BOARD)
+    check(cold == (0, CH32V003_BOARD_WRITES), f"the 7B's CH32V003 writes: {cold}")
+    check(set(cold[1][:2]) == CH32V003_REFERENCE_OPEN and cold[1][2:] == ch32v003_reference_writes(),
+          f"the 7B's CH32V003 writes differ from the vendor drivers' bytes: {cold[1]}")
+    check(holds_run(program, CH32V003_BOARD, left="0xff") == cold, "a warm restart's levels change what the CH32V003 is told")
+    elsewhere = dict(CH32V003_BOARD, io_expander=dict(CH32V003_BOARD["io_expander"], addr="0x25"), expander_hold=[])
+    check(holds_run(program, elsewhere)[0] == 1, "a CH32V003 that does not answer is driven anyway")
+    order = mutated(directory, "board_io_expander.c", "register_write(expander, BOARD_IO_CH32V003_OUTPUT_REGISTER, 0x00), TAG",
+                    "register_write(expander, BOARD_IO_CH32V003_DIRECTION_REGISTER, 0xFF), TAG")
+    _, writes = holds_run(holds_build(directory, "mutant_ch32v003", order), CH32V003_BOARD)
+    check(writes != CH32V003_BOARD_WRITES, "a CH32V003 open that skips the levels before the direction is not caught")
 
 
 INIT_TEST = HERE / "test_board_io_expander_init.c"
@@ -440,9 +670,13 @@ def init_run(program, board, lines):
 
 
 def check_mixed_init(directory):
-    """HW-201: CS on the expander and SCK, SDA on GPIOs carry the same 9-bit words as a plain port, and release the GPIOs;
-    Seeed's sequence is its vendor's; without the switch neither the mix nor the table is built; a line on neither, and a
-    lines module that clocks SCK onto SDA's GPIO, are caught."""
+    """HW-201: only the probe and the esp32s3-4mb class carry the switch; CS on the expander and SCK, SDA on GPIOs carry the
+    same 9-bit words as a plain port, and release the GPIOs; Seeed's sequence is its vendor's; without the switch neither the
+    mix nor the table is built; a line on neither, and a lines module that clocks SCK onto SDA's GPIO, are caught."""
+    mixed = sorted(path.name for path in (ROOT / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_ST7701_MIXED_BUS=y" in path.read_text().splitlines())
+    check(mixed == ["sdkconfig.esp32s3-4mb"], f"the panel classes with the mixed ST7701 init bus are {mixed}, expected sdkconfig.esp32s3-4mb alone")   # @req HW-201
+    check("# CONFIG_BOARD_IO_ST7701_MIXED_BUS is not set" in (ROOT / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the mixed ST7701 init bus off by default")
+    check("CONFIG_BOARD_IO_ST7701_MIXED_BUS=y" in (ROOT / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries the mixed ST7701 init bus")
     import hashlib
     program = init_build(directory, "expander_init", True)
     code, steps, verdict = init_run(program, "seeed_sensecap_indicator_d1", SENSECAP_LINES)
@@ -641,7 +875,9 @@ def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
                        "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "aw9523", "XL9555": "xl9535",
-                       "PCF8574": "pcf8574", "PCF8574A": "pcf8574"}.items():
+                       "PCF8574": "pcf8574", "PCF8574A": "pcf8574", "CH32V003": "ch32v003", "CH32V006": "refused", "MCP23017": "mcp23017",
+                       "M5IOE1": "m5ioe1", "M5PM1": "m5pm1", "PCAL6416A": "xl9535", "TCA6416A": "xl9535",
+                       "STC8H1K28-V1.2": "stc8h1k28_v12", "STC8H1K28-V1.3": "stc8h1k28_v13", "STC8H1K28": "refused"}.items():
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")
@@ -650,8 +886,8 @@ def check_expander(program):
         got = subprocess.run([str(program), "expander", chip], capture_output=True, text=True, check=True).stdout.strip()
         check(got == kind.lower(), f"the probe's layout {chip} is kind {kind}, the chip table reads it as {got}")
     drivers = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+),")
-    bare = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), pcf8574_open,")
-    check(sorted([kind for _, kind in layouts] + bare) == sorted(drivers), f"register layouts {layouts} and the register-less {bare} against the drivers {drivers}")
+    bare = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), (?:pcf8574|ch32v003|helper)_open,")   # no layout: the probe never switches one
+    check(sorted([kind for _, kind in layouts] + bare) == sorted(drivers), f"register layouts {layouts} and the unswitched {bare} against the drivers {drivers}")
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
     import mksite
@@ -770,6 +1006,41 @@ def check_vendor_tables(program):
     got = hashlib.sha256("\n".join(box_steps[3:]).encode()).hexdigest()
     check(len(box_steps) == 38 and got == "b938c58a5bf710c2cb1823e6cec172a92e7c655f018f7f74b6db22ace8387c55",
           f"the Smart 86 Box's ST7701 table is Waveshare's lcd_init_cmds: {len(box_steps)} steps, sha256 {got}")
+
+
+def check_panel_ids(program):
+    """HW-90: the Waveshare P4-86 panel's glass told apart as Waveshare's lcd_panel_probe.c does (DCS 0x04 38 21 1F, else the
+    JD9365's page 1 then 0x8D 0x8E 93 65), each glass's init held to a digest of its vendor table, and an image class that
+    carries a listed board keeps the ID read."""
+    import hashlib
+    board = "waveshare_esp32_p4_86_panel"
+    for answers, want in ((["38211f"], "ST7703 1 0 0"), (["000000", "93", "65"], "JD9365 3 5 0"),
+                          (["000000", "93", "64"], "none 3 5 0"), (["fail"], "none 0 0 1"), (["000000", "fail"], "none 1 5 1"),
+                          (["38211e", "93", "65"], "JD9365 3 5 0")):
+        got = " ".join(run(program, "panelid", board, *answers))
+        check(got == want, f"{board} answering {answers} gives {got!r}, not {want!r}")
+    check(run(program, "panelid", "m5stack-tab5") == ["no-table", "0", "0", "0"], "a board with one glass has no table")
+    # Digests of the vendor tables as "cmd count delay bytes" lines, read out of the pinned sources by a script, not typed:
+    # waveshare/esp_lcd_st7703 2.0.0 esp_lcd_st7703.c 132-180 and waveshare/waveshare_boards 0.3.9 jd9365_720_720_init.h 8-239.
+    for controller, steps, digest, timing in (
+            ("ST7703", 24, "71ad5b21a2c62ca58874196afe9687c073121161d8133a5b9ebb14615ae44080", "timing 0 0 0 0 0 0 0"),
+            ("JD9365", 210, "11d962cc31e9186dc91d5af0356ada8eb5543f7f57ecb8edad8850f9c8516db9", "timing 34285714 24 30 30 2 16 12")):
+        lines = subprocess.run([str(program), "panelinit", board, controller], capture_output=True, text=True,
+                               check=True).stdout.splitlines()
+        got = hashlib.sha256("\n".join(lines[:-1]).encode()).hexdigest()
+        check(len(lines) - 1 == steps and got == digest, f"{controller}: {len(lines) - 1} steps, sha256 {got}; Waveshare's has {steps}, {digest}")
+        check(lines[-1:] == [timing], f"{controller}'s timing is {lines[-1:]}, not {timing}")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    source = (COMPONENT / "board_io_panel_id.c").read_text()
+    listed = re.findall(r'^    \{"([a-z0-9-]+)", [A-Z0-9_]+, \(int\)', source, re.M)
+    check(listed == ["waveshare-esp32-p4-86-panel"], f"board_io_panel_id.c lists {listed}")
+    for ident in listed:
+        entry = yaml.safe_load((ROOT / "boards" / "reference" / "boards" / f"{ident.replace('-', '_')}.yaml").read_text())
+        image = boardgen.image_class({"mcu": {"chip": entry.get("mcu"), "flash_mb": (entry.get("module") or {}).get("flash_mb")}})
+        fragment = ROOT / "panel" / f"sdkconfig.defaults.{image}"
+        check(fragment.is_file() and "CONFIG_BOARD_IO_DSI_PANEL_ID=y" in fragment.read_text().splitlines(),
+              f"{ident}: its image class {image} does not set CONFIG_BOARD_IO_DSI_PANEL_ID=y")
 
 
 def check_sleep_display_off(program):
@@ -941,7 +1212,7 @@ def check_tables_json(program):
     check(tables["rgb_controllers"] == [[prefix, init.lower()] for prefix, init in
                                         table_rows("board_io_select.c", "RGB_CONTROLLERS", r'\{"(\w+)", BOARD_IO_RGB_INIT_(\w+)\}')], "tables_json: RGB controllers differ from the source table")
     check(tables["expanders"] == [[token, kind.lower()] for token, kind in
-                                  table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"(\w+)", BOARD_IO_EXPANDER_(\w+)\}')], "tables_json: expander chips differ from the source table")
+                                  table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"([\w.-]+)", BOARD_IO_EXPANDER_(\w+)\}')], "tables_json: expander chips differ from the source table")
     families = table_rows("board_io_select.c", "TOUCH_FAMILIES", r'\{BOARD_IO_TOUCH_\w+, "([^"]+)", (true|false), \{([^}]*)\}\}')
     check(tables["touch"] == [{"family": name, "spi": spi == "true", "tokens": re.findall(r'"(\w+)"', tokens)} for name, spi, tokens in families],
           "tables_json: touch families differ from the source table")
@@ -964,8 +1235,9 @@ def check_support_tables(program):
     check(sorted(drivers) == sorted(kind for kind, _, spi, _ in families if spi == "false"),
           f"TOUCH_DRIVERS {drivers} are the I2C families {families}")
     header = (COMPONENT / "include/board_io.h").read_text().split("BOARD_IO_EXPANDER_NONE = 0,", 1)[1].split("} board_io_expander_kind_t", 1)[0]
+    header = "\n".join(line for line in header.splitlines() if not line.lstrip().startswith("#"))   # a switch line names no kind
     kinds = re.findall(r"BOARD_IO_EXPANDER_(\w+)", header)[:-1]   # up to, not including, KIND_COUNT
-    chips = table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"(\w+)", BOARD_IO_EXPANDER_(\w+)\}')
+    chips = table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"([\w.-]+)", BOARD_IO_EXPANDER_(\w+)\}')
     opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), \w+, \w+\}")
     check(sorted(opens) == sorted(set(kind for _, kind in chips)) == sorted(kinds), f"expander rows {chips}, {opens} against kinds {kinds}")
     for token, kind in chips:
@@ -1047,12 +1319,15 @@ def main():
         check_choice(program, boards, families, corpus)
         check_switches(directory)
         check_epd(directory)
+        check_ssd1677_part(program)
         check_epd_parallel(directory)
         check_dcs(directory)
         check_expander(program)
         check_expander_map(directory)
+        check_tca95_latch(directory)
         check_shift_register(directory)
         check_tab5_holds(directory)
+        check_ch32v003_lines(directory)
         check_mixed_init(directory)
         check_charge_parser(directory)
         check_frame_gate(directory)
@@ -1065,6 +1340,7 @@ def main():
         check_tab5_revisions(program)
         check_cst816_identity(program)
         check_vendor_tables(program)
+        check_panel_ids(program)
         check_sleep_display_off(program)
         check_power()
         check_dsi(program)

@@ -41,6 +41,9 @@ static const char *url_for(const char *text, const char *chip, char *target_copy
                   "\"chips\":{\"esp32p4\":{\"version\":\"0.1.3+cc.bb\",\"url\":\"p4.bin\"}}}"
 #define TODAY "{\"version\":\"0.1.3+aa.bb\",\"url\":\"s3.bin\",\"target\":\"esp32s3\"}"
 #define NO_TARGET "{\"version\":\"0.0.9\",\"url\":\"old.bin\"}"
+/* @req HW-274: the dev manifest with an experimental image beside the proven one. */
+#define WITH_EXPERIMENTAL "{\"version\":\"0.1.3+aa.bb\",\"url\":\"s3.bin\",\"target\":\"esp32s3\"," \
+                          "\"chips\":{\"esp32s3-exp\":{\"version\":\"0.1.3+ee.bb\",\"url\":\"s3-exp.bin\"}}}"
 
 /* The stranding guard: a switch is stored only when this panel's key has an image in the channel's manifest. */
 static const char *image_for_key(const char *text, const char *chip, const char *key)
@@ -74,6 +77,11 @@ static void chip_and_key(void)
     ok(!strcmp(url_for(TWO_CHIPS, "esp32s3", target), "s3.bin") && !strcmp(target, "esp32s3"), "the s3 takes the top-level image");
     ok(!strcmp(url_for(TWO_CHIPS, "esp32c3", target), "none") && !strcmp(target, "esp32s3"), "a chip with no entry gets nothing");
     ok(!strcmp(url_for(TODAY, "esp32s3", target), "s3.bin"), "today's manifest still serves the s3");
+    ok(!strcmp(url_for(WITH_EXPERIMENTAL, "esp32s3-exp", target), "s3-exp.bin") && !strcmp(target, "esp32s3-exp"),
+       "an experimental image takes the experimental entry");
+    ok(!strcmp(url_for(WITH_EXPERIMENTAL, "esp32s3", target), "s3.bin"), "and a proven image of the same chip keeps its own");
+    ok(!strcmp(url_for(TWO_CHIPS, "esp32s3-exp", target), "none") && !strcmp(target, "esp32s3"),
+       "an experimental image never takes its chip's proven image when no experimental one is published");
     ok(!strcmp(url_for(TODAY, "esp32p4", target), "none") && !strcmp(target, "esp32s3"), "today's manifest offers the p4 nothing");
     ok(!strcmp(url_for(NO_TARGET, "esp32p4", target), "old.bin") && !strcmp(target, "-"), "a manifest naming no chip is let through");
     ok(!strcmp(url_for(TWO_CHIPS, NULL, target), "s3.bin"), "no chip to compare is not a reason to refuse");

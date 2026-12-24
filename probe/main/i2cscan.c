@@ -168,10 +168,16 @@ static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_
     return ok && !bus->failed;
 }
 
-/* Id bytes: the CST816 family's from board_io (0xB6 read on one board, 0xB4/0xB5 datasheet only), AXP2101/AXP192 and ES8311 from datasheets; any other answer stays unidentified. */
+/* Id bytes: the CST816 family's from board_io (0xB6 read on one board, 0xB4/0xB5 datasheet only), ES8311's and M5PM1's from their datasheets, the
+ * X-Powers PMICs' (AXP2101, AXP192, AXP202) from vendor drivers (PWR-12); any other answer stays unidentified. */
 static bool expected_id(uint8_t address, uint8_t byte)
 {
-    return address == 0x15 ? board_io_cst816_variant(byte) != 0 : address == 0x34 ? byte == 0x4A || byte == 0x03
+#if BOARD_IO_M5_EXPANDERS
+    if (address == BOARD_IO_M5PM1_ADDRESS) {
+        return byte == BOARD_IO_M5PM1_IDENTITY;
+    }
+#endif
+    return address == 0x15 ? board_io_cst816_variant(byte) != 0 : address == 0x34 || address == 0x35 ? byte == 0x4A || byte == 0x03 || byte == 0x41
            : address == 0x18 && byte == 0x83;
 }
 
@@ -234,6 +240,17 @@ static bool tca9555_defaults(bus_t *bus, uint8_t address)
            && !memcmp(answer, DEFAULTS, sizeof DEFAULTS);
 }
 
+/* @req HW-161. MCP23017 (0x20-0x27) after a reset, DS20001952D table 3-3: IODIRA/B 0xFF, then IPOL, GPINTEN, DEFVAL, INTCON and both
+ * IOCON 0x00, read in A/B pairs. A TCA9555 or PCAL6416A at its defaults reads 0xFF at 0x02 (its output latch); a PCA9554 is named first. */
+static bool mcp23017_defaults(bus_t *bus, uint8_t address)
+{
+    static const uint8_t DEFAULTS[12] = {0xFF, 0xFF};
+    const board_io_expander_layout_t *layout = board_io_expander_layout_of(BOARD_IO_EXPANDER_MCP23017);
+    uint8_t answer[12] = {0};
+    return layout && address >= 0x20 && address <= 0x27
+           && read_each(bus, address, layout->direction_register, 2, answer, (int) sizeof answer) && !memcmp(answer, DEFAULTS, sizeof DEFAULTS);
+}
+
 /* @req HW-84. PI4IOE5V6408 (0x43, 0x44): its Device ID and Control register reads manufacturer 101, firmware 000. */
 static bool diodes_expander(bus_t *bus, uint8_t address)
 {
@@ -249,7 +266,8 @@ static const char *expander_name(bus_t *bus, uint8_t address)
 {
     return aw9523(bus, address) ? chip_name(BOARD_IO_EXPANDER_AW9523) : diodes_expander(bus, address) ? chip_name(BOARD_IO_EXPANDER_PI4IOE5V6408)
            : tca9555_defaults(bus, address) ? chip_name(BOARD_IO_EXPANDER_XL9535)
-           : pca9554_defaults(bus, address) ? chip_name(BOARD_IO_EXPANDER_TCA9554) : NULL;
+           : pca9554_defaults(bus, address) ? chip_name(BOARD_IO_EXPANDER_TCA9554)
+           : mcp23017_defaults(bus, address) ? chip_name(BOARD_IO_EXPANDER_MCP23017) : NULL;
 }
 
 /* A PCF8574 drives its port from any written byte and a CH422G takes it as its mode: no pointer byte to these until a board is selected. */

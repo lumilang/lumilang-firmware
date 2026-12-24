@@ -1,4 +1,4 @@
-/* @req DEV-42 @req HW-172 @req HW-226. The relays, the RGB LED and the buzzer a setup line's `out=` declares: boot policy, commands, the restore
+/* @req DEV-42 @req HW-172 @req HW-226. The relays, the RGB or WS2812 LED and the buzzer a setup line's `out=` declares: boot policy, commands, the restore
  * rule and its coalesced NVS write. The decisions are pure logic over `panel_outputs_io_t`, so panel/test/test_panel_outputs.c
  * runs them with a fake pin driver and a fake NVS; panel_outputs_esp.c is the hardware half. */
 #pragma once
@@ -50,6 +50,9 @@ typedef struct {
     void (*changed)(void *context);                              /* an output moved: say so */
 #if BOARD_IO_OUT_BUZZER_LINKED
     bool (*sound)(void *context, int pin, int level, unsigned frequency);   /* the buzzer sounds `frequency`, or is silent for 0 */
+#endif
+#if BOARD_IO_OUT_WS2812_LINKED
+    bool (*pixel_show)(void *context, int pin, const uint8_t colour[3]);   /* a WS2812 on `pin` shows red, green, blue */
 #endif
 } panel_outputs_io_t;
 

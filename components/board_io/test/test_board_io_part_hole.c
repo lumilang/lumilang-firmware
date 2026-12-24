@@ -1,5 +1,5 @@
-/* @req HW-237 @req HW-260. An image with a later optional driver and without an earlier one has empty rows in the chip table; a
- * lookup steps over them. Built with -Iepd_power_only (PMIC, no LSM6DS) and -Itouch_bar_only (touch bar, neither):
+/* @req HW-237 @req HW-260. An image with a later optional driver and without an earlier one keeps only its own rows in the chip table; a
+ * lookup takes those alone. Built with -Iepd_power_only (PMIC, no LSM6DS) and -Itouch_bar_only (touch bar, neither):
  * cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole test_board_io_part_hole.c ../board_io_part.c -I../include -Iepd_power_only */
 #include "board_io_part.h"
 

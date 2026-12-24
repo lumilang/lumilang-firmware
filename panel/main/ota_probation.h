@@ -2,7 +2,7 @@
 /*
  * Whether a new image is kept, rolled back or still on probation, and when a version has had its tries.
  * Pure logic, IDF's reset reasons its one type: panel/test/test_ota_probation.c asks it with cc and the host shim.
- * @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21
+ * @req OTA-4 @req OTA-2 @req PWR-5 @req OTA-20 @req OTA-21 @req OTA-23
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -16,6 +16,8 @@
 #define OTA_PROBATION_DEADLINE_MS (10u * 60u * 1000u)
 #endif
 #define OTA_TRIES_MAX 3
+#define OTA_RECEIVE_RESTARTS 2   /* restarts into a boot that only receives, per version and power-on (OTA-23) */
+#define OTA_RECEIVE_RESTARTS_ALL 4   /* and for all versions: two sources taking turns cannot restart it for ever */
 #define OTA_CRASHES_MAX 3   /* fault resets (reset_was_fault), with no stable run between, that end an over-the-air image */
 #if PANEL_SIM
 #define OTA_STABLE_MS (300u * 1000u)
@@ -29,7 +31,8 @@ typedef enum { OTA_PROBATION_WAIT, OTA_PROBATION_CONFIRM, OTA_PROBATION_ROLL_BAC
  * (whatever the store says, OTA-20) or there is nothing to reach either with; roll back at the deadline, else wait. */
 ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen);
 
-/* The try count once `version` starts another install, from what NVS held (`tried`, `count`). */
+/* The try count once `version` starts another install, from what NVS held (`tried`, `count`). A try is counted once its
+ * image is whole and about to boot: a download that never finished changed nothing and costs none (OTA-23). */
 uint8_t ota_tries_after(const char *tried, uint8_t count, const char *version);
 
 /* The crash count after a boot that `why` started: one more after a panic or a watchdog, else as it was, a brownout
@@ -41,3 +44,17 @@ bool ota_crash_loop(uint8_t count);
 
 /* True when a version at this count has failed OTA_TRIES_MAX tries and is not fetched again. */
 bool ota_tries_spent(uint8_t count);
+
+/* What a software restart keeps for OTA-23, in RTC memory (random at power-on): whether the next boot starts no app and
+ * only receives an update, and how often `version` has restarted for that since power-on. */
+typedef struct {
+    uint32_t magic;
+    uint8_t receive_next, restarts, all;
+    char version[32];
+} ota_receive_t;
+
+/* Once at boot: true when this boot only receives. The mark goes as it is read, so any later reset starts every app. */
+bool ota_receive_boot(ota_receive_t *kept);
+
+/* True when a failed transfer of `version` may restart the panel into such a boot; then it is counted and marked. */
+bool ota_receive_restart(ota_receive_t *kept, const char *version);

@@ -1,7 +1,7 @@
 /*
  * The console UART reader, and the bench's verbs that push a document, a
- * state or a theme in: LUMILANG, FSTATE, FTHEME, and OTASIM. Every other verb is
- * ctrl_channel.c's, on every backend. These stay behind PANEL_SIM because the
+ * state or a theme in or stand for a condition: LUMILANG, FSTATE, FTHEME, DTEST,
+ * OTASIM and HOLDRAM. Every other verb is ctrl_channel.c's, on every backend. These stay behind PANEL_SIM because the
  * product already has their path, the server, and their buffers are most of
  * this file's .bss. QEMU has no touch controller, so the host drives the
  * pointer through this line protocol too. @req LAB-13 @req DEV-10
@@ -138,6 +138,35 @@ void sim_control_service(void)
     }
 }
 
+/* Takes every free internal DMA block larger than `block` B and keeps it. */
+static void take_larger(size_t block)
+{
+    for (size_t largest; (largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)) > block;) {
+        while (largest > block && !heap_caps_malloc(largest, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)) largest -= largest / 64 + 4;
+        if (largest <= block) return;   /* nothing above <block> could be taken */
+    }
+}
+
+/* HOLDRAM <block> <holes>: stands for apps that hold internal RAM until the next restart, leaving about <holes> free
+ * blocks of <block> B and none larger. @req OTA-23 */
+static void hold_ram(const char *arguments)
+{
+    char *rest = NULL;
+    size_t block = strtoul(arguments, &rest, 10);
+    int holes = atoi(rest), made = 0;
+    void *hole[32];
+    for (; made < holes && made < 32; made++) {
+        hole[made] = heap_caps_malloc(block, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+        heap_caps_malloc(block, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);   /* held: keeps a hole from joining the next */
+    }
+    take_larger(block);
+    while (made) heap_caps_free(hole[--made]);
+    take_larger(block);   /* a hole beside a free fragment joins it */
+    printf("@@HOLDRAM free=%u largest=%u\n", (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA),
+           (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+    fflush(stdout);
+}
+
 /* OTASIM begin|pct N|fail: an update's calls around its write, without one, so the bench measures the clear. @req OTA-14 */
 static bool ota_step(const char *step)
 {
@@ -178,6 +207,10 @@ bool sim_control_verb(const char *line)
     }
     if (strncmp(line, "OTASIM ", 7) == 0) {
         if (!ota_step(line + 7)) printf("@@ERR OTASIM begin|pct N|fail: begin while no update runs, the others after it\n");
+        return true;
+    }
+    if (strncmp(line, "HOLDRAM ", 8) == 0) {
+        hold_ram(line + 8);
         return true;
     }
     if (strncmp(line, "FSTATE ", 7) == 0) {

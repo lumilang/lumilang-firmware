@@ -10,6 +10,29 @@
 
 #include "power_state.h"
 
+/* Whether this image reads a charger (a PMIC, a charger chip or its status pin): `chg`, `ext` and `fault` on up/power. @req PWR-12 @req PWR-13 @req PWR-14 */
+#if defined(ESP_PLATFORM) && !PANEL_SIM
+#include "sdkconfig.h"
+#define POWER_CHARGER CONFIG_PANEL_POWER_CHARGER
+#else
+#define POWER_CHARGER 1
+#endif
+
+/* @req PWR-14. What the charging and external facts say together; NONE: neither is known. */
+typedef enum {
+    POWER_CHARGE_NONE, POWER_CHARGE_BATTERY, POWER_CHARGE_CHARGING, POWER_CHARGE_FULL,
+    POWER_CHARGE_IDLE,       /* not charging, and nothing says whether external power is in */
+    POWER_CHARGE_EXTERNAL,   /* external power is in, and nothing says what the charger does */
+    POWER_CHARGE_FAULT,
+    POWER_CHARGE_COUNT
+} power_charge_t;
+
+/* Each fact 1 holds, 0 does not, -1 unknown. */
+power_charge_t power_charge_state(int charging, int external, int fault);
+/* g.batt.state (0 unknown, 1 on battery, 2 charging, 3 full on external power, 4 external power, charge unknown); `otherwise`
+ * with nothing known. */
+uint8_t power_charge_glass_state(power_charge_t charge, uint8_t otherwise);
+
 #define POWER_REPORT_JSON_MAX 896
 #define POWER_DRAWS_MAX 4         /* the first draws of a wake are reported; the rest are counted */
 #define POWER_LEASE_NAMES_MAX 64
@@ -60,7 +83,9 @@ typedef struct {
     bool has_battery;
     uint16_t battery_millivolts;
     uint8_t battery_percent;
-    int8_t charging;   /* -1: no charge pin, so the field is absent */
+    int8_t charging;   /* 1, 0, or -1 where nothing reads it: then absent, as `external`; both only with POWER_CHARGER */
+    int8_t external;   /* power on the board's input, from any charger part */
+    int8_t fault;      /* the charger reports one; -1 also for a charger that cannot tell */
     bool has_current;   /* the pack's current is known: `ma` (PWR-8) */
     int32_t battery_milliamperes;   /* charging positive */
     uint32_t boot_ms;   /* the timer's reading when the wake began: the part of the boot after the second-stage bootloader; 0 is absent */
@@ -102,13 +127,14 @@ typedef struct {
     uint8_t band;
     int8_t sign;
     int8_t pending_sign;
+    uint8_t charge;   /* power_charge_t */
     int32_t milliamperes;
     uint32_t sent_ms;
     uint32_t pending_since_ms;
 } power_awake_t;
 
 /* Whether `reading` (in `band`) is news against what `awake` last sent, at `now_ms`: the first one; the reading
- * appearing or lost, the band, or the current's sign after its agreement, each at once; a drift of `ma` or `pct` once
+ * appearing or lost, the band, a charger's fact, or the current's sign after its agreement, each at once; a drift of `ma` or `pct` once
  * a period. Never within POWER_AWAKE_SPACING_MS of the last. */
 bool power_awake_due(power_awake_t *awake, const power_report_t *reading, power_band_t band, uint32_t now_ms);
 /* `reading` went out at `now_ms`. */

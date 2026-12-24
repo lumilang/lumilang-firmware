@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The two-slot update path in QEMU esp32s3 (the 16 MB A/B table), from an origin served on the lab's loopback.
 
-    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals|lab]
+    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals|lab|outage|cut]
 
 One PANEL_SIM build (launcher, mqtt-link, the OpenCores NIC), unsigned, stamped as v1 to v4; NVS holds Wi-Fi
 credentials and `ota/url`, so the bench watches the origin and probation needs it to answer. Proves (OTA-4, DEC-187):
@@ -17,9 +17,14 @@ unsigned, one signed by key B and one changed after signing are each refused bef
 and the same offer signed then installs although every answer carried one ETag. Then (DEV-58) a build made as a lab
 makes one, signed with a throwaway dev key that the origin's manifest names in its dev row while a throwaway release
 key signs the manifest: it embeds the release key, installs a newer build and confirms it, and refuses a manifest the
-dev key signed. Full lab only (a NIC). Exit 0 when every check passed.
+dev key signed. Last (OTA-23), the origin answers 404 for v2's image three times while its manifest stays up, then
+serves it: a download that never finished costs no try, so v2 is installed and kept, power cycles between the
+failures included. Then (OTA-23) the origin cuts v2's image off a third of the way three times, then serves it whole:
+the first cut restarts the panel into a boot that starts no app, and v2 is installed there and kept, no cut costing a
+try. A tinylab or a full lab; OTA_HTTPS_PORT (default 8071) for a second tree's run beside it. Exit 0 when every check
+passed.
 
-@req OTA-4 @req OTA-1 @req OTA-2 @req DEV-58
+@req OTA-4 @req OTA-1 @req OTA-2 @req DEV-58 @req OTA-23
 """
 import argparse
 import http.server
@@ -27,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -42,7 +48,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import mksite  # noqa: E402  - signs a manifest as CI publishes it
 import ota_signature  # noqa: E402
 
-PORT = 8071
+PORT = int(os.environ.get("OTA_HTTPS_PORT", "8071"))   # another lets a second tree run beside this one
 ORIGIN = f"http://10.0.2.2:{PORT}/"          # SLIRP's view of this pod
 SET_NAME, SIGNED_SET, LAB_SET = "otahttps", "otasigned", "otalab"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET_NAME / "build"
@@ -62,8 +68,9 @@ def check(ok, what):
 class Origin(http.server.SimpleHTTPRequestHandler):
     """The work directory, and firmware.json naming `offer`, signed with `key` (PEM) unless None; `dark` answers every
     manifest request 503; `fault` serves it unsigned, signed by `other`, or changed after signing; `rows` are its
-    `images`. One ETag per offer."""
-    offer, dark, gets, key, other, fault, rows = None, False, {}, None, None, None, None
+    `images`. One ETag per offer. The next `missing` image requests answer 404; the `cut` ones after them stop a third
+    of the way."""
+    offer, dark, gets, key, other, fault, rows, missing, cut = None, False, {}, None, None, None, None, 0, 0
 
     def log_message(self, *args):
         pass
@@ -71,6 +78,19 @@ class Origin(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         name = self.path.lstrip("/")
         Origin.gets[name] = Origin.gets.get(name, 0) + 1
+        if name != "firmware.json" and Origin.missing:
+            Origin.missing -= 1
+            return self.send_error(404)
+        if name != "firmware.json" and Origin.cut:
+            Origin.cut -= 1
+            body = (Path(self.directory) / name).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:len(body) // 3])
+            self.connection.shutdown(socket.SHUT_WR)   # the length promised, a third sent: a transfer cut off
+            self.close_connection = True
+            return None
         if name != "firmware.json":
             return super().do_GET()
         if Origin.dark or not Origin.offer:
@@ -116,8 +136,14 @@ class Board(Panel):
         self.process.wait()
 
 
+def bench_environment():
+    """The caller's environment without a lab's broker, signing or panel settings: a broker session the bench reached
+    would keep every image on probation, the dark origin's included."""
+    return {name: value for name, value in os.environ.items() if not name.startswith(("PANEL_", "MQTT_", "PLUG_LINK"))}
+
+
 def build(work):
-    environment = dict(os.environ, PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN,
+    environment = dict(bench_environment(), PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN, PANEL_FIRMWARE_ORIGIN=ORIGIN,
                        PANEL_OTA_KEY="")
     subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link",
                     "--name", SET_NAME], cwd=ROOT, env=environment, check=True)
@@ -131,8 +157,8 @@ def signed_build(work, fresh):
         keys[name] = work / f"throwaway-{name}.pem"
         if not keys[name].exists():
             subprocess.run(["openssl", "genrsa", "-out", str(keys[name]), "3072"], check=True, capture_output=True)
-    environment = {name: value for name, value in os.environ.items() if name != "PANEL_OTA_DEV_KEY"}
-    environment.update(PANEL_SIM="1", PANEL_PSRAM="0", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN,
+    environment = bench_environment()
+    environment.update(PANEL_SIM="1", PANEL_PSRAM="0", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN, PANEL_FIRMWARE_ORIGIN=ORIGIN,
                        PANEL_OTA_KEY=keys["a"].read_text())
     if fresh:
         subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link",
@@ -331,8 +357,8 @@ def lab_confirms(work, fresh):
     Origin.offer = (marker, "0.0.0")
     lab_build = ROOT / "panel" / "sets" / "esp32s3" / LAB_SET
     if fresh:
-        environment = {name: value for name, value in os.environ.items() if name != "PANEL_OTA_DEV_KEY"}
-        environment.update(PANEL_SIM="1", PANEL_PSRAM="0", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN, PANEL_OTA_KEY=dev,
+        environment = bench_environment()
+        environment.update(PANEL_SIM="1", PANEL_PSRAM="0", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN, PANEL_FIRMWARE_ORIGIN=ORIGIN, PANEL_OTA_KEY=dev,
                            LAB_NAME="otalab", PANEL_OTA_MANIFEST=f"http://127.0.0.1:{PORT}/firmware.json")
         subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link",
                         "--name", LAB_SET], cwd=ROOT, env=environment, check=True)
@@ -364,6 +390,82 @@ def lab_confirms(work, fresh):
         (work / "console-lab.log").write_text("\n".join(board.log) + "\n")
 
 
+def first_version_flashed(work, fresh):
+    """The stamped images, a flash holding v1, and v2's image name; the bench built when a lab's set pruning dropped it."""
+    if fresh or not (BUILD / "flash_args").exists():   # a lab's set pruning drops it once the signed benches build
+        build(work)
+    elif not (work / "panel.bin").exists():
+        shutil.copy2(BUILD / "panel.bin", work / "panel.bin")
+    offers = images(work)
+    return offers, flash_image(work, offers["v1"][0]), offers["v2"][0].name
+
+
+def outage(work, fresh):
+    print("10. the origin answers 404 for v2's image three times, then serves it: v2 is installed all the same", flush=True)
+    offers, flash, name = first_version_flashed(work, fresh)
+    Origin.offer, Origin.missing = offers["v2"], 3
+    Origin.gets.pop(name, None)
+    outcome, boots, log = None, 0, []
+    while outcome is None and boots < 6:   # a board that goes quiet after a failure is powered off and on again
+        boots += 1
+        board = Board(flash)
+        try:
+            while outcome is None:
+                line = board.wait(rf"installed - restarting|{REFUSED}|download refused|download did not finish", 150)
+                if line is None:
+                    break
+                outcome = "installed" if "installed" in line else "refused" if "too often" in line else None
+            if outcome == "installed":
+                check(board.wait(KEPT, 400) is not None, "v2 is kept")
+        finally:
+            board.stop()
+            log += board.log
+    check(outcome == "installed", f"v2 was installed after {Origin.gets.get(name, 0)} image requests and {boots} power-ons "
+                                  f"({outcome or 'nothing decided'})")
+    if outcome == "refused":
+        board = Board(flash)   # the refusal outlives a power cycle with the origin healthy
+        board.wait(r"(?!)", 150)
+        board.stop()
+        log += board.log
+        check(False, f"after another power cycle with the origin healthy: {Origin.gets.get(name, 0)} image requests, "
+                     f"{sum('installed - restarting' in line for line in board.log)} installs")
+    (work / "console-outage.log").write_text("\n".join(log) + "\n")
+
+
+def cut_restarts(lines):
+    """Checks that the first cut restarts the panel into the boot with no app; the number of cuts."""
+    cut_line = "download did not finish - nothing was changed ("   # the report, not the restart line naming it
+    first_cut = next((index for index, line in enumerate(lines) if cut_line in line), None)
+    restart = next((index for index, line in enumerate(lines) if "restarting to receive" in line), None)
+    quiet = restart is not None and any("receiving only: no app is started" in line for line in lines[restart:])
+    cuts = sum(cut_line in line for line in lines)
+    check(first_cut is not None and restart is not None and restart > first_cut and not any(
+        cut_line in line for line in lines[first_cut + 1:restart]),
+        f"the first cut restarts the panel to receive ({sum('restarting to receive' in line for line in lines)} restarts "
+        f"after {cuts} cuts)")
+    check(quiet, "and that boot starts no app")
+    return cuts
+
+
+def cut(work, fresh):
+    print("11. the origin cuts v2's image off three times, then serves it whole: the panel restarts to receive it with no "
+          "app started, and v2 is installed and kept", flush=True)
+    offers, flash, name = first_version_flashed(work, fresh)
+    Origin.offer, Origin.cut = offers["v2"], 3
+    Origin.gets.pop(name, None)
+    board = Board(flash)
+    try:
+        outcome = board.wait(rf"installed - restarting|{REFUSED}", 900)
+        stayed = outcome is not None and "installed" in outcome and board.wait(KEPT, 400) is not None
+    finally:
+        board.stop()
+        (work / "console-cut.log").write_text("\n".join(board.log) + "\n")
+    cuts = cut_restarts(board.log)
+    check(outcome is not None and "installed" in outcome,
+          f"v2 is installed after {Origin.gets.get(name, 0)} image requests, {cuts} of them cut ({outcome or 'nothing decided'})")
+    check(stayed, "and kept")
+
+
 def serve(work, handler):
     """The directory `work`, made when missing, served on PORT through `handler`; the running server."""
     work.mkdir(parents=True, exist_ok=True)
@@ -392,7 +494,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", default="/tmp/qemu_ota_https")
     parser.add_argument("--no-build", action="store_true", help="reuse the builds already in the set directories")
-    parser.add_argument("--only", choices=("probation", "refusals", "lab"), help="run one part")
+    parser.add_argument("--only", choices=("probation", "refusals", "lab", "outage", "cut"), help="run one part")
     args = parser.parse_args()
     work = Path(args.work)
     server = serve(work, Origin)
@@ -405,6 +507,12 @@ def main():
         if args.only in (None, "lab"):
             Origin.offer, Origin.dark = None, False
             lab_confirms(work, not args.no_build)
+        if args.only in (None, "outage"):
+            Origin.offer, Origin.dark, Origin.key, Origin.fault, Origin.rows = None, False, None, None, None
+            outage(work, not args.no_build and args.only == "outage")
+        if args.only in (None, "cut"):
+            Origin.offer, Origin.dark, Origin.key, Origin.fault, Origin.rows, Origin.missing = None, False, None, None, None, 0
+            cut(work, not args.no_build and args.only == "cut")
     finally:
         server.shutdown()
     print(f"qemu ota https: {'FAILED ' + str(len(fails)) if fails else 'ok'}", flush=True)

@@ -74,11 +74,15 @@
   ],
   "panel/main/panel_ota_mqtt.c::do_begin": [
    17,
-   107
+   106
   ],
   "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
    17,
    66
+  ],
+  "panel/test/qemu_ota_starved.py::rounds": [
+   16,
+   40
   ],
   "panel/test/test_dma_chunk.c::property": [
    20,
@@ -393,8 +397,12 @@
    118
   ],
   "tools/otaflash.py::main": [
-   65,
-   396
+   46,
+   413
+  ],
+  "tools/otaflash.py::main.push_once": [
+   24,
+   70
   ],
   "tools/otaflash.py::set_verdict": [
    20,

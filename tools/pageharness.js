@@ -801,22 +801,25 @@ function generatePage(builds, page = 'index.html', files = null, environment = {
 
 function generateFresh(builds, page, environment) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
-  // Built from the images that exist, each a stand-in mksite.py reads a
-  // version from: it refuses one without, and faking that away hides the check.
-  fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
-  for (const artefact of builds || DEFAULT_BUILDS) {
-    if (typeof artefact === 'object' && artefact.file) fs.writeFileSync(path.join(dir, 'firmware', artefact.file), artefact.text);   // a file CI writes beside the images
-    else if (typeof artefact === 'object') standInParts(dir, artefact);
-    else fs.writeFileSync(path.join(dir, 'firmware', artefact), artefact.startsWith('probe-') ? standInImage('0.1.0+testpage', 'probe', BUILD) : standInImage());   // the probe is the build HELLO names
+  try {
+    // Built from the images that exist, each a stand-in mksite.py reads a
+    // version from: it refuses one without, and faking that away hides the check.
+    fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
+    for (const artefact of builds || DEFAULT_BUILDS) {
+      if (typeof artefact === 'object' && artefact.file) fs.writeFileSync(path.join(dir, 'firmware', artefact.file), artefact.text);   // a file CI writes beside the images
+      else if (typeof artefact === 'object') standInParts(dir, artefact);
+      else fs.writeFileSync(path.join(dir, 'firmware', artefact), artefact.startsWith('probe-') ? standInImage('0.1.0+testpage', 'probe', BUILD) : standInImage());   // the probe is the build HELLO names
+    }
+    execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(environment.DF_SETUP_API ? ['--identify-api', environment.DF_SETUP_API] : [],
+                                                                         environment.debug ? ['--debug'] : []),
+                 {stdio: 'pipe', env: Object.assign({}, process.env, environment)});
+    const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
+    const manifests = fs.readdirSync(path.join(dir, 'cvsfl')).filter(name => name.endsWith('.json'))
+      .map(name => [name, fs.readFileSync(path.join(dir, 'cvsfl', name), 'utf8')]);
+    return {html, manifests};
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
   }
-  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(environment.DF_SETUP_API ? ['--identify-api', environment.DF_SETUP_API] : [],
-                                                                       environment.debug ? ['--debug'] : []),
-               {stdio: 'pipe', env: Object.assign({}, process.env, environment)});
-  const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
-  const manifests = fs.readdirSync(path.join(dir, 'cvsfl')).filter(name => name.endsWith('.json'))
-    .map(name => [name, fs.readFileSync(path.join(dir, 'cvsfl', name), 'utf8')]);
-  fs.rmSync(dir, {recursive: true, force: true});
-  return {html, manifests};
 }
 
 // The bring-up tool and the owner install page (WEB-16): what each publishes and how its script is found.

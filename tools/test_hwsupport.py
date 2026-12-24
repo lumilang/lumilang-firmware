@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req HW-161 @req HW-173 @req CI-42
+# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req HW-161 @req HW-173 @req CI-42 @req HW-207 @req HW-236 @req HW-274
 """Tests for tools/hwsupport.py: the manifest is generated and not committed, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
@@ -287,9 +287,10 @@ def drives_follow_manifest(support):
     """SRV-95: `drives` (what lumilang-tools' ranker reads) says yes where the panel image has a driver of its own on a built chip and the chip's bus, and agrees with the boards' verdicts for each (bus, chip, controller)."""
     manifest, oracle = support.manifest, support.oracle
     yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"),
-           ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "GC9107"), ("spi", "ESP32", "ILI9341+ILI9342"), ("spi", "ESP32-S3", "ED2208 / UC8179C")]
+           ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "GC9107"), ("spi", "ESP32", "ILI9341+ILI9342")]
     no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9488"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
-          ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("i2c", "ESP32", "SSD1306")]
+          ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("i2c", "ESP32", "SSD1306"),
+          ("spi", "ESP32-S3", "ED2208 / UC8179C")]   # HW-251: a colour e-paper, in the experimental images only
     for bus, chip, name in yes:
         check(hwsupport.drives(manifest, oracle, bus, chip, name), f"drives says no to {name} on {bus} of {chip}")
     for bus, chip, name in no:
@@ -316,6 +317,15 @@ def panel_images_missing_say_so():
         check(False, "no panel image in the CI parts was accepted")
     except SystemExit as stop:
         check("030-panel" in str(stop), f"the refusal should name the directory, got {stop}")
+
+
+def unlevelled_display_supply(support):
+    """HW-83: a display supply with no stated level leaves the board unknown, so the page does not offer a dark glass."""
+    supplies = [{"name": "epd_power", "pin": 43, "powers": "display"}]
+    check([each["key"] for each in hwsupport.supply_nodes({"power_enable": supplies})] == ["supply:43"], "a display supply with no level is a fact still missing")
+    check(not hwsupport.supply_nodes({"power_enable": [{**supplies[0], "level": "high"}]}), "with its level it is none")
+    check(not hwsupport.supply_nodes({"power_enable": [{**supplies[0], "powers": "board"}]}), "a board rail with no level is not the glass's")
+    check(support.results["seeed_ee02"]["verdict"] == "unknown", "seeed_ee02, whose GPIO 43 supply states no level, is unknown")
 
 
 def hand_files_get_the_pin_checks(support):
@@ -350,9 +360,12 @@ def held_level_roles(manifest, support):
         board = copy.deepcopy(catalogue["waveshare_esp32_s3_touch_lcd_35"])
         board["pins"].pop("cs", None)  # the shipped file says no cs; this copy holds one on the expander, as the fixture needs
         board["expanders"][0]["roles"]["lcd_cs"] = {"pin": 2}
+        board["expanders"][0]["roles"].pop("touch_int")  # the copy's lcd_cs takes EXIO2, the real board's touch interrupt
         change(board)
         return support.result_of_entry(board)
     check(resolved(lambda board: None)["verdict"] == "supported", "the unchanged copy is not supported")
+    on_interrupt = resolved(lambda board: board["expanders"][0]["roles"].update(touch_int={"pin": 2}))
+    check(on_interrupt["verdict"] != "supported", f"an lcd_cs held on the touch_int line is supported (HW-67): {on_interrupt}")
     no_cs = resolved(lambda board: board["expanders"][0]["roles"].pop("lcd_cs"))
     check(no_cs["unknown"] == ["wiring:cs"], f"the cs waiver holds without an lcd_cs on the expander: {no_cs}")
     other_bus = resolved(lambda board: board["panel"].update(bus="qspi"))
@@ -363,6 +376,49 @@ def held_level_roles(manifest, support):
         check(resolved(lambda board: None)["verdict"] == "unknown", "without the cs row the waiver still applies, so the check cannot fail")
     finally:
         hwsupport.generator.EXPANDER_STANDS_FOR.update(waived)
+
+
+def untried_options_take_the_experimental_image(support):
+    """HW-207, HW-236, HW-274: a UC8179 board stating four greys and an SSD1683 glass wider than one controller drives are marked and
+    offered only the experimental images; the same boards without either are not. No catalogue board states greys yet, so a copy does."""
+    import mksite
+    catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
+    part = [{"path": "firmware/x/panel.bin", "offset": 0}]
+    builds = [{"chipFamily": "ESP32-S3", "parts": part}, {"chipFamily": "ESP32-S3", "parts": part, "experimental": True}]
+    plain, cascade = catalogue["seeed_reterminal_e1001"], catalogue["elecrow_crowpanel_epaper_579"]
+    grey, narrow = copy.deepcopy(plain), copy.deepcopy(cascade)
+    grey["panel"]["grey_levels"] = 4
+    narrow["panel"]["width"] = hwsupport.SSD1683_SOURCES
+    for entry, base, want in ((plain, plain, []), (grey, plain, ["controller:UC8179 four greys"]),
+                              (narrow, narrow, []), (cascade, narrow, ["controller:SSD1683 cascade"])):
+        result, stated = support.result_of_entry(entry), f"{entry['id']} {entry['panel']['width']} wide, greys {entry['panel'].get('grey_levels')}"
+        check(result["experimental"] == want and result["verdict"] == support.result_of_entry(base)["verdict"], f"{stated}: {result}")
+        marked, drivers = mksite.with_untried_drivers({"id": entry["id"], "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, result)
+        check(mksite.pick_build(marked, builds) == builds[1 if want else 0], f"{stated}: offered {drivers}")
+    for driver in ("UC8179 four greys", "SSD1683 cascade"):
+        check(mksite.untried_facts([driver])["comparedWith"] > 0, f"the {driver} row counts no comparison")
+
+
+def untried_expanders_take_the_experimental_image(support):
+    """HW-274: a board whose expander only the experimental images drive is marked so and offered only those images; the same
+    board with a proven expander is not. The Waveshare 3.5 copy stands in: no corpus board with such an expander reaches a line yet."""
+    import mksite
+    catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
+    names = sorted(driver_table.experimental_names())
+    part = [{"path": "firmware/x/panel.bin", "offset": 0}]
+    builds = [{"chipFamily": "ESP32-S3", "parts": part}, {"chipFamily": "ESP32-S3", "parts": part, "experimental": True}]
+    for chip in ("MCP23017", "PCAL6416A"):
+        board = copy.deepcopy(catalogue["waveshare_esp32_s3_touch_lcd_35"])
+        board["expanders"][0]["chip"] = chip
+        result = support.result_of_entry(board)
+        check(any(name in chip.lower() for name in names), f"{chip} is not in experimental_drivers.yml")
+        check(result["verdict"] == "supported" and result["experimental"] == [f"expander:{chip}"], f"{chip}: not an experimental expander node: {result}")
+        marked, drivers = mksite.with_untried_drivers({"id": board["id"], "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, result)
+        check(drivers == [chip] and mksite.pick_build(marked, builds) == builds[1], f"{chip}: the board is not offered the experimental image: {drivers}")
+        check(mksite.untried_facts(drivers)["comparedWith"] > 0, f"{chip}: its row counts no comparison")
+    proven = support.result_of_entry(catalogue["waveshare_esp32_s3_touch_lcd_35"])
+    marked, drivers = mksite.with_untried_drivers({"id": "x", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, proven)
+    check(proven["experimental"] == [] and mksite.pick_build(marked, builds) == builds[0], f"a proven expander is marked untried: {proven}")
 
 
 def wake_targets_from_pinned_files():
@@ -461,6 +517,20 @@ def wake_header_compiles_and_reads(directory):
     check(refused.returncode != 0 and "no wake table" in refused.stderr, "a target with no table does not stop the build")
 
 
+def untried_expanders_marked(support):
+    """A board is marked for the experimental image by its expander exactly when that expander's kind is one only those images
+    carry (components/board_io/experimental_drivers.yml), it holds a screen line and the setup line can carry it. @req HW-274"""
+    results = support.results
+    marked = {ident for ident, result in results.items() if any(key.startswith("expander:") for key in result.get("experimental", []))}
+    needing = {ident for ident, _, entry in hwsupport.load_boards() if entry
+               and any(hwsupport.untried_expander(support.oracle, str(expander.get("chip", ""))) for expander, _ in hwsupport.generator.screen_expanders(entry))}
+    unresolved = {ident for ident, result in results.items()   # no display bus, or an expander the line cannot carry yet: a blocked or unknown node instead
+                  if result["bus"] not in hwsupport.LINE_BUSES or any(str(each["node"] if isinstance(each, dict) else each).startswith("expander:")
+                         for each in [*result["blocked"], *result["unknown"], *result["touch_blocked"]])}
+    check(marked <= needing, f"boards marked experimental by an expander the proven images carry: {sorted(marked - needing)}")
+    check(needing - unresolved <= marked, f"boards needing an untried expander left unmarked: {sorted(needing - unresolved - marked)}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
@@ -471,6 +541,8 @@ def main():
         exceptions_need_issues(manifest)
         pilot_boards(manifest)
         held_level_roles(manifest, hwsupport.support())
+        untried_options_take_the_experimental_image(hwsupport.support())
+        untried_expanders_take_the_experimental_image(hwsupport.support())
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         own_init_required(manifest, directory)
@@ -479,9 +551,11 @@ def main():
         line_shares_name_their_population()
         lcd_rows_from_pinned_capability_files(tempfile.mkdtemp(dir=directory))
         hand_files_get_the_pin_checks(hwsupport.support())
+        unlevelled_display_supply(hwsupport.support())
         built_chips_from_both_chip_lists()
         panel_images_missing_say_so()
         drives_follow_manifest(hwsupport.support())
+        untried_expanders_marked(hwsupport.support())
         wake_targets_from_pinned_files()
         wake_pin_refuses_wrong_hash(tempfile.mkdtemp(dir=directory))
         wake_hand_row_fills_only_gaps(tempfile.mkdtemp(dir=directory))

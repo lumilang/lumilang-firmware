@@ -1,4 +1,4 @@
-/* @req PWR-1 @req PWR-2 @req PWR-7 @req PWR-8 */
+/* @req PWR-1 @req PWR-2 @req PWR-7 @req PWR-8 @req PWR-14 */
 #include "power_sleep.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
@@ -25,6 +25,7 @@
 
 #include "ctrl_channel.h"
 #include "power_battery.h"
+#include "power_charge.h"
 #include "panel_globals.h"
 #include "panel_wake.h"
 #include "power_config.h"
@@ -83,7 +84,8 @@ static uint8_t s_percent;
 static power_band_t s_band;
 static bool s_battery_due;                /* this check-in carries the battery in the report */
 static bool s_below_floor;                /* nothing is written to flash or drawn until the cell is charged */
-static bool s_monitored;                  /* no divider; the line's INA226 answered, its reading is reported only */
+static bool s_monitored;                  /* no divider; the line's power monitor answered, its reading is reported only */
+static bool s_charge_pins;                /* bsense= names a charger's pins (PWR-14) */
 static panel_battery_t s_last_cell;       /* @req UI-125: the last reading that found a cell, the record's at boot */
 static power_awake_t s_awake;             /* what a panel that stays awake last reported */
 static volatile uint32_t s_wifi_ms;
@@ -182,9 +184,28 @@ static uint16_t recorded_glass(void)
     return (uint16_t) ((s_record.battery_facts & ~POWER_RECORD_BATTERY_MISSED) << 8 | s_record.battery_level);
 }
 
+/* g.batt.state from what a charger says, `otherwise` where the image or the board has none. */
+static uint8_t glass_state(int charging, int external, int fault, uint8_t otherwise)
+{
+#if POWER_CHARGER
+    return power_charge_glass_state(power_charge_state(charging, external, fault), otherwise);
+#else
+    (void) charging;
+    (void) external;
+    (void) fault;
+    return otherwise;
+#endif
+}
+
+/* The divider's: it cannot tell charging, so 1, on battery, unless the pins say more. */
+static uint8_t divider_state(void)
+{
+    power_charge_facts_t facts = power_charge_now();
+    return glass_state(facts.charging, facts.external, facts.fault, 1);
+}
+
 /* @req UI-125. g.batt.* from this reading, estimated from the voltage; a sense line that finds no cell once keeps the last
- * reading that did (the record's on a wake), twice shows none. The divider cannot tell charging, so its state is 1, on
- * battery; the monitor's is 0, unknown, until bsense= is read (HW-183). */
+ * reading that did (the record's on a wake), twice shows none. */
 static void battery_to_globals(bool sensed, bool read, uint8_t percent, uint8_t state, power_band_t band)
 {
     uint8_t shown = s_record.battery_level == POWER_RECORD_UNREAD ? POWER_RECORD_NO_LEVEL : s_record.battery_level;
@@ -208,13 +229,14 @@ static void reread_divider(uint32_t now)
     bool read = power_battery_read(&s_pins, &millivolts);
     uint8_t percent = read ? power_battery_percent(s_pins.chemistry, millivolts) : 0;
     if (read) s_band = power_battery_band(s_band, percent, s_config.low_percent, s_config.critical_percent);
-    battery_to_globals(true, read, percent, 1, s_band);
+    battery_to_globals(true, read, percent, divider_state(), s_band);
 }
 
-/* A pack the line's INA226 watches: logged at boot, so the reading reaches the broker on a panel that never sleeps. */
+/* A pack a chip on the line watches: logged at boot, so the reading reaches the broker on a panel that never sleeps. */
 static void take_monitor(const panel_config_t *config)
 {
-    power_report_t reading = { .charging = -1 };
+    power_charge_facts_t facts = power_charge_now();
+    power_report_t reading = { .charging = facts.charging, .external = facts.external, .fault = facts.fault };
     s_monitored = power_monitor_open(config->parts, config->touch_sda, config->touch_scl);
     bool cell = s_monitored && power_monitor_read(&reading) && reading.has_battery;
     if (cell) {
@@ -225,12 +247,14 @@ static void take_monitor(const panel_config_t *config)
         s_band = power_battery_band((power_band_t) s_record.battery_band, reading.battery_percent, s_config.low_percent, s_config.critical_percent);
         s_record.battery_band = (uint8_t) s_band;
     }
-    battery_to_globals(config->battery[0] >= 0 || s_monitored, cell, reading.battery_percent, 0, s_band);
+    battery_to_globals(config->battery[0] >= 0 || s_monitored, cell, reading.battery_percent,
+                       glass_state(reading.charging, reading.external, reading.fault, 0), s_band);
 }
 
 /* At rest, before Wi-Fi: a board with no sense line reads nothing and reports no battery. */
 static void take_battery(const panel_config_t *config)
 {
+    s_charge_pins = power_charge_open(config->battery_sense);
     s_pins = (power_battery_pins_t) { config->battery[0], config->battery[1], config->battery[2], config->battery[3] };
     s_has_battery = power_battery_read(&s_pins, &s_millivolts);
     if (!s_has_battery) {
@@ -242,7 +266,7 @@ static void take_battery(const panel_config_t *config)
     s_band = power_battery_band((power_band_t) s_record.battery_band, s_percent, s_config.low_percent, s_config.critical_percent);
     s_battery_due = s_active && power_battery_report_due(&s_record, s_config.battery_every, s_band);
     ESP_LOGI(TAG, "battery %u mV, %u %%%s", (unsigned) s_millivolts, (unsigned) s_percent, s_below_floor ? ", below the floor" : "");
-    battery_to_globals(true, true, s_percent, 1, s_band);
+    battery_to_globals(true, true, s_percent, divider_state(), s_band);
 }
 
 void power_boot(const panel_config_t *config)
@@ -451,13 +475,15 @@ static void latch_rails(void)
     hold_all_pads(true);
 }
 
-/* What this wake knows for `up/power`; the divider's battery when it is due, the monitor's is read by the caller. */
+/* What this wake knows for `up/power`; the divider's battery when it is due, the monitor's is read by the caller; the
+ * charger's pins every time (PWR-14). */
 static void describe(power_report_t *report, power_mode_t mode, uint32_t seconds)
 {
+    power_charge_facts_t facts = power_charge_now();
     *report = (power_report_t) {
         .mode = mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
         .config_revision = s_config.revision, .revision_seen = s_record.revision, .document_hash = s_record.document_hash, .state_hash = s_record.state_hash, .failures = s_record.failures,
-        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, wake_ms(), s_radio_ms, s_association_ms, s_acknowledged_ms }, .charging = -1,
+        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, wake_ms(), s_radio_ms, s_association_ms, s_acknowledged_ms }, .charging = facts.charging, .external = facts.external, .fault = facts.fault,
         .boot_ms = s_boot_ms, .draws = &s_draws, .wake_source = s_wake_source,
         .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
@@ -466,13 +492,17 @@ static void describe(power_report_t *report, power_mode_t mode, uint32_t seconds
 /* Not inlined: its report buffer would sit in power_service's frame under say_goodbye's. */
 static __attribute__((noinline)) void report_awake(uint32_t now)
 {
+    power_charge_watch(now);
     reread_divider(now);
-    if (!s_monitored) return;
+    if (!s_monitored && !s_charge_pins) return;
     power_report_t report;
     describe(&report, POWER_MODE_OFF, 0);
-    power_monitor_read(&report);
-    if (report.has_battery) s_band = power_battery_band(s_band, report.battery_percent, s_config.low_percent, s_config.critical_percent);
-    battery_to_globals(true, report.has_battery, report.battery_percent, 0, s_band);   /* @req UI-125: an LCD's level, once a minute at most */
+    if (s_monitored) {
+        power_monitor_read(&report);
+        if (report.has_battery) s_band = power_battery_band(s_band, report.battery_percent, s_config.low_percent, s_config.critical_percent);
+        battery_to_globals(true, report.has_battery, report.battery_percent,
+                           glass_state(report.charging, report.external, report.fault, 0), s_band);   /* @req UI-125: an LCD's level, once a minute at most */
+    }
     if (!cap_control_power_report) return;
     char json[POWER_REPORT_JSON_MAX];
     if (power_awake_due(&s_awake, &report, s_band, now) && power_report_json(&report, json, sizeof json) && cap_control_power_report(json, strlen(json)))

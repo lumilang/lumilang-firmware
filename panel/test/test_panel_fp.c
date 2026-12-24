@@ -9,9 +9,23 @@
 #include <string.h>
 
 #include "board_fp.h"
+#include "board_keys.h"
 #include "panel.h"
 
 static uint64_t s_touched;
+
+/* panel_config.c's lookup, over the same generated table. */
+const char *panel_config_board_parts(const char *id)
+{
+    (void) BOARD_KEYS;
+    (void) BOARD_CLOCKS;
+    for (const board_parts_t *row = BOARD_PARTS; row->board; row++) {
+        if (!strcmp(row->board, id)) {
+            return row->parts;
+        }
+    }
+    return "";
+}
 
 static void touch(int g)
 {

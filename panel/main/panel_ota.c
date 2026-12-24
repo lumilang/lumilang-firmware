@@ -9,6 +9,7 @@
  * @req OTA-17
  * @req PWR-5
  * @req OTA-18
+ * @req OTA-23
  *
  * Pulling firmware from a static page: firmware.json names a version and a
  * url resolved against the manifest's own location, so the panel downloads
@@ -21,6 +22,7 @@
 #include <string.h>
 
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
@@ -194,23 +196,25 @@ static void refusal_load(void)
     if (!panel_nvs_text_get(OTA_SPACE, "refused", s_refused, sizeof s_refused)) s_refused[0] = 0;
 }
 
-/* Counts this install as a try, before the download: a power cut anywhere after it, rollback included, has cost one.
- * True once the version has had OTA_TRIES_MAX tries; cleared when an image confirms. */
-static bool tries_spent(const char *version)
+/* True once `version` has had OTA_TRIES_MAX tries; cleared when an image confirms. With `count`, this install is one: once
+ * its image is whole and about to boot, so a power cut from there, rollback included, has cost one. @req OTA-23 */
+static bool tries_spent(const char *version, bool count)
 {
     nvs_handle_t handle;
     char tried[sizeof s_refused] = "";
-    uint8_t count = 0;
+    uint8_t stored = 0;
     if (power_flash_blocked() || nvs_open(OTA_SPACE, NVS_READWRITE, &handle) != ESP_OK) return false;
     size_t length = sizeof tried;
-    if (nvs_get_str(handle, "tried", tried, &length) == ESP_OK) nvs_get_u8(handle, "tries", &count);
-    count = ota_tries_after(tried, count, version);
-    nvs_set_str(handle, "tried", version);
-    nvs_set_u8(handle, "tries", count);
-    nvs_erase_key(handle, "rbwhy");   /* else a bootloader rollback of this install reports an earlier one's reason */
-    nvs_commit(handle);
+    if (nvs_get_str(handle, "tried", tried, &length) == ESP_OK) nvs_get_u8(handle, "tries", &stored);
+    uint8_t after = ota_tries_after(tried, stored, version);
+    if (count) {
+        nvs_set_str(handle, "tried", version);
+        nvs_set_u8(handle, "tries", after);
+        nvs_erase_key(handle, "rbwhy");   /* else a bootloader rollback of this install reports an earlier one's reason */
+        nvs_commit(handle);
+    }
     nvs_close(handle);
-    return ota_tries_spent(count);
+    return ota_tries_spent(after);
 }
 
 /* The build number this image carries, and the highest one an image confirmed on this panel carried. @req OTA-2 */
@@ -327,6 +331,32 @@ void panel_ota_release(void)
     s_running = false;
     portEXIT_CRITICAL(&s_claim);
 }
+
+#if PANEL_OTA_RECEIVE
+static RTC_NOINIT_ATTR ota_receive_t s_receive;   /* kept across a software restart, random at power-on */
+
+bool panel_ota_receive_only(void)
+{
+    static int8_t only = -1;   /* app_main asks first, before a second task can */
+    if (only < 0) only = ota_receive_boot(&s_receive);
+    return only;
+}
+
+/* Never on probation: that reset would roll the running image back. */
+void panel_ota_receive_restart(const char *version, const char *why)
+{
+    if (panel_ota_receive_only() || panel_ota_unconfirmed() || power_sleeper() || !ota_receive_restart(&s_receive, version)) return;
+    ESP_LOGW(TAG, "%s: restarting to receive %s with no app started", why, version);
+    vTaskDelay(pdMS_TO_TICKS(1500));    /* the failure's report and log drain */
+    panel_restart_planned();
+}
+
+void panel_ota_leave_receive_only(void)
+{
+    ESP_LOGW(TAG, "no update to receive: restarting with every app");
+    panel_restart_planned();
+}
+#endif
 
 int64_t panel_ota_seconds_since_check(void)
 {
@@ -586,7 +616,7 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
                  url, manifest->app, me ? me->project_name : "?");
     } else if (!manifest->offered) {
         /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
-        ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_TARGET ? PANEL_TARGET : "?",
+        ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_OTA_TARGET ? PANEL_OTA_TARGET : "?",
                  manifest->target ? manifest->target : "?");
     } else if (!store_table_ok(manifest->table, manifest->target, running_table())) {
         /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
@@ -617,6 +647,15 @@ static esp_err_t etag_seen(esp_http_client_event_t *event)
     }
     return ESP_OK;
 }
+
+#if PANEL_OTA_RECEIVE
+/* That the server answered at all, into user_data: a refusal it sent is not one the apps' RAM caused. @req OTA-23 */
+static esp_err_t answer_seen(esp_http_client_event_t *event)
+{
+    if (event->event_id == HTTP_EVENT_ON_HEADER) *(bool *) event->user_data = true;
+    return ESP_OK;
+}
+#endif
 
 /* Up to cap-1 bytes of the response, NUL-terminated; the byte count. */
 static int read_body(esp_http_client_handle_t c, char *buf, int cap)
@@ -683,7 +722,7 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
         char *body = reply == OTA_REPLY_READ ? malloc(MANIFEST_MAX) : NULL;
         int got = body ? read_body(c, body, MANIFEST_MAX) : 0;
         if (got > 0 && manifest_trusted(body, &got)) {
-            ota_manifest_t *manifest = ota_manifest_read(body, (size_t) got, PANEL_TARGET);
+            ota_manifest_t *manifest = ota_manifest_read(body, (size_t) got, PANEL_OTA_TARGET);
             if (manifest) {
                 s_origin_answered = true;   /* @req OTA-4: what probation waits for */
                 verdict = manifest_accept(url, manifest, version, version_size, bin, bin_size) ? MANIFEST_FOUND
@@ -738,11 +777,23 @@ static const char *stopped(const char *why)
     return why;
 }
 
+#if PANEL_OTA_RECEIVE
+/* The transfer itself failed, which the apps' RAM can cause: said, then once more with no app started. @req OTA-23 */
+static const char *transfer_failed(const char *version, const char *why)
+{
+    report(0, why);
+    panel_ota_receive_restart(version, why);
+    return why;
+}
+#else
+#define transfer_failed(version, why) stopped(why)
+#endif
+
 /* Why this version is not downloaded now, or NULL. @req PWR-4 @req PWR-5 */
 static const char *install_gate(const char *version)
 {
     if (!power_update_install_allowed()) return stopped("the cell is too low to update - nothing was changed");
-    if (tries_spent(version)) return refuse(version, "failed too often");
+    if (tries_spent(version, !PANEL_OTA_RECEIVE)) return refuse(version, "failed too often");   /* without OTA-23, counted here */
     return NULL;
 }
 
@@ -773,6 +824,22 @@ static esp_err_t perform_all(esp_https_ota_handle_t image, bool *fell)
     return result;
 }
 
+/* With OTA-23 a try is counted once the image is whole; without it, install_gate() counted it before the download. */
+static void try_count(const char *version)
+{
+    if (PANEL_OTA_RECEIVE) tries_spent(version, true);
+}
+
+/* On a chain-load table the next update partition is the loader's slot: esp_https_ota would write over the loader. */
+static const char *chain_download(const char *version, const char *bin)
+{
+    try_count(version);   /* the loader downloads: counted before it */
+    if (!panel_chain_install(version, bin)) return stopped("the loader refused the order - nothing was changed");
+    report(100, "handed to the loader - restarting");
+    panel_chain_restart();
+    return NULL;
+}
+
 /* SEC-5: in an image built with PANEL_OTA_KEY, esp_https_ota_finish() refuses one its key did not sign. */
 /* Downloads and installs the image the manifest names. Everything before this
  * point is deciding whether to; from here on the only outcomes are a reboot
@@ -782,26 +849,23 @@ static const char *download(const char *version, const char *bin)
     ESP_LOGI(TAG, "%s -> %s from %s", panel_ota_running_version(), version, bin);
     const char *gated = install_gate(version);
     if (gated) return gated;
-    /* On a chain-load table the next update partition is the loader's slot: esp_https_ota would write over the loader. */
-    if (panel_chain_table()) {
-        if (panel_chain_install(version, bin)) {
-            report(100, "handed to the loader - restarting");
-            panel_chain_restart();
-            return NULL;
-        }
-        return stopped("the loader refused the order - nothing was changed");
-    }
+    if (panel_chain_table()) return chain_download(version, bin);
 
+    bool answered = !PANEL_OTA_RECEIVE;   /* without OTA-23 every failed begin is said and nothing more */
     esp_http_client_config_t http = {
         .url = bin,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
         .keep_alive_enable = true,
+#if PANEL_OTA_RECEIVE
+        .event_handler = answer_seen,
+        .user_data = &answered,
+#endif
     };
     esp_https_ota_config_t cfg = {.http_config = &http};
     esp_https_ota_handle_t h = NULL;
     if (esp_https_ota_begin(&cfg, &h) != ESP_OK) {
-        return stopped("download refused");
+        return answered ? stopped("download refused") : transfer_failed(version, "download refused");
     }
     esp_app_desc_t img;
     if (esp_https_ota_get_img_desc(h, &img) == ESP_OK) {
@@ -822,8 +886,9 @@ static const char *download(const char *version, const char *bin)
     }
     if (result != ESP_OK || !esp_https_ota_is_complete_data_received(h)) {
         esp_https_ota_abort(h);
-        return stopped("download did not finish - nothing was changed");
+        return transfer_failed(version, "download did not finish - nothing was changed");
     }
+    try_count(version);
     esp_err_t fin = esp_https_ota_finish(h);
     if (fin == ESP_ERR_OTA_VALIDATE_FAILED) {
         return refuse(version, "not signed by this panel's key, or damaged");
@@ -1042,10 +1107,11 @@ static void watch_job(void *unused)
         /* Verifies the image the bootloader left behind, signature included: far more stack than an event task has. @req OTA-22 */
         refusal_load();
         rolled_back_note();
-        ESP_LOGI(TAG, "running %s, checking for a newer one in a minute, then hourly%s",
-                 panel_ota_running_version(),
+        uint32_t first_seconds = panel_ota_receive_only() ? 5 : OTA_RHYTHM_BOOT_SECONDS;   /* @req OTA-23 */
+        ESP_LOGI(TAG, "running %s, checking for a newer one in %u s, then hourly%s",
+                 panel_ota_running_version(), (unsigned) first_seconds,
                  held() ? " - holding: a hand build is not replaced by the store" : "");
-        watch_arm(OTA_RHYTHM_BOOT_SECONDS);
+        watch_arm(first_seconds);
         return;
     }
     /* A person's check runs mid-wait and leaves the schedule alone; a followed channel ends the wait. */
