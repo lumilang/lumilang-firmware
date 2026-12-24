@@ -42,6 +42,9 @@ RGBTIMING='lamp map rgb=15000000,48,40,40,1,31,13,8'
 one '"t":"init","id":"st7701x","controller":"ST7701","via":"expander","ops":36|expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 0x43.P5=1 0x43.P6=0 0x43.P5=0 0x43.P6=0 0x43.P7=0 0x43.P6=1' \
     "$RGB" "$RGBPINS" "$RGBTIMING" 'lamp map expio=3,-1,-1,-1,5,6,7' 'draw bars hold=1000'
 one '"note":"no init sequence was sent' "$RGB" "$RGBPINS" "$RGBTIMING" 'lamp map expio=3,-1,-1,-1,5,6,-1' 'draw bars hold=1000'
+# HW-201: CS on the expander, SCK and SDA on GPIOs: the init goes out over the mix, CS toggled on the chip.
+one '"t":"init","id":"st7701x","controller":"ST7701","via":"expander","ops":36|0x43.P5=0 0x43.P5=1' \
+    "$RGB" "$RGBPINS" "$RGBTIMING" 'lamp map expio=3,-1,-1,-1,5,-1,-1 ispi=-1,12,13' 'draw bars hold=1000'
 # A chip that does not answer: said, the panel not driven, the frame failed, the pair given back.
 if ! SIM_EXPANDER_ABSENT=1 $B console $T 'did not start - the panel behind it is not driven|"white":"failed"|expander_ops=bus:1/2 open:0x43:absent bus:closed' "$BASE" 'lamp map expio=3,4,2,-1,-1,-1,-1' "$PINS" 'lamp white=1 hold=1000' >/dev/null; then echo "expander: an absent chip is not reported"; exit 1; fi
 if SIM_EXPANDER_ABSENT=1 $B console $T '"up":true' "$BASE" 'lamp map expio=3,4,2,-1,-1,-1,-1' "$PINS" 'lamp white=1 hold=1000' >/dev/null; then echo "expander: a panel came up behind an absent chip"; exit 1; fi

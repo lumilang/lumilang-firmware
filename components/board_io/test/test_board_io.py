@@ -143,6 +143,10 @@ def check_switches(directory):
     check("CONFIG_BOARD_IO_TOUCH_SPI=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries every SPI touch driver")
     for motion in ("BMI270", "LSM6DS"):   # @req DEV-44
         check(f"# CONFIG_BOARD_IO_MOTION_{motion} is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), f"the panel leaves the {motion} driver off by default")
+    mixed = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_ST7701_MIXED_BUS=y" in path.read_text().splitlines())
+    check(mixed == ["sdkconfig.esp32s3-4mb"], f"the panel classes with the mixed ST7701 init bus are {mixed}, expected sdkconfig.esp32s3-4mb alone")   # @req HW-201
+    check("# CONFIG_BOARD_IO_ST7701_MIXED_BUS is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the mixed ST7701 init bus off by default")
+    check("CONFIG_BOARD_IO_ST7701_MIXED_BUS=y" in (root / "probe/sdkconfig.defaults").read_text().splitlines(), "the probe carries the mixed ST7701 init bus")
     check("# CONFIG_BOARD_IO_SHIFT_REGISTER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the shift-register latch off by default")   # @req HW-231
     check("# CONFIG_BOARD_IO_EPD_POWER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the e-paper PMIC driver off by default")   # @req HW-237
     check("# CONFIG_BOARD_IO_BUZZER is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the buzzer driver off by default")   # @req HW-226
@@ -369,7 +373,7 @@ def holds_build(directory, name, expander_source):
     """test_board_io_expander_holds.c linked with the lines module and `expander_source` as the driver."""
     program = Path(directory) / name
     sources = [HOLDS_TEST, expander_source] + [COMPONENT / source for source in (
-        "board_io_expander_lines.c", "board_io_power.c", "board_io_expander_map.c", "board_io_select.c")]
+        "board_io_expander_lines.c", "board_io_st7701.c", "board_io_power.c", "board_io_expander_map.c", "board_io_select.c")]
     subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{HERE / 'expander_stub'}", f"-I{ROOT / 'probe' / 'test' / 'host' / 'idf'}",
                     f"-I{COMPONENT / 'include'}", "-o", str(program), *map(str, sources)], check=True)
     return program
@@ -409,6 +413,55 @@ def check_tab5_holds(directory):
                         "value = on ? bit : 0")
     code, _ = holds_run(holds_build(directory, "mutant_expander_holds", overwrite), board)
     check(code == 1, "a driver that writes a pin's register without the others' bits is not caught")
+
+
+INIT_TEST = HERE / "test_board_io_expander_init.c"
+# Seeed-Solution/SenseCAP_Indicator_ESP32 77edb8d2 lcd_panel_config.c lcd_panel_st7701s_init, as "cmd count delay bytes" lines.
+SENSECAP_STEPS, SENSECAP_DIGEST = 38, "cd0733062a361f1d5bbf6568f216e62cdd25e9fccc21dc3ccdd45101d595be9c"
+SENSECAP_LINES = ("4", "-1", "-1", "-1", "41", "48")   # expander IO0_4 for CS, GPIO41 SCK, GPIO48 SDA (Seeed's schematic)
+
+
+def init_build(directory, name, mixed, lines_source=None):
+    """test_board_io_expander_init.c with the lines module (or a mutated copy), with or without the mixed-bus switch."""
+    program = Path(directory) / name
+    sources = [INIT_TEST, lines_source or COMPONENT / "board_io_expander_lines.c"] + [COMPONENT / source for source in (
+        "board_io_st7701.c", "board_io_power.c", "board_io_expander_map.c", "board_io_select.c")]
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", *(["-DCONFIG_BOARD_IO_ST7701_MIXED_BUS=1"] if mixed else []),
+                    f"-I{HERE / 'expander_stub'}", f"-I{ROOT / 'probe' / 'test' / 'host' / 'idf'}", f"-I{COMPONENT / 'include'}",
+                    "-o", str(program), *map(str, sources)], check=True)
+    return program
+
+
+def init_run(program, board, lines):
+    """(exit code, the sequence's lines, the verdict line) of the program over one wiring."""
+    run = subprocess.run([str(program), board, *lines], capture_output=True, text=True)
+    output = run.stdout.splitlines()
+    return run.returncode, output[:-1], output[-1] if output else ""
+
+
+def check_mixed_init(directory):
+    """HW-201: CS on the expander and SCK, SDA on GPIOs carry the same 9-bit words as a plain port, and release the GPIOs;
+    Seeed's sequence is its vendor's; without the switch neither the mix nor the table is built; a line on neither, and a
+    lines module that clocks SCK onto SDA's GPIO, are caught."""
+    import hashlib
+    program = init_build(directory, "expander_init", True)
+    code, steps, verdict = init_run(program, "seeed_sensecap_indicator_d1", SENSECAP_LINES)
+    digest = hashlib.sha256("\n".join(steps).encode()).hexdigest()
+    check(code == 0 and verdict.startswith("same "), f"the SenseCAP Indicator's mixed init bus: exit {code}, {verdict}")
+    check(len(steps) == SENSECAP_STEPS and digest == SENSECAP_DIGEST,
+          f"the SenseCAP Indicator's ST7701 table is Seeed's lcd_panel_st7701s_init: {len(steps)} steps, sha256 {digest}")
+    code, _, verdict = init_run(program, "waveshare-esp32-s3-smart-86-box", ("0", "2", "1", "-1", "-1", "-1"))
+    check(code == 0 and verdict.startswith("same "), f"an init bus all on the expander still clocks the same words: {verdict}")
+    code, _, verdict = init_run(program, "seeed_sensecap_indicator_d1", ("4", "-1", "-1", "-1", "41", "-1"))
+    check(code == 0 and verdict == "no port", f"an SDA on neither the expander nor a GPIO opens no port: {verdict}")
+    plain = init_build(directory, "expander_init_plain", False)
+    code, steps, verdict = init_run(plain, "seeed_sensecap_indicator_d1", SENSECAP_LINES)
+    check(code == 0 and verdict == "no port" and len(steps) == 36,
+          f"without CONFIG_BOARD_IO_ST7701_MIXED_BUS a mixed bus opens no port and the table is the Guition one: {verdict}, {len(steps)} steps")
+    swapped = mutated(directory, "board_io_expander_lines.c", "gpio_set_level(s_wiring.init_gpio[which], level)",
+                      "gpio_set_level(s_wiring.init_gpio[3 - which], level)")
+    code, _, verdict = init_run(init_build(directory, "mutant_expander_init", True, swapped), "seeed_sensecap_indicator_d1", SENSECAP_LINES)
+    check(code == 1, f"a lines module that drives the wrong GPIO is not caught: {verdict}")
 
 
 POWER_TEST = COMPONENT / "test" / "test_board_io_power.c"
@@ -1000,6 +1053,7 @@ def main():
         check_expander_map(directory)
         check_shift_register(directory)
         check_tab5_holds(directory)
+        check_mixed_init(directory)
         check_charge_parser(directory)
         check_frame_gate(directory)
         check_ppa_recovery(directory)

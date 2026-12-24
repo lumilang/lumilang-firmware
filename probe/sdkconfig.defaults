@@ -38,6 +38,8 @@ CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
 
 # @req HW-107: every touch driver board_io has, on every chip, for boards nobody has listed.
 CONFIG_BOARD_IO_TOUCH_SPI=y
+# @req HW-201: an ST7701 init bus mixing expander lines and GPIOs.
+CONFIG_BOARD_IO_ST7701_MIXED_BUS=y
 
 # @req CI-59: no date, time or build path in the image, so the same inputs build the same bytes and ELF sha256.
 CONFIG_APP_REPRODUCIBLE_BUILD=y

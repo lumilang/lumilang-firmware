@@ -5,6 +5,7 @@
 #include "board_io_i2c.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -49,7 +50,15 @@ bool board_io_expander_lines_role(board_io_expander_role_t role, bool on)
 static void init_pin(void *context, int which, int level)
 {
     (void) context;
-    board_io_expander_set(s_chip, s_wiring.pins[BOARD_IO_EXPANDER_INIT_CS + which], level);
+    int pin = s_wiring.pins[BOARD_IO_EXPANDER_INIT_CS + which];
+#if BOARD_IO_ST7701_MIXED_BUS
+    if (pin < 0) {
+        gpio_set_level(s_wiring.init_gpio[which], level);
+        esp_rom_delay_us(1);
+        return;
+    }
+#endif
+    board_io_expander_set(s_chip, pin, level);
 }
 
 static void init_wait(void *context, int ms)
@@ -58,11 +67,36 @@ static void init_wait(void *context, int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
+#if BOARD_IO_ST7701_MIXED_BUS
+static uint64_t s_init_outputs;   /* the init lines on GPIOs, turned to outputs once and reset by stop */
+
+static bool init_gpio_ready(void)
+{
+    uint64_t mask = 0;
+    for (int line = 0; line < 3; line++) {
+        mask |= s_wiring.pins[BOARD_IO_EXPANDER_INIT_CS + line] < 0 ? 1ULL << s_wiring.init_gpio[line] : 0;
+    }
+    if (mask & ~s_init_outputs) {
+        gpio_config_t outputs = {.pin_bit_mask = mask, .mode = GPIO_MODE_OUTPUT};
+        if (gpio_config(&outputs) != ESP_OK) {
+            return false;
+        }
+        s_init_outputs = mask;
+    }
+    return true;
+}
+#endif
+
 const st7701_port_t *board_io_expander_lines_init_port(void)
 {
     static const st7701_port_t PORT = {.pin = init_pin, .wait_ms = init_wait};
     const int *wired = &s_wiring.pins[BOARD_IO_EXPANDER_INIT_CS];
+#if BOARD_IO_ST7701_MIXED_BUS
+    return s_chip && (wired[0] >= 0 || wired[1] >= 0 || wired[2] >= 0) && board_io_st7701_lines_wired(s_wiring.init_gpio, wired) &&
+           init_gpio_ready() ? &PORT : NULL;
+#else
     return s_chip && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0 ? &PORT : NULL;
+#endif
 }
 
 /* exhold= then chg=, a pin in both once at chg's level. A hold that cannot be driven is said and skipped. */
@@ -151,6 +185,13 @@ void board_io_expander_lines_stop(void)
     }
     board_io_expander_close(s_chip);
     s_chip = NULL;
+#if BOARD_IO_ST7701_MIXED_BUS
+    for (int pin = 0; s_init_outputs; pin++, s_init_outputs >>= 1) {   /* the probe's next map may want these pins */
+        if (s_init_outputs & 1) {
+            gpio_reset_pin(pin);
+        }
+    }
+#endif
     if (s_bus) {
         board_io_i2c_release(s_bus);   /* the last lease frees the pair for the probe's bit-banged scans */
         s_bus = NULL;

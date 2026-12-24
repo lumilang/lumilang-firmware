@@ -24,6 +24,28 @@ typedef struct st7701_port {
     void *ctx;
 } st7701_port_t;
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if defined(CONFIG_BOARD_IO_ST7701_MIXED_BUS) && CONFIG_BOARD_IO_ST7701_MIXED_BUS
+#define BOARD_IO_ST7701_MIXED_BUS 1
+#else
+#define BOARD_IO_ST7701_MIXED_BUS 0
+#endif
+
+#if BOARD_IO_ST7701_MIXED_BUS
+/* @req HW-201. Whether every init line (cs, sck, sda) is on a GPIO or on its expander pin (-1 or a NULL expander: none). */
+static inline bool board_io_st7701_lines_wired(const int gpio[3], const int expander[3])
+{
+    for (int line = 0; line < 3; line++) {
+        if ((!expander || expander[line] < 0) && gpio[line] < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 /* True for a controller this file can initialise. */
 bool board_io_st7701_wants(const char *controller);
 

@@ -19,6 +19,9 @@ typedef struct {
     board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];   /* chg=, already refused for a pin the board does not mark (HW-67) */
     int  charge_count;
     int  touch_interrupt, touch_address;          /* a GT911 behind the touch reset latches its address from this GPIO; -1 none */
+#if BOARD_IO_ST7701_MIXED_BUS
+    int  init_gpio[3];                            /* @req HW-201: cs, sck, sda of an ST7701 init line on a GPIO; -1 on the expander or none */
+#endif
 } board_io_expander_wiring_t;
 
 /* The chip opened, the backlight dark, the holds driven, the panel powered and reset. Nothing to do for a wiring without a chip.
@@ -28,7 +31,8 @@ esp_err_t board_io_expander_lines_start(const board_io_expander_wiring_t *wiring
 bool board_io_expander_lines_role(board_io_expander_role_t role, bool on);
 /* The line's own chip, for a controller whose init bus sits on it (HW-89); NULL when none is up. */
 board_io_expander_handle_t board_io_expander_lines_chip(void);
-/* @req HW-89. The ST7701 3-wire bus on the init_cs, init_sck and init_sda pins of the chip that is up; NULL when the wiring lacks one. */
+/* @req HW-89 @req HW-201. The ST7701 3-wire bus with at least one line on the chip that is up and each other on init_gpio;
+ * NULL when the wiring lacks a line or mixes the two in an image without CONFIG_BOARD_IO_ST7701_MIXED_BUS. */
 const st7701_port_t *board_io_expander_lines_init_port(void);
 /* The wiring the chip came up on, for a touch part that may share its bus; NULL when none is up. */
 const board_io_expander_wiring_t *board_io_expander_lines_wiring(void);

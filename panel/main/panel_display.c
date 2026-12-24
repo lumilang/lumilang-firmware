@@ -175,6 +175,9 @@ static esp_err_t expander_start(const panel_config_t *c)
     board_io_expander_wiring_t wiring = {.address = c->expander_address, .bus = {c->expander_bus[0], c->expander_bus[1]},
                                          .low = c->expander_low, .pull_up = c->expander_pull_up,
                                          .touch_interrupt = c->touch_int, .touch_address = c->touch_addr};
+#if BOARD_IO_ST7701_MIXED_BUS
+    memcpy(wiring.init_gpio, c->init_spi, sizeof wiring.init_gpio);   /* @req HW-201 */
+#endif
     strlcpy(wiring.chip, c->expander, sizeof wiring.chip);
     memcpy(wiring.pins, c->expander_pins, sizeof wiring.pins);
     strlcpy(wiring.holds, c->expander_holds, sizeof wiring.holds);

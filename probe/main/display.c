@@ -1509,6 +1509,9 @@ bool probe_panel_up_map(const lamp_map_t *map)
     s_expander_wiring = (board_io_expander_wiring_t) {.address = map->expander_address, .bus = {map->expander_bus[0], map->expander_bus[1]},
         .low = map->expander_low < 0 ? BOARD_IO_EXPANDER_LOW_DEFAULT : map->expander_low, .pull_up = map->expander_pull_up,
         .touch_interrupt = -1};
+#if BOARD_IO_ST7701_MIXED_BUS
+    memcpy(s_expander_wiring.init_gpio, map->init_spi, sizeof s_expander_wiring.init_gpio);   /* @req HW-201 */
+#endif
     strlcpy(s_expander_wiring.chip, map->expander, sizeof s_expander_wiring.chip);
     memcpy(s_expander_wiring.pins, map->expander_pins, sizeof s_expander_wiring.pins);
     strlcpy(s_expander_wiring.holds, map->expander_holds, sizeof s_expander_wiring.holds);

@@ -306,9 +306,24 @@ def dsi_link(entry, timing):
         None, "the source states no DSI lanes, lane rate or PHY LDO")
 
 
+def init_on_gpio(entry):
+    """@req HW-201: whether an RGB entry's init clock and data are GPIOs and its chip select is not, so an expander `lcd_cs`
+    is that bus's chip select."""
+    spi = (entry.get("pins") or {}).get("init_spi")
+    return entry["panel"]["bus"] == "rgb" and isinstance(spi, dict) and whole_pin(spi.get("cs")) is None and all(
+        whole_pin(spi.get(line)) is not None for line in ("sck", "mosi"))
+
+
+def class_sets(entry, setting):
+    """Whether the image class an entry's chip, flash and PSRAM take sets `setting` in its panel fragments."""
+    image = image_class_of({"chip": entry["mcu"], "flash_mb": flash_of(entry)[0], "psram_mode": psram_mode_of(entry)})
+    fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
+    return any(setting in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file())
+
+
 def rgb_scan(entry, timing, expander=None):
-    """An RGB panel's sync levels and, for a controller that needs one, its 3-wire init bus: native GPIOs, or all three
-    lines on the expander."""
+    """An RGB panel's sync levels and, for a controller that needs one, its 3-wire init bus: native GPIOs, all three
+    lines on the expander, or the chip select there and the rest on GPIOs in a class that drives the mix (HW-201)."""
     unstated = next((flag for flag in RGB_FLAGS if not isinstance(timing.get(flag), bool)), None)
     if unstated:
         return None, f"the source states no {unstated}"
@@ -323,7 +338,18 @@ def rgb_scan(entry, timing, expander=None):
         return {"init_spi": init}, None
     if {"lcd_init_cs", "lcd_init_sck", "lcd_init_sda"} <= set((expander or {}).get("pins", {})):
         return {"init_spi": None}, None
-    return None, f"the {controller} scans only after its 3-wire init, and the source states no init bus on GPIOs"
+    return mixed_init(entry, controller, expander)
+
+
+def mixed_init(entry, controller, expander):
+    """@req HW-201: ({init_spi: [-1, sck, mosi]}, None) for a chip select on the expander beside GPIO clock and data, in a
+    class that drives the mix; else (None, why)."""
+    if not (init_on_gpio(entry) and "lcd_init_cs" in (expander or {}).get("pins", {})):
+        return None, f"the {controller} scans only after its 3-wire init, and the source states no init bus on GPIOs"
+    if not class_sets(entry, "CONFIG_BOARD_IO_ST7701_MIXED_BUS=y"):
+        return None, f"the {controller}'s init bus mixes expander and GPIO lines, which its image class does not drive"
+    spi = entry["pins"]["init_spi"]
+    return {"init_spi": [-1, spi["sck"], spi["mosi"]]}, None
 
 
 def expander_of(entry, classifier):
@@ -334,9 +360,10 @@ def expander_of(entry, classifier):
         return None, None
     expander, roles = held[0]
     chip, address = str(expander.get("chip") or "unnamed"), expander.get("addr")
-    why = expander_refusal(held, chip, address, classifier, entry["panel"]["bus"])
+    bus, gpio_init = entry["panel"]["bus"], init_on_gpio(entry)
+    why = expander_refusal(held, chip, address, classifier, bus, gpio_init)
     pair, why = (None, why) if why else expander_pair(entry, expander, chip)
-    pins, low, holds, why = (None, None, None, why) if why else expander_pins(roles, chip, entry["panel"]["bus"], None if chip == "CH422G" else address)
+    pins, low, holds, why = (None, None, None, why) if why else expander_pins(roles, chip, bus, None if chip == "CH422G" else address, gpio_init)
     if why:   # a published SPI, i80 or QSPI file keeps its id without the expander; the support table lists it unsupported
         return None, why if entry["panel"]["bus"] in SCANNED_BUSES else None
     return {"chip": chip, "address": address if chip != "CH422G" else None, "sda": pair[0], "scl": pair[1], "pins": pins, "low": low, "holds": holds}, None
@@ -349,10 +376,11 @@ def screen_expanders(entry):
     return [(expander, roles) for expander, roles in held if roles]
 
 
-def role_plan(bus, roles):
+def role_plan(bus, roles, gpio_init=False):
     """({catalogue role: io_expander role}, {catalogue role: level held}, [roles with no field]) of an expander's screen roles.
-    An `lcd_cs` is the init bus's chip select beside its clock and data, else an SPI panel's chip select, held low."""
-    init_bus = {"lcd_init_sck", "lcd_init_mosi"} <= set(roles)
+    An `lcd_cs` is the init bus's chip select beside its clock and data, here or on GPIOs (`gpio_init`), else an SPI
+    panel's chip select, held low."""
+    init_bus = {"lcd_init_sck", "lcd_init_mosi"} <= set(roles) or gpio_init
     mapped, holds, unmapped = {}, {}, []
     for role in sorted(roles):
         if role in EXPANDER_ROLES:
@@ -368,10 +396,10 @@ def role_plan(bus, roles):
     return mapped, holds, unmapped
 
 
-def expander_refusal(held, chip, address, classifier, bus):
+def expander_refusal(held, chip, address, classifier, bus, gpio_init=False):
     """Why the first expander holding screen lines cannot be the file's io_expander, or None."""
     roles = held[0][1]
-    unmapped = role_plan(bus, roles)[2]
+    unmapped = role_plan(bus, roles, gpio_init)[2]
     if len(held) > 1 or not classifier.expander_driven(chip) or unmapped:
         return f"the {(unmapped or sorted(roles))[0]} is on a {chip} expander, which a generated file does not drive"
     if chip != "CH422G" and not (isinstance(address, str) and re.fullmatch(r"0x[0-9a-f]{2}", address)):
@@ -398,10 +426,10 @@ def pin_of_role(value):
     return value.get("pin") if isinstance(value, dict) else None
 
 
-def expander_pins(roles, chip, bus, address):
+def expander_pins(roles, chip, bus, address, gpio_init=False):
     """({io_expander role: pin}, [roles active low], [{role, pin, level} to hold], None), else (None, None, None, why) for a role
     without one pin or holds that cannot be written at `address`."""
-    mapped, held, _ = role_plan(bus, roles)
+    mapped, held, _ = role_plan(bus, roles, gpio_init)
     if held and (address is None or not 0x08 <= int(address, 16) <= 0x77):
         return None, None, None, f"the {sorted(held)[0]} on the {chip} expander needs a 7-bit address for its hold"
     pins, low = {}, []
@@ -454,7 +482,7 @@ def led_of(entry, taken, chip, table, psram_pins_taken):
 
 def led_beside(entry, used, extra, table):
     """led_of() for the pins the display, touch, supplies, init lines and coprocessor already hold. @req HW-172"""
-    taken = {pin for _, pin in used} | {gpio for gpio, _ in extra["supplies"]} | set(extra["scan"].get("init_spi") or [])
+    taken = {pin for _, pin in used} | {gpio for gpio, _ in extra["supplies"]} | {pin for pin in extra["scan"].get("init_spi") or [] if pin >= 0}
     taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()}
     return led_of(entry, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
 
@@ -470,7 +498,7 @@ def relay_of(part, taken, chip, table, psram_pins_taken):
 
 def relays_beside(entry, used, extra, table):
     """The relays (`other` entries) relay_of() takes, at most four, beside the pins the other roles hold. @req HW-172"""
-    taken = {pin for _, pin in used} | {gpio for gpio, _ in extra["supplies"]} | set(extra["scan"].get("init_spi") or [])
+    taken = {pin for _, pin in used} | {gpio for gpio, _ in extra["supplies"]} | {pin for pin in extra["scan"].get("init_spi") or [] if pin >= 0}
     taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()} | set((extra["led"] or {}).get("pins") or [])
     found = []
     for part in entry.get("other") or []:
@@ -572,7 +600,7 @@ def pins_problem(entry, used, extra, table):
     used += [("power enable", gpio) for gpio, _ in extra["supplies"]]
     expander, taken = extra["expander"], {pin for _, pin in used}
     used += [(f"expander {line}", expander[line]) for line in ("sda", "scl") if expander and expander[line] not in taken]
-    init = [("init " + role, pin) for role, pin in zip(("cs", "sck", "mosi"), extra["scan"].get("init_spi") or [])]
+    init = [("init " + role, pin) for role, pin in zip(("cs", "sck", "mosi"), extra["scan"].get("init_spi") or []) if pin >= 0]
     chip, psram = chip_key(entry["mcu"]), takes_psram_pins(entry)
     return pin_use_problem(used, chip, table, psram) or pin_use_problem(init, chip, table, psram)
 
@@ -837,8 +865,9 @@ def panel_lines(record):
         lines.append(f"    {role}: {pin_text(record['pins'][role])}")
     if record["data"]:
         lines.append("    data: [" + ", ".join(str(line) for line in record["data"]) + "]")
-    if record["scan"].get("init_spi"):
-        lines.append("    init_spi: {cs: %d, sck: %d, mosi: %d}" % tuple(record["scan"]["init_spi"]))
+    init = record["scan"].get("init_spi")
+    if init:   # a cs of -1 is on the expander (HW-201)
+        lines.append("    init_spi: {" + ", ".join(f"{role}: {pin}" for role, pin in zip(("cs", "sck", "mosi"), init) if pin >= 0) + "}")
     if record["backlight_active"]:
         lines.append(f"    backlight_active: {record['backlight_active']}")
     return lines + scan_lines(record["scan"])

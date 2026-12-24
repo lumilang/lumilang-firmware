@@ -324,6 +324,9 @@ CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # CONFIG_BOARD_IO_MOTION_BMI270 is not set
 # CONFIG_BOARD_IO_MOTION_LSM6DS is not set
 
+# @req HW-201: an ST7701 init bus mixing expander lines and GPIOs only in a class that carries such a board (sdkconfig.esp32s3-4mb).
+# CONFIG_BOARD_IO_ST7701_MIXED_BUS is not set
+
 # @req HW-260: the IQS323 touch bar driver only in a board class that carries a board declaring one.
 # CONFIG_BOARD_IO_TOUCH_BAR is not set
 

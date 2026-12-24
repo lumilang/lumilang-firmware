@@ -1169,17 +1169,48 @@ def check_clock_rows():
           "board_keys.h: an rgb file with no clock or a text one, another bus with one, and a file with no panel get no row")
 
 
-# @req HW-31 @req HW-89. An ST7701 scans nothing without its init, so its board file has to name the bus: GPIOs, or
-# `init_spi: expander` and the io_expander's three lcd_init_* pins.
+# @req HW-31 @req HW-89 @req HW-201. An ST7701 scans nothing without its init, so its board file has to name the bus:
+# GPIOs, `init_spi: expander` and the io_expander's three lcd_init_* pins, or a mix (`init_spi: {sck, mosi}` beside
+# io_expander.lcd_init_cs), which only an image class that sets CONFIG_BOARD_IO_ST7701_MIXED_BUS drives.
+def init_bus_lines(board):
+    """(GPIO lines, expander lines) of an ST7701 board's init bus as cs, sck, mosi; None where a line is on neither or both."""
+    spi = ((board.get("panel") or {}).get("pins") or {}).get("init_spi") or {}
+    expander = board.get("io_expander") or {}
+    on_expander = [isinstance(expander.get(f"lcd_init_{line}"), int) for line in ("cs", "sck", "sda")]
+    gpios = spi if isinstance(spi, dict) else {}
+    on_gpio = [spi != "expander" and isinstance(gpios.get(line), int) for line in ("cs", "sck", "mosi")]
+    if any(gpio == wired for gpio, wired in zip(on_gpio, on_expander)):
+        return None
+    return [line for line in range(3) if on_gpio[line]], [line for line in range(3) if on_expander[line]]
+
+
 def check_init_bus(b):
     p = b.get("panel") or {}
     if p.get("interface") == "rgb" and str(p.get("controller", "")).upper().startswith("ST7701"):
-        spi = (p.get("pins") or {}).get("init_spi") or {}
-        expander = b.get("io_expander") or {}
-        on_expander = spi == "expander" and all(isinstance(expander.get(f"lcd_init_{line}"), int) for line in ("cs", "sck", "sda"))
-        check(on_expander or (isinstance(spi, dict) and all(isinstance(spi.get(line), int) for line in ("cs", "sck", "mosi"))),
-              f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}, or init_spi: expander and "
-              f"io_expander.lcd_init_cs, _sck, _sda")
+        lines = init_bus_lines(b)
+        check(lines is not None,
+              f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}, init_spi: expander and "
+              f"io_expander.lcd_init_cs, _sck, _sda, or each line in exactly one of the two")
+        if lines and lines[0] and lines[1]:
+            check(class_sets(b, "CONFIG_BOARD_IO_ST7701_MIXED_BUS"),
+                  f"{b['id']}: its init bus mixes expander lines and GPIOs, but image class {(b.get('mcu') or {}).get('image_class')} "
+                  f"does not set CONFIG_BOARD_IO_ST7701_MIXED_BUS=y")
+
+
+def check_init_bus_forms():
+    """@req HW-201: the three forms pass, a line on neither or on both fails, and a mix needs its class's flag."""
+    def board(spi, expander, image="esp32s3-4mb"):
+        return {"id": "bench-init", "panel": {"interface": "rgb", "controller": "ST7701S", "pins": {"init_spi": spi}},
+                "io_expander": expander, "mcu": {"image_class": image}}
+    mixed = board({"sck": 41, "mosi": 48}, {"lcd_init_cs": 4})
+    check(init_bus_lines(mixed) == ([1, 2], [0]), f"a mixed bus reads as GPIO sck, mosi and expander cs: {init_bus_lines(mixed)}")
+    check(init_bus_lines(board({"cs": 1, "sck": 2, "mosi": 3}, {})) == ([0, 1, 2], []), "an all-GPIO bus is read")
+    check(init_bus_lines(board("expander", {"lcd_init_cs": 0, "lcd_init_sck": 2, "lcd_init_sda": 1})) == ([], [0, 1, 2]),
+          "an all-expander bus is read")
+    check(init_bus_lines(board({"sck": 41}, {"lcd_init_cs": 4})) is None, "a mosi on neither is caught")
+    check(init_bus_lines(board({"cs": 5, "sck": 41, "mosi": 48}, {"lcd_init_cs": 4})) is None, "a cs on both is caught")
+    check(class_sets(mixed, "CONFIG_BOARD_IO_ST7701_MIXED_BUS"), "the class carrying the SenseCAP Indicator sets the flag")
+    check(not class_sets(board({}, {}, "esp32s3"), "CONFIG_BOARD_IO_ST7701_MIXED_BUS"), "the flag reaches no other class")
 
 
 # @req HW-46. A colour e-paper names its inks; only an SSD1683 has the colour plane driver; a colour mode that is
@@ -1236,6 +1267,7 @@ def check_board_buses():
     check_rgb_nvs()
     check_touch_int_nvs()
     check_color_modes()
+    check_init_bus_forms()
     for b in live_boards():
         check_init_bus(b)
 

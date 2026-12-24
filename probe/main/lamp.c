@@ -173,6 +173,11 @@ static bool lines_refused(void)
             return true;
         }
     }
+    for (int line = 0; s_map.expander[0] && line < 3; line++) {   /* @req HW-201: an init line beside the expander's */
+        if (line_refused(s_map.init_spi[line], "init bus")) {
+            return true;
+        }
+    }
     return line_refused(s_map.expander_bus[0], "expander bus") || line_refused(s_map.expander_bus[1], "expander bus");
 }
 

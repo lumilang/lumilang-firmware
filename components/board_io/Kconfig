@@ -88,6 +88,12 @@ menu "board_io display drivers"
 
 endmenu
 
+# @req HW-201. On in the probe; off in the panel unless an image class carries a board whose ST7701 init bus mixes
+# expander lines and GPIOs (panel/sdkconfig.defaults, then the class's fragment), which tools/test_boards.py holds.
+config BOARD_IO_ST7701_MIXED_BUS
+    bool "ST7701 init bus mixing IO-expander lines and GPIOs, and the sequences of the boards that use one"
+    default y
+
 # @req DEV-44. Each motion sensor's driver: on in the probe; off in the panel unless a board class carries a board whose file
 # declares that sensor (panel/sdkconfig.defaults, then sdkconfig.defaults.<class>), which tools/test_boards.py holds.
 config BOARD_IO_MOTION_BMI270

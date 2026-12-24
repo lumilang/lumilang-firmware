@@ -734,6 +734,20 @@ static int fields_apply(const char *args, panel_config_t *c, char *changed, size
     return applied;
 }
 
+/* @req HW-89 @req HW-201. An ST7701 whose init lines are on neither GPIOs nor the expander, nor, with the mix, each on either. */
+static bool st7701_without_init_bus(const panel_config_t *config)
+{
+#if BOARD_IO_ST7701_MIXED_BUS
+    const int *wired = config->expander[0] ? &config->expander_pins[BOARD_IO_EXPANDER_INIT_CS] : NULL;
+    return board_io_st7701_wants(config->controller) && !board_io_st7701_lines_wired(config->init_spi, wired);
+#else
+    const int *wired = &config->expander_pins[BOARD_IO_EXPANDER_INIT_CS];
+    bool expander_bus = config->expander[0] && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0;
+    return board_io_st7701_wants(config->controller) && !expander_bus &&
+           (config->init_spi[0] < 0 || config->init_spi[1] < 0 || config->init_spi[2] < 0);
+#endif
+}
+
 /* An rgb configuration the next boot would refuse, refused here, where there
  * is somebody to tell: no timing (there is no controller holding the
  * geometry), or an ST7701 without its 3-wire init bus (@req HW-31). */
@@ -748,10 +762,7 @@ static bool rgb_refused(const panel_config_t *c)
              c->rgb.pclk_hz, c->sig[1], c->sig[2], c->sig[3]);
         return true;
     }
-    const int *wired = &c->expander_pins[BOARD_IO_EXPANDER_INIT_CS];   /* @req HW-89: or on the expander */
-    bool expander_bus = c->expander[0] && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0;
-    if (board_io_st7701_wants(c->controller) && !expander_bus &&
-        (c->init_spi[0] < 0 || c->init_spi[1] < 0 || c->init_spi[2] < 0)) {
+    if (st7701_without_init_bus(c)) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an ST7701 with no "
              "init bus\",\"note\":\"this controller scans nothing "
              "until its init arrives over 3-wire SPI - send ispi=cs,sck,sda, or expio= with its expander pins\"}");

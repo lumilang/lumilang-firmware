@@ -10,7 +10,21 @@
 #include "board_io_id.h"
 #include "board_io_st7701.h"
 
-/* Runs the Guition and the Waveshare sequences below share byte for byte. */
+/* Bank 0's 480-line display settings the Guition and the Seeed sequences share byte for byte. */
+#define ST7701_BANK_0_480_LINES                                                                  \
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x10}, 0},                   /* bank 0 */                 \
+    {0xC0, 2, {0x3B, 0x00}, 0},                                                                  \
+    {0xC1, 2, {0x0D, 0x02}, 0},                                                                  \
+    {0xC2, 2, {0x31, 0x05}, 0}
+
+/* Bank 3, then the command set at 18 bits a pixel: the Guition and the Seeed sequences' common close. */
+#define ST7701_BANK_3_THEN_PIXEL_FORMAT_18                                                       \
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x13}, 0},                   /* bank 3 */                 \
+    {0xE5, 1, {0xE4}, 0},                                                                        \
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x00}, 0},                   /* command set */            \
+    {0x3A, 1, {0x60}, 0}                                            /* COLMOD 18 bit */
+
+/* Runs the Guition, Waveshare and Seeed sequences below share byte for byte. */
 #define ST7701_GAMMA_THEN_BANK_1                                                                 \
     {0xB0, 16, {0x00, 0x11, 0x18, 0x0E, 0x11, 0x06, 0x07, 0x08,                                  \
                 0x07, 0x22, 0x04, 0x12, 0x0F, 0xAA, 0x31, 0x18}, 0},                             \
@@ -45,10 +59,7 @@
  * the board has no reset line. */
 const st7701_op_t BOARD_IO_ST7701_INIT[] = {
     {0x01, 0, {0}, 120},                                            /* SWRESET */
-    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x10}, 0},                   /* bank 0 */
-    {0xC0, 2, {0x3B, 0x00}, 0},
-    {0xC1, 2, {0x0D, 0x02}, 0},
-    {0xC2, 2, {0x31, 0x05}, 0},
+    ST7701_BANK_0_480_LINES,
     {0xCD, 1, {0x00}, 0},
     ST7701_GAMMA_THEN_BANK_1,
     {0xB1, 1, {0x32}, 0},
@@ -56,10 +67,7 @@ const st7701_op_t BOARD_IO_ST7701_INIT[] = {
     ST7701_POWER,
     {0xC2, 1, {0x78}, 0},
     ST7701_GATE_TIMING,
-    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x13}, 0},                   /* bank 3 */
-    {0xE5, 1, {0xE4}, 0},
-    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x00}, 0},                   /* command set */
-    {0x3A, 1, {0x60}, 0},                                           /* COLMOD 18 bit */
+    ST7701_BANK_3_THEN_PIXEL_FORMAT_18,
     {0x11, 0, {0}, 120},                                            /* sleep out */
     {0x29, 0, {0}, 0},                                              /* display on */
 };
@@ -92,6 +100,27 @@ static const st7701_op_t SMART_86_BOX[] = {
     {0x29, 0, {0}, 0},
 };
 
+#if BOARD_IO_ST7701_MIXED_BUS
+/* @req HW-201. Seeed SenseCAP Indicator, GX panel: lcd_panel_st7701s_init (Seeed-Solution/SenseCAP_Indicator_ESP32 77edb8d2,
+ * components/bsp/src/boards/lcd_panel_config.c lines 854-1133, Apache-2.0). No SWRESET: the expander pulses LCD_RESET. */
+static const st7701_op_t SENSECAP_INDICATOR[] = {
+    ST7701_BANK_0_480_LINES,
+    {0xC7, 1, {0x04}, 0},
+    {0xCD, 1, {0x08}, 0},
+    ST7701_GAMMA_THEN_BANK_1,
+    {0xB1, 1, {0x32}, 0},
+    {0xB2, 1, {0x07}, 0},
+    ST7701_POWER,
+    {0xC2, 1, {0x78}, 20},
+    ST7701_GATE_TIMING,
+    {0x36, 1, {0x10}, 0},
+    ST7701_BANK_3_THEN_PIXEL_FORMAT_18,
+    {0x21, 0, {0}, 0},
+    {0x11, 0, {0}, 120},
+    {0x29, 0, {0}, 120},
+};
+#endif
+
 static const struct {
     const char        *board;
     const st7701_op_t *steps;
@@ -100,6 +129,10 @@ static const struct {
 } SEQUENCES[] = {
     {"waveshare-esp32-s3-smart-86-box", SMART_86_BOX,
      (int) (sizeof SMART_86_BOX / sizeof SMART_86_BOX[0]), true},
+#if BOARD_IO_ST7701_MIXED_BUS
+    {"seeed_sensecap_indicator_d1", SENSECAP_INDICATOR,
+     (int) (sizeof SENSECAP_INDICATOR / sizeof SENSECAP_INDICATOR[0]), false},
+#endif
 };
 
 /* @req HW-176. LCD_CMD_DISPOFF and LCD_CMD_DISPON, as esp_lcd_st7701 2.0.3 sends them (esp_lcd_st7701_rgb.c, panel_st7701_disp_on_off). */
