@@ -36,7 +36,7 @@ def build(name, port, plugins=("launcher", "mqtt-link", "lumilang-remote")):
     uri = f"mqtt://10.0.2.2:{port}"
     environment = {key: value for key, value in os.environ.items()
                    if not key.endswith(("MQTT_CA", "MQTT_LINK_CA", "MQTT_CN", "MQTT_LINK_CN", "BUILD_WINS"))}
-    environment.update(PLUG_LINK="openeth", MQTT_LINK_URI=uri, MQTT_LINK_ID=ACCOUNT, MQTT_LINK_PASS="recorder",
+    environment.update(PLUG_LINK="openeth", PANEL_SIM_BROKER="1", MQTT_LINK_URI=uri, MQTT_LINK_ID=ACCOUNT, MQTT_LINK_PASS="recorder",
                        PANEL_MQTT_URI=uri, PANEL_MQTT_USER=ACCOUNT, PANEL_MQTT_PASS="recorder")
     shutil.rmtree(ROOT / "panel" / "sets" / "esp32c3" / name, ignore_errors=True)   # CMake reads the environment once
     subprocess.run(["espsim", "build", *plugins, "--name", name], check=True, env=environment)

@@ -108,7 +108,7 @@ def main():
         sys.exit("qemu_ident: needs a full lab's PANEL_MQTT_* (lab skill), or mqtt-link never starts")
     if not a.no_build:
         subprocess.run(["espsim", "build", "launcher", "mqtt-link"], check=True,
-                       env=dict(os.environ, PLUG_LINK="openeth"))
+                       env=dict(os.environ, PLUG_LINK="openeth", PANEL_SIM_BROKER="1"))
     start = espsim.log_size()
     without_link()
     ident, der = with_link()

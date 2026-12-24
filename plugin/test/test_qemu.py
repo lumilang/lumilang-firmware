@@ -896,7 +896,7 @@ def probe_on_board(name, ids):
         blob = wasm_path.read_bytes()
     # mqtt-link is here only to make the panel's key; its own broker is a dead plain port, since a TLS session next to
     # the log sink's starves the emulator's receive buffers.
-    failure = compose(name, ids + ["mqtt-link"], env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1", "PANEL_MQTT_PLUG": "1",
+    failure = compose(name, ids + ["mqtt-link"], env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1", "PANEL_MQTT_PLUG": "1", "PANEL_SIM_BROKER": "1",
                                                   "MQTT_LINK_URI": "mqtt://10.0.2.2:1", "MQTT_LINK_CA": "",
                                                   "MQTT_LINK_CN": ""})
     built = time.time()

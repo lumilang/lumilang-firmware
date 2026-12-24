@@ -198,7 +198,7 @@ def restores(b):
 def fresh(arguments):
     """A board off the shelf: built, NVS blank, unapproved, a baseline from the console."""
     if not arguments.no_build:
-        subprocess.run(["espsim", "build", *SET], check=True, env={**os.environ, "PLUG_LINK": "openeth"})
+        subprocess.run(["espsim", "build", *SET], check=True, env={**os.environ, "PLUG_LINK": "openeth", "PANEL_SIM_BROKER": "1"})
     flash = espsim.FLASH_IMG.read_bytes()
     espsim.FLASH_IMG.write_bytes(flash[:NVS_OFF] + b"\xff" * NVS_LEN + flash[NVS_OFF + NVS_LEN:])
     sim("restart")

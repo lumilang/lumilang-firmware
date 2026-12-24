@@ -349,7 +349,7 @@ def main():
     os.environ["PANEL_OTA_KEY"] = key.read_text()     # never the lab's dev key; otaflash inherits it too
     os.environ.pop("PANEL_OTA_DEV_KEY", None)
     env = dict(os.environ, PLUG_LINK="openeth", PLUG_TABLE="chain", PANEL_STORE_ORIGIN=ORIGIN,
-               PANEL_MQTT_OTA="1")
+               PANEL_MQTT_OTA="1", PANEL_SIM_BROKER="1")
 
     run(sys.executable, "tools/chainload.py", "build", "esp32c3", "--dev", "--qemu", "-B", str(work / "loader"), env=env)
     loader = work / "loader" / "chainload.bin"

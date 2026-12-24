@@ -46,7 +46,7 @@ def build():
     uri = f"mqtt://10.0.2.2:{PORT}"
     environment = {key: value for key, value in os.environ.items() if not key.endswith(("MQTT_CA", "MQTT_LINK_CA", "MQTT_CN", "MQTT_LINK_CN", "BUILD_WINS"))}
     environment.update(PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_CRASH_TEST="1", MQTT_LINK_HEALTH_S="2", MQTT_LINK_URI=uri,
-                       MQTT_LINK_ID="admin", MQTT_LINK_PASS="router", PANEL_MQTT_URI=uri, PANEL_MQTT_USER="admin", PANEL_MQTT_PASS="router")
+                       MQTT_LINK_ID="admin", MQTT_LINK_PASS="router", PANEL_SIM_BROKER="1", PANEL_MQTT_URI=uri, PANEL_MQTT_USER="admin", PANEL_MQTT_PASS="router")
     subprocess.run([sys.executable, str(ROOT / "plugin" / "plugc.py"), "--target", "esp32s3", "build", "launcher", "mqtt-link", "--name", SET],
                    env=environment, check=True)
 

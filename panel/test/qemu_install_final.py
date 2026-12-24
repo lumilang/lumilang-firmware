@@ -416,7 +416,7 @@ def main():
                        if not key.endswith(("MQTT_CA", "MQTT_LINK_CA", "MQTT_CN", "MQTT_LINK_CN", "BUILD_WINS"))}
         environment.update(PANEL_TREE_DUMP="1", PANEL_CRASH_TEST="1", PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=f"http://10.0.2.2:{STORE_PORT}/",
                            MQTT_LINK_URI=uri, MQTT_LINK_ID="admin", MQTT_LINK_PASS="recorder",
-                           PANEL_MQTT_URI=uri, PANEL_MQTT_USER="admin", PANEL_MQTT_PASS="recorder")
+                           PANEL_SIM_BROKER="1", PANEL_MQTT_URI=uri, PANEL_MQTT_USER="admin", PANEL_MQTT_PASS="recorder")
         shutil.rmtree(ROOT / "panel" / "sets" / "esp32s3" / NAME, ignore_errors=True)   # CMake reads the environment once
         subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link", "--name", NAME],
                        cwd=ROOT, check=True, env=environment)

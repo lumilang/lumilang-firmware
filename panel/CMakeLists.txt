@@ -1,6 +1,7 @@
 # @req HW-1
 # @req PLG-5
 cmake_minimum_required(VERSION 3.16)
+include("${CMAKE_CURRENT_LIST_DIR}/../tools/emulator_broker.cmake")   # before any component reads the environment
 
 # The plugin set identifier travels in the app version string, so the
 # hourly manifest check in panel_ota.c compares plugin sets with the

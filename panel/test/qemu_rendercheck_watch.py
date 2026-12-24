@@ -59,7 +59,7 @@ def build(module):
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith("PANEL_MQTT_") and key not in ("PANEL_OTA_KEY", "MQTT_LINK_CA", "MQTT_LINK_CN")}
     environment.update(PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_FRAMEBENCH=str(module), BOARD_LCD_H_RES=str(SIZE),
-                       BOARD_LCD_V_RES=str(SIZE), BOARD_DIAGONAL_MM="115", BOARD_FB_MODE="1", MQTT_LINK_URI=f"mqtt://10.0.2.2:{BROKER_PORT}",
+                       BOARD_LCD_V_RES=str(SIZE), BOARD_DIAGONAL_MM="115", BOARD_FB_MODE="1", PANEL_SIM_BROKER="1", MQTT_LINK_URI=f"mqtt://10.0.2.2:{BROKER_PORT}",
                        MQTT_LINK_ID="admin", MQTT_LINK_PASS="recorder", MQTT_LINK_BUILD_WINS="1")
     subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher", "lumilang-remote", "mqtt-link",
                     "--name", SET], cwd=ROOT, env=environment, check=True)
