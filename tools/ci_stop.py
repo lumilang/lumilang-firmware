@@ -20,7 +20,8 @@ step of build.yml has a `timeout-minutes` no longer than its job's, so a hang en
 workflow or composite action can a test fail and leave its step green: a test before the last `&&` of a list that is not
 the script's last, one whose `||` neither exits nor records it, a pipe stage without pipefail, a background one, one in an
 `sh -c` without -e or a ci_par member, and one handed a program's output by `$( )` (`dropped`). A job that calls npm or npx, itself or in a shell script it runs, has an
-earlier actions/setup-node step, as the runners' PATH holds no npm (`npm_findings`). @req CI-49
+earlier actions/setup-node step, as the runners' PATH holds no npm (`npm_findings`). Every actions/upload-artifact step of any
+workflow or composite action names its `retention-days` (`upload_findings`, CI-9). @req CI-49
 """
 import contextlib
 import datetime
@@ -179,7 +180,7 @@ def findings(workflow):
         out += [f"{job_id}/{ci_workflow.step_key(step)}: no `timeout-minutes` at most its job's {job.get('timeout-minutes')}"
                 for step in ci_workflow.steps(job)
                 if not 0 < (step.get("timeout-minutes") or 0) <= (job.get("timeout-minutes") or 360)]
-    return out + npm_findings(workflow) + drop_findings("", workflow)
+    return out + npm_findings(workflow) + drop_findings("", workflow) + upload_findings("", workflow)
 
 
 # Read as bash reads a step's script, not line by line: what drops a test's failure under GitHub's `bash -e {0}`.
@@ -362,6 +363,13 @@ def drop_findings(label, workflow):
     return out
 
 
+def upload_findings(label, workflow):
+    """One finding per actions/upload-artifact step without `retention-days`: the repository's default keeps it for months."""
+    return [f"{label}{job_id}/{ci_workflow.step_key(step)}: an upload-artifact step without `retention-days`"
+            for job_id, job in (workflow.get("jobs") or {}).items() for step in ci_workflow.steps(job)
+            if str(step.get("uses", "")).startswith("actions/upload-artifact@") and "retention-days" not in (step.get("with") or {})]
+
+
 def other_workflows(root=ci_workflow.ROOT):
     """(label, workflow) of every workflow but build.yml and every composite action, as one job each."""
     for path in sorted((root / ".github" / "workflows").glob("*.yml")):
@@ -515,7 +523,19 @@ def selftest():
     selftest_exempt(check)
     selftest_await(check)
     selftest_npm(check)
+    selftest_upload(check)
     return 0 if ok else 1
+
+
+def selftest_upload(check):
+    """An upload without `retention-days` is named, in a `parallel:` block too; one with it, and a download, pass."""
+    upload = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x", "retention-days": 1}}
+    bare = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x"}}
+    flow = lambda *steps: {"jobs": {"logic": {"steps": list(steps)}}}   # namecheck: ok a one-line fixture builder
+    check("an upload with its retention and a download pass", not upload_findings("", flow(upload, {"uses": "actions/download-artifact@v4"})))
+    check("an upload without its retention is named, alone and inside a parallel block",
+          upload_findings("w.yml: ", flow(upload, bare)) == ["w.yml: logic/actions/upload-artifact@v4: an upload-artifact step without `retention-days`"]
+          and len(upload_findings("", flow({"parallel": [bare]}))) == 1)
 
 
 def selftest_guard(check):
@@ -796,11 +816,12 @@ if __name__ == "__main__":
         sys.exit(await_job(sys.argv[2]))
     if cmd == "check":
         workflow = ci_workflow.load()
-        found = findings(workflow) + watched_findings(workflow) + [finding for label, workflow in other_workflows() for finding in drop_findings(label, workflow)]
+        found = findings(workflow) + watched_findings(workflow) + [finding for label, workflow in other_workflows()
+                                                                   for finding in drop_findings(label, workflow) + upload_findings(label, workflow)]
         print("\n".join(found) or f"ci_stop check: every step of {', '.join(RUN_ALL)} (of {' and '.join(SETUP_UNTIL)} after their setup) "
               "runs after a red one, and each job ends "
               f"naming them; no step of {', '.join(OS_JOBS)} hides a test behind a red one; every step has its timeout; no run block "
-              "of any workflow drops a test's failure; the step that starts the stop skips the exempt pull request; "
+              "of any workflow drops a test's failure; every upload names its retention; the step that starts the stop skips the exempt pull request; "
               f"{', '.join(WATCHED)} start the stop")
         sys.exit(1 if found else 0)
     if cmd == "selftest":
