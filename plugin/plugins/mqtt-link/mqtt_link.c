@@ -95,7 +95,7 @@ static const char *TAG = "mqtt-link";
  * Inbound: one whole PUBLISH, the line plus 128 for header and topic
  * (on_event() refuses a split one). Outbound: a whole CONNECT, the packet
  * esp-mqtt cannot fragment; the QoS 1 presence messages are far under it.
- * Derived from esp-mqtt v1.1.0: ~/research/mqtt-link-ram-consolidation.md.
+ * Derived from esp-mqtt v1.1.0 to consolidate its RAM.
  * @req DEV-13 */
 #ifndef MQTT_LINK_IN_BUFFER
 #define MQTT_LINK_IN_BUFFER  (MQTT_LINK_LINE_MAX + 128)
@@ -519,7 +519,7 @@ static void reply_handed(int message_id, unsigned lines)
 /* Every publish goes through the outbox. esp-mqtt v1.1.0 leaves fragmented_msg_data_offset set after a fragmented
  * enqueue (a payload past MQTT_LINK_OUT_BUFFER: device, fingerprint), and the next esp_mqtt_client_publish() with a
  * shorter topic reads it and writes the tail of its payload a second time, past its own packet: the broker drops the
- * session as a malformed packet (2026-10 square screen, research/square-screen-faults-2026-10). The enqueue path
+ * session as a malformed packet (2026-10 square screen faults). The enqueue path
  * never reads that offset. */
 static int client_call(esp_mqtt_client_handle_t client, handoff_kind_t kind, const char *topic, const char *bytes,
                        int length, int qos, bool retain)
@@ -1728,7 +1728,7 @@ static esp_err_t start_client(void)
  * panel MQTT for the rest of the boot - the exact failure DEV-13's
  * "waits for the link" fix exists to avoid, just one step later. This is a
  * hypothesis about the collision, not yet a measurement of free heap at the
- * moment of failure; a fix that needs one is a report under ~/research/,
+ * moment of failure; a fix that needs one is a separate report,
  * not this comment. */
 #ifndef MQTT_LINK_START_RETRY_MAX
 #define MQTT_LINK_START_RETRY_MAX 5

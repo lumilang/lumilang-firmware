@@ -1,5 +1,5 @@
 Not reported upstream (searched the WAMR tracker for MALLOC_CAP_EXEC: zero
-issues, zero PRs). See issue #264 and ~/research/wamr-shipping.md §2.
+issues, zero PRs). See issue #264.
 
 MALLOC_CAP_EXEC (components/heap/include/esp_heap_caps.h) is only defined
 when CONFIG_HEAP_HAS_EXEC_HEAP is set, which ESP-IDF's own Kconfig ties to
@@ -43,7 +43,7 @@ component manager.
  os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
  {
      if (prot & MMAP_PROT_EXEC) {
-+        /* @req PLG-12 - see #264 / ~/research/wamr-shipping.md §2. The fast
++        /* @req PLG-12 - see #264. The fast
 +         * interpreter (our only configuration) never generates or executes
 +         * code, so this arm is expected dead; this line is what actually
 +         * proves that on a boot log rather than by reading the

@@ -8,7 +8,7 @@
  * Each widget is a context of that instance (host_render.c lumilang_ctx_select, render.ctx.json): its own live tree
  * and clock, so a state change eases and a press is a press. A module without render.ctx.json is shared in turn
  * instead, every frame a cold boot. A widget out of view keeps its context and gives up its pixels.
- * research/lumilang-widget-scale.md has the numbers. @req WEB-23
+ * WEB-23 holds the numbers. @req WEB-23
  */
 import { resident, timeGlobals } from "./wasi.js";
 
@@ -305,7 +305,7 @@ export class LumiLangWidget extends HTMLElement {
     }
 
     /* Only the rectangle that changed, as an ImageData of its own: putImageData's dirty-rectangle form costs
-     * the page more memory per canvas than a whole put (research/lumilang-widget-scale.md). */
+     * the page more memory per canvas than a whole put (WEB-23). */
     paint(image, x, y, w, h) {
         this.canvas.getContext("2d", { alpha: false }).putImageData(image, 0, 0, x, y, w, h);
         this.dispatchEvent(new Event("lumilang-frame"));

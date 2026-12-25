@@ -3,7 +3,7 @@
  * This pinned IDF's psa_hash_operation_t does not fit
  * PLUGINFS_DIGEST_STATE_LEN (128 bytes, pluginfs.h) - confirmed by a real
  * esp32c3 _Static_assert failure before this indirection existed; see
- * ~/research/pluginfs-esp-partition-backend.md. The state buffer below
+ * PLG-44. The state buffer below
  * stores only the heap pointer digest_init() allocates.
  */
 #include "pluginfs_esp_digest.h"

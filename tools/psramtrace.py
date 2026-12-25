@@ -17,7 +17,7 @@ A as built (PSRAM), B internal RAM, C internal only for a block of at least --cm
 internally (keeping --reserve free) falls back to PSRAM and is counted (`int_refused`).
 
 Time is an estimate, not a measurement: fills x a per-line latency range for quad and octal PSRAM (FILL_NS, derived
-from IDF's own command/dummy settings, see research/psram-access.md). QEMU has no cache, PSRAM or DMA timing.
+from IDF's own command/dummy settings, see HW-53). QEMU has no cache, PSRAM or DMA timing.
 """
 import argparse
 import bisect
@@ -47,7 +47,7 @@ QDIR = Path(os.environ.get("PSRT_QEMU_DIR", "/opt/qplug"))
 QEMU_TAG = "esp-develop-9.2.2-20260417"      # the lab image's qemu-xtensa, rebuilt with --enable-plugins
 CPU_HZ = 240e6
 # ns per 32-byte line moved, (low, high): bus clocks at 80 MHz from IDF's esp_psram settings, low = bus time
-# alone, high = + refresh-doubled latency (octal) / CS and arbitration overhead. research/psram-access.md derives them.
+# alone, high = + refresh-doubled latency (octal) / CS and arbitration overhead. HW-53's study derives them.
 FILL_NS = {"quad": (1050, 1400), "octal": (360, 600)}
 FLASH_NS = (1950, 2400)   # a 32-byte line from this image's DIO flash at 80 MHz (code/rodata when not in PSRAM)
 sys.path.insert(0, str(ROOT / "lumilang"))

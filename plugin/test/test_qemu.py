@@ -129,7 +129,7 @@ CASES = {
     # plugin (it is held to the native calculator's own 20-check test suite,
     # calculator-wasm/plugin.json's provenance note) and, unlike wasm-add,
     # had never itself been seen booted below a one-off, unpushed
-    # measurement branch (`~/research/wasm-ram.md`). This closes that gap:
+    # measurement branch (a WASM RAM study). This closes that gap:
     # the same document (generated at build time from the native plugin's
     # own calculator.lumi.json), the same widget id, rendered under WAMR.
     "calcwasm": {

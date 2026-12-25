@@ -82,9 +82,9 @@ in three, and on the two captured logs the correct candidate was either dropped
 from the shortlist entirely (e-paper) or left tied with five others after 36
 questions (RGB).
 
-Evidence: `~/research/board-logs/` holds two of the three 2026-09-18 sessions
+Evidence: the project's private board logs hold two of the three 2026-09-18 sessions
 verbatim; the third (`02:00:00:00:31:44`, the one that succeeded) survives only
-as prose in `~/research/decisions.md`. Landing all three as replay fixtures is
+as prose in the decision notes of that day. Landing all three as replay fixtures is
 item 2 of the implementation plan below, and is the prerequisite for auditing
 any claim here against hardware rather than against the corpus.
 
@@ -201,7 +201,7 @@ lost is the label. Say so; do not manufacture a choice.
 
 ## 5. Where the current run spends its budget
 
-Session `2026-09-18-0200000005b8` (`~/research/board-logs/`), 36 operator
+Session `2026-09-18-020000000001` (private board logs), 36 operator
 questions before the operator stopped:
 
 | question | count | what it bought |

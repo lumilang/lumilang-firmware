@@ -5,7 +5,7 @@
                    [--budget BYTES] [--screens] -o OUT
     lumilangpack ls BUNDLE            every entry, checked as the panel's reader checks it
     lumilangpack unpack BUNDLE -d DIR the entries as files, at their store paths
-    lumilangpack measure DOC...       bytes and pack time per codec, for research/lumilang-bundles-2026-10
+    lumilangpack measure DOC...       bytes and pack time per codec, for FMT-31
 
 Entries keep the store's paths (CLD-69): main.lumi.json, state/<name>.json, bindings.json; a picture inline in the
 document as `{"data": <base64 LVGL image>}` becomes `assets/<sha256>` and its `src` the string `sha256:<sha256>`, so

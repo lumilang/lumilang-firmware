@@ -316,7 +316,7 @@ fi
 # (echoed back by the responder and compared, not just answered ESP_OK), and
 # an oversized real body refused with nothing written. Plain HTTP, not
 # HTTPS - see the test's own header for why, and
-# research/cap-https-verification.md for the separate, already-real
+# a cap_https verification run for the separate, already-real
 # certificate-validation evidence this does not repeat.
 if [ "$MODE" = all ]; then
 $CC -o "$OUT/test_cap_https_wire" test_cap_https_wire.c \

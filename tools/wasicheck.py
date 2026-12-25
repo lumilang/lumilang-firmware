@@ -22,7 +22,7 @@ proves the config NAMES the path, not that a build resolved it. The other
 half of that is real but lives in the build, not here - the alias has no
 fallback, so deleting the file fails the build outright, and an installed
 package of the same name cannot shadow it (both checked by hand, see
-research/lumilang-docs-site.md).
+WEB-7).
 
 `git ls-files` comes from vendorcheck, which asks the same shape of
 question about third-party source and already refuses rather than guessing

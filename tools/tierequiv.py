@@ -6,7 +6,7 @@
 LAB-18/LAB-19/LAB-20 state, as properties this project holds itself to, what
 the host/QEMU tier does and does not prove about real hardware. Every check
 below is INVERTED from the usual sense: a PASS means the named gap is still
-present, exactly as `~/research/tool-suite-hang-audit.md` (2026-09-12) found
+present, exactly as the tool-suite hang audit (2026-09-12) found
 it. That is deliberate — the danger these entries name is a gap silently
 closing (or silently widening) with nobody noticing either way, not the gap
 itself being a defect. A FAIL here means the underlying source changed
@@ -91,7 +91,7 @@ def check_ci_never_builds_openeth(results):
 # android/mkapk.py's own docstring lists what it substitutes for a real
 # phone: ssdp, tcp, wol, and (outside --selftest) https. It never mentions
 # fake_cap_ws.c, so no Android build can exercise a real WebSocket
-# handshake, TLS, or pairing (~/research/android-tv-remote-verify.md).
+# handshake, TLS, or pairing (LAB-19).
 def check_android_never_swaps_cap_ws(results):
     name = "mkapk.py never swaps fake_cap_ws.c"
     text = _read("android/mkapk.py", name, results)

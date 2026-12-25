@@ -1163,7 +1163,7 @@ committed_because: >
 cites: [DEV-3, CAP-1, UI-15, CAP-3]
 
 artifacts: >
-  ~/research/reports/bench-suite.md and the results JSON beside it;
+  the bench suite report and the results JSON beside it;
   panel/test/lvglcmp/baseline.json is the committed baseline the ratchet reads.
 """
 

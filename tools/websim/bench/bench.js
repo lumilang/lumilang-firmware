@@ -1,4 +1,4 @@
-/* N LumiLang widgets on one page, three ways (research/lumilang-widget-scale.md):
+/* N LumiLang widgets on one page, three ways (WEB-23):
  *   A  one resident render.wasm instance per widget (the HA card's and the docs pool's pattern)
  *   B  one instance for the page, every widget drawn by it in turn (lumilang-widget.js)
  *   C  a pool of K workers, one instance each, drawing into OffscreenCanvas

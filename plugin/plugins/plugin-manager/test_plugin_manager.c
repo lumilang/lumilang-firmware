@@ -415,7 +415,7 @@ static void when_the_worker_cannot_start(void)
 }
 
 /* Found on a booted panel, not reasoned about:
- * ~/research/verify-store-remote.md #1.4. A good fetch puts rows on screen;
+ * a store-remote verification run, #1.4. A good fetch puts rows on screen;
  * a later failed one used to leave those rows exactly as they were - still
  * built, still tappable - under a note that said the fetch had just failed.
  * Tapping one of them still committed cap_store_follow() to a channel from

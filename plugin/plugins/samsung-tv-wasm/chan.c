@@ -6,7 +6,7 @@
  * to clock_face.c, for the same reason: a port is evidence only while the
  * module and the plugin it replaces answer the same.
  *
- * It is the three call sites research/samsung-tv-async-audit.md puts in its
+ * It is the three call sites the samsung-tv async audit puts in its
  * third bucket - the ones that cannot be delegated to a coarser verb because
  * what happens between them is Samsung's policy rather than transport
  * behaviour - and nothing else. The rest of the plugin is not here, and
@@ -221,7 +221,7 @@ static int get_int(const char *s, int *ok)
 /*
  * Asyncify spills unwound frames into the module's OWN linear memory, because
  * the host never allocates inside a module. 512 bytes is what asyncify-probe
- * carries and eight times what research/asyncify-cost.md measured a realistic
+ * carries and eight times what PLG-64's study measured a realistic
  * handshake peaking at; tv_unwind_used() below reports what this one actually
  * reached, so the figure is measured on the device rather than assumed.
  */

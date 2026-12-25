@@ -198,7 +198,7 @@ TV_BUTTONS = [key(f"k_{v}", text, f"key.{v}") for v, text in TV_KEYS]
 
 # A class carries shape as well as paint (UI-19), so a key's size is written
 # once here rather than on each of the twenty-seven keys. SPEC.md section 13's
-# rule 5 is the authoring rule and `~/research`-free: the saving is the
+# rule 5 is the authoring rule and needs no outside study: the saving is the
 # *document arena* - the parsed document held on the ESP heap for as long as
 # the screen is up - and it is **zero** in the LVGL pool, because a class is
 # expanded onto each node at build time and no shared `lv_style_t` exists.

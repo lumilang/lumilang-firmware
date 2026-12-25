@@ -23,7 +23,7 @@
 # contiguous placement, which a future esp_partition_mmap()-based zero-copy
 # backend needs). Subtype stays 0x83 (ESP-IDF's reserved LittleFS data
 # subtype) only to match the value
-# ~/research/plugin-persistent-install-design.md's revised S3 design uses
+# the persistent-install design's (PLG-42) revised S3 design uses
 # for its own `plugstore` row - the subtype carries no functional meaning
 # to PluginFS's own allocator, which does not call esp_littlefs.
 #

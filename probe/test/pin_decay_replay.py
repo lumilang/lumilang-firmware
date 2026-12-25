@@ -31,7 +31,7 @@ two unrelated ESP32-S3 boards every measurable pin at GPIO >= 38 reads
 measurable flips between the boards while the value follows the pin number.
 That is a pad-region property of the die, not a bundle: a cluster found within
 one run near that run's own baseline carries no board information at all.
-`~/research/reports/pin-capacitance-probe.md` has the data.
+The pin capacitance study (HW-12) has the data.
 
 SO THE HEADLINE IS MAGNITUDE OUTLIERS AGAINST THE RUN'S OWN MEDIAN. The median
 is the silicon; a pin several times off it is the board. On the e-paper board

@@ -7,7 +7,7 @@ at all even though espidf_platform.c already defines it as an ENOSYS stub.
 
 Six lines: include <sys/stat.h> explicitly, and declare the renameat()
 prototype that picolibc omits. See issue #264 and
-~/research/wamr-shipping.md §1.
+issue #264.
 
 Applies to espressif/wasm-micro-runtime 2.4.0~1 (commit
 8f806e0f2c02a768d2c35044f2964f769612d9bc), fetched by the ESP-IDF

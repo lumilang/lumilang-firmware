@@ -1,7 +1,7 @@
 /* The world model. Pads answer from rolemodel.h's calibrated readings,
  * inverted into pull and ADC levels so pins.c's real classifier runs on them.
  * The glass answers from PROBING.md's panel physics (6, 6.1, 6.2 and
- * research/rgb-st7701-init-requirement.md), never from the probe's correction
+ * HW-24), never from the probe's correction
  * code.
  * Glass-dependent physics (HV/DE mode, line start, clock edge) is a truth field. */
 #include <stdarg.h>

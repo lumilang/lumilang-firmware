@@ -720,7 +720,7 @@ static void check_resource(const uint8_t *img, size_t len)
  * sites: once with the verb answering immediately, once with it declining. The
  * two totals have to match, and that is the whole assertion - a mis-scoped
  * asyncify does not trap, it returns a wrong number
- * (research/asyncify-cost.md), so a check that only counted suspensions would
+ * (PLG-64's measurement), so a check that only counted suspensions would
  * pass while being wrong.
  *
  * The four calls here are the four a plugin writes: read the unwind
@@ -766,7 +766,7 @@ static void suspend_verdict(cap_wasm_app_t *app, int suspensions, int answered,
  * sites: once with the verb answering immediately, once with it declining.
  * The two totals have to match, and that is the assertion - a mis-scoped
  * asyncify does not trap, it returns a wrong number
- * (research/asyncify-cost.md), so a check that only counted suspensions would
+ * (PLG-64's measurement), so a check that only counted suspensions would
  * pass while being wrong.
  *
  * The four calls here are the four a plugin writes: read the unwind

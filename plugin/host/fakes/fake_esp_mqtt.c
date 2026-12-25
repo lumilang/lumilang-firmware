@@ -129,7 +129,7 @@ static bool    s_last_pw;
 
 /* esp-mqtt v1.1.0's fragmented_msg_data_offset, modelled: a fragmented enqueue leaves it set, and a direct publish
  * then sends `length - offset` payload bytes and the rest again; the stray bytes are counted. Matched QEMU +
- * mosquitto 2.1.2 to the byte (research/square-screen-faults-2026-10). */
+ * mosquitto 2.1.2 to the byte (2026-10 square screen faults). */
 static long s_frag_off;
 static int  s_stray_bytes;
 

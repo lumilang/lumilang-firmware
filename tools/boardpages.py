@@ -1,6 +1,6 @@
 """Public board pages (WEB-38): `boards/<id>/` for every board the install page lists, `boards/index.html` and `boards/index.json`, and
 the page an expired support link lands on (`support/expired/`, SRV-42). A page says what the board is, its status, how to install it,
-known issues and its sources with their licences; never a setup line or a pin (research/setup-sessions-2026-10/DESIGN.md section 5).
+known issues and its sources with their licences; never a setup line or a pin (WEB-31).
 Imported by tools/mksite.py; no command of its own.
 
 @req WEB-38

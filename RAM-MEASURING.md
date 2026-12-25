@@ -11,11 +11,11 @@ so the next person answers the question instead of re-deriving the technique.
 independent investigation agents each rediscovered a different one of the
 four methods below from scratch, at the cost of a real lab session and a
 long report each: a per-archive `DIRAM` breakdown
-(`~/research/mqtt-memory-fit.md`), a composed-vs-minimal build delta to
+(the MQTT memory-fit study), a composed-vs-minimal build delta to
 isolate one plugin's cost (same report), `heap_caps_get_free_size` bracketing
 for dynamic allocation a static link table cannot see (same report, flagged
 but not done), and `cJSON_InitHooks` + `heap_caps_get_allocated_size` for a
-document's per-value heap cost (`~/research/json-ram-preprocessor.md`). None
+document's per-value heap cost (the JSON RAM study). None
 of that work was wasted — it is real, worked, and cited below — but it is
 exactly the kind of cost `PLG-1`'s per-archive *flash* table already exists to
 avoid paying every time for *flash*. This file, and `plugin/plugc.py ram`
@@ -81,7 +81,7 @@ esp32s3, IDF v6.1 (`idf6.1_py3.12_env`), built 2026-09-03 for this guide:
   "memory_types": {"DIRAM": {"size": 17094, ...}}}
 ```
 
-Both figures match `~/research/mqtt-memory-fit.md`'s independently-taken
+Both figures match the MQTT memory-fit study's independently-taken
 table exactly — a real cross-check, not a restatement, since that report
 used the older `--format json` path by hand rather than this one.
 
@@ -156,7 +156,7 @@ requires them, `resolve()` pulled them in, and they show up in the diff the
 same as if they had been asked for explicitly; this is `plugc ram` doing
 exactly what `plugc build` already does for a real composed image, not a
 special case. `libmqtt_link.a`'s **+22,467** and `libcap_control.a`'s
-**+312** are exact-to-the-byte matches to `~/research/mqtt-memory-fit.md`'s
+**+312** are exact-to-the-byte matches to the MQTT memory-fit study's
 independently hand-taken figures for a *different, larger* composed set
 (`{calculator, clock-face, launcher, mqtt-link, plugin-manager}`) — real
 evidence that a plugin's own `DIRAM` archive cost is a property of the
@@ -171,7 +171,7 @@ re-run.
 mqtt-link alone is the overwhelming majority of the delta, and 21,912 of its
 own 22,467 bytes is one static line buffer (`MQTT_LINK_LINE_MAX`) sized from
 a per-target constant (`agent_io_bytes`) rather than from what this composed
-set actually sends over MQTT — see `~/research/mqtt-memory-fit.md` for the
+set actually sends over MQTT — the MQTT memory-fit study holds the
 full argument; this guide is about the method, not the conclusion.
 
 **The archive-sum-vs-whole-image boundary, measured rather than asserted.**
@@ -188,7 +188,7 @@ which is the point: the gap is not a fixed constant (`MEASURING.md`'s WAMR
 case shows a ~50 KB gap on a different pair of builds) and has to be
 re-measured rather than assumed, even though for this composed set it is
 negligible. Also note `283,266` here matches
-`~/research/mqtt-memory-fit.md`'s `launcher`-alone figure exactly — the same
+the MQTT memory-fit study's `launcher`-alone figure exactly — the same
 cross-check as above, one level up.
 
 ---
@@ -251,7 +251,7 @@ This method needs a boot (QEMU or glass) — it cannot run at link time.
 ## Method 4 — per-value JSON heap cost (`cJSON_InitHooks` + `heap_caps_get_allocated_size`)
 
 For "what does parsing and keeping this document cost", not a general
-allocation. `~/research/json-ram-preprocessor.md`'s method, in full:
+allocation. The JSON RAM study's method, in full:
 
 1. Install counting hooks through `cJSON_InitHooks()` that record, per
    allocation, both the size requested and
@@ -330,7 +330,7 @@ own boundary. A RAM figure carrying no boundary is exactly as undefendable.
 
 ## See also
 
-- `~/research/memory-optimization-reference.md` — **what has already been
+- The project's memory optimisation reference (kept outside this repository) — **what has already been
   measured.** This file is the method; that one is the map: what has shipped,
   what is open in a draft PR, what is measured and unactioned, what turned out
   to be a measured *zero*, and every trap the 2026-09-03/04 investigation hit.
@@ -338,9 +338,9 @@ own boundary. A RAM figure carrying no boundary is exactly as undefendable.
   has. `.claude/agents/memory-analysis.md` is the role that works from both.
 - `MEASURING.md` / `MEA-1` — the doctrine every one of these figures has to
   fit into once a decision leans on it.
-- `~/research/mqtt-memory-fit.md` — the full worked static method (1 and 2)
+- The MQTT memory-fit study — the full worked static method (1 and 2)
   and the case for what 3 would need to confirm.
-- `~/research/json-ram-preprocessor.md` — the full worked method 4, and the
+- The JSON RAM study — the full worked method 4, and the
   three-option recommendation it feeds.
 - `plugin/plugc.py`'s `component_diram()`/`cmd_ram()` — method 1/2,
   automated (`plugc ram -h`).

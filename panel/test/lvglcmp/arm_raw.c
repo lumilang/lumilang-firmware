@@ -497,7 +497,7 @@ void arm_build(void)
      * lumilang arm and outside it - in the driver's untoggled settle() - for
      * this one. Both arms lay the same tree out and both pay for it; only one
      * of them was being charged, which made every build-instruction ratio in
-     * ~/research/reports/lumilang-vs-raw-lvgl.md an overstatement. Found by
+     * the LumiLang-versus-LVGL report an overstatement. Found by
      * #183's differential profile, which is the measurement that supersedes
      * the affected figures. */
     lv_obj_update_layout(scr);

@@ -16,7 +16,7 @@
  * discipline (audited call by call) is the only thing standing between
  * this backend and silent corruption. Everything else checked here
  * against the pinned IDF - erase timing, out-of-bounds handling - is in
- * ~/research/pluginfs-esp-partition-backend.md, not restated here. */
+ * PLG-44's study, not restated here. */
 #include <stdbool.h>
 #include <stdint.h>
 

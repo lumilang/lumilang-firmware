@@ -3,7 +3,7 @@
  * The health, input and env samples go out once per health interval, not once per tick: while the clock is unset the
  * identity job answers every pass and each answer ticks mqtt-link at once. Seen in QEMU, 2026-10-13: 60 retained
  * health samples a second for the first seconds of a boot, the first of them the publish that went out malformed
- * (research/square-screen-faults-2026-10).
+ * (the 2026-10 square screen faults).
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */

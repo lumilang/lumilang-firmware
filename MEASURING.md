@@ -55,7 +55,7 @@ two are the same measurement.
 | **296,368 B** | `PLG-12` `costs.measured_runtime_flash_c3_bytes`, quoted by `PLG-14` and `PLG-27` as "about 296 KB" | esp32c3 | "the runtime's flash cost" — a whole-image delta | "Measured 2026-09-02, on the bench and under QEMU". No IDF version, no sdkconfig, no plugin set. |
 | **220,368 B** | `PLG-12` `costs.measured_runtime_flash_s3_bytes` | esp32s3 | the same delta | the same sentence |
 | **170,753 B** | `plugin/costs.json`, written by `5b9a082a` | esp32s3 | `libcap_wasm.a` (1,061) + `libespressif__wasm-micro-runtime.a` (169,692), summed — **own archives**, not the closure | esp32s3, `-Og`, 16 MB, with the whole capability base forced into the link by one `-Wl,--undefined=` per exposed symbol |
-| **63,346 B** archive / **90,912 B** image delta | `~/research/no-wasm-tight-ram.md`, 2026-09-03 | esp32c3 | the WAMR archive alone; and the image delta of adding `calculator-wasm` to `{launcher, calculator}` | tinylab, ESP-IDF `v5.5.5-585-gfd0b33dfda0`, tree at `84fb494`, `panel/sdkconfig.qemu`, `-Os`, `PANEL_SIM=1` |
+| **63,346 B** archive / **90,912 B** image delta | no-WASM RAM study, 2026-09-03 | esp32c3 | the WAMR archive alone; and the image delta of adding `calculator-wasm` to `{launcher, calculator}` | tinylab, ESP-IDF `v5.5.5-585-gfd0b33dfda0`, tree at `84fb494`, `panel/sdkconfig.qemu`, `-Os`, `PANEL_SIM=1` |
 
 Two of these can be reconciled. On the S3, 170,753 is a sum of archives and
 220,368 is an image delta; the ~50 KB between them is what the runtime drags in
@@ -284,7 +284,7 @@ three of those passes also looked like.
 
 ### `committed_because`, and where a record lives
 
-**Benchmarks are primarily for research.** `~/research/` is where they belong by
+**Benchmarks are primarily for research.** Notes outside this repository are where they belong by
 default: a lab session takes hundreds of readings and most of them are notes to
 self, answering a question that will be closed by the end of the afternoon.
 Nothing here asks for those to be filed.
@@ -298,7 +298,7 @@ survive without its author in the room.
 
 So `committed_because` is a field rather than a habit. It says which decision
 made this record worth keeping. If it cannot be written, the record probably
-belongs in `~/research/` and this is the check that surfaces that.
+belongs in such notes and this is the check that surfaces that.
 
 What is committed is the **record** — the small structured file. The long-form
 report, the raw `idf.py size-components` dumps, the corpus scripts may stay

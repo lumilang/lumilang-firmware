@@ -18,7 +18,7 @@
     "exactly the same capabilities - cap-contract, net-agent and net-scan all",
     "ask for control and a transport, and none of them is a way back to a",
     "board - so inferring it from `requires` alone passes images that strand",
-    "one. That is the finding in ~/research/plugin-lifecycle.md arrived at the",
+    "one. That is the finding of the plugin lifecycle study arrived at the",
     "expensive way: inferring a plugin's class from `kind` misclassified three",
     "of seven libraries. `all_of`/`any_of` are the composer-enforced half, and",
     "they bound a wrong declaration: a plugin claiming the role while",

@@ -23,7 +23,7 @@ CONFIG_ESP_TLS_INSECURE=n
 # while a record is being read - so what mbedtls_ssl_setup() takes falls by
 # more than an order of magnitude. Measured on a booted target against a
 # control built without it, both arms read back out of their own post-build
-# sdkconfig, in ~/research/mbedtls-psram-flag-and-dynbuf.md.
+# sdkconfig (HW-18, HW-19).
 #
 # Deliberately not in sdkconfig.psram. This one needs no external RAM and its
 # saving is in internal DRAM on every board, which makes it the mbedTLS lever
@@ -34,7 +34,7 @@ CONFIG_ESP_TLS_INSECURE=n
 # buffer is right-sized per record, and the server this fleet updates from
 # sends a firmware image as ~101 back-to-back records of the full 16,384
 # plaintext bytes - measured off the wire in
-# ~/research/mbedtls-psram-offload-fix.md - so for the length of a download
+# HW-17 and HW-21 - so for the length of a download
 # "right-sized" is "full-sized", over and over. What it buys is the at-rest
 # cost: the idle time between polls, the TX buffer once the GET has gone out,
 # the handshake peak, and above all a persistent mqtts:// link, which
@@ -84,7 +84,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 # still boots: esp_flash_chip_generic is always linked as the catch-all and
 # the boot log names the driver in use, so a different part on a hardware
 # revision is a line to read rather than a silent substitution. Measured on a
-# real esp32s3 link, per target, in ~/research/spi-flash-trim-fix.md.
+# real esp32s3 link, per target (HW-16).
 CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=y
 # CONFIG_SPI_FLASH_SUPPORT_ISSI_CHIP is not set
 # CONFIG_SPI_FLASH_SUPPORT_MXIC_CHIP is not set
@@ -112,7 +112,7 @@ CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=y
 # figure is what would confirm or rule it out, and this setting is the
 # mitigation regardless of which it turns out to be.
 #
-# 2026-09-03, deep-debug investigation (~/research/sdkconfig-staleness.md):
+# 2026-09-03, deep-debug investigation (PLG-1):
 # this line alone never took effect, on any build, stale sdkconfig or fresh.
 # ESP-IDF's components/esp_phy/Kconfig has ESP_PHY_DISABLE_PLL_TRACK
 # `depends on ESP_PHY_DEBUG`, which this file never set; kconfgen logs the
@@ -160,8 +160,8 @@ CONFIG_ESP_PHY_DISABLE_PLL_TRACK=y
 # the option this deliberately does not take (silent assertions, worth another
 # 7,379 bytes and the file, line and expression of the next crash - this
 # project reads faults out of boot logs) are in requirements.yml HW-20,
-# ~/research/esp32-memory-model.md and
-# ~/research/flash-placement-bundle-fix.md.
+# its findings on the memory model and
+# on flash placement.
 # HW-20 is `next`: this is a real link, not a boot. The risk it takes lives
 # inside the cache-disabled window, and only a board doing an actual OTA
 # exercises one.
@@ -200,7 +200,7 @@ CONFIG_LV_BUILD_DEMOS=n
 # tools/test_pool_floor.py fails under the floor and when a picture changes.
 # How this number got wrong before: 64, 192 and 128 KB were multiples of LVGL's 64 KB default, and 64 KB halted the
 # calculator (#77); 96 KB was bisected against 55,832 B of widgets, a peak and an eviction path (budget_check() freeing the
-# settings sheet) that records have deleted (CAP-1, ~/research/lvgl-pool-safe-floor.md). The third entry is this one: a pool
+# settings sheet) that records have deleted (CAP-1). The third entry is this one: a pool
 # of masks and layers, measured on the record renderer.
 CONFIG_LV_USE_CUSTOM_MALLOC=y
 CONFIG_PANEL_LVGL_POOL_SIZE=40960
@@ -237,7 +237,7 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # lv_spangroup_create'` over panel/ and plugin/ is zero hits; the only
 # "span" property in any .lumi.json is the grid layout's own column-span
 # (lumilang/fixtures/layout_grid.lumi.json), unrelated to this widget. See
-# ~/research/lvgl-nonwidget-audit.md #4.3 for the measurement this repeats.
+# the LVGL non-widget audit (#4.3) for the measurement this repeats.
 CONFIG_LV_USE_SPAN=n
 
 # @req CAP-1

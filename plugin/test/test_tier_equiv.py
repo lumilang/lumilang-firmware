@@ -6,7 +6,7 @@ in a real run.
 Both check the *runner's own honesty* rather than the panel: that
 `harness.py test` counts a self-skipped test as skipped (#490), and - INVERTED,
 a PASS means the gap is still present - that `espsim send`'s exit code never
-reflects reply success (`~/research/tool-suite-hang-audit.md` §3.2), so a fix
+reflects reply success (LAB-20), so a fix
 is noticed here, not silently.
 
 Needs a tinylab (host cc + headless QEMU); no X server, no pixels.

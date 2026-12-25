@@ -264,7 +264,7 @@ bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
  * (#486). The answer is that the module suspends instead - Binaryen's
  * asyncify rewrites it so a verb that is not ready can unwind the module's
  * own stack into a buffer in its own linear memory, return, and be rewound
- * later with every local intact. research/asyncify-cost.md has the
+ * later with every local intact. PLG-64 and PLG-65 hold the
  * measurements and the failure modes.
  *
  * Almost all of that protocol is already reachable from a plugin through the
@@ -294,7 +294,7 @@ bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
  *
  * False, having logged it, if the module carries no asyncify_start_unwind -
  * which is a module that was not built to suspend. That is the one loud
- * failure of the three research/asyncify-cost.md names; the other two are
+ * failure of the three PLG-64's study names; the other two are
  * refused at build time by PLG-65, because nothing at run time can see them.
  */
 bool cap_wasm_suspend(uint32_t data_addr);

@@ -357,7 +357,7 @@ char *plug_builtin(const char *name);
 
 /* What stays free of internal RAM for WiFi, TLS and LVGL whatever a document
  * or message asks for: mbedtls_ssl_setup()'s internal DRAM, measured at
- * 23,384 B (DEV-14; research/mbedtls-psram-flag-and-dynbuf.md), the dip the
+ * 23,384 B (DEV-14; HW-18), the dip the
  * manifest watch's handshake takes every minute. luminode.h's
  * LUMINODE_HEAP_RESERVE is the same figure. @req CAP-6 */
 #define PLUG_HEAP_RESERVE 23384u

@@ -39,7 +39,7 @@ WHAT IS NOT MEASURED, said out loud so nobody reads a green run as complete:
   * COGNITIVE complexity. lizard measures cyclomatic only. clang-tidy's
     `readability-function-cognitive-complexity` would add it for C alone, at
     the cost of the whole compile-database rewrite documented in
-    ~/research/reports/quality-scanner.md. Not worth a second toolchain yet.
+    a survey of quality scanners. Not worth a second toolchain yet.
   * NESTING DEPTH. lizard ships `-Ens`, and it is wrong: it reports 111 for a
     29-line function because it counts nested structures cumulatively per
     file, not maximum depth per function. Measured, discarded, recorded here

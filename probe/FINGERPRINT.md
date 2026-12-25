@@ -31,7 +31,7 @@ noise calibrated on those scans) or **estimate**.
 
 One path for the page and for Home Assistant. Nothing in it blocks setup.
 
-1. **Two ways in** (the owner decided, 2026-10-08: identification is a normal operation
+1. **Two ways in** (decided 2026-10-08: identification is a normal operation
    of the API, not telemetry).
    - **Pick my board**: the list of well-defined boards (WEB-24), which also
      ends in **Detect my board: use the probe**. Nothing goes to the
@@ -90,11 +90,11 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 | request | spec | reason |
 |---|---|---|
-| an opt-in checkbox with the text "Allow this tool to collect telemetry of the setup procedure, this is vital to improve the board detection." | **replaced** (the owner, 2026-10-08) by the choice between the board list and the identify service. Beside the button there is one line linking to "What identification records", and the terms of service carry the usage sentence (§5.2) | using the service is what records. The list is the way to use the tool without sending anything |
+| an opt-in checkbox with the text "Allow this tool to collect telemetry of the setup procedure, this is vital to improve the board detection." | **replaced** (2026-10-08) by the choice between the board list and the identify service. Beside the button there is one line linking to "What identification records", and the terms of service carry the usage sentence (§5.2) | using the service is what records. The list is the way to use the tool without sending anything |
 | deletion | "Delete this setup's record" removes, by the setup's key, the photos, free text and key link this client sent; the scan stays (SRV-43) | the person can always take back what identifies them, without an account |
 | library promotion from confirmations | scored soft confirmations: kept on the glass 1.0, QR 1.0, digits 0.5, skipped 0.25, a failure −1.0. A fingerprint → config pair is promoted at a score ≥ 3.0 from ≥ 3 sessions on ≥ 2 days with at least one glass or QR confirmation, **or** with one such confirmation plus a maintainer's approval. Never from one confirmation alone, and every release is a reviewed PR (§5.5) | one person can repeat a setup. Days and sessions make a single source slower to count as several, and the release review catches the rest |
 | questions: shape and type always | asked only when the information gain is ≥ 0.2 bits, at most three, never after a confident match | each question costs attention; on a confident match it adds nothing |
-| contribution (maker, model, photo, shop link) | optional, after confirmation, behind a required tick box. The **text** is released under CC0 1.0, a dedication with no named licensee (the owner, 2026-10-08). The **photo** is used only to verify the settings, seen only by maintainers, and deleted once verified or after 30 days at most. It is never published and never kept with a library sample. It is re-encoded without metadata. Links are moderated before anything is public | a photo is evidence for a maintainer, not content. A photo can carry GPS and serials in its metadata |
+| contribution (maker, model, photo, shop link) | optional, after confirmation, behind a required tick box. The **text** is released under CC0 1.0, a dedication with no named licensee (decided 2026-10-08). The **photo** is used only to verify the settings, seen only by maintainers, and deleted once verified or after 30 days at most. It is never published and never kept with a library sample. It is re-encoded without metadata. Links are moderated before anything is public | a photo is evidence for a maintainer, not content. A photo can carry GPS and serials in its metadata |
 | path names | `/v1/identify`, `/s/{TOKEN}` | generic blocklists match `telemetry`, `fingerprint` and `analytics` (§6) |
 | PSRAM "vendor/ID" | `psram.vid` from the mode register only | the S3 eFuse vendor field names the package's PSRAM, which `psram.src` already covers |
 | eFuse "batch" | `blk`, the eFuse block revision | the only batch-like field that is not a per-unit identifier. The optional unique id is per unit, so it is left out with the MAC |
@@ -115,7 +115,7 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 1. ~~Retention~~ decided 2026-10-15 (SRV-43): setup records, confirmations
    and learned entries are kept without expiry; proof links last 30 days.
-2. ~~Photo retention~~ decided (the owner): the photo is used only for
+2. ~~Photo retention~~ decided: the photo is used only for
    verification and deleted once verified, or after 30 days at most.
 3. [lawyer] The exact tick-box wording in §5.7 and the terms-of-service
    sentence in §5.2.
@@ -283,7 +283,7 @@ start (the pin was already at the target level), `-3` declined. A cell with a nu
 others holds the number. When every trial gave a code the cell holds it (the first trial's), which is how the
 **held direction** survives: a pin held low has `rpu` -1 and `fpd` -2, held high `rpu` -2 and `fpd` -1. The package
 exposes the direction as `held` (`H`, `L`, `-`) from those two codes; it is not stored twice. `idle` and the held
-direction are the two fields research/scan-overlay-2026-10-13 found stable on repeats (0 flips in 93 and 244
+direction are the two fields a 2026-10-13 scan-overlay study found stable on repeats (0 flips in 93 and 244
 readings) and different between boards (61 % and 40 %). The record keeps raw values only; the matcher decides weights.
 
 Classes, per pin `<pull><fall><rise>`, from the values and the sweep's own settings, exactly as the probe
@@ -515,7 +515,7 @@ The five boards on the bench: A `corpus:esp32_4827s043c` (2 inventories, 1
 decay), B `esp32-4848s040c` (3 inventories, 3 decay, 1 silicon), C
 `nm-epd-420` (3 inventories, 1 decay), D `corpus:ttgo_t4_display` (1
 inventory), E `dlc35010r` (silicon only, so it can name the module but
-never the PCB). Old-firmware app headers are **not** a signal (the owner,
+never the PCB). Old-firmware app headers are **not** a signal (decided
 2026-10-08: fresh boards only, unreliable, no samples). Legacy fields the
 old probe did not report (`strap` and `rst` from the boot log only, flash
 `dev`) are `null`.
@@ -565,7 +565,7 @@ i18n catalogues and runs Postgres with migrations. It vendors the package
 (`vendor/board-fingerprint`, the `vendor/lumilangcheck` precedent), so the
 server's detection is the same code as the page's.
 
-**Same service, same database, own schema** (the owner decided, 2026-10-08: no
+**Same service, same database, own schema** (decided 2026-10-08: no
 separate telemetry service). The routes live in lumilang-fleet-api beside the
 store and auth routes, use its config, deployment, backups and Postgres,
 and its forward-only migrations (`store/migrations/NNNN_*.sql`, applied by

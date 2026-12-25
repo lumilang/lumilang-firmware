@@ -4,13 +4,13 @@
  * This replaces `clock-face` in the shipped set. `clock-face` stays in the
  * tree and stays in the store's `clock` demo set; what changed is which clock
  * a board on a wall runs. Everything `clock_face.c` did that a person could
- * see is done here - the parity list is research/neon-watchface.md section 4
+ * see is done here - the parity list is the design record's section 4
  * and it is restated below, next to the code that carries each item, because
  * a swap that quietly drops a behaviour is a regression on every board rather
  * than a missing feature on a new one.
  *
  * The faces themselves are not this file's work. They were designed,
- * rendered, checked and costed in research/neon-watchface.md - F2 Halo, F1
+ * rendered, checked and costed in their design record - F2 Halo, F1
  * Orbit and F3 Neon sweep, in that record's own numbering - and what is here
  * is the plugin that hosts them: one state document, one cadence, and the
  * switch. Three of the four need the arc style keys from UI-26 (#268); this

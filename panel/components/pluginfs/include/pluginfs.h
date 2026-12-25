@@ -5,7 +5,7 @@
  *
  * Why this exists instead of a filesystem
  * ----------------------------------------
- * `~/research/plugin-persistent-install-design.md` designed a 256 KiB
+ * The persistent-install design (PLG-42) planned a 256 KiB
  * `plugstore` partition mounted with LittleFS, so this project already has a
  * working, decided answer for persisting a downloaded plugin module. That
  * design's own §3 ("Reconsidered: raw partition vs LittleFS, with real
@@ -25,7 +25,7 @@
  * format (romfs/cramfs-style) was also checked and rejected on atomicity,
  * not wear: a crash mid-rebuild leaves every installed plugin indeterminate,
  * not just the one being installed - strictly worse than this file's
- * per-install blast radius. `~/research/decisions.md`, 2026-09-08, has the
+ * per-install blast radius. PLG-43's survey of 2026-09-08 has the
  * full alternatives survey; this paragraph is the condensed version the code
  * carries with it.
  *

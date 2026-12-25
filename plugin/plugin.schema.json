@@ -246,7 +246,7 @@
         "floor pairs it with the capability requirements the composer does enforce:",
         "a plugin that declares this and requires no transport does not satisfy it.",
         "",
-        "See ~/research/plugin-lifecycle.md on declaring a class rather than inferring",
+        "See the plugin lifecycle study on declaring a class rather than inferring",
         "it: inferring a plugin's lifecycle class from `kind` misclassified three of",
         "seven libraries, and this would be the same guess in a place where being",
         "wrong strands a board."

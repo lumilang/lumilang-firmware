@@ -2,7 +2,7 @@
 #
 # WHY THIS TOOL AND NOT ANOTHER. It was picked by running every candidate
 # against defects this repository actually shipped and fixed on 2026-09-05
-# (~/research/reports/quality-scanner.md has the table). Of eleven, ruff is
+# (a survey of quality scanners has the table). Of eleven, ruff is
 # the only scanner that caught one: `panel/test/lvglcmp/run.py` at 878a9f4e
 # took an `env` argument and never passed it to `subprocess.run`, which is
 # ARG001 exactly. shellcheck caught none of the two it was expected to;

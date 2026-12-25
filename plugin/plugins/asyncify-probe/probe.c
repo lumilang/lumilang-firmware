@@ -10,7 +10,7 @@
  * The one thing a real plugin also has to have is the buffer. Asyncify
  * spills unwound frames into the module's OWN linear memory, because the host
  * never allocates inside a module; 512 bytes is eight times what
- * research/asyncify-cost.md measured a realistic handshake peaking at. It is
+ * PLG-64's study measured a realistic handshake peaking at. It is
  * data, so it lands below __heap_base and costs nothing unless it pushes the
  * module over a 4 KiB step.
  *

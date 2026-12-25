@@ -26,7 +26,7 @@ waits, with its reason, on the open PRs that edit its file; `check` fails once a
 
 Not seen: function pointers, a macro that loops without being a `#define NAME(...) for (...)`, callees
 outside FILES (luminode_get walks a node's <= 48 keys). Engine chosen against clang-tidy, lizard -ENS, Infer and pmccabe
-(~/research/complexity-scan-2026-10-06.md): none reports loop depth alone.
+(the 2026-10-06 complexity scan, CI-26): none reports loop depth alone.
 
 @req CI-26
 """

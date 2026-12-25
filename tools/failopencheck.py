@@ -36,7 +36,7 @@ WHAT IT DOES NOT CLAIM. This finds a discarded exit status. It cannot find
 the general pattern — a parser that returns zero entries without saying
 whether the file was empty or unreadable, a test tier configured so it
 cannot express the defect it is trusted to catch. `CLAUDE.md`'s rule and
-`~/research/reports/fail-open-pattern.md` carry those; this file is only the
+The fail-open study (CI-14) carries those; this file is only the
 enforceable core.
 
 IT IS A RATCHET, NOT A ZERO — `tools/complexcheck.py`'s shape, for its

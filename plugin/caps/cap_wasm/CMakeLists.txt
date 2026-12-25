@@ -13,7 +13,7 @@ idf_component_register(SRCS "cap_wasm.c" "cap_wasm_async.c" INCLUDE_DIRS "includ
 idf_build_set_property(COMPILE_DEFINITIONS "-DWASM_MEM_ALLOC_WITH_USAGE=1" APPEND)
 
 # WAMR's ESP-IDF port does not build against our pinned ESP-IDF v6.1 as
-# fetched (issue #264 / ~/research/wamr-idf6-fix.md): two independent
+# fetched (issue #264): two independent
 # breakages in the managed component, fixed here as two patches rather than
 # edited in place - "a managed component is not ours to edit" (see above),
 # so this is a post-fetch patch step.
@@ -79,7 +79,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                     "its idf_component.yml against the commit named in the "
                     "patch). Re-derive the patch against the new source "
                     "before building; see ${patch_file} and "
-                    "~/research/wamr-idf6-fix.md.")
+                    "issue #264.")
             endif()
         endif()
     endforeach()

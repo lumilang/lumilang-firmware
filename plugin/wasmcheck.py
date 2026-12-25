@@ -931,7 +931,7 @@ def built_to_suspend(m, waits):
 # What asyncify costs is decided by how much of the module it instrumented,
 # and inlining can raise that without the source changing: the scope the build
 # derives can be exactly right while the compiler folds the module into the
-# one function on the blocking path. research/asyncify-cost.md measured what
+# one function on the blocking path. PLG-64's measurement found what
 # that does. Nobody can see it, so it is measured, baselined, and a rise is
 # refused - complexcheck.py's contract, applied to instrumented bytes.
 # @req PLG-65
@@ -1005,7 +1005,7 @@ def overhead_problems(pid, module):
                 f"against {was['instrumented_bytes']} recorded. The share of "
                 f"the module did not rise, so this is more asyncified code "
                 f"rather than a wider scope - each byte of it is interpreter "
-                f"cost on every call (research/asyncify-cost.md). `record` it "
+                f"cost on every call (PLG-64). `record` it "
                 f"with a reason if the module genuinely grew."]
     if now <= before:
         return []
@@ -1015,7 +1015,7 @@ def overhead_problems(pid, module):
             f"the scope the build derives can do that - inlining can, by "
             f"folding code into a function that is on the blocking path, "
             f"which is how scoped overhead becomes bare overhead with no "
-            f"source change (research/asyncify-cost.md). Either a helper "
+            f"source change (PLG-64). Either a helper "
             f"wants __attribute__((noinline)), or say why in the pull request "
             f"and `record` it."]
 
@@ -1088,7 +1088,7 @@ def check(module, plugdirs, caps=CAPS):
 # ----------------------------------------------------------------- asyncify --
 #
 # A module may not block, and asyncify is how one suspends instead: #486,
-# measured in research/asyncify-cost.md. What that costs is decided by one
+# measured for PLG-64. What that costs is decided by one
 # argument to wasm-opt, and the whole of PLG-64 is that no plugin author ever
 # writes it.
 #
@@ -1117,7 +1117,7 @@ def check(module, plugdirs, caps=CAPS):
 # WHY NOT `asyncify-ignore-indirect`. Because it is the third silent failure:
 # with it, a blocking call reached through a function pointer suspends zero
 # times, no trap and no log, and the module returns a wrong number
-# (measured in research/asyncify-cost.md). The default is right - asyncify
+# (measured for PLG-64). The default is right - asyncify
 # assumes any call_indirect may unwind and
 # instruments its caller, and a genuinely indirect blocking call then suspends
 # correctly. It is not passed here and PLG-65's gate refuses a module built

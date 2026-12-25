@@ -7,7 +7,7 @@
 Why: the labs and CI share one ccache in direct mode (PLAB-3), which keys an object on the headers its compile found.
 A header a `__has_include` looked for and did not find is in no such list, so once it appears direct mode hands back
 the object compiled without it: proven on esp32s3 gcc in display-fleet#4629, and met by the October 2026 QEMU bench
-in ~/research/dblfloat-2026-10-06/bench/ (ttbench.c's ttprobe.h).
+in the 2026-10-06 double-float bench (ttbench.c's ttprobe.h).
 
 Say instead what the probe guessed: ESP_PLATFORM for chip against host, a CONFIG_* from sdkconfig.h through the normal
 include, or a -D the build passes (harness.py fake_flags(), the lumilang component's CONFIG_PAINT_METER). A regenerated

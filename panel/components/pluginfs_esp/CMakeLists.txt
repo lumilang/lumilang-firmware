@@ -1,6 +1,6 @@
 # Real esp_partition_* backend for PluginFS's pluginfs_backend_t seam
 # (panel/components/pluginfs/include/pluginfs.h). @req PLG-44 — see
-# include/pluginfs_esp.h and ~/research/pluginfs-esp-partition-backend.md
+# include/pluginfs_esp.h and PLG-44's study
 # for what this checked against real hardware behavior and on which tier.
 #
 # Depends on `pluginfs` (REQUIRES: include/pluginfs_esp.h and

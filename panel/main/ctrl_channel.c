@@ -1553,7 +1553,7 @@ static bool deferred_verb(const char *line)
  * to rank a trace that overflowed. What the addresses in a dump mean, and why
  * a RISC-V target without a frame pointer records a frame pointer instead of
  * a return address, is in `tools/heaptrace.py`'s header and in
- * `~/research/heap-trace-tooling.md` - not here, where it would outlive its
+ * MEA-2 - not here, where it would outlive its
  * truth. */
 #ifndef PANEL_HEAPTRACE_RECORDS
 #define PANEL_HEAPTRACE_RECORDS 384

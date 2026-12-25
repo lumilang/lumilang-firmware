@@ -37,7 +37,7 @@ reads and writes JSON; that is only ever a scratch file.
 COMMENTS ARE SKIPPED (--skip-comments / --mode weak): jscpd's default
 tokenises comment text along with code, and at -k 8 -l 2 that means three
 lines of ordinary prose clear the bar. Measured on PR #527 (2026-09-12,
-~/research/copycheck-counts-comments.md): a 14-line comment explaining one
+an earlier measurement): a 14-line comment explaining one
 identifier produced four new duplicate pairs, and all four counterpart
 locations were themselves inside unrelated comments, no pair sharing a line
 of code. A five-file sample found 56% of all flagged clones were

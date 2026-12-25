@@ -647,7 +647,7 @@ static void fetch_job(void *arg)
          * parse() left, and event()'s follow.N bounds check would still
          * accept a tap on a row nobody just offered. Found on a booted panel,
          * tappable and committing cap_store_follow() to a rejected catalogue
-         * (~/research/verify-store-remote.md #1.4). @req PLG-20 */
+         * (a store-remote verification run). @req PLG-20 */
         job->nsets = 0;
         job->phase = FAILED;
     } else if (STORE_APPS_ONLY) {

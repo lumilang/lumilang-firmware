@@ -1077,7 +1077,7 @@ static bool confirm_refused(const char *args)
 bool cap_python_dev_arm(unsigned minutes);   /* cap_python_dev.h; a PANEL_DEV_PYTHON=1 image always links it */
 
 /* @req DEV-49. `devpy=<1..60>` arms the dev Python session for that many minutes, `devpy=0` disarms; RAM only, so a
- * reboot disarms. From the console, the page or the broker alike (owner, 2026-10-22: the build gate and the MCP's panel
+ * reboot disarms. From the console, the page or the broker alike (decided 2026-10-22: the build gate and the MCP's panel
  * scope are the controls, not where the line came from). Whether one came. */
 static bool setup_dev_python(const char *args)
 {

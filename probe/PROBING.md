@@ -533,7 +533,7 @@ measurement position are the same axis and a result that follows one cannot
 be told from a result that follows the other. Reversing the order separates
 them in a single run, and every record carries `seq`, its own 0-based place
 in this sweep, so the question can also be asked of a transcript already
-taken. `~/research/reports/pin-capacitance-probe.md` has the two confounds
+taken. The pin capacitance study (HW-12) has the two confounds
 this is aimed at.
 
 **The outcome codes, which are measurements and not missing values.** Which

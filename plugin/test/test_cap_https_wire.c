@@ -21,7 +21,7 @@
  * Plain HTTP, not HTTPS, and deliberately so: standing up a locally-trusted
  * TLS server is a separate, heavier problem than this test needs to solve,
  * and the certificate-validation half of PLG-54's accepts already has real,
- * separate evidence - research/cap-https-verification.md's badssl.com
+ * separate evidence - a cap_https verification run's badssl.com
  * self-signed/expired cases, both refused by this same real_cap_https.c
  * against a real (if not local) TLS peer. What was missing, and what this
  * file adds, is what that report says outright: no automated, repeatable,

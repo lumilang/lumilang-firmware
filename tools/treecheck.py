@@ -98,7 +98,7 @@ LUMILANG_ROOT_UNIT = "lumilang.c"     # the amalgamation whose #include order th
 HEADER_WORDS = 4
 
 
-# --- PyYAML now (~/research/decisions.md, 2026-09-09): a tinylab installs it
+# --- PyYAML now (decided 2026-09-09): a tinylab installs it
 # --- into the shared pylib the same way it already installed jsonschema
 # --- (k8s/esp32-lab/tiny-template.yml), so a check that cannot run in the lab
 # --- it is about is no longer the tradeoff a hand-rolled reader was buying.

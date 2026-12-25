@@ -9,7 +9,7 @@
  * reboots (esp_restart()) to prove the next real pluginfs_mount() reclaims
  * it - genuinely partially-written NOR bytes across a real reboot, not the
  * host mock's software fail-switch. See
- * ~/research/pluginfs-esp-partition-backend.md.
+ * PLG-44.
  *
  * Compiles to an empty stub in every build that does not define both
  * ESP_PLATFORM and PLUGINFS_ESP_SELFTEST (i.e. every build except the one

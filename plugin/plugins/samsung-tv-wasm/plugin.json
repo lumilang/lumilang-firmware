@@ -57,7 +57,7 @@
   ],
   "provenance": {
     "origin": "generated",
-    "request": "#486 - drive samsung-tv to running as a WASM module on WAMR, starting from the three call sites research/samsung-tv-async-audit.md says must suspend",
+    "request": "#486 - drive samsung-tv to running as a WASM module on WAMR, starting from the three call sites the samsung-tv async audit says must suspend",
     "source": "plugin/plugins/samsung-tv-wasm",
     "tested_against": [
       "plugin/test/test_qemu.py",

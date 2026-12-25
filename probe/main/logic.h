@@ -124,7 +124,7 @@ bool pl_signals_degenerate(const signed char *sig, int n, int min_distinct);
  * identical to a grounded pin. `mv_up` separates them - a passive
  * pull-down lifts partway; -1 (no ADC) must never exclude. Safety picks
  * the tier, likelihood only ranks within one. Numbers, derivation:
- * ~/research/probe-logic-h-code-diet-2026-09-17.md#1. */
+ * an earlier review of this header. */
 typedef enum {
     PL_BL_NEVER   = 0,  /* an output that moves, a divider, or a rail */
     PL_BL_DRIVEN  = 1,  /* the pull-up cannot lift it: driver, or a stiff pull */
@@ -170,7 +170,7 @@ const char *pl_bus_name(pl_bus_t bus);
  * fit) and no third exists: PROBING.md section 4 - a panel's inputs are
  * high impedance, so loading ranks and never decides the bus. Only a
  * matched board file can, so the refusal rests on that, never a ranking
- * heuristic. Detail: ~/research/probe-logic-h-code-diet-2026-09-17.md#3. */
+ * heuristic (HW-24). */
 
 /* ---------------------------------------------------------------------------
  * Which pins the chip will not let us have, and how well a map fits.
@@ -286,7 +286,7 @@ int pl_settle_ms(const pl_rgb_timing_t *t);
  * "An rgb panel has no controller" is true of a pure TCON (ST7262) and false
  * of ST7701 and GC9503, which scan only once a register init has arrived over
  * a separate 3-wire SPI bus. Evidence:
- * research/rgb-st7701-init-requirement.md. */
+ * HW-24. */
 
 /* Whether a map's init_spi[3] (cs, sck, mosi) is three usable GPIOs. False
  * for an unsourced bus and for one behind an IO expander - both are reasons a

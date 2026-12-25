@@ -130,7 +130,7 @@ const perContext = (afterAll - afterOne) / (K - 1);
 console.log(`test_contexts: ${K} contexts of ${KINDS.length} documents, ${compared} frames, ${failures.length} differ from an instance of their own`);
 console.log(`  first context ${Math.round((afterOne - before) / 1024)} KB, each further one ${Math.round(perContext / 1024)} KB of wasm memory + ${STATIC_BYTES} B of statics; an instance of its own ${Math.round(ownBytes / 1024)} KB`);
 for (const f of failures.slice(0, 10)) console.error(`  differs: ${f}`);
-// The bound is the point of the exercise (research/lumilang-widget-scale.md): a context is a fraction of an instance.
+// The bound is the point of the exercise (WEB-23): a context is a fraction of an instance.
 const BOUND = 64 * 1024;
 if (perContext > BOUND) console.error(`  a context costs ${Math.round(perContext / 1024)} KB, over the ${BOUND / 1024} KB this holds it to`);
 process.exit(failures.length || perContext > BOUND ? 1 : 0);
