@@ -56,13 +56,13 @@
   },
   ".github/workflows/build.yml::07e13e4012": {
    "file": ".github/workflows/build.yml",
-   "line": 1037,
+   "line": 1031,
    "lines": 25,
    "words": 244
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 6081,
+   "line": 6075,
    "lines": 18,
    "words": 167
   },
@@ -74,43 +74,43 @@
   },
   ".github/workflows/build.yml::436de3d918": {
    "file": ".github/workflows/build.yml",
-   "line": 5907,
+   "line": 5901,
    "lines": 24,
    "words": 234
   },
   ".github/workflows/build.yml::4caaf4272e": {
    "file": ".github/workflows/build.yml",
-   "line": 1828,
+   "line": 1822,
    "lines": 11,
    "words": 116
   },
   ".github/workflows/build.yml::5897ec26dc": {
    "file": ".github/workflows/build.yml",
-   "line": 1499,
+   "line": 1493,
    "lines": 19,
    "words": 239
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 5574,
+   "line": 5568,
    "lines": 9,
    "words": 106
   },
   ".github/workflows/build.yml::6b65e2db91": {
    "file": ".github/workflows/build.yml",
-   "line": 956,
+   "line": 950,
    "lines": 24,
    "words": 229
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 5939,
+   "line": 5933,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 5857,
+   "line": 5851,
    "lines": 15,
    "words": 137
   },
@@ -120,9 +120,15 @@
    "lines": 22,
    "words": 252
   },
+  ".github/workflows/build.yml::9a96fe9469": {
+   "file": ".github/workflows/build.yml",
+   "line": 555,
+   "lines": 57,
+   "words": 517
+  },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 5836,
+   "line": 5830,
    "lines": 20,
    "words": 213
   },
@@ -134,49 +140,43 @@
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 3540,
+   "line": 3534,
    "lines": 12,
    "words": 129
   },
   ".github/workflows/build.yml::bb082fc8f7": {
    "file": ".github/workflows/build.yml",
-   "line": 945,
+   "line": 939,
    "lines": 9,
    "words": 101
   },
   ".github/workflows/build.yml::bf8720566b": {
    "file": ".github/workflows/build.yml",
-   "line": 3627,
+   "line": 3621,
    "lines": 29,
    "words": 296
   },
   ".github/workflows/build.yml::c31152348c": {
    "file": ".github/workflows/build.yml",
-   "line": 2466,
+   "line": 2460,
    "lines": 11,
    "words": 121
   },
   ".github/workflows/build.yml::c4667fb213": {
    "file": ".github/workflows/build.yml",
-   "line": 1021,
+   "line": 1015,
    "lines": 12,
    "words": 114
   },
   ".github/workflows/build.yml::e511b6a636": {
    "file": ".github/workflows/build.yml",
-   "line": 4018,
+   "line": 4012,
    "lines": 14,
    "words": 133
   },
-  ".github/workflows/build.yml::e568bf5178": {
-   "file": ".github/workflows/build.yml",
-   "line": 555,
-   "lines": 63,
-   "words": 580
-  },
   ".github/workflows/build.yml::ea424a278b": {
    "file": ".github/workflows/build.yml",
-   "line": 5454,
+   "line": 5448,
    "lines": 41,
    "words": 432
   },
@@ -3546,12 +3546,6 @@
    "lines": 18,
    "words": 163
   },
-  "plugin/test/test_samsung_store.sh::7306c1a97b": {
-   "file": "plugin/test/test_samsung_store.sh",
-   "line": 1,
-   "lines": 22,
-   "words": 221
-  },
   "plugin/test/test_samsung_tv_wasm_settled.c::58fe3bb17b": {
    "file": "plugin/test/test_samsung_tv_wasm_settled.c",
    "line": 1,
@@ -3986,6 +3980,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4171,
+ "measured": 4169,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

@@ -28,7 +28,6 @@
     "calculator-wasm",
     "upnp-av",
     "sonos-remote",
-    "samsung-tv",
     "mqtt-link",
     "lumilang-remote",
     "python-host",
@@ -86,14 +85,13 @@
     {
       "name": "shipped",
       "title": "Home (shipped)",
-      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator (WASM-hosted, PLG-68), a clock, the fleet's control link, the Samsung TV remote and the screen a server drives, on the medium board. It is the same three plugins as Home with clock-faces, mqtt-link, samsung-tv and lumilang-remote added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel. That drift happened: samsung-tv joined build.yml's PANEL_SET on 2026-09-08 without this row, and went unnoticed because issue #379's transitive-skip bug kept the pages job from ever running long enough to hit this refusal - the safety net this paragraph describes was disabled by a different bug the whole time. mqtt-link is here for DEV-13: the shipped image is the only image a board keeps, so a way to reach the board has to be in it; the link is inert unless the build named a broker. lumilang-remote is here for PLG-100: every image CI publishes carries the screen a server drives, so a fresh panel takes its first document without a reflash, and mkstore refuses a row for a shipping target without it. example-browser is here for PLG-115: every image carries the Examples tile, which lists the LumiLang examples checked for the panel's glass.",
+      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator (WASM-hosted, PLG-68), a clock, the fleet's control link and the screen a server drives, on the medium board. It is the same three plugins as Home with clock-faces, mqtt-link and lumilang-remote added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel. mqtt-link is here for DEV-13: the shipped image is the only image a board keeps, so a way to reach the board has to be in it; the link is inert unless the build named a broker. lumilang-remote is here for PLG-100: every image CI publishes carries the screen a server drives, so a fresh panel takes its first document without a reflash, and mkstore refuses a row for a shipping target without it. example-browser is here for PLG-115: every image carries the Examples tile, which lists the LumiLang examples checked for the panel's glass.",
       "plugins": [
         "launcher",
         "plugin-manager",
         "calculator-wasm",
         "clock-faces",
         "mqtt-link",
-        "samsung-tv",
         "lumilang-remote",
         "example-browser"
       ],
@@ -103,7 +101,7 @@
     {
       "name": "shipped-p4",
       "title": "Home (shipped, ESP32-P4)",
-      "summary": "The ESP32-P4 image CI composes and the flashing page hands to the M5Stack Tab5 and the Waveshare P4 7B: shipped's plugins less calculator-wasm and samsung-tv, plus ble-agent, so BLESCAN and BLECONN reach the BLE radio of the P4's ESP32-C6 (HW-189). Those two and sonos-remote are left out to fit the BLE stack in the 3 MB app slot the P4 had (DEC-241). python-host joins through the P4's PSRAM tier (so flappy is offered as an app), and net-scan and net-agent stay in field-kit. build.yml reads this row's plugins, so the image and the row cannot drift. example-browser is here for PLG-115: every image carries the Examples tile, which lists the LumiLang examples checked for the panel's glass.",
+      "summary": "The ESP32-P4 image CI composes and the flashing page hands to the M5Stack Tab5 and the Waveshare P4 7B: shipped's plugins less calculator-wasm, plus ble-agent, so BLESCAN and BLECONN reach the BLE radio of the P4's ESP32-C6 (HW-189). calculator-wasm, samsung-tv and sonos-remote were left out to fit the BLE stack in the 3 MB app slot the P4 had (DEC-241). python-host joins through the P4's PSRAM tier (so flappy is offered as an app), and net-scan and net-agent stay in field-kit. build.yml reads this row's plugins, so the image and the row cannot drift. example-browser is here for PLG-115: every image carries the Examples tile, which lists the LumiLang examples checked for the panel's glass.",
       "plugins": [
         "launcher",
         "plugin-manager",
@@ -114,18 +112,6 @@
         "example-browser"
       ],
       "target": "esp32p4",
-      "app": "panel"
-    },
-    {
-      "name": "remote",
-      "title": "Samsung TV remote",
-      "summary": "A launcher, the store, and the Samsung TV remote: keys over the TV's paired channel with its certificate pinned at pairing, apps and volume over plain HTTP, and a magic packet to switch it on. The store stays in the image so a panel that followed this set can follow another. Tested against the reference's mock television only - the first-contact list is in the plugin.",
-      "plugins": [
-        "launcher",
-        "plugin-manager",
-        "samsung-tv"
-      ],
-      "target": "esp32c3",
       "app": "panel"
     },
     {
@@ -157,6 +143,13 @@
       "since": "2026-09-01",
       "reason": "It asks for ssdp ^2.0 and this tree publishes 1.3.0, so no image containing it can be composed. It is recorded here rather than deleted because a catalogue that simply stops mentioning something cannot tell a person whether it was removed or whether they misremembered it.",
       "reaches": "This store, and any image built from it after this date. It does not reach a panel already running a set that contains it: a removal reaches the field only as an ordinary image down the OTA path, and only to a panel that is switched on and following a set that no longer names it."
+    },
+    {
+      "plugin": "samsung-tv",
+      "version": "0.3.0",
+      "since": "2026-12-25",
+      "reason": "Not fit to ship: it returns only after a rework. Its source and tests stay in the tree.",
+      "reaches": "This store, every set it offers and every image built after this date. A panel already running an image with it keeps it until it takes the next image of its set."
     }
   ]
 }
