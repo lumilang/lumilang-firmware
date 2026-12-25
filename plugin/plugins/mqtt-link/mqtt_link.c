@@ -18,6 +18,7 @@
 /* @req PWR-2 */
 /* @req PLG-13 @req DEV-40 */
 /* @req OTA-20 */
+/* @req OTA-24 */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1072,6 +1073,33 @@ static void on_confirm_piece(const char *leaf, const char *piece, size_t length,
     }
 }
 
+/* dn/update: a server's offer of a signed update manifest url, each step answered on up/update as "<percent> <state>";
+ * any other word (retained) says the server manages the panel, an empty one that it no longer does. MQTT task, the steps
+ * on the OTA task. @req OTA-24 */
+#define UPDATE_URL_MAX 240
+static void update_progress(int percent, const char *state)
+{
+    char line[96];
+    int length = snprintf(line, sizeof line, "%d %s", percent, state);
+    cap_mqtt_publish("update", line, length < (int) sizeof line ? (size_t) length : sizeof line - 1, 1, false);
+}
+
+static void on_update_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
+{
+    (void) leaf;
+    char url[UPDATE_URL_MAX];
+    if (!piece || offset || length != total) {
+        if (!offset) update_progress(0, "the offer's url is too long");
+        return;
+    }
+    memcpy(url, piece, length);
+    url[length] = '\0';
+    const char *why = cap_control_update(url, update_progress);
+    if (why) {
+        update_progress(0, why);
+    }
+}
+
 /* dn/out/<name>: the pieces of one command, handed to the core with the broker's retained flag; MQTT task only. @req DEV-42 */
 static void on_output_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
 {
@@ -2069,6 +2097,7 @@ static void link_begin(void)
     cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
     cap_mqtt_subscribe_pieces("brightness", BRIGHTNESS_COMMAND_MAX - 1, on_brightness_piece);   /* @req DEV-47 */
     cap_mqtt_subscribe_pieces("confirm", CONFIRM_COMMAND_MAX, on_confirm_piece);   /* @req OTA-20 */
+    cap_mqtt_subscribe_pieces("update", UPDATE_URL_MAX - 1, on_update_piece);   /* @req OTA-24 */
     char *declared = heap_caps_malloc(CAP_CONTROL_OUTPUTS_MAX, MALLOC_CAP_8BIT);   /* a panel with no output subscribes to nothing */
     if (declared && cap_control_outputs(declared, CAP_CONTROL_OUTPUTS_MAX)) {
         cap_mqtt_subscribe_pieces("out/+", OUT_COMMAND_MAX - 1, on_output_piece);
@@ -2173,6 +2202,7 @@ static void stop(void)
     cap_mqtt_unsubscribe(on_power_config);
     cap_mqtt_unsubscribe_pieces(on_brightness_piece);
     cap_mqtt_unsubscribe_pieces(on_confirm_piece);
+    cap_mqtt_unsubscribe_pieces(on_update_piece);
     cap_mqtt_unsubscribe_pieces(on_output_piece);
     cap_control_watch_outputs(NULL);
     cap_control_goodbye_set(NULL);

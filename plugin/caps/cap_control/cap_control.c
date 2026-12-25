@@ -216,6 +216,18 @@ bool cap_control_confirm(char *reply, size_t size)
     return ctrl_confirm_image(reply, size);
 }
 
+__attribute__((weak)) const char *ctrl_update_offer(const char *url, void (*progress)(int percent, const char *state))   // namecheck: ok the ctrl_ seam names every core answer a capability asks for
+{
+    (void) url;
+    (void) progress;
+    return "this image takes no update from its server";
+}
+
+const char *cap_control_update(const char *url, void (*progress)(int percent, const char *state))
+{
+    return ctrl_update_offer(url, progress);
+}
+
 /* The board's relays and RGB LED; weak like ctrl_env(). @req DEV-42 */
 __attribute__((weak)) bool control_outputs_document(char *out, size_t size)
 {

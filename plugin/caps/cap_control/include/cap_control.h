@@ -137,6 +137,11 @@ bool cap_control_backlight_set(int level);
  * keeps to the owner's account, never from the shared control channel. @req OTA-20 */
 bool cap_control_confirm(char *reply, size_t size);
 
+/* A server's offer of the signed update manifest at http(s) `url`: NULL once a check of it started, else why not.
+ * `progress` hears each step, "checking" to "installed - restarting" or why it stopped, on the OTA task. Any other word
+ * says the server manages the panel, which then asks no store; an empty one that it no longer does. @req OTA-24 */
+const char *cap_control_update(const char *url, void (*progress)(int percent, const char *state));
+
 /* {"w","h","dpi","shape","touch","color"}; UI task only, reads LVGL. @req DEV-18 */
 bool cap_control_display(char *out, size_t n);
 

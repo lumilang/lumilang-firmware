@@ -998,6 +998,7 @@ static void health_ota(char *out, size_t room, size_t *at)
         health_append(out, room, at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
         if (panel_ota_rolled_back_why()[0]) health_append(out, room, at, ",\"rolled_back_why\":\"%s\"", panel_ota_rolled_back_why());
     }
+    if (panel_ota_unconfirmed()) health_append(out, room, at, ",\"probation\":true");   /* @req OTA-24: a server's install ends when the image keeps itself */
     if (panel_ota_crash_loop()) health_append(out, room, at, ",\"crash_loop\":true");   /* @req OTA-21: a handover that keeps crashing stays; the page reflashes it */
     if (panel_ota_key()) health_append(out, room, at, ",\"ota_key\":\"%s\"", panel_ota_key());   /* @req DEV-14: otaflash pushes only an image signed by this key */
 }

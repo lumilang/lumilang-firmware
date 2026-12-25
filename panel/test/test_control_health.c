@@ -59,6 +59,7 @@ static int panel_time_state(void) { return PANEL_TIME_SYNCED; }
 __attribute__((unused)) static const char *panel_ota_channel(void) { return text("dev", "experimental-ab"); }
 static const char *panel_ota_rolled_back(void) { return text("", "0.1.2+18fe0b2a.dev-1234567890123"); }
 static const char *panel_ota_rolled_back_why(void) { return text("", "not confirmed in time"); }
+static bool panel_ota_unconfirmed(void) { return s_wide; }
 static bool panel_ota_crash_loop(void) { return s_wide; }
 static const char *panel_ota_key(void) { return s_wide ? "0123456789abcdef" : NULL; }
 static void plug_override_summary(char *out, size_t size)

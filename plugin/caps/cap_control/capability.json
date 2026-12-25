@@ -32,6 +32,7 @@
     "cap_control_backlight",
     "cap_control_backlight_set",
     "cap_control_confirm",
+    "cap_control_update",
     "cap_control_display",
     "cap_control_board",
     "cap_control_device",

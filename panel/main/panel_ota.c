@@ -10,6 +10,7 @@
  * @req PWR-5
  * @req OTA-18
  * @req OTA-23
+ * @req OTA-24
  *
  * Pulling firmware from a static page: firmware.json names a version and a
  * url resolved against the manifest's own location, so the panel downloads
@@ -69,6 +70,8 @@ static const char *TAG = "ota";
 
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
+static char *s_offer;   /* a server's manifest url for the next person's check, taken once (OTA-24) */
+static volatile bool s_managed;   /* a server said it manages this panel: no store check this boot (OTA-24) */
 static bool s_watch;                /* the watch runs, and runs a manual check too */
 static void watch_kick(void);
 static volatile bool s_person_check, s_wake_check, s_check_now, s_forget_etag;   /* set before s_watch is notified */
@@ -916,9 +919,21 @@ static __attribute__((noinline)) manifest_t fetch_followed(const char *condition
                                                            size_t version_size, char *bin, size_t bin_size)
 {
     char followed[256];
-    manifest_url(followed, sizeof(followed));
+    char *offer = s_offer;
+    bool answered = s_origin_answered;   /* a server's origin is not the one this panel follows: it proves nothing to probation */
+    s_offer = NULL;
+    if (offer) {
+        strlcpy(followed, offer, sizeof(followed));
+        free(offer);
+    } else {
+        manifest_url(followed, sizeof(followed));
+    }
     manifest_t got = fetch_manifest(followed, condition, etag, version, version_size, bin, bin_size);
-    note_checked();
+    if (offer) {
+        s_origin_answered = answered;
+    } else {
+        note_checked();
+    }
     return got;
 }
 
@@ -963,6 +978,11 @@ static __attribute__((noinline)) void manual_check(void)
 {
     char version[48] = "", bin[320];
     manifest_t got;
+    if (s_managed && !s_offer) {   /* @req OTA-24 */
+        report(0, "updates come from this panel's server");
+        panel_ota_release();
+        return;
+    }
 #if PANEL_UPDATE_CHANNEL
     if (s_channel_ask >= 0) {
         got = channel_switch(version, sizeof(version), bin, sizeof(bin));
@@ -996,7 +1016,7 @@ static __attribute__((noinline)) ota_check_t watch_pass(ota_rhythm_t *rhythm)
     /* Wi-Fi first because it takes nothing back: the claim is what has to
      * be released again, so it is taken last and only once this pass is
      * actually going to use the partition. */
-    if (s_hold_asked || !panel_wifi_is_connected() || !panel_ota_claim()) {   /* a hold's TLS handshake would cost RAM it asked to save */
+    if (s_managed || s_hold_asked || !panel_wifi_is_connected() || !panel_ota_claim()) {   /* a managed panel asks its server only (OTA-24); a hold's TLS handshake would cost RAM it asked to save */
         return OTA_CHECK_SKIPPED;
     }
     if (s_forget_etag) {
@@ -1161,6 +1181,8 @@ static void start_claimed(panel_ota_cb_t progress)
         /* Nothing will run, so nothing will release it. A claim leaked here
          * would stop every later update on this boot, including the watch. */
         ESP_LOGE(TAG, "could not start the update task");
+        free(s_offer);   /* else the next store check would follow a server's offer */
+        s_offer = NULL;
         panel_ota_release();
         report(0, "could not start the update");
     }
@@ -1184,6 +1206,34 @@ void panel_ota_start(panel_ota_cb_t progress)
     s_channel_ask = -1;   /* @req OTA-18: a plain check never runs a switch whose task could not start */
 #endif
     start_claimed(progress);
+}
+
+/* @req OTA-24. A server's offer: one check of the signed manifest at `url`, made as a person's, storing nothing. Only an
+ * image that checks signatures takes one, since the signature, not the origin, says the bytes are ours. Any other word
+ * says the server manages the panel, an empty one that it no longer does; the store is asked again after that or a reboot. */
+const char *ctrl_update_offer(const char *url, panel_ota_cb_t progress)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for
+{
+#ifdef ESP_PLATFORM
+    size_t key_length = 0;
+    if (!plug_verify_image_key(&key_length)) return "this image checks no signature";   /* the word too: it could take no offer */
+#endif
+    if (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) {   /* the server's standing word, kept in RAM only */
+        s_managed = *url;
+        ESP_LOGI(TAG, "%s", s_managed ? "updates come from this panel's server" : "updates come from the store");
+        return NULL;
+    }
+    if (!panel_wifi_is_connected()) return "no network yet";
+    if (!panel_ota_claim()) return "an update is running";
+    s_offer = strdup(url);
+    if (!s_offer) {
+        panel_ota_release();
+        return "no memory";
+    }
+#if PANEL_UPDATE_CHANNEL
+    s_channel_ask = -1;
+#endif
+    start_claimed(progress);
+    return NULL;
 }
 
 #if PANEL_UPDATE_CHANNEL
