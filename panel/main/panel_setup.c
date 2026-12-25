@@ -693,9 +693,9 @@ static int field_refused(const char *what, const char *key)
 static bool not_a_field(const char *key)
 {
 #if PANEL_DEV_PYTHON
-    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "confirm", "devpy"};
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "confirm", "updates", "devpy"};
 #else
-    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "confirm"};
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "confirm", "updates"};
 #endif
     for (size_t other = 0; other < sizeof(OTHERS) / sizeof(OTHERS[0]); other++) {
         if (!strcmp(key, OTHERS[other])) {
@@ -1061,6 +1061,13 @@ static bool remote_wifi_refused(const char *args)
     return true;
 }
 
+/* A choice key with a word it does not take: said, and the line stores nothing. Always true. */
+static bool choice_refused(const char *key, const char *words)
+{
+    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s takes %s\",\"field\":\"%s\",\"note\":\"nothing was changed.\"}", key, words, key);
+    return true;
+}
+
 /* @req DEV-29. `confirm=` takes skip or ask; anything else is refused before the line stores. */
 static bool confirm_refused(const char *args)
 {
@@ -1068,9 +1075,15 @@ static bool confirm_refused(const char *args)
     if (!word || !strcmp(word, "skip") || !strcmp(word, "ask")) {
         return false;
     }
-    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"confirm takes skip or ask\",\"field\":\"confirm\","
-         "\"note\":\"nothing was changed.\"}");
-    return true;
+    return choice_refused("confirm", "skip or ask");
+}
+
+/* @req OTA-3. `updates=` names where updates come from (lumilang, server or off); anything else is refused before the line stores. */
+static bool updates_refused(const char *args)
+{
+    update_source_t source;
+    char *word = arg(args, "updates");
+    return word && !panel_ota_source_named(word, &source) && choice_refused("updates", "lumilang, server or off");
 }
 #if PANEL_DEV_PYTHON
 
@@ -1100,7 +1113,7 @@ static bool setup_dev_python(const char *args)
 }
 #endif
 
-/* `share=0|1` (@req HW-72), `fp=skipped` (HW-51's NVS fp/state) and `confirm=skip|ask` (DEV-29): choices, not the board's
+/* `share=0|1` (@req HW-72), `fp=skipped` (HW-51's NVS fp/state), `confirm=skip|ask` (DEV-29) and `updates=` (OTA-3): choices, not the board's
  * wiring; whether any came. confirm= is stored first, so the fields beside it are already under it. */
 static bool setup_choices(const char *args)
 {
@@ -1112,6 +1125,11 @@ static bool setup_choices(const char *args)
     char *confirm = arg(args, "confirm");
     if (confirm) {
         screen_confirm_skip(!strcmp(confirm, "skip"));
+        said = true;
+    }
+    update_source_t source;   /* @req OTA-3: updates_refused() checked the word */
+    if (panel_ota_source_named(arg(args, "updates"), &source)) {
+        panel_ota_source_set(source);
         said = true;
     }
     char *fingerprint = arg(args, "fp");
@@ -1131,8 +1149,8 @@ static bool setup_commit(panel_config_t *config, int field_count, const char *ar
     config->rotation = config->rotation < 0 ? config->rotation_mount : config->rotation;   /* @req HW-70: unsaid is as mounted */
     bool chosen = setup_choices(args);
     if (chosen && field_count == 0 && !arg(args, "ssid")) {
-        emit("{\"t\":\"setup\",\"stored\":true,\"share\":%s,\"confirm\":\"%s\",\"note\":\"saved; nothing about the board changed.\"}",
-             screen_confirm_sharing() ? "true" : "false", screen_confirm_skipping() ? "skip" : "ask");
+        emit("{\"t\":\"setup\",\"stored\":true,\"share\":%s,\"confirm\":\"%s\",\"updates\":\"%s\",\"note\":\"saved; nothing about the board changed.\"}",
+             screen_confirm_sharing() ? "true" : "false", screen_confirm_skipping() ? "skip" : "ask", panel_ota_source_name());
         return false;
     }
     return setup_store(field_count > 0 ? config : NULL, args, changed, live);
@@ -1258,7 +1276,7 @@ static void setup_line(char *args)
         setup_show();
         return;
     }
-    if (remote_wifi_refused(args) || confirm_refused(args) || !addressed_here(args)) {
+    if (remote_wifi_refused(args) || confirm_refused(args) || updates_refused(args) || !addressed_here(args)) {
         return;
     }
     panel_config_t *pair = malloc(2 * sizeof(*pair));   /* @req DEV-21: two configurations off the 6 KB task's stack */

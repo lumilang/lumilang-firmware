@@ -16,6 +16,19 @@ void panel_setup_mqtt_connected(void) {}
 const char *panel_confirm_firmware(void) { return s_firmware; }
 bool panel_ota_unconfirmed(void) { return s_unconfirmed; }
 void panel_ota_confirm(void) {}
+bool panel_ota_source_named(const char *name, update_source_t *source)
+{
+    static const char *const NAMES[] = {"lumilang", "server", "off"};
+    for (int index = 0; name && index < 3; index++) {
+        if (!strcmp(name, NAMES[index])) {
+            *source = (update_source_t) index;
+            return true;
+        }
+    }
+    return false;
+}
+void panel_ota_source_set(update_source_t source) { (void) source; }
+const char *panel_ota_source_name(void) { return "lumilang"; }
 void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
 void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 7, size); }
 #include "store_stubs.h"

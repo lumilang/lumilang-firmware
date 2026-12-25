@@ -5,6 +5,7 @@
  * @req OTA-13
  * @req OTA-1
  * @req OTA-18
+ * @req OTA-3
  *
  * What a panel will and will not follow.
  *
@@ -250,6 +251,18 @@ static void fw_urls(void)
     ok(!store_fw_url_ok("", why, sizeof(why)), "fw: empty refused");
 }
 
+/* The host a check resolves before it asks, so an offline panel logs one line, not esp-tls's four. @req OTA-3 */
+static void hosts(void)
+{
+    char host[16];
+    ok(store_url_host("https://pages.example:8443/f.json", host, sizeof host) && !strcmp(host, "pages.example")
+           && store_url_host("http://10.0.2.2/f", host, sizeof host) && !strcmp(host, "10.0.2.2"),
+       "host: the name or address alone, without port or path");
+    ok(!store_url_host("https://a-host-name-too-long.example/f", host, sizeof host) && !store_url_host("firmware/f.json", host, sizeof host)
+           && !store_url_host("https:///f.json", host, sizeof host) && !store_url_host("ftp://host/f", host, sizeof host),
+       "host: one that does not fit, none, or another scheme is false");
+}
+
 #if PANEL_UPDATE_CHANNEL
 /* The channel a Settings choice stores, and the manifest it names. @req OTA-18 */
 static void channel_words(void)
@@ -318,6 +331,7 @@ static void channel_order(void)
 int main(void)
 {
     fw_urls();
+    hosts();
     urls();
     sets();
     builds();

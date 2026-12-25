@@ -53,6 +53,10 @@ esp_err_t panel_store_follow(const char *url, char *why, size_t whyn)
     if (!store_url_ok(url, why, whyn)) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (panel_ota_source() != UPDATE_SOURCE_SITE) {   /* @req OTA-3: no pass would install it */
+        snprintf(why, whyn, "Settings has updates from: %s. Choose lumilang.ai first.", panel_ota_source_name());
+        return ESP_ERR_INVALID_STATE;
+    }
     nvs_handle_t h;
     esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
     if (err != ESP_OK) {

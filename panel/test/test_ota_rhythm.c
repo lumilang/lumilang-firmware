@@ -1,10 +1,12 @@
 /* @req OTA-3
  *
  * The unattended check's rhythm against a fake clock and a fake static page: the boot check, the hour, the
- * per-boot phase spread over 1,000 boots, the ETag answered by a 304, and the back-off while the page is down.
+ * per-boot phase spread over 1,000 boots, the ETag answered by a 304, the back-off while the page is down, and the
+ * passes that ask nothing: updates from the server or off, a managed panel, a hold.
  *
  *     cc -Wall -Wextra -Werror -o test_ota_rhythm test_ota_rhythm.c ../main/ota_rhythm.c -I../main
  */
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -159,6 +161,49 @@ static void backoff(void)
        "and its failures still count once it is kept");
 }
 
+/* watch_pass's gate and the wait after it, for `days` with no route at all: requests sent, the shortest gap between
+ * two, and the most sent in any one day after the first. */
+typedef struct {
+    uint32_t requests, shortest_gap, day_one, later_day_most;
+} offline_t;
+
+static offline_t offline_for(uint32_t days, bool from_site, bool managed, bool hold)
+{
+    offline_t seen = {.shortest_gap = UINT32_MAX};
+    uint32_t last = 0, per_day[32] = {0};
+    ota_rhythm_t rhythm;
+    ota_rhythm_begin(&rhythm, 7);
+    for (uint32_t now = OTA_RHYTHM_BOOT_SECONDS; now < days * 86400u;) {
+        ota_check_t outcome = OTA_CHECK_SKIPPED;
+        if (ota_rhythm_may_ask(from_site, false, managed, hold)) {   /* the route is down: every request fails */
+            if (seen.requests && now - last < seen.shortest_gap) seen.shortest_gap = now - last;
+            last = now;
+            seen.requests++;
+            per_day[now / 86400u]++;
+            outcome = OTA_CHECK_FAILED;
+        }
+        now += ota_rhythm_next(&rhythm, outcome, false);
+    }
+    seen.day_one = per_day[0];
+    for (uint32_t day = 1; day < days; day++) seen.later_day_most = per_day[day] > seen.later_day_most ? per_day[day] : seen.later_day_most;
+    return seen;
+}
+
+static void offline_stays_quiet(void)
+{
+    offline_t week = offline_for(7, true, false, false);
+    ok(week.day_one == 10, "a week with no route: the first day sends 10 requests");
+    ok(week.later_day_most <= 3, "and every later day at most 3, one per 8 hours");
+    ok(week.shortest_gap >= OTA_RHYTHM_RETRY_SECONDS, "no two requests are less than 2 minutes apart");
+    ok(week.requests <= 30, "a week sends at most 30 requests, not one a minute");
+    ok(offline_for(7, false, false, false).requests == 0, "with updates from the server or off, a week sends none");
+    ok(offline_for(7, true, true, false).requests == 0, "a panel its server manages sends none");
+    ok(offline_for(7, true, false, true).requests == 0, "a hold sends none");
+    ok(ota_rhythm_may_ask(true, false, false, false), "from the site, unmanaged and not held, the check asks");
+    ok(ota_rhythm_may_ask(false, true, false, false), "off with a person's own install to finish, it asks");
+    ok(!ota_rhythm_may_ask(false, true, true, false) && !ota_rhythm_may_ask(false, true, false, true), "but not while managed or held");
+}
+
 /* 1,000 boots with a generator standing in for esp_random(): the phases cover the hour, a sixth in each ten minutes. */
 static void phases_spread(void)
 {
@@ -188,6 +233,7 @@ int main(void)
     replies();
     remember_refuses();
     backoff();
+    offline_stays_quiet();
     phases_spread();
     printf("test_ota_rhythm: %d/%d passed\n", checks - fails, checks);
     return fails != 0;

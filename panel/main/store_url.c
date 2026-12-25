@@ -57,6 +57,17 @@ static bool under(const char *url, const char *origin)
     return strncmp(url, origin, strlen(origin)) == 0;
 }
 
+bool store_url_host(const char *url, char *out, size_t out_size)
+{
+    size_t scheme = !strncmp(url, "https://", 8) ? 8 : !strncmp(url, "http://", 7) ? 7 : 0;
+    const char *host = url + scheme;
+    size_t length = scheme ? strcspn(host, ":/?#") : 0;
+    if (!length || length >= out_size) return false;
+    memcpy(out, host, length);
+    out[length] = '\0';
+    return true;
+}
+
 bool store_url_ok(const char *url, char *why, size_t whyn)
 {
     if (!url_basics(url, PANEL_STORE_ORIGIN, why, whyn)) {

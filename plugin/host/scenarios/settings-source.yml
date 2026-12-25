@@ -1,0 +1,160 @@
+# @req OTA-3
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-source.yml --out /tmp/settings-source
+#
+# The Updates from row: lumilang.ai, server, off in turn. Only lumilang.ai asks the firmware site unattended, and
+# coming back to it follows the channel chosen before. Fetch counts run from boot; nothing answers here.
+
+scenario: settings-source
+title: Only updates from lumilang.ai ask the firmware site, and returning keeps the chosen channel
+
+panel:
+  size: 480x320        # where the documents in this tree fit - see first-run.yml
+  shape: rect
+  nav: buttons
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: true
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, samsung-tv]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: open-the-sheet
+    do: drag
+    x: 240
+    y: 2
+    dy: 150
+    expect:
+      open: launcher
+      resident: [set_source, set_channel]
+
+  - name: reach-the-channel
+    do: scroll_to
+    target: set_channel
+    expect:
+      text: {set_channelv: Development}
+
+  - name: choose-production
+    # The one fetch of this run before the end: Production's dry fetch.
+    do: tap
+    target: set_channel
+    serves: {stable: same}
+    after_ms: 3000
+    expect:
+      dispatched: [sys.channel]
+      channel: stable
+
+  - name: reach-the-source
+    do: scroll_to
+    target: set_source
+    expect:
+      text: {set_sourcev: lumilang.ai}
+
+  - name: from-the-server
+    do: tap
+    target: set_source
+    expect:
+      dispatched: [sys.source]
+      text: {set_sourcev: server}
+
+  - name: reach-the-channel-on-server
+    do: scroll_to
+    target: set_channel
+    expect:
+      text: {set_channelv: Production}
+
+  - name: a-switch-asks
+    do: tap
+    target: set_channel
+    expect:
+      resident: [set_channel_go]
+
+  - name: reach-the-confirm
+    do: scroll_to
+    target: set_channel_go
+    expect:
+      present: [set_channel_go]
+
+  - name: the-server-decides-the-firmware
+    # Refused with the reason; the channel stays for when lumilang.ai returns.
+    do: tap
+    target: set_channel_go
+    expect:
+      dispatched: [sys.channel_dev]
+      present: [set_channeln]
+      text: {set_channeln: updates come from this panel's server}
+      channel: stable
+
+  - name: back-to-the-source
+    do: scroll_to
+    target: set_source
+    expect:
+      text: {set_sourcev: server}
+
+  - name: an-hour-from-the-server
+    do: wait
+    ms: 3600000
+    expect:
+      ota: {fetches: 1, installs: 0}
+
+  - name: wake-the-glass
+    # An hour alone dimmed the panel: the first touch wakes it and presses nothing.
+    do: tap
+    target: set_source
+    expect:
+      dispatched: []
+
+  - name: reach-the-source-again
+    do: scroll_to
+    target: set_source
+    expect:
+      text: {set_sourcev: server}
+
+  - name: off
+    do: tap
+    target: set_source
+    expect:
+      dispatched: [sys.source]
+      text: {set_sourcev: "off"}
+
+  - name: an-hour-off
+    do: wait
+    ms: 3600000
+    expect:
+      ota: {fetches: 1, installs: 0}
+
+  - name: wake-the-glass-again
+    do: tap
+    target: set_source
+    expect:
+      dispatched: []
+
+  - name: reach-the-source-once-more
+    do: scroll_to
+    target: set_source
+    expect:
+      text: {set_sourcev: "off"}
+
+  - name: back-to-lumilang
+    # The channel chosen before is still the one followed.
+    do: tap
+    target: set_source
+    expect:
+      dispatched: [sys.source]
+      text: {set_sourcev: lumilang.ai}
+      channel: stable
+
+  - name: lumilang-asks-at-once
+    do: wait
+    ms: 60000
+    expect:
+      ota: {fetches: 2, installs: 0}

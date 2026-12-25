@@ -869,6 +869,38 @@
           },
           {
             "type": "button",
+            "id": "set_source",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.source"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Updates from",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "id": "set_sourcev",
+                    "text": "{source}",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
             "id": "set_channel",
             "hidden": "{!has(channel)}",
             "class": "row",

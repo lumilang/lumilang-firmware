@@ -54,6 +54,7 @@
 #ifdef ESP_PLATFORM
 #include "chainload.h"   /* chain_kept_floor(): the one read of NVS ota/floor, the loader's too */
 #include "plug_verify.h"
+#include "lwip/netdb.h"
 #endif
 
 static const char *TAG = "ota";
@@ -198,6 +199,48 @@ static void refusal_load(void)
 {
     if (!panel_nvs_text_get(OTA_SPACE, "refused", s_refused, sizeof s_refused)) s_refused[0] = 0;
 }
+
+/* @req OTA-3. Where updates come from: NVS ota/src, read once; absent is the firmware site. */
+static const char *const SOURCE_NAME[UPDATE_SOURCE_COUNT] = {"lumilang", "server", "off"};
+static int s_source = -1;
+
+bool panel_ota_source_named(const char *name, update_source_t *source)
+{
+    for (int index = 0; name && index < UPDATE_SOURCE_COUNT; index++) {
+        if (!strcmp(name, SOURCE_NAME[index])) {
+            *source = (update_source_t) index;
+            return true;
+        }
+    }
+    return false;
+}
+
+update_source_t panel_ota_source(void)
+{
+    if (s_source < 0) {
+        char name[10] = "";
+        update_source_t source = UPDATE_SOURCE_SITE;
+        panel_nvs_text_get(OTA_SPACE, "src", name, sizeof name);
+        panel_ota_source_named(name, &source);
+        s_source = source;
+    }
+    return (update_source_t) s_source;
+}
+
+const char *panel_ota_source_name(void) { return SOURCE_NAME[panel_ota_source()]; }
+
+void panel_ota_source_set(update_source_t source)
+{
+    s_source = source;
+    panel_nvs_text_set(OTA_SPACE, "src", SOURCE_NAME[source]);
+    panel_ota_channel_changed();
+}
+
+bool panel_ota_managed(void) { return s_managed; }
+
+static const char FROM_SERVER[] = "updates come from this panel's server";
+
+static bool from_server(void) { return s_managed || panel_ota_source() == UPDATE_SOURCE_SERVER; }
 
 /* True once `version` has had OTA_TRIES_MAX tries; cleared when an image confirms. With `count`, this install is one: once
  * its image is whole and about to boot, so a power cut from there, rollback included, has cost one. @req OTA-23 */
@@ -359,6 +402,14 @@ void panel_ota_leave_receive_only(void)
     ESP_LOGW(TAG, "no update to receive: restarting with every app");
     panel_restart_planned();
 }
+
+/* True when this boot was made to receive `version`. */
+static bool receives(const char *version)
+{
+    return panel_ota_receive_only() && !strncmp(s_receive.version, version, sizeof s_receive.version - 1);
+}
+#else
+static bool receives(const char *version) { (void) version; return false; }
 #endif
 
 int64_t panel_ota_seconds_since_check(void)
@@ -640,6 +691,20 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
 }
 
 typedef enum { MANIFEST_FAILED, MANIFEST_UNCHANGED, MANIFEST_NOTHING, MANIFEST_FOUND } manifest_t;
+
+/* @req OTA-3. False when `url` has no host or its host no address: with no internet a check ends here, before esp-tls
+ * logs four lines of its own at every attempt. The host tier's fake client has no resolver to ask. */
+static __attribute__((noinline)) bool host_answers(const char *url)   /* its buffer is off the stack before TLS */
+{
+    char host[128];
+    if (!store_url_host(url, host, sizeof host)) return false;
+#ifdef ESP_PLATFORM
+    struct addrinfo *found = NULL;
+    if (getaddrinfo(host, NULL, NULL, &found) != 0 || !found) return false;
+    freeaddrinfo(found);
+#endif
+    return true;
+}
 
 /* The reply's ETag into user_data, left empty when it would not fit. */
 static esp_err_t etag_seen(esp_http_client_event_t *event)
@@ -927,6 +992,7 @@ static __attribute__((noinline)) manifest_t fetch_followed(const char *condition
         free(offer);
     } else {
         manifest_url(followed, sizeof(followed));
+        if (!host_answers(followed)) return MANIFEST_FAILED;   /* @req OTA-3 */
     }
     manifest_t got = fetch_manifest(followed, condition, etag, version, version_size, bin, bin_size);
     if (offer) {
@@ -978,8 +1044,8 @@ static __attribute__((noinline)) void manual_check(void)
 {
     char version[48] = "", bin[320];
     manifest_t got;
-    if (s_managed && !s_offer) {   /* @req OTA-24 */
-        report(0, "updates come from this panel's server");
+    if (from_server() && !s_offer) {   /* @req OTA-24 @req OTA-3 */
+        report(0, FROM_SERVER);
         panel_ota_release();
         return;
     }
@@ -1010,13 +1076,27 @@ static void ota_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* @req OTA-3. Updates are off, but a person's own Check left an image to confirm (OTA-4) or to receive (OTA-23). */
+static bool off_unfinished(void)
+{
+    return panel_ota_source() == UPDATE_SOURCE_OFF && (panel_ota_unconfirmed() || panel_ota_receive_only());
+}
+
+/* Does an unattended pass install `version`? Never one already running, refused or held; with updates off only the one a
+ * person's Check asked for. @req OTA-3 */
+static bool installs(const char *version)
+{
+    return strcmp(version, panel_ota_running_version()) && strcmp(version, s_refused)
+           && (panel_ota_source() == UPDATE_SOURCE_SITE || receives(version)) && !holding(version);
+}
+
 /* One unattended pass. Its own frame, so a manual check run from the wait below does not stack on these buffers. */
 static __attribute__((noinline)) ota_check_t watch_pass(ota_rhythm_t *rhythm)
 {
     /* Wi-Fi first because it takes nothing back: the claim is what has to
      * be released again, so it is taken last and only once this pass is
      * actually going to use the partition. */
-    if (s_managed || s_hold_asked || !panel_wifi_is_connected() || !panel_ota_claim()) {   /* a managed panel asks its server only (OTA-24); a hold's TLS handshake would cost RAM it asked to save */
+    if (!ota_rhythm_may_ask(panel_ota_source() == UPDATE_SOURCE_SITE, off_unfinished(), s_managed, s_hold_asked) || !panel_wifi_is_connected() || !panel_ota_claim()) {   /* a hold's TLS handshake would cost RAM it asked to save */
         return OTA_CHECK_SKIPPED;
     }
     if (s_forget_etag) {
@@ -1035,8 +1115,7 @@ static __attribute__((noinline)) ota_check_t watch_pass(ota_rhythm_t *rhythm)
     if (rhythm->failures) {
         ESP_LOGI(TAG, "update page reachable again after %u attempts", (unsigned) rhythm->failures);
     }
-    bool install_now = got == MANIFEST_FOUND && strcmp(version, panel_ota_running_version())
-                       && strcmp(version, s_refused) && !holding(version);
+    bool install_now = got == MANIFEST_FOUND && installs(version);
     if (!install_now && got != MANIFEST_UNCHANGED) {
         ota_rhythm_remember(rhythm, etag);   /* only a nothing-to-install verdict may be repeated by a 304 */
     } else if (install_now) {
@@ -1148,7 +1227,7 @@ static void watch_job(void *unused)
     if (!power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
         ota_check_t outcome = watch_pass(&s_rhythm);
         wait_seconds = ota_rhythm_next(&s_rhythm, outcome, panel_ota_unconfirmed());
-        if (outcome != OTA_CHECK_SKIPPED) ESP_LOGI(TAG, "next manifest check in %u s", (unsigned) wait_seconds);
+        if (outcome == OTA_CHECK_REACHED) ESP_LOGI(TAG, "next manifest check in %u s", (unsigned) wait_seconds);
     }
     watch_arm(wait_seconds);
 }
@@ -1222,6 +1301,7 @@ const char *ctrl_update_offer(const char *url, panel_ota_cb_t progress)   // nam
         ESP_LOGI(TAG, "%s", s_managed ? "updates come from this panel's server" : "updates come from the store");
         return NULL;
     }
+    if (panel_ota_source() == UPDATE_SOURCE_OFF) return "updates are off on this panel";   /* @req OTA-3 */
     if (!panel_wifi_is_connected()) return "no network yet";
     if (!panel_ota_claim()) return "an update is running";
     s_offer = strdup(url);
@@ -1246,6 +1326,7 @@ static const char *channel_ask(const char *name, bool unpin)
     if (!store_channel_parse(name, &channel)) return "no such channel";
     if (nvs_named("url") && !unpin) return "pinned address";
     if (held()) return "hand build - held";
+    if (from_server()) return FROM_SERVER;   /* @req OTA-3: the switch would never run */
     if (channel == STORE_CHANNEL_DEV && panel_agent_control_taken()) return "an agent controls this panel";
     if (!panel_wifi_is_connected()) return "no network yet";
     if (!panel_ota_claim()) return "an update is running";

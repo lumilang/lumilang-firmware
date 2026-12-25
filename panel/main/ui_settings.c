@@ -59,6 +59,7 @@ static bool s_handed_off;
 #define VERB_RESTART    "sys.restart"
 #define VERB_NAVIGATION "sys.nav"
 #define VERB_OTA        "sys.ota_check"
+#define VERB_SOURCE     "sys.source"    /* @req OTA-3: lumilang.ai, server, off, in turn */
 #define VERB_FPS        "sys.fps"
 #define VERB_SLEEP      "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
 #define VERB_INTERVAL   "sys.checkin"
@@ -190,6 +191,13 @@ static void put_network_and_time(state_writer_t *writer)
     put_text(writer, "sntp", sntp);
 }
 
+/* @req OTA-3. The Updates from row: the stored source, "server decides" while a server manages the panel (OTA-24). */
+static const char *source_label(void)
+{
+    if (panel_ota_source() != UPDATE_SOURCE_SITE) return panel_ota_source_name();
+    return panel_ota_managed() ? "server decides" : "lumilang.ai";
+}
+
 /* The update check and what this image is. `held` beside the version while the watch holds it (OTA-5); the store's
  * origin without its scheme, cut in the middle where it is long, since host and channel sit at the two ends. */
 static void put_image(state_writer_t *writer)
@@ -200,6 +208,7 @@ static void put_image(state_writer_t *writer)
     else if (since < 0) snprintf(checked, sizeof checked, "never");
     else say_elapsed(checked, sizeof checked, since, " ago");
     put_text(writer, "update", checked);
+    put_text(writer, "source", source_label());
 
     const esp_app_desc_t *description = esp_app_get_description();
     char version[48];
@@ -324,7 +333,7 @@ static void put_rows(state_writer_t *writer)
 /* Every value the sheet shows, as one state; NULL with no memory for it. */
 static char *sheet_state(void)
 {
-    enum { STATE_ROOM = 1152 };   /* every value at its longest, the SSID escaped */
+    enum { STATE_ROOM = 1184 };   /* every value at its longest, the SSID escaped */
     state_writer_t writer = { .text = malloc(STATE_ROOM), .room = STATE_ROOM };
     if (!writer.text) return NULL;
     put(&writer, "{");
@@ -543,6 +552,11 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
          * not finished, and the row's `checking...` is read at the next open. */
         ESP_LOGI(TAG, "checking for an update from the settings sheet");
         panel_ota_start(NULL);
+        return true;
+    }
+    if (!strcmp(verb, VERB_SOURCE)) {
+        panel_ota_source_set((update_source_t) ((panel_ota_source() + 1) % UPDATE_SOURCE_COUNT));
+        patch_text("source", source_label());
         return true;
     }
     if (!strcmp(verb, VERB_NAVIGATION)) {

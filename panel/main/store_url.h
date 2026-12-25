@@ -39,6 +39,9 @@ bool store_url_ok(const char *url, char *why, size_t whyn);
 #endif
 #endif
 
+/* `url`'s host after an http or https scheme into `out`; false when it has none or it does not fit. @req OTA-3 */
+bool store_url_host(const char *url, char *out, size_t out_size);
+
 /* May a chain loader fetch an image from `url`? store_url_ok()'s rules, under
  * the store's origin or the firmware site's. @req OTA-13 */
 bool store_fw_url_ok(const char *url, char *why, size_t whyn);

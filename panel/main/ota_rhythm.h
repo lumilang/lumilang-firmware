@@ -45,6 +45,14 @@ ota_reply_t ota_rhythm_reply(int status, bool sent_condition);
 /* Keeps `etag` for the next check; NULL, empty, too long or carrying a control byte keeps none. */
 void ota_rhythm_remember(ota_rhythm_t *rhythm, const char *etag);
 
+/* May an unattended pass ask the page? Only while updates come from the firmware site, or are off with a person's own
+ * install to finish (`off_unfinished`: its image is unconfirmed, OTA-4, or this boot only receives it, OTA-23), and no
+ * server manages the panel (OTA-24) and no hold asked for quiet: else it is OTA_CHECK_SKIPPED and sends nothing. @req OTA-3 */
+static inline bool ota_rhythm_may_ask(bool from_site, bool off_unfinished, bool managed, bool hold)
+{
+    return (from_site || off_unfinished) && !managed && !hold;
+}
+
 /* Seconds until the next unattended check, after one that ended as `outcome`; `probation` (an unconfirmed image)
  * retries a failure every minute, since the image is kept only if the origin answers within OTA-4's deadline. */
 uint32_t ota_rhythm_next(ota_rhythm_t *rhythm, ota_check_t outcome, bool probation);

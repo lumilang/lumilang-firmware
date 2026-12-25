@@ -33,7 +33,7 @@ LUMILANG = re.compile(r"^@@LUMILANG (\{.*\})$", re.M)
 LAYERS = ("sys_settings", "sys_nav", "sys_gesture", "sys_console", "sys_fps")
 # What ui_settings.c sends the sheet with every row present: an absent key hides its row, so no state is the smallest sheet.
 SHEET_STATE = json.dumps(dict(network="home-wifi-5g", time="12:34 Wed 18 Nov", sntp="pool.ntp.org", update="checked 2 min ago",
-                              image="0.7.2", set="launcher", store="https://store.example", control="mqtt connected",
+                              source="server decides", image="0.7.2", set="launcher", store="https://store.example", control="mqtt connected",
                               navigation="gesture", bar=0, pill=0, fps="off", display_test=1, display_options=1,
                               sleep="after 5 min", checkin="every 30 min", level=80, light="auto"))
 BEST = 5
