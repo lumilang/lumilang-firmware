@@ -48,7 +48,7 @@ function makeFingerprint(env) {
   const button = (id, key, kind, params) => '<button class="' + (kind || 'btn') + '" id="' + id + '">' + tx(key, params) + '</button>';
   // @req WEB-58 @req WEB-59 - every step is drawn by the page's one card call: body, slot buttons and the run so far; a stopped run draws nothing more.
   function stepCard(name, body, parts = {}) {
-    const current = name === 'offer' ? null : trial.job || loop.current, tested = !!current && !!F.passedLine && F.passedLine.board === current.board;
+    const current = name === 'offer' ? null : trial.job || loop.current, tested = !!current && !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === current.board;
     if (!F.halted) env.step(name, body, Object.assign({summary: summaryHtml(current && (trial.job ? trial.job.name : nameOf(current.board)), tested, loop.said, esc, tx)}, parts));
   }
 
@@ -881,7 +881,7 @@ function makeFingerprint(env) {
     testCard('fpTest', '<p>' + (changed ? tx('repair.try', {settings: esc(changed)}) : tx('test.head')) + '</p>' + pinsDisclosure(pins, tx),
              {primary: button('testTry', 'consent.try'), secondary: changed ? undefined : button('testSkip', 'test.skip', 'btn ghost')});
     $('testTry').focus();
-    testButtons(changed ? {testTry: testDrive} : {testTry: testDrive, testSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped'}); testGoOn('skipped'); }});   // @req WEB-106 the test runs unless skipped
+    testButtons(changed ? {testTry: testDrive} : {testTry: testDrive, testSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped'}); testGoOn('test.cannot.going'); }});   // @req WEB-106 the test runs unless skipped
   }
 
   function testDrive() {
@@ -917,7 +917,7 @@ function makeFingerprint(env) {
     testCard('fpTouchTrial', '<p>' + tx('test.touch.head') + '</p>', {primary: button('touchTry', 'test.touch.try'), secondary: button('touchSkip', 'test.skip', 'btn ghost')});
     $('touchTry').focus();
     testButtons({touchTry: () => { env.waiting(false); runStep({kind: 'touch', commands: job.plan.lines.concat(command), after: seen => touchTrialRead(seen)}); },
-                 touchSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped', part: 'touch'}); testGoOn('touch.skipped'); }});
+                 touchSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped', part: 'touch'}); testGoOn('test.touch.going.skipped'); }});
   }
   function touchTrialRead(seen) {
     const job = trial.job, record = seen.filter(line => line.t === 'touch').pop() || null;
@@ -931,17 +931,17 @@ function makeFingerprint(env) {
     }
     const failed = !!record && record.outcome === 'failed';
     testCard('fpTouchTrialFailed', '<p>' + tx(failed ? 'test.touch.failed' : 'test.touch.cannot') + '</p>', {primary: button('touchTry', 'touch.retry'), secondary: button('touchSkip', 'test.skip', 'btn ghost')});
-    testButtons({touchTry: touchTrial, touchSkip: () => testGoOn(failed ? 'touch.failed' : 'touch.cannot')});
+    testButtons({touchTry: touchTrial, touchSkip: () => testGoOn(failed ? 'test.touch.going.failed' : 'test.touch.going.cannot')});
   }
   // The panel follows a board the test could not judge too (its own screen check comes after), on the owner's word; bootPanel starts only for a line recorded here.
   // @req WEB-109 - `unproven` names what the test did not establish, and only a falsy one is a pass: a skipped or failed touch run used to be
   // recorded as "The test passed", so a board whose touch does not work was written down as a tested, passing board.
   function testGoOn(unproven) {
-    const job = trial.job, going = unproven ? TEST_UNPROVEN_TEXT[unproven] : job.combined ? 'test.passed' : 'test.passed.second';
-    F.passedLine = {board: job.board, line: job.line};
+    const job = trial.job, going = unproven || (job.combined ? 'test.passed' : 'test.passed.second');
+    F.passedLine = {board: job.board, line: job.line, unproven: unproven || null};
     stopTest();
     stepCard('test', '<div id="fpTestPassed"><p>' + tx(going) + '</p></div>');
-    env.passedTest(unproven ? Object.assign({}, job, {untestable: unproven, going}) : job);
+    env.passedTest(unproven ? Object.assign({}, job, {going}) : job);
   }
 
   // The test did not run: no verdict on the board, so the card says so and the owner may go on (the cause class picks a text, probe text is never shown).
@@ -954,7 +954,7 @@ function makeFingerprint(env) {
     testCard('fpTestCannot', '<p>' + tx('test.cannot') + '</p><p class="hint">' + tx('test.cannot.' + cause) + '</p>',
       {head: tx('cards.test.cannot'), primary: askAgain ? again : goOn, secondary: askAgain ? goOn : button('testPicker', 'notrec.choose', 'btn ghost')});
     $(askAgain ? 'testAgain' : 'testGoOn').focus();
-    testButtons(Object.assign({testGoOn: () => testGoOn('untestable')}, askAgain ? {testAgain: testFromStart} : {testPicker: picker}));
+    testButtons(Object.assign({testGoOn: () => testGoOn('test.cannot.going')}, askAgain ? {testAgain: testFromStart} : {testPicker: picker}));
   }
 
   // The pictures again on the line the board was chosen with: every repair of this run is dropped first.
@@ -1037,7 +1037,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
@@ -1393,10 +1393,7 @@ const PICTURE_FAULTS = {
 // answer at all are facts about the person, not about the board. Scored as a fault they made the page say "The settings did not pass the test"
 // and stop the install, blaming the hardware for what the page does not know. A picture nobody could place, or too few fills named for the four
 // to be scored at all (COLOUR_SCORE_MIN), leaves the test with no verdict instead.
-const unsaid = answer => !answer || answer === 'unknown';
-// What each verdict testGoOn carries says on the card; a falsy verdict is the pass, and has no row here.
-const TEST_UNPROVEN_TEXT = {skipped: 'test.cannot.going', untestable: 'test.cannot.going', 'touch.skipped': 'test.touch.going.skipped',
-  'touch.failed': 'test.touch.going.failed', 'touch.cannot': 'test.touch.going.cannot'};
+const unsaid = answer => !answer || answer === 'unknown' || answer === 'other';   // `agreement`'s zero set: the answers that carry no evidence
 // @req WEB-106 - a ramp drawn inverted, mirrored, turned or with red and blue swapped looks wrong too: where the other pictures name a fault a
 // flag mends, "something looks wrong" on the stripes is that fault, which the flip mends and the test after it checks.
 function pictureFaults(lines, colourKinds) {
@@ -2588,6 +2585,14 @@ function sawTheChip(flasher, chip) {
   try { if (flasher.evidence && flasher.evidence.sawChip) flasher.evidence.sawChip(chip); } catch (nowhere) { /* the report keeps "unknown" rather than the write failing */ }
 }
 
+// @req WEB-109 - a loader that synced and named no chip has told the page nothing about this silicon, which is what the
+// unidentified error says; a nameless chip must not be compared with the board's and called the wrong one.
+function nameOfChip(loader) {
+  const named = loader.chip.CHIP_NAME;
+  if (!named) throw Object.assign(new Error('the loader named no chip'), {unidentified: true});
+  return named;
+}
+
 // A chip that synced but is no known one: 0.6 reads a null chip, 0.7 throws the unexpected chip id or magic.
 const UNIDENTIFIED = new RegExp('getChipDescription|unexpected chip (id|magic)', 'i');
 async function mainNamingUnknownChip(loader) {
@@ -2613,7 +2618,7 @@ async function romSession(flasher, choose, baud, slower) {
       flasher.log('step baud · ' + baud + ' baud');
       await bounded(flasher, 'baud', loader.changeBaud(), STEP_MS);
     }
-    const chip = loader.chip.CHIP_NAME;
+    const chip = nameOfChip(loader);
     flasher.log('step flash · chip ' + chip);
     sawTheChip(flasher, chip);
     const flash = measuredFlash(chip, await bounded(flasher, 'flash', loader.readFlashId(), STEP_MS), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
@@ -2652,7 +2657,6 @@ function boardFirst(flasher, chip, flash, psram, combinedFor, revision) {
 }
 async function firstFlash(flasher) {
   return romFlash(flasher, (chip, flash, psram, revision) => {
-    if (flasher.want && !chip) return {build: null, unnamedChip: true};   // @req WEB-109 - the loader synced and named no chip: an absent answer, not a contradicting one
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
     const combinedFor = directory => (flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb, directory, revision) : null);
     const picked = flasher.board && flash.mb ? boardFirst(flasher, chip, flash, psram, combinedFor, revision) : {combined: combinedFor(undefined)};
@@ -2685,7 +2689,6 @@ function boardBuild(classes, chip, mb, psram, stated, revision) {
 const classMatches = (flash, stated) => ({matched: !!(flash.mb && stated && stated.flashMb && flash.mb >= stated.flashMb), needMb: stated && stated.flashMb});
 async function boardFlash(flasher) {
   return romFlash(flasher, (chip, flash, psram, revision) => {
-    if (flasher.want && !chip) return {build: null, unnamedChip: true};   // as firstFlash: no name read is no verdict on the chip
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
     const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0], revision)
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip && revisionFits(candidate, revision)) || null;
