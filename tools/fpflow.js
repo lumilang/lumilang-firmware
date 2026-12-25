@@ -1020,7 +1020,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
@@ -1251,6 +1251,13 @@ function lineOriented(line, wiring) {
   const words = line.split(' ').filter(word => !/^(?:swap_xy|mirror_x|mirror_y)=/.test(word));
   return words.concat('swap_xy=' + wiring[0], 'mirror_x=' + wiring[1], 'mirror_y=' + wiring[2]).join(' ');
 }
+// @req WEB-24 @req WEB-61 @req HW-107 - what a probe test settled about a board, as the words of its setup line the test did
+// not itself write: the orientation words a repair flips, the touch flips and SPI touch pins a passing tap run writes in, the
+// `mac=` the panel alone is addressed with, the page's own `borrow=1`, and the order the words happen to stand in. Compared as
+// whole strings, a board whose passing taps corrected its touch keys could not be recognised as the board that passed, so
+// `boot panel` refused it with a log line nobody reads and the install planned the same pictures for the person again.
+const TESTED_SETTLED = new RegExp('^(?:swap_xy|mirror_x|mirror_y|tswap_xy|tmirror_x|tmirror_y|tsda|tscl|tctrl|tcs|tmiso|mac|borrow)=');
+const testedAs = line => String(line || '').split(' ').filter(word => word && !TESTED_SETTLED.test(word)).sort().join(' ');
 // How the sample letter F looks in a shape, as the CSS matrix that draws it: x' = a x + c y, y' = b x + d y.
 const orientMatrix = turn => (turn[0] ? [0, turn[2] ? -1 : 1, turn[1] ? -1 : 1, 0] : [turn[1] ? -1 : 1, 0, 0, turn[2] ? -1 : 1]);
 const orientGlyph = turn => '<span class="fporient" style="display:inline-block;transform:matrix(' + orientMatrix(turn).join(',') + ',0,0)">F</span> ';
@@ -2549,6 +2556,13 @@ async function writeImage(flasher, loader, fileArray, picked, note, eraseAll) {
   try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
 }
 
+// The chip handed to the page's own state the moment the loader names it, as `sawMac` hands back the MAC: without it a run
+// that ended before the write reported "chip unknown" beside its own log line naming the chip. A keeper with nowhere to put
+// it never breaks the write.
+function sawTheChip(flasher, chip) {
+  try { if (flasher.evidence && flasher.evidence.sawChip) flasher.evidence.sawChip(chip); } catch (nowhere) { /* the report keeps "unknown" rather than the write failing */ }
+}
+
 // A chip that synced but is no known one: 0.6 reads a null chip, 0.7 throws the unexpected chip id or magic.
 const UNIDENTIFIED = new RegExp('getChipDescription|unexpected chip (id|magic)', 'i');
 async function mainNamingUnknownChip(loader) {
@@ -2576,6 +2590,7 @@ async function romSession(flasher, choose, baud, slower) {
     }
     const chip = loader.chip.CHIP_NAME;
     flasher.log('step flash · chip ' + chip);
+    sawTheChip(flasher, chip);
     const flash = measuredFlash(chip, await bounded(flasher, 'flash', loader.readFlashId(), STEP_MS), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), revision = await measuredRevision(loader, flasher.log), {board} = await collectEvidence(loader, flasher, chip);   // @req WEB-102 - read-only, before any choice of image
     const picked = Object.assign({chip, flash, psram, revision, baud}, choose(chip, flash, psram, revision));

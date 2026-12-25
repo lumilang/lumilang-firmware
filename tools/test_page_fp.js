@@ -199,7 +199,7 @@ scenario('picture right, touch wrong turns the test into the digits; nothing usa
 function orientationFunctions() {
   const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
   const part = source.slice(source.indexOf('// @req WEB-91. A picture'), source.indexOf('function orientCardHtml'));
-  return new Function(part + '; return {ORIENT_SHAPES, orientCorrected, orientationOf, orientWiringOf, orientWord, lineOriented, orientMatrix};')();
+  return new Function(part + '; return {ORIENT_SHAPES, orientCorrected, orientationOf, orientWiringOf, orientWord, lineOriented, testedAs, orientMatrix};')();
 }
 // ESP-IDF's rgb_lcd_rotation_sw.h on a square: where a point lands for a wiring [swap, mirror x, mirror y] (the swap first).
 const drawn = (wiring, [x, y], size) => { const [column, row] = wiring[0] ? [y, x] : [x, y]; return [wiring[1] ? size - 1 - column : column, wiring[2] ? size - 1 - row : row]; };
@@ -240,7 +240,18 @@ scenario('a line with a shown rotation: the shape is undone on the picture as it
 scenario('a width and a height are read whole, so a panel that is not square is told from one that is (WEB-91)', async function orientSquare() {
   const {orientWord, lineOriented} = orientationFunctions();
   check(orientWord('id=x w=480 h=320 swap_xy=0', 'w') === 480 && orientWord('id=x w=480 h=320', 'h') === 320, 'w and h are read whole');
-  check(lineOriented('id=x w=1 swap_xy=1 mirror_x=1', [0, 0, 0]) === lineOriented('id=x w=1', [0, 0, 0]), 'the gate compares a line without its orientation words');
+  check(lineOriented('id=x w=1 swap_xy=1 mirror_x=1', [0, 0, 0]) === lineOriented('id=x w=1', [0, 0, 0]), 'a repair rewrites a line without its old orientation words');
+});
+
+// @req HW-107 @req WEB-61 - the gate that recognises the board a test passed, read from the page's source: it is blind to
+// every word the test itself settles, so a pass survives the keys the passing taps write into the line.
+scenario('the pass gate is blind to what the test settles and to word order, and sees a real difference (HW-107, WEB-61)', async function passGate() {
+  const {testedAs} = orientationFunctions();
+  const plain = 'id=x w=480 h=480 drv=st7701';
+  check(testedAs(plain + ' tmirror_x=1 tswap_xy=0') === testedAs(plain), 'the touch keys a passing tap run writes are not a difference');
+  check(testedAs(plain + ' tcs=10 tsda=11 mac=aabbcc borrow=1 swap_xy=1') === testedAs(plain), 'nor the SPI touch pins, the MAC, borrow=1 or an orientation repair');
+  check(testedAs('w=480 id=x drv=st7701 h=480') === testedAs(plain), 'and the order the words stand in is none either');
+  check(testedAs(plain + ' bl=2') !== testedAs(plain) && testedAs('id=y w=480 h=480 drv=st7701') !== testedAs(plain), 'a board or a pin that really differs still differs');
 });
 
 scenario('the screen check names the text mirrored: the corrected line is sent, asked again, at most three times, each in Details (WEB-91)', async function orientFlow() {
