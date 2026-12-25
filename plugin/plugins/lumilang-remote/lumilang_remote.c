@@ -107,19 +107,28 @@ static size_t s_next_bytes;
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
 #define CAM_SLOTS 4
+#define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
+#define CAMERA_AREA_MAX (1024u * 1024u)
+_Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
+               "camera_url() halves an oversized box once");
+/* The frame format asked for: raw (one LVGL RGB565 binary) until cam_fetch decodes jpeg, then jpeg only where
+ * CONFIG_SOC_JPEG_DECODE_SUPPORTED (image_decode's codec). */
+#define CAMERA_FORMAT "raw"
+#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=" CAMERA_FORMAT
 
 typedef struct {
     uint32_t slot;
     int64_t due_ms, done_ms;
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
-    bool changed;   /* the link changed since the last fetch was submitted */
-    uint32_t barred;   /* the hash of the link last refused for its address, reported once */
+    uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
+    bool changed;   /* the link or the box changed since the last fetch was submitted */
+    uint32_t barred;   /* the hash of the link last refused for its address or its query, reported once */
     char etag[72];
 } cam_t;
 static cam_t s_cam[CAM_SLOTS];   /* UI task */
 static struct {
     unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
-    unsigned barred;     /* fetches refused for their address, since boot */
+    unsigned barred;     /* fetches refused for their address or their query, since boot */
     int64_t report_ms;
     bool over;           /* more linked images on the glass than CAM_SLOTS, reported once */
 } s_cam_log;
@@ -127,7 +136,7 @@ static struct {
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
  * is the frame on the glass, written in place when a second will not fit. */
 typedef struct {
-    uint32_t slot;
+    uint32_t slot, box;
     cap_https_meta_t meta;
     char inm[72];
     uint8_t *buf, *lent;
@@ -138,7 +147,7 @@ typedef struct {
 
 /* What the job hands back; `buf` is the renderer's until put or abandoned. */
 typedef struct {
-    uint32_t slot;
+    uint32_t slot, box;
     int status;
     esp_err_t err;
     uint8_t *buf, *lent;
@@ -1006,8 +1015,10 @@ static void cam_fetch(void *arg)
     j->meta.address = address[0] ? address : NULL;   /* the checked address: no second DNS answer */
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
-    cam_done_t done = { .slot = j->slot, .status = j->meta.status, .err = outcome, .buf = j->buf, .lent = j->lent,
-                        .len = j->len, .expect = j->meta.length, .refused = j->refused, .barred = barred };
+    if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
+    cam_done_t done = { .slot = j->slot, .box = j->box, .status = j->meta.status, .err = outcome, .buf = j->buf,
+                        .lent = j->lent, .len = j->len, .expect = j->meta.length, .refused = j->refused,
+                        .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
     if (!plug_publish(&done, sizeof done)) {
         plug_image_abandon(j->buf);
@@ -1043,11 +1054,23 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
                  s_cam_log.barred);
         if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
         if (c) c->barred = c->src;
+        if (c && d->status == 400) c->due_ms = soonest + CAM_NO_ROOM_MS;   /* the same ask gets the same 400 */
         return;
     }
     if (!d->refused) return;
     if (c) c->due_ms = soonest + CAM_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
+}
+
+/* A whole frame to the renderer: drawn, its ETag kept for the box it was asked for, or refused and reported. */
+static void camera_draw(const cam_done_t *done, cam_t *camera)
+{
+    if (plug_image_put(done->slot, done->buf, done->len)) {
+        if (done->box == camera->box) memcpy(camera->etag, done->etag, sizeof camera->etag);   /* not another size's */
+        return;
+    }
+    if (done->buf == done->lent) camera->etag[0] = '\0';   /* the frame it was written into is gone */
+    refuse("image", "header", done->len);
 }
 
 /* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
@@ -1063,12 +1086,7 @@ static void cam_took(const cam_done_t *d)
         cam_missed(d, c, soonest);
         return;
     }
-    if (plug_image_put(d->slot, d->buf, d->len)) {
-        memcpy(c->etag, d->etag, sizeof c->etag);
-        return;
-    }
-    if (d->buf == d->lent) c->etag[0] = '\0';   /* the frame it was written into is gone */
-    refuse("image", "header", d->len);
+    camera_draw(d, c);
 }
 
 static uint32_t cam_hash(const char *s)
@@ -1095,35 +1113,54 @@ static size_t cam_forget(void)
     return wanted;
 }
 
-/* A link that changed (a new view, a rotation) is due CAM_CHANGE_GAP_MS after
- * the slot's last fetch, not at the pace; still revalidated with the slot's
- * ETag, so a rotation costs a 304. One that has to wait for an earlier fetch
- * is folded into the next and counted. */
-static void cam_note_link(cam_t *c, const char *src, int64_t now)
+/* A link or a drawn box that changed (a new view, a rotation, a layout) is due
+ * CAM_CHANGE_GAP_MS after the slot's last fetch, not at the pace. A new link is
+ * still revalidated with the slot's ETag, so a token rotation costs a 304; a new
+ * box asks for a new size, so its ETag goes. One that has to wait for an earlier
+ * fetch is folded into the next and counted. @req PLG-95 */
+static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64_t now)
 {
-    uint32_t h = cam_hash(src);
-    if (c->src && h != c->src) {
-        int64_t due = c->done_ms + CAM_CHANGE_GAP_MS;
+    uint32_t link = cam_hash(want->src), box = (uint32_t) want->w << 16 | want->h;
+    bool resized = camera->src && box != camera->box;
+    if (resized) camera->etag[0] = '\0';
+    if (resized || (camera->src && link != camera->src)) {
+        int64_t due = camera->done_ms + CAM_CHANGE_GAP_MS;
         if (now < due || plug_working()) s_cam_log.folded++;
-        if (c->due_ms > due) c->due_ms = due;
-        c->changed = true;
+        if (camera->due_ms > due) camera->due_ms = due;
+        camera->changed = true;
     }
-    c->src = h;
+    camera->src = link;
+    camera->box = box;
+}
+
+/* `want`'s link with the size and format asked for: the drawn box, each side 1..CAMERA_SIDE_MAX and at most
+ * CAMERA_AREA_MAX pixels. @req PLG-95 */
+static void camera_url(char *url, size_t room, const plug_image_want_t *want)
+{
+    unsigned width = want->w ? want->w : 1, height = want->h ? want->h : 1;
+    if (width > CAMERA_SIDE_MAX) width = CAMERA_SIDE_MAX;
+    if (height > CAMERA_SIDE_MAX) height = CAMERA_SIDE_MAX;
+    if (width * height > CAMERA_AREA_MAX) {   /* both sides over 512: halved, the aspect kept */
+        width /= 2;
+        height /= 2;
+    }
+    char joint = strchr(want->src, '?') ? '&' : '?';
+    snprintf(url, room, "%s%cw=%u&h=%u&fmt=" CAMERA_FORMAT, want->src, joint, width, height);
 }
 
 static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
 {
-    size_t len = strlen(w->src) + 1;
-    cam_job_t *j = plug_heap_room(sizeof *j + len) ? malloc(sizeof *j + len) : NULL;
-    if (!j) return;
-    *j = (cam_job_t) { .slot = w->slot };
-    j->lent = plug_image_lend(w->slot, &j->lent_len);
-    memcpy(j->url, w->src, len);
-    memcpy(j->inm, c->etag, sizeof j->inm);
-    j->meta.if_none_match = j->inm[0] ? j->inm : NULL;
-    if (!plug_submit(cam_fetch, j)) {
-        plug_image_abandon(j->lent);
-        free(j);
+    size_t room = strlen(w->src) + CAMERA_QUERY_ROOM;
+    cam_job_t *job = plug_heap_room(sizeof *job + room) ? malloc(sizeof *job + room) : NULL;
+    if (!job) return;
+    *job = (cam_job_t) { .slot = w->slot, .box = c->box };
+    job->lent = plug_image_lend(w->slot, &job->lent_len);
+    camera_url(job->url, room, w);
+    memcpy(job->inm, c->etag, sizeof job->inm);
+    job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
+    if (!plug_submit(cam_fetch, job)) {
+        plug_image_abandon(job->lent);
+        free(job);
         return;
     }
     c->due_ms = now + (w->full ? CAM_PACE_FULL_MS : CAM_PACE_TILE_MS);
@@ -1166,7 +1203,7 @@ static void cam_tick(void)
         cam_t *c = cam_of(w.slot, true);
         if (!c) over = true;
         else {
-            cam_note_link(c, w.src, now);
+            camera_note_link(c, &w, now);
             if (idle && now >= c->due_ms && !plug_working()) cam_submit(c, &w, now);
         }
     }

@@ -12,8 +12,11 @@ toggle by flipping the state with a live patch. Swipes page left and right.
 
 --camera adds an image bound to a camera link and serves its frames the way
 lumilang-ha does (one LVGL RGB565 image, strong ETag, 304 on a match,
-410 for an expired link), rotating the link every 60 s; each request and the
-200/304 tally are printed. --still serves the same frame every time.
+410 for an expired link), rotating the link every 60 s; each request, the
+size and format it asked for and the 200/304 tally are printed. A request's
+w and h (1..2048, at most 1,048,576 pixels) size the frame, the camera's own
+WxH fitted inside them; fmt=jpeg and a bad w, h or fmt get a 400 with the
+reason. --still serves the same frame every time.
 
 --doc serves that document instead (an example's `<name>.lumi.json`, a `use`
 already inlined), with --state's state, and prints what the panel reports.
@@ -37,6 +40,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mcp"))
 import mqtt  # noqa: E402
@@ -84,7 +88,7 @@ class Camera:
         self.links: dict[str, float] = {}
         self.n = 0
         self.started = time.monotonic()
-        self.tally = {"200": 0, "304": 0, "410": 0, "404": 0, "bytes": 0}
+        self.tally = {"200": 0, "304": 0, "400": 0, "410": 0, "404": 0, "bytes": 0}
         self.lock = threading.Lock()
 
     def link(self) -> str:
@@ -93,27 +97,46 @@ class Camera:
             self.links[token] = time.monotonic() + 120
         return token
 
-    def frame(self) -> bytes:
+    def frame(self, width: int, height: int) -> bytes:
         self.n += 0 if self.still else 1
-        band = self.n % self.h
-        rows = [struct.pack("<H", 0xF800 if y == band else 0x001F) * self.w for y in range(self.h)]
-        return struct.pack("<BBHHHHH", 0x19, 0x12, 0, self.w, self.h, self.w * 2, 0) + b"".join(rows)
+        band = self.n % height
+        rows = [struct.pack("<H", 0xF800 if y == band else 0x001F) * width for y in range(height)]
+        return struct.pack("<BBHHHHH", 0x19, 0x12, 0, width, height, width * 2, 0) + b"".join(rows)
+
+    def size_for(self, query: str) -> tuple[int, int] | str:
+        """The frame's size for a request's query, the camera's own fitted inside w x h; a str is a 400's reason."""
+        asked = {key: values[-1] for key, values in parse_qs(query).items()}
+        if not {"w", "h", "fmt"} & asked.keys():
+            return self.w, self.h
+        if asked.get("fmt", "raw") != "raw":
+            return f"fmt {asked.get('fmt')!r} is not served here: raw only"
+        try:
+            width, height = int(asked["w"]), int(asked["h"])
+        except (KeyError, ValueError):
+            return "w and h are whole numbers"
+        if not (1 <= width <= 2048 and 1 <= height <= 2048 and width * height <= 1 << 20):
+            return "w and h are 1..2048 and at most 1048576 pixels"
+        scale = min(width / self.w, height / self.h, 1.0)
+        return max(1, int(self.w * scale)), max(1, int(self.h * scale))
 
 
 def camera_handler(cam: Camera):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             t0 = time.monotonic()
-            token = self.path.rsplit("/", 1)[-1]
+            path, _, query = self.path.partition("?")
+            token = path.rsplit("/", 1)[-1]
+            size = cam.size_for(query)
             with cam.lock:
                 until = cam.links.get(token)
-            if until is None or until < t0:
+            if isinstance(size, str):
+                code = 400
+                self.refuse(code, size)
+            elif until is None or until < t0:
                 code = 410 if until else 404
-                self.send_response(code)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                self.refuse(code)
             else:
-                body = cam.frame()
+                body = cam.frame(*size)
                 etag = '"' + hashlib.sha256(body).hexdigest() + '"'
                 code = 304 if self.headers.get("If-None-Match") == etag else 200
                 self.send_response(code)
@@ -125,8 +148,17 @@ def camera_handler(cam: Camera):
                     self.wfile.write(body)
                     cam.tally["bytes"] += len(body)
             cam.tally[str(code)] += 1
-            print(f"camera: +{t0 - cam.started:.2f} s {code} in {(time.monotonic() - t0) * 1000:.0f} ms {cam.tally}",
+            print(f"camera: +{t0 - cam.started:.2f} s ?{query} {code} in {(time.monotonic() - t0) * 1000:.0f} ms {cam.tally}",
                   flush=True)
+
+        def refuse(self, code: int, reason: str = "") -> None:
+            body = reason.encode()
+            self.send_response(code)
+            if body:
+                self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, *_a):
             pass

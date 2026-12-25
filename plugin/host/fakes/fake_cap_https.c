@@ -70,6 +70,7 @@ static rule_t s_rule[MAX_RULES];
 static int    s_nrules;
 
 static char   s_url[MAX_CALLS][256];
+static char   s_last_url[256];   /* the last call's, past MAX_CALLS too */
 static int    s_ncalls;
 static char   s_method[8];
 static char   s_ctype[64];
@@ -90,6 +91,14 @@ static size_t s_stream_chunk;
 const char *cap_https_why(void)
 {
     return s_why;
+}
+
+/* One call counted, its URL kept. */
+static void record_call(const char *url)
+{
+    snprintf(s_last_url, sizeof s_last_url, "%s", url ? url : "");
+    if (s_ncalls < MAX_CALLS) memcpy(s_url[s_ncalls], s_last_url, sizeof s_last_url);
+    s_ncalls++;
 }
 
 static void drop_rules(void)
@@ -146,10 +155,9 @@ static esp_err_t cut_short(size_t got, size_t whole)
     return ESP_FAIL;
 }
 
-/* The whole of the transaction, shared by GET and POST because the real
- * capability shares run() between them. */
-static esp_err_t transact(const char *method, const char *url,
-                          char *buf, size_t cap, size_t *out_len)
+/* What every call does before its answer: the stack checked, the call counted, its rule found or its failure
+ * returned. */
+static esp_err_t open_call(const char *method, const char *url, rule_t **rule)
 {
     /* First, exactly as the real one does: no stack, no request - and the
      * answer is the one cap_tcp_up() gave, not ESP_FAIL. Flattening it was
@@ -164,12 +172,9 @@ static esp_err_t transact(const char *method, const char *url,
         return up;
     }
     snprintf(s_method, sizeof(s_method), "%s", method);
-    if (s_ncalls < MAX_CALLS) {
-        snprintf(s_url[s_ncalls], sizeof(s_url[0]), "%s", url ? url : "");
-    }
-    s_ncalls++;
+    record_call(url);
 
-    rule_t *r = find(url);
+    rule_t *r = *rule = find(url);
     if (!r) {
         /* Nothing programmed. The real capability would try to connect, fail,
          * and then probe the host over plain TCP to find out how far it got;
@@ -188,6 +193,19 @@ static esp_err_t transact(const char *method, const char *url,
          * content the device would have measured. */
         snprintf(s_why, sizeof(s_why), "%s", r->why);
         return r->err;
+    }
+    return ESP_OK;
+}
+
+/* The whole of the transaction, shared by GET and POST because the real
+ * capability shares run() between them. */
+static esp_err_t transact(const char *method, const char *url,
+                          char *buf, size_t cap, size_t *out_len)
+{
+    rule_t *r;
+    esp_err_t opened = open_call(method, url, &r);
+    if (opened != ESP_OK) {
+        return opened;
     }
     if (r->len + 1 > cap) {
         /* `len >= cap` in the real one, written the same way round: a body of
@@ -234,28 +252,10 @@ static bool meta_wants_body(const rule_t *r, cap_https_meta_t *meta)
 static esp_err_t transact_stream(const char *method, const char *url,
                                  cap_https_meta_t *meta, cap_https_sink_t sink, void *ctx)
 {
-    s_why[0] = '\0';
-    esp_err_t up = cap_tcp_up();
-    if (up != ESP_OK) {
-        snprintf(s_why, sizeof(s_why), "%s",
-                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
-                                             : "the IP stack would not start");
-        return up;
-    }
-    snprintf(s_method, sizeof(s_method), "%s", method);
-    if (s_ncalls < MAX_CALLS) {
-        snprintf(s_url[s_ncalls], sizeof(s_url[0]), "%s", url ? url : "");
-    }
-    s_ncalls++;
-
-    rule_t *r = find(url);
-    if (!r) {
-        snprintf(s_why, sizeof(s_why), "no tcp to host, errno 113");
-        return CAP_HTTPS_ERR_NO_CONNECTION;
-    }
-    if (r->err != ESP_OK) {
-        snprintf(s_why, sizeof(s_why), "%s", r->why);
-        return r->err;
+    rule_t *r;
+    esp_err_t opened = open_call(method, url, &r);
+    if (opened != ESP_OK) {
+        return opened;
     }
     if (!meta_wants_body(r, meta)) {
         return ESP_OK;
@@ -478,8 +478,7 @@ const char *fake_https_url_at(int i)
 
 const char *fake_https_last_url(void)
 {
-    int i = (s_ncalls < MAX_CALLS ? s_ncalls : MAX_CALLS) - 1;
-    return i >= 0 ? s_url[i] : NULL;
+    return s_ncalls ? s_last_url : NULL;
 }
 
 const char *fake_https_last_method(void) { return s_method[0] ? s_method : NULL; }
@@ -555,10 +554,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
         return up;
     }
     snprintf(s_method, sizeof(s_method), "%s", request->method);
-    if (s_ncalls < MAX_CALLS) {
-        snprintf(s_url[s_ncalls], sizeof(s_url[0]), "%s", request->url);
-    }
-    s_ncalls++;
+    record_call(request->url);
     s_headers[0] = '\0';
     for (size_t row = 0; row < request->header_count; row++) {
         size_t used = strlen(s_headers);

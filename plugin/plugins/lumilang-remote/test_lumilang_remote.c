@@ -234,6 +234,7 @@ static int s_loans, s_most_loans;   /* fetches holding it now, and the most at o
 static bool s_worker_ends_next;  /* the worker, on its own core, ends its job inside the next want() */
 
 static size_t s_slots_n = 1;     /* linked images on the glass: s_slot, s_slot + 1, ... */
+static uint16_t s_box_width = 480, s_box_height = 320;   /* their drawn box */
 
 static bool t_want(size_t i, plug_image_want_t *out)
 {
@@ -242,7 +243,8 @@ static bool t_want(size_t i, plug_image_want_t *out)
         hp_pump();
     }
     if (i >= s_slots_n || !s_slot) return false;
-    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = 480, .h = 320, .full = true };
+    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = s_box_width, .h = s_box_height,
+                                 .full = true };
     return true;
 }
 static void *t_begin(size_t n) { return n <= s_room ? malloc(n) : NULL; }
@@ -374,6 +376,89 @@ static void lent_frames_come_back(void)
     hp_tick();
 }
 
+/* The URL a box asks for, ended by the format this build decodes. */
+static bool asked_for(const char *query)
+{
+    char want[64];
+    snprintf(want, sizeof want, "%sfmt=raw", query);
+    const char *url = fake_https_last_url(), *at = strstr(url, want);
+    return at && !at[strlen(want)];
+}
+
+/* A link is asked for at its drawn box's size, in bounds, in the format the build decodes; a new box is fetched soon
+ * and never with another size's ETag; a 400 keeps the frame on the glass, is reported once a link and asked again after a minute; a smaller frame
+ * is put. @req PLG-95 */
+static void camera_sizes(void)
+{
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 48 * 32 * 2);
+    fake_https_etag("\"small\"");
+    s_slot = 11;
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok5";
+    int puts = s_puts;
+    fetch_round(0);
+    hp_check(asked_for("/tok5?w=480&h=320&"), "a link is asked for at its 480x320 box (was %s)", fake_https_last_url());
+    hp_eq_int(s_puts, puts + 1, "a frame smaller than the box is put");
+    hp_eq_int((long) s_put_len, 12 + 48 * 32 * 2, "whole");
+    fetch_round(4000);
+    hp_eq_str(fake_https_last_header(), "If-None-Match: \"small\"", "the same box revalidates with its ETag");
+
+    int fetches = fake_https_call_count();
+    s_box_width = 320;
+    s_box_height = 480;
+    fetch_round(300);
+    hp_eq_int(fake_https_call_count(), fetches + 1, "a rotated box is asked for inside the pace");
+    hp_check(asked_for("?w=320&h=480&"), "at its new size (was %s)", fake_https_last_url());
+    hp_check(!fake_https_last_header(), "with no If-None-Match from the other size");
+
+    fake_https_etag("\"tall\"");   /* a new frame: the fetch below is a 200 bringing its ETag */
+    hp_advance_ms(4000);
+    hp_tick();                      /* asked for at 320x480; the worker has not run it */
+    s_box_width = 480;
+    s_box_height = 320;
+    hp_tick();
+    hp_settle(1000);
+    hp_tick();                      /* the 320x480 answer comes back after the box changed */
+    fetch_round(300);
+    hp_check(asked_for("?w=480&h=320&"), "a box that changed mid-fetch is asked for again (was %s)", fake_https_last_url());
+    hp_check(!fake_https_last_header(), "without the ETag the old size's answer brought");
+
+    static const struct { uint16_t width, height; const char *query; } bounds[] = {
+        { 4000, 100, "?w=2048&h=100&" }, { 2048, 2048, "?w=1024&h=1024&" }, { 1100, 1000, "?w=550&h=500&" },
+        { 0, 0, "?w=1&h=1&" },
+    };
+    for (size_t row = 0; row < sizeof bounds / sizeof bounds[0]; row++) {
+        s_box_width = bounds[row].width;
+        s_box_height = bounds[row].height;
+        fetch_round(300);
+        hp_check(asked_for(bounds[row].query), "a %ux%u box is asked for in bounds as %s (was %s)",
+                 bounds[row].width, bounds[row].height, bounds[row].query, fake_https_last_url());
+    }
+    s_box_width = 480;
+    s_box_height = 320;
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok6?v=1";
+    fetch_round(300);
+    hp_check(asked_for("/tok6?v=1&w=480&h=320&"), "a link with a query gains the size after '&' (was %s)",
+             fake_https_last_url());
+
+    fake_https_reply_of_size("/api/lumilang/camera/", 0);
+    fake_https_status(400);
+    puts = s_puts;
+    int reports = published();
+    fetch_round(4000);
+    hp_eq_int(s_puts, puts, "a 400 puts nothing: the frame on the glass stays");
+    hp_eq_int(published(), reports + 1, "and is reported");
+    hp_check(strstr(last(), "\"what\":\"image\",\"why\":\"query\"") != NULL, "as a refused query (was %s)", last());
+    fetches = fake_https_call_count();
+    reports = published();
+    fetch_round(4000);
+    hp_eq_int(fake_https_call_count(), fetches, "the same ask is not repeated at the pace");
+    fetch_round(60000);
+    hp_eq_int(fake_https_call_count(), fetches + 1, "but after a minute");
+    hp_eq_int(published(), reports, "and its next 400 is only counted");
+    s_slot = 0;
+    fetch_round(20000);
+}
+
 /* A camera link is fetched on the worker at the whole glass's pace; an
  * unchanged frame costs a 304 and no put, keyed by the slot so a rotated
  * link revalidates too; a frame with no room is refused before a byte is
@@ -474,6 +559,7 @@ static void camera_frames(void)
     fetch_round(20000);
     hp_eq_int(fake_https_call_count(), calls, "a slot gone from the glass is not fetched");
     link_addresses();
+    camera_sizes();
     plug_set_image_ops(NULL);
 }
 
