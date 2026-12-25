@@ -460,6 +460,13 @@ dependencies:
     source: https://github.com/WebAssembly/wasi-sdk
     why: compiles wasm plugins (calculator-wasm ships in the esp32s3 set) with -nostdlib, so no wasi-libc ships; provisioned by .github/actions/wasi-sdk
     pin: [k8s/esp32-lab/seed-tools.frag, '^ *V=([0-9][0-9.]*)$']
+  toolchain gitleaks:
+    covers: [download github.com/gitleaks/gitleaks]
+    license: MIT
+    source: https://github.com/gitleaks/gitleaks
+    ships: false
+    why: the secret scan of the public tree (tools/publishcheck.py scan), fetched and checked by tools/gitleaks.sh
+    pin: [tools/gitleaks.sh, '^version=([0-9][0-9.]*)$']
   toolchain wamr (host):
     covers: [download github.com/bytecodealliance/wasm-micro-runtime]
     license: Apache-2.0 WITH LLVM-exception

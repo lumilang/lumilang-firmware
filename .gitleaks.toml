@@ -1,0 +1,8 @@
+# gitleaks over the public tree (tools/publishcheck.py scan): the default rules, less the tests' planted stand-ins.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "secrets the tests plant on purpose, and content hashes"
+regexes = ['''stand-in''', '''planted''', '''eyJzdWIiOiIxIn0\.abc''']
+paths = ['''(^|/)tools/lumilang-lsp/examples-at-pin\.json$''']
