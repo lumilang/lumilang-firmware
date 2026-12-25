@@ -476,7 +476,7 @@
   "page.busy": "beschäftigt",
   "page.noanswer": "keine Antwort",
   "page.link.live": "mit dem Board verbunden",
-  "page.needs": "Bringe das Panel nach der Installation ins WLAN. Es findet Home Assistant von selbst; dort f\u00fcgst du es mit dem angezeigten Code hinzu.",
+  "page.needs": "Das Panel geht danach ins WLAN und findet Home Assistant selbst.",
   "page.browser.head": "Diese Seite braucht Chrome oder Edge auf einem Computer.",
   "page.browser.text": "Dieser Browser kann keinen USB-Port ansprechen.",
   "page.browser.firefox": "Firefox erreicht den USB-Port, kann das Schreiben auf das Board aber noch nicht starten.",
