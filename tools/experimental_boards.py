@@ -70,7 +70,6 @@ HELD_ROLES = {"touch_en": 1, "touch_enable": 1}   # @req HW-161: a supply held f
 IGNORED_ROLES = ("touch_int",)   # no field: the touch part is polled, a GT911 tried on both addresses; its line stays an input
 SCREEN_ROLE = re.compile(r"^(?:lcd|disp|bl_|backlight|touch)")
 EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset", "cs": "lcd_cs"}   # a display pin role an expander line may carry instead
-REVISION_MAX_BOOTED = 2   # the ESP32-P4's: panel/sdkconfig.defaults.esp32p4 builds for rev 1, which a rev 3 chip does not boot
 HELD_SUPPLIES = ("display", "touch", "board")   # power enables a generated file holds from boot (HW-83)
 # Glass that is a window into a larger controller RAM, at an offset that differs by board (HW-74).
 WINDOWED = ("ST7735", "GC9107")
@@ -690,6 +689,12 @@ def flips_of(entry, touch):
     return {"flips": [key for key in ORIENTATION_FLAGS if entry["panel"].get(key) is True], "touch_flipped": [key for key in ORIENTATION_FLAGS if key in stated]}
 
 
+def chip_revision_of(entry):
+    """The silicon's major revision a catalogue entry states (`module.chip_revision`), or None. @req HW-208"""
+    revision = (entry.get("module") or {}).get("chip_revision")
+    return revision if isinstance(revision, int) and not isinstance(revision, bool) else None
+
+
 def build_record(entry, shown, data, touch, touch_note, taken):
     panel, ident = entry["panel"], str(entry["id"])
     names = [str(alias) for alias in entry.get("aliases") or []]
@@ -700,7 +705,7 @@ def build_record(entry, shown, data, touch, touch_note, taken):
     return {"id": short, "catalogue_id": ident, "vendor": vendor,
             "name": title_of(entry.get("board") or (names[0] if names else None), vendor, LIBRARY_SETUP_PREFIX.sub("", ident)),
             "chip": entry["mcu"], "flash_mb": flash_mb, "flash_source": flash_source, "psram_mode": psram_mode_of(entry),
-            "bus": panel["bus"], "controller": panel["controller"].strip(),
+            "chip_revision": chip_revision_of(entry), "bus": panel["bus"], "controller": panel["controller"].strip(),
             "width": panel["width"], "height": panel["height"], "pins": shown, "data": data, "touch": touch,
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
             "offset": window_of(panel), "size": size_of(entry), "facts": facts_of(panel), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
@@ -711,12 +716,13 @@ def build_record(entry, shown, data, touch, touch_note, taken):
 
 
 def signature(record):
-    """What makes two records one board; an RGB or DSI panel's timing is its driver, so it counts too."""
+    """What makes two records one board; an RGB or DSI panel's timing is its driver, so it counts too, and so does the
+    silicon revision, which picks another image (HW-208)."""
     scan = record.get("scan") or {}
     return json.dumps([record["chip"], record["bus"], record["controller"].upper(), record["width"], record["height"],
                        sorted(record["pins"].items()), record["data"], sorted((record["touch"] or {}).items()),
                        sorted((scan.get("timing") or {}).items()), sorted((scan.get("dsi") or {}).items()),
-                       record.get("expander")], sort_keys=True)
+                       record.get("expander"), record.get("chip_revision")], sort_keys=True)
 
 
 def name_key(record):
@@ -1005,17 +1011,18 @@ def touch_lines(record):
 
 
 def image_class_of(record):
-    """The published image the board takes, from its chip, flash and PSRAM (boardgen.image_class). @req HW-94"""
+    """The published image the board takes, from its chip, flash, PSRAM and revision (boardgen.image_class). @req HW-94"""
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
     return boardgen.image_class({"mcu": {"chip": record["chip"], "flash_mb": record["flash_mb"],
-                                         "psram_mode": record["psram_mode"]}})
+                                         "psram_mode": record["psram_mode"], "chip_revision": record.get("chip_revision")}})
 
 
 def render(record):
     lines = identity_lines(record) + panel_lines(record) + touch_lines(record)
     mcu = [f"  flash_mb: {record['flash_mb']}", f"  flash_source: {record['flash_source']}"] if record["flash_mb"] else []
     mcu += [f"  psram_mode: {record['psram_mode']}"] if record["psram_mode"] else []
+    mcu += [f"  chip_revision: {record['chip_revision']}"] if record.get("chip_revision") is not None else []   # @req HW-208
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
     return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record) + relay_lines(record)

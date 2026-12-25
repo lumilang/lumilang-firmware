@@ -59,6 +59,10 @@ def complete_site(root):
     for target in sitecheck.PROBE_TARGETS:
         write(root, f"{HIDDEN}/firmware/probe-{target}.bin",
               image(sitecheck.MERGED_BOOTLOADER.get(mksite.CHIP_FAMILY[target], 0)))
+    for target in sitecheck.probe_classes():
+        family = mksite.CHIP_FAMILY[mksite.chip_of(target)]
+        probes.append({"chipFamily": family, "class": target, "parts": [{"path": f"firmware/probe-{target}.bin", "offset": 0}]})
+        write(root, f"{HIDDEN}/firmware/probe-{target}.bin", image(sitecheck.MERGED_BOOTLOADER.get(family, 0)))
     write(root, f"{HIDDEN}/probe-manifest.json", json.dumps({"builds": probes}))
     builds = {target: panel_build(root, target) for target in (*sitecheck.PANEL_TARGETS, *mksite.class_targets())}
     for name, target in (("panel-manifest.json", "esp32s3"), ("panel-dev-manifest.json", "esp32s3-dev"),
@@ -119,6 +123,7 @@ BREAKS = {
     "a probe chip": (remove(f"{HIDDEN}/firmware/probe-esp32c3.bin"), "probe-esp32c3.bin at 0x0 is missing"),
     "a first-flash probe": (remove(f"{HIDDEN}/firmware/first-esp32s3/probe.bin"), "probe.bin at 0x320000 is missing"),
     "a probe offer": (rewrite(f"{HIDDEN}/probe-manifest.json", '"ESP32-P4"', '"ESP32-X"'), "no probe for esp32p4"),
+    "a revision class's probe": (rewrite(f"{HIDDEN}/probe-manifest.json", '"esp32p4-rev3"', '"esp32p4-rev9"'), "no probe for esp32p4-rev3"),
     "a class image": (remove(f"{HIDDEN}/firmware/panel-esp32c3-4mb/flasher_args.json"), "no panel image for esp32c3-4mb"),
     "a part of a public copy": (remove("install/firmware/panel-esp32s3/panel.bin"), "install/firmware/panel-esp32s3/panel.bin"),
     "a moved offset": (rewrite(f"{HIDDEN}/panel-manifest.json", '"offset": 131072', '"offset": 135168'),

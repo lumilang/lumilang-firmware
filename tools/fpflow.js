@@ -2239,9 +2239,9 @@ function measuredFlash(chip, flashId, efuseCode) {
 
 // The published directory a build's panel parts live in, which names its image class (panel-esp32s3-4mb-quad).
 const panelDirectory = build => ((build.parts || []).map(part => part.path.split('/')).find(path => path[1] && path[1].startsWith('panel-')) || [])[1] || null;
-function firstFlashBuild(builds, chip, mb, directory) {
+function firstFlashBuild(builds, chip, mb, directory, revision) {
   // @req HW-274 - an experimental image only for the board whose pick named its directory, never by chip and flash alone
-  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb && (directory ? panelDirectory(build) === directory : !build.experimental))
+  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb && (directory ? panelDirectory(build) === directory : !build.experimental) && revisionFits(build, revision))
     .sort((smaller, larger) => larger.flash - smaller.flash)[0] || null;
 }
 
@@ -2250,6 +2250,17 @@ const EFUSE_PSRAM_MODE = {'ESP32-S3': {1: 'oct', 2: 'quad'}};
 async function measuredPsram(loader, chip) {
   return EFUSE_PSRAM_MODE[chip] && loader.chip.getPsramCap ? EFUSE_PSRAM_MODE[chip][await loader.chip.getPsramCap(loader)] || null : null;
 }
+
+// @req HW-208 - the silicon revision (major x 100 + minor, esptool getChipRevision), null when unread. A build naming `revisions` boots
+// only those (the P4's rev 3 image, not rev 1's); with none read, the build for the lowest revision, as before revisions were read.
+async function measuredRevision(loader, log) {
+  let revision = null;
+  try { revision = loader.chip.getChipRevision ? await loader.chip.getChipRevision(loader) : null; } catch (unread) { /* an older ROM: unknown */ }
+  if (revision !== null) log('step revision · ' + revision);
+  return revision;
+}
+const revisionFits = (build, revision) => !build.revisions
+  || (revision === null || revision === undefined ? build.revisions[0] === 0 : build.revisions[0] <= revision && revision <= build.revisions[1]);
 
 // The library reports only bytes sent: none sent reads as erasing, all sent as verifying; the speed window is what makes a stall show.
 // @req WEB-81
@@ -2565,8 +2576,8 @@ async function romSession(flasher, choose, baud, slower) {
     const chip = loader.chip.CHIP_NAME;
     flasher.log('step flash · chip ' + chip);
     const flash = measuredFlash(chip, await bounded(flasher, 'flash', loader.readFlashId(), STEP_MS), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
-    const psram = await measuredPsram(loader, chip), {board} = await collectEvidence(loader, flasher, chip);   // @req WEB-102 - read-only, before any choice of image
-    const picked = Object.assign({chip, flash, psram, baud}, choose(chip, flash, psram));
+    const psram = await measuredPsram(loader, chip), revision = await measuredRevision(loader, flasher.log), {board} = await collectEvidence(loader, flasher, chip);   // @req WEB-102 - read-only, before any choice of image
+    const picked = Object.assign({chip, flash, psram, revision, baud}, choose(chip, flash, psram, revision));
     if (!picked.build) return picked;
     flasher.busy('preparing');
     if (tooBig(picked.build.parts)) throw downloadError(flasher, 'flash.download.big', {mb: Math.ceil(runBytes(picked.build.parts) / 1048576), max: RUN_BYTES_MAX / 1048576});
@@ -2590,21 +2601,21 @@ async function romSession(flasher, choose, baud, slower) {
 
 // `flasher.board` ({classes, builds}, a chosen board's manifest) makes the panel beside the probe that board's own image class, and `want` its chip.
 // A chosen board: its own panel image beside the probe, or the refusal that stops before anything is erased (no image that fits; a second write that could not carry NVS).
-function boardFirst(flasher, chip, flash, psram, combinedFor) {
-  const own = boardBuild(flasher.board.classes || flasher.board.builds, chip, flash.mb, psram, (flasher.board.builds || [])[0]);
+function boardFirst(flasher, chip, flash, psram, combinedFor, revision) {
+  const own = boardBuild(flasher.board.classes || flasher.board.builds, chip, flash.mb, psram, (flasher.board.builds || [])[0], revision);
   if (!own) return {build: null, why: flasher.say('flash.toosmall', {mb: flash.mb})};
   const combined = combinedFor(panelDirectory(own));
   if (!combined && (!own.nvs || own.nvs.refused)) return {build: null, why: (own.nvs && own.nvs.refused) || flasher.say('flash.nonvs')};
   return {combined};
 }
 async function firstFlash(flasher) {
-  return romFlash(flasher, (chip, flash, psram) => {
+  return romFlash(flasher, (chip, flash, psram, revision) => {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
-    const combinedFor = directory => (flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb, directory) : null);
-    const picked = flasher.board && flash.mb ? boardFirst(flasher, chip, flash, psram, combinedFor) : {combined: combinedFor(undefined)};
+    const combinedFor = directory => (flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb, directory, revision) : null);
+    const picked = flasher.board && flash.mb ? boardFirst(flasher, chip, flash, psram, combinedFor, revision) : {combined: combinedFor(undefined)};
     if (!('combined' in picked)) return picked;
     const nvs = picked.combined && flasher.nvs && picked.combined.nvs && !picked.combined.nvs.refused ? picked.combined.nvs : null;   // @req WEB-57 - the Wi-Fi typed before the write rides in it
-    return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!picked.combined,
+    return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip && revisionFits(candidate, revision)) || null, combined: !!picked.combined,
             ...(nvs ? {extra: [{data: flasher.nvs({nvs}), address: nvs.offset}], nvs: true} : {}),
             ...(flasher.board ? classMatches(flash, (flasher.board.builds || [])[0]) : {})};
   });
@@ -2613,26 +2624,27 @@ async function firstFlash(flasher) {
 // The panel image the first flash left beside the probe, against the one this board's manifest needs: the same directory is not written again.
 // @req WEB-39
 function besideImage(manifest, beside) {
-  const own = boardBuild(manifest.classes || manifest.builds, beside.chip, beside.mb, beside.psram, (manifest.builds || [])[0]);
+  const own = boardBuild(manifest.classes || manifest.builds, beside.chip, beside.mb, beside.psram, (manifest.builds || [])[0], beside.revision);
   const need = own && panelDirectory(own);
   return {same: !!need && need === beside.directory, have: beside.directory, need: need || '-'};
 }
 
 // A header larger than the flash fails to boot (HW-54), and an image for another PSRAM leaves it unused (HW-94): the largest that
-// fits, of the measured PSRAM, else of the PSRAM the board file's class states.
-function boardBuild(classes, chip, mb, psram, stated) {
+// fits, of the measured PSRAM, else of the PSRAM the board file's class states; and for the revision read, else the stated class's lowest.
+function boardBuild(classes, chip, mb, psram, stated, revision) {
   const modes = build => build.psram || [], wanted = psram ? [psram] : modes(stated || {});
-  const fits = (classes || []).filter(build => build.chipFamily === chip && build.flashMb && build.flashMb <= mb &&
+  const read = revision === null || revision === undefined ? ((stated || {}).revisions || [])[0] : revision;
+  const fits = (classes || []).filter(build => build.chipFamily === chip && build.flashMb && build.flashMb <= mb && revisionFits(build, read) &&
     (!wanted.length || !modes(build).length || wanted.some(mode => modes(build).includes(mode))));
   return fits.sort((smaller, larger) => larger.flashMb - smaller.flashMb || !!smaller.class - !!larger.class)[0] || null;
 }
 // The owner named this board: its chip was read and its flash holds the image class the board file states (the question is skipped, WEB-39).
 const classMatches = (flash, stated) => ({matched: !!(flash.mb && stated && stated.flashMb && flash.mb >= stated.flashMb), needMb: stated && stated.flashMb});
 async function boardFlash(flasher) {
-  return romFlash(flasher, (chip, flash, psram) => {
+  return romFlash(flasher, (chip, flash, psram, revision) => {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
-    const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0])
-      : (flasher.builds || []).find(candidate => candidate.chipFamily === chip) || null;
+    const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0], revision)
+      : (flasher.builds || []).find(candidate => candidate.chipFamily === chip && revisionFits(candidate, revision)) || null;
     if (!build) return {build, ...((flasher.classes || flasher.builds || []).some(candidate => candidate.chipFamily === chip) && flash.mb ? {why: flasher.say('flash.toosmall', {mb: flash.mb})} : {})};   // a chip the panel is built for, no image that fits its flash
     const named = flasher.want ? classMatches(flash, (flasher.builds || [])[0]) : {};
     if (!flasher.nvs) return {build, update: true, ...named};

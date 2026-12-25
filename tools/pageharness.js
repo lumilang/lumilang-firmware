@@ -906,7 +906,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
 }
 
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
-// after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
+// after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), revision (major x 100 + minor), unreachable,
 // unidentified (the loader synced and has no chip), manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
 // changeBaudFails, silentWhenRaised (the chip stops answering once the baud is raised), writeFailsWhenRaised (the first block times out), dropsWhenRaised (the port is lost after the first block: a NetworkError), failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
 // loader that syncs onto it must use the stub's commands, as the library does once IS_STUB is set; the board's reset clears it), partBytes (the size of every part), script (fileArray => steps
@@ -924,7 +924,8 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       this.baudrate = baudrate;
       writes.bauds.push('loader@' + baudrate);
       this.chip = Object.assign({CHIP_NAME: rom.chip, readMac: async () => rom.mac || '24:0a:c4:11:22:33'}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
-                                rom.psramCap === undefined ? {} : {getPsramCap: async () => rom.psramCap});
+                                rom.psramCap === undefined ? {} : {getPsramCap: async () => rom.psramCap},
+                                rom.revision === undefined ? {} : {getChipRevision: async () => rom.revision});
     }
     async main() {
       if (rom.busy) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': Failed to open serial port."), {name: 'NetworkError'});

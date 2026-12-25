@@ -1165,7 +1165,7 @@ def check_class_targets(fail):
     alias resolves to one; the three per-board names the fleet used stay valid. @req HW-94"""
     ts = json.loads(plugc.TARGETS.read_text())["targets"]
     classes = {n: t for n, t in ts.items() if t.get("publish") == "class"}
-    if set(classes) != {"esp32s3-4mb", "esp32c3-4mb", "esp32-4mb", "esp32s3-4mb-quad"}:
+    if set(classes) != {"esp32s3-4mb", "esp32c3-4mb", "esp32-4mb", "esp32s3-4mb-quad", "esp32p4-rev3"}:
         fail(f"HW-54: the classes are {sorted(classes)}")
     for n, t in classes.items():
         check_class_target(fail, n, t)
@@ -1179,8 +1179,9 @@ def check_class_targets(fail):
 def check_class_target(fail, n, t):
     if "board" in t or plugc.bench_target(t):
         fail(f"HW-54: class {n} names a board or reads as the QEMU bench target")
-    if t["flash_bytes"] != int(re.search(r"-(\d+)mb", n)[1]) << 20:
-        fail(f"HW-54: class {n} has a flash size its name does not say")
+    stated = re.search(r"-(\d+)mb", n)
+    if stated and t["flash_bytes"] != int(stated[1]) << 20 or not stated and not t.get("chip_revisions"):
+        fail(f"HW-54: class {n} has a flash size its name does not say, and is no revision class (HW-208)")
     if not t.get("psram_modes"):
         fail(f"HW-94: class {n} names no psram_modes")
     for fragment in t.get("fragments", []) + t.get("psram_fragments", []):

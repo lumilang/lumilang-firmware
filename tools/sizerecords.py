@@ -26,7 +26,7 @@ KEYS = ("chip", "metric", "part", "base", "head", "delta", "object_bytes")
 METRICS = ("flash", "flash_code", "flash_rodata", "lumilang", "lumilang_code", "firmware", "lvgl", "lvgl_code", "lvgl_unreached",
            "other", "iram_code", "dram_static", "image_bytes", "shader", "library_text", "library_rodata", "library_file", "apk_file",
            "minimal_flash", "minimal_flash_size", "minimal_flash_ha", "minimal_ram", "minimal_ram_size")
-CHIPS = ("esp32s3", "esp32p4", "esp32c3-4mb", "esp32s3-4mb", "esp32s3-4mb-quad", "esp32-4mb")
+CHIPS = ("esp32s3", "esp32p4", "esp32p4-rev3", "esp32c3-4mb", "esp32s3-4mb", "esp32s3-4mb-quad", "esp32-4mb")
 SIZES = ("base", "head", "delta", "object_bytes")
 HEADINGS = {"base": "base", "head": "head", "delta": "delta", "object_bytes": "object"}
 

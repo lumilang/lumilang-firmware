@@ -279,15 +279,19 @@ def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
     check("lcd_cs beside the init clock and data is the init chip select", " expio=-1,-1,-1,-1,1,2,3 " in lines("init_cs"), lines("init_cs"))
 
 
-def test_a_revision_three_chip_is_left_out():
-    """HW-74: the P4 image is built for rev 1 silicon, which a rev 3 chip does not boot."""
+def test_a_revision_three_chip_takes_the_rev3_class():
+    """HW-208: a rev 3 P4 is generated with the image built for rev 3, a rev 1 one with the P4's own."""
     link = {"data_lanes": 2, "lane_bitrate_mbps": 750, "phy_ldo": {"channel": 3, "mv": 2500}}
     timing = {key: RGB_TIMING[key] for key in generator.TIMING}
     dsi = {"width": 800, "height": 1280, "bus": "mipi_dsi", "controller": "JD9365"}
     common = {"mcu": "ESP32-P4", "panel": dsi, "pins": {"rst": 27, "backlight": 23}, "timing": timing, "mipi_dsi": link}
-    offered, why = planned([entry("rev1", "https://example.org/a", **common),
-                            entry("rev3", "https://example.org/b", **common, module={"chip_revision": 3})])
-    check("rev 1 is generated, rev 3 says why", list(offered) == ["rev1"] and "rev 3" in why.get("rev3", ""), (list(offered), why))
+    offered, why = planned([entry("rev1", "https://example.org/a", **common, module={"flash_mb": 16}),
+                            entry("rev3", "https://example.org/b", **common, module={"flash_mb": 16, "chip_revision": 3})])
+    both = sorted(offered) == ["rev1", "rev3"]
+    check("both are generated", both, (list(offered), why))
+    check("rev 3 takes esp32p4-rev3 and states its revision, rev 1 esp32p4", both
+          and [generator.image_class_of(offered[ident]) for ident in ("rev1", "rev3")] == ["esp32p4", "esp32p4-rev3"]
+          and "chip_revision: 3" in generator.render(offered["rev3"]) and "chip_revision" not in generator.render(offered["rev1"]), offered)
 
 
 def test_ili9488_on_spi_stays_refused_and_says_why():
@@ -494,7 +498,7 @@ def main():
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
                test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_held_level_role_is_a_hold_and_moves_nothing_else,
-                 test_a_revision_three_chip_is_left_out,
+                 test_a_revision_three_chip_takes_the_rev3_class,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,

@@ -267,13 +267,21 @@ def lcd_rows_from_pinned_capability_files(directory):
     check(not hasattr(hwsupport, "LCD_BUS_CHIPS"), "the hand-kept LCD bus rows are back")
 
 
+def a_revision_no_image_boots_is_blocked():
+    """HW-208: a P4 whose revision a built image boots passes the target row; one no image boots is blocked, saying which boot."""
+    manifest = {"targets": {"built_chips": ["ESP32-P4"], "chip_revisions": {"ESP32-P4": [[0, 199], [300, 399]]}}}
+    rows = {revision: hwsupport.target_nodes(manifest, "ESP32-P4", revision)[0] for revision in (None, 1, 3, 5)}
+    check([rows[revision]["state"] for revision in (None, 1, 3, 5)] == ["ok", "ok", "ok", "blocked"]
+          and "0 to 1, 3 to 3" in rows[5]["why"], f"P4 revision rows {rows}")
+
+
 def built_chips_from_both_chip_lists():
     """HW-160: the built chips are the panel images' chips (plugin/targets.json named by the CI parts), equal to the probe matrix; a panel image outside targets.json, or a chip only one list has, stops the generator."""
     targets = hwsupport.json.loads((hwsupport.ROOT / "plugin/targets.json").read_text())["targets"]
     parts = "".join(path.read_text() for path in sorted((hwsupport.ROOT / ".github/workflows-src/030-panel").glob("*.part")))
     chips = hwsupport.panel_image_chips(parts, targets)
     check(set(chips) == {"ESP32", "ESP32-C3", "ESP32-P4", "ESP32-S3"}, f"panel image chips {chips}")
-    without_dsi_chip = parts.replace("--target esp32p4 build", "--target esp32s3 build")
+    without_dsi_chip = re.sub(r"\( ?p4_image esp32p4\S*", "( class_image esp32s3-4mb", parts)
     check("ESP32-P4" not in hwsupport.panel_image_chips(without_dsi_chip, targets), "a panel matrix without the P4 build still names the P4")
     try:
         hwsupport.panel_image_chips("python3 plugin/plugc.py --target esp32h9 build x", targets)
@@ -553,6 +561,7 @@ def main():
         hand_files_get_the_pin_checks(hwsupport.support())
         unlevelled_display_supply(hwsupport.support())
         built_chips_from_both_chip_lists()
+        a_revision_no_image_boots_is_blocked()
         panel_images_missing_say_so()
         drives_follow_manifest(hwsupport.support())
         untried_expanders_marked(hwsupport.support())

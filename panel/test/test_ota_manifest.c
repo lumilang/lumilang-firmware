@@ -39,6 +39,8 @@ static const char *url_for(const char *text, const char *chip, char *target_copy
 
 #define TWO_CHIPS "{\"version\":\"0.1.3+aa.bb\",\"url\":\"s3.bin\",\"target\":\"esp32s3\"," \
                   "\"chips\":{\"esp32p4\":{\"version\":\"0.1.3+cc.bb\",\"url\":\"p4.bin\"}}}"
+#define ESP32P4_REVISIONS "{\"version\":\"0.1.3+aa.bb\",\"url\":\"s3.bin\",\"target\":\"esp32s3\",\"chips\":{" \
+                     "\"esp32p4\":{\"version\":\"0.1.3+cc.bb\",\"url\":\"p4.bin\"},\"esp32p4-rev3\":{\"version\":\"0.1.3+cc.bb\",\"url\":\"p4r3.bin\"}}}"
 #define TODAY "{\"version\":\"0.1.3+aa.bb\",\"url\":\"s3.bin\",\"target\":\"esp32s3\"}"
 #define NO_TARGET "{\"version\":\"0.0.9\",\"url\":\"old.bin\"}"
 /* @req HW-274: the dev manifest with an experimental image beside the proven one. */
@@ -74,6 +76,10 @@ static void chip_and_key(void)
        "a channel naming only the other key's twin offers a release panel nothing, so a switch to it is not stored");
     ok(!strcmp(image_for_key(TWINS, "esp32c3", "aaaa"), "none"), "nor does a channel with no image for this chip");
     ok(!strcmp(url_for(TWO_CHIPS, "esp32p4", target), "p4.bin") && !strcmp(target, "esp32p4"), "the p4 takes its own entry");
+    /* @req HW-208 */
+    ok(!strcmp(url_for(ESP32P4_REVISIONS, "esp32p4-rev3", target), "p4r3.bin") && !strcmp(url_for(ESP32P4_REVISIONS, "esp32p4", target), "p4.bin"),
+       "a rev 3 P4 takes the rev 3 entry, a rev 1 P4 its own");
+    ok(!strcmp(url_for(TWO_CHIPS, "esp32p4-rev3", target), "none"), "a rev 3 P4 never takes the rev 1 image");
     ok(!strcmp(url_for(TWO_CHIPS, "esp32s3", target), "s3.bin") && !strcmp(target, "esp32s3"), "the s3 takes the top-level image");
     ok(!strcmp(url_for(TWO_CHIPS, "esp32c3", target), "none") && !strcmp(target, "esp32s3"), "a chip with no entry gets nothing");
     ok(!strcmp(url_for(TODAY, "esp32s3", target), "s3.bin"), "today's manifest still serves the s3");

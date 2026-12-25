@@ -152,10 +152,16 @@ const char *store_pick_url(const char *mine, int n, const char *const digests[],
 #define PANEL_TARGET NULL
 #endif
 
-/* The update entry this image follows: its chip's, or "<chip>-exp" for an experimental image (plugc PLUG_EXPERIMENTAL), which
- * so takes only `chips.<chip>-exp` and never the proven image of its chip. @req HW-274 */
+/* The update entry this image follows, its firmware.json entry: its chip's, the P4's rev 3 class, which a rev 1 image does not
+ * boot (@req HW-208), or "<chip>-exp" for an experimental image (plugc PLUG_EXPERIMENTAL), which so takes only
+ * `chips.<chip>-exp` and never the proven image of its chip (@req HW-274). */
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"   /* without it the rev 3 test below reads 0 and names the rev 1 entry */
+#endif
 #if defined(ESP_PLATFORM) && PANEL_EXPERIMENTAL
 #define PANEL_OTA_TARGET CONFIG_IDF_TARGET "-exp"
+#elif defined(ESP_PLATFORM) && CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define PANEL_OTA_TARGET "esp32p4-rev3"
 #else
 #define PANEL_OTA_TARGET PANEL_TARGET
 #endif

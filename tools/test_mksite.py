@@ -1006,6 +1006,21 @@ def test_a_class_gets_its_own_image():
             check_board_image(hidden)
 
 
+def test_a_revision_class_has_its_own_probe():
+    """HW-208: the rev 3 P4's probe is a class build beside the P4's own, each naming the revisions it boots."""
+    with tempfile.TemporaryDirectory() as temporary:
+        firmware = Path(temporary)
+        for name in ("probe-esp32p4.bin", "probe-esp32p4-rev3.bin", "panel-esp32p4-rev3.bin"):
+            (firmware / name).write_bytes(app_image(project="probe"))
+        probes = {build.get("class"): build for build in mksite.builds_for(firmware, "probe")}
+        check("the P4 has a probe for rev 0 to 1 and a class probe for rev 3",
+              set(probes) == {None, "esp32p4-rev3"} and probes[None]["revisions"] == [0, 199]
+              and probes["esp32p4-rev3"]["revisions"] == [300, 399]
+              and probes["esp32p4-rev3"]["parts"][0]["path"] == "firmware/probe-esp32p4-rev3.bin", probes)
+        check("a panel class's merged image is not offered: it publishes parts", mksite.builds_for(firmware, "panel") == [],
+              mksite.builds_for(firmware, "panel"))
+
+
 def test_the_install_site_offers_every_published_image():
     """WEB-39: lumilang.ai's site (`--every-image`) is refused without a first flash for every published chip and class, and
     release-image.yml builds every one of them and its chip's probe on every run, so no run's site is S3 alone."""
@@ -1029,7 +1044,9 @@ def test_the_install_site_offers_every_published_image():
     images = json.loads(re.search(r"image: (\[[^\]]*\])", workflow).group(1))
     chips = json.loads(re.search(r"chip: (\[[^\]]*\])", workflow).group(1))
     check("release-image.yml builds every published target on every run", sorted(images) == published_targets, images)
-    check("and the probe of each of their chips", sorted(chips) == sorted({mksite.chip_of(name) for name in published_targets}), chips)
+    own_probes = {name for name in published_targets if (ROOT / "probe" / f"sdkconfig.{name}").is_file()}   # HW-208: esp32p4-rev3
+    check("and the probe of each of their chips, and of a class with its own probe",
+          sorted(chips) == sorted({mksite.chip_of(name) for name in published_targets} | own_probes), chips)
     check("and its install page asks for every image, with no page per board", "--every-image --no-board-pages" in workflow)
 
 
@@ -1629,7 +1646,7 @@ def main():
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
                test_the_esp32p4_has_its_own_table, test_the_esp32p4_first_flash_follows_its_own_table,
                test_a_patched_header_keeps_its_digest,
-               test_a_class_gets_its_own_image,
+               test_a_class_gets_its_own_image, test_a_revision_class_has_its_own_probe,
                test_a_new_board_of_a_class_needs_no_rule,
                test_the_flash_a_board_has_decides_its_image, test_a_borrowed_init_is_offered_and_the_entry_says_so,
                test_an_epaper_line_carries_busy,

@@ -98,7 +98,7 @@ class TargetDefinesAreAlwaysExplicit(unittest.TestCase):
         """PLG-134: the network-app worker is in the 8 MB-PSRAM classes alone, and every other build passes 0."""
         session = {name for name, entry in plugc.targets().items()
                    if "-DCAP_PYTHON_SESSION=1 " in self.flags(entry)}
-        self.assertEqual(session, {"esp32s3", "esp32s3-4mb", "esp32p4"})
+        self.assertEqual(session, {"esp32s3", "esp32s3-4mb", "esp32p4", "esp32p4-rev3"})
         self.assertIn("-DCAP_PYTHON_SESSION=0 ", self.flags({"chip": "esp32s3"}))
 
 

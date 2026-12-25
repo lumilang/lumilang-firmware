@@ -569,7 +569,7 @@ def test_the_sonos_app_is_listed_with_its_network_grant():
     check("flappy requires python alone, so older panels keep installing it",
           flappy.get("requires") == ["python ^0.1.0"], str(flappy.get("requires")))
     check("it runs only where the image class carries the worker (PLG-134), flappy on the quad class too",
-          entry.get("targets") == ["esp32p4", "esp32s3", "esp32s3-4mb"] and "esp32s3-4mb-quad" in flappy.get("targets", []),
+          entry.get("targets") == ["esp32p4", "esp32p4-rev3", "esp32s3", "esp32s3-4mb"] and "esp32s3-4mb-quad" in flappy.get("targets", []),
           f"{entry.get('targets')} / {flappy.get('targets')}")
 
 

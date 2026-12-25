@@ -34,7 +34,7 @@ PREFIX, DIGITS = "probe-", 12
 # ranked from, the header generators and what they import, the lumilang-tools pin (setup_fields.json), the ESP-IDF image
 # record, and the probe job's own build steps. Directories end in `/`.
 INPUTS = (
-    "probe/CMakeLists.txt", "probe/sdkconfig.defaults", "probe/sdkconfig.defaults.esp32s3", "probe/sdkconfig.defaults.esp32p4",
+    "probe/CMakeLists.txt", "probe/sdkconfig.defaults", "probe/sdkconfig.defaults.esp32s3", "probe/sdkconfig.defaults.esp32p4", "probe/sdkconfig.esp32p4-rev3",
     "probe/main/", "probe/components/", "components/board_io/", "boards/",
     "tools/firmware_headers.cmake", "tools/firmware_headers.py", "tools/setupfields.py", "tools/i2c_priors.py",
     "tools/boardview.py", "tools/derived_cache.py", "tools/ccache_namespace.cmake", "tools/fetchdep.cmake", "tools/fetchdep.py",

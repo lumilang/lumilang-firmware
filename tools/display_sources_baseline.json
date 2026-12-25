@@ -409,6 +409,12 @@
   "panel.bits_per_pixel",
   "touch.flipped"
  ],
+ "guition_jc8012p4a1_v3": [
+  "panel.invert",
+  "panel.mirror_x",
+  "panel.mirror_y",
+  "touch.flipped"
+ ],
  "jc1060p470": [
   "panel.invert",
   "panel.rgb_order",

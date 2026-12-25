@@ -1,0 +1,5 @@
+# @req HW-208 - the ESP32-P4 class for silicon rev 3.x, after sdkconfig.defaults.esp32p4: an image built for rev < 3 does not
+# boot rev 3, nor the reverse. IDF's rev 3 defaults then run the CPU at 400 MHz, and board_io_dsi.c's phy_clk_src 0 takes the
+# DSI PHY PLL from the crystal.
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is not set
+CONFIG_ESP32P4_REV_MIN_300=y

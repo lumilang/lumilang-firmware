@@ -729,10 +729,14 @@ def check_part_images():
     @req HW-237 @req HW-260"""
     boards = [yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))]
     needed = {(board["mcu"]["image_class"], switch) for board in boards if not boardgen.is_inert(board) for switch in part_switches_of(board)}
+    targets = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]
+    # @req HW-208 - a revision class (esp32p4-rev3) carries its chip class's boards, picked by the revision the chip reports
+    needed |= {(image, switch) for image, target in targets.items() if target.get("chip_revisions") and image != target["chip"]
+               for owner, switch in needed if owner == target["chip"]}
     for image, switch in (("esp32s3", "CONFIG_PANEL_SENSOR_AHT20"), ("esp32p4", "CONFIG_BOARD_IO_MOTION_BMI270"), ("esp32s3", "CONFIG_BOARD_IO_MOTION_QMI8658"), ("esp32p4", "CONFIG_PANEL_POWER_INA226"),
                           ("esp32s3", "CONFIG_PANEL_CLOCK_CHIP")):
         check((image, switch) in needed, f"no {image} board names the part behind {switch}: {needed}")
-    for image in json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]:
+    for image in targets:
         for switch in sorted({*boardgen.PART_FLAGS.values(), "CONFIG_PANEL_CHARGE_STATUS", "CONFIG_PANEL_SENSOR_PRESENCE"}):
             on, wanted = class_switch(image, switch), (image, switch) in needed
             check(on == wanted, f"image class {image}: {switch} is {'on' if on else 'off'}, but {'a' if wanted else 'no'} board of it needs it")

@@ -253,10 +253,19 @@ def check_manifest(site, relative, problems):
     return {build.get("chipFamily") for build in builds}
 
 
+def probe_classes():
+    """The class targets with a probe of their own: those booting only some revisions of their chip (HW-208)."""
+    return [target for target, record in mksite.class_targets().items() if record.get("chip_revisions")]
+
+
 def check_images(site, families, problems):
     """A probe per chip the probe job builds; a panel per target; the OTA manifest's images."""
     for target in PROBE_TARGETS:
         if mksite.CHIP_FAMILY[target] not in families.get(f"{HIDDEN}/probe-manifest.json", set()):
+            problems.append(f"{HIDDEN}/probe-manifest.json offers no probe for {target}")
+    offered = json.loads(site.read(f"{HIDDEN}/probe-manifest.json") or b"{}").get("builds", [])
+    for target in probe_classes():   # @req HW-208 - a revision class's own probe: its chip's does not boot it
+        if not any(build.get("class") == target for build in offered):
             problems.append(f"{HIDDEN}/probe-manifest.json offers no probe for {target}")
     for target in (*PANEL_TARGETS, *mksite.class_targets()):
         directory = f"{HIDDEN}/firmware/panel-{target}"
