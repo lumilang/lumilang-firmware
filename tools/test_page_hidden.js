@@ -8,13 +8,12 @@
 
 'use strict';
 const path = require('path');
-const {execFileSync} = require('child_process');
 const {pathToFileURL} = require('url');
 const {detectPage} = require('./pageharness');
-const {crashedFlash, evidenceRequests, FIRST} = require('./test_page_evidence');   // namecheck: ok the evidence suite's own exports
+const {crashedFlash, evidenceRequests, FIRST} = require('./test_page_evidence');
 
 // The pinned package, fetched by its hash as mksite.py publishes it (REG-7): bundle.js is the file the page loads.
-const PACKAGE = path.join(execFileSync('python3', [path.join(__dirname, 'fetchdep.py'), path.join(__dirname, 'deps', 'esptool-js.json')],
+const PACKAGE = path.join(require('child_process').execFileSync('python3', [path.join(__dirname, 'fetchdep.py'), path.join(__dirname, 'deps', 'esptool-js.json')],
                                        {encoding: 'utf8'}).trim(), 'package');
 
 // A hidden tab's timers: a browser wakes one about once a second, and about once a minute once the tab has been hidden a
@@ -35,9 +34,9 @@ function answeringDevice(answer, afterMs, timer) {
     writable: new WritableStream({write() { timer(() => deliver(answer), afterMs); }}),
   };
 }
-// The ROM's answer to a compressed flash block: response 1, the same op, two status bytes, both zero, in a SLIP frame.
-const DEFL_DATA_OP = 0x11;
-const blockAnswer = () => Uint8Array.from([0xc0, 1, DEFL_DATA_OP, 2, 0, 0, 0, 0, 0, 0, 0, 0xc0]);
+// The ROM's answer to a compressed flash block: response 1, the same command, two status bytes, both zero, in a SLIP frame.
+const COMPRESSED_BLOCK_COMMAND = 0x11;
+const blockAnswer = () => Uint8Array.from([0xc0, 1, COMPRESSED_BLOCK_COMMAND, 2, 0, 0, 0, 0, 0, 0, 0, 0xc0]);
 const SILENT = 'Serial data stream stopped';
 
 // One region read and one flash block through the published bundle, with the tab's timers clamped or not. The answer lands

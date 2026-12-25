@@ -13,6 +13,12 @@ const lineOf = (text = read('evidence.js')) => new Function(read('fpqueue.js') +
 const unitOf = (text = read('evidence.js')) => new Function(read('fpqueue.js') + text + '; return {evidenceNvs, evidenceSerial, evidenceValueMayLeave, nvsContents, nvsText};')();
 const sha256 = async bytes => require('crypto').createHash('sha256').update(bytes).digest('hex');
 
+// A silent board with one region that failed: the line must read it as three read and one not, never as one list of five.
+const SILENT_BOARD = {flash: {table: {entries: [1]}, nvs: {why: 'read failed at nvs'}, otadata: {entries: ['a']}, slots: [{header: 'x'}]}, serial: null};
+const NVS_FAILED = ['NVS read failed at nvs'];
+const plantedAbsence = () => lineOf(read('evidence.js').replace("const missing = (report.serial ? [] : ['no boot log']).concat(notes);",
+  "const missing = notes.slice(); if (!report.serial) read.unshift('no boot log');"))(SILENT_BOARD, NVS_FAILED);
+
 const GRID = csvTable('panel/partitions.csv');
 const slotAt = label => GRID.rows.find(row => row.label === label);
 const PLANTED = ['PLANTED-HOME-SSID', 'PLANTED-WIFI-PASSWORD', 'PLANTED-IDENT-ID', '5141a5c2d3e4f5061728394a5b6c7d8e9fa0b1c2d3e4f50617283940', 'PLANTED-URL-PASSWORD',
@@ -120,11 +126,8 @@ async function evidenceScenarios({check, scenario}) {
     check(report.flash.nvs.why === 'read failed at nvs' && report.flash.otadata.entries.length === 2 && report.flash.slots.length === 2, 'NVS is noted, the rest read: ' + JSON.stringify(report.flash.nvs));
     const line = (page.$('flashLog').textContent.match(/evidence[^\n]*/) || ['none'])[0];
     check(/evidence partly saved\. Read: boot log [\d.]+ s, table, otadata, 2 app slots\. Not read: NVS read failed at nvs/.test(line), 'the line reads what was read, then what was not: ' + line);
-    const silent = {flash: {table: {entries: [1]}, nvs: {why: 'read failed at nvs'}, otadata: {entries: ['a']}, slots: [{header: 'x'}]}, serial: null};
-    const planted = lineOf(read('evidence.js').replace("const missing = (report.serial ? [] : ['no boot log']).concat(notes);",
-      "const missing = notes.slice(); if (!report.serial) read.unshift('no boot log');"))(silent, ['NVS read failed at nvs']);
-    check(/Read: no boot log/.test(planted) && !/Read: no boot log/.test(lineOf()(silent, ['NVS read failed at nvs'])),
-      'mutation: an absence put back at the head of what was read is caught: ' + planted);
+    const planted = plantedAbsence(), asBuilt = lineOf()(SILENT_BOARD, NVS_FAILED);
+    check(/Read: no boot log/.test(planted) && !/Read: no boot log/.test(asBuilt), 'mutation: an absence put back at the head of what was read is caught: ' + planted);
     check(page.writes.length === 1, 'the install wrote');
     const unreadable = await crashLoopRun({table: new Error('no stub')});
     const noTable = JSON.parse(evidenceRequests(unreadable)[0].body);
