@@ -16,7 +16,7 @@ await scenario('a setup line goes out in pieces of at most 64 bytes behind a len
     const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS});
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === 'esp32-4848s040c').click();
     await page.install('panel', {chip: 'ESP32-S3'});
-    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
     page.sim.chunks.length = 0;
     page.sim.lose = lose;
     await page.clock.advance(6000);
@@ -25,7 +25,7 @@ await scenario('a setup line goes out in pieces of at most 64 bytes behind a len
   const whole = await sent(0);
   const counted = whole.sim.written.find(line => line.startsWith('setup len=')) || '';
   const bytes = new TextEncoder().encode(counted + '\n').length;
-  check(/^setup len=\d+ mac=7C:DF:A1:00:48:48 id=esp32-4848s040c /.test(counted) && counted.length > 256, 'the line leads with its count: ' + counted);
+  check(/^setup len=\d+ mac=C0:4E:30:00:8B:00 id=esp32-4848s040c /.test(counted) && counted.length > 256, 'the line leads with its count: ' + counted);
   const sizes = whole.sim.chunks;
   check(Math.max(...sizes) <= 64 && sizes.reduce((total, size) => total + size, 0) >= bytes && sizes.filter(size => size === 64).length >= 4,
         'and goes in pieces of at most 64 bytes: ' + sizes);
@@ -36,7 +36,7 @@ await scenario('a setup line goes out in pieces of at most 64 bytes behind a len
 
 // @req WEB-24 @req HW-149 - a probed DSI or QSPI configuration used to be written as i80. Each bus keeps its own name and slots; one the composer
 // cannot complete (a DSI panel without its link) is refused by field and nothing goes out.
-const probedBus = async (bus, pins) => {
+const probedBus = async (bus, pins, options = {}) => {
   const saved = {
     mac: MAC, chip: 'ESP32-S3', probed_at: '2026-09-01T10:00:00.000Z', board_id: 'probed_' + bus, controller: 'AXS15231B', bus, width: 320, height: 480,
     config: {id: 'probed_' + bus, controller: 'AXS15231B', bus, width: 320, height: 480, pins,
@@ -48,10 +48,23 @@ const probedBus = async (bus, pins) => {
   await page.clock.advance(100);
   page.$('fleetBody').querySelectorAll('[data-send]')[0].click();
   await page.clock.advance(50);
+  if (options.press === false) return page;   // the caller presses itself, to see what the page does before the press
   page.click('sendCfg');
   await page.clock.advance(50);
   return page;
 };
+// @req WEB-57 - a record this page did not write to the board on the port waits for the press: a panel answering with no
+// settings must not start the three seconds, or settings measured on another board go out with nobody having pressed.
+await scenario('a remembered board\u2019s settings wait for the press, however the panel on the port answers (WEB-57)', async function waitsForPress() {
+  const page = await probedBus('qspi', {sck: 47, d0: 21, d1: 48, d2: 40, d3: 39, cs: 45, rst: -1, backlight: 1}, {press: false});
+  page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+  await page.clock.advance(5000);
+  check(sentSetups(page.sim).length === 0, 'nothing goes by itself to a board this page did not write or start: ' + sentSetups(page.sim).join(' | '));
+  page.click('sendCfg');
+  await page.clock.advance(50);
+  check(sentSetups(page.sim).length === 1, 'and the press sends it: ' + sentSetups(page.sim).join(' | '));
+});
+
 await scenario('a probed QSPI configuration is written as qspi, in its own slots', async function probedQspi() {
   const page = await probedBus('qspi', {sck: 47, d0: 21, d1: 48, d2: 40, d3: 39, cs: 45, rst: -1, backlight: 1});
   const line = sentSetups(page.sim)[0] || '';
@@ -95,7 +108,7 @@ await scenario('a picked board whose line from the service brings a network or m
     const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS, boards: {lines}});
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === BOARD_ID).click();
     await page.install('panel', {chip: 'ESP32-S3'});
-    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
     await page.clock.advance(6000);
     const smuggled = page.sim.written.filter(line => line.includes('theirs') || line.startsWith('setup ') && line.includes(added.trim().split(' ')[0]) && !added.startsWith(' mac='));
     check(smuggled.length === 0 && !page.sim.written.some(line => line.includes('AA:BB:CC')), JSON.stringify(added) + ' reached the board: ' + smuggled);
@@ -118,7 +131,7 @@ await scenario('a service line outside the panel\'s grammar, picked or detected,
     const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS, boards: {lines}});
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === BOARD_ID).click();
     await page.install('panel', {chip: 'ESP32-S3'});
-    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
     await page.clock.advance(6000);
     check(sentSetups(page.sim).length === 0 && !page.sim.written.some(line => line.startsWith('setup ')), JSON.stringify(added.slice(0, 20)) + ' picked: no setup line reached the board: ' + sentSetups(page.sim).map(line => line.slice(-40)));
     check(page.screen().includes('no usable setup line') || page.$('flashLog').textContent.includes('no usable setup line'), JSON.stringify(added.slice(0, 20)) + ' picked: said');

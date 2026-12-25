@@ -57,8 +57,8 @@ module.exports = async function forgetScenarios({check, scenario}) {
   });
 
   await scenario('mutation: reading the remembered board into a probe run is caught', async function mutation() {
-    const read = "if (msg.mac) { S.mac = msg.mac; const known = mem.get(msg.mac); if (known) banner('', '<button id=\"useKnown\">' + esc(known.board_id) + '</button>'); }";
-    const page = await visit(await leftBehind(), [['if (msg.mac) S.mac = msg.mac;', read]]);
+    const read = "if (S.handoverSent) probeBack();\n        if (msg.mac) { const known = mem.get(msg.mac); if (known) banner('', '<button id=\"useKnown\">' + esc(known.board_id) + '</button>'); }";
+    const page = await visit(await leftBehind(), [['if (S.handoverSent) probeBack();', read]]);
     check(leaks(page, 'none').length > 0, 'the mutant shows the remembered board, so the check above would fail');
   });
 };

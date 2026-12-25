@@ -120,7 +120,7 @@ const tab5 = async (options = {}) => {
   return page;
 };
 const english = (options = {}) => detectPage(Object.assign({probe: {mode: 'silent'}, builds: BUILDS, boards: BOARDS, lang: 'en-US'}, options));
-const PANEL = (page, extra = {}) => page.sim.say(Object.assign({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'}, extra));
+const PANEL = (page, extra = {}) => page.sim.say(Object.assign({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'}, extra));
 // The silicon drops the port once and lists a new one `ms` later: a panel that restarts on its own USB.
 async function reenumerate(page, ms) {
   const old = page.port;

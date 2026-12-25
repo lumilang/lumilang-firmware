@@ -374,7 +374,7 @@ function makeFingerprint(env) {
   function stepLine(step, line) {
     if (step.after) step.seen.push(line);
     Touch.note(step, line);
-    if (line.t === 'ask' && Number.isInteger(line.seq) && Array.isArray(line.opts)) { step.asking = line; renderStep(); return; }
+    if (askedAQuestion(line)) { step.asking = line; renderStep(); return; }
     const command = step.commands[step.at] || '';
     const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
     if (line.t === 'err' || line.t === STEP_DONE[verb]) { step.at++; step.asking = null; sendNext(); }
@@ -1038,7 +1038,8 @@ function rankedTrace(trace, reply, stepKind) {
 // @req WEB-93 - the run so far as text: what it asked and was answered, the rows it ranked, the board it named; the page adds its own facts.
 function runReport({env, choice, log, loop}, extra) {
   const named = choice && {board: choice.board, how: choice.how, source: (loop.trace.filter(row => row.board === choice.board).pop() || {}).source};
-  return detailsReportText(Object.assign({page: env.page, panel: env.panelVersion, lines: log.lines(), ranked: loop.trace, answers: loop.given, named}, extra), extra.secrets);
+  return detailsReportText(Object.assign({page: env.page, panel: env.panelVersion, lines: log.lines(), ranked: loop.trace, answers: loop.given,
+    verdicts: loop.lines.filter(line => ['test', 'colour'].includes(line.t)), named}, extra), extra.secrets);
 }
 
 // @req WEB-108 - what a card offers past its one primary and one secondary action waits behind one closed More; `label` is escaped.

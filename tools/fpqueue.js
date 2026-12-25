@@ -96,22 +96,60 @@ const maskedText = (text, secrets) => (secrets || []).filter(Boolean).reduce((ma
     .replace(SECRET_KEY_PATTERN, '$1"redacted"').replace(SERIAL_NUMBER_PATTERN, '$1 redacted'));
 const macAddressEnd = mac => { const bytes = String(mac || '').match(new RegExp('[0-9a-f]{2}', 'gi')) || []; return bytes.length >= 6 ? bytes.slice(-3).join(':') : ''; };
 const REPORT_LOG_LINES = 50;
+// The probe prints a banner `ask` with no question ("YOUR TURN") before each real one, and an answer it timed out on
+// carries no `seq`: a reader that counts the banner shows every question twice, the first answered `undefined`.
+const askedAQuestion = line => line.t === 'ask' && !!line.q && Number.isInteger(line.seq) && Array.isArray(line.opts);
+// @req WEB-93. One row per question, with the answer the board recorded for it.
+function askedAndAnswered(records) {
+  const answers = new Map(records.filter(record => record.t === 'answer').map(record => [String(record.id), record.value]));
+  const drawn = new Map(records.filter(record => record.t === 'draw' && record.pattern).map(record => ['draw.' + record.pattern, record.answer]));
+  return records.filter(askedAQuestion).map(record => {
+    const given = answers.has(String(record.id)) ? answers.get(String(record.id)) : drawn.has(record.id) ? drawn.get(record.id) : undefined;
+    return record.id + ': ' + record.q + ' = ' + (given === undefined ? 'not answered in this log' : given === null ? 'timed out' : given);
+  });
+}
+// @req WEB-93. Two scans of one pin pair in a log are two boot reports, not a run contradicting itself; `stage`'s run
+// number says which. A pin another part holds low reads stuck_low: the board at that moment, not a fault in the scan.
+function numberedRuns(records) {
+  const at = new Map();
+  let seen = 0, current = null;
+  for (const record of records) {
+    if (record.t === 'stage' && record.run !== undefined && record.run !== current) { current = record.run; seen++; }
+    if (record.t === 'i2cscan') at.set(record, seen);
+  }
+  return {count: Math.max(seen, 1), of: scan => Math.max(at.get(scan) || 0, 1)};
+}
+// What a verdict other than `ok` rests on: the levels the scan measured, so a disagreement between boots can be read.
+function scanLevels(scan) {
+  if (scan.outcome === 'ok' || scan.sda_mv === undefined) return '';
+  return ' (sda ' + scan.sda_mv + ' mV rise ' + scan.sda_rise_us + ' us, scl ' + scan.scl_mv + ' mV rise ' + scan.scl_rise_us + ' us' + (scan.low ? ', ' + scan.low : '') + ')';
+}
+// One row for a record of either side: the board's console line, or the page's own verdict, which no console line carries.
+const fieldRow = (record, fields) => record.t + ' ' + fields.map(field => field(record)).filter(Boolean).join(' ');
+const CONSOLE_FIELDS = [r => r.outcome, r => r.state, r => r.cause, r => r.method];
+const VERDICT_FIELDS = [r => r.part, r => r.outcome, r => r.reason, r => r.score !== undefined ? 'score ' + r.score : '',
+  r => Array.isArray(r.answers) ? 'answers ' + r.answers.join(',') : ''];
 // `facts` is plain data: `lines` are the board's console lines as the log kept them, `log` the page's own, already filtered by consoleLineMayLeave. Nothing here reads the page.
 function detailsReportText(facts, secrets) {
   const records = facts.lines.map(line => { try { return JSON.parse(line.replace(new RegExp('^\\+\\d+ '), '')); } catch (notJson) { return null; } }).filter(record => record && consoleLineMayLeave(JSON.stringify(record)));
   const rows = (title, list) => [title].concat(list.length ? list.map(row => '  ' + row) : ['  none']);
   const seen = scan => Object.entries(scan.confirmed || {}).map(([address, name]) => address + (name ? ' (' + name + ')' : '')).concat((scan.acked_only || []).map(address => address + ' (no answer to a read)')).join(', ') || 'nothing';
+  const runs = numberedRuns(records);
   const text = [].concat(
     ['LumiLang flashing page: details report', 'page ' + (facts.page || 'local') + ', panel ' + (facts.panel || 'none') + ', channel ' + facts.channel,
-      'manifests: ' + (facts.manifests.join(', ') || 'none'), 'chip ' + (facts.chip || 'unknown') + ', mac ending ' + (macAddressEnd(facts.mac) || 'unknown')],
+      'manifests: ' + (facts.manifests.join(', ') || 'none'),
+      // No firmware prints a MAC (SEC-24), so the page has it only from the ROM loader, and only in a run that opened it.
+      'chip ' + (facts.chip || 'unknown') + ', mac ending ' + (macAddressEnd(facts.mac) || 'unknown (read off the chip only when this page writes it)')],
     facts.evidence ? [facts.evidence] : [],
-    rows('i2c scans:', records.filter(record => record.t === 'i2cscan').map(scan => 'sda ' + scan.sda + ' scl ' + scan.scl + ': ' + scan.outcome + ', seen ' + seen(scan))),
+    rows('i2c scans' + (runs.count > 1 ? ', by the boot report that made them (' + runs.count + ' in this log)' : '') + ':',
+      records.filter(record => record.t === 'i2cscan').map(scan => (runs.count > 1 ? 'boot ' + runs.of(scan) + ': ' : '') +
+        'sda ' + scan.sda + ' scl ' + scan.scl + ': ' + scan.outcome + scanLevels(scan) + ', seen ' + seen(scan))),
     rows('ranked candidates:', facts.ranked.map(row => row.n + '. ' + row.board + ' (' + row.source + ', after ' + row.step + ')' + (row.why ? ': ' + row.why : ''))),
     ['named: ' + (facts.named ? facts.named.board + ', ' + facts.named.how + (facts.named.source ? ', source ' + facts.named.source : '') : 'none')],
-    rows('asked and answered:', facts.answers
-      .concat(records.filter(record => record.t === 'ask').map(record => 'asked ' + record.id + ': ' + record.q))),
+    rows('asked and answered:', facts.answers.concat(askedAndAnswered(records))),
     rows('touch and screen:', records.filter(record => ['touch', 'test', 'screen', 'confirm'].includes(record.t))
-      .map(record => record.t + ' ' + [record.outcome, record.state, record.cause, record.method].filter(Boolean).join(' '))),
+      .map(record => fieldRow(record, CONSOLE_FIELDS))
+      .concat((facts.verdicts || []).map(record => fieldRow(record, VERDICT_FIELDS)))),
     ['log, the last ' + REPORT_LOG_LINES + ' lines:'], facts.log.slice(-REPORT_LOG_LINES).map(line => '  ' + line));
   return maskedText(text.join('\n'), secrets);
 }

@@ -154,8 +154,14 @@ async function evidenceFlash(loader, flasher, deadline, keeper) {
   return {flash, notes, entries, networks};
 }
 
+// @req SEC-24 - no firmware prints a MAC, so this ROM-loader read is the page's only source; `sawMac` hands it back,
+// nothing included: a read that failed on this board must not leave the last board's MAC standing for it.
 async function evidenceMac(loader, keeper) {
-  try { return loader.chip.readMac ? await loader.chip.readMac(loader) : keeper.mac(); } catch (unreadable) { return keeper.mac(); }
+  if (!loader.chip.readMac) return keeper.mac();   // an esptool-js chip module that cannot be asked, the same for every board
+  let mac = null;
+  try { mac = await loader.chip.readMac(loader); } catch (unreadable) { /* an older ROM: this run has none */ }
+  try { keeper.sawMac(mac); } catch (nowhere) { /* a keeper with nowhere to put it: a MAC that was read never breaks the write */ }
+  return mac;
 }
 
 const evidenceKilobytes = bytes => Math.max(1, Math.round(bytes / 1024)) + ' KB';

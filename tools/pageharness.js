@@ -473,7 +473,7 @@ class ProbeSim {
   constructor(clock, opts = {}) {
     this.clock = clock;
     this.mode = opts.mode || 'boot-report';
-    this.mac = opts.mac || 'C0:4E:30:00:8B:00';
+    this.mac = opts.mac || SIMULATED_MAC;
     this.chip = opts.chip || 'ESP32-S3';
     this.answers = opts.answers || {};
     this.outcome = opts.outcome || 'identified';   // or 'abandoned'
@@ -911,6 +911,8 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
 // changeBaudFails, silentWhenRaised (the chip stops answering once the baud is raised), writeFailsWhenRaised (the first block times out), dropsWhenRaised (the port is lost after the first block: a NetworkError), failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
 // loader that syncs onto it must use the stub's commands, as the library does once IS_STUB is set; the board's reset clears it), partBytes (the size of every part), script (fileArray => steps
 // {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
+const SIMULATED_MAC = 'C0:4E:30:00:8B:00';   // the one board every simulator here stands for
+
 function fakeEsptool(clock, rom, writes, answerGate) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
   class Transport {
@@ -923,7 +925,9 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       this.terminal = terminal;
       this.baudrate = baudrate;
       writes.bauds.push('loader@' + baudrate);
-      this.chip = Object.assign({CHIP_NAME: rom.chip, readMac: async () => rom.mac || '24:0a:c4:11:22:33'}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
+      // The chip and the firmware on it are one board, so the ROM loader reads the same MAC the simulated board has.
+      // The page has no other source: no firmware prints one (SEC-24).
+      this.chip = Object.assign({CHIP_NAME: rom.chip, readMac: async () => { if (rom.macUnreadable) throw new Error('this chip does not answer'); return rom.mac || SIMULATED_MAC; }}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
                                 rom.psramCap === undefined ? {} : {getPsramCap: async () => rom.psramCap},
                                 rom.revision === undefined ? {} : {getChipRevision: async () => rom.revision});
     }

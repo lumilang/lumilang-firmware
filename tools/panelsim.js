@@ -64,7 +64,7 @@ class PanelSim {
   later(ms, fn) { this.timers.push(this.clock.setTimeout(fn, ms)); }
   reset() { this.boot(); }
   announce() {
-    this.say({t: 'panel', mac: this.mac, chip: this.chip, version: '0.1.0+testpage',
+    this.say({t: 'panel', chip: this.chip, version: '0.1.0+testpage',
               cfg: this.cfg, id: this.boardId, panel: '480x320', wifi: this.wifi});
   }
   boot() {
@@ -73,7 +73,7 @@ class PanelSim {
     this.later(1500, () => {
       this.raw('I (312) app_init: App version:      0.1.0+testpage');
       this.announce();
-      if (this.cfg !== 'stored') this.say({t: 'needcfg', mac: this.mac, why: 'no stored configuration'});
+      if (this.cfg !== 'stored') this.say({t: 'needcfg', why: 'no stored configuration'});
       if (this.trial && this.glass !== 'none') this.later(800, () => this.ask());
       if (this.wifi && this.joins) {
         const wrong = this.wpass !== undefined && this.kept.wpass !== undefined && this.kept.wpass !== this.wpass;
@@ -135,7 +135,7 @@ class PanelSim {
         this.cfg = 'stored';
         this.trial = true;
         this.share = !words.includes('share=0');
-        this.say({t: 'setup', stored: true, id: 'dlc35010r', mac: this.mac, panel: '480x320'});
+        this.say({t: 'setup', stored: true, id: 'dlc35010r', panel: '480x320'});
         this.later(250, () => this.boot());
       },
       keep: () => this.keepLine(words[1], words[2], words[3], words.slice(4).join(' ')),

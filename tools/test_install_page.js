@@ -185,7 +185,7 @@ def('an install link: only the Wi-Fi password is typed', async () => {
   check(P.$('installBtn').getAttribute('manifest') === 'install-dlc35010r.json', 'and its manifest is the one installed');
   await P.install('install');
   await P.clock.advance(12000);
-  check(P.sim.sent.some(l => l.startsWith('setup mac=C0:4E:30:00:8B:00 id=dlc35010r')), 'a fresh board gets its description');
+  check(P.sim.sent.some(l => l.startsWith('setup id=dlc35010r')), 'a fresh board gets its description, unaddressed since no firmware prints a MAC (SEC-24): ' + P.sim.sent.filter(l => l.startsWith('setup ')).join(' | '));
   check(P.sim.sent.includes('wifi scan'), 'the panel is asked which networks it hears');
   check(!hidden(P, 's_wifi') && hidden(P, 's_install'), 'one step at a time: Wi-Fi now');
   const list = P.$('aps').innerHTML;
@@ -588,7 +588,7 @@ def('an experimental board is installable: its line is one request when the inst
   await loaded.clock.advance(12000);
   const posts = loaded.boardRequests.filter(r => r.method === 'POST');
   check(posts.length === 1 && posts[0].url === API + '/v1/boards/' + pick.id + '/setup', 'one POST for its line: ' + posts.map(r => r.url));
-  check(loaded.sim.sent.some(line => line.startsWith('setup mac=') && line.endsWith(BOARDS_FIXTURE.lines[pick.id].setup)), 'and the panel gets exactly that line');
+  check(loaded.sim.sent.some(line => line.startsWith('setup ') && line.endsWith(BOARDS_FIXTURE.lines[pick.id].setup)), 'and the panel gets exactly that line');
 });
 
 // @req HW-274 - a board that needs a driver no board of ours has run: marked so on its button and in its notice, in English and German.
