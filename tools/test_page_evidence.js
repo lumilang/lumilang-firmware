@@ -9,6 +9,7 @@ const {detectPage, csvTable, partsTable} = require('./pageharness');
 
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const GOLDEN = path.join(__dirname, 'testdata', 'evidence-report.json');
+const lineOf = (text = read('evidence.js')) => new Function(read('fpqueue.js') + text + '; return evidenceLine;')();
 const unitOf = (text = read('evidence.js')) => new Function(read('fpqueue.js') + text + '; return {evidenceNvs, evidenceSerial, evidenceValueMayLeave, nvsContents, nvsText};')();
 const sha256 = async bytes => require('crypto').createHash('sha256').update(bytes).digest('hex');
 
@@ -69,7 +70,7 @@ async function crashLoopRun(rom = {}, extra = {}, loop = {lines: LOOP_LINES, eve
 }
 
 // `crashLoopRun` and `evidenceRequests` are also what the QEMU proof drives with a real panic loop's text (the PR names the command).
-module.exports = Object.assign(evidenceScenarios, {crashLoopRun, evidenceRequests});
+module.exports = Object.assign(evidenceScenarios, {crashLoopRun, evidenceRequests, crashedFlash, FIRST});
 async function evidenceScenarios({check, scenario}) {
   let loop = null;   // one crash-loop run serves the three scenarios that read it
   const crashed = async () => {
@@ -97,7 +98,7 @@ async function evidenceScenarios({check, scenario}) {
     check(page.writes.length === 1 && page.writes.stray.length === 0, 'the install wrote once');
     check(page.writes.reads.every(([address]) => [0x8000, 0x9000, 0xf000, 0x20000, 0x320000].includes(address)), 'only the table, NVS, otadata and the slots were read: ' + JSON.stringify(page.writes.reads));
     const details = page.$('flashLog').textContent;
-    check(/evidence saved: boot log 10(\.\d)? s, table, NVS 24 KB, otadata, 2 app slots/.test(details), 'the Details line: ' + (details.match(/evidence[^\n]*/) || ['none'])[0]);
+    check(/evidence saved\. Read: boot log 10(\.\d)? s, table, NVS 24 KB, otadata, 2 app slots$/m.test(details), 'the Details line, what was read: ' + (details.match(/evidence[^\n]*/) || ['none'])[0]);
     check(leaks(sent[0].body).length === 0 && leaks(details).length === 0, 'no planted secret in the upload or the Details: ' + leaks(sent[0].body + details));
     const golden = Object.assign({}, report, {id: '0'.repeat(32), client: {kind: 'page', version: 'local'}});   // CI's page version is the commit's
     if (process.env.EVIDENCE_GOLDEN === 'write') fs.writeFileSync(GOLDEN, JSON.stringify(golden, null, 1) + '\n');
@@ -108,7 +109,8 @@ async function evidenceScenarios({check, scenario}) {
     const quiet = await detectPage({probe: {mode: 'silent'}, builds: FIRST, rom: {flashId: 0x1840ef, flash: crashedFlash()}});
     await quiet.install('probe');
     const sent = evidenceRequests(quiet);
-    check(sent.length === 1 && JSON.parse(sent[0].body).serial === null && /no boot log/.test(quiet.$('flashLog').textContent), 'a silent board: flash read, no boot log');
+    check(sent.length === 1 && JSON.parse(sent[0].body).serial === null && /Read: table.*Not read: no boot log/.test(quiet.$('flashLog').textContent), 'a silent board: flash read, no boot log, each said on its own: '
+      + (quiet.$('flashLog').textContent.match(/evidence[^\n]*/) || ['none'])[0]);
     check(quiet.writes.length === 1, 'and written inside the 9.5 s a start already takes: ' + quiet.writes.length);
   });
 
@@ -116,7 +118,13 @@ async function evidenceScenarios({check, scenario}) {
     const page = await crashLoopRun({readError: address => (address === 0x9000 ? new Error('read failed at nvs') : null)});
     const report = JSON.parse(evidenceRequests(page)[0].body);
     check(report.flash.nvs.why === 'read failed at nvs' && report.flash.otadata.entries.length === 2 && report.flash.slots.length === 2, 'NVS is noted, the rest read: ' + JSON.stringify(report.flash.nvs));
-    check(/evidence partly saved: .*not read: NVS read failed at nvs/.test(page.$('flashLog').textContent), 'the Details line says which');
+    const line = (page.$('flashLog').textContent.match(/evidence[^\n]*/) || ['none'])[0];
+    check(/evidence partly saved\. Read: boot log [\d.]+ s, table, otadata, 2 app slots\. Not read: NVS read failed at nvs/.test(line), 'the line reads what was read, then what was not: ' + line);
+    const silent = {flash: {table: {entries: [1]}, nvs: {why: 'read failed at nvs'}, otadata: {entries: ['a']}, slots: [{header: 'x'}]}, serial: null};
+    const planted = lineOf(read('evidence.js').replace("const missing = (report.serial ? [] : ['no boot log']).concat(notes);",
+      "const missing = notes.slice(); if (!report.serial) read.unshift('no boot log');"))(silent, ['NVS read failed at nvs']);
+    check(/Read: no boot log/.test(planted) && !/Read: no boot log/.test(lineOf()(silent, ['NVS read failed at nvs'])),
+      'mutation: an absence put back at the head of what was read is caught: ' + planted);
     check(page.writes.length === 1, 'the install wrote');
     const unreadable = await crashLoopRun({table: new Error('no stub')});
     const noTable = JSON.parse(evidenceRequests(unreadable)[0].body);

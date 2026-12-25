@@ -293,6 +293,7 @@
   "flash.stopped": "Writing stopped at {percent} %. {detail}. {next}",
   "flash.firstblock": "The write failed at the start. {detail}. Hold BOOT, press RESET, release BOOT, then press {again}.",
   "flash.lost": "The cable or USB connection was lost. Check the cable, plug the board in again while you hold BOOT, then press {again}.",
+  "flash.tabhidden": "This tab was in the background, where the browser stops the page's timers",
   "flash.slower": "Fast connection failed, using a slower one ({baud} baud)",
   "flash.left": " · {time} left",
   "flash.decimal": ".",

@@ -293,6 +293,7 @@
   "flash.stopped": "Das Schreiben ist bei {percent} % stehen geblieben. {detail}. {next}",
   "flash.firstblock": "Das Schreiben ist am Anfang ausgefallen. {detail}. Halte BOOT, drücke RESET, lass BOOT los und drücke dann „{again}“.",
   "flash.lost": "Die Kabel- oder USB-Verbindung ist abgebrochen. Prüfe das Kabel, stecke das Board bei gedrücktem BOOT wieder ein und drücke dann „{again}“.",
+  "flash.tabhidden": "Dieser Tab war im Hintergrund, wo der Browser die Timer der Seite anhält",
   "flash.slower": "Schnelle Verbindung fehlgeschlagen, es geht langsamer weiter ({baud} Baud)",
   "flash.left": " · noch {time}",
   "flash.decimal": ",",
