@@ -342,16 +342,8 @@ void probe_report_board(void)
     esp_chip_info_t chip;
     esp_chip_info(&chip);
 
-    const char *model = "unknown";
-    switch (chip.model) {
-        case CHIP_ESP32:   model = "ESP32";     break;
-        case CHIP_ESP32S2: model = "ESP32-S2";  break;
-        case CHIP_ESP32S3: model = "ESP32-S3";  break;
-        case CHIP_ESP32C3: model = "ESP32-C3";  break;
-        case CHIP_ESP32C6: model = "ESP32-C6";  break;
-        case CHIP_ESP32H2: model = "ESP32-H2";  break;
-        default: break;
-    }
+    /* @req HW-275. The chip comes from the target this image was built for; a target with no name leaves the key out. */
+    char chip_json[BFP_CHIP_KEY_BYTES];
 
     /* Two different numbers. esp_flash_get_size() returns the size in *this
      * app's* image header, which is whatever the probe was built for - it says
@@ -393,10 +385,10 @@ void probe_report_board(void)
     }
 
     /* No MAC in this line, or any other (SEC-24). */
-    probe_emitf("{\"t\":\"board\",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d,"
+    probe_emitf("{\"t\":\"board\",%s\"rev\":%d,\"cores\":%d,"
                 "\"flash_mb\":%.1f,\"psram_kb\":%s,\"psram_mode\":\"%s\","
                 "\"flash_src\":\"%s\",%s,\"strap\":%d,\"rst\":%d,\"free_heap_kb\":%u}",
-                model, chip.revision, chip.cores,
+                bfp_chip_key_json(CONFIG_IDF_TARGET, chip_json, sizeof(chip_json)), chip.revision, chip.cores,
                 flash_size / (1024.0 * 1024.0), psram_kb, psram_mode,
                 flash_src, jedec, bfp_esp_strap(), bfp_esp_reset_reason(),
                 (unsigned) (esp_get_free_heap_size() / 1024));

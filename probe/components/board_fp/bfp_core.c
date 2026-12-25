@@ -20,6 +20,46 @@ const char *bfp_chip_name(bfp_chip_t chip)
     return chip > BFP_CHIP_UNKNOWN && chip <= BFP_ESP32P4 ? NAME[chip] : NULL;
 }
 
+/* @req HW-275. Espressif's targets are "esp32" and "esp32" + a letter + digits, and the marketing name is that uppercased
+ * behind a dash. An image boots only on the target it was built for, so this names the silicon with no table to go stale;
+ * a target of another shape is named by nobody here, and the caller leaves its key out. */
+bool bfp_chip_name_of_target(const char *target, char *out, size_t size)
+{
+    if (!target || !out || size < BFP_CHIP_NAME_BYTES || strncmp(target, "esp32", 5) != 0) {
+        return false;
+    }
+    const char *suffix = target + 5;
+    const size_t length = strlen(suffix);
+    if (length > BFP_CHIP_NAME_BYTES - sizeof("ESP32-") || (length > 0 && !isalpha((unsigned char) suffix[0]))) {
+        return false;
+    }
+    for (size_t at = 1; at < length; at++) {
+        if (!isdigit((unsigned char) suffix[at])) {
+            return false;
+        }
+    }
+    memcpy(out, "ESP32", sizeof("ESP32"));
+    if (length > 0) {
+        out[5] = '-';
+        for (size_t at = 0; at < length; at++) {
+            out[6 + at] = (char) toupper((unsigned char) suffix[at]);
+        }
+        out[6 + length] = '\0';
+    }
+    return true;
+}
+
+/* @req HW-275. One place writes a chip into a line, so no reader of ours meets two spellings or a word in a chip's place. */
+const char *bfp_chip_key_json(const char *target, char *out, size_t size)
+{
+    char name[BFP_CHIP_NAME_BYTES];
+    if (!out || size < BFP_CHIP_KEY_BYTES || !bfp_chip_name_of_target(target, name, sizeof(name))) {
+        return "";
+    }
+    snprintf(out, size, "\"chip\":\"%s\",", name);
+    return out;
+}
+
 bool bfp_gpio_exists(bfp_chip_t chip, unsigned pkg, int gpio)
 {
     (void) pkg;
