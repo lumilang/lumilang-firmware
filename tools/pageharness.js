@@ -238,7 +238,7 @@ function makeDocument(El, byId) {
   const document = {
     _dialog: null,
     title: 'LumiLang',
-    visibilityState: 'visible',   // @req WEB-110 - the tab, as a browser reports it; `hide`/`show` below move it
+    visibilityState: 'visible',   // @req WEB-110 - the tab, as a browser reports it; the page object's `tab(state)` moves it
     createElement(tag) { return new El(tag, document); },
     listeners: {},
     addEventListener(event, listener) { (document.listeners[event] = document.listeners[event] || []).push(listener); },
