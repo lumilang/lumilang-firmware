@@ -302,6 +302,8 @@ static void put_rows(state_writer_t *writer)
     if (display_test_available(panel_display_is_epd())) put_number(writer, "display_test", 1);   /* @req UI-118 */
     if (display_options_available()) put_number(writer, "display_options", 1);   /* @req UI-119 */
     if (panel_touch_test_available()) put_number(writer, "touch_test", 1);   /* @req HW-191 */
+    if (ui_server_available()) put_number(writer, "join", 1);   /* @req PROV-2 */
+    if (ui_server_forgettable()) put_number(writer, ui_server_forget_asking() ? "forget_ask" : "forget", 1);   /* @req SEC-36 */
     if (panel_display_is_epd()) {   /* @req PWR-3: only a panel that can sleep, an e-paper one */
         put_text(writer, "sleep", power_text(true));
         put_text(writer, "checkin", power_text(false));

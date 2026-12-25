@@ -267,6 +267,109 @@
             ]
           },
           {
+            "type": "button",
+            "id": "set_join",
+            "hidden": "{!has(join)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.server"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Join a server",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "text": "\uf054",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "set_forget",
+            "hidden": "{!has(forget)}",
+            "class": "row",
+            "on": {
+              "tap": {
+                "emit": "sys.server.forget"
+              }
+            },
+            "children": [
+              {
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "Forget server",
+                    "class": "v"
+                  },
+                  {
+                    "type": "spacer"
+                  },
+                  {
+                    "type": "label",
+                    "text": "\uf054",
+                    "class": "k"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "col",
+            "id": "set_forget_ask",
+            "hidden": "{!has(forget_ask)}",
+            "class": "info",
+            "gap": "1mm",
+            "children": [
+              {
+                "type": "label",
+                "id": "set_forgetc",
+                "width": "fill",
+                "max-lines": 3,
+                "class": "v",
+                "text": "This panel forgets its server and restarts. It then shows a new code to join a server again."
+              },
+              {
+                "type": "button",
+                "id": "set_forget_go",
+                "class": "warn",
+                "text": "Forget server",
+                "on": {
+                  "tap": {
+                    "emit": "sys.server.forget_go"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "id": "set_forget_no",
+                "class": "row",
+                "text": "Cancel",
+                "on": {
+                  "tap": {
+                    "emit": "sys.server.forget_cancel"
+                  }
+                }
+              }
+            ]
+          },
+          {
             "type": "col",
             "class": "info",
             "children": [

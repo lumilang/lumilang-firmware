@@ -121,6 +121,9 @@ static void draw(void)
 static void tick(lv_timer_t *t)
 {
     (void) t;
+    if (panel_updating() && ui_server_offer()) {
+        return;   /* @req PROV-2: once online, a panel with no server hands its glass to the join, whatever is up */
+    }
     if (!builtin_screen_up(s_shown, &s_doc)) {
         return;   /* somebody else has the glass */
     }

@@ -1,8 +1,15 @@
 idf_component_register(
-    SRCS "mqtt_link.c" "mqtt_link_server_line.c"
+    SRCS "mqtt_link.c" "mqtt_link_server_line.c" "mqtt_link_join.c" "mqtt_link_guest.c"
     INCLUDE_DIRS "include"
-    REQUIRES plug cap_control cap_tcp cap_keep cap_ident hex_text mbedtls
+    REQUIRES plug cap_control cap_tcp cap_keep cap_ident hex_text mbedtls json_stream
 )
+# The LAN browse (a socket) and the MAC (PSA): the host harness links fakes/fake_join.c instead. @req PROV-2
+target_sources(${COMPONENT_LIB} PRIVATE "mqtt_link_lan.c" "mqtt_link_mac.c")
+# plugc passes these when MDNS_TARGET is set (the emulator); without them the browse asks the mDNS group.
+if(DEFINED MQTT_LINK_MDNS_ADDRESS)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MQTT_LINK_MDNS_ADDRESS=${MQTT_LINK_MDNS_ADDRESS}
+                               MQTT_LINK_MDNS_PORT=${MQTT_LINK_MDNS_PORT})
+endif()
 # The core reaches it by a weak name, which pulls nothing from an archive.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u cap_mqtt_server_line_keep")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="mqtt-link")

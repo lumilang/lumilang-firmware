@@ -27,7 +27,7 @@ static const char *TAG = "ui.wifi";
 #define VERB_JOIN "sys.wifi.join"           /* the password field's submit; the text arrives apart from the verb */
 #define VERB_BACK "sys.wifi.back"
 
-/* The list's `limit` in wifi.lumi.json, which screenpack takes from here; the
+/* The list's `limit` in picker.lumi.json, which screenpack takes from here; the
  * list builds only the rows in view, so the pool pays for the viewport. The
  * last row is Other network. @req PROV-3 */
 #define WIFI_ROWS 64
@@ -79,12 +79,16 @@ static int row_json(char *out, size_t room, int index)
     return snprintf(out, room, "%s{\"label\":\"%s\",\"verb\":\"%s\"}", index ? "," : "", escaped, verb);
 }
 
+/* picker.lumi.json, which the server join shares, takes its buttons' verbs and words from the state. */
+#define PICKER_HEAD "{\"go_verb\":\"" V_SCAN "\",\"skip_verb\":\"" V_SKIP "\",\"skip\":\"Not now\",\"typing\":0,\"status\":\"%s\",\"rows\":["
+#define PICKER_SCAN "\\uf021  Scan"
+
 /* The state is the scan, sized from the rows it lists; NULL when the heap has no room for it. */
 static char *state_new(void)
 {
     char escaped[6 * sizeof(s_status)];
     lumilang_json_escape(escaped, sizeof(escaped), s_status);
-    size_t size = strlen(escaped) + sizeof("{\"status\":\"\",\"aps\":[],\"scanning\":0}");
+    size_t size = strlen(escaped) + sizeof(PICKER_HEAD "],\"go\":\"" PICKER_SCAN "\"}");
     for (int index = 0; index <= listed_rows(); index++) {
         size += (size_t) row_json(NULL, 0, index);
     }
@@ -92,17 +96,17 @@ static char *state_new(void)
     if (!state) {
         return NULL;
     }
-    int used = snprintf(state, size, "{\"status\":\"%s\",\"aps\":[", escaped);
+    int used = snprintf(state, size, PICKER_HEAD, escaped);
     for (int index = 0; index <= listed_rows(); index++) {
         used += row_json(state + used, size - (size_t) used, index);
     }
-    snprintf(state + used, size - (size_t) used, "],\"scanning\":%d}", s_scanning ? 1 : 0);
+    snprintf(state + used, size - (size_t) used, s_scanning ? "]}" : "],\"go\":\"" PICKER_SCAN "\"}");   /* no Scan while one runs */
     return state;
 }
 
 static void draw(void)
 {
-    char *doc = builtin_doc("wifi"), *state = state_new();
+    char *doc = builtin_doc("picker"), *state = state_new();
     if (!doc || !state) {
         ESP_LOGE(TAG, "no room to draw the network picker - leaving what is on the glass");
         free(doc);

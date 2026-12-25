@@ -1,2 +1,5 @@
 # Commits the commit rule (CI-46, tools/commitrule.py) lets pass: full hash, date, decision, reason. A further entry needs the owner's go.
 # An entry whose commit the pull request does not add fails the rule, so once its commit is on main every other pull request is red until one deletes the entry.
+3615382a8f0071b532cf4c9deddd64ad1693f86b 2026-12-24 DEC-434 its first line is 81 characters, and a rewrite needs a force-push
+a0a6a5e9523abaa64ae83a10f21d981865d513ba 2026-12-24 DEC-434 its first line is 73 characters, and a rewrite needs a force-push
+ea09fb04e753bd0bc88c7d0d044eeea84ccdd8f6 2026-12-24 DEC-434 its first line is 76 characters, and a rewrite needs a force-push

@@ -38,6 +38,8 @@
 
 #include "cap_ident.h"
 #include "cap_mqtt.h"
+#include "mqtt_link_guest.h"
+#include "mqtt_link_join.h"
 #include "mqtt_link_keep.h"
 #include "esp_heap_caps.h"
 
@@ -226,6 +228,14 @@ static unsigned s_replies_waiting;         /* handed off, not yet in the outbox 
 static unsigned s_replies_lost;            /* refused, or no PUBACK by MQTT_LINK_REPLY_LOST_SECONDS */
 static uint16_t s_reply_early;             /* a PUBACK that beat its own reply_handed() on another task */
 static bool s_connected;
+static uint32_t s_answered_seconds;        /* when the broker last connected or dropped; the client task's, a whole 32-bit store */
+static bool s_seeking;                    /* a guest session looks for the kept LAN server at a new address */
+
+static uint32_t seconds_now(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000000);
+}
+
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
 static const char *s_refused;
@@ -1121,6 +1131,7 @@ static void on_connected(bool session_kept)
     ca_drop();   /* esp-tls let go of it once the broker was verified */
 #endif
     s_connected = true;
+    s_answered_seconds = seconds_now();
     s_refused = NULL;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
@@ -1270,6 +1281,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
 
     case MQTT_EVENT_DISCONNECTED:
+        if (s_connected) {
+            s_answered_seconds = seconds_now();   /* the drop only: esp-mqtt raises one after every failed reconnect too */
+        }
         s_connected = false;
         asm_drop(true);
         pc_drop();
@@ -1536,12 +1550,11 @@ static void ident_took(esp_err_t made)
     s_ident_next_us = esp_timer_get_time() + MQTT_LINK_IDENT_RETRY_US;
 }
 
-static void ident_step(void)
+/* `taken`: what plug_take() answered this tick; the identity job's answer is an esp_err_t. */
+static void ident_step(const void *taken, size_t taken_size)
 {
-    size_t n = 0;
-    const esp_err_t *made = plug_take(&n);
-    if (made && n == sizeof *made) {
-        ident_took(*made);
+    if (taken && taken_size == sizeof(esp_err_t)) {
+        ident_took(*(const esp_err_t *) taken);
     }
     if (s_ident_done || plug_working() || cap_tcp_up() != ESP_OK || esp_timer_get_time() < s_ident_next_us) {
         return;
@@ -1857,7 +1870,9 @@ static bool link_due(void)
 
 static void link_step(void)
 {
-    ident_step();
+    size_t taken_size = 0;
+    const void *taken = s_seeking ? NULL : plug_take(&taken_size);   /* a seek's browse is the seek's */
+    ident_step(taken, taken_size);
     if (s_waiting) {
         wait_for_link();
         return;
@@ -1873,9 +1888,78 @@ static void link_step(void)
     device_if_changed();
 }
 
+static bool s_joining;   /* init() found no server: the guest join runs instead of the link. @req PROV-2 */
+static void link_begin(void);
+static esp_err_t load_config(void);
+
+/* UI task: the panel's id once its key exists; the guest session's client id. */
+const char *mqtt_link_panel_id(void)
+{
+    return s_ns[0] || cap_ident_mqtt_id(JOIN_GUEST, s_ns) == ESP_OK ? s_ns : NULL;
+}
+
+const char *mqtt_link_guest_announce(void)
+{
+    strcpy(s_account, JOIN_GUEST);
+    snapshot_announce();
+    return s_announce;
+}
+
+/* The join's tick: the identity first (the guest's client id), then the browse and the guest session. @req SEC-36 */
+static void join_tick(void)
+{
+    size_t taken_size = 0;
+    const void *taken = plug_take(&taken_size);
+    ident_step(taken, taken_size);
+    if (guest_step(taken, taken_size) != GUEST_KEPT) {
+        return;
+    }
+    s_joining = false;
+    s_ns[0] = '\0';
+    esp_err_t kept = load_config();
+    if (kept != ESP_OK) {
+        s_state = CAP_MQTT_FAILED;
+        s_failed = esp_err_to_name(kept);
+        plug_every(0);
+        return;
+    }
+    link_begin();
+}
+
+static esp_err_t init(void);
+static void stop(void);
+
+/* A LAN server unanswered for this long is looked for by its id. @req PROV-2 */
+#define MQTT_LINK_SEEK_AFTER_SECONDS 120
+
+/* UI task: the seek for a LAN server that stopped answering; once it kept a new address, the link starts over there. */
+static void seek_step(void)
+{
+    if (!s_seeking) {
+        if (!s_connected && s_client && seconds_now() - s_answered_seconds >= MQTT_LINK_SEEK_AFTER_SECONDS) {
+            s_answered_seconds = seconds_now();   /* the next seek waits as long again */
+            s_seeking = guest_seek(s_uri);
+        }
+        return;
+    }
+    size_t taken_size = 0;
+    const void *taken = plug_take(&taken_size);
+    guest_result_t result = guest_step(taken, taken_size);
+    s_seeking = result == GUEST_OPEN;
+    if (result == GUEST_KEPT) {
+        stop();
+        init();
+    }
+}
+
 static void tick(void)
 {
+    if (s_joining) {
+        join_tick();
+        return;
+    }
     pump_replies();
+    seek_step();
     if (s_waiting || link_due()) {
         link_step();
     }
@@ -1933,10 +2017,7 @@ static esp_err_t load_config(void)
         strcpy(s_cn, MQTT_LINK_CN);
     }
     if (s_uri[0] == '\0') {
-        /* Composed in with nowhere to dial. Refusing is the honest answer:
-         * a plugin that half-starts is a panel nobody can tell is unreachable. */
-        ESP_LOGE(TAG, "no broker: provision one, or build with MQTT_LINK_URI");
-        return ESP_ERR_INVALID_STATE;
+        return ESP_ERR_NOT_FOUND;   /* no server: init() waits for the setup screen to join one */
     }
     if (!strncmp(s_uri, "mqtts://", 8) &&
         !strstr(broker_ca_pem_start, "BEGIN CERTIFICATE")) {
@@ -1981,15 +2062,10 @@ static bool power_report(const char *json, size_t length)
     return s_connected && cap_mqtt_publish("power", json, length, 1, true);
 }
 
-static esp_err_t init(void)
+/* The link's own subscriptions and the wait for an address; from init(), or once a join kept a login. */
+static void link_begin(void)
 {
-    esp_err_t cfg = load_config();
-    if (cfg != ESP_OK) {
-        s_state = CAP_MQTT_UNSET;
-        cap_control_link_set("mqtt not provisioned: %s", esp_err_to_name(cfg));
-        return cfg;
-    }
-
+    s_answered_seconds = seconds_now();   /* a seek waits MQTT_LINK_SEEK_AFTER_SECONDS from here */
     cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
     cap_mqtt_subscribe_pieces("brightness", BRIGHTNESS_COMMAND_MAX - 1, on_brightness_piece);   /* @req DEV-47 */
     cap_mqtt_subscribe_pieces("confirm", CONFIRM_COMMAND_MAX, on_confirm_piece);   /* @req OTA-20 */
@@ -2022,11 +2098,40 @@ static esp_err_t init(void)
     ESP_LOGI(TAG, "connecting when the link is up");
     cap_control_link_set("mqtt waiting for a link");
     plug_every(MQTT_LINK_WAIT_MS);
+}
+
+static esp_err_t init(void)
+{
+    s_state = CAP_MQTT_UNSET;
+    esp_err_t cfg = load_config();
+    if (cfg == ESP_ERR_NOT_FOUND) {
+        /* No server and no build broker: only the setup screen's join may give it one. @req SEC-36 */
+        if (!guest_open()) {
+            cap_control_link_set("mqtt has no server and no heap to join one");
+            return ESP_ERR_NO_MEM;
+        }
+        s_joining = true;
+        s_ident_done = false;
+        s_ident_next_us = 0;
+        s_ident_waits = 0;
+        cap_control_link_set("mqtt has no server");
+        plug_every(GUEST_TICK_MS);
+        return ESP_OK;
+    }
+    if (cfg != ESP_OK) {
+        cap_control_link_set("mqtt not provisioned: %s", esp_err_to_name(cfg));
+        return cfg;
+    }
+    link_begin();
     return ESP_OK;
 }
 
 static void stop(void)
 {
+    if (s_joining || s_seeking) {
+        s_joining = s_seeking = false;
+        guest_close();
+    }
     /* Cleared before the teardown rather than after, because on_reply() above
      * reads it and the two can be the same call stack. Destroyed rather than
      * stopped: a stopped client that is never started again is a task, an

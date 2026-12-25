@@ -8,6 +8,8 @@
 #define MQTT_LINK_KEEP_PASS  "pass"   /* a keep secret */
 #define MQTT_LINK_KEEP_CN    "cn"     /* the name the broker cert must carry */
 #define MQTT_LINK_KEEP_CLAIM "claim"  /* a keep secret: proves an install link, until dn/claim */
+#define MQTT_LINK_KEEP_SERVER "server" /* the LAN server's id a join kept (PROV-2): only that server may move it */
+#define MQTT_LINK_KEEP_PAIRING "pair"   /* a keep secret: the key that server proves before the panel dials it anew */
 #define MQTT_LINK_KEEP_NAMESPACE "ns"   /* the ident id the panel answers under; the loader has no key code and reads it (DEV-40) */
 
 #define MQTT_LINK_URI_MAX  96

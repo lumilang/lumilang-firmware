@@ -426,6 +426,12 @@ void fake_mqtt_on_wire(void (*wire)(const char *topic, const char *payload)); /*
 void fake_mqtt_acknowledge_at_once(bool at_once);     /* a QoS 1 PUBACK delivered inside the call that sent it */
 int  fake_mqtt_expired(void);                          /* messages the outbox deleted unsent or unacknowledged */
 
+/* mqtt-link's LAN browse and join MAC (fake_join.c, linked only with mqtt-link). @req PROV-2 */
+void fake_join_reset(void);
+void fake_join_answer(const char *id, const char *name, const char *uri);   /* a server the next browse finds */
+int  fake_join_browses(void);
+void fake_join_mac_matches(bool matches);   /* every MAC is "0123456789abcdef" four times, which test messages spell, or zero */
+
 /* Internal RAM free, as the esp_heap_caps.h shim reports it (default: as much as asked). */
 extern size_t fake_heap_internal_free;
 extern size_t fake_heap_spiram_free;   /* PSRAM free; 0 (default): the board has none */

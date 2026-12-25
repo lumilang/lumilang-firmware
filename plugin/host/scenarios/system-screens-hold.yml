@@ -46,15 +46,15 @@ steps:
     do: tap
     target: set_wifi
     expect:
-      present: [wifi_skip]
+      present: [picker_skip]
   - name: held
     do: sntp
     after_ms: 3000
     expect:
-      present: [wifi_skip]
+      present: [picker_skip]
   - name: leave
     do: tap
-    target: wifi_skip
+    target: picker_skip
   - name: home
     do: drag
     x: 240

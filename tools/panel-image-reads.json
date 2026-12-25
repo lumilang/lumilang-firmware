@@ -635,7 +635,7 @@
 "panel/main/screens/sys_gesture.lumi.json": ["panel/main/screens/screenpack.py"],
 "panel/main/screens/sys_nav.lumi.json": ["panel/main/screens/screenpack.py"],
 "panel/main/screens/sys_settings.lumi.json": ["panel/main/screens/screenpack.py"],
-"panel/main/screens/wifi.lumi.json": ["panel/main/screens/screenpack.py"],
+"panel/main/screens/picker.lumi.json": ["panel/main/screens/screenpack.py"],
 "panel/main/screens/wifi_password.lumi.json": ["panel/main/screens/screenpack.py"],
 "panel/main/setup_pins.h": ["ninja", "tools/firmware_headers.py"],
 "panel/main/sim_control.c": ["tools/firmware_headers.py", "tools/shipcheck.py"],

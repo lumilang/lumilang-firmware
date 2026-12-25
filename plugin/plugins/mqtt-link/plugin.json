@@ -1,12 +1,12 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
   "symbol": "mqtt_link_api",
-  "summary": "Carries the device's existing control channel over an MQTT broker, so a panel can be driven from somewhere that is not next to it; announces the panel on every connect and keeps a retained presence backed by a last will, so a server discovers it with no typing; publishes the board's fingerprint retained and shows a setup's screen proof sent to it, and publishes what it has left on a timer so a leak on a board nobody is holding can be seen, and beside it how far the glass trails a drag and the board's temperature and humidity when its file declares a sensor.",
+  "summary": "Carries the device's existing control channel over an MQTT broker, so a panel can be driven from somewhere that is not next to it; announces the panel on every connect and keeps a retained presence backed by a last will, so a server discovers it with no typing; on a panel with no server, finds the servers on its LAN and joins one by the code on its glass, and finds its LAN server again by its id when its address stops answering; publishes the board's fingerprint retained and shows a setup's screen proof sent to it, and publishes what it has left on a timer so a leak on a board nobody is holding can be seen, and beside it how far the glass trails a drag and the board's temperature and humidity when its file declares a sensor.",
   "requires": [
     {
       "cap": "control",
@@ -57,12 +57,36 @@
     {
       "header": "hex_text.h",
       "why": "percent_decode() undoes the escapes in the login and password of the setup page's server line (PROV-1, PLG-170). It works on the text in place and reaches nothing else."
+    },
+    {
+      "header": "sys/socket.h",
+      "why": "One DNS-SD question for `_lumilang._tcp` (PROV-2), on a panel with no server while its setup screen looks, or on one whose LAN server stopped answering: a UDP socket from an ephemeral port, so servers answer by unicast; it joins no group, answers no query and closes after the browse."
+    },
+    {
+      "header": "netinet/in.h",
+      "why": "The IPv4 address and port of that question (sockaddr_in, htons), with sys/socket.h."
+    },
+    {
+      "header": "sys/time.h",
+      "why": "The 200 ms receive timeout (struct timeval, SO_RCVTIMEO) that paces the browse's wait; it reads no clock."
+    },
+    {
+      "header": "psa/crypto.h",
+      "why": "PSA's HMAC-SHA256 (psa_mac_sign_* and psa_mac_verify_*, linked for TLS) for the join (SEC-36): the server's signed login, the panel's proof of the code and the server's proof of the pairing key. Its key is imported and destroyed within the call."
+    },
+    {
+      "header": "esp_random.h",
+      "why": "esp_random() draws the join's six-digit code and nonce (SEC-36). Reads the hardware entropy source and changes nothing."
+    },
+    {
+      "header": "json_pick.h",
+      "why": "json-stream's member reader (PLG-59), for the login in dn/adopt, read only after its MAC verified: the same component as json_stream.h, linked, not composed."
     }
   ],
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
@@ -74,7 +98,13 @@
         "cap_mqtt_id",
         "cap_mqtt_state",
         "cap_mqtt_retained",
-        "cap_mqtt_server_line_keep"
+        "cap_mqtt_server_line_keep",
+        "cap_mqtt_join_open",
+        "cap_mqtt_join_state",
+        "cap_mqtt_join_step",
+        "cap_mqtt_join_watch",
+        "cap_mqtt_forgettable",
+        "cap_mqtt_forget"
       ]
     }
   ],

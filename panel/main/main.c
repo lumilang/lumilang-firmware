@@ -177,6 +177,7 @@ static void on_emit_value(const char *verb, const char *from, double value)
 static void on_emit_text(const char *verb, const char *from, const char *text, bool secret)
 {
     if (ui_wifi_text(verb, text)) return;   /* no @@VERB: the text is a secret */
+    if (ui_server_verb(verb, text)) return;   /* @req PROV-2 */
     if (ui_settings_text(verb, text)) return;   /* @req UI-115 */
     if (display_options_text(verb, text)) return;   /* @req UI-119 */
     if (!verb || !strncmp(verb, "sys.", 4)) return;   /* any other system verb takes no text from a document */
@@ -217,7 +218,7 @@ static void on_emit(const char *verb, const char *from)
          * verbs; then the three navigation verbs, which go where the gestures go. */
         if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || panel_touch_test_event(verb) ||
             ui_settings_event(verb) || ui_lock_event(verb) || ui_clock_event(verb) ||
-            ui_wifi_event(verb) || panel_gesture_verb(verb)) {
+            ui_wifi_event(verb) || ui_server_verb(verb, NULL) || panel_gesture_verb(verb)) {
             return;
         }
 #if PANEL_HOST_VERBS

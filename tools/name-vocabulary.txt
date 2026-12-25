@@ -19,6 +19,8 @@ tls  # IETF protocol name
 dns  # IETF protocol name
 etag  # HTTP entity tag, RFC 9110 header name
 mdns  # IETF protocol name
+lan  # local area network, the network a panel and its server share; universal networking term
+hmac  # keyed-hash message authentication code, RFC 2104; universal cryptography term
 ip  # Internet Protocol
 json  # data format name
 rdjson  # reviewdog's Diagnostic Format, its own name

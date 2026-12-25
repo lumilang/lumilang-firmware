@@ -1,15 +1,9 @@
 {
   "lumilang": 1,
-  "id": "wifi",
+  "id": "picker",
   "classes": {
-    "sub": {
-      "font": "label",
-      "color": "muted"
-    },
-    "ap": {
-      "background-color": "surface-1",
-      "border-radius": "1.5mm",
-      "color": "fg"
+    "status": {
+      "font": "label"
     },
     "go": {
       "background-color": "accent",
@@ -17,6 +11,11 @@
       "color": "on-accent"
     },
     "alt": {
+      "background-color": "surface-1",
+      "border-radius": "1.5mm",
+      "color": "fg"
+    },
+    "row": {
       "background-color": "surface-1",
       "border-radius": "1.5mm",
       "color": "fg"
@@ -32,7 +31,7 @@
     "children": [
       {
         "type": "col",
-        "id": "wifi_body",
+        "id": "picker_body",
         "width": "fill",
         "height": "fill",
         "when": {
@@ -45,31 +44,31 @@
         "children": [
           {
             "type": "label",
-            "id": "wifi_status",
+            "id": "picker_status",
             "text": "{status}",
-            "class": "sub",
             "width": "fill",
-            "max-lines": 2
+            "max-lines": 3,
+            "class": "status"
           },
           {
             "type": "col",
-            "id": "wifi_list",
+            "id": "picker_list",
             "width": "fill",
             "height": "fill",
             "gap": "2mm",
             "scroll": "y",
             "scroll-snap": "child",
             "each": {
-              "$": "aps",
+              "$": "rows",
               "limit": "$WIFI_ROWS"
             },
             "children": [
               {
                 "type": "button",
-                "id": "wifi_ap",
+                "id": "picker_row",
                 "width": "fill",
                 "height": "7mm",
-                "class": "ap",
+                "class": "row",
                 "text": "{.label}",
                 "on": {
                   "tap": {
@@ -82,34 +81,48 @@
             ]
           },
           {
+            "type": "input",
+            "id": "picker_address",
+            "placeholder": "address[:port]",
+            "max-length": 63,
+            "hidden": "{typing == 0}",
+            "on": {
+              "submit": "sys.server.type"
+            }
+          },
+          {
             "type": "row",
             "width": "fill",
             "gap": "2mm",
             "children": [
               {
                 "type": "button",
-                "id": "wifi_scan",
+                "id": "picker_go",
                 "width": "fill",
                 "height": "7mm",
                 "class": "go",
-                "text": "\uf021  Scan",
-                "disabled": "{scanning == 1}",
+                "text": "{go}",
                 "on": {
                   "tap": {
-                    "emit": "sys.wifi.scan"
+                    "emit": {
+                      "$": "go_verb"
+                    }
                   }
-                }
+                },
+                "hidden": "{!has(go)}"
               },
               {
                 "type": "button",
-                "id": "wifi_skip",
+                "id": "picker_skip",
                 "width": "fill",
                 "height": "7mm",
                 "class": "alt",
-                "text": "Not now",
+                "text": "{skip}",
                 "on": {
                   "tap": {
-                    "emit": "sys.wifi.skip"
+                    "emit": {
+                      "$": "skip_verb"
+                    }
                   }
                 }
               }

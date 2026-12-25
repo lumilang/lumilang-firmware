@@ -1,7 +1,6 @@
-/* @req PROV-3. The network picker (ui_wifi.c) over panel_wifi.c's real scan and the Wi-Fi and NVS doubles, lumilang faked:
- * every network a scan hears is a row a person can pick, strongest first, one per name, and the name and password
- * reach NVS exactly; past the list's rows the status says so; Other network takes a typed name. A line "FAIL" and
- * exit 1 on any miss. `--state COUNT FILE` writes the picker's state for COUNT networks, for the renderer.
+/* @req PROV-3 @req PROV-2. ui_wifi.c over panel_wifi.c's real scan, lumilang faked: every network heard is a pickable row
+ * and its name and password reach NVS exactly; the server join draws on the same picker and Forget server asks first
+ * (ui_server.c, mqtt-link faked). "FAIL" and exit 1 on a miss; `--state COUNT FILE` writes a state for the renderer.
  * Run by panel/test/test_wifi_picker.py. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,6 +98,26 @@ static void settle(void)
     }
 }
 
+/* ---- the server join on the same picker, and Forget server (ui_server.c, PROV-2, SEC-36) ------------------------ */
+
+static bool s_join_open, s_forgettable;
+static int s_forgets, s_esp_restarts;
+
+bool cap_mqtt_join_open(void) { return s_join_open; }
+bool cap_mqtt_join_state(char *state, size_t room, const char *row_verb, const char *members)
+{
+    int written = snprintf(state, room, "{%s\"status\":\"Tap your server.\",\"go\":\"Type the address\",\"skip\":\"Not now\","
+                                        "\"typing\":0,\"rows\":[{\"label\":\"Home\",\"verb\":\"%s0\"}]}", members, row_verb);
+    return s_join_open && written > 0 && (size_t) written < room;
+}
+bool cap_mqtt_join_step(const char *step, const char *text) { return step && !text; }
+void cap_mqtt_join_watch(void (*changed)(void)) { (void) changed; }
+bool cap_mqtt_forgettable(void) { return s_forgettable; }
+bool cap_mqtt_forget(void) { s_forgets++; return true; }
+void esp_restart(void) { s_esp_restarts++; }
+void ui_settings_show(void) {}
+void ui_settings_hide(void) {}
+
 /* ---- the radio ------------------------------------------------------------------------------------------------ */
 
 /* Network `rank` (0 strongest) of a scan: heard out of order, so the picker's order is its own. */
@@ -161,7 +180,7 @@ static void every_row_picks(int count)
     radio_hears(count);
     scan();
     int listed = count < LISTED_MAX ? count : LISTED_MAX;
-    CHECK(!strcmp(s_document, "wifi"), "the picker is not up", of);
+    CHECK(!strcmp(s_document, "picker"), "the picker is not up", of);
     CHECK(occurrences(s_state, "\"verb\":\"sys.wifi.pick.") == listed, "not every network is a row", of);
     CHECK(occurrences(s_state, "\"verb\":\"sys.wifi.other\"}]") == 1, "Other network is not the last row", of);
     for (int rank = 1; rank < listed; rank++) {
@@ -243,6 +262,41 @@ static void a_hidden_network(void)
     CHECK(got_password && !strcmp(got_password, "secret"), "the password was not stored", of);
 }
 
+/* The join draws on the Wi-Fi picker's document, its buttons naming the join's verbs. */
+static void server_join(void)
+{
+    const char *of = "server join";
+    s_join_open = true;
+    CHECK(ui_server_available() && ui_server_verb("sys.server", NULL), "the join does not open", of);
+    CHECK(!strcmp(s_document, "picker"), "the join is not drawn on the picker", of);
+    CHECK(strstr(s_state, "\"go_verb\":\"sys.server.again\",\"skip_verb\":\"sys.server.skip\",\"status\""),
+          "the picker's buttons do not name the join's verbs", of);
+    CHECK(strstr(s_state, "\"verb\":\"sys.server.pick.0\""), "a found server's row does not pick it", of);
+    s_join_open = false;
+    CHECK(!ui_server_available(), "a panel with a server offers the join", of);
+}
+
+/* Forget server only for a LAN join's server, and only after its confirm. */
+static void forget_asks_first(void)
+{
+    const char *of = "forget server";
+    s_forgettable = false;
+    ui_server_verb("sys.server.forget", NULL);
+    ui_server_verb("sys.server.forget_go", NULL);
+    CHECK(!ui_server_forgettable() && !ui_server_forget_asking() && !s_forgets,
+          "a server from the setup page, the build or the cloud is offered to forget", of);
+    s_forgettable = true;
+    CHECK(ui_server_verb("sys.server.forget", NULL) && ui_server_forget_asking() && !s_forgets,
+          "a tap on Forget server erases before it asks", of);
+    CHECK(ui_server_verb("sys.server.forget_cancel", NULL) && !ui_server_forget_asking() && !s_forgets,
+          "Cancel does not keep the server", of);
+    ui_server_verb("sys.server.forget_go", NULL);
+    CHECK(!s_forgets, "a confirm with no ask erases", of);
+    ui_server_verb("sys.server.forget", NULL);
+    CHECK(ui_server_verb("sys.server.forget_go", NULL) && s_forgets == 1 && s_esp_restarts == 1,
+          "the confirm does not erase and restart", of);
+}
+
 int main(int argc, char **argv)
 {
     radio_reset();
@@ -262,6 +316,8 @@ int main(int argc, char **argv)
     one_row_per_name();
     names_arrive_whole();
     a_hidden_network();
+    server_join();
+    forget_asks_first();
     printf(s_failures ? "wifi picker: %d FAILED\n" : "wifi picker: ok\n", s_failures);
     return s_failures != 0;
 }

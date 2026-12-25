@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""test_wifi_picker - the network picker lists every network a scan hears (PROV-3), and its pages draw.
+"""test_wifi_picker - the network picker lists every network a scan hears (PROV-3), and its pages and the server join's draw.
 
     python3 panel/test/test_wifi_picker.py [--sources DIR] [--no-render] [--out DIR]
 
 1. Builds test_wifi_picker.c with panel/main's ui_wifi.c and panel_wifi.c over the Wi-Fi, NVS and httpd doubles, lumilang
    faked, and runs it: 1, 8, 9, 30, 63, 64 and 80 networks, one row per name, names with JSON's bytes and of 32 bytes,
    Other network.
-2. Renders the picker with 3 and 30 networks and the password page, asking for a name or the password, with harness.py's tier-2 renderer (real LVGL and lumilang)
+2. Renders the picker with 3 and 30 networks, the server join's states on the same picker (PROV-2) and the password
+   page, asking for a name or the password, with harness.py's tier-2 renderer (real LVGL and lumilang)
    at 320x240 and 480x480: the state is JSON with every row, and lumilang takes all of it.
 --sources DIR builds against another checkout's panel/main (main's, to show the test red there). --no-render skips
 step 2 where no host LVGL is built; --out keeps the PNGs. Exit 0 passed, 1 failed, 2 could not build.
 
-@req PROV-3
+@req PROV-3 @req PROV-2
 """
 import argparse
 import json
@@ -40,7 +41,7 @@ def build(main, directory):
               f"-I{ROOT / 'panel' / 'components' / 'hex_text' / 'include'}"]
              + [f"-I{HOST / part}" for part in ("shim", "core", "platform")]
              + [f"-I{path}" for path in harness.ENGINE_INCS] + harness.lv_flags())
-    sources = [TEST / "test_wifi_picker.c", Path(main) / "ui_wifi.c", Path(main) / "panel_wifi.c",
+    sources = [TEST / "test_wifi_picker.c", Path(main) / "ui_wifi.c", Path(main) / "ui_server.c", Path(main) / "panel_wifi.c",
                ROOT / "panel" / "components" / "hex_text" / "hex_text.c"]
     sources += [HOST / "platform" / f"{fake}.c" for fake in ("fake_wifi", "fake_nvs", "fake_httpd")]
     sources += [HOST / "core" / f"{part}.c" for part in ("host_shim", "host_tasks")]
@@ -68,6 +69,28 @@ def drawn(draw, name, state, stem, size, out):
     return ok
 
 
+JOIN_VERBS = {"go_verb": "sys.server.again", "skip_verb": "sys.server.skip", "skip": "Not now"}
+JOIN_STATES = {   # as mqtt-link's cap_mqtt_join_state() writes them
+    "nothing found": {**JOIN_VERBS, "status": "No server found yet. The panel keeps looking.", "go": "Type the address",
+                      "typing": 0, "rows": []},
+    "two found": {**JOIN_VERBS, "status": "Tap your server.", "go": "Type the address", "typing": 0,
+                  "rows": [{"label": "Home", "verb": "sys.server.pick.0"}, {"label": "Cabin", "verb": "sys.server.pick.1"}]},
+    "typing": {**JOIN_VERBS, "status": "No server found yet. The panel keeps looking.", "typing": 1, "rows": []},
+    "code": {**JOIN_VERBS, "status": "Enter this code in Home: 123 456", "go": "New code", "typing": 0, "rows": []},
+}
+
+
+def join_renders(draw, scratch, out):
+    """The server join's states on the same picker (PROV-2) at both sizes; the number that failed."""
+    failed = 0
+    for name, join_state in JOIN_STATES.items():
+        for size in SIZES:
+            ok = drawn(draw, "picker", json.dumps(join_state), Path(scratch) / f"join-{name}", size, out)
+            print(f"{'ok  ' if ok else 'FAIL'}  the server join, {name}, draws at {size[0]}x{size[1]}, lumilang took all of it")
+            failed += not ok
+    return failed
+
+
 def renders(binary, scratch, out):
     """The picker with 3 and 30 networks and the password page, asking for a name or the password,, at both sizes."""
     failed = 0
@@ -79,7 +102,7 @@ def renders(binary, scratch, out):
             failed += 1
             continue
         try:
-            rows = json.loads(state.read_text())["aps"]
+            rows = json.loads(state.read_text())["rows"]
         except (ValueError, KeyError) as error:
             rows = []
             print(f"FAIL  the picker's state is not JSON with its rows ({error})")
@@ -87,9 +110,10 @@ def renders(binary, scratch, out):
         print(f"{'ok  ' if ok else 'FAIL'}  the state of {count} networks is JSON with {len(rows)} rows, Other network last")
         failed += not ok
         for size in SIZES:
-            ok = drawn(draw, "wifi", str(state), Path(scratch) / f"wifi-{count}", size, out)
+            ok = drawn(draw, "picker", str(state), Path(scratch) / f"wifi-{count}", size, out)
             print(f"{'ok  ' if ok else 'FAIL'}  the picker with {count} networks draws at {size[0]}x{size[1]}, lumilang took all of it")
             failed += not ok
+    failed += join_renders(draw, scratch, out)
     for size in SIZES:
         for naming in (1, 0):
             page_state = json.dumps({"naming": naming, "status": "Type its name." if naming else "", "ssid": "" if naming else "Flat 01"})
