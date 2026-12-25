@@ -142,9 +142,9 @@ def selftest():
         ("a size that is not whole bytes is refused", _refuses(lambda: record("c", "flash", 1.5))),
     ]
     bad = [name for name, ok in cases if not ok]
-    for name in bad:
-        print(f"BAD {name}")
-    print(f"sizerecords selftest: {len(cases) - len(bad)}/{len(cases)} ok")
+    for name in bad:   # stderr, and an annotation: CI discards this selftest's stdout, where a failure would exit 1 saying nothing
+        print(f"::error::sizerecords selftest: BAD {name}", file=sys.stderr)
+    print(f"sizerecords selftest: {len(cases) - len(bad)}/{len(cases)} ok", file=sys.stderr if bad else sys.stdout)
     return 1 if bad else 0
 
 

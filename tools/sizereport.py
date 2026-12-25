@@ -11,6 +11,9 @@
                                                         CI-9 skipped is published at SHA when --previous is the figures of --classified-from
                                                         and its figure was current there
     sizereport.py base-run --sha SHA [--exclude-run ID] this run's main base, and the main run whose figures it compares with (waits for a base main is still building)
+    sizereport.py check-cap [--cap FILE]                benchmarks/flash-cap.json's own arithmetic: every chip's cap is its frozen code plus 0.5 %
+                                                        room less the lowerings its ratchets ledger records, and carries its data; a file that cannot
+                                                        be read fails too, because then the check did not run
     sizereport.py read PR [--format human|json]         the PR's report as the comment holds it, and whether it is current
     sizereport.py wait-artifact --run ID --name NAME --job JOB
                                                         waits while run ID has no artifact NAME and its job JOB has not ended: the
@@ -129,6 +132,36 @@ def read_cap(path=CAP_FILE):
         for chip in exception["chips"]:
             allowed[chip] += exception["bytes"]
     return caps, allowed
+
+
+def cap_problems(data):
+    """A line per image of a flash cap file whose own figures do not hold together: its cap must be floor((lumilang_code + lvgl_code) x 1.005) less
+    every lowering the ratchets ledger records for it, it must carry the data the cap leaves out, and an exception must name an image the file caps.
+    This judges the repository's data, never the tool, so `check-cap` reports it and the selftest does not."""
+    chips = data.get("chips")
+    if not isinstance(chips, dict) or not chips:
+        return ["the file holds no `chips`, so not one cap could be read from it"]
+    problems = []
+    for chip, row in chips.items():
+        missing = [key for key in ("lumilang_code", "lvgl_code", "data", "cap") if not isinstance(row.get(key), int)]
+        if missing:
+            problems.append(f"{chip}: its row holds no whole-byte {', '.join(missing)}")
+            continue
+        frozen = row["lumilang_code"] + row["lvgl_code"]
+        lowered = sum(entry.get("lowered", {}).get(chip, 0) for entry in data.get(RATCHETS, []))
+        derived = frozen * 1005 // 1000 - lowered   # the 0.5 % room every cap was frozen with (owner 2026-11-20)
+        if row["cap"] != derived:
+            problems.append(f"{chip}: its cap reads {row['cap']:,} B, but its frozen code {frozen:,} B plus 0.5 % room less the {lowered:,} B its "
+                            f"`{RATCHETS}` ledger lowers it by is {derived:,} B: a cap edit records itself in that ledger, in the same change")
+        if row["data"] <= 0:
+            problems.append(f"{chip}: no `data` figure beside its cap, so the flash the cap leaves out would go unreported")
+    for exception in data.get("exceptions", []):
+        if not isinstance(exception.get("bytes"), int):
+            problems.append(f"the exception of #{exception.get('pr')} allows no whole-byte `bytes`, which read_cap adds to each cap it names")
+        for chip in exception.get("chips", []):
+            if chip not in chips:
+                problems.append(f"the exception of #{exception.get('pr')} names {chip}, which the file caps no image for")
+    return problems
 
 
 def totals_of(records, metrics):
@@ -529,6 +562,13 @@ def code_cell(row):
     return "not built" if row is None else f"{row['main']:,} -> {row['after']:,} B ({row['change']:+,} B)"
 
 
+def nothing_moved(report):
+    """What a table with no rows says. With no figures to read this head against, nothing was compared, which is not the same as nothing moving:
+    a report without a baseline states the absence instead of showing it as no change."""
+    return ("Nothing was compared: main has published no size figures to read this head against."
+            if report.get("figures_at") is None else "Nothing moved on any measured image.")
+
+
 def moved_table(report):
     """The short table a reader sees: per chip whose LumiLang-minimal flash was measured, or whose LumiLang + LVGL code or image flash
     moved, the minimal image's flash and the shipped image's code before -> after and the image's change; the minimal figure leads (MEA-22)."""
@@ -537,7 +577,7 @@ def moved_table(report):
     code = {row["chip"]: row for row in cap_rows(report)}
     shown = sorted(chip for chip in set(code) | set(minimal) if chip in minimal or code[chip]["change"] or flash.get(chip))
     if not shown:
-        return ["Nothing moved on any measured image."]
+        return [nothing_moved(report)]
     image = {chip: sizerecords.bytes_text(change, True) for chip, change in flash.items()}
     lines = ["| chip | minimal_flash | LumiLang + LVGL code | whole image |", "|---|---:|---:|---:|"]
     return lines + [f"| {chip} | {minimal_cell(minimal.get(chip))} | {code_cell(code.get(chip))} | {image.get(chip, 'not built')} |"
@@ -573,7 +613,7 @@ def _body(report, cut):
     lines += ["", f"<details><summary>full report: {totals} total(s) and {len(report['changes']) - totals} part(s) moved on "
               f"{len(report['measured'])} measured image(s)</summary>", "",
               "Edited in place on every push; `python3 tools/sizereport.py read <pr>`.", "", "```json", compact(data), "```", ""]
-    lines.append(sizerecords.render(report["changes"]) if report["changes"] else "Nothing moved on any measured image.")
+    lines.append(sizerecords.render(report["changes"]) if report["changes"] else nothing_moved(report))
     if report.get("cap"):
         lines += ["", f"**LumiLang + LVGL code against the cap** (`{CAP_PATH}`; main at its base, this head):", "", cap_text(cap_rows(report))]
     lines += [""] + [f"- {chip} not measured: {why}" for chip, why in report["not_measured"].items()]
@@ -816,6 +856,23 @@ def command_base_run(arguments):
     else:
         print("::warning::size report: main has no unexpired size-figures artifact", file=sys.stderr)
     return 0
+
+
+def command_check_cap(arguments):
+    """The cap file's own figures, checked in a step of its own. A cap edit that records no lowering fails here, where the message names the chip and
+    both figures, and the head is still measured and its report still published: a check with a data fault to report is not a tool that cannot run.
+    A file that cannot be read or parsed fails too, because then nothing was checked. @req CI-53"""
+    path = Path(arguments.cap)
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        print(f"::error::flash cap: {path} could not be read, so its arithmetic went unchecked: {error}", file=sys.stderr)
+        return 1
+    problems = cap_problems(data)
+    for problem in problems:
+        print(f"::error::flash cap: {problem}", file=sys.stderr)
+    print(f"flash cap: {len(data.get('chips', {}))} image(s) in {path}, {len(problems)} problem(s)")
+    return 1 if problems else 0
 
 
 def command_read(arguments):
@@ -1205,20 +1262,13 @@ def selftest_critical():
     ]
 
 
-def _caps_add_up(data):
-    """Each chip's cap is floor(frozen code x 1.005) less every lowering the ledger records for it, and carries its data."""
-    lowered = {chip: sum(entry["lowered"].get(chip, 0) for entry in data.get(RATCHETS, [])) for chip in data["chips"]}
-    return all((row["lumilang_code"] + row["lvgl_code"]) * 1005 // 1000 - lowered[chip] == row["cap"] and row["data"] > 0 for chip, row in data["chips"].items())
-
-
 def selftest_main_cap():
-    """Main's check: each chip measured in a push against its cap plus its recorded exceptions, and the data file that holds them (CI-53)."""
+    """Main's check: each chip measured in a push against its cap plus its recorded exceptions (CI-53); the cap file's own figures are check-cap's."""
     room = {"esp32s3": 35500}
     with tempfile.TemporaryDirectory() as directory:
         Path(directory, "cap.json").write_text(json.dumps({"chips": {"esp32s3": {"cap": 100}}, "exceptions": [
             {"pr": 1, "chips": ["esp32s3"], "bytes": 5, "reason": "a boot loop"}, {"pr": 2, "chips": ["esp32s3"], "bytes": 7, "reason": "a crash"}]}))
         excepted = read_cap(Path(directory, "cap.json"))
-    held, held_exceptions = read_cap()
     over = main_cap(["esp32s3"], {"esp32s3": 35600}, {}, room, room)[1]
     return [
         ("main in room passes, with its room and its uncapped data printed", main_cap(["esp32s3"], {"esp32s3": 35459}, {"esp32s3": 9060}, room, room) == (
@@ -1229,10 +1279,6 @@ def selftest_main_cap():
         ("a measured chip with no sum, or no cap, is a problem", main_cap(["esp32s3"], {}, {}, room, room)[1] == [f"esp32s3: {NO_FIGURES}"]
          and main_cap(["esp32s3"], {"esp32s3": 1}, {}, {}, {})[1] == [f"esp32s3: {NO_CAP}"]),
         ("exceptions add to their chip's cap", excepted == ({"esp32s3": 100}, {"esp32s3": 112})),
-        ("the data file reads, and every exception names a chip it caps", held and set(held_exceptions) == set(held)
-         and all(isinstance(cap, int) and cap > 0 for cap in held.values())),
-        ("the file's cap of each chip is its LumiLang code plus its LVGL code plus 0.5 % room (floor), less what its ratchet ledger lowered, and the data "
-         "beside them is no part of it", _caps_add_up(json.loads(CAP_FILE.read_text()))),
     ]
 
 
@@ -1560,16 +1606,85 @@ def selftest_ratchet():
     ]
 
 
+def _cap_file(cap, lowered=None, data=137944, exceptions=()):
+    """A cap file holding one image: esp32p4-rev3's frozen 381,066 B of LumiLang code and 105,442 B of LVGL code, whose derived cap is 488,940 B."""
+    return {"chips": {"esp32p4-rev3": {"lumilang_code": 381066, "lvgl_code": 105442, "data": data, "cap": cap}}, "exceptions": list(exceptions),
+            RATCHETS: [{"pr": 50, "lowered": {"esp32p4-rev3": lowered}}] if lowered is not None else []}
+
+
+def _checked(text):
+    """(the exit status of `check-cap` over a file holding `text`, what it said on stderr)."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory, "cap.json")
+        path.write_text(text)
+        with contextlib.redirect_stderr(io.StringIO()) as said, contextlib.redirect_stdout(io.StringIO()):
+            return main(["check-cap", "--cap", str(path)]), said.getvalue()
+
+
+def selftest_check_cap():
+    """The cap file's own arithmetic, and the line between a data fault and a check that could not run (CI-53)."""
+    unrecorded = cap_problems(_cap_file(499873))
+    return [
+        ("a cap that is its frozen code plus 0.5 % room adds up", cap_problems(_cap_file(488940)) == []),
+        ("a lowering the ledger records comes off it", cap_problems(_cap_file(488000, lowered=940)) == []),
+        ("a raise the ledger records is added back to it", cap_problems(_cap_file(489388, lowered=-448)) == []),
+        ("a raise the ledger does not record is a problem naming both figures", len(unrecorded) == 1
+         and "499,873 B" in unrecorded[0] and "488,940 B" in unrecorded[0]),
+        ("a lowering the ledger does not record is a problem too", len(cap_problems(_cap_file(488000))) == 1),
+        ("a cap with no data figure beside it is a problem", any("`data`" in problem for problem in cap_problems(_cap_file(488940, data=0)))),
+        ("a row missing a figure is a problem, not a crash", cap_problems({"chips": {"esp32s3": {"cap": 1}}})
+         == ["esp32s3: its row holds no whole-byte lumilang_code, lvgl_code, data"]),
+        ("a file with no chips is a problem", len(cap_problems({"exceptions": []})) == 1),
+        ("an exception naming an image the file caps none of is a problem",
+         any("caps no image for" in problem for problem in cap_problems(_cap_file(488940, exceptions=[{"pr": 7, "chips": ["esp32zz"], "bytes": 1}])))),
+        ("an exception with no whole-byte allowance is a problem, because read_cap would add it to a cap and raise",
+         cap_problems(_cap_file(488940, exceptions=[{"pr": 7, "chips": ["esp32p4-rev3"]}])) == [
+             "the exception of #7 allows no whole-byte `bytes`, which read_cap adds to each cap it names"]),
+        ("check-cap passes a file that adds up", _checked(json.dumps(_cap_file(488940)))[0] == 0),
+        ("check-cap fails one that does not, naming the image on stderr, where no redirection of stdout can hide it",
+         _checked(json.dumps(_cap_file(499873))) == (1, "::error::flash cap: " + cap_problems(_cap_file(499873))[0] + "\n")),
+        ("a cap file that cannot be read is a failure, not a pass: the check did not run", _checked("{not json")[0] == 1
+         and "went unchecked" in _checked("{not json")[1]),
+    ]
+
+
+def selftest_no_baseline():
+    """No baseline is not a failure (CAP-9). The `size report` job's download of main's figures may leave no file at all - main's own run of the base
+    may have failed or expired - and the report then states the absence instead of showing it as no change."""
+    saved = os.environ.pop("GITHUB_STEP_SUMMARY", None)
+    printed = io.StringIO()
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "panel.json").write_text(json.dumps({"measured": ["esp32s3"], "records": _figures("esp32s3")}))
+            with contextlib.redirect_stdout(printed):
+                code = main(["report", "--figures", directory, "--main", str(Path(directory, "absent.json")), "--head", HEAD, "--base", BASE])
+    finally:
+        if saved is not None:
+            os.environ["GITHUB_STEP_SUMMARY"] = saved
+    body = printed.getvalue()
+    found = parse_comment(body) or {}
+    return [
+        ("a report whose baseline file is absent is still written, and the step passes", code == 0 and bool(found)),
+        ("...it names no main figures and judges no image against the cap", found.get("figures_at") is None
+         and found.get("measured") == [] and found.get("cap") == []),
+        ("...it fakes no change column: nothing is compared, and no table reads as nothing moving",
+         found.get("changes") == [] and "Nothing was compared" in body and "Nothing moved" not in body),
+        ("...the image it measured is unjudged for want of a baseline, an image it did not measure for want of a measurement: not the same reason",
+         found.get("not_measured", {}).get("esp32s3") == NO_MAIN_FIGURE and found.get("not_measured", {}).get("esp32p4") == NO_FIGURES),
+        ("...and a note says the base was unavailable", any("base unavailable" in note for note in found.get("notes", []))),
+    ]
+
+
 def selftest():
     report, cases = selftest_report()
     cases += selftest_ratchet() + selftest_ratchet_helper()
     cases += selftest_android() + selftest_minimal()
     cases += (selftest_comment(report) + selftest_wait() + selftest_wait_artifact() + selftest_cap() + selftest_critical() + selftest_main_cap() + selftest_data() + selftest_publish()
-              + selftest_legacy_objects() + selftest_shader())
+              + selftest_legacy_objects() + selftest_shader() + selftest_check_cap() + selftest_no_baseline())
     bad = [name for name, ok in cases if not ok]
-    for name in bad:
-        print(f"BAD {name}")
-    print(f"sizereport selftest: {len(cases) - len(bad)}/{len(cases)} ok")
+    for name in bad:   # stderr, and an annotation: CI discards this selftest's stdout, where a failure would exit 1 saying nothing
+        print(f"::error::sizereport selftest: BAD {name}", file=sys.stderr)
+    print(f"sizereport selftest: {len(cases) - len(bad)}/{len(cases)} ok", file=sys.stderr if bad else sys.stdout)
     return 1 if bad else 0
 
 
@@ -1612,6 +1727,8 @@ def main(argv=None):
     wait_artifact.add_argument("--run", required=True)
     wait_artifact.add_argument("--name", required=True)
     wait_artifact.add_argument("--job", required=True)
+    check_cap = commands.add_parser("check-cap", help="the flash cap file's own arithmetic (CI-53)")
+    check_cap.add_argument("--cap", default=str(CAP_FILE))
     read = commands.add_parser("read")
     read.add_argument("pr", type=int)
     read.add_argument("--format", choices=("human", "json"), default="human")
@@ -1626,7 +1743,8 @@ def main(argv=None):
     commands.add_parser("selftest")
     arguments = parser.parse_args(argv)
     return {"report": command_report, "publish": command_publish, "base-run": command_base_run, "wait-artifact": command_wait_artifact,
-            "read": command_read, "ratchet": ratchet_main, "selftest": lambda _: selftest()}[arguments.command](arguments)
+            "check-cap": command_check_cap, "read": command_read, "ratchet": ratchet_main,
+            "selftest": lambda _: selftest()}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
