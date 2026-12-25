@@ -123,6 +123,7 @@ typedef struct {
     int         status;          /* out: the HTTP status, set before the first piece */
     int64_t     length;          /* out: Content-Length, -1 when the answer has none */
     char        etag[72];        /* out: the ETag as sent, "" when none or too long */
+    int32_t     retry_after;     /* out: Retry-After in seconds, -1 when none or an HTTP date */
 } cap_https_meta_t;
 
 /* GET `url` into `sink`, filling `meta` before the first piece. A status
@@ -135,6 +136,7 @@ typedef struct {
  * when `url` has no plain host[:port] to pin. */
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx);
+
 
 /* ---------------------------------------------- any method, headers, a body
  * @req NET-5. A redirect is returned as ESP_OK, never followed; the sink stops the transfer by returning false. */

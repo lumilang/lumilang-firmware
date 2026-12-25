@@ -499,7 +499,6 @@ typedef struct {
     uint32_t    slot;   /* the image node, the same while it lives */
     const char *src;    /* the link it names now; valid until the next call into the renderer */
     uint16_t    w, h;   /* its box */
-    bool        full;   /* the box is the whole glass */
 } plug_image_want_t;
 typedef struct {
     bool  (*want)(size_t i, plug_image_want_t *out);

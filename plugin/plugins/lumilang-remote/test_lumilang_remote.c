@@ -243,8 +243,7 @@ static bool t_want(size_t i, plug_image_want_t *out)
         hp_pump();
     }
     if (i >= s_slots_n || !s_slot) return false;
-    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = s_box_width, .h = s_box_height,
-                                 .full = true };
+    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = s_box_width, .h = s_box_height };
     return true;
 }
 static void *t_begin(size_t n) { return n <= s_room ? malloc(n) : NULL; }
@@ -359,7 +358,7 @@ static void lent_frames_come_back(void)
 
     hp_advance_ms(60000);
     hp_tick();                      /* submitted; the worker has not run it */
-    for (int tick = 0; tick < 200; tick++) hp_tick();   /* past the pace with the fetch still out */
+    for (int tick = 0; tick < 200; tick++) hp_tick();   /* many passes with the fetch still out */
     s_most_loans = s_loans;
     s_worker_ends_next = true;
     hp_tick();
@@ -406,7 +405,7 @@ static void camera_sizes(void)
     s_box_width = 320;
     s_box_height = 480;
     fetch_round(300);
-    hp_eq_int(fake_https_call_count(), fetches + 1, "a rotated box is asked for inside the pace");
+    hp_eq_int(fake_https_call_count(), fetches + 1, "a rotated box is asked for at once");
     hp_check(asked_for("?w=320&h=480&"), "at its new size (was %s)", fake_https_last_url());
     hp_check(!fake_https_last_header(), "with no If-None-Match from the other size");
 
@@ -440,10 +439,10 @@ static void camera_sizes(void)
     hp_check(asked_for("/tok6?v=1&w=480&h=320&"), "a link with a query gains the size after '&' (was %s)",
              fake_https_last_url());
 
+    int reports = published();      /* its passes ask for the next frame: before the 400 is set up */
+    puts = s_puts;
     fake_https_reply_of_size("/api/lumilang/camera/", 0);
     fake_https_status(400);
-    puts = s_puts;
-    int reports = published();
     fetch_round(4000);
     hp_eq_int(s_puts, puts, "a 400 puts nothing: the frame on the glass stays");
     hp_eq_int(published(), reports + 1, "and is reported");
@@ -451,7 +450,7 @@ static void camera_sizes(void)
     fetches = fake_https_call_count();
     reports = published();
     fetch_round(4000);
-    hp_eq_int(fake_https_call_count(), fetches, "the same ask is not repeated at the pace");
+    hp_eq_int(fake_https_call_count(), fetches, "the same ask is not repeated soon");
     fetch_round(60000);
     hp_eq_int(fake_https_call_count(), fetches + 1, "but after a minute");
     hp_eq_int(published(), reports, "and its next 400 is only counted");
@@ -459,13 +458,142 @@ static void camera_sizes(void)
     fetch_round(20000);
 }
 
-/* A camera link is fetched on the worker at the whole glass's pace; an
- * unchanged frame costs a 304 and no put, keyed by the slot so a rotated
- * link revalidates too; a frame with no room is refused before a byte is
- * kept, and one the renderer refuses is reported. @req PLG-95 */
+/* A camera link is fetched on the worker, the next frame once the last is drawn: no fixed interval, one fetch in
+ * flight, a Retry-After honoured on any answer, a wait that doubles after an answer with no new frame and no
+ * Retry-After, and the slot waiting longest fetched first. @req PLG-95 */
+static void camera_pace(void)
+{
+    fake_https_reset();             /* the fake holds eight rules */
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"p1\"");
+    s_slot = 13;
+    s_src = "https://ha.local:8123/api/lumilang/camera/tokP";
+    int calls = fake_https_call_count(), puts = s_puts;
+    fetch_round(0);
+    hp_eq_int(s_puts, puts + 1, "the first frame is drawn");
+    fake_https_etag("\"p2\"");
+    fetch_round(0);
+    hp_eq_int(fake_https_call_count(), calls + 2, "the next is asked for once it is drawn, with no wait");
+    hp_eq_int(s_puts, puts + 2, "and a new frame is drawn");
+
+    fake_https_etag("\"p3\"");
+    hp_tick();                      /* submitted; the worker has not run it */
+    for (int tick = 0; tick < 50; tick++) hp_tick();   /* many passes, the answer still out */
+    hp_settle(1000);
+    hp_eq_int(fake_https_call_count(), calls + 3, "one fetch is in flight however long it takes");
+    hp_tick();                      /* taken and put: the next waits for this pass to draw it */
+    hp_settle(1000);
+    hp_eq_int(fake_https_call_count(), calls + 3, "nothing is asked for in the tick that took a frame");
+
+    fake_https_retry_after(5);
+    fetch_round(0);                 /* the same frame: a 304 that says when to ask again */
+    hp_eq_int(fake_https_call_count(), calls + 4, "an unchanged frame is revalidated at once");
+    fetch_round(4900);
+    hp_eq_int(fake_https_call_count(), calls + 4, "and Retry-After: 5 holds the next ask");
+    fetch_round(100);
+    hp_eq_int(fake_https_call_count(), calls + 5, "for five seconds");
+    fake_https_etag("\"p5\"");
+    puts = s_puts;
+    fetch_round(5000);
+    hp_eq_int(s_puts, puts + 1, "a new frame that names Retry-After is drawn");
+    fetch_round(4900);
+    hp_eq_int(fake_https_call_count(), calls + 6, "and the next is asked for no sooner than it says");
+
+    fake_https_reply_of_size("/api/lumilang/camera/", 0);
+    fake_https_status(429);
+    fake_https_retry_after(10);
+    fetch_round(5000);
+    hp_eq_int(fake_https_call_count(), calls + 7, "a busy server answers 429");
+    fetch_round(9900);
+    hp_eq_int(fake_https_call_count(), calls + 7, "and its Retry-After slows the panel down");
+    fetch_round(100);
+    hp_eq_int(fake_https_call_count(), calls + 8, "to what it asked for");
+
+    fake_https_reply_of_size("/api/lumilang/camera/", 0);
+    fake_https_status(503);
+    fetch_round(10000);             /* 503 with no Retry-After: 0.5 s, then 1 s */
+    static const int waits[] = { 500, 1000, 2000 };
+    for (size_t step = 0; step < sizeof waits / sizeof waits[0]; step++) {
+        int before = fake_https_call_count();
+        fetch_round(waits[step] - 100);
+        hp_check(fake_https_call_count() == before, "a failure with no Retry-After waits %d ms", waits[step]);
+        fetch_round(100);
+        hp_eq_int(fake_https_call_count(), before + 1, "then asks again, the wait doubling");
+    }
+
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"p4\"");
+    fetch_round(60000);
+    s_slots_n = 2;                  /* slot 14 has never been asked for: it goes first */
+    fetch_round(0);
+    hp_check(!fake_https_last_header() || !*fake_https_last_header(), "the slot waiting longest is fetched first");
+    fetch_round(0);
+    hp_eq_str(fake_https_last_header(), "If-None-Match: \"p4\"", "then the other, so neither starves");
+    s_slots_n = 1;
+    s_slot = 0;
+    fetch_round(20000);
+    fake_https_reset();             /* the fake holds eight rules */
+}
+
+/* A frame the box can bring with no room for it is not asked for, and is reported; one the renderer refuses is
+ * reported; with no room for a second frame the one on the glass takes the next. @req PLG-95 */
+static void camera_room(void)
+{
+    fake_https_etag("\"v2\"");
+    s_room = 1000;
+    int reports = published(), calls_before_room = fake_https_call_count();
+    fetch_round(60000);
+    int calls_before_backoff = fake_https_call_count();
+    hp_eq_int(calls_before_backoff, calls_before_room, "a frame the box can bring with no room for it is not asked for");
+    hp_eq_int(s_puts, 1, "nor put");
+    hp_check(published() > reports && strstr(last(), "\"what\":\"image\",\"why\":\"no_room\",\"bytes\":18444"),
+             "and is reported, naming its bytes (was %s)", last());
+    s_room = SIZE_MAX;
+    fetch_round(5000);
+    hp_eq_int(fake_https_call_count(), calls_before_backoff, "and not asked for again for a minute");
+    s_put_refuses = true;
+    fetch_round(60000);
+    hp_check(strstr(last(), "\"why\":\"header\"") != NULL, "a frame the renderer refuses is reported too");
+    s_put_refuses = false;
+
+    /* A frame larger than its box (a server that ignores the size) passes the check and is refused by its length. */
+    reports = published();
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 100 * 100 * 2);
+    s_room = 19000;
+    int calls = fake_https_call_count();
+    fetch_round(60000);
+    hp_eq_int(fake_https_call_count(), calls + 1, "a frame whose box fits is asked for");
+    hp_check(published() > reports && strstr(last(), "\"why\":\"no_room\",\"bytes\":20012"),
+             "and one longer than the room is refused by its length (was %s)", last());
+    fetch_round(5000);
+    hp_eq_int(fake_https_call_count(), calls + 1, "and not asked for again for a minute");
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    s_room = SIZE_MAX;
+
+    /* No room for a second frame: the one on the glass is written in place. */
+    s_lent_len = 12 + 96 * 96 * 2;
+    s_lent = malloc(s_lent_len);
+    s_room = 1000;
+    fake_https_etag("\"v3\"");
+    int puts = s_puts;
+    fetch_round(60000);
+    hp_eq_int(s_puts, puts + 1, "with no room for a second frame, the one on the glass takes the next");
+    hp_eq_int(s_lent_back, 1, "and is given back through put");
+    fetch_round(5000);
+    hp_eq_int(s_lent_back, 2, "a 304 gives the lent frame back unused");
+    lent_frames_come_back();
+    s_room = SIZE_MAX;
+    free(s_lent);
+    s_lent = NULL;
+
+}
+
+/* An unchanged frame costs a 304 and no put, keyed by the slot so a rotated link revalidates too; a frame with no
+ * room is refused before its fetch starts, and one the renderer refuses is reported. @req PLG-95 */
 static void camera_frames(void)
 {
     plug_set_image_ops(&t_ops);
+    s_box_width = s_box_height = 96;   /* the frames below fill their box: the frame on the glass can take the next */
     fake_tcp_resolves("ha.local", "192.168.1.20");
     fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
     fake_https_etag("\"v1\"");
@@ -476,8 +604,10 @@ static void camera_frames(void)
     hp_eq_int((long) s_put_len, 12 + 96 * 96 * 2, "whole");
     hp_check(fake_https_last_header() == NULL || !*fake_https_last_header(), "with no If-None-Match the first time");
 
+    int asked = fake_https_call_count();
     fetch_round(1000);
-    hp_eq_int(s_puts, 1, "not again before the 4 s pace");
+    hp_eq_int(fake_https_call_count(), asked + 1, "the next is asked for at once");
+    hp_eq_int(s_puts, 1, "and the same frame is a 304, not put");
     fetch_round(4000);
     hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "then revalidated with the frame's ETag");
     hp_eq_int(s_puts, 1, "and a 304 is neither put nor drawn");
@@ -491,7 +621,7 @@ static void camera_frames(void)
     int fetches = fake_https_call_count();
     s_src = "https://ha.local:8123/api/lumilang/camera/tok3?v=2";
     fetch_round(300);
-    hp_eq_int(fake_https_call_count(), fetches + 1, "a changed link is fetched inside the pace, not at it");
+    hp_eq_int(fake_https_call_count(), fetches + 1, "a changed link is fetched soon, whatever wait it was in");
     hp_check(strstr(fake_https_last_url(), "tok3") != NULL, "and it is the new link");
     hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "with the slot's ETag, so an unchanged frame is a 304");
     fetches = fake_https_call_count();
@@ -510,38 +640,7 @@ static void camera_frames(void)
     hp_check(strstr(last(), "\"t\":\"folded\",\"what\":\"image\",\"links\":1") != NULL, "a folded change is reported, counted");
     hp_eq_int(published(), publishes + 2, "at the first fold at once, then at most every ten seconds");
 
-    fake_https_etag("\"v2\"");
-    s_room = 1000;
-    int reports = published();
-    fetch_round(5000);
-    int calls_before_backoff = fake_https_call_count();
-    hp_eq_int(s_puts, 1, "a changed frame with no room for it is not put");
-    hp_check(published() > reports && strstr(last(), "\"what\":\"image\",\"why\":\"no_room\""),
-             "and is reported, naming its bytes");
-    s_room = SIZE_MAX;
-    fetch_round(5000);
-    hp_eq_int(fake_https_call_count(), calls_before_backoff, "and not asked for again for a minute");
-    s_put_refuses = true;
-    fetch_round(60000);
-    hp_check(strstr(last(), "\"why\":\"header\"") != NULL, "a frame the renderer refuses is reported too");
-    s_put_refuses = false;
-
-    /* No room for a second frame: the one on the glass is written in place. */
-    s_lent_len = 12 + 96 * 96 * 2;
-    s_lent = malloc(s_lent_len);
-    s_room = 1000;
-    fake_https_etag("\"v3\"");
-    int puts = s_puts;
-    fetch_round(60000);
-    hp_eq_int(s_puts, puts + 1, "with no room for a second frame, the one on the glass takes the next");
-    hp_eq_int(s_lent_back, 1, "and is given back through put");
-    fetch_round(5000);
-    hp_eq_int(s_lent_back, 2, "a 304 gives the lent frame back unused");
-    lent_frames_come_back();
-    s_room = SIZE_MAX;
-    free(s_lent);
-    s_lent = NULL;
-
+    camera_room();
     /* More linked images than slots: the glass says so once, and the first four keep fetching. */
     publishes = published();
     s_slots_n = 6;
@@ -558,6 +657,9 @@ static void camera_frames(void)
     int calls = fake_https_call_count();
     fetch_round(20000);
     hp_eq_int(fake_https_call_count(), calls, "a slot gone from the glass is not fetched");
+    camera_pace();
+    s_box_width = 480;
+    s_box_height = 320;
     link_addresses();
     camera_sizes();
     plug_set_image_ops(NULL);

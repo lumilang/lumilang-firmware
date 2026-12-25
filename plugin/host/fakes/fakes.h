@@ -244,6 +244,7 @@ void fake_https_stream_chunk_size(size_t n);
  * fake_https_last_header() then holds the If-None-Match line sent. */
 void fake_https_etag(const char *etag);
 void fake_https_status(int status);
+void fake_https_retry_after(int seconds);   /* the rule just programmed answers with Retry-After */
 
 /* NET-5. The rule just programmed answers with this Content-Type, and fake_https_last_request_headers() holds the headers
  * the last cap_https_request_stream() sent, "Name: value\n" each. */

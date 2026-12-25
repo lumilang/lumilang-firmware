@@ -53,6 +53,7 @@
 #include "esp_tls.h"
 #include "mbedtls/x509.h"
 #include "whole_body.h"
+#include "retry_after.h"
 
 static const char *TAG = "cap.https";
 
@@ -152,6 +153,22 @@ static unsigned since(int64_t t0)
     return (unsigned) ((esp_timer_get_time() - t0) / 1000);
 }
 
+/* The answer's headers a caller asked for: ETag and Retry-After into `meta`, Content-Type into `reply`. */
+static void on_header(diag_t *diagnostics, const char *key, const char *value)
+{
+    cap_https_meta_t *meta = diagnostics->meta;
+    cap_https_reply_t *reply = diagnostics->reply;
+    if (meta && !strcasecmp(key, "ETag") && strlen(value) < sizeof(meta->etag)) {
+        strcpy(meta->etag, value);
+    }
+    if (meta && !strcasecmp(key, "Retry-After")) {
+        meta->retry_after = cap_https_retry_after(value);
+    }
+    if (reply && !strcasecmp(key, "Content-Type") && strlen(value) < sizeof(reply->content_type)) {
+        strcpy(reply->content_type, value);
+    }
+}
+
 /* esp_http_client hands HTTP_EVENT_ERROR the transport's esp-tls error handle
  * (esp_http_client.c dispatches esp_transport_get_error_handle(client->transport)
  * on every failure inside open()). It is the only route to the mbedTLS return
@@ -165,13 +182,8 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt)
         d->tls = *(const esp_tls_last_error_t *) evt->data;
         d->got_tls = true;
     }
-    if (evt->event_id == HTTP_EVENT_ON_HEADER && d && d->meta && !strcasecmp(evt->header_key, "ETag")
-        && strlen(evt->header_value) < sizeof(d->meta->etag)) {
-        strcpy(d->meta->etag, evt->header_value);
-    }
-    if (evt->event_id == HTTP_EVENT_ON_HEADER && d && d->reply && !strcasecmp(evt->header_key, "Content-Type")
-        && strlen(evt->header_value) < sizeof(d->reply->content_type)) {
-        strcpy(d->reply->content_type, evt->header_value);
+    if (evt->event_id == HTTP_EVENT_ON_HEADER && d) {
+        on_header(d, evt->header_key, evt->header_value);
     }
     return ESP_OK;
 }
@@ -782,6 +794,7 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
         meta->status = 0;
         meta->length = -1;
         meta->etag[0] = '\0';
+        meta->retry_after = -1;
     }
     char name[64], authority[72];
     char *pinned = meta && meta->address ? pin_url(url, meta->address, name, authority) : NULL;

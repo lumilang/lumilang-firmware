@@ -173,7 +173,7 @@ static void serve_conditional(int listen_fd)
     const char *reply =
         s_missing || (s_host && !strstr(req, s_host)) ? "HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope"
         : strstr(req, "If-None-Match: \"v1\"")
-            ? "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+            ? "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nRetry-After: 3\r\nConnection: close\r\n\r\n"
             : "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
     send_all(c, reply, strlen(reply));
     close(c);
@@ -426,13 +426,13 @@ static void case_conditional_get(void)
        "a conditional GET reports 200, its ETag and Content-Length, and hands over the body");
     stream_ctx_t again = { .buf = got };
     m = (cap_https_meta_t) { .if_none_match = "\"v1\"" };
-    ok(get_meta(&m, &again) == ESP_OK && m.status == 304 && again.calls == 0,
-       "...the same ETag sent back is a 304, and the sink is never called");
+    ok(get_meta(&m, &again) == ESP_OK && m.status == 304 && again.calls == 0 && m.retry_after == 3,
+       "...the same ETag sent back is a 304 with its Retry-After, and the sink is never called");
     s_missing = true;
     stream_ctx_t missing = { .buf = got };
     m = (cap_https_meta_t) { 0 };
-    ok(get_meta(&m, &missing) == ESP_OK && m.status == 404 && missing.calls == 0,
-       "...a 404's body never reaches the sink");
+    ok(get_meta(&m, &missing) == ESP_OK && m.status == 404 && missing.calls == 0 && m.retry_after == -1,
+       "...a 404's body never reaches the sink, and an answer with no Retry-After reports -1");
     s_conditional = s_missing = false;
     free(got);
 }

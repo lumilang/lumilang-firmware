@@ -98,12 +98,10 @@ static char s_id[40];      /* the document on the glass, as emits name it */
 static char s_next_id[40]; /* the document last handed over, until reported */
 static size_t s_next_bytes;
 
-/* A camera link, fetched on the worker and revalidated by ETag at a fixed pace
- * until our own measurements replace it. @req PLG-95 */
-#define CAM_PACE_FULL_MS 4000
-#define CAM_PACE_TILE_MS 15000
-#define CAM_GAP_MS 800
-#define CAM_NO_ROOM_MS 60000   /* a frame that did not fit is not asked for again sooner */
+/* A camera link, fetched on the worker and revalidated by ETag: the next frame is asked for once the last is drawn,
+ * no sooner than the server's Retry-After, one fetch at a time. @req PLG-95 */
+#define CAMERA_NO_ROOM_MS 60000   /* a frame that did not fit is not asked for again sooner; the most a failure waits */
+#define CAMERA_RETRY_MS 500       /* the first wait after an answer with no new frame and no Retry-After; it doubles */
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
 #define CAM_SLOTS 4
@@ -115,10 +113,12 @@ _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
  * CONFIG_SOC_JPEG_DECODE_SUPPORTED (image_decode's codec). */
 #define CAMERA_FORMAT "raw"
 #define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=" CAMERA_FORMAT
+#define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
 typedef struct {
     uint32_t slot;
     int64_t due_ms, done_ms;
+    uint32_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
     bool changed;   /* the link or the box changed since the last fetch was submitted */
@@ -153,6 +153,7 @@ typedef struct {
     uint8_t *buf, *lent;
     size_t len;
     int64_t expect;   /* Content-Length */
+    int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
@@ -887,7 +888,7 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     if (!j->buf) {
         int64_t len = j->meta.length;
         j->buf = len > 0 && (uint64_t) len <= SIZE_MAX ? plug_image_begin((size_t) len) : NULL;
-        if (!j->buf && j->lent && (uint64_t) len == j->lent_len) j->buf = j->lent;
+        if (!j->buf && j->lent && len > 0 && (uint64_t) len <= j->lent_len) j->buf = j->lent;   /* a smaller frame too */
         if (!j->buf) {
             j->refused = true;
             return false;
@@ -1017,8 +1018,8 @@ static void cam_fetch(void *arg)
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
     cam_done_t done = { .slot = j->slot, .box = j->box, .status = j->meta.status, .err = outcome, .buf = j->buf,
-                        .lent = j->lent, .len = j->len, .expect = j->meta.length, .refused = j->refused,
-                        .barred = barred };
+                        .lent = j->lent, .len = j->len, .expect = j->meta.length,
+                        .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
     if (!plug_publish(&done, sizeof done)) {
         plug_image_abandon(j->buf);
@@ -1054,11 +1055,11 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
                  s_cam_log.barred);
         if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
         if (c) c->barred = c->src;
-        if (c && d->status == 400) c->due_ms = soonest + CAM_NO_ROOM_MS;   /* the same ask gets the same 400 */
+        if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
         return;
     }
     if (!d->refused) return;
-    if (c) c->due_ms = soonest + CAM_NO_ROOM_MS;
+    if (c) c->due_ms = soonest + CAMERA_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
 }
 
@@ -1073,17 +1074,32 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
     refuse("image", "header", done->len);
 }
 
+/* When `camera` is asked for next, `now` its answer: as its Retry-After says, else at once after a new frame, else after a
+ * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS, cut to CAM_CHANGE_GAP_MS for a link that changed meanwhile. */
+static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
+{
+    if (whole || done->retry_after >= 0) {
+        camera->wait_ms = 0;
+        return now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
+    }
+    camera->wait_ms = camera->wait_ms ? camera->wait_ms * 2 : CAMERA_RETRY_MS;
+    if (camera->wait_ms > CAMERA_NO_ROOM_MS) camera->wait_ms = CAMERA_NO_ROOM_MS;
+    return now + (camera->changed && camera->wait_ms > CAM_CHANGE_GAP_MS ? CAM_CHANGE_GAP_MS : camera->wait_ms);
+}
+
 /* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
 static void cam_took(const cam_done_t *d)
 {
     cam_t *c = cam_of(d->slot, false);
-    int64_t soonest = now_ms() + (c && c->changed ? CAM_CHANGE_GAP_MS : CAM_GAP_MS);
+    int64_t answered_ms = now_ms();
     if (d->lent != d->buf) plug_image_abandon(d->lent);   /* lent and not needed: given back */
-    if (c) c->done_ms = now_ms();
-    if (c && c->due_ms < soonest) c->due_ms = soonest;
     bool whole = d->err == ESP_OK && d->status == 200 && !d->refused && d->buf && (int64_t) d->len == d->expect;
+    if (c) {
+        c->done_ms = answered_ms;
+        c->due_ms = camera_next_due(c, d, whole, answered_ms);
+    }
     if (!whole || !c) {
-        cam_missed(d, c, soonest);
+        cam_missed(d, c, answered_ms);
         return;
     }
     camera_draw(d, c);
@@ -1114,7 +1130,7 @@ static size_t cam_forget(void)
 }
 
 /* A link or a drawn box that changed (a new view, a rotation, a layout) is due
- * CAM_CHANGE_GAP_MS after the slot's last fetch, not at the pace. A new link is
+ * CAM_CHANGE_GAP_MS after the slot's last fetch, whatever wait it was in. A new link is
  * still revalidated with the slot's ETag, so a token rotation costs a 304; a new
  * box asks for a new size, so its ETag goes. One that has to wait for an earlier
  * fetch is folded into the next and counted. @req PLG-95 */
@@ -1134,8 +1150,8 @@ static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64
 }
 
 /* `want`'s link with the size and format asked for: the drawn box, each side 1..CAMERA_SIDE_MAX and at most
- * CAMERA_AREA_MAX pixels. @req PLG-95 */
-static void camera_url(char *url, size_t room, const plug_image_want_t *want)
+ * CAMERA_AREA_MAX pixels. Returns the bytes of the largest frame that box can bring. @req PLG-95 */
+static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
 {
     unsigned width = want->w ? want->w : 1, height = want->h ? want->h : 1;
     if (width > CAMERA_SIDE_MAX) width = CAMERA_SIDE_MAX;
@@ -1146,8 +1162,11 @@ static void camera_url(char *url, size_t room, const plug_image_want_t *want)
     }
     char joint = strchr(want->src, '?') ? '&' : '?';
     snprintf(url, room, "%s%cw=%u&h=%u&fmt=" CAMERA_FORMAT, want->src, joint, width, height);
+    return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
+/* A fetch for `w`, started only when the largest frame its box can bring fits in free memory or in the frame on
+ * the glass; else refused and asked for again after CAMERA_NO_ROOM_MS. */
 static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
 {
     size_t room = strlen(w->src) + CAMERA_QUERY_ROOM;
@@ -1155,7 +1174,17 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
     if (!job) return;
     *job = (cam_job_t) { .slot = w->slot, .box = c->box };
     job->lent = plug_image_lend(w->slot, &job->lent_len);
-    camera_url(job->url, room, w);
+    size_t most = camera_url(job->url, room, w);
+    bool lent_fits = job->lent && job->lent_len >= most;
+    void *probe = lent_fits ? NULL : plug_image_begin(most);
+    plug_image_abandon(probe);
+    if (!lent_fits && !probe) {
+        plug_image_abandon(job->lent);
+        free(job);
+        c->due_ms = now + CAMERA_NO_ROOM_MS;
+        refuse("image", "no_room", most);
+        return;
+    }
     memcpy(job->inm, c->etag, sizeof job->inm);
     job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
     if (!plug_submit(cam_fetch, job)) {
@@ -1163,11 +1192,10 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
         free(job);
         return;
     }
-    c->due_ms = now + (w->full ? CAM_PACE_FULL_MS : CAM_PACE_TILE_MS);
     c->changed = false;
 }
 
-/* What the pace hid reaches up/lumilang/report: folded link changes every
+/* What the waits hid reaches up/lumilang/report: folded link changes every
  * CAM_REPORT_MS while there are any, more linked images than slots once. */
 static void cam_report(int64_t now, bool over, size_t wanted)
 {
@@ -1182,21 +1210,24 @@ static void cam_report(int64_t now, bool over, size_t wanted)
     s_cam_log.report_ms = now;
 }
 
-/* The result of a fetch, if one waits: its buffers are the renderer's again. */
-static void camera_collect(void)
+/* The result of a fetch, if one waits: its buffers are the renderer's again. True when one was taken. */
+static bool camera_collect(void)
 {
     size_t size;
     const cam_done_t *done = plug_take(&size);
     if (done && size == sizeof *done) cam_took(done);
+    return done != NULL;
 }
 
-/* The next slot due, fetched on the worker. */
+/* The slot due longest since its last answer, fetched on the worker, so one fast camera never starves another; never
+ * in the tick that took a frame, so the next is asked for once this LVGL pass has drawn it. */
 static void cam_tick(void)
 {
     bool idle = !plug_working();   /* hazard: asked before the take, so no result is published between them and lost */
-    camera_collect();
+    idle = !camera_collect() && idle;
     int64_t now = now_ms();
-    size_t wanted = cam_forget();
+    size_t wanted = cam_forget(), next = SIZE_MAX;
+    cam_t *first = NULL;
     bool over = false;
     plug_image_want_t w;
     for (size_t i = 0; plug_image_want(i, &w); i++) {
@@ -1204,9 +1235,13 @@ static void cam_tick(void)
         if (!c) over = true;
         else {
             camera_note_link(c, &w, now);
-            if (idle && now >= c->due_ms && !plug_working()) cam_submit(c, &w, now);
+            if (now >= c->due_ms && (!first || c->done_ms < first->done_ms)) {
+                first = c;
+                next = i;
+            }
         }
     }
+    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
     cam_report(now, over, wanted);
 }
 

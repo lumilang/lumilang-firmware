@@ -78,6 +78,7 @@
 #include <strings.h>
 
 #include "cap_tcp.h"
+#include "../../caps/cap_https/retry_after.h"
 
 #define CAP_HTTPS_HOST_TIMEOUT_MS 12000
 /* A host test that moves megabytes through a loaded runner may name a longer whole-request budget (the 2 MB dev upload did,
@@ -369,19 +370,30 @@ static bool meta_known(stream_sink_t *s)
     return s->meta->status >= 200 && s->meta->status <= 299;
 }
 
+/* The value of header line `line` (`total` bytes) when it is `name` ("ETag:"), trimmed, its length in `*length`;
+ * NULL when it is another header. */
+static const char *header_value(const char *line, size_t total, const char *name, size_t *length)
+{
+    size_t key = strlen(name);
+    if (total <= key || strncasecmp(line, name, key)) return NULL;
+    const char *value = line + key;
+    *length = total - key;
+    while (*length && (*value == ' ' || *value == '\t')) { value++; (*length)--; }
+    while (*length && (value[*length - 1] == '\r' || value[*length - 1] == '\n' || value[*length - 1] == ' ')) (*length)--;
+    return value;
+}
+
 static size_t on_header_meta(char *line, size_t n, size_t nmemb, void *user)
 {
     cap_https_meta_t *m = user;
-    size_t total = n * nmemb, key = sizeof("ETag:") - 1;
-    if (total > key && !strncasecmp(line, "ETag:", key)) {
-        const char *v = line + key;
-        size_t len = total - key;
-        while (len && (*v == ' ' || *v == '\t')) { v++; len--; }
-        while (len && (v[len - 1] == '\r' || v[len - 1] == '\n' || v[len - 1] == ' ')) len--;
-        if (len < sizeof(m->etag)) {
-            memcpy(m->etag, v, len);
-            m->etag[len] = '\0';
-        }
+    size_t total = n * nmemb, length;
+    const char *value = header_value(line, total, "ETag:", &length);
+    if (value && length < sizeof(m->etag)) {
+        memcpy(m->etag, value, length);
+        m->etag[length] = '\0';
+    }
+    if ((value = header_value(line, total, "Retry-After:", &length))) {
+        m->retry_after = cap_https_retry_after(value);   /* trimmed: the CRLF after it ends the digits */
     }
     return total;
 }
@@ -476,6 +488,7 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
     meta->status = 0;
     meta->length = -1;
     meta->etag[0] = '\0';
+    meta->retry_after = -1;
     if (meta->if_none_match) {
         snprintf(inm, sizeof(inm), "If-None-Match: %s", meta->if_none_match);
     }

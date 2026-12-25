@@ -407,7 +407,7 @@ static bool image_want(size_t i, plug_image_want_t *out)
 {
     lumilang_image_want_t w;
     if (!lumilang_image_want(i, &w)) return false;
-    *out = (plug_image_want_t) { .slot = w.slot, .src = w.src, .w = w.w, .h = w.h, .full = w.full };
+    *out = (plug_image_want_t) { .slot = w.slot, .src = w.src, .w = w.w, .h = w.h };
     return true;
 }
 

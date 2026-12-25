@@ -19,7 +19,7 @@
     },
     {
       "cap": "https",
-      "range": "^1.4"
+      "range": "^1.6"
     },
     {
       "cap": "tcp",

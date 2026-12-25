@@ -63,6 +63,7 @@ typedef struct {
     char      why[80];              /* what cap_https_why() answers after it */
     int       status;               /* 0: 200 */
     char      etag[72];             /* "": none; a matching If-None-Match is a 304 */
+    int       retry_after;          /* Retry-After's seconds; -1: none */
     char      content_type[96];     /* the answer's Content-Type, "": none */
 } rule_t;
 
@@ -132,6 +133,7 @@ static rule_t *add(const char *match)
     }
     rule_t *r = &s_rule[s_nrules++];
     memset(r, 0, sizeof(*r));
+    r->retry_after = -1;
     snprintf(r->match, sizeof(r->match), "%s", match ? match : "");
     return r;
 }
@@ -246,6 +248,7 @@ static bool meta_wants_body(const rule_t *r, cap_https_meta_t *meta)
     meta->status = same ? 304 : r->status ? r->status : 200;
     meta->length = same ? 0 : (int64_t) r->len;
     snprintf(meta->etag, sizeof(meta->etag), "%s", r->etag);
+    meta->retry_after = r->retry_after;
     return meta->status >= 200 && meta->status <= 299;
 }
 
@@ -315,6 +318,7 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx)
 {
     record_address(url, meta->address);
+    meta->retry_after = -1;
     snprintf(s_header, sizeof(s_header), "%s%s", meta->if_none_match ? "If-None-Match: " : "",
              meta->if_none_match ? meta->if_none_match : "");
     return transact_stream("GET", url, meta, sink, ctx);
@@ -450,6 +454,13 @@ void fake_https_status(int status)
 {
     if (s_nrules > 0) {
         s_rule[s_nrules - 1].status = status;
+    }
+}
+
+void fake_https_retry_after(int seconds)
+{
+    if (s_nrules > 0) {
+        s_rule[s_nrules - 1].retry_after = seconds;
     }
 }
 
