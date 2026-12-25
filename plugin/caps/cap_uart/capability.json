@@ -4,7 +4,6 @@
   "version": "0.1.1",
   "component": "cap_uart",
   "header": "cap_uart.h",
-  "wasm_header": "cap_uart_wasm.h",
   "python_source": "cap_uart_python.c",
   "summary": "Open the UARTs the board file exposes to plugins at a baud the plugin's manifest grants; write what the FIFO takes and read what the driver's ring holds, so the UI task never waits on a byte.",
   "requires": [],
@@ -21,5 +20,5 @@
     "cap_uart_close_owner",
     "cap_uart_error_name"
   ],
-  "note": "A grant is the manifest's `hardware.uart` ({port, baud_max, rx_ring}, or a list of them on distinct ports); plugc compiles a set's grants into plugin_set.c and the store shows them. Port n is UART_NUM_1 + n on the board's `plugins: true` pins (HW-58); UART_NUM_0 is the panel's console and is never handed out. Each open port's driver RX ring, its object and a 16-event queue come from internal RAM. cap_uart_wasm.h and cap_uart_python.c are the two runtimes' adapters."
+  "note": "A grant is the manifest's `hardware.uart` ({port, baud_max, rx_ring}, or a list of them on distinct ports); plugc compiles a set's grants into plugin_set.c and the store shows them. Port n is UART_NUM_1 + n on the board's `plugins: true` pins (HW-58); UART_NUM_0 is the panel's console and is never handed out. Each open port's driver RX ring, its object and a 16-event queue come from internal RAM. cap_uart_python.c is Python's adapter."
 }

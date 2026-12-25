@@ -1,15 +1,15 @@
 /* @req PLG-184
  *
- * The `reading` capability: what a plugin may publish, how it stands beside the board's own sensors in up/env, and the wasm verb.
+ * The `reading` capability: what a plugin may publish, how it stands beside the board's own sensors in up/env.
  *
  *     cc -Wall -Wextra -Werror -o test_cap_reading test_cap_reading.c ../caps/cap_reading/cap_reading.c \
  *        ../../panel/components/reading/reading.c -I../../panel/components/reading/include \
- *        -I../caps/cap_reading/include -I../caps/cap_wasm/include -I../host/shim
+ *        -I../caps/cap_reading/include -I../host/shim
  */
 #include <stdio.h>
 #include <string.h>
 
-#include "cap_reading_wasm.h"
+#include "cap_reading.h"
 #include "reading.h"
 
 static int fails, checks, s_changes;
@@ -91,22 +91,10 @@ static void events(void)
     clear_all();
 }
 
-static void from_a_module(void)
-{
-    ok(cap_reading_wasm_set("temp_c 2341") == 1 && cap_reading_wasm_set("presence 1") == 1, "a module sets a reading as \"key value\"");
-    ok(strstr(env(), "\"temp_c\":23.41") && strstr(env(), "\"presence\":true"), "and it reaches up/env");
-    ok(cap_reading_wasm_set("temp_c") == 1 && !strstr(env(), "temp_c"), "the key alone clears it");
-    static const char *const REFUSED[] = {"", " 12", "temp_c 2341 7", "temp_c x", "temp_c 99999", "nosuchkey 1", "averyveryverylongkey 1", "temp_c 0x"};
-    for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++)
-        ok(cap_reading_wasm_set(REFUSED[index]) == CAP_READING_WASM_REFUSED, REFUSED[index]);
-    clear_all();
-}
-
 int main(void)
 {
     alone();   /* first: nothing set since boot yet */
     events();
-    from_a_module();
     bounds();
     beside_the_board();
     printf("test_cap_reading: %d/%d checks passed\n", checks - fails, checks);

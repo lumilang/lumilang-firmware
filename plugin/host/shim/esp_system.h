@@ -11,12 +11,8 @@
  * returning. plugin/host/platform/fake_platform_reset.c is where and why. */
 void esp_restart(void);
 
-/* PLG-60 wants a before/after delta around cap_wasm_open() on the device; a
- * host has no module's linear memory to allocate, so there is no real number
- * to take a delta of. plugin/host/core/host_shim.c answers a fixed constant
- * - enough for a wasm-hosted plugin's own diagnostic line to link and run on
- * a host test; a delta anyone means to read is taken on the device or QEMU,
- * never here. */
+/* A host has no device heap: plugin/host/core/host_shim.c answers a fixed constant, so a
+ * diagnostic line links and runs; a delta anyone means to read is taken on the device or QEMU. */
 size_t esp_get_free_heap_size(void);
 
 /* @mirrors esp_system.h: what the control channel's HEALTH reads. A host

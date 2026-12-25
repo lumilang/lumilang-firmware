@@ -9,10 +9,7 @@
 #   bash plugin/test/host_tests.sh cc   # only what needs cc alone (CI's logic job, pre-push)
 #
 # cJSON and lwjson are fetched at their pins (tools/fetchdep.py); CJSON_DIR
-# overrides cJSON's. The libcurl wire tests and the WASM tests are `all` only.
-#
-# test_wasm_bundle.py needs wasi-sdk: set WASI_SDK to an unpacked release (a
-# lab has it mounted at /opt/wasi-sdk/sdk).
+# overrides cJSON's. The libcurl wire tests are `all` only.
 #
 # ASan+UBSan are on by default (PLG-91): a wrong-sized buffer or an
 # out-of-bounds write here crashes loud, in seconds, instead of shipping
@@ -21,7 +18,6 @@
 # to make a real failure go away.
 # @req PLG-19
 # @req PLG-21
-# @req PLG-28
 # @req PLG-45
 # @req PLG-48
 # @req PLG-49
@@ -85,20 +81,10 @@ mutate_whole_body() {   # mutate_whole_body <what> <sed script>
 mutate_whole_body "a full buffer ends the read" 's/: source->read(source->client, \&past, 1);/: 0;/'
 mutate_whole_body "an unfinished framing reads as whole" 's/if (got < 0 || !source->complete(source->client)) {/if (got < 0) {/'
 
-# cap_wol_wasm.h's one import entry, against the fake `wol` a plugin under
-# development actually meets: the "mac_hex|ip" argument parses into the same
-# bytes cap_wol_wake() would get directly, and a malformed call is refused
-# before it is ever reached.
-$CC -o "$OUT/test_cap_wol_wasm" test_cap_wol_wasm.c \
-    ../host/fakes/fake_cap_wol.c ../host/fakes/fake_reset.c \
-    -I../caps/cap_wol/include -I../caps/cap_wasm/include \
-    -I../host/shim -I../host/fakes
-run test_cap_wol_wasm
-
-# The `reading` capability: the key table over the panel's readings, and its one wasm verb. @req PLG-184
+# The `reading` capability: the key table over the panel's readings. @req PLG-184
 $CC -o "$OUT/test_cap_reading" test_cap_reading.c ../caps/cap_reading/cap_reading.c ../../panel/components/reading/reading.c \
     -I../../panel/components/reading/include \
-    -I../caps/cap_reading/include -I../caps/cap_wasm/include -I../host/shim
+    -I../caps/cap_reading/include -I../host/shim
 run test_cap_reading
 
 # The `keep` capability has two implementations that have to agree - NVS on
@@ -120,15 +106,6 @@ $CC -o "$OUT/test_cap_keep_real" test_cap_keep_real.c \
     -I../caps/cap_keep/include -I../host/shim
 run test_cap_keep_real
 
-# @req PLG-62: cap_keep_wasm.h's own six host functions, called directly
-# against the same fake - the select/read split and the negated esp_err_t
-# codes a module reaches `keep` through, not merely that the header compiles.
-$CC -o "$OUT/test_cap_keep_wasm" test_cap_keep_wasm.c \
-    ../host/fakes/fake_cap_keep.c ../host/fakes/fake_reset.c \
-    -I../caps/cap_keep/include -I../caps/cap_wasm/include \
-    -I../host/shim -I../host/fakes -DCAP_KEEP_ID='"test-plugin"'
-run test_cap_keep_wasm
-
 # SEC-10: the identity capability, the real cap_ident.c over an in-memory key store.
 $CC -o "$OUT/test_cap_ident" test_cap_ident.c ../caps/cap_ident/cap_ident.c ../host/fakes/fake_cap_ident.c \
     ../host/fakes/fake_cap_time.c ../caps/cap_time/cap_time.c ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
@@ -142,7 +119,7 @@ $CC -o "$OUT/test_cap_i2c" test_cap_i2c.c ../caps/cap_i2c/cap_i2c.c ../host/fake
     -I../caps/cap_i2c/include -I../host/fakes -I../host/shim
 run test_cap_i2c
 $CC -o "$OUT/test_cap_uart" test_cap_uart.c ../caps/cap_uart/cap_uart.c ../host/fakes/fake_cap_uart.c \
-    -I../caps/cap_uart/include -I../caps/cap_wasm/include -I../host/fakes -I../host/shim
+    -I../caps/cap_uart/include -I../host/fakes -I../host/shim
 run test_cap_uart
 
 # The ble capability's scan, table, cursor and advertisement parser over a mock radio. @req PLG-109
@@ -244,20 +221,6 @@ $CC -o "$OUT/test_ssdp_send_fail" test_ssdp_send_fail.c ../caps/cap_ssdp/cap_ssd
     -I../host/shim -I../host/fakes \
     -DCAP_SSDP_ADDR='"255.255.255.255"' -DCAP_SSDP_PORT=41901
 run test_ssdp_send_fail
-
-# PLG-62/PLG-64: cap_ssdp_wasm.h's three entries - search, select, location -
-# against fake_cap_ssdp.c. cap_wasm_async.c is PLG-38's real task-owned
-# bridge (host-portable, pthreads); fake_cap_wasm.c's cap_wasm_suspend always
-# refuses, so the search job is driven directly rather than through the
-# suspending entry point - see the test file's own header for why that is
-# still an honest proof of what is local to this capability.
-$CC -o "$OUT/test_cap_ssdp_wasm" test_cap_ssdp_wasm.c \
-    ../caps/cap_wasm/cap_wasm_async.c \
-    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_ssdp.c \
-    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
-    -I../caps/cap_ssdp/include -I../caps/cap_wasm/include \
-    -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
-run test_cap_ssdp_wasm
 
 # PLG-58: json-stream's path-query engine (now on MaJerle/lwjson's stream
 # parser, display-fleet#922), fed bytes one chunk at a time through a
@@ -369,39 +332,6 @@ $CC -std=gnu17 -D_GNU_SOURCE -o "$OUT/test_cap_https_request_wire" test_cap_http
 run test_cap_https_request_wire
 fi
 
-# PLG-62/PLG-64: cap_https_wasm.h's four entries - get, post, body, why -
-# against fake_cap_https.c. cap_wasm_async.c is PLG-38's real task-owned
-# bridge (host-portable, pthreads); fake_cap_wasm.c's cap_wasm_suspend always
-# refuses, so get/post's work functions are driven directly rather than
-# through the suspending public entries - see the test file's own header for
-# why that is still an honest proof of what is local to this capability.
-$CC -o "$OUT/test_cap_https_wasm" test_cap_https_wasm.c \
-    ../caps/cap_wasm/cap_wasm_async.c \
-    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
-    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
-    -I../caps/cap_https/include -I../caps/cap_wasm/include \
-    -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
-run test_cap_https_wasm
-
-# PLG-62: https_json_wasm.h's four entries - get, select, value, why - the
-# first module-facing bridge a library plugin publishes rather than a
-# capability under caps/. It links the real https-json and json-stream over
-# the `https` double, because what is worth proving here is the one thing
-# cap_https's own bridge cannot do: resolve fields out of a reply larger than
-# any fixed buffer in the chain (PLG-19, #459). The work function is driven
-# directly for the reason test_cap_https_wasm.c's header gives.
-$CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
-    ../plugins/https-json/https_json.c \
-    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
-    ../caps/cap_wasm/cap_wasm_async.c \
-    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
-    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
-    -I../plugins/https-json/include -I../../panel/components/json_stream/include \
-    -I"$LWJSON_INC" \
-    -I../caps/cap_https/include -I../caps/cap_wasm/include \
-    -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
-run test_https_json_wasm
-
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
     ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" -I../plugins/samsung-proto/include \
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
@@ -443,76 +373,12 @@ mutate_http_relay "an ack with a number past 32 bits is read" 's/if (value > 0xf
 mutate_http_relay "Host is accepted as a header" 's/if (same_name(strings\[0\], CLIENT_OWNED\[owned\]))/if (same_name(strings[0], "never"))/'
 mutate_http_relay "a body on GET is accepted" 's/if (bodiless) {/if (0) {/'
 
-# @req PLG-62/PLG-20: samsung-tv-wasm's settled() - what a finished channel
-# job does to the credential - reached by compiling this file as the same
-# translation unit (its own header explains why, and why not through
-# harness.py test, which this plugin's EMBED_FILES defeats).
-$CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
-    test_samsung_tv_wasm_settled.c \
-    ../plugins/samsung-proto/samsung_proto.c \
-    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_control.c \
-    ../caps/cap_control/cap_control.c ../host/fakes/fake_cap_keep.c \
-    ../host/fakes/fake_cap_ws.c ../caps/cap_wasm/cap_wasm_async.c \
-    ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
-    ../host/core/host_shim.c ../host/core/host_tasks.c \
-    ../host/fakes/fake_reset.c ../host/platform/fake_platform_reset.c \
-    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" \
-    -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
-    -I../caps/cap_wasm/include -I../caps/cap_control/include \
-    -I../caps/cap_ws/include -I../caps/cap_keep/include -DFAKES_HAVE_WS=1 \
-    -I../caps/cap_https/include -I../caps/cap_tcp/include \
-    -I../../panel/components/plug/include \
-    -I../host/shim -I../host/core -I../host/fakes -I../host/platform \
-    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
-run test_samsung_tv_wasm_settled
-
 # LAB-13: reply routing across real threads - fn only on the bound thread, borrowers queue (display-fleet#3330).
 $CC -pthread -o "$OUT/test_cap_control_replies" test_cap_control_replies.c ../caps/cap_control/cap_control.c \
     -I../caps/cap_control/include -I../host/shim
 run test_cap_control_replies
 
-# PLG-91: calculator-wasm's patched mpaland/printf prints INT_MIN, LONG_MIN
-# and LLONG_MIN without a signed negation UBSan would stop on (#589).
-PRINTF=$(python3 ../../tools/fetchdep.py ../plugins/calculator-wasm/deps/printf.json)
-# Fatal UBSan for this one only: the other tests' UBSan stays warning-only (#1311).
-$CC -fno-sanitize-recover=undefined -o "$OUT/test_printf_neg" test_printf_neg.c "$PRINTF/printf.c" -I"$PRINTF"
-run test_printf_neg
 [ "$MODE" = cc ] && exit 0
-
-# The composer's bundle - N plugins in one module - read back as bytes and
-# checked against the contract: every export under its plugin's id, nothing
-# leaked, the data laid out where the host will read it. Builds the modules
-# with wasi-sdk, needs no device, and cleans up after itself.
-echo "== test_wasm_bundle"
-python3 test_wasm_bundle.py
-
-# Every plugin module through one contract: the exports it publishes, the
-# lifecycle, the document, what a trap leaves behind, and whether the RAM
-# comes back. This one executes the modules - WAMR's classic interpreter,
-# built for this machine and mounted read-only, the same interpreter the
-# device runs - which is what nothing else here does. @req PLG-29
-echo "== test_wasm_conformance"
-python3 test_wasm_conformance.py
-
-# PLG-48/PLG-49/PLG-50: a module pushed and installed through PluginFS's own
-# allocator (mocked, real flash is ESP_PLATFORM-only), loaded and run through
-# the same real WAMR interpreter, then removed - cycled, with a leak check
-# across cycles.
-echo "== test_wasm_pushed_lifecycle"
-python3 test_wasm_pushed_lifecycle.py
-
-# PLG-62: cap_wasm_host()'s table is heap-allocated now, sized to the call
-# that built it, freed only once a later call has already registered its
-# replacement. Nothing above calls cap_wasm_host() more than once per
-# process; this does, three times, at three sizes, against the real
-# interpreter.
-echo "== test_cap_wasm_dynamic_hosts"
-python3 test_cap_wasm_dynamic_hosts.py
-
-# PLG-104/105: sensor-echo-wasm's module reads a mock SHT3x and echoes over a loopback UART through the real
-# interpreter, onto the real cap_i2c and cap_uart, and leaves no handle open after it closes.
-echo "== test_peripherals_wasm"
-python3 test_peripherals_wasm.py
 
 # PLG-102: the python capability's real interpreter (MicroPython's embed port, fetched) against a fake renderer.
 echo "== test_cap_python"

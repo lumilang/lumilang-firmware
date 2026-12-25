@@ -5,11 +5,10 @@
  * request (`harness.py --net=real`), a phone by default (`android/mkapk.py`).
  *
  * plugin/host/fakes/fake_cap_tcp.c states the bound this file exists to
- * remove, the same way plugin/host/real/real_cap_wasm.c's header does for
- * `wasm`: the fake never opens a socket, so a host test of a plugin built on
+ * remove: the fake never opens a socket, so a host test of a plugin built on
  * this capability can check the plugin's own call sequence and nothing about
  * a real connect, a real timeout or a real DNS answer. Both are wanted and
- * they are different tools; `--net` picks, the way `--wasm` already does.
+ * they are different tools; `--net` picks.
  *
  * `cap_tcp_resolve()`/`_connect()`/`_probe()`/`_close()` are NOT here: they
  * are pure POSIX with nothing device-specific in them, so

@@ -37,7 +37,6 @@ idf-component espressif/esp_lcd_touch_stmpe610: range
 idf-component espressif/esp_lcd_touch_tt21100: range
 idf-component espressif/esp_wifi_remote: range
 idf-component espressif/mqtt: range
-idf-component espressif/wasm-micro-runtime: range
 idf-component waveshare/esp_lcd_st7735: range
 idf-component waveshare/esp_lcd_touch_cst328: range
 image alpine/git: tag

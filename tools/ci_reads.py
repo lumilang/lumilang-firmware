@@ -103,7 +103,7 @@ ONLY_READ_BY = {
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
 # The LSP fixture's library.json: a bare `library.json` names lumilang-tools' generated file, which is not in this tree.
-BARE_NOT_READS = ("plugin/host/shim/", "probe/test/host/idf/", "tools/lumilang-lsp/fixtures/lib/demo/library.json")
+BARE_NOT_READS = ("plugin/host/shim/", "research/lv-obj-poc/probe.c", "probe/test/host/idf/", "tools/lumilang-lsp/fixtures/lib/demo/library.json")
 
 # A step that runs only after the job failed cannot change its verdict: not a read.
 AFTER_FAILURE = ("failure()", "${{ failure() }}")

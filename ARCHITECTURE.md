@@ -22,8 +22,7 @@ is the plugin architecture: format, composer and capabilities that produce
 the IDF components linked into `panel/`. There is no dynamic linker on an
 ESP32, so `plugin/plugc.py` resolves a chosen plugin set into ordinary IDF
 components at *build* time; a panel gains a *new plugin id* only through a
-new OTA image. An already-linked WASM-hosted plugin's own module bytes are
-the one exception — see WASM/WAMR below.
+new OTA image. A MicroPython app is the one exception — see below.
 
 ## Runtime shape
 
@@ -75,7 +74,6 @@ Current capabilities on `main`:
 | `cap_tcp` | raw TCP |
 | `cap_time` | wall-clock/time source |
 | `cap_tls` | TLS session setup |
-| `cap_wasm` | the WAMR module host contract (below) |
 | `cap_wol` | Wake-on-LAN |
 | `cap_ws` | WebSocket client |
 
@@ -83,49 +81,11 @@ Current capabilities on `main`:
 until it lands. See `plugin/CLAUDE.md` for how a capability is structured
 and versioned.
 
-## WASM / WAMR
+## Apps installed at run time
 
-`plugin/caps/cap_wasm` wraps WAMR to run a module the device did not
-compile; `plugin/plugins/wasm-host/` is the generic, plugin-agnostic host
-component wired against it — not specific to any one plugin.
-
-A WASM app's linear memory exists only between `cap_wasm_open()` and
-`cap_wasm_close()`, not continuously resident, so the plugin system's RAM
-cost is bounded to one open app at a time, never N modules' worth.
-
-A module exports exactly five agreed functions — the same contract native
-plugins implement (`plug_api_t`): `plug_init`, `plug_view`, `plug_event`,
-`plug_stop`, `plug_tick`.
-
-The host→module import table is a module's *entire* reach: no raw pointer,
-file descriptor or runtime handle is ever handed across. Every string or
-buffer crosses as an `(offset, length)` pair into the module's own linear
-memory, bounds-checked by WAMR before any host function runs. Five host-call
-shapes cover every capability call today (`cap_wasm_host_*_fn` in
-`plugin/caps/cap_wasm/include/cap_wasm.h`):
-
-| shape | signature | use |
-|---|---|---|
-| `V` | `void f(void)` | fire-and-forget |
-| `S` | `void f(const char *text)` | string in, no result |
-| `I` | `int32 f(void)` | status / tri-state query |
-| `SI` | `int32 f(const char *text)` | one-shot verb, reports success/handle/result |
-| `BUF` | `int32 f(char *buf, uint32_t cap)` | named per-verb read-out; host never allocates into module memory, never holds a pointer into it past the call |
-
-WASM-hosted plugins on `main` today: `calculator-wasm`, `clock-face-wasm`,
-`wasm-add`, `wasm-bench`, `wasm-caps-probe`, `wasm-caps-resource`,
-`asyncify-probe`, plus `wasm-host` itself as the generic host. Most of the
-plugin set (`samsung-tv`, `sonos-remote`, `mqtt-link`, `upnp-av`, and others)
-is still native as of this writing.
-
-Direction: every plugin should eventually run hosted in WAMR rather than
-natively; the dependency chain for that work is tracked in
-[issue #484](https://github.com/OWNER/lumilang/issues/484).
-
-`wasm-host` is also the one plugin that implements `plug_api_t.reload()`:
-new module bytes pushed over MQTT into PluginFS can replace what it runs
-without an OTA image (`panel/main/panel_plug_mqtt.c`, PLG-46–50) — a
-narrower, separate mechanism from the OTA path above.
+No image carries WAMR (DEC-437). An app installed without a new image is a MicroPython app
+(`plugin/caps/cap_python`, composed by `python-host` on PSRAM targets): the store lists it in apps.json
+and the panel runs it through the `lumilang` module and the grants its manifest asks for (PLG-103).
 
 ## Partitions / storage
 
@@ -154,7 +114,3 @@ tier proves what.
 - `ENVIRONMENTS.md` — tier capability matrix.
 - `plugin/CLAUDE.md` — plugin architecture detail and traps.
 - `panel/PARTITIONS.md` — partition tables.
-- `plugin/caps/cap_wasm/include/cap_wasm.h` — the WAMR import/host-shape
-  contract.
-- [Issue #484](https://github.com/OWNER/lumilang/issues/484) —
-  the all-WAMR direction.

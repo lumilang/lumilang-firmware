@@ -32,7 +32,7 @@
       "panel/test/qemu_python.py",
       "plugin/test/test_boundaries.py"
     ],
-    "note": "The module host's shape (wasm-host) for documents: reload() takes stored bytes, view() shows them. Nothing here runs the script; the renderer starts it with the document."
+    "note": "reload() takes stored bytes, view() shows them. Nothing here runs the script; the renderer starts it with the document."
   },
   "runtime_bounds": "the lent document, at most four times the python capability's script bound, held in PSRAM (or a host's one heap) from the loan to its return. The script it carries is bounded by the python capability: a 64 KB heap, a time budget per handler, the lumilang and math modules only."
 }

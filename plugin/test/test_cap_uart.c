@@ -5,14 +5,13 @@
  * and two granted ports are open at once.
  *
  *     cc -Wall -Wextra -Werror -o test_cap_uart test_cap_uart.c ../caps/cap_uart/cap_uart.c \
- *        ../host/fakes/fake_cap_uart.c -I../caps/cap_uart/include -I../caps/cap_wasm/include -I../host/fakes -I../host/shim
+ *        ../host/fakes/fake_cap_uart.c -I../caps/cap_uart/include -I../host/fakes -I../host/shim
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "cap_uart.h"
 #define CAP_GRANT_ID "modem"
-#include "cap_uart_wasm.h"   /* only its argument parsing runs here; test_peripherals_wasm.py drives a module */
 #include "fakes.h"
 
 static int fails, checks;
@@ -86,16 +85,6 @@ static void two_ports(void)
     fake_uart_expose(1, 128, true);
 }
 
-static void wasm_arguments(void)
-{
-    int32_t field[5];
-    ok(cap_uart_wasm_fields("115200 8 0 1", field) && field[4] == -1, "a module's open without a port takes the first grant");
-    ok(cap_uart_wasm_fields("9600 8 0 1 1", field) && field[4] == 1, "a fifth number names the port");
-    ok(!cap_uart_wasm_fields("9600 8 0 1 256", field) && !cap_uart_wasm_fields("9600 8 0", field) &&
-           !cap_uart_wasm_fields("9600 8 3 1", field),
-       "a port past 255, three numbers and parity 3 are refused");
-}
-
 static void loopback(void)
 {
     int32_t handle = cap_uart_open(cap_uart_grant_for("modem"), &EIGHT_N_ONE);
@@ -126,7 +115,6 @@ int main(void)
     fake_uart_reset();
     opening();
     two_ports();
-    wasm_arguments();
     loopback();
     printf("test_cap_uart: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

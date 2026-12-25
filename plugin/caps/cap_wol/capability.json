@@ -4,9 +4,7 @@
   "version": "1.0.0",
   "component": "cap_wol",
   "header": "cap_wol.h",
-  "wasm_header": "cap_wol_wasm.h",
   "summary": "Wake-on-LAN: the magic packet, sent as a UDP broadcast to the whole local segment (port 9) and, when a last-known address is given, as a unicast copy to it - each destination getting a short back-to-back burst of sends, since nothing acks it. Nothing is received; there is no acknowledgement.",
   "requires": [{ "cap": "tcp", "range": "^1.0" }],
-  "exposes": ["cap_wol_wake"],
-  "note": "cap_wol_wasm.h is the same capability's module-facing half - the one host function a WASM-hosted plugin imports it by, in the shape cap_wasm.h's import table can carry. It is named here rather than left to each consumer's `uses` list so that `requires: [wol]` grants it and the resolver still sees the ask."
+  "exposes": ["cap_wol_wake"]
 }

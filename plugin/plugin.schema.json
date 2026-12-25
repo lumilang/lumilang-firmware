@@ -138,8 +138,6 @@
           "cap": {"type": "string"},
           "version": {"type": "string"},
           "header": {"type": "string"},
-          "wasm_header": {"type": "string",
-                          "description": "The module-facing half, if this capability has one: the header publishing the CAP_..._WASM_HOSTS macro a WASM-hosted plugin's import table names to be granted it. The same key a capability.json carries, because a library plugin can provide a capability a module needs just as a cap/ can - `https.json` is the first. plugin/wasmcheck.py reads both."},
           "exposes": {"type": "array", "items": {"type": "string"}}
         }
       }

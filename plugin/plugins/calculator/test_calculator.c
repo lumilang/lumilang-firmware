@@ -21,11 +21,7 @@
 #include "fakes.h"
 #include "hostplug.h"
 
-/* Which calculator is under test. The checks below never name an entry
- * point, so they are equally a description of the native plugin and of the
- * WebAssembly module that replaces it - and running the same file against
- * both is what "indistinguishable" is allowed to mean. plugin/plugins/
- * calculator-wasm includes this source with CALC_ID set to its own id. */
+/* Which calculator is under test; the checks never name an entry point. */
 #ifndef CALC_ID
 #define CALC_ID "calculator"
 #endif

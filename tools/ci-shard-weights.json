@@ -1,6 +1,5 @@
 {
  "validate": {
-  "A module reaches only what its plugin publishes - shown able to fail": 1,
   "A register entry stays within its size budget": 8,
   "A requirement id is allocated once, across every open branch": 6,
   "A set too big for its slot is refused before it is built, even unmeasured": 1,
@@ -59,7 +58,6 @@
   "A look holds at its edges, and says what it costs": 8,
   "A look holds while its condition does, and moves in and out": 13,
   "A look's steps the glass cannot show draw no frame": 2,
-  "A module reads I2C and echoes over UART through the real interpreter": 1,
   "A note in a document is ignored": 34,
   "A plugin's logic, on this machine (tier 1)": 13,
   "A pool too full for a transform fails that draw, not the panel": 2,
@@ -94,10 +92,8 @@
   "Each room on five boards in its four states": 94,
   "Every example is refused or drawn on every board, never crashed": 6,
   "Every key lumilangcheck accepts on a kind is one the renderer reads there": 290,
-  "Every module through the shared conformance suite": 119,
   "Nine documents at five geometries lay out the way they did": 70,
   "Position and size follow state without a rebuild": 8,
-  "Static analysis over the WASM-hosted plugins' own C": 1,
   "Static shapes under a moving one are blitted from a cached layer, pixel for pixel": 3,
   "Tests that need a second app in the set (tier 1)": 5,
   "The LumiLang engine builds with no platform or panel header": 3,

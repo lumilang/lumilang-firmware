@@ -19,7 +19,7 @@ default: a record's draw and its @@W line, keyed by the record's index.
 
 Binaryen 123 has a --log-execution pass (function entries and loop heads,
 through an import) and no per-block counter, and no wasm rewriting toolkit is
-on the lab image; hence this rewriter, on plugin/wasmcheck.py's decoder. It
+on the lab image; hence this rewriter, on plugin/wasmdecode.py's decoder. It
 refuses any opcode that decoder does not know rather than guessing.
 
 @req MEA-3
@@ -28,11 +28,11 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin"))
-import wasmcheck  # noqa: E402
-from wasmcheck import IMM, IMM_FC, leb, skip_imm, wname  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import wasmdecode  # noqa: E402
+from wasmdecode import IMM, IMM_FC, leb, skip_imm, wname  # noqa: E402
 
-enc, vec, section = wasmcheck._u, wasmcheck._vec, wasmcheck._sec
+enc, vec, section = wasmdecode._u, wasmdecode._vec, wasmdecode._sec
 
 # dump_plane_row() runs once per dumped plane line, in order: the plane map.
 DEFAULT_SCOPES = ("lumilang_patch", "lv_timer_handler", "lumilang_refresh_now",
@@ -71,7 +71,7 @@ def decode(b, i, end):
         ref = None
         if op not in KNOWN:
             raise Refused(f"opcode 0x{op:02x} at byte {start} is not one "
-                          "plugin/wasmcheck.py decodes")
+                          "plugin/wasmdecode.py decodes")
         if op in (0x10, 0xD2):
             _, j = leb(b, i)
             ref, i = (i, j), j
@@ -120,7 +120,7 @@ def expr_end(b, i):
 def sections(data):
     """(id, body) per section, with an empty import, global and export
     section added where the module has none."""
-    have = list(wasmcheck.sections(data))
+    have = list(wasmdecode.sections(data))
     ids = {sid for sid, _ in have}
     todo = sorted((s for s in (2, 6, 7) if s not in ids), key=ORDER.get)
     out = []
@@ -191,7 +191,7 @@ def meter(data, wanted=None):
     """The metered twin of `data`, and the scope names in id order; `wanted` (NAME[:ARG] each) None: default_scopes()."""
     secs = sections(data)
     body = dict(secs)
-    kinds = [k for _, _, k in wasmcheck.imports(body[2])]
+    kinds = [k for _, _, k in wasmdecode.imports(body[2])]
     n_imp_f, n_imp_g = kinds.count(0), kinds.count(3)
     params, ftypes = func_types(body[1], body[3])
     scopes = resolve_scopes(secs, wanted or default_scopes(secs))
@@ -206,7 +206,7 @@ def meter(data, wanted=None):
         return enc(n + len(extra)) + b[i:] + b"".join(extra)
 
     def meter_import(field, t):
-        return wasmcheck._name("meter") + wasmcheck._name(field) + b"\x00" + enc(t)
+        return wasmdecode._name("meter") + wasmdecode._name(field) + b"\x00" + enc(t)
 
     edit = {
         1: lambda b: grow(b, [bytes([0x60, 2, I32, I32, 0]), bytes([0x60, 1, I32, 0])]),
@@ -224,7 +224,7 @@ def meter(data, wanted=None):
         if sid or wname(b, 0)[0] == "target_features":
             out += section(sid, edit.get(sid, bytes)(b))
     names = "\n".join(nm for nm, _, _ in scopes)
-    out += section(0, wasmcheck._name("meter.scopes") + names.encode())
+    out += section(0, wasmdecode._name("meter.scopes") + names.encode())
     return bytes(out), [nm for nm, _, _ in scopes]
 
 

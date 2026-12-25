@@ -645,7 +645,7 @@ void pluginfs_halt_running_instances_stub(void *ctx) {
     (void)ctx;
     /* Deliberately a no-op. See include/pluginfs.h's file header: no real
      * "halt every running plugin instance" hook exists anywhere in this
-     * tree yet (plug.c / cap_wasm.c both searched). This stub exists so a
+     * tree yet (plug.c searched). This stub exists so a
      * caller who does not pass a real halt function gets an obviously-named
      * no-op instead of pluginfs.c silently pretending one was called. */
 }

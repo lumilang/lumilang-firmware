@@ -1,7 +1,7 @@
 #pragma once
 /* Capability `uart`: a plugin opens the UART the board file exposes (HW-58) at a baud its manifest grants. Writes
  * fill the hardware FIFO and return; reads take what the driver's ring holds, so the UI task never waits on a byte.
- * The one C API: native plugins call it, cap_uart_wasm.h and cap_uart_python.c adapt it. Every call answers a count
+ * The one C API: native plugins call it, cap_uart_python.c adapts it. Every call answers a count
  * or a negative CAP_UART_ERR_*; none asserts. Any task. @req PLG-105 */
 #include <stdbool.h>
 #include <stddef.h>

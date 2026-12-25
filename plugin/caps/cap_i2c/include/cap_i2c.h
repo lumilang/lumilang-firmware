@@ -1,6 +1,6 @@
 #pragma once
 /* Capability `i2c`: a plugin reaches a device on a bus the board file exposes (HW-58), only at the addresses its
- * manifest grants. The one C API: native plugins call it, cap_i2c_wasm.h and cap_i2c_python.c adapt it.
+ * manifest grants. The one C API: native plugins call it, cap_i2c_python.c adapts it.
  * Every call answers a count or a negative CAP_I2C_ERR_*; none asserts. Any task. @req PLG-104 */
 #include <stdbool.h>
 #include <stddef.h>

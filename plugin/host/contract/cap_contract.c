@@ -12,7 +12,6 @@
 #include "cap_tcp.h"
 #include "cap_time.h"
 #include "cap_tls.h"
-#include "cap_wasm.h"
 
 /* CAP_CONTRACT_HOST is defined by plugin/host/harness.py and by nothing else.
  * The cases it guards reach into plugin/host/fakes to arrange a world - a
@@ -418,23 +417,6 @@ static void contract_tls(void)
     check("tls", "closing NULL is ignored", true);
 }
 
-/* ------------------------------------------------------------------ wasm */
-
-static void contract_wasm(void)
-{
-    static const uint8_t not_a_module[16] = { 0xde, 0xad, 0xbe, 0xef };
-    check("wasm", "something that is not a module does not open",
-          cap_wasm_open(not_a_module, sizeof(not_a_module), 4096, 4096) == NULL);
-
-    bool ok = true;
-    int32_t v = cap_wasm_call_i32(NULL, "add", 1, 2, &ok);
-    check("wasm", "calling into no app writes ok=false before anything else",
-          ok == false && v == 0);
-
-    cap_wasm_close(NULL);
-    check("wasm", "closing NULL is ignored", true);
-}
-
 /* ------------------------------------------------------------------- run */
 
 int cap_contract_run(cap_contract_report_t report)
@@ -450,7 +432,6 @@ int cap_contract_run(cap_contract_report_t report)
     contract_time();
     contract_ssdp();
     contract_tls();
-    contract_wasm();
     return s_fails;
 }
 

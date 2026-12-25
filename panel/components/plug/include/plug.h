@@ -42,8 +42,7 @@ typedef struct {
      * plugin that only publishes a capability: a compiled-in text the core
      * never frees and never keeps, or plug_view_doc for a tree the plugin
      * wrote or read straight into the parser (plug_view_written(),
-     * plug_view_read() - a module's view is parsed where it lies in its
-     * memory, cap_wasm_call_bytes()). Either way no copy of the text is
+     * plug_view_read()). Either way no copy of the text is
      * made. The pointer is good until the next call into this plugin. */
     const char *(*view)(void);
 
@@ -411,8 +410,7 @@ plug_doc_t        *plug_doc_write_end(plug_doc_writer_t *w, plug_doc_err_t *err)
 /* view()'s ending for a written document: plug_view_parsed(), or NULL (and a
  * log line saying where it broke) when it was refused. */
 const char        *plug_view_written(plug_doc_writer_t *w);
-/* The same for a document read from somewhere else - a module's memory,
- * through cap_wasm_call_bytes() with plug_doc_sink() and the reader as ctx. */
+/* The same for a document read from somewhere else, fed through plug_doc_sink() with the reader as ctx. */
 const char        *plug_view_read(plug_doc_reader_t *r);
 bool               plug_doc_sink(void *reader, const char *p, size_t n);
 

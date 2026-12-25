@@ -380,19 +380,20 @@ def test_a_shipped_set_without_lumilang_remote_is_refused():
 def test_a_hardware_grant_is_compiled_and_shown():
     """PLG-104/105/110: a manifest's `hardware` grant becomes plugin_set.c's tables and the store card's words, and a
     grant whose capability the plugin does not require is refused rather than compiled unenforced."""
-    resolved = plugc.resolve(["sensor-echo-wasm"])
-    plugs = list(resolved["plugins"].values())
-    lines = "\n".join(plugc.hardware_grants(plugs, resolved["components"]))
-    check("the i2c grant is compiled", '{"sensor-echo-wasm", 0, 1, {0x44}},' in lines, lines)
-    check("the uart grant is compiled", '{"sensor-echo-wasm", 0, 115200, 256},' in lines, lines)
-    words = mkstore.hardware_text(resolved["plugins"]["sensor-echo-wasm"]["hardware"])
+    sensor = {"id": "sensor-echo", "requires": [{"cap": "i2c", "range": "^0.1.0"}, {"cap": "uart", "range": "^0.1.0"}],
+              "hardware": {"i2c": {"bus": 0, "addresses": ["0x44"]}, "uart": {"port": 0, "baud_max": 115200, "rx_ring": 256}}}
+    plugs, components = [sensor], {"cap_i2c", "cap_uart"}
+    lines = "\n".join(plugc.hardware_grants(plugs, components))
+    check("the i2c grant is compiled", '{"sensor-echo", 0, 1, {0x44}},' in lines, lines)
+    check("the uart grant is compiled", '{"sensor-echo", 0, 115200, 256},' in lines, lines)
+    words = mkstore.hardware_text(sensor["hardware"])
     check("the store says what it may open",
           words == "I2C bus 0 at 0x44; UART 0 up to 115200 baud, a 256-byte receive ring", words)
     check("a plugin with no grant shows none", mkstore.hardware_text(None) is None)
     ungranted = dict(plugs[0], requires=[need for need in plugs[0]["requires"] if need["cap"] != "uart"])
     why = None
     try:
-        plugc.hardware_grants([ungranted], resolved["components"])
+        plugc.hardware_grants([ungranted], components)
     except plugc.Refused as refusal:
         why = str(refusal)
     check("a grant without its capability is refused", why is not None and "hardware.uart" in why, why or "returned")
@@ -400,21 +401,21 @@ def test_a_hardware_grant_is_compiled_and_shown():
     connecting = dict(plugs[0], hardware={"ble": ble}, requires=[{"cap": "ble", "range": "^0.2.0"}])
     lines = "\n".join(plugc.hardware_grants([connecting], {"cap_ble"}))
     check("a BLE grant is compiled as the text cap_ble_grant_parse reads (PLG-110)",
-          'const cap_ble_grant_entry_t ble_grants[] = {' in lines and '{"sensor-echo-wasm", "ATC_*/181a,180f"},' in lines,
+          'const cap_ble_grant_entry_t ble_grants[] = {' in lines and '{"sensor-echo", "ATC_*/181a,180f"},' in lines,
           lines)
     words = mkstore.hardware_text({"ble": ble})
     check("and the store names the device and its services", words == "BLE device ATC_*, services 181a, 180f", words)
     two = [{"port": 0, "baud_max": 256000, "rx_ring": 1024}, {"port": 1, "baud_max": 115200, "rx_ring": 512}]
-    lines = "\n".join(plugc.hardware_grants([dict(plugs[0], hardware={"uart": two})], resolved["components"]))
+    lines = "\n".join(plugc.hardware_grants([dict(plugs[0], hardware={"uart": two})], components))
     check("a list grants each of its ports (PLG-105)",
-          '{"sensor-echo-wasm", 0, 256000, 1024},' in lines and '{"sensor-echo-wasm", 1, 115200, 512},' in lines
+          '{"sensor-echo", 0, 256000, 1024},' in lines and '{"sensor-echo", 1, 115200, 512},' in lines
           and "uart_grant_count = 2" in lines, lines)
     words = mkstore.hardware_text({"uart": two})
     check("and the store names both", words == "UART 0 up to 256000 baud, a 1024-byte receive ring; "
                                               "UART 1 up to 115200 baud, a 512-byte receive ring", words)
     why = None
     try:
-        plugc.hardware_grants([dict(plugs[0], hardware={"uart": [two[0], dict(two[1], port=0)]})], resolved["components"])
+        plugc.hardware_grants([dict(plugs[0], hardware={"uart": [two[0], dict(two[1], port=0)]})], components)
     except plugc.Refused as refusal:
         why = str(refusal)
     check("a port granted twice is refused", why is not None and "twice" in why, why or "returned")

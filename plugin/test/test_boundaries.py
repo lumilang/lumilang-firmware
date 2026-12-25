@@ -44,11 +44,10 @@ something that fails:
 
      A capability may also have a *real* host implementation beside the
      double, in plugin/host/real/, for the case where the thing underneath it
-     exists off the device too - cap_wasm over WAMR is the first. It is held
-     to the same width and the same written-down fidelity as a double, and
-     for a sharper reason: it is the one a module is actually executed by, so
-     a surface that had drifted from the header would be a green run against
-     an API the panel does not have. (PLG-29)
+     exists off the device too (cap_tcp over POSIX sockets). It is held
+     to the same width and the same written-down fidelity as a double: a
+     surface that had drifted from the header would be a green run against
+     an API the panel does not have.
   6. The OS's platform doubles are the same width as the bindings they stand
      in for. plugin/host/platform/ lets panel/main/ - the operating system,
      not a plugin - boot on a developer's machine against stand-in NVS, Wi-Fi,
@@ -313,13 +312,6 @@ def owned_headers():
             owner[h.name] = ("plugin", p["id"])
     for _d, c in manifests("*/capability.json", CAPS):
         owner[c["header"]] = ("capability", c["name"])
-        # A capability may also publish a module-facing header - the host
-        # functions a WASM-hosted plugin imports it by (PLG-62). It belongs to
-        # the same capability, so it is owned here and granted below by the
-        # same `requires` entry; a header nothing owns can be taken through
-        # `uses` without the resolver ever seeing the ask.
-        if c.get("wasm_header"):
-            owner[c["wasm_header"]] = ("capability", c["name"])
     for d in CORE:
         for h in d.rglob("*.h"):
             owner.setdefault(h.name, ("core", h.name))
@@ -335,8 +327,6 @@ def declared_caps(p):
         for _, c in manifests("*/capability.json", CAPS):
             if c["name"] == need["cap"]:
                 out.add(c["header"])
-                if c.get("wasm_header"):
-                    out.add(c["wasm_header"])
         for _, q in manifests("*/plugin.json", PLUGINS):
             for prov in q.get("provides", []):
                 if prov["cap"] == need["cap"]:
@@ -546,7 +536,7 @@ def check_keep_grants(fail):
 
 
 def check_ident_never_leaks(fail):
-    """SEC-10: no header or function of `ident` returns private-key bytes, no module reaches it, nothing in it logs,
+    """SEC-10: no header or function of `ident` returns private-key bytes, nothing in it logs,
     and its namespace is outside the `kp.` ones `keep` can open. The one way key bytes leave is the tls hook's callback."""
     d = CAPS / "cap_ident"
     cap = json.loads((d / "capability.json").read_text())
@@ -554,8 +544,6 @@ def check_ident_never_leaks(fail):
     code = re.sub(r"/\*.*?\*/", "", hdr, flags=re.S)
     for m in re.finditer(r"\b(\w*(?:priv|secret|scalar|export|key_der|key_get)\w*)\s*\(", code, re.I):
         fail(f"cap_ident.h declares {m.group(1)}: nothing in the identity capability's header may name the private key.")
-    if cap.get("wasm_header") or any("cap_ident" in p.read_text() for p in CAPS.glob("*/include/*_wasm.h")):
-        fail("cap_ident has a module-facing surface; a WebAssembly plugin must never reach the identity (SEC-10).")
     for src in sorted(d.glob("*.[ch]")):
         if re.search(r"ESP_LOG|printf|puts\(|fputs|ets_|esp_rom", strip_c(src.read_text())):
             fail(f"{src.relative_to(ROOT)} writes to a log or console. The identity capability prints nothing.")
@@ -563,7 +551,7 @@ def check_ident_never_leaks(fail):
     prefix = re.search(r'"(kp\.)', (CAPS / "cap_keep" / "cap_keep.c").read_text())
     if not ns or not prefix or ns.group(1).startswith(prefix.group(1)) or ns.group(1) != "ident":
         fail("cap_ident's NVS namespace must be `ident`, outside keep's `kp.` namespaces.")
-    print("ident: no key-returning function, no module surface, no log call, namespace outside keep's")
+    print("ident: no key-returning function, no log call, namespace outside keep's")
 
 
 def check_capability_surface(fail):
@@ -699,14 +687,13 @@ def check_host_reals(fail):
     """Statement 5 again, for the implementations that are not doubles.
 
     plugin/host/real/real_<component>.c is a capability implemented on the
-    host over the same thing the device uses - WAMR's classic interpreter, for
-    cap_wasm. It is optional: a capability without one simply cannot be
+    host over the same thing the device uses (POSIX sockets, for cap_tcp).
+    It is optional: a capability without one simply cannot be
     exercised for real off the board. Where there is one it carries more
-    weight than a fake rather than less, because a test written against it is
-    a module that actually ran, so it is held to the identical three rules -
+    weight than a fake rather than less, so it is held to the identical three rules -
     exactly the capability's surface, compiled against the capability's own
     header, and an `@mirrors` block saying which of the real one's refusals it
-    reproduces and which it cannot. (PLG-29)
+    reproduces and which it cannot. (PLG-21)
 
     A real implementation may be split across files - PLG-55's
     plugin/caps/cap_tcp/tcp_posix.c carries the part with nothing

@@ -162,7 +162,7 @@
   ],
   "plugin/plugc.py::build": [
    11,
-   128
+   121
   ],
   "plugin/plugc.py::cmd_closure": [
    22,
@@ -171,10 +171,6 @@
   "plugin/plugc.py::cmd_trust": [
    34,
    94
-  ],
-  "plugin/plugc.py::module_recipe": [
-   17,
-   53
   ],
   "plugin/plugc.py::plugin_own_size": [
    39,
@@ -236,10 +232,6 @@
    19,
    84
   ],
-  "plugin/plugins/wasm-bench/wasm_bench.c::fill": [
-   19,
-   64
-  ],
   "plugin/test/mock_sonos.py::_dispatch": [
    47,
    193
@@ -284,29 +276,9 @@
    20,
    81
   ],
-  "plugin/test/test_wasm_bundle.py::check_bundle": [
-   35,
-   59
-  ],
-  "plugin/test/test_wasm_conformance.py::build_module": [
-   18,
-   56
-  ],
-  "plugin/test/test_wasm_conformance.py::main": [
-   23,
-   56
-  ],
-  "plugin/test/test_wasm_conformance.py::run_one": [
-   27,
-   66
-  ],
   "plugin/test/test_ws_wire.c::frames": [
    27,
    76
-  ],
-  "plugin/test/wasm_conformance.c::main": [
-   19,
-   53
   ],
   "probe/main/console.c::console_ask": [
    22,
@@ -437,6 +409,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 24892,
+ "measured": 24291,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

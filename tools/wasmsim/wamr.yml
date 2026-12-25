@@ -1,0 +1,2 @@
+# The host WAMR that runs render.wasm for wasmsim.py render and ram (labs: seed-wamr; CI: os-host-tier).
+wasm-micro-runtime: "~2.4.0"

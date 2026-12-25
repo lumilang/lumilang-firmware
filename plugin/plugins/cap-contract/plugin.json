@@ -36,10 +36,6 @@
     {
       "cap": "tls",
       "range": "^1.0"
-    },
-    {
-      "cap": "wasm",
-      "range": "^0.2"
     }
   ],
   "provides": [],

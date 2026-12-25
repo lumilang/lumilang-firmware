@@ -40,11 +40,6 @@
       "file": "plugin/plugc.py",
       "snippet": "r = subprocess.run([size_tool, \"-A\", str(archive)],"
     },
-    "plugin/test/test_wasm_conformance.py::py-run-status::5ce45c42b1": {
-      "detector": "py-run-status",
-      "file": "plugin/test/test_wasm_conformance.py",
-      "snippet": "r = subprocess.run(argv, capture_output=True, text=True)"
-    },
     "tools/mkstore.py::py-run-status::162577fb4a": {
       "detector": "py-run-status",
       "file": "tools/mkstore.py",
@@ -64,21 +59,6 @@
       "detector": "py-run-status",
       "file": "tools/treecheck.py",
       "snippet": "r = subprocess.run([\"git\", \"-C\", str(ROOT), \"check-ignore\", \"--stdin\"],"
-    },
-    "tools/wasmlint.py::py-run-status::09fe8d1b7b": {
-      "detector": "py-run-status",
-      "file": "tools/wasmlint.py",
-      "snippet": "r = subprocess.run("
-    },
-    "tools/wasmlint.py::py-run-status::4f844fd54d": {
-      "detector": "py-run-status",
-      "file": "tools/wasmlint.py",
-      "snippet": "r = subprocess.run(_cppcheck_cmd(files, incs, defines),"
-    },
-    "tools/wasmlint.py::py-run-status::79ff814564": {
-      "detector": "py-run-status",
-      "file": "tools/wasmlint.py",
-      "snippet": "r = subprocess.run(_cppcheck_cmd(bridge_headers, incs, []),"
     }
   },
   "version": 1

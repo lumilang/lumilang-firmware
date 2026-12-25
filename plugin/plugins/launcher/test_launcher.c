@@ -8,10 +8,7 @@
  *
  *     python3 plugin/host/harness.py test launcher
  *
- * The host tier cannot compose a module host (wasm-host embeds a build
- * product), so this pins the "nothing here can run stored bytes" side;
- * plugin/test/test_qemu.py's storedapp case pins the tile, the tap and the
- * removal with wasm-host composed in.
+ * This pins the "nothing here can run stored bytes" side; a stored app's tile is python-host's.
  */
 #include <stdio.h>
 #include <string.h>

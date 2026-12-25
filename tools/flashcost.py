@@ -31,7 +31,7 @@ import memhistory as mh                                    # noqa: E402
 ROOT = mh.ROOT
 VERSION = "1"
 CSV_PATH = ROOT / "benchmarks" / "flash-history.csv"
-SET = "launcher plugin-manager calculator-wasm clock-faces mqtt-link samsung-tv"
+SET = "launcher plugin-manager calculator clock-faces mqtt-link samsung-tv"
 TARGETS = ["esp32s3", "esp32c3"]
 COLUMNS = ["commit", "commit_date", "subject", "pr", "content_key", "target", "set", "status",
            "text", "data", "bss", "bin_bytes", "flash_bytes", "build_seconds", "note", "tool_version"]

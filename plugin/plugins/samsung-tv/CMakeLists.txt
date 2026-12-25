@@ -8,8 +8,7 @@
 # harness's .incbin stub derive `_binary_<name>_start` from the file name.
 #
 # samsung_proto.c is not here any more. The half with no socket in it is the
-# samsung-proto library plugin, because samsung-tv-wasm needs it too and a
-# plugin may not include another plugin's header - `requires` is where a
+# samsung-proto library plugin: a plugin may not include another plugin's header - `requires` is where a
 # shared half goes, so the resolver can refuse a set that is missing it.
 #
 # What is NOT here any more is nvs_flash. The pairing has to outlive a boot,

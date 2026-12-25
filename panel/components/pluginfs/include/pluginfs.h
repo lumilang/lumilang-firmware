@@ -32,8 +32,7 @@
  * So: PluginFS exists for the one property none of the above will give up
  * their own guarantees for - a plugin's bytes always occupy one contiguous
  * run of blocks, so a future real backend can `esp_partition_mmap()` a
- * plugin straight off flash with no read-and-copy step at all, the same way
- * `cap_wasm.c` already does for a module linked into the image. This file is
+ * plugin straight off flash with no read-and-copy step at all. This file is
  * that allocator, host-tested and not yet wired to real flash: it owns
  * block/space bookkeeping and the manifest's atomicity; it does not talk to
  * `esp_partition_*` (there is no lab/board wiring in this change), and it
@@ -325,16 +324,14 @@
  * - Real `esp_partition_*` I/O. `pluginfs_backend_t` is the seam a real
  *   backend implements; `panel/test/` carries only a host-memory mock,
  *   mirroring how `plugin/host/board/host_board.c` mocks `board.h`.
- * - Wiring `pluginfs_verify()` into the module loader. A recommended future
- *   integration point is `cap_wasm.c` calling it before `mmap`-ing a module
- *   for execution; not done here.
+ * - Wiring `pluginfs_verify()` into a loader before it maps stored bytes; not done here.
  *
  * What PLG-47 adds on top of this file
  * -------------------------------------
  * The two items this list used to carry - "wiring into the MQTT plugin
  * receiver" and "a real halt every running plugin instance hook" - are
- * PLG-47 (`plug.c` / `cap_wasm.c` were searched for reload/evict/unload/halt
- * and neither had one; `pluginfs_halt_running_instances_stub()` was the
+ * PLG-47 (`plug.c` was searched for reload/evict/unload/halt
+ * and had none; `pluginfs_halt_running_instances_stub()` was the
  * stand-in until now). What PLG-47 actually builds, in the code below:
  *
  * - **A real per-entry halt hook.** `pluginfs_halt_running_instances_stub()`
@@ -499,8 +496,7 @@ typedef void (*pluginfs_halt_instances_fn)(void *ctx);
  * obstacle rather than failing the whole pass, and whether/how a stopped
  * plugin restarts afterward is deliberately not this file's decision (see
  * PLG-47's own `need`). NULL (the default after mount()) means "nothing in
- * this image can ever hold such a mapping" - true until a real WAMR loader
- * exists (PLG-12 is still a gap), and the same behavior every caller before
+ * this image can ever hold such a mapping" - true while no loader maps stored bytes, and the same behavior every caller before
  * PLG-47 already got.
  *
  * write_begin(), write_begin_set(), write_resume() and remove() ask the

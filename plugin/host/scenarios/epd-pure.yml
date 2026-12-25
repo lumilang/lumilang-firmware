@@ -31,7 +31,7 @@ store:
 
 images:
   - name: shipped   # PANEL_SET in .github/workflows/build.yml
-    set: [launcher, plugin-manager, calculator-wasm, clock-faces, mqtt-link, lumilang-remote]
+    set: [launcher, plugin-manager, calculator, clock-faces, mqtt-link, lumilang-remote]
     version: 0.1.0
     boots: true
 

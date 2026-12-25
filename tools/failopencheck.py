@@ -174,8 +174,8 @@ def _inline_reads(own):
 def _run_binds(own):
     """name -> every line binding it to an unchecked `subprocess.run`.
 
-    Every line, not just the last: `tools/wasmlint.py` reuses `r` for two
-    cppcheck invocations in one function and both are the same defect.
+    Every line, not just the last: a function that reuses `r` for two
+    invocations has the same defect twice.
     """
     bound = {}
     for n in own:

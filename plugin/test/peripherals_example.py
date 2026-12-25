@@ -1,4 +1,4 @@
-# The MicroPython half of the I2C/UART example (sensor-echo-wasm is the WebAssembly half): an SHT3x read over
+# The I2C/UART example in MicroPython: an SHT3x read over
 # lumilang.i2c, one tick starting the measurement and the next reading it, and a ping sent and heard over lumilang.uart.
 # Nothing here waits; no slices (the port's ROM level has none). Run by plugin/test/test_peripherals_python.py.
 # @req PLG-104 @req PLG-105

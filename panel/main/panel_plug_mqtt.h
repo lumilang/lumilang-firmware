@@ -18,8 +18,7 @@
  * whole-file object.
  *
  * This is the receiver only, and PLG-46's own accepted-when stops at bytes
- * verified and on flash. It does not load what it writes: no call here
- * reaches cap_wasm or wasm_host_module(). What it does on success is
+ * verified and on flash. It does not load what it writes. What it does on success is
  * PLG-41's own seam - plug_mark_pushed() when the pushed id is already part
  * of this image's linked set, and panel_ota_hold(true) to keep the OTA
  * watch from replacing a board that is now running pushed bytes - because

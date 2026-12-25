@@ -201,13 +201,6 @@ dependencies:
     source: https://github.com/espressif/idf-extra-components
     why: the SDIO master esp_hosted drives the C6 with
     via: [espressif/esp_hosted]
-  idf-component espressif/wasm-micro-runtime:
-    upstream: https://github.com/bytecodealliance/wasm-micro-runtime
-    match: {cpe: "cpe:2.3:a:bytecodealliance:webassembly_micro_runtime", keyword: wasm-micro-runtime}
-    license: Apache-2.0 WITH LLVM-exception
-    source: https://github.com/espressif/wasm-micro-runtime
-    why: the wasm sandbox plugins run in (cap_wasm)
-    patches: [plugin/caps/cap_wasm/patches/*.patch]
 
 # --- idf-part ----------------------------------------------------
   idf-part esp-idf:
@@ -471,8 +464,8 @@ dependencies:
     covers: [download github.com/bytecodealliance/wasm-micro-runtime]
     license: Apache-2.0 WITH LLVM-exception
     source: https://github.com/bytecodealliance/wasm-micro-runtime
-    why: the host-tier interpreter the plugin harness runs wasm plugins in, at cap_wasm's pin
-    pin: [plugin/caps/cap_wasm/idf_component.yml, 'wasm-micro-runtime: "(.+)"']
+    why: the host interpreter wasmsim.py runs render.wasm in (render, ram)
+    pin: [tools/wasmsim/wamr.yml, 'wasm-micro-runtime: "(.+)"']
 
 # --- asset -------------------------------------------------------
   asset hearth Figtree faces:
@@ -651,7 +644,6 @@ dependencies:
       GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "framebuf is not built at ROM level MINIMUM"}
   pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}
-  pin https://github.com/mpaland/printf.git: {match: {keyword: mpaland printf}}
   pin https://github.com/boschsensortec/BMI270_SensorAPI.git: {match: {keyword: BMI270}}
   pin https://github.com/DaveGamble/cJSON.git:
     match: {cpe: "cpe:2.3:a:davegamble:cjson", keyword: cjson}
@@ -846,7 +838,7 @@ groups:
       app_update, bootloader_support, driver, efuse, esp-tls, esp_adc, esp_app_format, esp_common, esp_driver_dac, esp_driver_gpio,
       esp_driver_i2c, esp_driver_i2s, esp_driver_jpeg, esp_driver_ledc, esp_driver_ppa, esp_driver_sdmmc, esp_driver_sdspi, esp_driver_spi,
       esp_driver_tsens, esp_driver_uart, esp_driver_usb_serial_jtag, esp_eth, esp_event, esp_http_client, esp_https_ota,
-      esp_hw_support, esp_lcd, esp_mm, esp_netif, esp_partition, esp_psram, esp_system, esp_timer, hal, log, nvs_flash,
+      esp_hw_support, esp_lcd, esp_mm, esp_netif, esp_partition, esp_psram, esp_timer, hal, log, nvs_flash,
       pthread, sdmmc, soc, spi_flash]
   apt:
     license: LicenseRef-per-package

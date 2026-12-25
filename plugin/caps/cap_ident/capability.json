@@ -21,5 +21,5 @@
     "cap_ident_tls_acquire",
     "cap_ident_tls_release"
   ],
-  "note": "No wasm_header: a module cannot reach it (SEC-10). It owns NVS namespace `ident` and is the one capability besides `keep` that includes nvs.h. It makes no key without a link; cap_ident_make also wants valid time, cap_ident_make_without_clock starts the certificate at the floor instead; a request, an issued certificate and the TLS hook refuse without valid time."
+  "note": "No script reaches it (SEC-10). It owns NVS namespace `ident` and is the one capability besides `keep` that includes nvs.h. It makes no key without a link; cap_ident_make also wants valid time, cap_ident_make_without_clock starts the certificate at the floor instead; a request, an issued certificate and the TLS hook refuse without valid time."
 }

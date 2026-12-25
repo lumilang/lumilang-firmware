@@ -4,7 +4,6 @@
   "version": "1.0.0",
   "component": "cap_ws",
   "header": "cap_ws.h",
-  "wasm_header": "cap_ws_wasm.h",
   "summary": "A WebSocket client that hands the plugin whole text messages. The upgrade handshake, frame masking, ping/pong and the close handshake stay inside. Over TLS the peer is verified against the certificate bundle and its host name unless the caller explicitly asks for a pinned fingerprint or trust on first use, which reports the fingerprint seen so the caller can pin it.",
   "requires": [
     {
@@ -17,6 +16,5 @@
     "cap_ws_send",
     "cap_ws_recv",
     "cap_ws_close"
-  ],
-  "note": "cap_ws_wasm.h is the same capability module-facing half - the host functions a WASM-hosted plugin imports it by, in the shapes cap_wasm.h table can carry, and the first in this tree to declare a verb blocking. It is named here rather than left to each consumer uses list so that requires: [websocket] grants it and the resolver still sees the ask."
+  ]
 }

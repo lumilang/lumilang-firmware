@@ -15,5 +15,5 @@ set(CONTRACT_DIR "${CONTRACT_DIR}/../../host/contract")
 idf_component_register(
     SRCS "cap_contract_plugin.c" "${CONTRACT_DIR}/cap_contract.c"
     INCLUDE_DIRS "${CONTRACT_DIR}"
-    REQUIRES plug cap_control cap_https cap_ssdp cap_store cap_tcp cap_time cap_tls cap_wasm
+    REQUIRES plug cap_control cap_https cap_ssdp cap_store cap_tcp cap_time cap_tls
 )
