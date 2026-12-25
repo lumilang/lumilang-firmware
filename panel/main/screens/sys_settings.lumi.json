@@ -399,7 +399,7 @@
                 "children": [
                   {
                     "type": "label",
-                    "text": "sntp",
+                    "text": "time from",
                     "class": "k"
                   },
                   {

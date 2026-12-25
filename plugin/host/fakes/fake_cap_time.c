@@ -144,3 +144,24 @@ const char *fake_captime_zone(void)
 {
     return s_zone;
 }
+
+/* The setter behind cap_time_server() (1.2): records the last time the server gave, refusing as the panel does. */
+static int64_t s_server_seconds;
+
+static esp_err_t record_server(int64_t unix_seconds)
+{
+    if (unix_seconds < 1577836800LL || unix_seconds >= 4102444800LL) return ESP_ERR_INVALID_ARG;
+    s_server_seconds = unix_seconds;
+    return ESP_OK;
+}
+
+void fake_captime_provide_server(void)
+{
+    s_server_seconds = 0;
+    cap_time_provide_server(record_server);
+}
+
+int64_t fake_captime_server_seconds(void)
+{
+    return s_server_seconds;
+}

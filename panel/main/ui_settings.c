@@ -179,11 +179,14 @@ static void put_network_and_time(state_writer_t *writer)
     strftime(when, sizeof when, "%d %b %Y   %H:%M", &calendar);
     put_text(writer, "time", when);
 
-    /* Three states, three sentences: no route out and a clock never asked for have different owners. */
+    /* Three states, three sentences: no route out and a clock never asked for have different owners. Synced names its source. */
     char uptime[16], sntp[40];
     say_elapsed(uptime, sizeof uptime, esp_timer_get_time() / 1000000, "");
     panel_time_state_t clock = panel_time_state();
-    snprintf(sntp, sizeof sntp, clock == PANEL_TIME_SYNCED ? "answered, up %s" : clock == PANEL_TIME_WAITING ? "no answer in %s" : "nothing asked, up %s", uptime);
+    static const char *const sources[] = {"set", "NTP", "server"};   /* HA-40: which clock set it, by panel_time_source_t */
+    _Static_assert(PANEL_TIME_FROM_SERVER == sizeof sources / sizeof *sources - 1, "one name per source");
+    if (clock == PANEL_TIME_SYNCED) snprintf(sntp, sizeof sntp, "%s, up %s", sources[panel_time_source()], uptime);
+    else snprintf(sntp, sizeof sntp, clock == PANEL_TIME_WAITING ? "no answer in %s" : "nothing asked, up %s", uptime);
     put_text(writer, "sntp", sntp);
 }
 

@@ -6,7 +6,7 @@
  *     dn/lumilang/patch  live top-level merge    up/lumilang/theme   retained, what it did
  *     dn/lumilang/state/<name>  retained, one source
  *     dn/lumilang/theme  retained, the theme (SPEC 5)
- *     dn/config/time  retained, the zone: {"tz", "posix"} (HA-40)
+ *     dn/config/time  zone {"tz","posix"} retained; "utc" live (HA-40)
  *
  * Parsed as pieces arrive, no text held. @req CAP-6
  * mqtt-link's up/announce says `"remote":true` (DEV-18).
@@ -1345,16 +1345,21 @@ static void event_text(const char *verb, const char *from, const char *text, boo
     free(quoted);
 }
 
-/* The zone Home Assistant publishes; the panel's own clock does the rest (HA-40). MQTT task. @req HA-40 */
+/* The server's zone, retained, and its time, live: `{"posix", "utc"}`, each optional, one needed (HA-40). MQTT task.
+ * @req HA-40 */
 static void on_time(const char *leaf, char *msg, size_t n)
 {
     (void) leaf;
     s_heard = true;
-    static const char *const paths[] = {"/posix"};
-    json_pick_t *zone = msg ? json_pick_read(paths, 1, msg, strnlen(msg, n)) : NULL;
-    const char *rule = json_pick_first(zone, 0, JSON_STREAM_STRING);
-    if (!rule || cap_time_zone(rule) != ESP_OK) refuse("time", "zone", n);
-    json_pick_close(zone);
+    static const char *const paths[] = {"/posix", "/utc"};
+    json_pick_t *told = msg ? json_pick_read(paths, 2, msg, strnlen(msg, n)) : NULL;
+    const char *rule = json_pick_first(told, 0, JSON_STREAM_STRING);
+    const char *utc = json_pick_first(told, 1, JSON_STREAM_NUMBER);
+    json_stream_kind_t kind;
+    bool timed = json_pick_has(told, 1, &kind);
+    if (rule ? cap_time_zone(rule) != ESP_OK : !timed) refuse("time", "zone", n);
+    if (timed && cap_time_server(utc ? (int64_t) strtoul(utc, NULL, 10) : 0) != ESP_OK) refuse("time", "utc", n);   /* whole seconds; overflow and "-1" read ULONG_MAX, refused */
+    json_pick_close(told);
     free(msg);
 }
 

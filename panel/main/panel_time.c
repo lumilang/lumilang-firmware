@@ -66,6 +66,7 @@
 #include <time.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "nvs.h"
@@ -75,7 +76,7 @@
 
 static const char *TAG = "panel.time";
 
-/* Until Home Assistant names the zone (HA-40): Central European time with the EU's daylight rule. */
+/* Until the server names the zone (HA-40): Central European time with the EU's daylight rule. */
 #define PANEL_TZ  "CET-1CEST,M3.5.0,M10.5.0/3"
 #define PANEL_TZ_NS "time"
 
@@ -84,8 +85,28 @@ static const char *TAG = "panel.time";
 /* 2020, as tm_year counts it. The last copy of this number in the tree. */
 #define PANEL_TIME_PLAUSIBLE_YEAR 120
 
-static bool          s_asked;
-static volatile bool s_answered;
+/* The server's times a panel takes: 2020-01-01 up to 2100-01-01, UTC, in seconds. */
+#define PANEL_TIME_SERVER_FIRST 1577836800LL
+#define PANEL_TIME_SERVER_END   4102444800LL
+
+/* NTP first; the server's time (HA-40) once NTP is silent this long after the network came up, or since its last
+ * answer. SNTP never stops, so NTP takes the clock back. lwIP fails a first attempt in 5 s delay + 15 s timeout; at
+ * ±10 ppm a day-old NTP time is off by under 1 s. */
+#define NTP_GRACE_SECONDS 30u
+#define NTP_FRESH_SECONDS 86400u
+
+static bool                         s_asked;
+static volatile bool                s_answered;
+static volatile panel_time_source_t s_source;
+/* Uptime seconds + 1 (0: never) of NTP's last answer and of the network coming up; 32-bit, so any task reads them whole. */
+static volatile uint32_t s_ntp_at, s_network_at;
+/* The server's latest time as unix seconds minus uptime seconds (0: none), and the one the clock was last stepped to. */
+static volatile uint32_t s_server_offset, s_followed;
+
+static uint32_t uptime_seconds(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000000) + 1;
+}
 #if CONFIG_PANEL_CLOCK_CHIP
 static bool s_from_chip;
 static void (*s_on_answer)(void);
@@ -109,6 +130,9 @@ void panel_time_on_answer(void (*callback)(void))
 static void on_sync(struct timeval *tv)
 {
     (void) tv;
+    s_ntp_at = uptime_seconds();
+    s_followed = 0;
+    s_source = PANEL_TIME_FROM_NTP;
     s_answered = true;
 #if CONFIG_PANEL_CLOCK_CHIP
     if (s_on_answer) s_on_answer();
@@ -117,6 +141,7 @@ static void on_sync(struct timeval *tv)
 
 esp_err_t panel_time_sync(void)
 {
+    s_network_at = uptime_seconds();
     if (s_asked) {
         return ESP_OK;
     }
@@ -175,6 +200,40 @@ esp_err_t panel_time_zone(const char *posix)
     return ESP_OK;
 }
 
+/* Steps the clock to the server's latest time once NTP has had its chance; any task, cheap when nothing is new. */
+static void follow_server(void)
+{
+    uint32_t offset = s_server_offset;
+    if (!offset || offset == s_followed) return;
+    uint32_t now = uptime_seconds();
+    if ((s_ntp_at && now - s_ntp_at < NTP_FRESH_SECONDS) || now - s_network_at < NTP_GRACE_SECONDS) return;
+    struct timeval server = {.tv_sec = (time_t) offset + now};
+    settimeofday(&server, NULL);
+    s_followed = offset;
+    if (s_source != PANEL_TIME_FROM_SERVER) ESP_LOGI(TAG, "the server's time set the clock: no NTP answer");
+    s_source = PANEL_TIME_FROM_SERVER;
+    s_answered = true;
+#if CONFIG_PANEL_CLOCK_CHIP
+    if (s_on_answer) s_on_answer();
+#endif
+}
+
+esp_err_t panel_time_server(int64_t unix_seconds)
+{
+    if (unix_seconds < PANEL_TIME_SERVER_FIRST || unix_seconds >= PANEL_TIME_SERVER_END) {
+        ESP_LOGW(TAG, "the server's time refused: outside 2020 to 2099");
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_server_offset = (uint32_t) (unix_seconds - uptime_seconds());
+    follow_server();
+    return ESP_OK;
+}
+
+panel_time_source_t panel_time_source(void)
+{
+    return s_source;
+}
+
 bool panel_time_asked(void)
 {
     return s_asked;
@@ -187,6 +246,7 @@ time_t panel_time_clock(void)
 
 bool panel_time_now(time_t *out)
 {
+    follow_server();
     time_t now = time(NULL);
 
     if (!s_answered) {
@@ -244,6 +304,7 @@ __attribute__((weak)) void cap_time_provide(
     esp_err_t (*sync)(void));
 
 __attribute__((weak)) void cap_time_provide_zone(esp_err_t (*zone)(const char *posix));
+__attribute__((weak)) void cap_time_provide_server(esp_err_t (*server)(int64_t unix_seconds));
 
 void panel_time_publish(void)
 {
@@ -252,4 +313,5 @@ void panel_time_publish(void)
                          panel_time_format, panel_time_sync);
     }
     if (cap_time_provide_zone) cap_time_provide_zone(panel_time_zone);
+    if (cap_time_provide_server) cap_time_provide_server(panel_time_server);
 }

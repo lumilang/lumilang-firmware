@@ -612,6 +612,30 @@ static void theme(void)
     hp_check(said && strstr(said, "no theme here"), "an image with no theme says so");
 }
 
+/* The server's time, sent live with the zone, reaches the clock; one before 2020, from 2100 on or not a number is
+ * refused and the clock keeps what it had. @req HA-40 */
+static void server_time(void)
+{
+    fake_captime_provide_server();
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time",
+                      "{\"tz\":\"UTC\",\"posix\":\"UTC0\",\"utc\":1766664000.25}");
+    pass();
+    hp_check(fake_captime_server_seconds() == 1766664000LL, "the server's time reaches the clock, in whole seconds");
+    hp_eq_str(fake_captime_zone(), "UTC0", "and the zone with it");
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"utc\":1766667600}");
+    pass();
+    hp_check(fake_captime_server_seconds() == 1766667600LL, "a time alone, no zone, is taken");
+    static const char *const refused[] = {"{\"posix\":\"UTC0\",\"utc\":1546300800}", "{\"utc\":4102444800}",
+                                          "{\"utc\":\"1766664000\"}", "{\"utc\":1e400}", "{\"utc\":-1}",
+                                          "{\"utc\":18446744073709551617}"};
+    for (size_t index = 0; index < sizeof refused / sizeof *refused; index++) {
+        fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", refused[index]);
+        pass();
+        hp_check(strstr(last(), "\"what\":\"time\",\"why\":\"utc\"") != NULL, "%s is refused (was: %s)", refused[index], last());
+        hp_check(fake_captime_server_seconds() == 1766667600LL, "and the clock keeps its time");
+    }
+}
+
 /* The zone Home Assistant publishes reaches the panel's clock; a message without one is refused. @req HA-40 */
 static void time_zone(void)
 {
@@ -632,6 +656,7 @@ static void time_zone(void)
     fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"posix\":\"EST5\",\"posix\":\"UTC0\"} and more");
     pass();
     hp_eq_str(fake_captime_zone(), "EST5", "a rule named twice is its first, and bytes after the message are not read");   /* @req PLG-133 */
+    server_time();
 }
 
 /* The placeholder is the setup screen: one layout, its words following the

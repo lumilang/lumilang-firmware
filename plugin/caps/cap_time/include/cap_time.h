@@ -58,6 +58,7 @@
 /* @req PLG-35 */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <time.h>
 
 #include "esp_err.h"
@@ -111,6 +112,10 @@ esp_err_t cap_time_sync(void);
  * ESP_ERR_INVALID_ARG for anything else, ESP_ERR_INVALID_STATE with no clock registered. */
 esp_err_t cap_time_zone(const char *posix);
 
+/* The server's time, seconds since 1970 UTC (1.2, HA-40): the clock follows it while NTP is silent.
+ * ESP_ERR_INVALID_ARG before 2020 or from 2100 on, ESP_ERR_INVALID_STATE with no clock registered. */
+esp_err_t cap_time_server(int64_t unix_seconds);
+
 /* --- what the application calls, once, at boot -------------------------- */
 
 /* Hand this capability the panel's clock.
@@ -135,3 +140,6 @@ void cap_time_provide(bool (*now)(time_t *),
 
 /* The zone setter behind cap_time_zone() (1.1). */
 void cap_time_provide_zone(esp_err_t (*zone)(const char *posix));
+
+/* The setter behind cap_time_server() (1.2). */
+void cap_time_provide_server(esp_err_t (*server)(int64_t unix_seconds));

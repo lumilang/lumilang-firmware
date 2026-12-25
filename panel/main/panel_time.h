@@ -31,6 +31,7 @@
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #include <time.h>
 
@@ -83,9 +84,18 @@ static inline bool panel_time_zone_ok(const char *p)
     return true;
 }
 
-/* The zone the clock converts in, a POSIX TZ rule from Home Assistant (HA-40), applied at once and kept in
+/* The zone the clock converts in, a POSIX TZ rule from the server (HA-40), applied at once and kept in
  * flash for the next boot. ESP_ERR_INVALID_ARG for anything else; any task. @req HA-40 */
 esp_err_t panel_time_zone(const char *posix);
+
+/* The server's time, seconds since 1970 UTC (HA-40): the clock follows it while NTP is silent (panel_time.c).
+ * ESP_ERR_INVALID_ARG before 2020 or from 2100 on; any task. @req HA-40 */
+esp_err_t panel_time_server(int64_t unix_seconds);
+
+typedef enum { PANEL_TIME_FROM_NONE, PANEL_TIME_FROM_NTP, PANEL_TIME_FROM_SERVER } panel_time_source_t;
+
+/* Which clock set the time last, for the Settings sheet. @req HA-40 */
+panel_time_source_t panel_time_source(void);
 
 #if CONFIG_PANEL_CLOCK_CHIP
 /* @req DEV-43. The clock as the board's clock chip held it: a time, but not synced until the network answers. */
