@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """releasecheck - a release image carries no broker, no broker credential and no push receiver. @req DEV-14 @req DEV-13
 
-    python3 tools/releasecheck.py check BUILD... [--secret-env NAME...] [--expect-found]
-    python3 tools/releasecheck.py served SITE [--secret-env NAME...] [--accounts ACL]
+    python3 tools/releasecheck.py check BUILD... [--secret-env NAME...] [--accounts ACL|github] [--expect-found]
+    python3 tools/releasecheck.py served SITE [--secret-env NAME...] [--accounts ACL|github] [--dev-channel]
     python3 tools/releasecheck.py selftest
 
 A release image takes its broker only from what the install page or the setup link writes into NVS. Each BUILD is an
 ESP-IDF build directory (panel/sets/<chip>/<name>/build) and is refused when
   - its compile_commands.json defines a debug-broker or push-receiver macro (DEBUG_DEFINES),
   - its linker map holds a receiver function (RECEIVER_SECTIONS), or
-  - a .bin under it holds a broker URI, or the value of an environment variable named by --secret-env (a secret, or
-    the host of a URI held in one); a finding names the variable and the file, never the value.
+  - a .bin under it holds a broker URI, the push receiver's topic, a development host, the name MQTT_DEBUG, an account
+    of the broker ACL, or the value of an environment variable named by --secret-env (a secret, or the host of a URI held
+    in one); a finding names the variable and the file, never the value.
 `--expect-found` exits 1 unless every BUILD has a finding: CI runs it on the dev image to show the check can fail.
 `served` reads a site as it is published (no defines or map left): it is refused when any file or folder is a dev build's
-(a `-dev` name under firmware/, or a dev manifest), when it holds no image, or when a .bin under it holds a broker URI, a
-broker scheme followed within 1 KB by a credential-shaped string, a string equal to an account the broker ACL file ACL
-names (read at check time; never printed), or a named variable's value.
+(a `-dev` name under firmware/, or a dev manifest; `--dev-channel` allows the dev-key-signed copies the dev channel serves),
+when it holds no image, or when a .bin under it holds what `check` refuses in an image, or a broker scheme followed within
+1 KB by a credential-shaped string. `--accounts github` reads the deployed ACL (ACCOUNTS_SOURCE) with $GH_TOKEN; an ACL
+is read at check time and never printed or kept.
 """
 import argparse
 import json
@@ -27,7 +29,7 @@ from pathlib import Path
 
 DEBUG_DEFINES = ("PANEL_MQTT_OTA", "PANEL_MQTT_PLUG", "PANEL_MQTT_URI", "PANEL_MQTT_USER", "PANEL_MQTT_PASS",
                  "MQTT_LINK_URI", "MQTT_LINK_ID", "MQTT_LINK_PASS", "MQTT_LINK_BUILD_WINS")
-# Functions only the push receivers' bodies define (panel_ota_mqtt.c, panel_plug_mqtt.c under PANEL_MQTT_OTA /
+# Functions only the push receivers' bodies define (the OTA and plugin push sources under PANEL_MQTT_OTA /
 # PANEL_MQTT_PLUG); their #else stubs keep only the public panel_*_mqtt_* names.
 RECEIVER_OBJECTS = ("panel_ota_mqtt.c.obj", "panel_plug_mqtt.c.obj")
 RECEIVER_FUNCTIONS = ("approval_read", "approval_write", "image_ok", "write_bytes", "do_approve", "do_revoke", "do_begin",
@@ -38,6 +40,14 @@ MAP_SECTION = re.compile(r"^ \.(?:text|literal)\.([A-Za-z0-9_]+)(?:\s+0x[0-9a-f]
 # compare leaves in rodata, unterminated and followed by whatever the linker put next, is none of these.
 BROKER_URI = re.compile(rb"mqtts?://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[A-Za-z0-9-]+:[0-9]{2,5})")
 SHORTEST_SECRET = 4
+# Strings only a development image holds: the push receiver's approval topic, the CI secrets' name, and hosts of the
+# development network (private network, cluster services, the old development site).
+DEV_MARKERS = ((re.compile(rb"ota/approve"), "the push receiver's approval topic"),
+               (re.compile(rb"MQTT_DEBUG"), "the name MQTT_DEBUG"),
+               (re.compile(rb"[A-Za-z0-9-]+\.ts\.net|\.svc\.cluster\.local|maintainer.github.io"), "a development host"),
+               (re.compile(rb"(?<![0-9.])100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}(?![0-9])"),
+                "a private network address"))
+ACCOUNTS_SOURCE = "https://api.github.com/repos/lumilang/private-infra/contents/base/mosquitto/acl"
 
 
 def defines(build):
@@ -75,7 +85,7 @@ def receiver_functions(map_text):
     return hits
 
 
-def findings(build, needles):
+def findings(build, needles, accounts=frozenset()):
     found = []
     names = defines(build)
     if names is None:
@@ -90,7 +100,7 @@ def findings(build, needles):
         if hits:
             found.append(f"{map_file}: links the push receiver ({', '.join(hits)})")
     images = sorted(path for path in build.rglob("*.bin") if path.is_file())
-    found += [f"{build}: no .bin image under it"] if not images else image_findings(images, needles)
+    found += [f"{build}: no .bin image under it"] if not images else image_findings(images, needles, accounts)
     if any(line.endswith("holds a broker URI") for line in found):
         found += [f"{hit}: an object that holds a broker URI" for hit in uri_objects(build)]
     return found
@@ -128,9 +138,18 @@ def credential_shaped(text):
 
 
 def account_names(access_list):
-    """The account names of a mosquitto ACL file (`user NAME` lines); only compared, never printed."""
-    return {line.split()[1].encode() for line in Path(access_list).read_text().splitlines()
-            if len(line.split()) == 2 and line.split()[0] == "user"} if access_list else set()
+    """The account names of a mosquitto ACL file (`user NAME` lines), or of the deployed one for `github`; only compared,
+    never printed or written down."""
+    if not access_list:
+        return set()
+    if access_list == "github":
+        import urllib.request
+        request = urllib.request.Request(ACCOUNTS_SOURCE, headers={"Accept": "application/vnd.github.raw",
+                                                                   "Authorization": "Bearer " + os.environ["GH_TOKEN"]})
+        text = urllib.request.urlopen(request, timeout=30).read().decode()
+    else:
+        text = Path(access_list).read_text()
+    return {line.split()[1].encode() for line in text.splitlines() if len(line.split()) == 2 and line.split()[0] == "user"}
 
 
 LONG_ACCOUNT = 8   # a name this long is no common word: it counts anywhere; a shorter one only beside a URI or a secret
@@ -161,6 +180,7 @@ def image_findings(images, needles, accounts=frozenset()):
             if any(credential_shaped(text.group(0).strip()) for text in IMAGE_STRING.finditer(window)):
                 found.append(f"{image}: a broker scheme at {scheme.start():#x} has a credential-shaped string within 1 KB")
                 break
+        found += [f"{image}: holds {what}" for pattern, what in DEV_MARKERS if pattern.search(data)]
         held = accounts_held(data, accounts)
         if held:
             found.append(f"{image}: holds {held} account name(s) of the broker ACL")
@@ -168,20 +188,26 @@ def image_findings(images, needles, accounts=frozenset()):
     return found
 
 
-def served_findings(site, needles, accounts=frozenset()):
-    """What a published site may not carry: a dev build's file, no image at all, or an image that names a broker."""
-    found = [f"{path}: a dev build's file" for path in sorted(site.rglob("*"))
-             if path.name.endswith("-dev-manifest.json") or ("firmware" in path.relative_to(site).parts[:-1] and "-dev" in path.name)]
+def served_findings(site, needles, accounts=frozenset(), dev_channel=False):
+    """What a published site may not carry: a dev build's file (unless it is the dev channel), no image at all, or an image
+    that names a broker."""
+    found = [] if dev_channel else [
+        f"{path}: a dev build's file" for path in sorted(site.rglob("*"))
+        if path.name.endswith("-dev-manifest.json") or ("firmware" in path.relative_to(site).parts[:-1] and "-dev" in path.name)]
     images = sorted(path for path in site.rglob("*.bin") if path.is_file())
     return found + ([f"{site}: no .bin image under it"] if not images else image_findings(images, needles, accounts))
 
 
-def served(site, secret_envs, access_list=None):
+def served(site, secret_envs, access_list=None, dev_channel=False):
+    unread = unread_secrets(secret_envs)
+    if unread:
+        print(f"REFUSED: {', '.join(unread)} is unset or shorter than {SHORTEST_SECRET} characters, so no image can be searched for it")
+        return 1
     needles, accounts = secret_needles(secret_envs), account_names(access_list)
     if access_list and not accounts:
         print(f"REFUSED: {access_list} names no account, so the account check cannot run")
         return 1
-    found = served_findings(Path(site), needles, accounts)
+    found = served_findings(Path(site), needles, accounts, dev_channel)
     for line in found:
         print("REFUSED: " + line)
     print(f"releasecheck: {site} served, {len(needles)} value(s) and {len(accounts)} account(s) looked for, " + ("refused" if found else "ok"))
@@ -193,16 +219,19 @@ def unread_secrets(names):
     return [name for name in names if len(os.environ.get(name, "")) < SHORTEST_SECRET]
 
 
-def check(builds, secret_envs, expect_found):
+def check(builds, secret_envs, expect_found, access_list=None):
     unread = unread_secrets(secret_envs)
     if unread:
         print(f"REFUSED: {', '.join(unread)} is unset or shorter than {SHORTEST_SECRET} characters, so no image can be searched for it")
         return 1
-    needles = secret_needles(secret_envs)
-    print(f"releasecheck: {len(builds)} build(s), {len(needles)} secret value(s) to look for")
+    needles, accounts = secret_needles(secret_envs), account_names(access_list)
+    if access_list and not accounts:
+        print(f"REFUSED: {access_list} names no account, so the account check cannot run")
+        return 1
+    print(f"releasecheck: {len(builds)} build(s), {len(needles)} secret value(s) and {len(accounts)} account(s) to look for")
     failed = False
     for build in map(Path, builds):
-        found = findings(build, needles)
+        found = findings(build, needles, accounts)
         for line in found:
             print(("expected: " if expect_found else "REFUSED: ") + line)
         if expect_found and not found:
@@ -241,6 +270,14 @@ def selftest():
             "scheme compare": (build("scheme", image=b"\0mqtts://a\x01\x02\x00\x00mqtt://\0"), False),
             "secret": (build("secret", image=b"\0" + secret.encode() + b"\0"), True),
             "host": (build("host", image=b"\0broker.example.test\0"), True),
+            "receiver topic": (build("topic", image=b"\0disp/%s/dn/ota/approve\0"), True),
+            "debug secret name": (build("debugname", image=b"\0MQTT_DEBUG_USER\0"), True),
+            "private network host": (build("private network", image=b"\0https://lab.host.private.invalid/x\0"), True),
+            "cluster host": (build("cluster", image=b"\0mosquitto.dev.svc.cluster.local\0"), True),
+            "old dev site": (build("devsite", image=b"\0https://maintainer.github.io/display-fleet/cvsfl/\0"), True),
+            "release site": (build("release", image=b"\0https://lumilang.ai/install/firmware/firmware.json\0"), False),
+            "private network address": (build("private networkip", image=b"\0mqtt broker 100.101.7.12\0"), True),
+            "version, not an address": (build("version", image=b"\0v1.100.64.1.5\0esp-idf 5.100.70.1\0"), False),
         }
         wrong = [name for name, (path, should_find) in cases.items()
                  if bool(findings(Path(path), secret_needles(names))) != should_find]
@@ -256,6 +293,7 @@ def selftest():
             "site dev file": (site("dev", {**clean, "firmware/panel-esp32s3-dev/panel.bin": b"app"}), True),
             "site dev manifest": (site("devmanifest", {**clean, "first-dev-manifest.json": b"{}"}), True),
             "site no image": (site("empty", {"index.html": b"<p>"}), True),
+            "site receiver topic": (site("topic", {**clean, "firmware/panel-esp32s3/panel.bin": b"\0ota/approve\0"}), True),
             "site uri": (site("uri", {**clean, "firmware/probe-esp32s3.bin": b"\0mqtt://198.51.100.4\0"}), True),
             "site host": (site("host", {**clean, "firmware/panel-esp32s3/panel.bin": b"\0broker.example.test\0"}), True),
         }
@@ -271,6 +309,13 @@ def selftest():
         access_list.write_text("# accounts\nuser benchpanel\nuser relay\ntopic read disp/#\npattern write disp/%u/up/#\n")
         wrong += [name for name, (path, should_find) in sites.items()
                   if bool(served_findings(path, secret_needles(names), account_names(access_list))) != should_find]
+        devsite = site("devchannel", {**clean, "firmware/panel-ota-esp32s3-dev.bin": b"app"})
+        if served_findings(devsite, [], dev_channel=True) or not served_findings(devsite, []):
+            wrong.append("a dev channel's -dev copy")
+        if not served_findings(site("devplanted", {**clean, "firmware/panel-ota-esp32s3-dev.bin": b"\0ota/approve\0"}), [], dev_channel=True):
+            wrong.append("a dev channel's -dev copy with the receiver")
+        if not findings(Path(build("account", image=b"\0benchpanel\0")), [], account_names(access_list)):
+            wrong.append("check: an ACL account in a build")
         uri = b"\0mqtt://198.51.100.4:1883\0\1relay\0"
         if accounts_held(uri, account_names(access_list)) != 1:
             wrong.append("short account by a broker URI")
@@ -290,17 +335,19 @@ def main():
     check_parser.add_argument("builds", nargs="+")
     check_parser.add_argument("--secret-env", action="append", default=[])
     check_parser.add_argument("--expect-found", action="store_true")
+    check_parser.add_argument("--accounts")
     served_parser = commands.add_parser("served")
     served_parser.add_argument("site")
     served_parser.add_argument("--secret-env", action="append", default=[])
     served_parser.add_argument("--accounts")
+    served_parser.add_argument("--dev-channel", action="store_true")
     commands.add_parser("selftest")
     arguments = parser.parse_args()
     if arguments.command == "selftest":
         return selftest()
     if arguments.command == "served":
-        return served(arguments.site, arguments.secret_env, arguments.accounts)
-    return check(arguments.builds, arguments.secret_env, arguments.expect_found)
+        return served(arguments.site, arguments.secret_env, arguments.accounts, arguments.dev_channel)
+    return check(arguments.builds, arguments.secret_env, arguments.expect_found, arguments.accounts)
 
 
 if __name__ == "__main__":
