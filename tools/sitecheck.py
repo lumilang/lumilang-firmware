@@ -2,7 +2,7 @@
 """Is everything the published site should hold there? One line per missing or broken thing; exit 1 on any.
 
     python3 tools/sitecheck.py SITE_DIR          # the tree the pages job is about to push
-    python3 tools/sitecheck.py --url BASE_URL    # a published site, e.g. https://OWNER.github.io/lumilang
+    python3 tools/sitecheck.py --url BASE_URL    # a published site, e.g. https://lumilang.ai/firmware
 
 Checked: every page; a board page for every board the install page lists (boards/index.json, WEB-38) and its internal links; every manifest the pages name parses, and each part it names exists with a plausible size at
 the offset its flasher_args.json gives; a probe image per chip the probe job builds and a panel image per target;

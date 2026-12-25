@@ -4,7 +4,7 @@
 @req WEB-95
 
   examples_site.py build OUT [--examples DIR] [--commit SHA]   documents as a panel gets them, one class file per glass
-  examples_site.py publish OUT ROOT                            into <gh-pages checkout>/<store>/examples, in place
+  examples_site.py publish OUT ROOT                            into <published tree>/<store>/examples, in place
   examples_site.py readback [URL_ROOT [COMMIT]]                from outside, with no token; default: the store's origin
 
 Layout, version 1, under the store origin (the panel reads nothing else):

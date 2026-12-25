@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish immutable versioned files to Pages: the LumiLang library (FMT-5) and the virtual panel (WEB-18).
+"""Publish immutable versioned files to the firmware site: the LumiLang library (FMT-5) and the virtual panel (WEB-18).
 
 @req FMT-5
 @req WEB-18
@@ -9,8 +9,8 @@ and lumilang-ha pins as LIB_HA_VERSION. It is served at <store>/lib/ha/<version>
 beside an index.json (version -> sha256, bytes, and "pinned" for a pin) keeping the last KEEP versions and every tools/lib-pins.json
 pin (docs/architecture/component-library.md §6), the way virtual-panel/ is.
 
-  mklib.py check <built.lib.json> <git-ref> <dir> [prev]   PR time, against gh-pages itself, not a CDN copy
-  mklib.py publish <file> <dir> <version> <name> [pins.json]   in place, into a gh-pages checkout;
+  mklib.py check <built.lib.json> <site|git-ref> <dir> [prev]   PR time, against the served site (https://.../) or a git ref
+  mklib.py publish <file> <dir> <version> <name> [pins.json]   in place, into the tree the pages job publishes;
                                                                <name> may hold {v}, the version
   mklib.py readback <path> <version> <name>   after a publish, from outside with no token
 
@@ -105,13 +105,23 @@ def git_show(ref, path):
     raise Refused(f"infra: git show {ref}:{path} failed: {r.stderr.decode(errors='replace').strip()}")
 
 
+def published_file(source, path):
+    """The bytes of `path` on the served site `source` (https://.../) or at git ref `source`, or None when it is not there."""
+    if not source.startswith(("https://", "http://")):
+        return git_show(source, path)
+    try:
+        return fetch(source + path)
+    except (urllib.error.URLError, OSError) as problem:
+        raise Refused(f"infra: reading {source}{path} failed: {problem}") from None
+
+
 def check(built, ref, lib_dir, prev=None):
-    """PR time, against gh-pages at `ref`: bytes unchanged at a published version, or a version above every
+    """PR time, against the site or git ref `ref`: bytes unchanged at a published version, or a version above every
     published one; `prev` gets the highest published version of the same major, for lumilanglib check --against."""
     blob = Path(built).read_bytes()
     lib = json.loads(blob)
     name, version, sha = lib["lib"], lib["version"], digest(blob)
-    raw = git_show(ref, f"{lib_dir}/index.json")
+    raw = published_file(ref, f"{lib_dir}/index.json")
     index = json.loads(raw) if raw else {}
     if version in index:
         reused(index[version]["sha256"], version, sha)
@@ -123,9 +133,9 @@ def check(built, ref, lib_dir, prev=None):
     if not (prev and same):
         return f"{name}@{version}: new" + (f", a new major above {top}" if top else ", the first published")
     best = max(same, key=semver)
-    old = git_show(ref, f"{lib_dir}/{best}/{name}-{best}.lib.json")
+    old = published_file(ref, f"{lib_dir}/{best}/{name}-{best}.lib.json")
     if old is None:
-        raise Refused(f"refused: {lib_dir}/index.json lists {best}, which gh-pages does not hold")
+        raise Refused(f"refused: {lib_dir}/index.json lists {best}, which {ref} does not hold")
     Path(prev).write_bytes(old)
     return f"{name}@{version}: new, checked against {best}"
 
@@ -142,7 +152,7 @@ def fetch(url):
 
 
 def readback(base, path, ver, name, tries=30, pause=10):
-    """Wait for Pages to list `ver`, then refuse unless the served file is the one index.json names."""
+    """Wait for the site to list `ver`, then refuse unless the served file is the one index.json names."""
     root = f"{base}{path.strip('/')}/"
     entry = None
     for attempt in range(tries):

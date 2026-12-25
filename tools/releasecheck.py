@@ -62,15 +62,18 @@ def defines(build):
 
 
 def secret_needles(names):
-    """(variable name, bytes) for each named variable's value, and the host of a URI held in one."""
+    """(variable name, bytes) for each named variable's value, and the host of a URI held in one; for an http(s) URI with a
+    path, its host and path instead: a dev site may share its host with the release site under another path."""
     needles = []
     for name in names:
         value = os.environ.get(name, "")
         if len(value) >= SHORTEST_SECRET:
             needles.append((name, value.encode()))
-            host = re.match(r"[a-z]+://(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)", value)
-            if host and len(host.group(1)) >= SHORTEST_SECRET:
-                needles.append((name + " (its host)", host.group(1).encode()))
+            uri = re.match(r"([a-z]+)://(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)(:\d+)?(/[^?#]*)?", value)
+            if uri and uri.group(1) in ("http", "https") and (uri.group(4) or "/").strip("/"):
+                needles.append((name + " (its host and path)", (uri.group(2) + (uri.group(3) or "") + uri.group(4).rstrip("/")).encode()))
+            elif uri and len(uri.group(2)) >= SHORTEST_SECRET:
+                needles.append((name + " (its host)", uri.group(2).encode()))
     return needles
 
 
@@ -256,7 +259,8 @@ def selftest():
             (directory / "panel.map").write_text(map_text or " .text.panel_ota_mqtt_available\n  0x0 0x4 panel_ota_mqtt.c.obj\n")
             (directory / "panel.bin").write_bytes(image)
             return str(directory)
-        names = ["RELEASECHECK_SELFTEST_SECRET", "RELEASECHECK_SELFTEST_URI"]
+        os.environ["RELEASECHECK_SELFTEST_SITE"] = "https://site.example.test/firmware/cvsfl/"
+        names = ["RELEASECHECK_SELFTEST_SECRET", "RELEASECHECK_SELFTEST_URI", "RELEASECHECK_SELFTEST_SITE"]
         cases = {
             "clean": (build("clean"), False),
             "define": (build("define", define="-DPANEL_MQTT_OTA=1"), True),
@@ -276,6 +280,9 @@ def selftest():
             "cluster host": (build("cluster", image=b"\0mosquitto.dev.svc.cluster.local\0"), True),
             "old dev site": (build("devsite", image=b"\0https://maintainer.github.io/display-fleet/cvsfl/\0"), True),
             "release site": (build("release", image=b"\0https://lumilang.ai/install/firmware/firmware.json\0"), False),
+            "dev site's host, another path": (build("sitehost", image=b"\0https://site.example.test/install/firmware.json\0"), False),
+            "dev site's path": (build("sitepath", image=b"\0https://site.example.test/firmware/cvsfl/firmware/firmware.json\0"), True),
+            "dev site's path, no scheme": (build("sitebare", image=b"\0site.example.test/firmware/cvsfl\0"), True),
             "private network address": (build("private networkip", image=b"\0mqtt broker 100.101.7.12\0"), True),
             "version, not an address": (build("version", image=b"\0v1.100.64.1.5\0esp-idf 5.100.70.1\0"), False),
         }

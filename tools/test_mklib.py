@@ -148,8 +148,29 @@ def test_readback(tmp):
         srv.shutdown()
 
 
+def test_check_against_the_site(folder):
+    published = Path(folder) / "published"
+    for version in ("1.0.0", "1.2.0"):
+        mklib.publish(built(folder, version, version), published, version, LIB)
+    server = http.server.HTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{server.server_address[1]}/"
+    try:
+        Pages.files = {f"/s/lib/ha/{path.relative_to(published)}": path.read_bytes() for path in published.rglob("*") if path.is_file()}
+        Pages.asked, Pages.fail_first = [], 0
+        previous = Path(folder) / "previous.lib.json"
+        out = mklib.check(built(folder, "1.3.0"), site, "s/lib/ha", previous)
+        check("against 1.2.0" in out and previous.read_bytes() == Pages.files["/s/lib/ha/1.2.0/ha-1.2.0.lib.json"],
+              "the served site stands for the published libraries, --against included")
+        check("the first published" in mklib.check(built(folder, "1.0.0"), site, "s/lib/other"), "a 404 on the site is nothing published")
+        check("not above 1.2.0" in why(mklib.check, built(folder, "1.1.5"), site, "s/lib/ha"), "a version below the site's highest is refused")
+    finally:
+        server.shutdown()
+    check(why(mklib.check, built(folder, "3.0.0"), site, "s/lib/ha").startswith("infra:"), "an unreachable site is infrastructure")
+
+
 def main():
-    for test in (test_publish, test_check, test_readback):
+    for test in (test_publish, test_check, test_check_against_the_site, test_readback):
         with tempfile.TemporaryDirectory() as tmp:
             test(tmp)
     print(f"\n{len(FAILS)} failed")
