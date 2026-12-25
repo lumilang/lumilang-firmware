@@ -1237,7 +1237,9 @@ function loadPage(opts = {}) {
     async install(which, opts = {}) {
       if (which === 'install') return installerDialog('installBtn', opts);   // namecheck: ok the method's parameter as it was
       if (which === 'panel' && declared.has('panelBtn')) return installerDialog('panelBtn', opts);   // a page published before 2026-10-14
-      Object.assign(rom, {chip: opts.chip || 'ESP32-S3', hardReset: opts.installerReset !== false});
+      // `chip: undefined` passed on purpose is a loader that synced and named no chip, which a board really can do; `||` made that
+      // untestable by handing every run an ESP32-S3, so no test could reach the page's absent-identity branch.
+      Object.assign(rom, {chip: 'chip' in opts ? opts.chip : 'ESP32-S3', hardReset: opts.installerReset !== false});
       const before = writes.length;
       if (which === 'probe') {
         await clock.advance(60);   // Start detection is drawn on the safety card once the identify service answers its health check
