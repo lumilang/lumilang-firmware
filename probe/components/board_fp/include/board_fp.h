@@ -29,15 +29,10 @@ typedef enum {
 #define BFP_PKG_ESP32D2WDQ5  2
 #define BFP_PKG_ESP32PICOD4  4
 
-/* The longest name the scheme below can spell, "ESP32-C61", with its terminator. */
-#define BFP_CHIP_NAME_BYTES 10   // namecheck: ok the component's existing prefix
-
 const char *bfp_chip_name(bfp_chip_t chip);           /* "ESP32-S3"; NULL when unknown */
-/* @req HW-275. The chip's name from the target an image was built for ("esp32s3" -> "ESP32-S3"), written into `out`, which
- * holds BFP_CHIP_NAME_BYTES. False where the target is not of that scheme, so the caller says nothing rather than a word. */
-bool bfp_chip_name_of_target(const char *target, char *out, size_t size);   // namecheck: ok the component's existing prefix
-/* The chip key of a JSON line, `"chip":"ESP32-P4",`, written into `out` and returned; "" where the target has no name here. */
-#define BFP_CHIP_KEY_BYTES (sizeof("\"chip\":\"\",") + BFP_CHIP_NAME_BYTES)   // namecheck: ok the component's existing prefix
+/* @req HW-275. The chip key of a JSON line, from the target an image was built for: `"chip":"ESP32-P4",` written into `out`
+ * and returned, or "" where that target is not of Espressif's scheme, so a line says nothing rather than a word. */
+#define BFP_CHIP_KEY_BYTES sizeof("\"chip\":\"ESP32-C61\",")   // namecheck: ok the component's existing prefix
 const char *bfp_chip_key_json(const char *target, char *out, size_t size);   // namecheck: ok the component's existing prefix
 /* Whether `gpio` exists on this chip and package; the record lists exactly these. */
 bool bfp_gpio_exists(bfp_chip_t chip, unsigned pkg, int gpio);
