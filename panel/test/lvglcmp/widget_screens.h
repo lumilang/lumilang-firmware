@@ -36,3 +36,18 @@ static inline int arc_width(int count) { return count == 1 ? 20 : 14; }
 
 /* The value a widget shows at `step`, 0..100: the same series in both arms, so a sweep moves every widget every frame. */
 static inline int widget_value(int index, int step) { return (20 + 11 * index + 7 * step) % 101; }
+
+/* The long lists (lists.py): rows of one text, or rich rows of an icon, a title over a subtitle and a toggle; a 2 px gap shows
+ * the ground between them. The text and toggle inset 16 px from the row's ends, the rich row's parts sit 12 px apart. */
+#define LIST_TEXT_HEIGHT 48
+#define LIST_RICH_HEIGHT 64
+#define LIST_GAP         2
+#define LIST_INSET       16
+#define LIST_RICH_GAP    12
+#define LIST_ICON        24
+#define LIST_TOGGLE_WIDTH  52
+#define LIST_TOGGLE_HEIGHT 28
+#define LIST_MUTED       0xCEB2A5   /* the theme's muted, on a subtitle and an off knob */
+#define LIST_GROUND      0x181008   /* the theme's ground, between the rows */
+#define LIST_ON_KNOB     0x100800   /* the theme's on-accent, an on knob */
+#define LIST_ROWS_MAX    1000

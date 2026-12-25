@@ -213,6 +213,7 @@ typedef struct { int32_t x, y; bool down; } touch_frame_t;
 typedef struct { touch_frame_t frames[TOUCH_FRAMES_MAX]; int count; } touch_script_t;
 
 static touch_script_t s_touch, s_touch_before;
+static touch_frame_t s_touch_seed;   /* where a gesture starts: the lead-in's last sample, so `move` goes on from the finger */
 static int s_touch_tail, s_touch_flushes;
 
 static bool touch_add(touch_script_t *script, int32_t x, int32_t y, bool down)
@@ -225,7 +226,7 @@ static bool touch_add(touch_script_t *script, int32_t x, int32_t y, bool down)
 static bool touch_step(touch_script_t *script, const char *step)
 {
     int x, y, count;
-    touch_frame_t at = script->count ? script->frames[script->count - 1] : (touch_frame_t) { 0, 0, false };
+    touch_frame_t at = script->count ? script->frames[script->count - 1] : s_touch_seed;
     if (sscanf(step, " down %d %d", &x, &y) == 2) return touch_add(script, x, y, true);
     if (sscanf(step, " move %d %d %d", &x, &y, &count) == 3 && count > 0) {
         for (int frame = 1; frame <= count; frame++)
@@ -305,6 +306,12 @@ __attribute__((noinline, noipa)) static void bench_touch(void)
     s_touch_flushes = s_flushes - flushes;
 }
 
+/* One frame of a steady drag on a long list, a region each, so callgrind's --dump-after gives every frame its own count. */
+__attribute__((noinline, noipa)) static void bench_fling_frame(void)
+{
+    frame_step();
+}
+
 /* ------------------------------------------------- the region postcondition */
 
 /* Did the region just measured leave a layout pass owing?
@@ -351,8 +358,9 @@ static void settle(int64_t to_ms)
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: cmp --screen value|grid|list|scale41|knurl121|arc|bar|slider|buttons|page|page-snap|mixed [--n N] [--size WxH]\n"
-        "           [--op build|draw|redraw|update|change|sweep|touch|scroll|idle|swap|cycle|ladder|sheet|\n"
+        "usage: cmp --screen value|grid|list|scale41|knurl121|arc|bar|slider|buttons|page|page-snap|mixed|list-text|list-rich|table-text\n"
+        "           [--n N] [--size WxH]\n"
+        "           [--op build|draw|redraw|update|change|sweep|touch|fling|scroll|idle|swap|cycle|ladder|sheet|\n"
         "                 sheet-covered] [--iters K]\n"
         "           [--touch GESTURE] [--touch-before GESTURE] [--eased]   (down X Y; move X Y N; hold N; up; wait N)\n"
         "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
@@ -362,21 +370,18 @@ static void usage(void)
         "           [--dump-doc FILE]\n");
 }
 
-static cmp_screen_t screen_of(const char *s)
+static const char *const SCREEN_NAMES[] = {
+    [SCREEN_VALUE] = "value", [SCREEN_GRID] = "grid", [SCREEN_LIST] = "list", [SCREEN_SCALE41] = "scale41",
+    [SCREEN_KNURL121] = "knurl121", [SCREEN_ARC] = "arc", [SCREEN_BAR] = "bar", [SCREEN_SLIDER] = "slider",
+    [SCREEN_BUTTONS] = "buttons", [SCREEN_PAGE] = "page", [SCREEN_PAGE_SNAP] = "page-snap", [SCREEN_MIXED] = "mixed",
+    [SCREEN_LIST_TEXT] = "list-text", [SCREEN_LIST_RICH] = "list-rich", [SCREEN_TABLE_TEXT] = "table-text",
+};
+
+static cmp_screen_t screen_of(const char *name)
 {
-    if (!strcmp(s, "value")) return SCREEN_VALUE;
-    if (!strcmp(s, "grid"))  return SCREEN_GRID;
-    if (!strcmp(s, "list"))  return SCREEN_LIST;
-    if (!strcmp(s, "scale41"))   return SCREEN_SCALE41;
-    if (!strcmp(s, "knurl121"))  return SCREEN_KNURL121;
-    if (!strcmp(s, "arc"))       return SCREEN_ARC;
-    if (!strcmp(s, "bar"))       return SCREEN_BAR;
-    if (!strcmp(s, "slider"))    return SCREEN_SLIDER;
-    if (!strcmp(s, "buttons"))   return SCREEN_BUTTONS;
-    if (!strcmp(s, "page"))      return SCREEN_PAGE;
-    if (!strcmp(s, "page-snap")) return SCREEN_PAGE_SNAP;
-    if (!strcmp(s, "mixed"))     return SCREEN_MIXED;
-    fprintf(stderr, "no screen '%s'\n", s);
+    for (size_t screen = 0; screen < sizeof SCREEN_NAMES / sizeof SCREEN_NAMES[0]; screen++)
+        if (SCREEN_NAMES[screen] && !strcmp(name, SCREEN_NAMES[screen])) return (cmp_screen_t) screen;
+    fprintf(stderr, "no screen '%s'\n", name);
     exit(2);
 }
 
@@ -496,6 +501,24 @@ static void run_touch(void)
     printf("@@TOUCH {\"frames\":%d,\"settle_frames\":%d,\"flushes\":%d}\n", s_touch.count, s_touch_tail, s_touch_flushes);
     pool("touched");
     heap("touched");
+}
+
+/* A steady drag on a long list put at `at_px` first (outside every region): the lead-in gesture puts the finger down and past
+ * the scroll slop, then each frame of the measured one is its own region, followed by where the list is. @req CAP-3 */
+static void run_fling(int at_px)
+{
+    widgets_scroll_to(at_px);
+    settle(esp_timer_get_time() / 1000 + 200);
+    touch_play(&s_touch_before);
+    for (int frame = 0; frame < s_touch.count; frame++) {
+        int flushes = s_flushes, first = 0;
+        touch_pointer_set(s_touch.frames[frame].x, s_touch.frames[frame].y, s_touch.frames[frame].down);
+        bench_fling_frame();
+        int offset = widgets_scroll_offset(&first);
+        printf("@@FRAME {\"frame\":%d,\"offset\":%d,\"first\":%d,\"flushes\":%d}\n", frame, offset, first, s_flushes - flushes);
+    }
+    pool("flung");
+    heap("flung");
 }
 
 static void run_swap(const char *target, int count)
@@ -627,6 +650,7 @@ static void run_follow_up(const struct options *options)
     else if (!strcmp(operation, "change")) run_change();
     else if (!strcmp(operation, "sweep")) run_sweep(options->iterations);
     else if (!strcmp(operation, "touch")) run_touch();
+    else if (!strcmp(operation, "fling")) run_fling(options->scroll_pixels);
     else if (!strcmp(operation, "swap")) run_swap(options->swap_screen, options->swap_count);
     else if (!strcmp(operation, "scroll")) run_scroll(options->iterations, options->scroll_pixels);
     else if (!strncmp(operation, "sheet", 5)) run_sheet(options->scroll_pixels, !strcmp(operation, "sheet-covered"));
@@ -686,7 +710,9 @@ int main(int argc, char **argv)
     if (!parse_options(argc, argv, &options)) { usage(); return 2; }
     cmp_screen_t screen = screen_of(options.screen_name);
     s_eased = options.eased;
-    if (!touch_parse(options.touch_spec, &s_touch) || !touch_parse(options.touch_before_spec, &s_touch_before)) {
+    bool parsed = touch_parse(options.touch_before_spec, &s_touch_before);
+    if (s_touch_before.count) s_touch_seed = s_touch_before.frames[s_touch_before.count - 1];
+    if (!parsed || !touch_parse(options.touch_spec, &s_touch)) {
         fprintf(stderr, "lvglcmp: a --touch gesture that is none, or longer than %d frames\n", TOUCH_FRAMES_MAX);
         return 2;
     }
@@ -704,7 +730,7 @@ int main(int argc, char **argv)
      * before any screen exists and neither is a per-screen cost, so they are
      * measured here rather than inside the first build. */
     arm_init();
-    if (!strcmp(options.operation, "touch")) arm_touch_open();
+    if (!strcmp(options.operation, "touch") || !strcmp(options.operation, "fling")) arm_touch_open();
     pool("init");
     heap("init");
 

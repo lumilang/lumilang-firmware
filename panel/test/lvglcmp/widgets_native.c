@@ -14,6 +14,8 @@
 #include "touch_pointer.h"
 #include "lumilang_fonts.h"
 #include "widget_screens.h"
+#include "lumilang_icons.h"
+#include "icons_compiled.h"
 
 #define WIDGET_MAX 12   /* the most values any scenario drives: a bar stack of 12, a page of 12 rows */
 #define SCROLL_LANE 15  /* the 2.5 mm lane LumiLang adds to a scrolling column's right padding, in pixels */
@@ -23,6 +25,7 @@ void ground(lv_obj_t *screen);   /* arm_raw.c's screen look */
 static cmp_screen_t s_screen;
 static int s_count, s_nodes;
 static lv_obj_t *s_value[WIDGET_MAX], *s_reading[WIDGET_MAX];
+static lv_obj_t *s_list;   /* a long list's scroller */
 
 static lv_color_t colour(uint32_t hex) { return lv_color_hex(hex); }
 
@@ -228,9 +231,182 @@ static void build_page(lv_obj_t *screen)
     for (int index = 0; index < s_count; index++) build_page_row(page, index);
 }
 
+
+/* ------------------------------------------------------------ long lists */
+
+/* The rows' looks, made once outside every region as a skilled author shares them, never a local style per row. */
+static lv_style_t s_row_style, s_rich_style, s_text_style, s_title_style, s_muted_style, s_column_style, s_icon_style,
+                  s_toggle_style, s_toggle_on_style, s_knob_style, s_knob_on_style, s_cell_style;
+static const lv_image_dsc_t *s_icon;
+
+static void list_styles(void)
+{
+    static bool made;
+    if (made) return;
+    made = true;
+    lv_style_init(&s_row_style);
+    lv_style_set_bg_color(&s_row_style, colour(WIDGET_KEY));
+    lv_style_set_bg_opa(&s_row_style, LV_OPA_COVER);
+    lv_style_set_radius(&s_row_style, 0);
+    lv_style_set_border_width(&s_row_style, 0);
+    lv_style_set_pad_ver(&s_row_style, 0);
+    lv_style_set_pad_hor(&s_row_style, LIST_INSET);
+    lv_style_set_pad_column(&s_row_style, LIST_RICH_GAP);
+    lv_style_set_flex_cross_place(&s_row_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&s_row_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_height(&s_row_style, LIST_TEXT_HEIGHT);
+    lv_style_set_text_color(&s_row_style, colour(WIDGET_TEXT));
+    lv_style_set_text_font(&s_row_style, &hearth_body_17);
+    lv_style_init(&s_rich_style);
+    lv_style_set_height(&s_rich_style, LIST_RICH_HEIGHT);
+    lv_style_init(&s_text_style);
+    lv_style_set_text_color(&s_text_style, colour(WIDGET_TEXT));
+    lv_style_set_text_font(&s_text_style, &hearth_body_17);
+    lv_style_init(&s_title_style);
+    lv_style_set_text_color(&s_title_style, colour(WIDGET_TEXT));
+    lv_style_set_text_font(&s_title_style, &hearth_body_17);
+    lv_style_init(&s_muted_style);
+    lv_style_set_text_color(&s_muted_style, colour(LIST_MUTED));
+    lv_style_set_text_font(&s_muted_style, &hearth_label_14);
+    lv_style_init(&s_column_style);
+    lv_style_set_bg_opa(&s_column_style, LV_OPA_TRANSP);
+    lv_style_set_border_width(&s_column_style, 0);
+    lv_style_set_pad_all(&s_column_style, 0);
+    lv_style_set_pad_row(&s_column_style, 0);
+    lv_style_set_width(&s_column_style, 1);
+    lv_style_set_height(&s_column_style, LV_SIZE_CONTENT);
+    lv_style_set_flex_grow(&s_column_style, 1);
+    lv_style_set_layout(&s_column_style, LV_LAYOUT_FLEX);
+    lv_style_set_flex_flow(&s_column_style, LV_FLEX_FLOW_COLUMN);
+    lv_style_init(&s_icon_style);
+    lv_style_set_image_recolor(&s_icon_style, colour(WIDGET_LIT));
+    lv_style_set_image_recolor_opa(&s_icon_style, LV_OPA_COVER);
+    lv_style_init(&s_toggle_style);
+    lv_style_set_width(&s_toggle_style, LIST_TOGGLE_WIDTH);
+    lv_style_set_height(&s_toggle_style, LIST_TOGGLE_HEIGHT);
+    lv_style_set_radius(&s_toggle_style, LV_RADIUS_CIRCLE);
+    lv_style_set_bg_color(&s_toggle_style, colour(WIDGET_TRACK));
+    lv_style_set_bg_opa(&s_toggle_style, LV_OPA_COVER);
+    lv_style_init(&s_toggle_on_style);
+    lv_style_set_bg_color(&s_toggle_on_style, colour(WIDGET_LIT));
+    lv_style_set_bg_opa(&s_toggle_on_style, LV_OPA_COVER);
+    lv_style_set_radius(&s_toggle_on_style, LV_RADIUS_CIRCLE);
+    lv_style_init(&s_knob_style);
+    lv_style_set_bg_color(&s_knob_style, colour(LIST_MUTED));
+    lv_style_set_bg_opa(&s_knob_style, LV_OPA_COVER);
+    lv_style_set_radius(&s_knob_style, LV_RADIUS_CIRCLE);
+    lv_style_set_pad_all(&s_knob_style, -4);
+    lv_style_init(&s_knob_on_style);
+    lv_style_set_bg_color(&s_knob_on_style, colour(LIST_ON_KNOB));
+    lv_style_init(&s_cell_style);
+    lv_style_set_bg_color(&s_cell_style, colour(WIDGET_KEY));
+    lv_style_set_bg_opa(&s_cell_style, LV_OPA_COVER);
+    lv_style_set_text_color(&s_cell_style, colour(WIDGET_TEXT));
+    lv_style_set_text_font(&s_cell_style, &hearth_body_17);
+    lv_style_set_pad_left(&s_cell_style, LIST_INSET);
+    lv_style_set_pad_right(&s_cell_style, LIST_INSET);
+    lv_style_set_border_side(&s_cell_style, LV_BORDER_SIDE_BOTTOM);
+    lv_style_set_border_width(&s_cell_style, 2 * LIST_GAP);   /* the table lets the next cell cover half of it */
+    lv_style_set_border_color(&s_cell_style, colour(LIST_GROUND));
+    lv_style_set_radius(&s_cell_style, 0);
+    lumilang_icon_t held;
+    s_icon = icons_compiled.get("mdi:lightbulb", 13, &held);
+}
+
+/* The scroller both list kinds share: the whole screen, the 2.5 mm lane LumiLang keeps for its scrollbar, the bar styled as the page's. */
+static void scroller_look(lv_obj_t *scroller)
+{
+    lv_obj_set_size(scroller, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_opa(scroller, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(scroller, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(scroller, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(scroller, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(scroller, SCROLL_LANE, LV_PART_MAIN);
+    lv_obj_set_scroll_dir(scroller, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(scroller, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_bg_color(scroller, colour(WIDGET_TRACK), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(scroller, LV_OPA_70, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(scroller, LV_RADIUS_CIRCLE, LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(scroller, 9, LV_PART_SCROLLBAR);
+}
+
+/* Every row an object, through LVGL's own list: lv_list_add_button() makes the row, its icon and its text. */
+static void build_list(lv_obj_t *screen, bool rich)
+{
+    s_list = lv_list_create(screen);
+    scroller_look(s_list);
+    lv_obj_set_style_pad_row(s_list, LIST_GAP, LV_PART_MAIN);
+    char words[24];
+    for (int index = 0; index < s_count; index++) {
+        snprintf(words, sizeof words, rich ? "Room %d" : "Item %d", index);
+        lv_obj_t *row = lv_list_add_button(s_list, rich ? s_icon : NULL, rich ? NULL : words);
+        lv_obj_add_style(row, &s_row_style, LV_PART_MAIN);
+        s_nodes += 2;
+        if (!rich) {
+            lv_obj_add_style(lv_obj_get_child(row, 0), &s_text_style, LV_PART_MAIN);
+            continue;
+        }
+        lv_obj_add_style(row, &s_rich_style, LV_PART_MAIN);
+        lv_obj_add_style(lv_obj_get_child(row, 0), &s_icon_style, LV_PART_MAIN);
+        lv_obj_t *column = lv_obj_create(row);
+        lv_obj_remove_flag(column, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_style(column, &s_column_style, LV_PART_MAIN);
+        lv_obj_t *title = lv_label_create(column);
+        lv_obj_add_style(title, &s_title_style, LV_PART_MAIN);
+        lv_label_set_text(title, words);
+        lv_obj_t *subtitle = lv_label_create(column);
+        lv_obj_add_style(subtitle, &s_muted_style, LV_PART_MAIN);
+        lv_label_set_text_fmt(subtitle, "Sensor %d", index);
+        lv_obj_t *toggle = lv_switch_create(row);
+        lv_obj_add_style(toggle, &s_toggle_style, LV_PART_MAIN);
+        lv_obj_add_style(toggle, &s_toggle_on_style, LV_PART_INDICATOR | LV_STATE_CHECKED);
+        lv_obj_add_style(toggle, &s_knob_style, LV_PART_KNOB);
+        lv_obj_add_style(toggle, &s_knob_on_style, LV_PART_KNOB | LV_STATE_CHECKED);
+        if (index % 2) lv_obj_add_state(toggle, LV_STATE_CHECKED);
+        s_nodes += 4;
+    }
+}
+
+/* The text rows as LVGL's table, which draws its cells without an object each; its row height is the font's plus padding. */
+static void build_table(lv_obj_t *screen)
+{
+    s_list = lv_table_create(screen);
+    scroller_look(s_list);
+    lv_obj_add_style(s_list, &s_cell_style, LV_PART_ITEMS);
+    int32_t text = lv_font_get_line_height(&hearth_body_17);
+    int32_t above = (LIST_TEXT_HEIGHT - text) / 2;   /* sizes the row; the table centres its text in the row, gap included: 1 px lower */
+    lv_obj_set_style_pad_top(s_list, above, LV_PART_ITEMS);
+    lv_obj_set_style_pad_bottom(s_list, LIST_TEXT_HEIGHT - text - above + LIST_GAP, LV_PART_ITEMS);
+    lv_table_set_column_count(s_list, 1);
+    lv_table_set_row_count(s_list, (uint32_t) s_count);
+    lv_table_set_column_width(s_list, 0, lv_display_get_horizontal_resolution(NULL) - SCROLL_LANE);
+    char words[24];
+    for (int index = 0; index < s_count; index++) {
+        snprintf(words, sizeof words, "Item %d", index);
+        lv_table_set_cell_value(s_list, (uint32_t) index, 0, words);
+    }
+    s_nodes = 1;
+}
+
+void widgets_scroll_to(int px)
+{
+    if (!s_list) return;
+    lv_obj_scroll_to_y(s_list, px, LV_ANIM_OFF);
+    lv_obj_update_layout(s_list);
+}
+
+int widgets_scroll_offset(int *first)
+{
+    int offset = s_list ? (int) lv_obj_get_scroll_y(s_list) : 0;
+    int pitch = (s_screen == SCREEN_LIST_RICH ? LIST_RICH_HEIGHT : LIST_TEXT_HEIGHT) + LIST_GAP;
+    if (first) *first = offset / pitch;
+    return offset;
+}
+
 void widgets_prepare(cmp_screen_t screen, int count)
 {
-    if (screen != SCREEN_BUTTONS && count > WIDGET_MAX) {
+    if (screen >= SCREEN_LIST_TEXT) list_styles();
+    else if (screen != SCREEN_BUTTONS && count > WIDGET_MAX) {
         fprintf(stderr, "lvglcmp: the native widget screens hold at most %d values\n", WIDGET_MAX);
         exit(2);
     }
@@ -246,11 +422,15 @@ void widgets_build(void)
     s_nodes = 0;
     memset(s_value, 0, sizeof s_value);
     memset(s_reading, 0, sizeof s_reading);
+    s_list = NULL;
     switch (s_screen) {
     case SCREEN_ARC:     build_arcs(screen); break;
     case SCREEN_BAR:     build_bars(screen); break;
     case SCREEN_SLIDER:  build_slider(screen); break;
     case SCREEN_BUTTONS: build_buttons(screen); break;
+    case SCREEN_LIST_TEXT: build_list(screen, false); break;
+    case SCREEN_LIST_RICH: build_list(screen, true); break;
+    case SCREEN_TABLE_TEXT: build_table(screen); break;
     default:             build_page(screen); break;
     }
     lv_screen_load(screen);
@@ -260,7 +440,7 @@ void widgets_build(void)
 
 void widgets_update(int step)
 {
-    for (int index = 0; index < (s_screen == SCREEN_BUTTONS ? 0 : s_count); index++) {
+    for (int index = 0; index < (s_screen == SCREEN_BUTTONS || s_screen >= SCREEN_LIST_TEXT ? 0 : s_count); index++) {
         lv_obj_t *value = s_value[index];
         int shown = widget_value(index, step);
         if (!value) continue;
@@ -278,6 +458,7 @@ void widgets_teardown(void)
     lv_screen_load(blank);
     if (old && old != blank) lv_obj_delete(old);
     for (int index = 0; index < WIDGET_MAX; index++) s_value[index] = s_reading[index] = NULL;
+    s_list = NULL;
 }
 
 const char *widgets_document(void) { return NULL; }

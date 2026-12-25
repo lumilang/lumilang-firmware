@@ -472,6 +472,7 @@ void arm_teardown(void)
     ARM_WIDGETS(s_screen, { widgets_teardown(); return; });
     /* @lv-obj-del SW1 arm_teardown.arm: lv_obj_create lv_obj_delete -> lumilang_unload */
     lumilang_unload();   /* the document is LumiLang's tree, not LVGL's screen: deleting that closes nothing */
+    lumilang_resume();   /* unload refuses every later load until resumed (OTA-14): the next build must be measured, not refused */
 }
 
 const char *arm_document(void)

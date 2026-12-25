@@ -617,6 +617,8 @@ def check(res, baseline, no_ir=False):
     for k in now:
         if k not in was:
             new.append(k)
+    regressed += [f"{scenario_id}/{arm}: refused, so its figures price a refusal" for scenario_id, scenario in res.get("scenarios", {}).items()
+                  for arm, row in scenario.get("arms", {}).items() if row.get("refused")]
     return regressed, improved, gone, new
 
 

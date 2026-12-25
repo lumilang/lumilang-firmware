@@ -24,7 +24,10 @@ typedef enum {
     SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST, SCREEN_SCALE41, SCREEN_KNURL121,
     /* The widget screens (widget_screens.h, @req CAP-3): arcs, bars, a slider, buttons and a mixed page, which arm_*.c hand to
      * widgets_lumilang.c or widgets_native.c; SCREEN_PAGE scrolls, and SCREEN_PAGE_SNAP rests on a row. */
-    SCREEN_ARC, SCREEN_BAR, SCREEN_SLIDER, SCREEN_BUTTONS, SCREEN_PAGE, SCREEN_PAGE_SNAP, SCREEN_MIXED
+    SCREEN_ARC, SCREEN_BAR, SCREEN_SLIDER, SCREEN_BUTTONS, SCREEN_PAGE, SCREEN_PAGE_SNAP, SCREEN_MIXED,
+    /* The long lists (widget_screens.h, lists.py): text rows or rich rows; the lumilang arm's an `each`, the stock arm's an lv_list
+     * with every row an object. SCREEN_TABLE_TEXT is the text rows as an lv_table on the stock arm, the text list on the other. */
+    SCREEN_LIST_TEXT, SCREEN_LIST_RICH, SCREEN_TABLE_TEXT
 } cmp_screen_t;   // namecheck: ok the harness's own type, named for lvglcmp
 
 /* The widget screens, the second half of each arm, linked where LVGLCMP_WIDGETS is 1 (the host build; the chip images
@@ -42,6 +45,9 @@ const char *widgets_document(void);
 int widgets_nodes(void);
 /* Puts a pointer on the display, through this arm's input path: LVGL's indev, and for the lumilang arm lumilang_input() on each read. */
 void arm_touch_open(void);
+/* A long list put at `px` from its top outside any region, and where it is: its offset, and in *first the first row built. */
+void widgets_scroll_to(int px);
+int widgets_scroll_offset(int *first);
 
 /* Which arm this binary is, for the dump header. */
 const char *arm_name(void);

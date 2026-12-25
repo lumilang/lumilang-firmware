@@ -120,7 +120,8 @@ ARMS = {
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
                         + _luminode(ENGINE) + [harness.lwjson_source()] + LUMILANG_FONTS,
-    "stock": lambda cjson: [HERE / "arm_raw.c", HERE / "widgets_native.c"] + RAW_FONTS,   # stock LVGL, unpatched objects and widgets
+    # stock LVGL, unpatched objects and widgets; the long lists' rich row shows the icon LumiLang's does, from the same table
+    "stock": lambda cjson: [HERE / "arm_raw.c", HERE / "widgets_native.c", MAIN / "images" / "icons_compiled.c"] + RAW_FONTS,
 }
 if FASTPATH:
     ARMS["fastpath"] = (lambda cj: [HERE / "arm_lumilang.c",
@@ -144,7 +145,7 @@ def includes(cj, arm=None):
     # build a screen at all - and compiling that arm against `main`'s header
     # would be describing one program with another's declarations.
     head = [Path(FASTPATH)] if (arm == "fastpath" and FASTPATH) else []
-    return head + [HERE, MAIN, ROOT / "lumilang" / "include", ENGINE / "generated", ENGINE, THEME, HOST / "shim", HOST / "render", cj,
+    return head + [HERE, MAIN, MAIN / "images", ROOT / "lumilang" / "include", ENGINE / "generated", ENGINE, THEME, HOST / "shim", HOST / "render", cj,
                    harness.lwjson_dir(), harness.mdi_dir()]
 
 
