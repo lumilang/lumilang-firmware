@@ -73,6 +73,8 @@ ENGINE_SOURCES = [
     ENGINE / "luminode_merge.c",
     PORT_HOST / "lumilang_port_host.c",
     MAIN / "plug_doc.c",
+    ENGINE / "lumibundle.c",
+    PORT_HOST / "lumibundle_host.c",
     ENGINE / "generated" / "lumilang_words.c",
     ENGINE / "generated" / "lumilang_value.c",
 ]

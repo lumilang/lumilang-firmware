@@ -10,7 +10,7 @@ for. Unset, nothing differs. Not reported upstream (LVGL flash).
 
 --- a/src/draw/sw/lv_draw_sw.c
 +++ b/src/draw/sw/lv_draw_sw.c
-@@ -434,7 +434,11 @@
+@@ -432,7 +432,11 @@ static void execute_drawing(lv_draw_task_t * t)
  #endif
              break;
          case LV_DRAW_TASK_TYPE_LETTER:
@@ -24,7 +24,7 @@ for. Unset, nothing differs. Not reported upstream (LVGL flash).
              lv_draw_sw_label(t, t->draw_dsc, &t->area);
 --- a/src/image/lv_bin_decoder.c
 +++ b/src/image/lv_bin_decoder.c
-@@ -266,6 +266,30 @@
+@@ -281,6 +281,30 @@ lv_result_t lv_bin_decoder_open(lv_image_decoder_t * decoder, lv_image_decoder_d
          }
  
          lv_color_format_t cf = image->header.cf;
@@ -55,7 +55,7 @@ for. Unset, nothing differs. Not reported upstream (LVGL flash).
          if(dsc->header.flags & LV_IMAGE_FLAGS_COMPRESSED) {
              res = decode_compressed(decoder, dsc);
          }
-@@ -294,6 +318,7 @@
+@@ -309,6 +333,7 @@ lv_result_t lv_bin_decoder_open(lv_image_decoder_t * decoder, lv_image_decoder_d
  
              res = decode_alpha_only(decoder, dsc);
          }
@@ -65,7 +65,7 @@ for. Unset, nothing differs. Not reported upstream (LVGL flash).
               *So simply give its pointer*/
 --- a/src/image/lv_image_decoder.c
 +++ b/src/image/lv_image_decoder.c
-@@ -348,6 +348,16 @@
+@@ -348,6 +348,16 @@ lv_draw_buf_t * lv_image_decoder_post_process(lv_image_decoder_dsc_t * dsc, lv_d
      }
  
      lv_image_decoder_args_t * args = &dsc->args;
@@ -82,7 +82,7 @@ for. Unset, nothing differs. Not reported upstream (LVGL flash).
      if(args->stride_align && decoded->header.cf != LV_COLOR_FORMAT_RGB565A8) {
          uint32_t stride_expect = lv_draw_buf_width_to_stride(decoded->header.w, decoded->header.cf);
          if(decoded->header.stride != stride_expect) {
-@@ -391,6 +401,7 @@
+@@ -391,6 +401,7 @@ lv_draw_buf_t * lv_image_decoder_post_process(lv_image_decoder_dsc_t * dsc, lv_d
              lv_draw_buf_premultiply(decoded);
          }
      }

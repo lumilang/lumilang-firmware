@@ -10,7 +10,12 @@ also with its digest written again (so the structure checks are reached, not onl
 bytes (an entry that is not its sha256). The C reader's verdict on each file, opening and then reading every entry,
 must be the Python reader's (tools/lumilangpack/lumibundle.py), and the sanitizers must stay quiet. A changed stored byte
 must be refused before the inflater runs, and a wrong decoded length after it. Every tracked corpus document, raw
-deflated, and every store app's bundle must decode in C to the bytes packed. @req FMT-14 @req SEC-2 @req SEC-21
+deflated, and every store app's bundle must decode in C to the bytes packed.
+
+A document sent as a bundle of one entry (FMT-34) is poured through a 4 KB window: three examples, texts whose
+matches and lengths fall on the window's edges, the mutations of one bundle, a distance past the window, bytes after the
+deflate stream, a declared size over the limit (refused before a decoder runs) and a stream that decodes past its
+declared size. @req FMT-14 @req FMT-34 @req SEC-2 @req SEC-21
 """
 import argparse
 import hashlib
@@ -27,7 +32,7 @@ import corpus_parity  # noqa: E402  - the tracked corpus documents
 import lumilangpack  # noqa: E402
 import harness  # noqa: E402  - its CC
 import plugc  # noqa: E402
-from lumibundle import HEADER, MAX_ENTRIES, BundleError, Entry, decode, pack, parse  # noqa: E402
+from lumibundle import ENTRY, HEADER, MAGIC, MAJOR, MAX_ENTRIES, MINOR, BundleError, Entry, decode, encode, pack, parse  # noqa: E402
 
 HERE = ROOT / "panel" / "test"
 
@@ -146,6 +151,102 @@ def mismatches(files: dict[str, bytes], lines: list[str], zlib_ok: bool) -> list
     return bad
 
 
+POUR_LIMIT = 512 * 1024   # PLUG_BUNDLE_JOINED_MAX, what plug_doc.c pours under
+
+
+def one_entry(body: bytes, raw: int, codec: int, name: bytes = b"doc") -> bytes:
+    """A bundle of one document entry with `body` stored as it is and `raw` declared: pack()'s layout, any bytes."""
+    names = name + b"\0" * (-(HEADER.size + ENTRY.size + len(name)) % 4)
+    data_off = HEADER.size + ENTRY.size + len(names)
+    entry = ENTRY.pack(0, len(name), 2, codec, 0, len(body), raw, 0, hashlib.sha256(body).digest())
+    head = HEADER.pack(MAGIC, MAJOR, MINOR, 0, data_off + len(body) + 32, 1, HEADER.size, HEADER.size + ENTRY.size,
+                       len(names), data_off, len(body), raw, raw, 0)
+    return head + entry + names + body + hashlib.sha256(head + entry + names).digest()
+
+
+def deflated(data: bytes) -> bytes:
+    return encode(data, "deflate")
+
+
+def repeats_at(distance: int) -> bytes:
+    """Text with no repeat of its own, then 200 bytes that occur only `distance` before."""
+    unique = b"".join(hashlib.sha256(str(seed).encode()).hexdigest().encode() for seed in range(1 + distance // 64))
+    return unique[:distance] + unique[:200]
+
+
+def expected_one(data: bytes) -> str:
+    """The Python reader's verdict on a bundle of one entry, as a pour must say it."""
+    try:
+        _, entries = parse(data)
+        return f"ok {hashlib.sha256(decode(entries[0])).hexdigest()}" if len(entries) == 1 else "refused"
+    except BundleError:
+        return "refused"
+
+
+def pour_corpus() -> dict[str, tuple[bytes, str]]:
+    """name -> (bytes, the verdict: `ok <sha256 decoded>`, an error name, or `refused` for any)."""
+    cases = {}
+    texts = {Path(ex).name: json.dumps(json.loads((ROOT / "lumilang" / "examples" / f"{ex}.lumi.json").read_text()), separators=(",", ":")).encode()
+             for ex in EXAMPLES}
+    noise = b"".join(hashlib.sha256(str(seed).encode()).hexdigest().encode() for seed in range(160))
+    texts |= {f"noise{size}": noise[:size] for size in (1, 1023, 1024, 1025, 4096, 5119, 5120, 5121, 6144, 6145, 10240)}
+    texts |= {f"run{size}": b"ab" * (size // 2) for size in (5118, 5120, 5122, 6144, 40000)}   # matches cut by a full window
+    texts["reaches-as-far-as-zlib"] = repeats_at(4096 - 262)   # as far as zlib's own 4 KB window reaches
+    for name, text in texts.items():
+        cases[name] = (pack([Entry("doc", "document", text, "deflate4k")]), f"ok {hashlib.sha256(text).hexdigest()}")
+    far = repeats_at(6400)
+    assert len(deflated(far)) < len(encode(far, "deflate4k")), "the 32 KB window reaches the repeat"
+    cases["reaches-past-the-window"] = (one_entry(deflated(far), len(far), 1), "corrupt")
+    good, text = cases["thermostat"][0], texts["thermostat"]
+    assert one_entry(encode(text, "deflate4k"), len(text), 1) == good, "one_entry() is pack()'s layout"
+    data_off = int.from_bytes(good[28:32], "little")
+    for index in range(len(good)):
+        if index < data_off or index % 7 == 0 or index >= len(good) - 32:
+            bad = bytearray(good)
+            bad[index] ^= 0x01
+            cases[f"flip{index}"] = (bytes(bad), "refused")
+            if index < data_off:
+                again = bytes(bad[:-32]) + hashlib.sha256(bad[:data_off]).digest()
+                cases[f"flip{index}-redigest"] = (again, expected_one(again))
+    bomb = deflated(bytes(16 << 20))
+    cases.update({
+        "garbage-after-deflate": (one_entry(encode(text, "deflate4k") + b"junk", len(text), 1), "corrupt"),
+        "declared-over-limit": (one_entry(bomb, 16 << 20, 1), "limit"),
+        "decodes-past-declared": (one_entry(bomb, 1000, 1), "corrupt"),
+        "wrong-decoded-length": (one_entry(encode(text, "deflate4k"), len(text) + 1, 1), "corrupt"),
+        "bytes-over-limit": (pack([Entry("doc", "document", bytes(range(256)) * 2048)]), "limit"),
+        "two-entries": (pack([Entry("doc", "document", text, "deflate4k"), Entry("state", "state", b"{}")]), "entry"),
+        "codec-unknown": (one_entry(encode(text, "deflate4k"), len(text), 2), "entry"),
+    })
+    return cases
+
+
+def misread(name: str, want: str, line: str) -> list[str]:
+    """What is wrong with one poured verdict: `refused` takes any refusal, and a size over the limit runs no decoder."""
+    verdict, inflates, *digest = line.split(" ", 1)[1].split(" ")
+    said = "ok " + digest[0] if verdict == "pour=ok" else verdict[5:]
+    bad = []
+    if want != said and not (want == "refused" and verdict != "pour=ok"):
+        bad.append(f"pour {name}: '{said}', want '{want}'")
+    if want == "limit" and inflates != "inflates=0":
+        bad.append(f"pour {name}: a decoder ran for a size over the limit ({inflates})")
+    return bad
+
+
+def pour_failures(binary: Path, scratch: Path) -> list[str]:
+    """A line per poured bundle whose verdict is not the one its case names."""
+    cases = pour_corpus()
+    paths = {name: scratch / f"pour-{name}.fbnd" for name in cases}
+    for name, (data, _) in cases.items():
+        paths[name].write_bytes(data)
+    made = subprocess.run([str(binary), "--pour", str(POUR_LIMIT), *map(str, paths.values())], capture_output=True, text=True)
+    lines = [line for line in made.stdout.splitlines() if " pour=" in line]
+    if made.returncode or len(lines) != len(cases):
+        return [f"pour: the reader exited {made.returncode} after {len(lines)} of {len(cases)}\n{made.stdout[-500:]}{made.stderr[-2000:]}"]
+    print(f"pour: {len(cases)} bundles")
+    return [bad for (name, (_, want)), line in zip(cases.items(), lines) for bad in misread(name, want, line)]
+
+
 def run(tmp: Path) -> int:
     binary = tmp / "test_lumibundle"
     if subprocess.run([harness.CC, *FLAGS, "-o", str(binary), *map(str, SOURCES), "-ldl"]).returncode:
@@ -157,7 +258,7 @@ def run(tmp: Path) -> int:
     zlib_ok = lines[0] == "zlib yes"
     if not zlib_ok:
         print("SKIPPED: deflate entries were not decoded (no libz.so.1 on this host); their verdict is `codec`")
-    bad = mismatches(files, lines, zlib_ok) + (round_trip_failures(binary, tmp) if zlib_ok else [])
+    bad = mismatches(files, lines, zlib_ok) + (round_trip_failures(binary, tmp) + pour_failures(binary, tmp) if zlib_ok else [])
     for line in bad[:40]:
         print(line)
     if r.returncode and not bad:

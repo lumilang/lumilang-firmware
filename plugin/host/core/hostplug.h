@@ -157,3 +157,6 @@ int  hp_done(const char *suite);
  * string the caller frees: how a test proves a secret is never printed. */
 void  hp_capture(void);
 char *hp_uncapture(void);
+
+/* sha256 of `length` bytes, as the panel's bundle reader computes it: how a test writes a bundle without core headers. */
+void hp_sha256(const void *bytes, size_t length, uint8_t digest[32]);

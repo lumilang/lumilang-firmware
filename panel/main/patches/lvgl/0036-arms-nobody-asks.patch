@@ -13,7 +13,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
 
 --- a/src/draw/lv_draw_image.c
 +++ b/src/draw/lv_draw_image.c
-@@ -117,6 +117,11 @@
+@@ -124,6 +124,11 @@ void lv_draw_image(lv_layer_t * layer, const lv_draw_image_dsc_t * dsc, const lv
  
      LV_PROFILER_DRAW_BEGIN;
  
@@ -25,7 +25,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(dsc->base.drop_shadow_opa) {
          lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &dsc->base, coords);
          LV_ASSERT_NULL(ds_layer);
-@@ -125,6 +130,7 @@
+@@ -132,6 +137,7 @@ void lv_draw_image(lv_layer_t * layer, const lv_draw_image_dsc_t * dsc, const lv
          lv_draw_image(ds_layer, &ds_dsc, coords);
          lv_draw_layer_finish_drop_shadow(ds_layer, &dsc->base);
      }
@@ -35,7 +35,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      lv_memcpy(&new_image_dsc, dsc, sizeof(*dsc));
 --- a/src/draw/lv_draw_label.c
 +++ b/src/draw/lv_draw_label.c
-@@ -119,6 +119,11 @@
+@@ -119,6 +119,11 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_label(lv_layer_t * layer, const lv_draw_label
      }
      LV_PROFILER_DRAW_BEGIN;
  
@@ -47,7 +47,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(dsc->base.drop_shadow_opa) {
          lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &dsc->base, coords);
          LV_ASSERT_NULL(ds_layer);
-@@ -127,6 +132,7 @@
+@@ -127,6 +132,7 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_label(lv_layer_t * layer, const lv_draw_label
          lv_draw_label(ds_layer, &ds_dsc, coords);
          lv_draw_layer_finish_drop_shadow(ds_layer, &dsc->base);
      }
@@ -55,7 +55,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  
  
      lv_draw_task_t * t = lv_draw_add_task(layer, coords, LV_DRAW_TASK_TYPE_LABEL);
-@@ -227,6 +233,17 @@
+@@ -237,6 +243,17 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_letter(lv_layer_t * layer, lv_draw_letter_dsc
      LV_PROFILER_DRAW_END;
  }
  
@@ -73,7 +73,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_dsc_t * dsc,
                                        const lv_area_t * coords,
                                        lv_draw_glyph_cb_t cb)
-@@ -234,6 +251,10 @@
+@@ -244,6 +261,10 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
      LV_CHECK_ARG(t != NULL, return);
      LV_CHECK_ARG(dsc != NULL, return);
      LV_CHECK_ARG(coords != NULL, return);
@@ -84,7 +84,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  
  #if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
      lv_draw_dsc_base_t * base_dsc = t->draw_dsc;
-@@ -346,8 +367,8 @@
+@@ -356,8 +377,8 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
          pos.x += lv_area_get_width(coords) - line_width;
      }
  
@@ -95,7 +95,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(sel_start > sel_end) {
          uint32_t tmp = sel_start;
          sel_start = sel_end;
-@@ -433,7 +454,7 @@
+@@ -443,7 +464,7 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
              lv_text_encoded_letter_next_2(bidi_txt, &letter, &letter_next, &next_char_offset);
  
              /* If recolor is enabled */
@@ -104,7 +104,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  
                  if(letter == (uint32_t)LV_TXT_COLOR_CMD[0]) {
                      /* Handle the recolor command marker depending of the current recolor state */
-@@ -502,7 +523,7 @@
+@@ -512,7 +533,7 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
              }
  
              /* If we're in the CMD_STATE_IN state then we need to subtract the recolor command length */
@@ -113,7 +113,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
                  logical_char_pos -= (LABEL_RECOLOR_PAR_LENGTH + 1);
              }
  
-@@ -520,7 +541,7 @@
+@@ -530,7 +551,7 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
              bg_coords.y2 = pos.y + line_height - 1;
  
              if(next_char_offset >= line_end - line_start && decor_end_x >= line_start_x) {
@@ -122,7 +122,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
                      lv_area_t fill_area;
                      fill_area.x1 = line_start_x;
                      fill_area.x2 = decor_end_x;
-@@ -530,7 +551,7 @@
+@@ -540,7 +561,7 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
                      fill_dsc.color = dsc->color;
                      cb(t, NULL, &fill_dsc, &fill_area);
                  }
@@ -133,7 +133,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
                      fill_area.x2 = decor_end_x;
 --- a/src/draw/lv_draw_rect.c
 +++ b/src/draw/lv_draw_rect.c
-@@ -82,6 +82,11 @@
+@@ -82,6 +82,11 @@ void lv_draw_fill(lv_layer_t * layer, const lv_draw_fill_dsc_t * dsc, const lv_a
  
      LV_PROFILER_DRAW_BEGIN;
  
@@ -145,15 +145,15 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(dsc->base.drop_shadow_opa) {
          lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &dsc->base, coords);
          LV_ASSERT_NULL(ds_layer);
-@@ -90,6 +95,7 @@
+@@ -90,6 +95,7 @@ void lv_draw_fill(lv_layer_t * layer, const lv_draw_fill_dsc_t * dsc, const lv_a
          lv_draw_fill(ds_layer, &ds_dsc, coords);
          lv_draw_layer_finish_drop_shadow(ds_layer, &dsc->base);
      }
 +#endif
  
      lv_draw_task_t * t = lv_draw_add_task(layer, coords, LV_DRAW_TASK_TYPE_FILL);
- 
-@@ -126,6 +132,11 @@
+     if(!t) {
+@@ -131,6 +137,11 @@ void lv_draw_border(lv_layer_t * layer, const lv_draw_border_dsc_t * dsc, const
  
      LV_PROFILER_DRAW_BEGIN;
  
@@ -165,15 +165,15 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(dsc->base.drop_shadow_opa) {
          lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &dsc->base, coords);
          LV_ASSERT_NULL(ds_layer);
-@@ -134,6 +145,7 @@
+@@ -139,6 +150,7 @@ void lv_draw_border(lv_layer_t * layer, const lv_draw_border_dsc_t * dsc, const
          lv_draw_border(ds_layer, &ds_dsc, coords);
          lv_draw_layer_finish_drop_shadow(ds_layer, &dsc->base);
      }
 +#endif
  
      lv_draw_task_t * t = lv_draw_add_task(layer, coords, LV_DRAW_TASK_TYPE_BORDER);
- 
-@@ -199,12 +211,24 @@
+     if(!t) {
+@@ -214,12 +226,24 @@ void lv_draw_rect(lv_layer_t * layer, const lv_draw_rect_dsc_t * dsc, const lv_a
      else {
          has_shadow = true;
      }
@@ -198,7 +198,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  
      if(dsc->border_opa <= LV_OPA_MIN
         || dsc->border_width == 0
-@@ -227,6 +251,11 @@
+@@ -242,6 +266,11 @@ void lv_draw_rect(lv_layer_t * layer, const lv_draw_rect_dsc_t * dsc, const lv_a
          }
      }
  
@@ -210,7 +210,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(dsc->base.drop_shadow_opa && (has_fill || has_outline)) {
          lv_layer_t * ds_layer = lv_draw_layer_create_drop_shadow(layer, &dsc->base, coords);
          LV_ASSERT_NULL(ds_layer);
-@@ -236,6 +265,7 @@
+@@ -251,6 +280,7 @@ void lv_draw_rect(lv_layer_t * layer, const lv_draw_rect_dsc_t * dsc, const lv_a
          lv_draw_rect(ds_layer, &ds_dsc, coords);
          lv_draw_layer_finish_drop_shadow(ds_layer, &dsc->base);
      }
@@ -220,7 +220,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  
 --- a/src/draw/sw/lv_draw_sw_img.c
 +++ b/src/draw/sw/lv_draw_sw_img.c
-@@ -126,7 +126,15 @@
+@@ -124,7 +124,15 @@ void lv_draw_sw_layer(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_dsc,
       *In this case just return. */
      if(layer_to_draw->draw_buf == NULL) return;
  
@@ -238,7 +238,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      }
 --- a/src/image/lv_bin_decoder.c
 +++ b/src/image/lv_bin_decoder.c
-@@ -60,6 +60,13 @@
+@@ -60,6 +60,13 @@ typedef struct {
  /**********************
   *  STATIC PROTOTYPES
   **********************/
@@ -252,7 +252,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  static decoder_data_t * get_decoder_data(lv_image_decoder_dsc_t * dsc);
  static void free_decoder_data(lv_image_decoder_dsc_t * dsc);
  static lv_result_t decode_indexed(lv_image_decoder_t * decoder, lv_image_decoder_dsc_t * dsc);
-@@ -125,7 +132,7 @@
+@@ -125,7 +132,7 @@ lv_result_t lv_bin_decoder_info(lv_image_decoder_t * decoder, lv_image_decoder_d
          lv_image_dsc_t * image = (lv_image_dsc_t *)src;
          lv_memcpy(header, &image->header, sizeof(lv_image_header_t));
      }
@@ -261,7 +261,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          /*Support only "*.bin" files*/
          if(lv_strcmp(lv_fs_get_ext(src), "bin")) return LV_RESULT_INVALID;
  
-@@ -189,7 +196,7 @@
+@@ -204,7 +211,7 @@ lv_result_t lv_bin_decoder_open(lv_image_decoder_t * decoder, lv_image_decoder_d
      bool use_directly = false; /*If the image is already decoded and can be used directly*/
  
      /*Open the file if it's a file*/
@@ -270,7 +270,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          /*Support only "*.bin" files*/
          if(lv_strcmp(lv_fs_get_ext(dsc->src), "bin")) return LV_RESULT_INVALID;
  
-@@ -427,7 +434,7 @@
+@@ -442,7 +449,7 @@ lv_result_t lv_bin_decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
      int32_t w_px = lv_area_get_width(full_area);
      uint8_t * img_data = NULL;
      lv_draw_buf_t * decoded = NULL;
@@ -279,7 +279,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  
      /*We only support read line by line for now*/
      if(decoded_area->y1 == LV_COORD_MIN) {
-@@ -467,7 +474,7 @@
+@@ -482,7 +489,7 @@ lv_result_t lv_bin_decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
          offset += dsc->palette_size * 4; /*Skip palette*/
          offset += decoded_area->y1 * dsc->header.stride;
          offset += decoded_area->x1 * bpp / 8; /*Move to x1*/
@@ -288,7 +288,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
              buf = lv_malloc(len);
              LV_ASSERT_NULL(buf);
              if(buf == NULL)
-@@ -486,12 +493,13 @@
+@@ -501,12 +508,13 @@ lv_result_t lv_bin_decoder_get_area(lv_image_decoder_t * decoder, lv_image_decod
  
          decode_indexed_line(cf, dsc->palette, x_fraction, w_px, buf, (lv_color32_t *)img_data);
  
@@ -303,7 +303,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_XRGB8888 || cf == LV_COLOR_FORMAT_RGB888
         || cf == LV_COLOR_FORMAT_RGB565 || cf == LV_COLOR_FORMAT_RGB565_SWAPPED || cf == LV_COLOR_FORMAT_ARGB8565) {
          uint32_t len = (w_px * bpp) / 8;
-@@ -594,7 +602,7 @@
+@@ -609,7 +617,7 @@ static lv_result_t decode_indexed(lv_image_decoder_t * decoder, lv_image_decoder
          palette = (lv_color32_t *)data;
          indexed_data = data + palette_len;
      }
@@ -312,7 +312,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          /*read palette for indexed image*/
          palette = lv_malloc(palette_len);
          LV_ASSERT_MALLOC(palette);
-@@ -673,14 +681,14 @@
+@@ -681,14 +689,14 @@ static lv_result_t decode_indexed(lv_image_decoder_t * decoder, lv_image_decoder
  
      dsc->decoded = decoded;
      decoder_data->decoded = decoded; /*Free when decoder closes*/
@@ -329,7 +329,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          lv_free((void *)palette);
          decoder_data->palette = NULL;
      }
-@@ -746,7 +754,7 @@
+@@ -754,7 +762,7 @@ static lv_result_t load_indexed(lv_image_decoder_t * decoder, lv_image_decoder_d
          return LV_RESULT_OK;
      }
  
@@ -338,7 +338,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          lv_color_format_t cf = dsc->header.cf;
          lv_fs_file_t * f = decoder_data->f;
          lv_draw_buf_t * decoded = lv_draw_buf_create_ex(image_cache_draw_buf_handlers, dsc->header.w, dsc->header.h, cf,
-@@ -881,7 +889,7 @@
+@@ -881,7 +889,7 @@ static lv_result_t decode_alpha_only(lv_image_decoder_t * decoder, lv_image_deco
          /*Copy from image data*/
          lv_memcpy(img_data, decoder_data->decompressed->data, file_len);
      }
@@ -347,7 +347,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          res = fs_read_file_at(decoder_data->f, sizeof(lv_image_header_t), img_data, file_len, &rn);
          if(res != LV_FS_RES_OK || rn != file_len) {
              LV_LOG_WARN("Read header failed: %d, with len: %" LV_PRIu32 ", expected: %" LV_PRIu32, res, rn, file_len);
-@@ -941,7 +949,7 @@
+@@ -941,7 +949,7 @@ static lv_result_t decode_compressed(lv_image_decoder_t * decoder, lv_image_deco
  
      lv_memzero(compressed, sizeof(lv_image_compressed_t));
  
@@ -358,7 +358,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
          if(lv_fs_seek(f, 0, LV_FS_SEEK_END) != LV_FS_RES_OK ||
 --- a/src/image/lv_image_decoder.c
 +++ b/src/image/lv_image_decoder.c
-@@ -418,6 +418,12 @@
+@@ -418,6 +418,12 @@ static lv_image_decoder_t * image_decoder_get_info(lv_image_decoder_dsc_t * dsc,
          }
      }
  
@@ -371,7 +371,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
      if(src_type == LV_IMAGE_SRC_FILE) LV_LOG_TRACE("Try to find decoder for %s", (const char *)src);
      else LV_LOG_TRACE("Try to find decoder for %p", src);
  
-@@ -456,7 +462,9 @@
+@@ -456,7 +462,9 @@ static lv_image_decoder_t * image_decoder_get_info(lv_image_decoder_dsc_t * dsc,
      LV_LL_READ(img_decoder_ll_p, decoder) {
          /*Info and Open callbacks are required*/
          if(decoder->info_cb && decoder->open_cb) {
@@ -383,7 +383,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
              LV_PROFILER_DECODER_END_TAG(decoder->name);
 --- a/src/misc/lv_text.c
 +++ b/src/misc/lv_text.c
-@@ -167,6 +167,13 @@
+@@ -167,6 +167,13 @@ void lv_text_get_size_attributes(lv_point_t * size_res, const char * text, const
          size_res->y -= attributes->line_space;
  }
  
@@ -397,7 +397,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
  bool lv_text_is_cmd(lv_text_cmd_state_t * state, uint32_t c)
  {
      bool ret = false;
-@@ -257,7 +264,7 @@
+@@ -257,7 +264,7 @@ static uint32_t lv_text_get_next_word(const char * txt, const lv_font_t * font,
          word_len++;
  
          /*Handle the recolor command*/
@@ -406,7 +406,7 @@ shadow, background image, bitmap mask or label arm is asked for. Own file so the
              if(lv_text_is_cmd(cmd_state, letter)) {
                  i = i_next;
                  i_next = i_next_next;
-@@ -502,7 +509,7 @@
+@@ -502,7 +509,7 @@ int32_t lv_text_get_width(const char * txt, uint32_t length, const lv_font_t * f
  
              lv_text_encoded_letter_next_2(txt, &letter, &letter_next, &i);
  

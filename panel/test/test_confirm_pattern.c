@@ -9,8 +9,7 @@
 
 #include "builtin_doc.c"
 #include "confirm_pattern.c"
-#include "lumibundle.c"
-#include "lumibundle_host.c"
+#include "lumibundle.h"
 
 #define INK 0x0000
 #define PAPER 0xffff

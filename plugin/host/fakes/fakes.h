@@ -419,6 +419,8 @@ void fake_mqtt_deliver_retained(const char *topic, const char *payload); /* the 
 /* One piece of a message the client's input buffer could not hold whole */
 void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
                                 int total_len, int offset);
+/* The same for bytes that may hold a NUL: a bundle (FMT-34) */
+void fake_mqtt_deliver_bytes(const char *topic, const void *piece, int length, int total_len, int offset);
 
 /* esp-mqtt v1.1.0's outbox and task loop, on the test's clock (fake_esp_mqtt.c says what is modelled). Off (the
  * default) a QoS 1 message is acknowledged at the next pump; on, enqueued messages wait for fake_mqtt_run_ms(). */

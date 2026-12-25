@@ -9,74 +9,58 @@ refreshing display, not lv_refr_now() and its walk; lv_display_delete() and lv_d
 device, group, layout or style; lv_screen_load*() and lv_display_set_theme() are not compiled. So the guarded LVGL links
 as one shared object too. The draw units, their dispatch and the multi-unit path are untouched. Unset, nothing differs.
 Not reported upstream (display-fleet: the lv_obj removal).
+9.6.1 dropped lv_draw_mask_rect()'s own LV_EVENT_DRAW_TASK_ADDED (lvgl/lvgl#11181), so that file needs no guard.
 
---- a/src/lv_init.c
-+++ b/src/lv_init.c
-@@ -140,7 +140,9 @@
- 
-     if(global) {
-         /* cleanup indev and display */
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-         lv_ll_clear_custom(&(global->indev_ll), (void (*)(void *)) lv_indev_delete);
-+#endif
-         lv_ll_clear_custom(&(global->disp_ll), (void (*)(void *)) lv_display_delete);
-     }
- }
-@@ -201,11 +203,15 @@
- 
-     lv_fs_init();
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     lv_layout_init();
-+#endif
- 
-     lv_anim_core_init();
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     lv_group_init();
-+#endif
- 
- #if LV_USE_FREETYPE
-     /* Since the drawing unit needs to register the freetype event,
-@@ -268,7 +274,9 @@
-     lv_draw_sifli_epic_init();
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -37,6 +37,7 @@
+ /**********************
+  *  STATIC PROTOTYPES
+  **********************/
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)   /*no object walk: the port draws its own frame*/
+ static void lv_refr_join_area(void);
+ static void refr_invalid_areas(void);
+ static void refr_sync_areas(void);
+@@ -56,6 +57,7 @@ static bool alpha_test_area_on_obj(lv_obj_t * obj, const lv_area_t * area);
+     static bool refr_check_obj_clip_overflow(lv_layer_t * layer, lv_obj_t * obj);
+     static void refr_obj_matrix(lv_layer_t * layer, lv_obj_t * obj);
  #endif
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     lv_obj_style_init();
 +#endif
  
-     /*Initialize the screen refresh system*/
-     lv_refr_init();
-@@ -451,7 +459,9 @@
- 
-     lv_refr_deinit();
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     lv_obj_style_deinit();
-+#endif
- 
- #if LV_USE_UEFI
-     lv_uefi_platform_deinit();
-@@ -490,11 +500,15 @@
- 
-     lv_draw_deinit();
+ /**********************
+  *  STATIC VARIABLES
+@@ -85,6 +87,7 @@ void lv_refr_deinit(void)
+ {
+ }
  
 +#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     lv_group_deinit();
+ void lv_refr_now(lv_display_t * disp)
+ {
+     lv_anim_refr_now();
+@@ -269,6 +272,7 @@ void lv_obj_redraw(lv_layer_t * layer, lv_obj_t * obj)
+ 
+     LV_PROFILER_REFR_END;
+ }
 +#endif
  
-     lv_anim_core_deinit();
+ lv_result_t lv_inv_area(lv_display_t * disp, const lv_area_t * area_p)
+ {
+@@ -366,6 +370,7 @@ void lv_refr_set_disp_refreshing(lv_display_t * disp)
+     disp_refr = disp;
+ }
  
 +#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     lv_layout_deinit();
+ void lv_display_refr_timer(lv_timer_t * timer)
+ {
+     LV_PROFILER_REFR_BEGIN;
+@@ -1554,3 +1559,4 @@ static void wait_for_syncing(lv_display_t * disp)
+     LV_LOG_TRACE("end");
+     LV_PROFILER_REFR_END;
+ }
 +#endif
- 
-     lv_timer_core_deinit();
- 
 --- a/src/display/lv_display.c
 +++ b/src/display/lv_display.c
-@@ -45,11 +45,14 @@
+@@ -45,11 +45,14 @@ typedef enum {
   *  STATIC PROTOTYPES
   **********************/
  
@@ -91,7 +75,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  static void screen_event_delete_cb(lv_event_t * e);
  static lv_load_screen_result_t load_new_screen(lv_obj_t * scr);
  static void scr_load_anim_start(lv_anim_t * a);
-@@ -58,6 +61,7 @@
+@@ -58,6 +61,7 @@ static void set_x_anim(void * obj, int32_t v);
  static void set_y_anim(void * obj, int32_t v);
  static void scr_anim_completed(lv_anim_t * a);
  static bool is_out_anim(lv_screen_load_anim_t a);
@@ -99,7 +83,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  static void disp_event_cb(lv_event_t * e);
  
  /**********************
-@@ -122,13 +126,18 @@
+@@ -122,13 +126,18 @@ lv_display_t * lv_display_create(int32_t hor_res, int32_t ver_res)
      disp_def                 = disp; /*Temporarily change the default screen to create the default screens on the
                                          new display*/
      /*Create a refresh timer*/
@@ -118,7 +102,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  #if LV_USE_THEME_DEFAULT
      if(lv_theme_default_is_inited() == false) {
          disp->theme = lv_theme_default_init(disp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED),
-@@ -175,6 +184,7 @@
+@@ -175,6 +184,7 @@ lv_display_t * lv_display_create(int32_t hor_res, int32_t ver_res)
      lv_obj_set_scrollbar_mode(disp->sys_layer, LV_SCROLLBAR_MODE_OFF);
  
      lv_obj_invalidate(disp->act_scr);
@@ -126,7 +110,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
      disp_def = disp_def_tmp; /*Revert the default display*/
      if(disp_def == NULL) disp_def = disp; /*Initialize the default display*/
-@@ -206,6 +216,7 @@
+@@ -206,6 +216,7 @@ void lv_display_delete(lv_display_t * disp)
      lv_event_mark_deleted(disp);
      lv_event_remove_all(&(disp->event_list));
  
@@ -134,7 +118,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
      /*Detach the input devices*/
      lv_indev_t * indev;
      indev = lv_indev_get_next(NULL);
-@@ -237,6 +248,7 @@
+@@ -237,6 +248,7 @@ void lv_display_delete(lv_display_t * disp)
          /*Delete the screens*/
          lv_obj_delete(disp->screens[0]);
      }
@@ -142,7 +126,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
      lv_ll_clear(&disp->sync_areas);
      lv_ll_remove(disp_ll_p, disp);
-@@ -311,7 +323,9 @@
+@@ -311,7 +323,9 @@ void lv_display_set_physical_resolution(lv_display_t * disp, int32_t hor_res, in
      disp->physical_hor_res = hor_res;
      disp->physical_ver_res = ver_res;
  
@@ -152,7 +136,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  }
  
  void lv_display_set_offset(lv_display_t * disp, int32_t x, int32_t y)
-@@ -325,7 +339,9 @@
+@@ -325,7 +339,9 @@ void lv_display_set_offset(lv_display_t * disp, int32_t x, int32_t y)
      disp->offset_x = x;
      disp->offset_y = y;
  
@@ -162,7 +146,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
  }
  
-@@ -659,12 +675,14 @@
+@@ -659,12 +675,14 @@ void lv_display_set_color_format(lv_display_t * disp, lv_color_format_t color_fo
      if(disp->buf_2) disp->buf_2->header.cf = color_format;
      if(disp->buf_3) disp->buf_3->header.cf = color_format;
  
@@ -177,7 +161,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
      lv_display_send_event(disp, LV_EVENT_COLOR_FORMAT_CHANGED, NULL);
  }
-@@ -870,6 +888,7 @@
+@@ -870,6 +888,7 @@ lv_obj_t * lv_display_get_screen_by_name(const lv_display_t * disp, const char *
  
  #endif /*LV_USE_OBJ_NAME*/
  
@@ -185,7 +169,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  void lv_screen_load(lv_obj_t * scr)
  {
      LV_CHECK_ARG(scr != NULL, return);
-@@ -1038,6 +1057,7 @@
+@@ -1038,6 +1057,7 @@ void lv_screen_load_anim(lv_obj_t * scr, lv_screen_load_anim_t anim_type, uint32
      lv_anim_start(&a_new);
      if(act_scr) lv_anim_start(&a_old);
  }
@@ -193,7 +177,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
  /*---------------------
   * OTHERS
-@@ -1151,6 +1171,7 @@
+@@ -1151,6 +1171,7 @@ bool lv_display_get_matrix_rotation(lv_display_t * disp)
      return disp->matrix_rotation;
  }
  
@@ -201,7 +185,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  void lv_display_set_theme(lv_display_t * disp, lv_theme_t * th)
  {
      if(disp == NULL) {
-@@ -1175,6 +1196,7 @@
+@@ -1175,6 +1196,7 @@ void lv_display_set_theme(lv_display_t * disp, lv_theme_t * th)
          }
      }
  }
@@ -209,7 +193,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
  lv_theme_t * lv_display_get_theme(lv_display_t * disp)
  {
-@@ -1542,6 +1564,7 @@
+@@ -1542,6 +1564,7 @@ void lv_display_set_external_data(lv_display_t * disp, void * data, void (* free
   *   STATIC FUNCTIONS
   **********************/
  
@@ -217,7 +201,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  static bool old_screen_deleted(lv_load_screen_result_t res)
  {
      return res == LV_LOAD_SCREEN_RESULT_BOTH_SCREENS_DELETED || res == LV_LOAD_SCREEN_RESULT_OLD_SCREEN_DELETED;
-@@ -1550,6 +1573,7 @@
+@@ -1550,6 +1573,7 @@ static bool new_screen_deleted(lv_load_screen_result_t res)
  {
      return res == LV_LOAD_SCREEN_RESULT_BOTH_SCREENS_DELETED || res == LV_LOAD_SCREEN_RESULT_NEW_SCREEN_DELETED;
  }
@@ -225,7 +209,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
  static void update_resolution(lv_display_t * disp)
  {
-@@ -1559,6 +1583,7 @@
+@@ -1559,6 +1583,7 @@ static void update_resolution(lv_display_t * disp)
      LV_ASSERT(hor_res > 0);
      LV_ASSERT(ver_res > 0);
  
@@ -233,7 +217,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
      lv_area_t prev_coords;
      lv_obj_get_coords(disp->sys_layer, &prev_coords);
      uint32_t i;
-@@ -1579,17 +1604,21 @@
+@@ -1579,17 +1604,21 @@ static void update_resolution(lv_display_t * disp)
      lv_area_set_width(&disp->bottom_layer->coords, hor_res);
      lv_area_set_height(&disp->bottom_layer->coords, ver_res);
      lv_obj_send_event(disp->bottom_layer, LV_EVENT_SIZE_CHANGED, &prev_coords);
@@ -255,7 +239,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
  static lv_obj_tree_walk_res_t invalidate_layout_cb(lv_obj_t * obj, void * user_data)
  {
      LV_ASSERT(obj != NULL);
-@@ -1749,6 +1778,7 @@
+@@ -1749,6 +1778,7 @@ static bool is_out_anim(lv_screen_load_anim_t anim_type)
             anim_type == LV_SCREEN_LOAD_ANIM_OUT_TOP   ||
             anim_type == LV_SCREEN_LOAD_ANIM_OUT_BOTTOM;
  }
@@ -263,56 +247,9 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
  static void disp_event_cb(lv_event_t * e)
  {
---- a/src/core/lv_refr.c
-+++ b/src/core/lv_refr.c
-@@ -37,6 +37,7 @@
- /**********************
-  *  STATIC PROTOTYPES
-  **********************/
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)   /*no object walk: the port draws its own frame*/
- static void lv_refr_join_area(void);
- static void refr_invalid_areas(void);
- static void refr_sync_areas(void);
-@@ -56,6 +57,7 @@
-     static bool refr_check_obj_clip_overflow(lv_layer_t * layer, lv_obj_t * obj);
-     static void refr_obj_matrix(lv_layer_t * layer, lv_obj_t * obj);
- #endif
-+#endif
- 
- /**********************
-  *  STATIC VARIABLES
-@@ -85,6 +87,7 @@
- {
- }
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
- void lv_refr_now(lv_display_t * disp)
- {
-     lv_anim_refr_now();
-@@ -269,6 +272,7 @@
- 
-     LV_PROFILER_REFR_END;
- }
-+#endif
- 
- lv_result_t lv_inv_area(lv_display_t * disp, const lv_area_t * area_p)
- {
-@@ -366,6 +370,7 @@
-     disp_refr = disp;
- }
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
- void lv_display_refr_timer(lv_timer_t * timer)
- {
-     LV_PROFILER_REFR_BEGIN;
-@@ -1554,3 +1559,4 @@
-     LV_LOG_TRACE("end");
-     LV_PROFILER_REFR_END;
- }
-+#endif
 --- a/src/draw/lv_draw.c
 +++ b/src/draw/lv_draw.c
-@@ -144,11 +144,13 @@
+@@ -148,11 +148,13 @@ void lv_draw_finalize_task_creation(lv_layer_t * layer, lv_draw_task_t * t)
       *dispatching might remove the "main" draw task while it's still being used in the event*/
  
      if(info->task_running == false) {
@@ -326,27 +263,9 @@ Not reported upstream (display-fleet: the lv_obj removal).
  
          /*Let the draw units set their preference score*/
          t->preference_score = 100;
---- a/src/draw/lv_draw_mask.c
-+++ b/src/draw/lv_draw_mask.c
-@@ -66,6 +66,7 @@
-     lv_draw_dsc_base_t * base_dsc = t->draw_dsc;
-     base_dsc->layer = layer;
- 
-+#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
-     if(base_dsc->obj && lv_obj_is_send_draw_task_events(base_dsc->obj)) {
-         /*Disable sending LV_EVENT_DRAW_TASK_ADDED first to avoid triggering recursive
-          *event calls due draw task adds in the event*/
-@@ -73,6 +74,7 @@
-         lv_obj_send_event(dsc->base.obj, LV_EVENT_DRAW_TASK_ADDED, t);
-         lv_obj_set_send_draw_task_events(base_dsc->obj, true);
-     }
-+#endif
- 
-     lv_draw_finalize_task_creation(layer, t);
-     LV_PROFILER_DRAW_END;
 --- a/src/draw/lv_draw_label.c
 +++ b/src/draw/lv_draw_label.c
-@@ -235,7 +235,9 @@
+@@ -245,7 +245,9 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
      LV_CHECK_ARG(dsc != NULL, return);
      LV_CHECK_ARG(coords != NULL, return);
  
@@ -356,7 +275,7 @@ Not reported upstream (display-fleet: the lv_obj removal).
      const lv_font_t * font = dsc->font;
      int32_t w;
  
-@@ -254,10 +256,13 @@
+@@ -264,10 +266,13 @@ void lv_draw_label_iterate_characters(lv_draw_task_t * t, const lv_draw_label_ds
      }
      else {
          /*If EXPAND is enabled then not limit the text's width to the object's width*/
@@ -371,3 +290,67 @@ Not reported upstream (display-fleet: the lv_obj removal).
              lv_text_attributes_t attributes = {0};
  
              attributes.letter_space = dsc->letter_space;
+--- a/src/lv_init.c
++++ b/src/lv_init.c
+@@ -140,7 +140,9 @@ static inline void lv_cleanup_devices(lv_global_t * global)
+ 
+     if(global) {
+         /* cleanup indev and display */
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+         lv_ll_clear_custom(&(global->indev_ll), (void (*)(void *)) lv_indev_delete);
++#endif
+         lv_ll_clear_custom(&(global->disp_ll), (void (*)(void *)) lv_display_delete);
+     }
+ }
+@@ -201,11 +203,15 @@ void lv_init(void)
+ 
+     lv_fs_init();
+ 
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+     lv_layout_init();
++#endif
+ 
+     lv_anim_core_init();
+ 
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+     lv_group_init();
++#endif
+ 
+ #if LV_USE_FREETYPE
+     /* Since the drawing unit needs to register the freetype event,
+@@ -268,7 +274,9 @@ void lv_init(void)
+     lv_draw_sifli_epic_init();
+ #endif
+ 
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+     lv_obj_style_init();
++#endif
+ 
+     /*Initialize the screen refresh system*/
+     lv_refr_init();
+@@ -451,7 +459,9 @@ void lv_deinit(void)
+ 
+     lv_refr_deinit();
+ 
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+     lv_obj_style_deinit();
++#endif
+ 
+ #if LV_USE_UEFI
+     lv_uefi_platform_deinit();
+@@ -490,11 +500,15 @@ void lv_deinit(void)
+ 
+     lv_draw_deinit();
+ 
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+     lv_group_deinit();
++#endif
+ 
+     lv_anim_core_deinit();
+ 
++#if !(defined(LUMILANG_LV_NO_OBJECTS) && LUMILANG_LV_NO_OBJECTS)
+     lv_layout_deinit();
++#endif
+ 
+     lv_timer_core_deinit();
+ 

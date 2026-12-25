@@ -823,10 +823,6 @@ void fake_mqtt_deliver(const char *topic, const char *payload)
     deliver(MQTT_EVENT_DATA, (char *) topic, len ? (char *) payload : NULL, len, len, 0);   /* esp-mqtt: NULL data when empty */
 }
 
-/* One piece of a message too big for the client's input buffer. Real
- * esp-mqtt splits such a PUBLISH into several MQTT_EVENT_DATA events, the
- * first carrying the topic and offset 0, the rest carrying data only and a
- * rising offset, every one of them naming the same total_data_len. */
 /* The broker replaying a retained message after a subscribe or reconnect. */
 void fake_mqtt_deliver_retained(const char *topic, const char *payload)
 {
@@ -835,11 +831,18 @@ void fake_mqtt_deliver_retained(const char *topic, const char *payload)
     s_retained = false;
 }
 
-void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
-                                int total_len, int offset)
+/* One piece of a message too big for the client's input buffer. Real
+ * esp-mqtt splits such a PUBLISH into several MQTT_EVENT_DATA events, the
+ * first carrying the topic and offset 0, the rest carrying data only and a
+ * rising offset, every one of them naming the same total_data_len. */
+void fake_mqtt_deliver_bytes(const char *topic, const void *piece, int length, int total_len, int offset)
 {
-    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) piece,
-            piece ? (int) strlen(piece) : 0, total_len, offset);
+    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) piece, length, total_len, offset);
+}
+
+void fake_mqtt_deliver_fragment(const char *topic, const char *piece, int total_len, int offset)
+{
+    fake_mqtt_deliver_bytes(topic, piece, piece ? (int) strlen(piece) : 0, total_len, offset);
 }
 
 /* mbedTLS, as far as mqtt_link.c's esp-tls hook reaches it.

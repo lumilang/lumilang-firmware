@@ -1,6 +1,6 @@
 dependencies:
   idf: ">=5.3"
-  lvgl/lvgl: "9.6.0"
+  lvgl/lvgl: "9.6.1"
   # The panel and touch drivers are components/board_io/idf_component.yml's (HW-64).
   # Both were ESP-IDF components until 6.0 moved them to the registry
   # (docs/en/migration-guides/release-6.x/6.0/protocols.rst). Same headers,

@@ -12,8 +12,7 @@
 #define TAG builtin_doc_tag   /* each panel file names its own TAG */
 #include "../main/builtin_doc.c"
 #undef TAG
-#include "lumibundle.c"
-#include "lumibundle_host.c"
+#include "lumibundle.h"
 
 static const char *const LAYER_NAMES[] = {"sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps"};
 

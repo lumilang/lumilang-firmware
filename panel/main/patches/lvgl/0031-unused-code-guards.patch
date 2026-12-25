@@ -12,9 +12,382 @@ PREMUL_DEST, A8_DEST: a blend into an ARGB8888 premultiplied or an A8 layer is e
 IMAGE_CACHE: the image and header caches (size 0, storing nothing) keep only lv_image_cache_drop's draw-unit event; LumiLang's cache is the one that stores.
 Not reported upstream (display-fleet: LVGL flash).
 
+--- a/src/draw/lv_draw_image.c
++++ b/src/draw/lv_draw_image.c
+@@ -289,6 +289,13 @@ void lv_draw_image_tiled_helper(lv_draw_task_t * t, const lv_draw_image_dsc_t *
+                                 const lv_area_t * coords, lv_draw_image_core_cb draw_core_cb,
+                                 const lv_image_decoder_args_t * decoder_args)
+ {
++#if defined(LUMILANG_LV_NO_TILED_IMAGE) && LUMILANG_LV_NO_TILED_IMAGE
++    /*A tiled image is decoded in pieces, which this build does not carry*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(false, "a tiled image was drawn in a build without them (LUMILANG_LV_NO_TILED_IMAGE)");
++#endif
++    return;
++#endif
+     if(draw_core_cb == NULL) {
+         LV_LOG_WARN("draw_core_cb is NULL");
+         return;
+--- a/src/draw/sw/blend/lv_draw_sw_blend.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend.c
+@@ -38,6 +38,15 @@
+ #endif
+ #if LV_USE_DRAW_SW
+ 
++/*LumiLang: LumiLang draws into RGB565 (or RGB565 swapped, L8) and into ARGB8888 layers, and a picture is never blended
++ *into an ARGB8888 layer or a premultiplied or A8 destination. Each LUMILANG_LV_NO_ flag empties that arm of the dispatch, so
++ *nothing references the blender and the linker drops it; a host build with LUMILANG_LV_GUARD_TRAP asserts if one is reached.*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++#define LUMILANG_LV_DEST_GUARDED(kind) LV_ASSERT_MSG(false, "a destination this build cut was drawn (LUMILANG_LV_NO_" #kind ")")
++#else
++#define LUMILANG_LV_DEST_GUARDED(kind)
++#endif
++
+ /*********************
+  *      DEFINES
+  *********************/
+@@ -204,12 +213,20 @@ static inline void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color(lv_color_format_
+ #endif
+ #if LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
+         case LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED:
++#if defined(LUMILANG_LV_NO_PREMUL_DEST) && LUMILANG_LV_NO_PREMUL_DEST
++            LUMILANG_LV_DEST_GUARDED(PREMUL_DEST);
++#else
+             lv_draw_sw_blend_color_to_argb8888_premultiplied(fill_dsc);
++#endif
+             break;
+ #endif
+ #if LV_DRAW_SW_SUPPORT_A8
+         case LV_COLOR_FORMAT_A8:
++#if defined(LUMILANG_LV_NO_A8_DEST) && LUMILANG_LV_NO_A8_DEST
++            LUMILANG_LV_DEST_GUARDED(A8_DEST);
++#else
+             lv_draw_sw_blend_color_to_a8(fill_dsc);
++#endif
+             break;
+ #endif
+ #if LV_DRAW_SW_SUPPORT_L8
+@@ -264,12 +281,20 @@ static inline void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_image(lv_color_format_
+ #endif
+ #if LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
+         case LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED:
++#if defined(LUMILANG_LV_NO_PREMUL_DEST) && LUMILANG_LV_NO_PREMUL_DEST
++            LUMILANG_LV_DEST_GUARDED(PREMUL_DEST);
++#else
+             lv_draw_sw_blend_image_to_argb8888_premultiplied(image_dsc);
++#endif
+             break;
+ #endif
+ #if LV_DRAW_SW_SUPPORT_A8
+         case LV_COLOR_FORMAT_A8:
++#if defined(LUMILANG_LV_NO_A8_DEST) && LUMILANG_LV_NO_A8_DEST
++            LUMILANG_LV_DEST_GUARDED(A8_DEST);
++#else
+             lv_draw_sw_blend_image_to_a8(image_dsc);
++#endif
+             break;
+ #endif
+ #if LV_DRAW_SW_SUPPORT_L8
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888.c
+@@ -14,6 +14,24 @@
+ #include "lv_draw_sw_blend_private.h"
+ 
+ 
++/*LumiLang: LumiLang draws every blend with LV_BLEND_MODE_NORMAL. LUMILANG_LV_NO_BLEND_MODES keeps only that path, so the
++ *additive, subtractive, multiply and difference arms are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if
++ *one is asked for.*/
++#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
++#if defined(LUMILANG_LV_GUARD_TRAP)
++static inline int lumilang_blend_normal(lv_blend_mode_t mode)
++{
++    LV_ASSERT_MSG(mode == LV_BLEND_MODE_NORMAL, "a blend mode this build cut was drawn (LUMILANG_LV_NO_BLEND_MODES)");
++    return 1;
++}
++#define LUMILANG_BLEND_IS_NORMAL(dsc) lumilang_blend_normal((dsc)->blend_mode)
++#else
++#define LUMILANG_BLEND_IS_NORMAL(dsc) (1)
++#endif
++#else
++#define LUMILANG_BLEND_IS_NORMAL(dsc) ((dsc)->blend_mode == LV_BLEND_MODE_NORMAL)
++#endif
++
+ /*********************
+  *      DEFINES
+  *********************/
+@@ -470,7 +488,7 @@ static void LV_ATTRIBUTE_FAST_MEM i1_image_blend(lv_draw_sw_blend_image_dsc_t *
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_I1_BLEND_NORMAL_TO_ARGB8888(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -563,7 +581,7 @@ static void LV_ATTRIBUTE_FAST_MEM al88_image_blend(lv_draw_sw_blend_image_dsc_t
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_AL88_BLEND_NORMAL_TO_ARGB8888(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -659,7 +677,7 @@ static void LV_ATTRIBUTE_FAST_MEM l8_image_blend(lv_draw_sw_blend_image_dsc_t *
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_L8_BLEND_NORMAL_TO_ARGB8888(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -823,7 +841,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb565_image_blend(lv_draw_sw_blend_image_dsc_
+ 
+     LV_UNUSED(color_argb);
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL) {
+             lv_result_t accelerated;
+             if(opa >= LV_OPA_MAX) {
+@@ -930,7 +948,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb565_swapped_image_blend(lv_draw_sw_blend_im
+     uint16_t raw;
+     lv_color16_t px;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL) {
+             lv_result_t accelerated;
+             if(opa >= LV_OPA_MAX) {
+@@ -1057,7 +1075,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb888_image_blend(lv_draw_sw_blend_image_dsc_
+ 
+     LV_UNUSED(color_argb);
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         /*Special case*/
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_ARGB8888(dsc, src_px_size)) {
+@@ -1171,7 +1189,7 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_image_blend(lv_draw_sw_blend_image_ds
+     int32_t x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_ARGB8888(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -1328,7 +1346,7 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_premultiplied_image_blend(lv_draw_sw_
+     int32_t y;
+ 
+     /* Process the normal blend mode (for premultiplied alpha) */
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_ARGB8888(dsc)) {
+                 for(y = 0; y < h; y++) {
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
+@@ -13,6 +13,24 @@
+ 
+ #include "lv_draw_sw_blend_private.h"
+ 
++/*LumiLang: LumiLang draws every blend with LV_BLEND_MODE_NORMAL. LUMILANG_LV_NO_BLEND_MODES keeps only that path, so the
++ *additive, subtractive, multiply and difference arms are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if
++ *one is asked for.*/
++#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
++#if defined(LUMILANG_LV_GUARD_TRAP)
++static inline int lumilang_blend_normal(lv_blend_mode_t mode)
++{
++    LV_ASSERT_MSG(mode == LV_BLEND_MODE_NORMAL, "a blend mode this build cut was drawn (LUMILANG_LV_NO_BLEND_MODES)");
++    return 1;
++}
++#define LUMILANG_BLEND_IS_NORMAL(dsc) lumilang_blend_normal((dsc)->blend_mode)
++#else
++#define LUMILANG_BLEND_IS_NORMAL(dsc) (1)
++#endif
++#else
++#define LUMILANG_BLEND_IS_NORMAL(dsc) ((dsc)->blend_mode == LV_BLEND_MODE_NORMAL)
++#endif
++
+ /*********************
+  *      DEFINES
+  *********************/
+@@ -530,7 +548,7 @@ static void LV_ATTRIBUTE_FAST_MEM i1_image_blend(lv_draw_sw_blend_image_dsc_t *
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_I1_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -656,7 +674,7 @@ static void LV_ATTRIBUTE_FAST_MEM al88_image_blend(lv_draw_sw_blend_image_dsc_t
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_AL88_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -787,7 +805,7 @@ static void LV_ATTRIBUTE_FAST_MEM l8_image_blend(lv_draw_sw_blend_image_dsc_t *
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_L8_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -910,7 +928,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb565_image_blend(lv_draw_sw_blend_image_dsc_
+     int32_t x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 uint32_t line_in_bytes = w * 2;
+@@ -1064,7 +1082,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb565_swapped_image_blend(lv_draw_sw_blend_im
+     int32_t x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_SWAPPED_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 uint32_t line_in_bytes = w * 2;
+@@ -1189,7 +1207,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb888_image_blend(lv_draw_sw_blend_image_dsc_
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_RGB565(dsc, src_px_size)) {
+                 for(y = 0; y < h; y++) {
+@@ -1312,7 +1330,7 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_image_blend(lv_draw_sw_blend_image_ds
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -1462,7 +1480,7 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_premultiplied_image_blend(lv_draw_sw_
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_RGB565(dsc)) {
+                 for(y = 0; y < h; y++) {
+--- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
+@@ -14,6 +14,24 @@
+ #include "lv_draw_sw_blend_private.h"
+ 
+ 
++/*LumiLang: LumiLang draws every blend with LV_BLEND_MODE_NORMAL. LUMILANG_LV_NO_BLEND_MODES keeps only that path, so the
++ *additive, subtractive, multiply and difference arms are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if
++ *one is asked for.*/
++#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
++#if defined(LUMILANG_LV_GUARD_TRAP)
++static inline int lumilang_blend_normal(lv_blend_mode_t mode)
++{
++    LV_ASSERT_MSG(mode == LV_BLEND_MODE_NORMAL, "a blend mode this build cut was drawn (LUMILANG_LV_NO_BLEND_MODES)");
++    return 1;
++}
++#define LUMILANG_BLEND_IS_NORMAL(dsc) lumilang_blend_normal((dsc)->blend_mode)
++#else
++#define LUMILANG_BLEND_IS_NORMAL(dsc) (1)
++#endif
++#else
++#define LUMILANG_BLEND_IS_NORMAL(dsc) ((dsc)->blend_mode == LV_BLEND_MODE_NORMAL)
++#endif
++
+ /*********************
+  *      DEFINES
+  *********************/
+@@ -536,7 +554,7 @@ static void LV_ATTRIBUTE_FAST_MEM i1_image_blend(lv_draw_sw_blend_image_dsc_t *
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_I1_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -662,7 +680,7 @@ static void LV_ATTRIBUTE_FAST_MEM al88_image_blend(lv_draw_sw_blend_image_dsc_t
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_AL88_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -802,7 +820,7 @@ static void LV_ATTRIBUTE_FAST_MEM l8_image_blend(lv_draw_sw_blend_image_dsc_t *
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_L8_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -933,7 +951,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb565_image_blend(lv_draw_sw_blend_image_dsc_
+     int32_t x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 uint32_t line_in_bytes = w * 2;
+@@ -1098,7 +1116,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb565_swapped_image_blend(lv_draw_sw_blend_im
+     int32_t x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_SWAPPED_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 uint32_t line_in_bytes = w * 2;
+@@ -1228,7 +1246,7 @@ static void LV_ATTRIBUTE_FAST_MEM rgb888_image_blend(lv_draw_sw_blend_image_dsc_
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc, src_px_size)) {
+                 for(y = 0; y < h; y++) {
+@@ -1358,7 +1376,7 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_image_blend(lv_draw_sw_blend_image_ds
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 for(y = 0; y < h; y++) {
+@@ -1520,7 +1538,7 @@ static void LV_ATTRIBUTE_FAST_MEM argb8888_premultiplied_image_blend(lv_draw_sw_
+     int32_t src_x;
+     int32_t y;
+ 
+-    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
++    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
+         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
+             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
+                 for(y = 0; y < h; y++) {
 --- a/src/draw/sw/lv_draw_sw.c
 +++ b/src/draw/sw/lv_draw_sw.c
-@@ -409,6 +409,12 @@
+@@ -407,6 +407,12 @@ static int32_t wait_for_finish(lv_draw_unit_t * draw_unit)
      return 0;
  }
  #endif
@@ -27,7 +400,7 @@ Not reported upstream (display-fleet: LVGL flash).
  static void execute_drawing(lv_draw_task_t * t)
  {
      LV_PROFILER_DRAW_BEGIN;
-@@ -421,7 +427,11 @@
+@@ -419,7 +425,11 @@ static void execute_drawing(lv_draw_task_t * t)
              lv_draw_sw_border(t, t->draw_dsc, &t->area);
              break;
          case LV_DRAW_TASK_TYPE_BOX_SHADOW:
@@ -39,7 +412,9 @@ Not reported upstream (display-fleet: LVGL flash).
              break;
          case LV_DRAW_TASK_TYPE_LETTER:
              lv_draw_sw_letter(t, t->draw_dsc, &t->area);
-@@ -435,14 +445,30 @@
+@@ -431,16 +441,32 @@ static void execute_drawing(lv_draw_task_t * t)
+             lv_draw_sw_image(t, t->draw_dsc, &t->area);
+             break;
          case LV_DRAW_TASK_TYPE_ARC:
 +#if defined(LUMILANG_LV_NO_ARC) && LUMILANG_LV_NO_ARC
 +            LUMILANG_LV_GUARDED(ARC);
@@ -70,10 +445,40 @@ Not reported upstream (display-fleet: LVGL flash).
              break;
          case LV_DRAW_TASK_TYPE_LAYER:
              lv_draw_sw_layer(t, t->draw_dsc, &t->area);
+--- a/src/draw/sw/lv_draw_sw_fill.c
++++ b/src/draw/sw/lv_draw_sw_fill.c
+@@ -50,7 +50,15 @@ void lv_draw_sw_fill(lv_draw_task_t * t, lv_draw_fill_dsc_t * dsc, const lv_area
+     lv_area_t clipped_coords;
+     if(!lv_area_intersect(&clipped_coords, &bg_coords, &t->clip_area)) return;
+ 
++#if defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT
++    /*LumiLang: LumiLang draws every gradient itself, so this is a plain fill and the gradient code folds away*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(dsc->grad.dir == LV_GRAD_DIR_NONE, "a gradient was drawn in a build without the drawer (LUMILANG_LV_NO_GRADIENT)");
++#endif
++    const lv_grad_dir_t grad_dir = LV_GRAD_DIR_NONE;
++#else
+     lv_grad_dir_t grad_dir = dsc->grad.dir;
++#endif
+     lv_color_t bg_color    = grad_dir == LV_GRAD_DIR_NONE ? dsc->color : dsc->grad.stops[0].color;
+ 
+     lv_draw_sw_blend_dsc_t blend_dsc = {0};
+@@ -99,7 +107,11 @@ void lv_draw_sw_fill(lv_draw_task_t * t, lv_draw_fill_dsc_t * dsc, const lv_area
+     blend_dsc.opa = LV_OPA_COVER;
+ 
+     /*Get gradient if appropriate*/
++#if defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT
++    lv_draw_sw_grad_calc_t * grad = NULL;
++#else
+     lv_draw_sw_grad_calc_t * grad = lv_draw_sw_grad_get(&dsc->grad, coords_bg_w, coords_bg_h);
++#endif
+     lv_opa_t * grad_opa_map = NULL;
+     bool transp = false;
+     if(grad && grad_dir >= LV_GRAD_DIR_HOR) {
 --- a/src/draw/sw/lv_draw_sw_img.c
 +++ b/src/draw/sw/lv_draw_sw_img.c
-@@ -24,6 +24,26 @@
-     #include LV_DRAW_SW_ASM_CUSTOM_INCLUDE
+@@ -22,6 +22,26 @@
+     #include "arm2d/lv_draw_sw_helium.h"
  #endif
  
 +/*LumiLang: LumiLang sets no recolor_opa and no colorkey (a tint colours an A8 mask, through recolor alone). LUMILANG_LV_NO_RECOLOR
@@ -99,7 +504,7 @@ Not reported upstream (display-fleet: LVGL flash).
  /*********************
   *      DEFINES
   *********************/
-@@ -245,8 +265,8 @@
+@@ -243,8 +263,8 @@ static void img_draw_core(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_d
          blend_dsc.blend_area = img_coords;
          lv_draw_sw_blend(t, &blend_dsc);
      }
@@ -110,7 +515,7 @@ Not reported upstream (display-fleet: LVGL flash).
          int32_t src_h = lv_area_get_height(img_coords);
          int32_t src_w = lv_area_get_width(img_coords);
          blend_dsc.src_area = img_coords;
-@@ -266,7 +286,7 @@
+@@ -264,7 +284,7 @@ static void img_draw_core(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_d
          lv_draw_sw_blend(t, &blend_dsc);
      }
      else if(!transformed && !radius && (cf == LV_COLOR_FORMAT_L8 || cf == LV_COLOR_FORMAT_AL88) &&
@@ -119,7 +524,7 @@ Not reported upstream (display-fleet: LVGL flash).
          blend_dsc.src_area = img_coords;
          blend_dsc.src_buf = src_buf;
          blend_dsc.blend_area = img_coords;
-@@ -274,19 +294,19 @@
+@@ -272,19 +292,19 @@ static void img_draw_core(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_d
          lv_draw_sw_blend(t, &blend_dsc);
      }
      /*The simplest case just copy the pixels into the draw_buf. Blending will convert the colors if needed*/
@@ -142,7 +547,7 @@ Not reported upstream (display-fleet: LVGL flash).
          radius_only(t, draw_dsc, decoder_dsc, img_coords,  clipped_img_area);
      }
  #endif /*LV_DRAW_SW_COMPLEX*/
-@@ -475,7 +495,7 @@
+@@ -473,7 +493,7 @@ static void transform_and_recolor(lv_draw_task_t * t, const lv_draw_image_dsc_t
      blend_dsc.blend_mode = draw_dsc->blend_mode;
  
      lv_area_t mask_area, kept_area;
@@ -151,7 +556,7 @@ Not reported upstream (display-fleet: LVGL flash).
                             draw_dsc->clip_radius == 0 && draw_dsc->bitmap_mask_src == NULL ?
                             lv_draw_sw_mask_hook(draw_dsc, img_coords, decoded->data, img_stride, &mask_area) : NULL;
      if(kept) {
-@@ -498,13 +518,13 @@
+@@ -496,13 +516,13 @@ static void transform_and_recolor(lv_draw_task_t * t, const lv_draw_image_dsc_t
      int32_t blend_w = lv_area_get_width(&blend_area);
      int32_t blend_h = lv_area_get_height(&blend_area);
  
@@ -167,108 +572,9 @@ Not reported upstream (display-fleet: LVGL flash).
  
      lv_color_format_t cf_final = cf;
      /*RGB888/XRGB8888 gain an alpha channel: the transform fades the edge pixels. That alpha
---- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
-+++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
-@@ -13,6 +13,24 @@
- 
- #include "lv_draw_sw_blend_private.h"
- 
-+/*LumiLang: LumiLang draws every blend with LV_BLEND_MODE_NORMAL. LUMILANG_LV_NO_BLEND_MODES keeps only that path, so the
-+ *additive, subtractive, multiply and difference arms are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if
-+ *one is asked for.*/
-+#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
-+#if defined(LUMILANG_LV_GUARD_TRAP)
-+static inline int lumilang_blend_normal(lv_blend_mode_t mode)
-+{
-+    LV_ASSERT_MSG(mode == LV_BLEND_MODE_NORMAL, "a blend mode this build cut was drawn (LUMILANG_LV_NO_BLEND_MODES)");
-+    return 1;
-+}
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) lumilang_blend_normal((dsc)->blend_mode)
-+#else
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) (1)
-+#endif
-+#else
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) ((dsc)->blend_mode == LV_BLEND_MODE_NORMAL)
-+#endif
-+
- /*********************
-  *      DEFINES
-  *********************/
-@@ -530,7 +548,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_I1_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -656,7 +674,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_AL88_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -787,7 +805,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_L8_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -910,7 +928,7 @@
-     int32_t x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 uint32_t line_in_bytes = w * 2;
-@@ -1064,7 +1082,7 @@
-     int32_t x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_SWAPPED_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 uint32_t line_in_bytes = w * 2;
-@@ -1189,7 +1207,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_RGB565(dsc, src_px_size)) {
-                 for(y = 0; y < h; y++) {
-@@ -1312,7 +1330,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -1462,7 +1480,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_RGB565(dsc)) {
-                 for(y = 0; y < h; y++) {
 --- a/src/fs/lv_fs.c
 +++ b/src/fs/lv_fs.c
-@@ -71,6 +71,9 @@
+@@ -71,6 +71,9 @@ bool lv_fs_is_ready(char letter)
  
  lv_fs_res_t lv_fs_open(lv_fs_file_t * file_p, const char * path, lv_fs_mode_t mode)
  {
@@ -278,7 +584,7 @@ Not reported upstream (display-fleet: LVGL flash).
      LV_CHECK_ARG(file_p != NULL, return LV_FS_RES_INV_PARAM);
      LV_CHECK_ARG(path != NULL, return LV_FS_RES_INV_PARAM);
  
-@@ -159,6 +162,11 @@
+@@ -159,6 +162,11 @@ void lv_fs_make_path_from_buffer(lv_fs_path_ex_t * path, char letter, const void
  
  lv_result_t lv_fs_get_buffer_from_path(lv_fs_path_ex_t * path, void ** buffer, uint32_t * size)
  {
@@ -290,7 +596,7 @@ Not reported upstream (display-fleet: LVGL flash).
      LV_CHECK_ARG(path != NULL, return LV_RESULT_INVALID);
      LV_CHECK_ARG(buffer != NULL, return LV_RESULT_INVALID);
      LV_CHECK_ARG(size != NULL, return LV_RESULT_INVALID);
-@@ -191,6 +199,9 @@
+@@ -191,6 +199,9 @@ lv_result_t lv_fs_get_buffer_from_path(lv_fs_path_ex_t * path, void ** buffer, u
  
  lv_fs_res_t lv_fs_close(lv_fs_file_t * file_p)
  {
@@ -300,7 +606,7 @@ Not reported upstream (display-fleet: LVGL flash).
      LV_CHECK_ARG(file_p != NULL, return LV_FS_RES_INV_PARAM);
  
      if(file_p->drv == NULL) {
-@@ -225,6 +236,10 @@
+@@ -225,6 +236,10 @@ lv_fs_res_t lv_fs_close(lv_fs_file_t * file_p)
  
  lv_fs_res_t lv_fs_read(lv_fs_file_t * file_p, void * buf, uint32_t btr, uint32_t * br)
  {
@@ -311,7 +617,7 @@ Not reported upstream (display-fleet: LVGL flash).
      LV_CHECK_ARG(file_p != NULL, return LV_FS_RES_INV_PARAM);
      LV_CHECK_ARG(btr == 0 || buf != NULL, return LV_FS_RES_INV_PARAM);
  
-@@ -293,6 +308,9 @@
+@@ -293,6 +308,9 @@ lv_fs_res_t lv_fs_write(lv_fs_file_t * file_p, const void * buf, uint32_t btw, u
  
  lv_fs_res_t lv_fs_seek(lv_fs_file_t * file_p, uint32_t pos, lv_fs_whence_t whence)
  {
@@ -321,7 +627,7 @@ Not reported upstream (display-fleet: LVGL flash).
      LV_CHECK_ARG(file_p != NULL, return LV_FS_RES_INV_PARAM);
  
      if(file_p->drv == NULL) {
-@@ -628,6 +646,9 @@
+@@ -630,6 +648,9 @@ char * lv_fs_get_letters(char * buf)
  
  const char * lv_fs_get_ext(const char * fn)
  {
@@ -331,22 +637,59 @@ Not reported upstream (display-fleet: LVGL flash).
      LV_CHECK_ARG(fn != NULL, return "");
  
      size_t i;
---- a/src/draw/lv_draw_image.c
-+++ b/src/draw/lv_draw_image.c
-@@ -277,6 +277,13 @@
-                                 const lv_area_t * coords, lv_draw_image_core_cb draw_core_cb,
-                                 const lv_image_decoder_args_t * decoder_args)
+--- a/src/image/lv_bin_decoder.c
++++ b/src/image/lv_bin_decoder.c
+@@ -26,6 +26,9 @@
+ #define DECODER_NAME    "BIN"
+ 
+ #define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++#define lv_image_cache_is_enabled() (false)
++#endif
+ 
+ /**********************
+  *      TYPEDEFS
+--- a/src/image/lv_image_decoder.c
++++ b/src/image/lv_image_decoder.c
+@@ -21,6 +21,16 @@
+ #define img_cache_p (LV_GLOBAL_DEFAULT()->img_cache)
+ #define img_header_cache_p (LV_GLOBAL_DEFAULT()->img_header_cache)
+ #define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)
++/*LumiLang: the image caches are size 0 and store nothing; LUMILANG_LV_NO_IMAGE_CACHE makes the cache calls here constants, so nothing references the cache code (LumiLang's own cache, lumilang_cache.inc, is the one that stores).*/
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++#if LV_CACHE_DEF_SIZE > 0 || LV_IMAGE_HEADER_CACHE_DEF_CNT > 0
++#error "LUMILANG_LV_NO_IMAGE_CACHE: an image cache is configured on, and this flag stores nothing"
++#endif
++#define lv_image_cache_is_enabled() (false)
++#define lv_image_header_cache_is_enabled() (false)
++#define lv_image_cache_init(size) ((void)(size))
++#define lv_image_header_cache_init(count) ((void)(count))
++#endif
+ 
+ #if LV_USE_OS != LV_OS_NONE
+     #define img_decoder_info_lock_p &(LV_GLOBAL_DEFAULT()->img_decoder_info_lock)
+@@ -82,8 +92,10 @@ void lv_image_decoder_init(uint32_t image_cache_size, uint32_t image_header_coun
+  */
+ void lv_image_decoder_deinit(void)
  {
-+#if defined(LUMILANG_LV_NO_TILED_IMAGE) && LUMILANG_LV_NO_TILED_IMAGE
-+    /*A tiled image is decoded in pieces, which this build does not carry*/
-+#if defined(LUMILANG_LV_GUARD_TRAP)
-+    LV_ASSERT_MSG(false, "a tiled image was drawn in a build without them (LUMILANG_LV_NO_TILED_IMAGE)");
++#if !(defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE)
+     lv_cache_destroy(img_cache_p, NULL);
+     lv_cache_destroy(img_header_cache_p, NULL);
 +#endif
-+    return;
+ 
+     lv_mutex_delete(img_decoder_info_lock_p);
+     lv_mutex_delete(img_decoder_open_lock_p);
+@@ -299,6 +311,10 @@ lv_cache_entry_t * lv_image_decoder_add_to_cache(lv_image_decoder_t * decoder,
+                                                  lv_image_cache_data_t * search_key,
+                                                  const lv_draw_buf_t * decoded, void * user_data)
+ {
++#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
++    LV_UNUSED(decoder); LV_UNUSED(search_key); LV_UNUSED(decoded); LV_UNUSED(user_data);
++    return NULL;
 +#endif
-     if(draw_core_cb == NULL) {
-         LV_LOG_WARN("draw_core_cb is NULL");
-         return;
+     LV_PROFILER_DECODER_BEGIN;
+     lv_cache_entry_t * cache_entry = lv_cache_add(img_cache_p, search_key, NULL);
+     if(cache_entry == NULL) {
 --- a/src/misc/cache/class/lv_cache_lru_rb.c
 +++ b/src/misc/cache/class/lv_cache_lru_rb.c
 @@ -50,6 +50,120 @@
@@ -470,303 +813,15 @@ Not reported upstream (display-fleet: LVGL flash).
  /*********************
   *      DEFINES
   *********************/
-@@ -492,3 +606,5 @@
+@@ -492,3 +606,5 @@ static lv_result_t cache_iter_next_cb(void * instance, void * context, void * el
  
      return LV_RESULT_OK;
  }
 +
 +#endif /*LUMILANG_LV_NO_CACHE_STORE*/
---- a/src/draw/sw/lv_draw_sw_fill.c
-+++ b/src/draw/sw/lv_draw_sw_fill.c
-@@ -50,7 +50,15 @@
-     lv_area_t clipped_coords;
-     if(!lv_area_intersect(&clipped_coords, &bg_coords, &t->clip_area)) return;
- 
-+#if defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT
-+    /*LumiLang: LumiLang draws every gradient itself, so this is a plain fill and the gradient code folds away*/
-+#if defined(LUMILANG_LV_GUARD_TRAP)
-+    LV_ASSERT_MSG(dsc->grad.dir == LV_GRAD_DIR_NONE, "a gradient was drawn in a build without the drawer (LUMILANG_LV_NO_GRADIENT)");
-+#endif
-+    const lv_grad_dir_t grad_dir = LV_GRAD_DIR_NONE;
-+#else
-     lv_grad_dir_t grad_dir = dsc->grad.dir;
-+#endif
-     lv_color_t bg_color    = grad_dir == LV_GRAD_DIR_NONE ? dsc->color : dsc->grad.stops[0].color;
- 
-     lv_draw_sw_blend_dsc_t blend_dsc = {0};
-@@ -99,7 +107,11 @@
-     blend_dsc.opa = LV_OPA_COVER;
- 
-     /*Get gradient if appropriate*/
-+#if defined(LUMILANG_LV_NO_GRADIENT) && LUMILANG_LV_NO_GRADIENT
-+    lv_draw_sw_grad_calc_t * grad = NULL;
-+#else
-     lv_draw_sw_grad_calc_t * grad = lv_draw_sw_grad_get(&dsc->grad, coords_bg_w, coords_bg_h);
-+#endif
-     lv_opa_t * grad_opa_map = NULL;
-     bool transp = false;
-     if(grad && grad_dir >= LV_GRAD_DIR_HOR) {
---- a/src/draw/sw/blend/lv_draw_sw_blend.c
-+++ b/src/draw/sw/blend/lv_draw_sw_blend.c
-@@ -38,6 +38,15 @@
- #endif
- #if LV_USE_DRAW_SW
- 
-+/*LumiLang: LumiLang draws into RGB565 (or RGB565 swapped, L8) and into ARGB8888 layers, and a picture is never blended
-+ *into an ARGB8888 layer or a premultiplied or A8 destination. Each LUMILANG_LV_NO_ flag empties that arm of the dispatch, so
-+ *nothing references the blender and the linker drops it; a host build with LUMILANG_LV_GUARD_TRAP asserts if one is reached.*/
-+#if defined(LUMILANG_LV_GUARD_TRAP)
-+#define LUMILANG_LV_DEST_GUARDED(kind) LV_ASSERT_MSG(false, "a destination this build cut was drawn (LUMILANG_LV_NO_" #kind ")")
-+#else
-+#define LUMILANG_LV_DEST_GUARDED(kind)
-+#endif
-+
- /*********************
-  *      DEFINES
-  *********************/
-@@ -204,12 +213,20 @@
- #endif
- #if LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
-         case LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED:
-+#if defined(LUMILANG_LV_NO_PREMUL_DEST) && LUMILANG_LV_NO_PREMUL_DEST
-+            LUMILANG_LV_DEST_GUARDED(PREMUL_DEST);
-+#else
-             lv_draw_sw_blend_color_to_argb8888_premultiplied(fill_dsc);
-+#endif
-             break;
- #endif
- #if LV_DRAW_SW_SUPPORT_A8
-         case LV_COLOR_FORMAT_A8:
-+#if defined(LUMILANG_LV_NO_A8_DEST) && LUMILANG_LV_NO_A8_DEST
-+            LUMILANG_LV_DEST_GUARDED(A8_DEST);
-+#else
-             lv_draw_sw_blend_color_to_a8(fill_dsc);
-+#endif
-             break;
- #endif
- #if LV_DRAW_SW_SUPPORT_L8
-@@ -264,12 +281,20 @@
- #endif
- #if LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED
-         case LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED:
-+#if defined(LUMILANG_LV_NO_PREMUL_DEST) && LUMILANG_LV_NO_PREMUL_DEST
-+            LUMILANG_LV_DEST_GUARDED(PREMUL_DEST);
-+#else
-             lv_draw_sw_blend_image_to_argb8888_premultiplied(image_dsc);
-+#endif
-             break;
- #endif
- #if LV_DRAW_SW_SUPPORT_A8
-         case LV_COLOR_FORMAT_A8:
-+#if defined(LUMILANG_LV_NO_A8_DEST) && LUMILANG_LV_NO_A8_DEST
-+            LUMILANG_LV_DEST_GUARDED(A8_DEST);
-+#else
-             lv_draw_sw_blend_image_to_a8(image_dsc);
-+#endif
-             break;
- #endif
- #if LV_DRAW_SW_SUPPORT_L8
---- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
-+++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
-@@ -14,6 +14,24 @@
- #include "lv_draw_sw_blend_private.h"
- 
- 
-+/*LumiLang: LumiLang draws every blend with LV_BLEND_MODE_NORMAL. LUMILANG_LV_NO_BLEND_MODES keeps only that path, so the
-+ *additive, subtractive, multiply and difference arms are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if
-+ *one is asked for.*/
-+#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
-+#if defined(LUMILANG_LV_GUARD_TRAP)
-+static inline int lumilang_blend_normal(lv_blend_mode_t mode)
-+{
-+    LV_ASSERT_MSG(mode == LV_BLEND_MODE_NORMAL, "a blend mode this build cut was drawn (LUMILANG_LV_NO_BLEND_MODES)");
-+    return 1;
-+}
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) lumilang_blend_normal((dsc)->blend_mode)
-+#else
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) (1)
-+#endif
-+#else
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) ((dsc)->blend_mode == LV_BLEND_MODE_NORMAL)
-+#endif
-+
- /*********************
-  *      DEFINES
-  *********************/
-@@ -536,7 +554,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_I1_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -662,7 +680,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_AL88_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -802,7 +820,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_L8_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -933,7 +951,7 @@
-     int32_t x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 uint32_t line_in_bytes = w * 2;
-@@ -1098,7 +1116,7 @@
-     int32_t x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB565_SWAPPED_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 uint32_t line_in_bytes = w * 2;
-@@ -1228,7 +1246,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc, src_px_size)) {
-                 for(y = 0; y < h; y++) {
-@@ -1358,7 +1376,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -1520,7 +1538,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_RGB565_SWAPPED(dsc)) {
-                 for(y = 0; y < h; y++) {
---- a/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888.c
-+++ b/src/draw/sw/blend/lv_draw_sw_blend_to_argb8888.c
-@@ -14,6 +14,24 @@
- #include "lv_draw_sw_blend_private.h"
- 
- 
-+/*LumiLang: LumiLang draws every blend with LV_BLEND_MODE_NORMAL. LUMILANG_LV_NO_BLEND_MODES keeps only that path, so the
-+ *additive, subtractive, multiply and difference arms are not compiled; a host build with LUMILANG_LV_GUARD_TRAP asserts if
-+ *one is asked for.*/
-+#if defined(LUMILANG_LV_NO_BLEND_MODES) && LUMILANG_LV_NO_BLEND_MODES
-+#if defined(LUMILANG_LV_GUARD_TRAP)
-+static inline int lumilang_blend_normal(lv_blend_mode_t mode)
-+{
-+    LV_ASSERT_MSG(mode == LV_BLEND_MODE_NORMAL, "a blend mode this build cut was drawn (LUMILANG_LV_NO_BLEND_MODES)");
-+    return 1;
-+}
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) lumilang_blend_normal((dsc)->blend_mode)
-+#else
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) (1)
-+#endif
-+#else
-+#define LUMILANG_BLEND_IS_NORMAL(dsc) ((dsc)->blend_mode == LV_BLEND_MODE_NORMAL)
-+#endif
-+
- /*********************
-  *      DEFINES
-  *********************/
-@@ -470,7 +488,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_I1_BLEND_NORMAL_TO_ARGB8888(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -563,7 +581,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_AL88_BLEND_NORMAL_TO_ARGB8888(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -659,7 +677,7 @@
-     int32_t src_x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_L8_BLEND_NORMAL_TO_ARGB8888(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -823,7 +841,7 @@
- 
-     LV_UNUSED(color_argb);
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL) {
-             lv_result_t accelerated;
-             if(opa >= LV_OPA_MAX) {
-@@ -930,7 +948,7 @@
-     uint16_t raw;
-     lv_color16_t px;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL) {
-             lv_result_t accelerated;
-             if(opa >= LV_OPA_MAX) {
-@@ -1057,7 +1075,7 @@
- 
-     LV_UNUSED(color_argb);
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         /*Special case*/
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_ARGB8888(dsc, src_px_size)) {
-@@ -1171,7 +1189,7 @@
-     int32_t x;
-     int32_t y;
- 
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_BLEND_NORMAL_TO_ARGB8888(dsc)) {
-                 for(y = 0; y < h; y++) {
-@@ -1328,7 +1346,7 @@
-     int32_t y;
- 
-     /* Process the normal blend mode (for premultiplied alpha) */
--    if(dsc->blend_mode == LV_BLEND_MODE_NORMAL) {
-+    if(LUMILANG_BLEND_IS_NORMAL(dsc)) {
-         if(mask_buf == NULL && opa >= LV_OPA_MAX) {
-             if(LV_RESULT_INVALID == LV_DRAW_SW_ARGB8888_PREMULTIPLIED_BLEND_NORMAL_TO_ARGB8888(dsc)) {
-                 for(y = 0; y < h; y++) {
 --- a/src/misc/cache/instance/lv_image_cache.c
 +++ b/src/misc/cache/instance/lv_image_cache.c
-@@ -53,6 +53,12 @@
+@@ -53,6 +53,12 @@ static void iter_inspect_cb(void * elem);
   *   GLOBAL FUNCTIONS
   **********************/
  
@@ -779,14 +834,14 @@ Not reported upstream (display-fleet: LVGL flash).
  lv_result_t lv_image_cache_init(uint32_t size)
  {
      if(img_cache_p != NULL) {
-@@ -193,3 +199,4 @@
+@@ -193,3 +199,4 @@ static void iter_inspect_cb(void * elem)
              break;
      }
  }
 +#endif
 --- a/src/misc/cache/instance/lv_image_header_cache.c
 +++ b/src/misc/cache/instance/lv_image_header_cache.c
-@@ -51,6 +51,7 @@
+@@ -51,6 +51,7 @@ static void iter_inspect_cb(void * elem);
   *   GLOBAL FUNCTIONS
   **********************/
  
@@ -794,61 +849,8 @@ Not reported upstream (display-fleet: LVGL flash).
  lv_result_t lv_image_header_cache_init(uint32_t count)
  {
      if(img_header_cache_p != NULL) {
-@@ -178,3 +179,4 @@
+@@ -178,3 +179,4 @@ static void iter_inspect_cb(void * elem)
              break;
      }
  }
 +#endif
---- a/src/image/lv_image_decoder.c
-+++ b/src/image/lv_image_decoder.c
-@@ -21,6 +21,16 @@
- #define img_cache_p (LV_GLOBAL_DEFAULT()->img_cache)
- #define img_header_cache_p (LV_GLOBAL_DEFAULT()->img_header_cache)
- #define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)
-+/*LumiLang: the image caches are size 0 and store nothing; LUMILANG_LV_NO_IMAGE_CACHE makes the cache calls here constants, so nothing references the cache code (LumiLang's own cache, lumilang_cache.inc, is the one that stores).*/
-+#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
-+#if LV_CACHE_DEF_SIZE > 0 || LV_IMAGE_HEADER_CACHE_DEF_CNT > 0
-+#error "LUMILANG_LV_NO_IMAGE_CACHE: an image cache is configured on, and this flag stores nothing"
-+#endif
-+#define lv_image_cache_is_enabled() (false)
-+#define lv_image_header_cache_is_enabled() (false)
-+#define lv_image_cache_init(size) ((void)(size))
-+#define lv_image_header_cache_init(count) ((void)(count))
-+#endif
- 
- #if LV_USE_OS != LV_OS_NONE
-     #define img_decoder_info_lock_p &(LV_GLOBAL_DEFAULT()->img_decoder_info_lock)
-@@ -82,8 +92,10 @@
-  */
- void lv_image_decoder_deinit(void)
- {
-+#if !(defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE)
-     lv_cache_destroy(img_cache_p, NULL);
-     lv_cache_destroy(img_header_cache_p, NULL);
-+#endif
- 
-     lv_mutex_delete(img_decoder_info_lock_p);
-     lv_mutex_delete(img_decoder_open_lock_p);
-@@ -299,6 +311,10 @@
-                                                  lv_image_cache_data_t * search_key,
-                                                  const lv_draw_buf_t * decoded, void * user_data)
- {
-+#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
-+    LV_UNUSED(decoder); LV_UNUSED(search_key); LV_UNUSED(decoded); LV_UNUSED(user_data);
-+    return NULL;
-+#endif
-     LV_PROFILER_DECODER_BEGIN;
-     lv_cache_entry_t * cache_entry = lv_cache_add(img_cache_p, search_key, NULL);
-     if(cache_entry == NULL) {
---- a/src/image/lv_bin_decoder.c
-+++ b/src/image/lv_bin_decoder.c
-@@ -26,6 +26,9 @@
- #define DECODER_NAME    "BIN"
- 
- #define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)
-+#if defined(LUMILANG_LV_NO_IMAGE_CACHE) && LUMILANG_LV_NO_IMAGE_CACHE
-+#define lv_image_cache_is_enabled() (false)
-+#endif
- 
- /**********************
-  *      TYPEDEFS

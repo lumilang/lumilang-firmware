@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry, both ports, `ble`, `bundle` and `python-net`
+"""Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry, both ports, `ble`, `bundle`, `doc_bundle` and `python-net`
 (only beside `python`) for any list length.
 
     python3 panel/test/test_control_announce.py [path to a ctrl_channel.c]    build and run (default: the panel's)
@@ -27,13 +27,14 @@ import harness  # noqa: E402  - for CC only
 
 CUT = re.compile(r"__attribute__\(\(weak\)\) int panel_ports_count.*?const char \*ctrl_caps\(void\)\n\{.*?\n\}\n", re.S)
 CAPS_HEADER = ROOT / "lumilang" / "engine" / "lumilang_caps.h"
+UNSERVED = re.findall(r'"([a-z0-9_]+)"', re.search(r"unserved\[\] = \{([^}]*)\}", (ROOT / "panel" / "main" / "ctrl_channel.c").read_text())[1])
 
 
 def lists():
     """The LumiLang lists the images carry, and one past the longest, as arrays of names."""
     built = [json.loads(match.group(1).encode().decode("unicode_escape")) for match in
              re.finditer(r'#define LUMILANG_CAPS\w* "(.*)"', CAPS_HEADER.read_text())]
-    return [[], ["drag"], *built, built[-1] + ["z" * 40]]
+    return [[], ["drag"], [UNSERVED[0]], ["drag", UNSERVED[0]], *built, built[-1] + ["z" * 40]]
 
 
 def misses(scratch, ble, python, bundle):
@@ -49,7 +50,7 @@ def misses(scratch, ble, python, bundle):
         for ports, extra in (("iu", ["i2c", "uart"]), ("i", ["i2c"]), ("u", ["uart"]), ("", [])):
             sent = json.dumps(names, separators=(",", ":"))
             got = subprocess.run([str(binary), sent, ports], capture_output=True, text=True, check=True).stdout.strip()
-            if json.loads(got) != names + extra + ble + bundle + network:
+            if json.loads(got) != [name for name in names if name not in UNSERVED] + extra + ble + bundle + network:
                 fails += 1
                 print(f"FAIL {len(sent)} B list, ports '{ports}', ble {bool(ble)}, python {python}, bundle {bool(bundle)}: "
                       f"announce {len(got)} B is {got[-60:]}")
@@ -65,7 +66,7 @@ def main():
     scratch = Path(tempfile.mkdtemp(prefix="ctrl_caps-"))
     (scratch / "cut_announce.inc").write_text(cut.group(0))
     fails = sum(misses(scratch, ble, python, bundle) for ble in ([], ["ble"]) for python in (False, True)
-                for bundle in ([], ["bundle"]))
+                for bundle in ([], ["bundle", "doc_bundle"]))
     print(f"test_control_announce: {fails} failures")
     return 1 if fails else 0
 

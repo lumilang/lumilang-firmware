@@ -286,7 +286,7 @@ def profile_host(args):
         compile_command = ["cc", "-Os", "-g", "-I", str(panel / "main"), "-I", str(panel / "components" / "plug" / "include"),
                            "-I", str(ROOT / "lumilang" / "include"), "-I", str(engine), "-I", str(engine / "generated"),
                            "-I", str(ROOT / "plugin" / "host" / "shim"), "-I", lwjson[0], "-o", str(binary), str(HOST),
-                           str(panel / "main" / "plug_doc.c"), str(engine / "luminode.c"), str(harness.lwjson_source()), str(engine / "luminode_merge.c"),
+                           str(panel / "main" / "plug_doc.c"), str(engine / "luminode.c"), str(harness.lwjson_source()), str(engine / "luminode_merge.c"), str(engine / "lumibundle.c"), str(ROOT / "lumilang" / "ports" / "host" / "lumibundle_host.c"),
                            str(engine / "generated" / "lumilang_words.c"), str(engine / "generated" / "lumilang_value.c"),
                            str(ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c")]
         subprocess.run(compile_command, check=True)

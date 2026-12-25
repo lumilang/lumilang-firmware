@@ -8,10 +8,11 @@ Not reported upstream (display-fleet: one implementation a job).
 
 --- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
 +++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
-@@ -259,22 +259,6 @@
+@@ -258,22 +258,6 @@ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * b
+         }                                                                       \
      } while(0)
  
- /**
+-/**
 - * One pixel of the opacity only fill, through the cache: a repeat costs a compare, and the
 - * result is kept as the pair so the paired loop can store it in one go.
 - * A macro because -Os doesn't inline helpers, and this runs on every pixel.
@@ -27,11 +28,10 @@ Not reported upstream (display-fleet: one implementation a job).
 -        (dest_px) = (uint16_t)last_res32_color;                         \
 -    } while(0)
 -
--/**
+ /**
   * Fill an area with a color.
   * Supports normal fill, fill with opacity, fill with mask, and fill with mask and opacity.
-  * dest_buf and color have native color depth. (RGB565, RGB888, XRGB8888)
-@@ -282,6 +266,10 @@
+@@ -282,6 +266,10 @@ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * b
   * @param dsc            the fill descriptor holding the destination buffer, area and
   *                       stride, the fill color, the opacity and the optional mask
   */
@@ -42,7 +42,7 @@ Not reported upstream (display-fleet: one implementation a job).
  void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color_to_rgb565(lv_draw_sw_blend_fill_dsc_t * dsc)
  {
      int32_t w = dsc->dest_w;
-@@ -311,79 +299,14 @@
+@@ -311,79 +299,14 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color_to_rgb565(lv_draw_sw_blend_fil
      uint32_t fg_prep = LV_COLOR_MIX_16_PREPARE(color16);
      LV_UNUSED(fg_prep);
  
@@ -131,7 +131,7 @@ Not reported upstream (display-fleet: one implementation a job).
      else if(mask && opa >= LV_OPA_MAX) {
 --- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
 +++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c
-@@ -83,6 +83,9 @@
+@@ -83,6 +83,9 @@ static inline uint16_t /* LV_ATTRIBUTE_FAST_MEM */ l8_to_rgb565(const uint8_t c1
  uint16_t lv_color_8_16_mix(const uint8_t c1, uint16_t c2, uint8_t mix);
  uint16_t lv_color_24_16_mix(const uint8_t * c1, uint16_t c2, uint8_t mix);
  uint16_t lv_color_24_16_mix_premult(const uint8_t * c1, uint16_t c2, uint8_t mix);
@@ -141,10 +141,11 @@ Not reported upstream (display-fleet: one implementation a job).
  
  static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * buf, uint32_t stride);
  
-@@ -262,29 +265,6 @@
+@@ -261,29 +264,6 @@ static inline void * /* LV_ATTRIBUTE_FAST_MEM */ drawbuf_next_row(const void * b
+         }                                                                        \
      } while(0)
  
- /**
+-/**
 - * Mix the fill color into one destination pixel, swapping on the way in and out.
 - * A macro because -Os doesn't inline helpers, and this runs on every pixel.
 - */
@@ -167,11 +168,10 @@ Not reported upstream (display-fleet: one implementation a job).
 -        (dest_px) = (uint16_t)last_res32_color;                          \
 -    } while(0)
 -
--/**
+ /**
   * Fill an area with a color.
   * Supports normal fill, fill with opacity, fill with mask, and fill with mask and opacity.
-  * dest_buf and color have native color depth. (RGB565, RGB888, XRGB8888)
-@@ -323,80 +303,14 @@
+@@ -323,80 +303,14 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color_to_rgb565_swapped(lv_draw_sw_b
      uint32_t fg_prep = LV_COLOR_MIX_16_PREPARE(color16);
      LV_UNUSED(fg_prep);
  

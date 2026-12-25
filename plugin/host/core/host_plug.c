@@ -4,6 +4,8 @@
  * supplied here by something that remembers instead of drawing.
  */
 #include "hostplug.h"
+#include "lumibundle.h"
+#include "plug_bundle.h"
 #include "lumilang_json.h"
 #include "plug_doc.h"
 
@@ -125,13 +127,35 @@ static bool text_feed(plug_doc_reader_t *r, const char *p, size_t n)
     return plug_doc_luminode_ops.feed(r->core, p, n);
 }
 
+/* A document sent as a bundle (FMT-34), the core having read it: the text it decodes to, as the device's tree holds. */
+static void text_unbundle(plug_doc_reader_t *r)
+{
+    lumibundle_t bundle;
+    lumibundle_entry_t entry;
+    if (!plug_bundle_is(r->text, r->len)
+        || lumibundle_open(&bundle, r->text, r->len, lumibundle_port_ops(), NULL) != LUMIBUNDLE_OK || !lumibundle_entry(&bundle, 0, &entry)) return;
+    char *text = malloc(entry.raw_len + 1);
+    if (!text || lumibundle_read(&bundle, 0, text, entry.raw_len, NULL) != LUMIBUNDLE_OK) {
+        free(text);
+        return;
+    }
+    text[entry.raw_len] = '\0';
+    free(r->text);
+    r->text = text;
+    r->len = entry.raw_len;
+}
+
 static plug_doc_t *text_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 {
     plug_doc_t *tree = plug_doc_luminode_ops.end(r->core, err);
     plug_doc_t *d = tree ? malloc(sizeof *d) : NULL;
     if (tree) plug_doc_luminode_ops.free_doc(tree);
-    if (d) *d = (plug_doc_t) { r->text, r->len };
-    else free(r->text);
+    if (d) {
+        text_unbundle(r);
+        *d = (plug_doc_t) { r->text, r->len };
+    } else {
+        free(r->text);
+    }
     free(r);
     return d;
 }
@@ -451,6 +475,11 @@ void hp_eq_int(long got, long want, const char *what)
     if (got == want) return;
     s_fails++;
     printf("  FAIL  %s: want %ld, got %ld\n", what, want, got);
+}
+
+void hp_sha256(const void *bytes, size_t length, uint8_t digest[32])
+{
+    lumibundle_port_ops()->sha256(bytes, length, digest);
 }
 
 /* @req LAB-18 */

@@ -1,8 +1,9 @@
 /* A node's `hit` shape through render.wasm's resident instance: real touch samples through LumiLang's press path.
  * A star and a U as unions of convex pieces are touchable everywhere inside and nowhere in a notch; a circle is round in
  * a wide box; a thousand random taps agree with a reference that never sees the pieces; a stroke across a seam, a press
- * on a seam pixel and a press in one piece with the release in another are one tap or one drag; a drag leaves the shape
- * through the U's notch and comes back, and a shaped node's refusals are logged. @req UI-88
+ * on a seam pixel and a press in one piece with the release in another are one tap (under the 2 mm slop) or one drag; a
+ * press leaves the shape through the U's notch and comes back as it would a rectangle, and a shaped node's refusals are
+ * logged. @req UI-88
  *
  *   node panel/test/test_hit_shape.mjs [render.wasm]
  */
@@ -120,12 +121,13 @@ async function seams() {
     if (y >= 0 && y < g.h && tapAt(p, g.x + x, g.y + y) !== "diag.tap") dead.push(`${x},${y}`);
   }
   check(dead.length === 0, `every pixel on the diagonal cut of a square, and beside it, fires (${dead.slice(0, 4)})`);
-  /* one tap, not two, when the stroke starts in one piece and ends in the other */
-  const y = h.y + 20, a = `${h.x + 10},${y}`, b = `${h.x + 90},${y}`;
-  const t = verbs([p.frame(40, `${a},1`), p.frame(40, `${h.x + 40},${y},1`), p.frame(40, `${h.x + 60},${y},1`), p.frame(40, `${b},1`), p.frame(100, `${b},0`)]);
-  check(t === "halves.tap", `a press in one half, a walk over the seam and a release in the other is one tap (${t})`);
-  const s = verbs([p.frame(40, `${h.x + 50},${y},1`), p.frame(100, `${h.x + 50},${y},0`)]);
-  check(s === "halves.tap", `a press on the seam pixel is one tap (${s})`);
+  /* 8 px stays under the 2 mm (12 px at 150 dpi) past which a stroke is no tap (UI-197) */
+  const y = h.y + 20, pressAt = `${h.x + 46},${y}`, releaseAt = `${h.x + 54},${y}`;
+  const walk = verbs([p.frame(40, `${pressAt},1`), p.frame(40, `${h.x + 48},${y},1`), p.frame(40, `${h.x + 52},${y},1`), p.frame(40, `${releaseAt},1`),
+    p.frame(100, `${releaseAt},0`)]);
+  check(walk === "halves.tap", `a press in one half, a short walk over the seam and a release in the other is one tap (${walk})`);
+  const onSeam = verbs([p.frame(40, `${h.x + 50},${y},1`), p.frame(100, `${h.x + 50},${y},0`)]);
+  check(onSeam === "halves.tap", `a press on the seam pixel is one tap (${onSeam})`);
 }
 
 /* A hold is the node's too: the finger walks over the seam while the press is held, and one hold reports. */
@@ -208,8 +210,10 @@ async function leaving() {
   const viaNotch = stroke(u, [[10, 20], [30, 20], [50, 20], [70, 20], [90, 20]]);
   const viaOutside = stroke(r, [[10, 20], [-20, 20], [-20, 60], [30, 60], [90, 20]]);
   check(viaNotch.replace(/^ut/, "x") === viaOutside.replace(/^rt/, "x"), `leaving a U through its notch and coming back ends as leaving a rectangle and coming back does ("${viaNotch}" vs "${viaOutside}")`);
-  const same = stroke(u, [[10, 20], [20, 40], [10, 80], [50, 90], [90, 80], [90, 20]]);
-  check(same === "ut.tap", `a stroke that stays inside the U from arm to arm is one tap (${same})`);
+  const back = stroke(u, [[26, 20], [34, 20], [26, 20]]), backRect = stroke(r, [[4, 20], [-4, 20], [4, 20]]);
+  check(back.replace(/^ut/, "x") === backRect.replace(/^rt/, "x"), `a short slip into the notch and back ends as a short slip off a rectangle and back does ("${back}" vs "${backRect}")`);
+  const same = stroke(u, [[15, 46], [15, 50], [15, 54]]);
+  check(same === "ut.tap", `a short stroke inside the U from its arm into its base is one tap (${same})`);
 }
 
 /* A shaped node takes no grab pad: a 4 mm key is caught 1 mm outside its box, a 4 mm shaped one is not. */

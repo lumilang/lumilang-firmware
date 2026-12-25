@@ -8,7 +8,7 @@ Not reported upstream (display-fleet: paint micro-optimisation, 2026-10-22).
 
 --- a/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
 +++ b/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c
-@@ -426,16 +426,31 @@
+@@ -426,16 +426,31 @@ void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color_to_rgb565(lv_draw_sw_blend_fil
      /*Masked with opacity*/
      else if(mask && opa < LV_OPA_MAX) {
          if(LV_RESULT_INVALID == LV_DRAW_SW_COLOR_BLEND_TO_RGB565_MIX_MASK_OPA(dsc)) {

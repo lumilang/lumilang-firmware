@@ -14,7 +14,7 @@ the row loop. Not reported upstream (display-fleet: a stretched glow's first dra
 
 --- a/src/draw/sw/lv_draw_sw_transform.c
 +++ b/src/draw/sw/lv_draw_sw_transform.c
-@@ -106,6 +106,8 @@
+@@ -162,6 +162,8 @@ static void transform_rgb565a8_swapped(const uint8_t * src, int32_t src_w, int32
  #endif
  
  #if LV_DRAW_SW_SUPPORT_A8
@@ -23,7 +23,7 @@ the row loop. Not reported upstream (display-fleet: a stretched glow's first dra
  static void transform_a8(const uint8_t * src, int32_t src_w, int32_t src_h, int32_t src_stride,
                           int32_t xs_ups, int32_t ys_ups, int32_t xs_step, int32_t ys_step,
                           int32_t x_start, int32_t x_end, int32_t xs_clamp_ups,
-@@ -240,6 +242,11 @@
+@@ -294,6 +296,11 @@ void lv_draw_sw_transform(const lv_area_t * dest_area, const void * src_buf,
      if(is_rotated == false) {
          xs_clamp_ups = (src_w - 1) * 256 + 0x80;
          ys_clamp_ups = (src_h - 1) * 256 + 0x80;
@@ -35,7 +35,7 @@ the row loop. Not reported upstream (display-fleet: a stretched glow's first dra
      }
  
      int32_t x_start = dest_area->x1;
-@@ -1341,6 +1348,49 @@
+@@ -1434,6 +1441,49 @@ static void transform_rgb565a8_swapped(const uint8_t * src, int32_t src_w, int32
  
  #if LV_DRAW_SW_SUPPORT_A8
  

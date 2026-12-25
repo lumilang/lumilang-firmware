@@ -27,9 +27,12 @@ ALIGN = 4
 ROLES = {"manifest": 1, "document": 2, "state": 3, "bindings": 4, "image": 5, "theme": 6, "notes": 7,
          "index": 8, "fragment": 9,   # 8, 9: a split document's doc/index and its pieces (DESIGN.md E)
          "script": 10}                # a Python app's script (PLG-126)
-CODECS = {"none": 0, "deflate": 1}   # raw deflate, no zlib wrapper: the entry's sha256 checks what adler32 would
+# Raw deflate, no zlib wrapper: the entry's sha256 checks what adler32 would. deflate4k is the same codec written with a
+# 4 KB window, for an entry the reader pours through one (FMT-34's documents sent over MQTT).
+CODECS = {"none": 0, "deflate": 1, "deflate4k": 1}
+WINDOW_BITS = {"deflate": 15, "deflate4k": 12}
 ROLE_NAMES = {v: k for k, v in ROLES.items()}
-CODEC_NAMES = {v: k for k, v in CODECS.items()}
+CODEC_NAMES = {CODECS[name]: name for name in ("none", "deflate")}
 
 # What the reader refuses past; the packer refuses first, naming the limit (no silent limits).
 MAX_ENTRIES = 256
@@ -63,8 +66,8 @@ def check_name(name: str) -> None:
 def encode(data: bytes, codec: str) -> bytes:
     if codec == "none":
         return data
-    if codec == "deflate":
-        packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    if codec in WINDOW_BITS:
+        packer = zlib.compressobj(9, zlib.DEFLATED, -WINDOW_BITS[codec])
         return packer.compress(data) + packer.flush()
     raise BundleError("bundle-codec", f"unknown codec '{codec}'")
 

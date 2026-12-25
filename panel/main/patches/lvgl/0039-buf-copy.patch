@@ -8,7 +8,7 @@ nothing differs. Not reported upstream (LVGL flash).
 
 --- a/src/draw/lv_draw_buf.c
 +++ b/src/draw/lv_draw_buf.c
-@@ -60,7 +60,13 @@
+@@ -60,7 +60,13 @@ void lv_draw_buf_init_with_default_handlers(lv_draw_buf_handlers_t * handlers)
  {
      LV_CHECK_ARG(handlers != NULL, return);
  
@@ -22,7 +22,7 @@ nothing differs. Not reported upstream (LVGL flash).
  }
  
  void lv_draw_buf_handlers_init(lv_draw_buf_handlers_t * handlers,
-@@ -402,6 +408,9 @@
+@@ -402,6 +408,9 @@ void lv_draw_buf_destroy(lv_draw_buf_t * draw_buf)
  void lv_draw_buf_copy(lv_draw_buf_t * dest, const lv_area_t * dest_area,
                        const lv_draw_buf_t * src, const lv_area_t * src_area)
  {

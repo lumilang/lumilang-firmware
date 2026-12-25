@@ -34,8 +34,7 @@ static lumilang_err_t kept_layer_patch(const char *name, const char *state_json)
 #include "../main/fps_overlay.c"
 #undef lumilang_layer_patch
 #include "../main/net_console.c"
-#include "lumibundle.c"
-#include "lumibundle_host.c"
+#include "lumibundle.h"
 
 static const char *const LAYER_NAMES[] = {"sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps"};
 static char s_heard[32];
