@@ -4,18 +4,24 @@
     python3 tools/site_publish.py published               the commit the served site was published from, "" before the first
     python3 tools/site_publish.py pull DIR                the served tree into DIR (empty before the first), to carry files forward
     python3 tools/site_publish.py push DIR ID COMMIT      DIR, whole, as publish ID of COMMIT; served at once
+    python3 tools/site_publish.py newer DIR SERVED LAST COMMIT   "true" when DIR, built from COMMIT, may replace SERVED, published from LAST;
+                                                          "false" for an older run; refused when nothing tells which is newer
     python3 tools/site_publish.py fingerprint DIR         one sha256 of DIR's paths and bytes, its record left out: a step pushes only a change
     python3 tools/site_publish.py selftest
 
 `published` reads published.json from the site (PANEL_FIRMWARE_ORIGIN less its unlisted directory) with no token; `pull` and
 `push` talk to the receiver at FIRMWARE_SITE_UPLOAD with the Bearer token FIRMWARE_SITE_TOKEN (lumilang/private-infra,
 README "Firmware site"). A publish id is never reused; the receiver refuses one twice.
+
+`newer` asks git, and where LAST is no commit of this repository (the site was published from another one) the build numbers in the
+update images, which outlive a move (OTA-2). DIR must then outnumber SERVED, and FIRMWARE_SITE_TAKE_OVER must name LAST.
 """
 import hashlib
 import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -26,6 +32,7 @@ from pathlib import Path
 
 RECORD = "published.json"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
+APP_MAGIC, APP_NUMBER = slice(0x20, 0x24), slice(0x24, 0x28)   # esp_app_desc_t: magic_word, secure_version (plugc.py NUMBER_FIELD)
 ATTEMPTS, PAUSE_SECONDS, TIMEOUT_SECONDS = 3, 10, 300
 
 
@@ -104,6 +111,54 @@ def pull(directory, environment=os.environ):
     return 0
 
 
+def newest_build(directory):
+    """The highest build number (esp_app_desc_t.secure_version) of the update images DIRECTORY's firmware.json names; Refused when it cannot be read."""
+    manifests = sorted(Path(directory).glob("*/firmware/firmware.json"))
+    if len(manifests) != 1:
+        raise Refused(f"refused: {directory} holds {len(manifests)} update manifests, not one: no build number tells which site is newer")
+    try:
+        manifest = json.JSONDecoder().raw_decode(manifests[0].read_text())[0]   # a signature line follows the JSON
+        numbers = []
+        for entry in [manifest, *manifest.get("chips", {}).values()]:
+            with open(manifests[0].parent / entry["url"], "rb") as image:
+                head = image.read(APP_NUMBER.stop)
+            if head[APP_MAGIC] != b"\x32\x54\xcd\xab" or len(head) < APP_NUMBER.stop:
+                raise ValueError(f"{entry['url']} is no app image")
+            numbers.append(int.from_bytes(head[APP_NUMBER], "little"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Refused(f"refused: no build number can be read from {manifests[0]} ({error!r}): nothing tells which site is newer") from None
+    if not max(numbers):
+        raise Refused(f"refused: the images of {manifests[0]} carry no build number: nothing tells which site is newer")
+    return max(numbers)
+
+
+def newer(directory, served, last, commit, environment=os.environ, repository=None):
+    """Whether DIRECTORY, built from `commit`, may replace SERVED, the pulled tree published from `last`."""
+    if not last:
+        if any(Path(served).rglob("*")):
+            raise Refused(f"refused: a site is served but no {RECORD} says from which commit: nothing tells which is newer")
+        return True
+
+    def git(*words):
+        return subprocess.run(["git", *words], cwd=repository, capture_output=True, text=True).returncode
+    if git("cat-file", "-e", f"{last}^{{commit}}") == 0:
+        ancestry = git("merge-base", "--is-ancestor", last, commit)
+        if ancestry not in (0, 1):
+            raise Refused(f"refused: git cannot say whether {commit} contains {last}, the served commit")
+        if ancestry:
+            print(f"::notice::the page was published from {last}, which {commit} does not contain; this older run publishes nothing", file=sys.stderr)
+        return ancestry == 0
+    ours, theirs = newest_build(directory), newest_build(served)
+    if ours <= theirs:
+        raise Refused(f"refused: the served site is of {last}, no commit of this repository, and its build {theirs} is not below this one's {ours}: "
+                      "every panel that ran it would refuse this build (raise BUILD_NUMBER_OFFSET)")
+    if environment.get("FIRMWARE_SITE_TAKE_OVER", "").strip() != last:
+        raise Refused(f"refused: the served site is of {last}, no commit of this repository. To replace it once with this build ({ours}, above its {theirs}), "
+                      f"set the Actions variable FIRMWARE_SITE_TAKE_OVER to {last}")
+    print(f"::notice::this publish (build {ours}) takes over the site of {last} (build {theirs})", file=sys.stderr)
+    return True
+
+
 def push(directory, publish_id, commit, environment=os.environ):
     if not COMMIT.match(commit):
         raise Refused(f"refused: {commit!r} is not a commit")
@@ -139,6 +194,52 @@ def fingerprint(directory):
         if path.is_file() and str(relative) != RECORD and ".git" not in relative.parts:
             digest.update(str(relative).encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
+
+
+def newer_selftest(folder, check):
+    """newer() on a real repository: older and newer commits of it, and a served site whose commit it does not know."""
+    identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+
+    def git(*words):
+        return subprocess.run(["git", *identity, *words], cwd=folder / "repository", check=True, capture_output=True, text=True).stdout.strip()
+
+    def tree(name, number, chips=None):
+        images = folder / name / "cvsfl" / "firmware"
+        images.mkdir(parents=True)
+        entries = {"esp32s3": number, **(chips or {})}
+        for chip, build in entries.items():
+            (images / f"{chip}.bin").write_bytes(b"\xe9".ljust(0x20, b"\0") + b"\x32\x54\xcd\xab" + build.to_bytes(4, "little") + bytes(64))
+        manifest = {"url": "esp32s3.bin", "chips": {chip: {"url": f"{chip}.bin"} for chip in chips or {}}}
+        (images / "firmware.json").write_text(json.dumps(manifest) + "\nsig 00\n")
+        return folder / name
+
+    def verdict(*arguments, take_over=""):
+        try:
+            return newer(*arguments, {"FIRMWARE_SITE_TAKE_OVER": take_over}, folder / "repository")
+        except Refused:
+            return "refused"
+    (folder / "repository").mkdir()
+    git("init", "-q")
+    commits = []
+    for word in ("one", "two"):
+        git("commit", "-q", "--allow-empty", "-m", word)
+        commits.append(git("rev-parse", "HEAD"))
+    first, second, foreign = *commits, "b" * 40
+    low, high, mixed, empty = tree("low", 12912), tree("high", 13001), tree("mixed", 12912, {"esp32p4": 13002}), folder / "empty"
+    empty.mkdir()
+    bare = tree("bare", 0)
+    check(verdict(high, low, first, second) is True, "newer: a descendant of the served commit publishes")
+    check(verdict(high, low, second, first) is False, "newer: a run the served commit overtook publishes nothing")
+    check(verdict(high, empty, "", second) is True, "newer: nothing served, the first publish goes on")
+    check(verdict(high, low, "", second) == "refused", "newer: a served site that names no commit is not overwritten")
+    check(verdict(high, low, foreign, second) == "refused", "newer: a site of another repository is not overwritten unasked")
+    check(verdict(high, low, foreign, second, take_over=foreign) is True, "newer: it is once its commit is named, the build number being higher")
+    check(verdict(high, low, "c" * 40, second, take_over=foreign) == "refused", "newer: the name of one served commit speaks for no other")
+    for served, what in ((high, "an equal"), (mixed, "a higher chip's"), (bare, "no"), (empty, "no readable")):
+        check(verdict(high, served, foreign, second, take_over=foreign) == "refused", f"newer: {what} build number refuses even when named")
+    check(verdict(bare, low, foreign, second, take_over=foreign) == "refused", "newer: a build with no number replaces nothing")
+    called = subprocess.run([sys.executable, str(Path(__file__).resolve()), "newer", str(high), str(low), "", second], cwd=folder / "repository", capture_output=True, text=True)
+    check(called.returncode == 1 and not called.stdout and "::error::refused" in called.stderr, "newer: a refusal reaches the log, not the variable the job reads the answer into")
 
 
 def selftest():
@@ -226,6 +327,8 @@ def selftest():
         except Refused:
             check(True, "no token, no call")
     server.shutdown()
+    with tempfile.TemporaryDirectory() as folder:
+        newer_selftest(Path(folder), check)
     return 1 if failures else 0
 
 
@@ -237,6 +340,9 @@ def main(argv):
         return 0
     if argv[1:2] == ["fingerprint"] and len(argv) == 3:
         print(fingerprint(argv[2]))
+        return 0
+    if argv[1:2] == ["newer"] and len(argv) == 6:
+        print("true" if newer(*argv[2:6]) else "false")
         return 0
     if argv[1:2] == ["pull"] and len(argv) == 3:
         return pull(argv[2])
@@ -250,5 +356,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv))
     except Refused as refused:
-        print(f"::error::{refused}")
+        print(f"::error::{refused}", file=sys.stderr)   # stdout is what a caller reads into a variable
         sys.exit(1)

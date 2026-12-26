@@ -4,10 +4,13 @@
     python3 tools/test_release_key_scope.py           check this tree's workflows, then show each way around is caught
     python3 tools/test_release_key_scope.py --help    this text
 
+A build with no dev key stops too: the guard that opens each step signing with it is run here, with and without a key.
+
 It reads the workflow files; the environment's branch rule and where the secret is stored are repository settings.
 """
 import copy
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -113,13 +116,28 @@ def ways_around(workflows):
     yield "another job takes the environment", changed(lambda jobs, _: jobs["panel"].update(environment={"name": "release"}))
 
 
+def unsigned_problems(workflow):
+    """The steps that take the dev key as PANEL_OTA_KEY and would build unsigned without it, or refuse a fork, which gets no secret."""
+    signing = [step for job in workflow["jobs"].values() for step in job.get("steps", []) if "DEV" in step.get("env", {}).get("PANEL_OTA_KEY", "")]
+    if not signing:
+        yield "no step of build.yml signs with the dev key: this check reads nothing"
+    for step in signing:
+        lines = step["run"].splitlines()
+        last = next((number for number, line in enumerate(lines) if '"$PANEL_OTA_KEY"' in line), 0)
+        guard = "\n".join(lines[:last + 1])
+        for key, fork, builds in (("", "false", False), ("", "true", True), ("a key", "false", True)):
+            ran = subprocess.run(["bash", "-c", guard], env={"PANEL_OTA_KEY": key, "FORK": fork, "PATH": "/usr/bin:/bin"}, capture_output=True)
+            if (ran.returncode == 0) != builds:
+                yield f"step {step['name']!r}: key {'set' if key else 'missing'}, fork {fork}: it {'stops' if builds else 'goes on unsigned'}"
+
+
 def main():
     if "--help" in sys.argv[1:]:
         print(__doc__)
         return 0
     workflows = {path.name: ci_workflow.parse(path.read_text())
                  for path in sorted((ROOT / ".github/workflows").glob("*.y*ml"))}
-    found = problems(workflows)
+    found = [*problems(workflows), *unsigned_problems(workflows["build.yml"])]
     for problem in found:
         print(f"FAIL: {problem}")
     if found:
