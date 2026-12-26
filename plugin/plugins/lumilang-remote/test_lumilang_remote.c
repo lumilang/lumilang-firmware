@@ -560,7 +560,9 @@ static void camera_changed_while_out(void)
         hp_settle(1000);
         hp_tick();
         s_room = SIZE_MAX;
-        fetch_round(250);
+        fetch_round(150);
+        hp_check(fake_https_call_count() == calls + 1, "after %s the change gap is waited", cases[case_index].answer);
+        fetch_round(100);
         hp_check(fake_https_call_count() == calls + 2, "after %s the new link is asked for", cases[case_index].answer);
         s_slot = 0;
         fetch_round(70000);
