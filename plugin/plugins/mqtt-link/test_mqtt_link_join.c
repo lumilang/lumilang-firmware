@@ -361,6 +361,11 @@ static void over_https(void)
     ticks(8);
     hp_eq_str(fake_mqtt_last_common_name(), "home.example.org", "a public certificate is checked by its name");
     hp_check(fake_mqtt_tls_conf(&conf) == ESP_OK && !conf.verify, "against the authorities the panel knows");
+    hp_eq_int(fake_mqtt_last_reconnect_ms(), 20000, "a removed panel asks too seldom to be shut out");
+    fake_mqtt_handshake_error(-MBEDTLS_ERR_X509_FATAL_ERROR);
+    why = NULL;
+    hp_eq_int(cap_mqtt_state(&why), CAP_MQTT_REFUSED, "a certificate no authority signed is refused");
+    hp_check(why && strstr(why, "certificate is not valid"), "and said");
 }
 
 /* Nine exchanges a server: past them it is answered nothing, and the code stays for the others. */

@@ -102,6 +102,7 @@ static void watch_config(const esp_mqtt_client_config_t *config)
     }
 }
 static bool s_last_keeps_session;   /* config->session.disable_clean_session */
+static int s_last_reconnect_ms;     /* config->network.reconnect_timeout_ms */
 static int  s_session_present;       /* the next CONNECTED event's flag */
 /* What the last client was asked to size its two buffers to. Recorded
  * because on a device these are two internal-RAM allocations made inside
@@ -288,6 +289,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     s_last_attach = config->broker.verification.crt_bundle_attach;
     s_last_ca_buf = config->broker.verification.certificate != NULL;
     s_last_keeps_session = config->session.disable_clean_session;
+    s_last_reconnect_ms = config->network.reconnect_timeout_ms;
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
     const char *wt = config->session.last_will.topic, *wm = config->session.last_will.msg;
@@ -848,6 +850,21 @@ void fake_mqtt_refuse(int code)
     esp_mqtt_error_codes_t e = {.error_type = MQTT_ERROR_TYPE_CONNECTION_REFUSED,
                                 .connect_return_code = code};
     s_error = &e;
+    deliver(MQTT_EVENT_ERROR, NULL, NULL, 0, 0, 0);
+    s_error = NULL;
+    deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
+}
+
+int fake_mqtt_last_reconnect_ms(void)
+{
+    return s_last_reconnect_ms;
+}
+
+/* The handshake ended with mbedtls error `stack_error`, as esp-tls keeps it (positive): ERROR, DISCONNECTED. */
+void fake_mqtt_handshake_error(int stack_error)
+{
+    esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_TCP_TRANSPORT, .esp_tls_stack_err = stack_error};
+    s_error = &error;
     deliver(MQTT_EVENT_ERROR, NULL, NULL, 0, 0, 0);
     s_error = NULL;
     deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);

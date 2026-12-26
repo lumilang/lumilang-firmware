@@ -32,6 +32,7 @@ struct esp_mqtt_client {
     void *handler_argument;
     char *uri, *username, *client_id, *password, *will_topic, *will_message;
     int will_length, will_qos, will_retain, keepalive_seconds, buffer_size;
+    long long reconnect_us;
     bool keeps_session, gone, accepted;
     int socket_id, waiting;         /* `waiting`: QoS 1 messages without their PUBACK */
     uint16_t next_id;
@@ -68,6 +69,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     client->will_retain = config->session.last_will.retain;
     client->keepalive_seconds = config->session.keepalive ? config->session.keepalive : 120;
     client->keeps_session = config->session.disable_clean_session;
+    client->reconnect_us = config->network.reconnect_timeout_ms ? config->network.reconnect_timeout_ms * 1000LL : RECONNECT_US;
     client->buffer_size = config->buffer.size ? config->buffer.size : 1024;
     return client;
 }
@@ -421,7 +423,7 @@ static void client_task(void *argument)
         client->waiting = 0;
         esp_mqtt_error_codes_t none = {0};
         tell(client, &(esp_mqtt_event_t) {.event_id = MQTT_EVENT_DISCONNECTED, .error_handle = &none});
-        for (int64_t until = esp_timer_get_time() + RECONNECT_US; !client->gone && esp_timer_get_time() < until;) {
+        for (int64_t until = esp_timer_get_time() + client->reconnect_us; !client->gone && esp_timer_get_time() < until;) {
             vTaskDelay(STEP_TICKS);
         }
     }

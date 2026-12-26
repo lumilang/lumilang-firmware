@@ -242,6 +242,8 @@ static uint32_t seconds_now(void)
     return (uint32_t) (esp_timer_get_time() / 1000000);
 }
 
+#define MQTT_LINK_PAIRED_RETRY_MS 20000
+
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
 static const char *s_refused;
@@ -1236,7 +1238,8 @@ static void on_error(const esp_mqtt_error_codes_t *err)
         refused_by_broker(refusal(err->connect_return_code));
         return;
     }
-    if (join_secure(s_uri) && (tls_changed() || (err && err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED))) {
+    if (join_secure(s_uri) && (tls_changed() || (err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
+                                                   err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR)))) {   /* no authority */
         refused_by_broker(tls_changed() ? CERTIFICATE_CHANGED : "the certificate is not valid");
         return;
     }
@@ -1687,6 +1690,9 @@ static esp_err_t start_client(void)
     device_alloc();
 
     esp_mqtt_client_config_t cfg = {
+        /* A paired server shuts an address out for ten minutes after five refused logins in one, so a removed panel
+         * must ask less often than esp-mqtt's 10 s or it cannot pair again. @req SEC-36 */
+        .network.reconnect_timeout_ms = !strncmp(s_uri, "ws", 2) ? MQTT_LINK_PAIRED_RETRY_MS : 0,
         .broker = {
             .address.uri = s_uri,
             /* No CA for mqtt://: esp-mqtt would build an unused esp-tls transport (ESP_ERR_NO_MEM on a tight heap),

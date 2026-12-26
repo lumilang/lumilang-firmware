@@ -5,6 +5,7 @@
 
 #define MBEDTLS_X509_BADCERT_NOT_TRUSTED 0x08
 #define MBEDTLS_ERR_X509_CERT_VERIFY_FAILED -0x2700
+#define MBEDTLS_ERR_X509_FATAL_ERROR -0x3000
 
 typedef struct mbedtls_x509_buf {
     int tag;
