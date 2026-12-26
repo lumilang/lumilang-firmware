@@ -772,7 +772,7 @@ groups:
       esp_driver_i2c, esp_driver_i2s, esp_driver_jpeg, esp_driver_ledc, esp_driver_ppa, esp_driver_sdmmc, esp_driver_sdspi, esp_driver_spi,
       esp_driver_tsens, esp_driver_uart, esp_driver_usb_serial_jtag, esp_eth, esp_event, esp_http_client, esp_https_ota,
       esp_hw_support, esp_lcd, esp_mm, esp_netif, esp_partition, esp_psram, esp_timer, hal, log, nvs_flash,
-      pthread, sdmmc, soc, spi_flash]
+      pthread, sdmmc, soc, spi_flash, tcp_transport]
   apt:
     license: LicenseRef-per-package
     source: https://packages.debian.org and https://packages.ubuntu.com

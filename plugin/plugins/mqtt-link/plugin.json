@@ -72,21 +72,41 @@
     },
     {
       "header": "psa/crypto.h",
-      "why": "PSA's HMAC-SHA256 (psa_mac_sign_* and psa_mac_verify_*, linked for TLS) for the join (SEC-36): the server's signed login, the panel's proof of the code and the server's proof of the pairing key. Its key is imported and destroyed within the call."
+      "why": "The join's cryptography (SEC-36), linked for TLS: SHA-256, SHA-512, HMAC-SHA256, X25519 and AES-256-GCM through PSA, for the code exchange, the sealed login and the server's proof of the pairing key. Each key is imported and destroyed within the call."
     },
     {
       "header": "esp_random.h",
-      "why": "esp_random() draws the join's six-digit code and nonce (SEC-36). Reads the hardware entropy source and changes nothing."
+      "why": "esp_random() and esp_fill_random() draw the join's six-digit code, nonce and secret share (SEC-36). They read the hardware entropy source and change nothing."
     },
     {
       "header": "json_pick.h",
       "why": "json-stream's member reader (PLG-59), for the login in dn/adopt, read only after its MAC verified: the same component as json_stream.h, linked, not composed."
+    },
+    {
+      "header": "esp_transport.h",
+      "why": "esp_mqtt_client_destroy() waits until a dial ends, and a server that trickles its answer never lets it: the guest's transport tells the socket (esp_transport_get_socket), which is shut down (PROV-2). It names a transport and sends nothing."
+    },
+    {
+      "header": "strings.h",
+      "why": "strncasecmp() reads the scheme of an address a person typed (PROV-2)."
+    },
+    {
+      "header": "mbedtls/platform_util.h",
+      "why": "mbedtls_platform_zeroize() wipes the code, the keys and the password, where a plain memset may be compiled away (SEC-36)."
+    },
+    {
+      "header": "mbedtls/private/bignum.h",
+      "why": "The arithmetic modulo 2^255 - 19 of CPace's map from the code to a curve point, which PSA does not offer (SEC-36). It holds numbers only."
+    },
+    {
+      "header": "esp_crt_bundle.h",
+      "why": "A server with a public certificate is checked against the bundle the image already links for its updates (SEC-37)."
     }
   ],
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
@@ -100,7 +120,7 @@
         "cap_mqtt_retained",
         "cap_mqtt_server_line_keep",
         "cap_mqtt_join_open",
-        "cap_mqtt_join_state",
+        "cap_mqtt_join_read",
         "cap_mqtt_join_step",
         "cap_mqtt_join_watch",
         "cap_mqtt_forgettable",

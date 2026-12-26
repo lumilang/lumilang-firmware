@@ -1,17 +1,20 @@
-/* @req PROV-3 @req PROV-2. ui_wifi.c over panel_wifi.c's real scan, lumilang faked: every network heard is a pickable row
- * and its name and password reach NVS exactly; the server join draws on the same picker and Forget server asks first
- * (ui_server.c, mqtt-link faked). "FAIL" and exit 1 on a miss; `--state COUNT FILE` writes a state for the renderer.
+/* @req PROV-3 @req PROV-2 @req UI-212. ui_wifi.c over panel_wifi.c's real scan, lumilang faked: every network heard is a pickable row
+ * and its name and password reach NVS exactly; the server join's screens in both languages and Forget server asks first
+ * (ui_server.c, mqtt-link faked). "FAIL" and exit 1 on a miss; `--state COUNT FILE` writes a state for the renderer,
+ * `--join DIR` every state of the join.
  * Run by panel/test/test_wifi_picker.py. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "hostplug.h"
 #include "esp_log.h"
 #include "lumilang.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "panel.h"
 #include "platform.h"
+#include "server_join.h"
 
 #define LISTED_MAX 63   /* ui_wifi.c's NETWORK_ROWS: the list's 64 rows less Other network */
 
@@ -55,8 +58,9 @@ size_t lumilang_json_escape(char *out, size_t room, const char *in)
 }
 
 void ui_settings_hand_off(void) {}
+static int s_locks;
 void ui_settings_took_back(void) {}
-void ui_lock_show(void) {}
+void ui_lock_show(void) { s_locks++; }
 
 typedef struct {
     lv_timer_cb_t callback;
@@ -80,9 +84,11 @@ lv_timer_t *lv_timer_create(lv_timer_cb_t callback, uint32_t period, void *user_
 
 void lv_timer_delete(lv_timer_t *timer) { ((timer_slot_t *) timer)->live = false; }
 
-/* Every live timer once, and the scan task its turn, until nothing is left to run. */
+/* Every live timer once, the scan task its turn and the UI loop's passes, until nothing is left to run. */
 static void settle(void)
 {
+    host_clock_advance_us(10 * 1000000);
+    ui_server_service();
     for (int round = 0; round < 200; round++) {
         host_task_pump();
         bool ran = false;
@@ -98,20 +104,26 @@ static void settle(void)
     }
 }
 
-/* ---- the server join on the same picker, and Forget server (ui_server.c, PROV-2, SEC-36) ------------------------ */
+/* ---- the server join, and Forget server (ui_server.c, PROV-2, SEC-36) ------------------------ */
 
 static bool s_join_open, s_forgettable;
 static int s_forgets, s_esp_restarts;
 
 bool cap_mqtt_join_open(void) { return s_join_open; }
-bool cap_mqtt_join_state(char *state, size_t room, const char *row_verb, const char *members)
+static cap_mqtt_join_t s_join;
+static char s_step[32];
+static void (*s_join_changed)(void);
+static const char *s_language = "en";
+
+const char *plug_language(void) { return s_language; }
+bool cap_mqtt_join_read(cap_mqtt_join_t *join) { *join = s_join; return s_join_open; }
+bool cap_mqtt_join_step(const char *step, const char *text)
 {
-    int written = snprintf(state, room, "{%s\"status\":\"Tap your server.\",\"go\":\"Type the address\",\"skip\":\"Not now\","
-                                        "\"typing\":0,\"rows\":[{\"label\":\"Home\",\"verb\":\"%s0\"}]}", members, row_verb);
-    return s_join_open && written > 0 && (size_t) written < room;
+    (void) text;
+    snprintf(s_step, sizeof(s_step), "%s", step);
+    return true;
 }
-bool cap_mqtt_join_step(const char *step, const char *text) { return step && !text; }
-void cap_mqtt_join_watch(void (*changed)(void)) { (void) changed; }
+void cap_mqtt_join_watch(void (*changed)(void)) { s_join_changed = changed; }
 bool cap_mqtt_forgettable(void) { return s_forgettable; }
 bool cap_mqtt_forget(void) { s_forgets++; return true; }
 void esp_restart(void) { s_esp_restarts++; }
@@ -262,18 +274,167 @@ static void a_hidden_network(void)
     CHECK(got_password && !strcmp(got_password, "secret"), "the password was not stored", of);
 }
 
-/* The join draws on the Wi-Fi picker's document, its buttons naming the join's verbs. */
+/* A phase the capability may be in, with what goes with it. */
+static const struct {
+    const char *name;
+    cap_mqtt_join_t join;
+} JOINS[] = {
+    {"01-looking", {CAP_MQTT_JOIN_LOOKING, "", ""}},
+    {"02-connecting", {CAP_MQTT_JOIN_CONNECTING, "Home", ""}},
+    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805"}},
+    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805"}},
+    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042"}},
+    {"06-paired", {CAP_MQTT_JOIN_JOINED, "Home", ""}},
+    {"07-contact-lost", {CAP_MQTT_JOIN_LOST, "", ""}},
+    {"08-expired", {CAP_MQTT_JOIN_EXPIRED, "Home", ""}},
+    {"09-not-finished", {CAP_MQTT_JOIN_REFUSED, "Home", ""}},
+    {"10-nothing-found", {CAP_MQTT_JOIN_NOTHING, "", ""}},
+    {"11-no-answer", {CAP_MQTT_JOIN_UNREACHABLE, "Home", ""}},
+    {"12-outdated", {CAP_MQTT_JOIN_OUTDATED, "Home", ""}},
+    {"13-by-hand", {CAP_MQTT_JOIN_TYPING, "", ""}},
+    {"14-no-address", {CAP_MQTT_JOIN_MISTYPED, "", ""}},
+    {"16-no-wifi", {CAP_MQTT_JOIN_NO_NETWORK, "", ""}},
+};
+#define JOIN_COUNT (sizeof(JOINS) / sizeof(JOINS[0]))
+
+static void join_shows(size_t index)
+{
+    s_document_id++;   /* another screen was up: this one is drawn */
+    s_join = JOINS[index].join;
+    s_join_open = true;   /* opened while it pairs; mqtt-link closes a join that is done */
+    ui_server_verb("sys.server", NULL);
+}
+
+/* The value of `"key":"..."` in the state, or "". */
+static const char *member(const char *key, char *out, size_t room)
+{
+    char lead[32];
+    snprintf(lead, sizeof(lead), "\"%s\":\"", key);
+    const char *start = strstr(s_state, lead);
+    snprintf(out, room, "%.*s", start ? (int) strcspn(start + strlen(lead), "\"") : 0, start ? start + strlen(lead) : "");
+    return out;
+}
+
+/* Every phase says its own title in both languages and has a tap that leads on. */
+static void every_phase_has_its_screen(void)
+{
+    char titles[JOIN_COUNT * 2][64];
+    for (size_t index = 0; index < JOIN_COUNT * 2; index++) {
+        const char *of = JOINS[index / 2].name;
+        char go[48], skip[48];
+        s_language = index % 2 ? "de-AT" : "en";
+        join_shows(index / 2);
+        member("title", titles[index], sizeof(titles[index]));
+        CHECK(titles[index][0] != '\0', "the screen has no title", of);
+        for (size_t earlier = 0; earlier < index; earlier++) {
+            CHECK(strcmp(titles[earlier], titles[index]), "another phase, or the other language, says the same title", of);
+        }
+        CHECK(member("go_verb", go, sizeof(go))[0] || member("skip_verb", skip, sizeof(skip))[0], "nothing leads on", of);
+        CHECK(!strcmp(s_document, "pair"), "the wrong document is up", of);
+        CHECK(strstr(s_state, "%s") == NULL, "a name is missing from its sentence", of);
+    }
+    s_language = "fr";
+    join_shows(0);
+    CHECK(JOIN_COUNT == CAP_MQTT_JOIN_PHASES, "a phase is not looked at", "every phase");
+    CHECK(strstr(s_state, "The panel is looking"), "a language without words is not English", "French");
+    s_language = "en";
+}
+
+/* Opening the screen only looks, every tap is passed on, and the screen is drawn again only when it changed. */
 static void server_join(void)
 {
     const char *of = "server join";
-    s_join_open = true;
-    CHECK(ui_server_available() && ui_server_verb("sys.server", NULL), "the join does not open", of);
-    CHECK(!strcmp(s_document, "picker"), "the join is not drawn on the picker", of);
-    CHECK(strstr(s_state, "\"go_verb\":\"sys.server.again\",\"skip_verb\":\"sys.server.skip\",\"status\""),
-          "the picker's buttons do not name the join's verbs", of);
-    CHECK(strstr(s_state, "\"verb\":\"sys.server.pick.0\""), "a found server's row does not pick it", of);
+    static const char *const STEPS[][2] = {{"sys.server.hand", "hand"}, {"sys.server.back", "back"}, {"sys.server.again", "again"},
+                                           {"sys.server.type", "type"}};
+    join_shows(0);
+    CHECK(!strcmp(s_step, "look"), "opening the screen does more than look", of);
+    for (size_t index = 0; index < sizeof(STEPS) / sizeof(STEPS[0]); index++) {
+        CHECK(ui_server_verb(STEPS[index][0], "ha.local") && !strcmp(s_step, STEPS[index][1]), "a tap is not passed on", STEPS[index][0]);
+    }
+    join_shows(6);
+    CHECK(strstr(s_state, "Is Home Assistant running?"), "with several servers, none of them is named", of);
+    join_shows(2);
+    CHECK(strstr(s_state, "\"code\":26805,"), "the code is no JSON number", of);
+    uint64_t before = s_document_id;
+    s_join_changed();
+    CHECK(s_document_id == before, "a change that shows nothing new draws again, over a half-typed address", of);
+    s_join.phase = CAP_MQTT_JOIN_NEW_CODE;
+    s_join_changed();
+    CHECK(s_document_id == before + 1, "a new code is not drawn", of);
     s_join_open = false;
     CHECK(!ui_server_available(), "a panel with a server offers the join", of);
+}
+
+/* A tap on the screen's first button, with the verb the document's state gives it. */
+static bool first_button_tap(void)
+{
+    char verb[48];
+    return ui_server_verb(member("go_verb", verb, sizeof(verb)), NULL);
+}
+
+/* Done works at once although the join is closed by then, and closing it frees the join under another screen too. */
+static void paired_done(void)
+{
+    const char *of = "Done after pairing";
+    join_shows(5);
+    s_join_open = false;
+    int locks = s_locks;
+    s_step[0] = '\0';
+    CHECK(first_button_tap() && s_locks == locks + 1 && !strcmp(s_step, "skip"), "the button does nothing", of);
+    settle();
+    CHECK(s_locks == locks + 1, "the screen closes a second time", of);
+    CHECK(!ui_server_verb("sys.server.skip", NULL), "a verb is taken with no pairing screen up", of);
+    join_shows(5);
+    s_join_open = false;
+    s_step[0] = '\0';
+    s_document_id++;   /* the server's first screen */
+    settle();
+    CHECK(s_locks == locks + 1 && !strcmp(s_step, "skip"), "the join is kept for good once another screen covers it", of);
+}
+
+/* The paired screen and Not now's last screen close by themselves; a screen that took the glass meanwhile stays. */
+static void two_screens_close(void)
+{
+    const char *of = "a screen that closes";
+    join_shows(5);
+    int locks = s_locks;
+    settle();
+    CHECK(s_locks == locks + 1 && !strcmp(s_step, "skip"), "the paired screen stays up", of);
+    join_shows(0);
+    settle();
+    CHECK(s_locks == locks + 1, "the looking screen closes", of);
+    ui_server_verb("sys.server.skip", NULL);
+    CHECK(strstr(s_state, "You can pair later") && !strstr(s_state, "skip_verb"), "Not now does not say where to go on", of);
+    settle();
+    CHECK(s_locks == locks + 2, "the Not now screen stays up", of);
+    ui_server_verb("sys.server", NULL);
+    ui_server_verb("sys.server.skip", NULL);
+    s_document_id++;
+    settle();
+    CHECK(s_locks == locks + 2, "a closing screen covers the one that came after it", of);
+    ui_server_verb("sys.server", NULL);
+    ui_server_verb("sys.server.skip", NULL);
+    ui_server_verb("sys.server.leave", NULL);
+    CHECK(s_locks == locks + 3, "OK does not close it at once", of);
+    settle();
+    CHECK(s_locks == locks + 3, "its timer closes it a second time", of);
+}
+
+static int join_states_write(const char *directory)
+{
+    char path[512];
+    for (size_t index = 0; index <= JOIN_COUNT; index++) {
+        for (int german = 0; german < 2; german++) {
+            s_language = german ? "de" : "en";
+            join_shows(index < JOIN_COUNT ? index : 0);
+            if (index == JOIN_COUNT) ui_server_verb("sys.server.skip", NULL);
+            snprintf(path, sizeof(path), "%s/%s.%s.%s.json", directory, index < JOIN_COUNT ? JOINS[index].name : "15-not-now",
+                     s_language, s_document);
+            FILE *file = fopen(path, "w");
+            if (!file || fputs(s_state, file) < 0 || fclose(file)) return 1;
+        }
+    }
+    return 0;
 }
 
 /* Forget server only for a LAN join's server, and only after its confirm. */
@@ -309,6 +470,9 @@ int main(int argc, char **argv)
         FILE *file = fopen(argv[3], "w");
         return !file || fputs(s_state, file) < 0 || fclose(file);
     }
+    if (argc == 3 && !strcmp(argv[1], "--join")) {
+        return join_states_write(argv[2]);
+    }
     static const int counts[] = {1, 8, 9, 30, 63, 64, 80};
     for (size_t index = 0; index < sizeof(counts) / sizeof(counts[0]); index++) {
         every_row_picks(counts[index]);
@@ -316,7 +480,10 @@ int main(int argc, char **argv)
     one_row_per_name();
     names_arrive_whole();
     a_hidden_network();
+    every_phase_has_its_screen();
     server_join();
+    two_screens_close();
+    paired_done();
     forget_asks_first();
     printf(s_failures ? "wifi picker: %d FAILED\n" : "wifi picker: ok\n", s_failures);
     return s_failures != 0;

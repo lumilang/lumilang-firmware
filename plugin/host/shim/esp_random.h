@@ -10,8 +10,10 @@
  * Nothing that depends on the *quality* of the randomness can be tested here;
  * see the "what this cannot catch" list in plugin/host/README.md.
  */
+#include <stddef.h>
 #include <stdint.h>
 
 uint32_t esp_random(void);
+void esp_fill_random(void *bytes, size_t count);
 
 void host_random_seed(uint32_t seed);

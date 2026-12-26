@@ -45,6 +45,7 @@ struct esp_mqtt_client {
     char                 uri[160];
     char                 username[64];
     char                 client_id[64];
+    struct esp_mqtt_client *next;   /* s_clients */
 };
 
 /* What a test says before the call happens. */
@@ -61,7 +62,8 @@ static int  s_publish_count, s_subscribe_count, s_unsubscribe_count;
  * connect publishes several topics, and a test asks for each by name. */
 typedef struct {
     char topic[128];
-    char payload[512];   /* the longest announce, every class in its display, whole (DEV-25) */
+    char uri[160];       /* the client that sent it */
+    char payload[640];   /* the longest announce, every class in its display, whole (DEV-25) */
     int  qos, retain;
 } pub_t;
 static pub_t s_pub[8];
@@ -107,12 +109,10 @@ static int  s_session_present;       /* the next CONNECTED event's flag */
  * mqtt_link.c asks for without a board on the other end. */
 static int  s_last_buffer_size, s_last_out_buffer_size;
 
-/* The most recently created *live* client - fake_mqtt_connect() and friends
- * need a target, and mqtt_link.c never has more than one at a time (a fresh
- * one per retry, the old one already destroyed). Cleared in destroy() so
- * nothing here ever dereferences a client after esp_mqtt_client_destroy()
- * has freed it. */
+/* The live client fake_mqtt_connect() and friends speak to: the newest, or the one fake_mqtt_speak_as() names. Cleared
+ * in destroy(), which frees it. */
 static esp_mqtt_client_handle_t s_current;
+static esp_mqtt_client_handle_t s_clients;   /* every live one, newest first */
 
 /* The URI of the most recently *configured* client, live or not - a copy,
  * not a pointer into the (possibly already-freed) client struct, so
@@ -299,7 +299,8 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     s_will_qos = config->session.last_will.qos;
     s_will_retain = config->session.last_will.retain;
     s_live_clients++;
-    s_current = c;
+    c->next = s_clients;
+    s_clients = s_current = c;
     return c;
 }
 
@@ -318,6 +319,14 @@ esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client,
     }
     client->handler = event_handler;
     client->handler_arg = event_handler_arg;
+    return ESP_OK;
+}
+
+esp_err_t esp_mqtt_client_unregister_event(esp_mqtt_client_handle_t client, esp_mqtt_event_id_t event,
+                                           esp_event_handler_t event_handler)
+{
+    (void) event;
+    client->handler = client->handler == event_handler ? NULL : client->handler;
     return ESP_OK;
 }
 
@@ -364,6 +373,12 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
     s_destroy_calls++;
     s_live_clients--;
     outbox_clear();   /* esp-mqtt deletes the outbox with the client */
+    for (esp_mqtt_client_handle_t *link = &s_clients; *link; link = &(*link)->next) {
+        if (*link == client) {
+            *link = client->next;
+            break;
+        }
+    }
     if (client == s_current) {
         /* s_last_uri already holds a copy of what this client was
          * configured with (taken at init()), so fake_mqtt_last_uri() can
@@ -405,6 +420,7 @@ static int record(esp_mqtt_client_handle_t client, const char *topic,
     watch_topic(topic);
     pub_t *p = &s_pub[s_publish_count++ % 8];
     snprintf(p->topic, sizeof(p->topic), "%s", topic ? topic : "");
+    snprintf(p->uri, sizeof(p->uri), "%s", client->uri);
     int n = (len > 0) ? len : (data ? (int) strlen(data) : 0);
     if (n >= (int) sizeof(p->payload)) {
         n = sizeof(p->payload) - 1;
@@ -427,6 +443,11 @@ static void acknowledge(int message_id)
     s_message_id = message_id;
     deliver(MQTT_EVENT_PUBLISHED, NULL, NULL, 0, 0, 0);
     s_message_id = 0;
+}
+
+void fake_mqtt_acknowledge(int message_id)
+{
+    acknowledge(message_id);
 }
 
 static void acknowledge_pending(void *unused)
@@ -486,7 +507,7 @@ static int publish(esp_mqtt_client_handle_t client, const char *topic, const cha
         }
         if (qos > 0 && s_acknowledge_at_once) {
             acknowledge(r);
-        } else if (qos > 0) {
+        } else if (qos > 0 && !s_link_drops) {
             later_acknowledge(r);
         }
     }
@@ -681,6 +702,28 @@ const char *fake_mqtt_published(const char *topic, int *qos, int *retain)
     return NULL;
 }
 
+const char *fake_mqtt_published_to(const char *uri, const char *topic)
+{
+    for (int back = s_publish_count; back > 0 && back > s_publish_count - 8; back--) {
+        const pub_t *message = &s_pub[(back - 1) % 8];
+        if (!strcmp(message->topic, topic) && !strcmp(message->uri, uri)) {
+            return message->payload;
+        }
+    }
+    return NULL;
+}
+
+bool fake_mqtt_speak_as(const char *uri)
+{
+    for (esp_mqtt_client_handle_t client = s_clients; client; client = client->next) {
+        if (!strcmp(client->uri, uri)) {
+            s_current = client;
+            return true;
+        }
+    }
+    return false;
+}
+
 const char *fake_mqtt_published_retained(const char *topic)
 {
     for (int i = s_publish_count; i > 0 && i > s_publish_count - 8; i--) {
@@ -810,6 +853,15 @@ void fake_mqtt_refuse(int code)
     deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
 }
 
+void fake_mqtt_transport_error(void)
+{
+    esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_TCP_TRANSPORT};
+    s_error = &error;
+    deliver(MQTT_EVENT_ERROR, NULL, NULL, 0, 0, 0);
+    s_error = NULL;
+    deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
+}
+
 /* A whole message: total_data_len equals data_len and the offset is zero,
  * which is what real esp-mqtt reports for a PUBLISH that fitted its input
  * buffer (deliver_publish() in mqtt_client.c computes total_data_len as
@@ -845,19 +897,18 @@ void fake_mqtt_deliver_fragment(const char *topic, const char *piece, int total_
     fake_mqtt_deliver_bytes(topic, piece, piece ? (int) strlen(piece) : 0, total_len, offset);
 }
 
-/* mbedTLS, as far as mqtt_link.c's esp-tls hook reaches it.
+/* mbedTLS, as far as mqtt-link's esp-tls hooks reach it.
  * @mirrors mbedTLS 4.1 x509_crt.c and ssl_tls.c: a PEM parse counts the terminating NUL; crt_free leaves the head
  * struct reusable; max_frag_len refuses a length past MBEDTLS_TLS_EXT_ADV_CONTENT_LEN (4096 with the panel's
  * OUT_CONTENT_LEN). */
 void mbedtls_x509_crt_init(mbedtls_x509_crt *crt)
 {
-    crt->raw = NULL;
-    crt->len = 0;
+    crt->raw = (mbedtls_x509_buf) {0};
 }
 
 void mbedtls_x509_crt_free(mbedtls_x509_crt *crt)
 {
-    free(crt->raw);
+    free(crt->raw.p);
     mbedtls_x509_crt_init(crt);
 }
 
@@ -866,10 +917,10 @@ int mbedtls_x509_crt_parse(mbedtls_x509_crt *chain, const unsigned char *buf, si
     if (!buflen || buf[buflen - 1] != '\0' || !strstr((const char *) buf, "-----BEGIN CERTIFICATE-----")) {
         return -0x2180;   /* MBEDTLS_ERR_X509_INVALID_FORMAT */
     }
-    free(chain->raw);
-    chain->raw = malloc(buflen);
-    memcpy(chain->raw, buf, buflen);
-    chain->len = buflen;
+    free(chain->raw.p);
+    chain->raw.p = malloc(buflen);
+    memcpy(chain->raw.p, buf, buflen);
+    chain->raw.len = buflen;
     return 0;
 }
 
@@ -877,6 +928,12 @@ void mbedtls_ssl_conf_ca_chain(mbedtls_ssl_config *conf, mbedtls_x509_crt *ca_ch
 {
     (void) ca_crl;
     conf->ca_chain = ca_chain;
+}
+
+void mbedtls_ssl_conf_verify(mbedtls_ssl_config *conf, int (*verify)(void *, mbedtls_x509_crt *, int, uint32_t *), void *context)
+{
+    (void) context;
+    conf->verify = verify;
 }
 
 int mbedtls_ssl_conf_max_frag_len(mbedtls_ssl_config *conf, unsigned char mfl_code)

@@ -690,8 +690,10 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
         return (setup_words_t){"mdi:check-network-outline", "Nothing to show yet",
                                "Connected. In Home Assistant, open Displays and give this panel a screen."};
     case CAP_MQTT_REFUSED:
-        return (setup_words_t){"mdi:alert-circle", "Home Assistant refused this panel",
-                               "In Home Assistant, open Displays and reinstall this panel."};
+        return (setup_words_t){"mdi:alert-circle",
+                               s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
+                               cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
+                                                      : "In Home Assistant, open Displays and reinstall this panel."};
     default:
         return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
                                "Restart the panel to try again."};
@@ -1273,9 +1275,29 @@ static void note_when_drawn(void)
     note_revision();
 }
 
+/* A refusal does not pass by itself: past this the setup screen says it in place of a document that looks alive. */
+#define REFUSED_SHOWS_US (30 * 1000000LL)
+
+static void follow_refusal(bool link)
+{
+    static int64_t s_refused_us;
+    int64_t now = esp_timer_get_time();
+    if (!s_server || link || cap_mqtt_state(NULL) != CAP_MQTT_REFUSED) {
+        s_refused_us = 0;
+    } else if (!s_refused_us) {
+        s_refused_us = now;
+    } else if (now - s_refused_us > REFUSED_SHOWS_US) {
+        plug_doc_free(s_doc);
+        s_doc = NULL;
+        ask_again();
+        s_repaint = s_dirty = true;
+    }
+}
+
 static void tick(void)
 {
     bool link = cap_mqtt_connected();
+    follow_refusal(link);
     const char *why = s_conn_why;
     follow_sources();
     bool mail = take_mail();

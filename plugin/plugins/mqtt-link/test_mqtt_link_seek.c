@@ -1,7 +1,7 @@
-/* @req PROV-2 @req SEC-36
+/* @req PROV-2 @req SEC-36 @req SEC-40
  * A panel whose LAN server stopped answering looks for that server's id, and dials its new address with its login only
  * once the server there proved the pairing key for that address within 5 s; a refused or late answer keeps the old one,
- * and a panel whose broker came from its setup page never looks.
+ * and a panel whose broker came from its setup page never looks. One kept over HTTPS stays there, with its certificate.
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */
@@ -37,19 +37,20 @@ static void boot(const char *server)
     if (running) {
         plug_stop(running);   /* the last case's link goes before its fakes are reset */
     }
+    hp_pump();
     fake_reset_all();
     fake_join_reset();
     fake_tcp_set_up(ESP_OK);
     fake_ident_provision();
-    fake_keep_seed("mqtt-link", "uri", "mqtt://192.168.1.20:1883");
+    fake_keep_seed("mqtt-link", "uri", "ws://192.168.1.20:8123/p");
     fake_keep_seed("mqtt-link", "id", "panel_a");
     fake_keep_seed_secret("mqtt-link", "pass", "pw");
     if (server[0]) {
         fake_keep_seed("mqtt-link", "server", server);
         fake_keep_seed_secret("mqtt-link", "pair", PROVED);
     }
-    fake_join_answer("c3d4", "Cabin", "mqtt://192.168.1.30:1883");
-    fake_join_answer("a1b2", "Home", "mqtt://192.168.1.21:1883");
+    fake_join_answer("c3d4", "Cabin", "ws://192.168.1.30:8123/p");
+    fake_join_answer("a1b2", "Home", "ws://192.168.1.21:8123/p");
     hp_boot();
     s_lost_us = esp_timer_get_time();
     until(1);
@@ -65,7 +66,7 @@ static void moved(void)
     hp_eq_int(fake_join_browses(), 0, "a server gone for less than two minutes is not looked for");
     until(124);
     hp_eq_int(fake_join_browses(), 1, "after two minutes the panel looks for it");
-    hp_eq_str(fake_mqtt_last_uri(), "mqtt://192.168.1.21:1883", "it reaches the server with Home's id, not Cabin");
+    hp_eq_str(fake_mqtt_last_uri(), "ws://192.168.1.21:8123/p", "it reaches the server with Home's id, not Cabin");
     hp_eq_str(fake_mqtt_last_username(), "guest", "as a guest, so its login stays unsent");
     char announced[1024];
     const char *before = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/announce", NULL, NULL);
@@ -76,12 +77,12 @@ static void moved(void)
     hp_check(asked && !strncmp(asked, "{\"nonce\":\"", 10) && strlen(asked) == 44, "and asks with a 32-hex nonce");
     const char *after = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/announce", NULL, NULL);
     hp_eq_str(after ? after : "", announced, "and announces nothing");
-    hp_check(!cap_mqtt_join_state((char[64]) {0}, 64, "row.", ""), "a seek shows no screen");
+    hp_check(!cap_mqtt_join_read(&(cap_mqtt_join_t) {0}), "a seek shows no screen");
     fake_join_mac_matches(true);
     fake_mqtt_deliver(DOWN, PROVED);
-    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.21:1883", "the proved new address is kept");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.21:8123/p", "the proved new address is kept");
     until(128);
-    hp_eq_str(fake_mqtt_last_uri(), "mqtt://192.168.1.21:1883", "the link dials it");
+    hp_eq_str(fake_mqtt_last_uri(), "ws://192.168.1.21:8123/p", "the link dials it");
     hp_eq_str(fake_mqtt_last_username(), "panel_a", "as itself");
     hp_eq_int(fake_mqtt_live_clients(), 1, "and the guest session is gone");
 }
@@ -105,7 +106,7 @@ static void refused(void)
     fake_mqtt_connect();
     fake_join_mac_matches(false);
     fake_mqtt_deliver(DOWN, PROVED);
-    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.20:1883", "an answer without the key's proof moves nothing");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.20:8123/p", "an answer without the key's proof moves nothing");
     until(126);
     hp_eq_int(fake_mqtt_live_clients(), 2, "nor ends the wait for the real answer");
     until(132);
@@ -122,19 +123,19 @@ static void fake_first(void)
 {
     boot("a1b2");
     fake_join_reset();
-    fake_join_answer("a1b2", "Home", "mqtt://192.168.1.66:1883");
-    fake_join_answer("a1b2", "Home", "mqtt://192.168.1.21:1883");
+    fake_join_answer("a1b2", "Home", "ws://192.168.1.66:8123/p");
+    fake_join_answer("a1b2", "Home", "ws://192.168.1.21:8123/p");
     until(124);
-    hp_eq_str(fake_mqtt_last_uri(), "mqtt://192.168.1.66:1883", "the first answer with Home's id is tried first");
+    hp_eq_str(fake_mqtt_last_uri(), "ws://192.168.1.66:8123/p", "the first answer with Home's id is tried first");
     fake_mqtt_connect();
     fake_join_mac_matches(false);
     fake_mqtt_deliver(DOWN, PROVED);
     until(132);
-    hp_eq_str(fake_mqtt_last_uri(), "mqtt://192.168.1.21:1883", "without the key's proof the next one is tried");
+    hp_eq_str(fake_mqtt_last_uri(), "ws://192.168.1.21:8123/p", "without the key's proof the next one is tried");
     fake_mqtt_connect();
     fake_join_mac_matches(true);
     fake_mqtt_deliver(DOWN, PROVED);
-    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.21:1883", "and the real Home is kept");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.21:8123/p", "and the real Home is kept");
 }
 
 /* A guest broker that keeps dropping and accepting gains no time: the answer is due 5 s after the first accept. */
@@ -149,7 +150,7 @@ static void flapping(void)
     fake_join_mac_matches(true);
     hp_advance_ms(2500);
     fake_mqtt_deliver(DOWN, PROVED);
-    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.20:1883", "a reconnect does not push the deadline");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.20:8123/p", "a reconnect does not push the deadline");
 }
 
 static void late(void)
@@ -160,7 +161,68 @@ static void late(void)
     fake_join_mac_matches(true);
     hp_advance_ms(5100);
     fake_mqtt_deliver(DOWN, PROVED);
-    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.20:1883", "a proof later than 5 s moves nothing");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.20:8123/p", "a proof later than 5 s moves nothing");
+}
+
+#define PIN "pin:" PROVED
+#define KEPT "wss://192.168.1.20:8123/p"
+#define MOVED "wss://192.168.1.21:8123/p"
+
+/* Home kept over HTTPS with PIN, two minutes silent, and what the next browse finds. */
+static void boot_secure(const char *uri, const char *secure)
+{
+    boot("a1b2");
+    fake_keep_seed("mqtt-link", "uri", KEPT);
+    fake_keep_seed("mqtt-link", "cn", PIN);
+    plug_stop(plug_find("mqtt-link"));
+    plug_start(plug_find("mqtt-link"));
+    until(1);
+    fake_mqtt_connect();
+    fake_mqtt_disconnect();
+    s_lost_us = esp_timer_get_time();
+    fake_join_reset();
+    fake_join_answer_secure("a1b2", "Home", uri, secure);
+    fake_join_mac_matches(true);
+    until(124);
+}
+
+/* A panel kept on HTTPS never falls back to plain HTTP, and takes a new address only with the certificate it knows. */
+static void secure(void)
+{
+    boot_secure("ws://192.168.1.21:8123/p", "");
+    hp_eq_str(fake_mqtt_last_uri(), KEPT, "a record without HTTPS is not dialed, not even as a guest");
+    boot_secure("ws://192.168.1.21:8123/p", MOVED);
+    hp_eq_str(fake_mqtt_last_uri(), MOVED, "one that offers both is dialed over HTTPS");
+    fake_mqtt_connect();
+    fake_mqtt_deliver(DOWN, PROVED);
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), KEPT, "a proof that names no certificate moves nothing");
+    fake_mqtt_deliver(DOWN, PROVED "." PIN);
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), MOVED, "with the certificate it knows the address is kept");
+    until(128);
+    hp_eq_str(fake_mqtt_last_username(), "panel_a", "and dialed as itself");
+    boot_secure(MOVED, MOVED);
+    fake_mqtt_connect();
+    fake_mqtt_deliver(DOWN, PROVED ".name:home.example.org");
+    until(128);
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), KEPT, "another certificate moves nothing, though the server is the right one");
+    hp_eq_str(fake_keep_peek("mqtt-link", "cn", NULL), PIN, "and is not kept");
+    const char *why = NULL;
+    hp_eq_int(cap_mqtt_state(&why), CAP_MQTT_REFUSED, "the panel says so");
+    hp_check(why && strstr(why, "certificate has changed"), "and why");
+}
+
+/* A server that went over to HTTPS alone is followed there. */
+static void plain_to_secure(void)
+{
+    boot("a1b2");
+    fake_join_reset();
+    fake_join_answer_secure("a1b2", "Home", MOVED, MOVED);
+    until(124);
+    fake_mqtt_connect();
+    fake_join_mac_matches(true);
+    fake_mqtt_deliver(DOWN, PROVED "." PIN);
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), MOVED, "the HTTPS address is kept");
+    hp_eq_str(fake_keep_peek("mqtt-link", "cn", NULL), PIN, "with its certificate");
 }
 
 static void typed(void)
@@ -169,7 +231,7 @@ static void typed(void)
     until(300);
     hp_eq_int(fake_join_browses(), 0, "a broker from the setup page is never looked for");
     hp_check(!cap_mqtt_forgettable() && !cap_mqtt_forget(), "nor forgotten from Settings");
-    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.20:1883", "its address stays");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.20:8123/p", "its address stays");
 }
 
 int main(void)
@@ -181,5 +243,7 @@ int main(void)
     flapping();
     late();
     typed();
+    secure();
+    plain_to_secure();
     return hp_done("mqtt-link finds its LAN server again by its id (plugin)");
 }

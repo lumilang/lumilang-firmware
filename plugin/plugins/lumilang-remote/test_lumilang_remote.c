@@ -854,6 +854,26 @@ static bool refuse_older(const char *json)
     return strstr(json, "\"~n\":3") == NULL;   /* a script standing in for the core's per-key record */
 }
 
+/* @req SEC-40 @req WEB-16: a document from a server that refuses the panel does not stay up looking alive. */
+static void refused_under_a_document(void)
+{
+    fake_mqtt_deliver(TOPIC("doc"), PAGE);
+    pass();
+    hp_check(strstr(hp_doc(), "remote.wait") == NULL, "a document is up");
+    fake_mqtt_disconnect();
+    fake_mqtt_refuse(5);
+    pass();
+    hp_check(strstr(hp_doc(), "remote.wait") == NULL, "a refusal at first leaves it");
+    for (int second = 0; second < 32; second++) {
+        pass();
+    }
+    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "one that lasts puts the setup screen up");
+    hp_eq_str(hp_state_str("sys_title"), "Home Assistant refused this panel", "which says so");
+    fake_mqtt_connect();
+    fake_mqtt_deliver(TOPIC("doc"), "");
+    pass();
+}
+
 /* PRO-7: a message the core refuses never reaches the state, and a shared key's emit carries its stamp. */
 static void stamps(void)
 {
@@ -977,7 +997,7 @@ int main(void)
     hp_eq_str(hp_state_str("sys_link"), "up", "and its link");
     demo();
     setup_screens();
-
+    refused_under_a_document();
     const char *head = "{\"lumilang\":1,\"id\":\"page\",";
     int cut = (int) strlen(head);
     fake_mqtt_deliver_fragment(TOPIC("doc"), head, (int) strlen(PAGE), 0);

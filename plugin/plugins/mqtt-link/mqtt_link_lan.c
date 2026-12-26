@@ -25,9 +25,11 @@ static const char *TAG = "mqtt-link";
 #define MQTT_LINK_MDNS_PORT 5353
 #endif
 
+static volatile bool s_stop;         /* a hint: the browse ends at its next 200 ms step */
+
 #define QUIET_MS 1500               /* once a server answered, this long without an answer ends the browse */
 #define PACKET_MAX 1500
-#define TEXTS_MAX 8                 /* of the five wanted keys: a repeated one still ends the list */
+#define TEXTS_MAX 10                /* of the seven wanted keys: a repeated one still ends the list */
 
 enum { TYPE_TXT = 16, TYPE_SRV = 33 };
 
@@ -50,7 +52,7 @@ static size_t name_end(const uint8_t *packet, size_t length, size_t offset)
 /* A key join_record_take() reads: only those take a slot, so other keys before them hide nothing. */
 static bool key_wanted(const char *key)
 {
-    static const char *const WANTED[] = {"v", "id", "name", "tr", "path"};
+    static const char *const WANTED[] = {"v", "id", "name", "tr", "path", "pair", "tls"};
     for (size_t index = 0; index < sizeof WANTED / sizeof WANTED[0]; index++) {
         if (!strcmp(key, WANTED[index])) {
             return true;
@@ -147,8 +149,14 @@ static size_t question_make(uint8_t *packet, uint16_t query_id)
     return 12 + sizeof QUESTION - 1;
 }
 
+void lan_browse_stop(void)
+{
+    s_stop = true;
+}
+
 size_t lan_browse(join_server_t *rows)
 {
+    s_stop = false;
     uint8_t *packet = malloc(PACKET_MAX);
     int socket_id = packet ? socket(AF_INET, SOCK_DGRAM, 0) : -1;
     size_t count = 0;
@@ -165,7 +173,7 @@ size_t lan_browse(join_server_t *rows)
     int64_t start = esp_timer_get_time(), heard_at = 0;
     static const uint16_t SEND_AT_MS[] = {0, 1000, 3000};
     size_t sent = 0;
-    for (int64_t now = start; now - start < (int64_t) JOIN_BROWSE_MS * 1000; now = esp_timer_get_time()) {
+    for (int64_t now = start; !s_stop && now - start < (int64_t) JOIN_BROWSE_MS * 1000; now = esp_timer_get_time()) {
         if (sent < 3 && now - start >= SEND_AT_MS[sent] * 1000LL) {
             sendto(socket_id, packet, question_make(packet, query_id), 0, (struct sockaddr *) &group, sizeof group);
             sent++;

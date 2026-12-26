@@ -1,10 +1,18 @@
 #pragma once
-/* @mirrors mbedtls/x509_crt.h (mbedTLS 4.1): a parsed certificate, as far as mqtt_link.c's hook uses one. */
+/* @mirrors mbedtls/x509_crt.h (mbedTLS 4.1): a parsed certificate, as far as mqtt-link's hooks use one. */
 #include <stddef.h>
+#include <stdint.h>
 
-typedef struct mbedtls_x509_crt {
-    unsigned char *raw;   /* the PEM it was parsed from, owned; NULL when empty */
+#define MBEDTLS_X509_BADCERT_NOT_TRUSTED 0x08
+#define MBEDTLS_ERR_X509_CERT_VERIFY_FAILED -0x2700
+
+typedef struct mbedtls_x509_buf {
+    int tag;
     size_t len;
+    unsigned char *p;
+} mbedtls_x509_buf;
+typedef struct mbedtls_x509_crt {
+    mbedtls_x509_buf raw;   /* the DER; here the PEM it was parsed from, owned; NULL when empty */
 } mbedtls_x509_crt;
 
 void mbedtls_x509_crt_init(mbedtls_x509_crt *crt);

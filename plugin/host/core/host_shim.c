@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_app_desc.h"
 #include "esp_err.h"
@@ -110,7 +111,18 @@ void esp_log_level_set(const char *tag, esp_log_level_t level)
 
 static int64_t s_now_us;
 
-int64_t esp_timer_get_time(void) { return s_now_us; }
+static bool s_live;
+
+static int64_t machine_us(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec * 1000000LL + now.tv_nsec / 1000;
+}
+
+/* A live clock is the machine's own, counted from here: host_clock_advance_us() then moves nothing. */
+int64_t esp_timer_get_time(void) { return s_live ? machine_us() + s_now_us : s_now_us; }
+void host_clock_live(void) { s_live = true; s_now_us = -machine_us(); }
 void host_clock_set_us(int64_t us) { s_now_us = us; }
 
 /* Armed timers, fired in deadline order by host_timers_run(). A callback may
@@ -135,7 +147,7 @@ static struct esp_timer *next_due(int64_t now)
     return best;
 }
 
-void host_clock_advance_us(int64_t us) { s_now_us += us; }
+void host_clock_advance_us(int64_t us) { if (!s_live) s_now_us += us; }
 
 /* The soonest armed timer's deadline, INT64_MAX when none is armed: host_task_idle()'s. @req APP-11 */
 int64_t host_timers_next_due_us(void)
@@ -153,7 +165,7 @@ int64_t host_timers_next_due_us(void)
 /* Called by host_task_pump(), on the baton's thread with no task running. */
 void host_timers_run(void)
 {
-    for (struct esp_timer *t; (t = next_due(s_now_us)); ) {
+    for (struct esp_timer *t; (t = next_due(esp_timer_get_time())); ) {
         t->armed = t->period_us > 0;
         t->due_us += t->period_us;
         t->args.callback(t->args.arg);
@@ -177,7 +189,7 @@ esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle
 static esp_err_t arm(esp_timer_handle_t t, uint64_t us, bool periodic)
 {
     if (!t || t->armed) return ESP_ERR_INVALID_STATE;
-    t->due_us = s_now_us + (int64_t) us;
+    t->due_us = esp_timer_get_time() + (int64_t) us;
     t->period_us = periodic ? (int64_t) us : 0;
     t->armed = true;
     return ESP_OK;
@@ -241,6 +253,13 @@ uint32_t esp_random(void)
     s_rng ^= s_rng >> 17;
     s_rng ^= s_rng << 5;
     return s_rng;
+}
+
+void esp_fill_random(void *bytes, size_t count)
+{
+    for (uint8_t *out = bytes; count; count--) {
+        *out++ = (uint8_t) (esp_random() >> 11);
+    }
 }
 
 /* ------------------------------------------------------------------ queues */

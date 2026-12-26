@@ -41,7 +41,9 @@
 #include "cap_mqtt.h"
 #include "mqtt_link_guest.h"
 #include "mqtt_link_join.h"
+#include "json_pick.h"
 #include "mqtt_link_keep.h"
+#include "mqtt_link_tls.h"
 #include "esp_heap_caps.h"
 
 static const char *TAG = "mqtt-link";
@@ -173,6 +175,9 @@ static char s_cn[MQTT_LINK_CN_MAX];
 static char s_claim[MQTT_LINK_CLAIM_MAX];
 static char s_claim_dn[96];
 static bool s_claim_spent;   /* adopted, the erase still owed */
+static char s_login_dn[MQTT_LINK_NS_MAX + 14];
+static bool s_password_new;     /* dn/login kept another password than this session's */
+static volatile bool s_redial;  /* the MQTT task asks the UI task to sign in anew */
 
 static esp_mqtt_client_handle_t s_client;
 static char s_up[96];
@@ -284,6 +289,7 @@ static void claim_send(void)
     char with[sizeof(s_announce) + MQTT_LINK_CLAIM_MAX + 12];
     size_t n = strlen(s_announce);
     int k = snprintf(with, sizeof(with), "%.*s,\"claim\":\"%s\"}", (int) (n - 1), s_announce, s_claim);
+    esp_mqtt_client_subscribe(s_client, s_login_dn, 1);
     esp_mqtt_client_subscribe(s_client, s_claim_dn, 1);
     if (k > 0 && (size_t) k < sizeof(with)) {
         cap_mqtt_publish("announce", with, (size_t) k, 1, false);
@@ -303,7 +309,9 @@ static bool claim_ack(const esp_mqtt_event_t *e)
     if (!s_claim[0] || !topic_is(e, s_claim_dn)) {
         return false;
     }
+    esp_mqtt_client_unsubscribe(s_client, s_login_dn);
     esp_mqtt_client_unsubscribe(s_client, s_claim_dn);
+    s_redial = s_password_new;
     if (cap_keep_erase(CAP_KEEP_ID, MQTT_LINK_KEEP_CLAIM) == ESP_OK) {
         memset(s_claim, 0, sizeof(s_claim));
         ESP_LOGI(TAG, "adopted: claim erased");
@@ -311,6 +319,24 @@ static bool claim_ack(const esp_mqtt_event_t *e)
         s_claim_spent = true;          /* not sent again; the erase is retried on the next connect */
         ESP_LOGW(TAG, "adopted, but the claim could not be erased yet");
     }
+    return true;
+}
+
+/* An install link's password stood in a browser's address: Home Assistant sends one nobody else has seen before it
+ * answers the claim, and the panel signs in with it once the claim is spent. @req SEC-36 */
+static bool login_renewed(const esp_mqtt_event_t *event)
+{
+    static const char *const PATHS[] = {"/password"};
+    if (!s_claim[0] || !topic_is(event, s_login_dn)) {
+        return false;
+    }
+    bool whole = !event->retain && !event->current_data_offset && event->data_len == event->total_data_len;
+    json_pick_t *pick = whole ? json_pick_read(PATHS, 1, event->data, (size_t) event->data_len) : NULL;
+    const char *password = pick ? json_pick_first(pick, 0, JSON_STREAM_STRING) : NULL;
+    if (password && password[0] && strlen(password) < MQTT_LINK_PASS_MAX && MQTT_LINK_CONNECT_FITS(s_account, password)) {
+        s_password_new = cap_keep_set_secret(CAP_KEEP_ID, MQTT_LINK_KEEP_PASS, password) == ESP_OK;
+    }
+    json_pick_close(pick);
     return true;
 }
 
@@ -1115,9 +1141,6 @@ static void on_output_piece(const char *leaf, const char *piece, size_t length, 
 
 /* Records of at most this many bytes, both ways (RFC 6066), so a large message never takes a 16 KB RX buffer.
  * Not below the broker's largest handshake message (1,694 B today): 1024 and 512 broke the handshake in QEMU. */
-#ifndef MQTT_LINK_MFL
-#define MQTT_LINK_MFL MBEDTLS_SSL_MAX_FRAG_LEN_4096
-#endif
 static mbedtls_x509_crt *s_ca;   /* 952 B on esp32c3: held from the hook until the broker is verified */
 
 static void ca_drop(void)
@@ -1144,10 +1167,7 @@ static esp_err_t tls_conf(void *conf)
         return ESP_FAIL;
     }
     mbedtls_ssl_conf_ca_chain(conf, s_ca, NULL);
-    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) {
-        return ESP_OK;   /* a full record's buffer goes to PSRAM (past SPIRAM_MALLOC_ALWAYSINTERNAL); a 4 KB one would not */
-    }
-    return mbedtls_ssl_conf_max_frag_len(conf, MQTT_LINK_MFL) ? ESP_FAIL : ESP_OK;
+    return tls_records_fit(conf) ? ESP_OK : ESP_FAIL;
 }
 
 /* The session is up: subscriptions, then presence, announce first so
@@ -1207,10 +1227,17 @@ static void refused_by_broker(const char *why)
     cap_control_link_set("broker refused: %s", why);
 }
 
+/* No silent way on: only pairing again takes another certificate. @req SEC-40 */
+#define CERTIFICATE_CHANGED "the certificate has changed"
+
 static void on_error(const esp_mqtt_error_codes_t *err)
 {
     if (err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
         refused_by_broker(refusal(err->connect_return_code));
+        return;
+    }
+    if (join_secure(s_uri) && (tls_changed() || (err && err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED))) {
+        refused_by_broker(tls_changed() ? CERTIFICATE_CHANGED : "the certificate is not valid");
         return;
     }
     ESP_LOGW(TAG, "transport error (esp-tls 0x%x)", err ? err->esp_tls_last_esp_err : 0);
@@ -1254,10 +1281,15 @@ static void run_command(const char *line)
 static void *s_watched;          /* the client task up/input reports; unwatched before the client goes */
 static bool s_watch_off;         /* set from unwatch to the next client, so no event re-watches a dying task */
 
+static bool dials_tls(void)
+{
+    return join_secure(s_uri) || !strncmp(s_uri, "mqtts://", 8);
+}
+
 /* The client task's stack: the set's verbs on a plaintext broker, 12 KB for TLS. @req DEV-54 */
 static uint32_t link_stack(void)
 {
-    return strncmp(s_uri, "mqtts://", 8) == 0 ? 12288 : MQTT_LINK_VERB_STACK;
+    return dials_tls() && MQTT_LINK_VERB_STACK < TLS_STACK ? TLS_STACK : MQTT_LINK_VERB_STACK;
 }
 
 static void unwatch_link(void)
@@ -1280,7 +1312,7 @@ static void watch_link(void)
 /* False for a claim's answer, a subscription's piece (PLG-93) and a later piece; control lines come on dn/ctrl. */
 static bool starts_control_line(const esp_mqtt_event_t *event)
 {
-    if (claim_ack(event) || sub_event(event) || event->current_data_offset != 0) {
+    if (login_renewed(event) || claim_ack(event) || sub_event(event) || event->current_data_offset != 0) {
         return false;
     }
     if (topic_is(event, s_dn)) {
@@ -1641,6 +1673,7 @@ static esp_err_t start_client(void)
 {
     snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", s_ns);
     snprintf(s_claim_dn, sizeof(s_claim_dn), "disp/%s/dn/claim", s_ns);
+    snprintf(s_login_dn, sizeof(s_login_dn), "disp/%s/dn/login", s_ns);
     snprintf(s_up, sizeof(s_up), "disp/%s/up/ctrl", s_ns);
     /* Under up/, so mosquitto's `pattern write disp/%u/up/#` already covers it
      * and no ACL changes - a deployed fleet cannot be renamed, which is what
@@ -1693,6 +1726,9 @@ static esp_err_t start_client(void)
     };
 
     esp_err_t tls = strncmp(s_uri, "mqtts://", 8) == 0 ? tls_credentials(&cfg) : ESP_OK;
+    if (join_secure(s_uri) && !tls_server(&cfg, s_cn)) {
+        tls = ESP_ERR_INVALID_STATE;
+    }
     if (tls != ESP_OK) {
         return tls;
     }
@@ -1938,6 +1974,10 @@ static void join_tick(void)
 {
     size_t taken_size = 0;
     const void *taken = plug_take(&taken_size);
+    if (guest_awaits_id() && s_ident_waits < MQTT_LINK_IDENT_CLOCK_WAITS) {
+        s_ident_waits = MQTT_LINK_IDENT_CLOCK_WAITS;   /* a network without a time server: the person waits for the code */
+        s_ident_next_us = 0;
+    }
     ident_step(taken, taken_size);
     if (guest_step(taken, taken_size) != GUEST_KEPT) {
         return;
@@ -1974,13 +2014,13 @@ static void seek_step(void)
     const void *taken = plug_take(&taken_size);
     guest_result_t result = guest_step(taken, taken_size);
     s_seeking = result == GUEST_OPEN;
-    if (result == GUEST_KEPT) {
-        stop();
-        init();
+    if (result == GUEST_CHANGED) {
+        refused_by_broker(CERTIFICATE_CHANGED);
     }
+    s_redial |= result == GUEST_KEPT;
 }
 
-static void tick(void)
+static void tick_run(void)
 {
     if (s_joining) {
         join_tick();
@@ -1988,10 +2028,21 @@ static void tick(void)
     }
     pump_replies();
     seek_step();
+    if (s_redial) {
+        stop();
+        init();
+        return;
+    }
     if (s_waiting || link_due()) {
         link_step();
     }
     handoff_kick();
+}
+
+static void tick(void)
+{
+    tick_run();
+    guest_closing_step();   /* last: a check or a browse goes before it on the worker */
 }
 
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
@@ -2016,7 +2067,7 @@ static esp_err_t load_kept(void)
     if (cap_keep_get_secret(CAP_KEEP_ID, MQTT_LINK_KEEP_CLAIM, s_claim, sizeof(s_claim)) != ESP_OK) {
         memset(s_claim, 0, sizeof(s_claim));   /* no install link: nothing to prove */
     }
-    s_claim_spent = false;
+    s_claim_spent = s_password_new = s_redial = false;
     return ESP_OK;
 }
 
@@ -2157,10 +2208,8 @@ static esp_err_t init(void)
 
 static void stop(void)
 {
-    if (s_joining || s_seeking) {
-        s_joining = s_seeking = false;
-        guest_close();
-    }
+    s_joining = s_seeking = false;
+    guest_close();
     /* Cleared before the teardown rather than after, because on_reply() above
      * reads it and the two can be the same call stack. Destroyed rather than
      * stopped: a stopped client that is never started again is a task, an

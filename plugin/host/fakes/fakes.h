@@ -388,6 +388,8 @@ int  fake_mqtt_last_publish_qos(void);
 int  fake_mqtt_last_publish_retain(void);
 /* The last payload published to `topic` among the last eight, or NULL. */
 const char *fake_mqtt_published(const char *topic, int *qos, int *retain);
+const char *fake_mqtt_published_to(const char *uri, const char *topic);   /* by the client that dialled `uri` */
+bool   fake_mqtt_speak_as(const char *uri);   /* the live client that dialled `uri` gets the next events; false: none */
 /* The newest of the last 8 publishes on `topic` that was retained, or NULL. */
 const char *fake_mqtt_published_retained(const char *topic);
 /* The last client's will: its topic ("" for none) and its message. */
@@ -405,6 +407,7 @@ int  fake_mqtt_stray_bytes(void);             /* bytes esp-mqtt v1.1.0 would wri
 /* Deliver a broker event to whatever mqtt_link.c registered, synchronously -
  * see fake_esp_mqtt.c's header comment for why. */
 void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
+void fake_mqtt_transport_error(void);                 /* the connection failed: ERROR, DISCONNECTED */
 void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR, DISCONNECTED */
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
 void fake_mqtt_connect_resumed(void);                  /* CONNECTED with the session-present flag */
@@ -426,16 +429,21 @@ void fake_mqtt_deliver_bytes(const char *topic, const void *piece, int length, i
  * default) a QoS 1 message is acknowledged at the next pump; on, enqueued messages wait for fake_mqtt_run_ms(). */
 void fake_mqtt_outbox_model(int round_trip_ms);        /* on, a PUBACK this long after the send; -1: off */
 void fake_mqtt_run_ms(int ms);                         /* the client's loop for this long, the clock with it */
+void fake_mqtt_acknowledge(int message_id);            /* a PUBACK for that message, whoever sent it */
 void fake_mqtt_link_drops(bool drops);                 /* sent from now on: never reaches the broker, never acknowledged */
 void fake_mqtt_on_wire(void (*wire)(const char *topic, const char *payload)); /* each message as it leaves */
 void fake_mqtt_acknowledge_at_once(bool at_once);     /* a QoS 1 PUBACK delivered inside the call that sent it */
 int  fake_mqtt_expired(void);                          /* messages the outbox deleted unsent or unacknowledged */
 
-/* mqtt-link's LAN browse and join MAC (fake_join.c, linked only with mqtt-link). @req PROV-2 */
+/* mqtt-link's LAN browse and the arithmetic of its join (fake_join.c, linked only with mqtt-link). @req PROV-2 */
 void fake_join_reset(void);
 void fake_join_answer(const char *id, const char *name, const char *uri);   /* a server the next browse finds */
+void fake_join_answer_secure(const char *id, const char *name, const char *uri, const char *secure);   /* one with an HTTPS address too */
+void fake_join_answer_outdated(const char *id, const char *name, const char *uri);   /* one without `pair=2` */
 int  fake_join_browses(void);
-void fake_join_mac_matches(bool matches);   /* every MAC is "0123456789abcdef" four times, which test messages spell, or zero */
+int  fake_join_browse_stops(void);
+void fake_join_browse_takes(int milliseconds);   /* on the worker; one that never publishes looks the same meanwhile */
+void fake_join_mac_matches(bool matches);   /* every MAC and tag is "0123456789abcdef" four times, which test messages spell, or zero */
 
 /* Internal RAM free, as the esp_heap_caps.h shim reports it (default: as much as asked). */
 extern size_t fake_heap_internal_free;

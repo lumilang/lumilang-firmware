@@ -1,44 +1,37 @@
 /* @req SEC-36. HMAC-SHA256 through PSA, which the image links for TLS: the key lives only for the call. */
 #include "mqtt_link_join.h"
 
-#include <string.h>
-
+#include "mbedtls/platform_util.h"
 #include "psa/crypto.h"
 
-/* Signs into `mac`, or with `expected` verifies against it. */
-static bool mac_run(const char *key, const char *const *parts, size_t count, uint8_t mac[32], const uint8_t *expected)
+void join_wipe(void *secret, size_t length)
+{
+    mbedtls_platform_zeroize(secret, length);
+}
+
+bool join_sha256(const void *bytes, size_t length, uint8_t hash[32])
+{
+    size_t made = 0;
+    return psa_crypto_init() == PSA_SUCCESS && psa_hash_compute(PSA_ALG_SHA_256, bytes, length, hash, 32, &made) == PSA_SUCCESS;
+}
+
+bool join_key_import(uint16_t type, uint32_t algorithm, uint32_t usage, const uint8_t *key, size_t length, uint32_t *id)
 {
     psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
-    psa_algorithm_t algorithm = PSA_ALG_HMAC(PSA_ALG_SHA_256);
+    psa_set_key_type(&attributes, type);
     psa_set_key_algorithm(&attributes, algorithm);
-    psa_set_key_usage_flags(&attributes, expected ? PSA_KEY_USAGE_VERIFY_MESSAGE : PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_usage_flags(&attributes, usage);
+    return psa_crypto_init() == PSA_SUCCESS && psa_import_key(&attributes, key, length, id) == PSA_SUCCESS;
+}
+
+bool join_mac(const uint8_t *key, size_t key_length, const void *text, size_t length, uint8_t mac[32])
+{
     psa_key_id_t key_id;
-    if (psa_crypto_init() != PSA_SUCCESS ||
-        psa_import_key(&attributes, (const uint8_t *) key, strlen(key), &key_id) != PSA_SUCCESS) {
+    size_t made = 0;
+    if (!join_key_import(PSA_KEY_TYPE_HMAC, PSA_ALG_HMAC(PSA_ALG_SHA_256), PSA_KEY_USAGE_SIGN_MESSAGE, key, key_length, &key_id)) {
         return false;
     }
-    psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
-    bool made = (expected ? psa_mac_verify_setup(&operation, key_id, algorithm)
-                          : psa_mac_sign_setup(&operation, key_id, algorithm)) == PSA_SUCCESS;
-    for (size_t index = 0; made && index < count; index++) {
-        made = (!index || psa_mac_update(&operation, (const uint8_t *) ".", 1) == PSA_SUCCESS) &&
-               psa_mac_update(&operation, (const uint8_t *) parts[index], strlen(parts[index])) == PSA_SUCCESS;
-    }
-    size_t written = 0;
-    made = made && (expected ? psa_mac_verify_finish(&operation, expected, 32)
-                             : psa_mac_sign_finish(&operation, mac, 32, &written)) == PSA_SUCCESS;
-    psa_mac_abort(&operation);
+    bool good = psa_mac_compute(key_id, PSA_ALG_HMAC(PSA_ALG_SHA_256), text, length, mac, 32, &made) == PSA_SUCCESS;
     psa_destroy_key(key_id);
-    return made;
-}
-
-bool join_mac(const char *key, const char *const *parts, size_t count, uint8_t mac[32])
-{
-    return mac_run(key, parts, count, mac, NULL);
-}
-
-bool join_mac_verify(const char *key, const char *const *parts, size_t count, const uint8_t mac[32])
-{
-    return mac_run(key, parts, count, NULL, mac);
+    return good;
 }

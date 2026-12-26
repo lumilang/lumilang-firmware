@@ -63,7 +63,7 @@ int main(void)
     hp_check(!fake_mqtt_last_had_password(), "and no password: the certificate is the credential");
     mbedtls_ssl_config conf;
     hp_check(fake_mqtt_tls_conf(&conf) == ESP_OK && !fake_mqtt_last_ca_buf(), "the TLS hook takes the CA path");
-    hp_check(conf.ca_chain && conf.ca_chain->raw && strstr((char *) conf.ca_chain->raw, "BEGIN CERTIFICATE"),
+    hp_check(conf.ca_chain && conf.ca_chain->raw.p && strstr((char *) conf.ca_chain->raw.p, "BEGIN CERTIFICATE"),
              "and still pins the broker CA");
     hp_eq_int(conf.mfl_code, MBEDTLS_SSL_MAX_FRAG_LEN_4096, "with records of at most 4 KB");
     fake_heap_spiram_free = 8u << 20;

@@ -281,7 +281,7 @@ def('a link without a login: the broker is typed, the reserved id kept', async (
 def('a link whose values would break the serial line is refused', async () => {
   for (const [what, over] of [
     ['a newline in the password', {mqtt: Object.assign({}, MQTT, {pass: 'x\nkeep erase mqtt-link uri'})}],
-    ['a cn longer than mqtt-link holds', {mqtt: Object.assign({}, MQTT, {cn: 'c'.repeat(64)})}],
+    ['a cn longer than mqtt-link holds', {mqtt: Object.assign({}, MQTT, {cn: 'c'.repeat(72)})}],
     ['a password over the limit in bytes', {mqtt: Object.assign({}, MQTT, {pass: 'é'.repeat(48)})}]]) {
     const P = await page({}, {hash: link(over)});
     check(/can’t be read/.test(P.$('banner').innerHTML), what + ': ' + P.$('banner').innerHTML);

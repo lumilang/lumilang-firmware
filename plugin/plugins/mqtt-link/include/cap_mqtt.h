@@ -1,7 +1,7 @@
 #ifndef CAP_MQTT_H
 #define CAP_MQTT_H
 /*
- * Capability `mqtt` 1.6, provided by mqtt-link: the panel's one broker
+ * Capability `mqtt` 2.0, provided by mqtt-link: the panel's one broker
  * connection, lent to a second consumer. @req PLG-93
  *
  * Topics are leaves under the device's own namespace, the only part
@@ -9,6 +9,7 @@
  * a publish `disp/<id>/up/<leaf>`. mqtt-link keeps the connection, the
  * credential and the subscriptions across reconnects.
  */
+#include "server_join.h"
 #include <stddef.h>
 
 /* One whole message, on mqtt-link's MQTT task, never the UI task. A message
@@ -78,16 +79,14 @@ cap_mqtt_state_t cap_mqtt_state(const char **why);
  * false with no broker kept. `line` is changed. @req PROV-1 */
 bool cap_mqtt_server_line_keep(char *line);
 
-/* The join of a panel with no server (1.6), for the core's setup screen, which reaches these by weak names: UI task
+/* The join of a panel with no server (2.0), for the core's setup screen, which reaches these by weak names: UI task
  * only, and nothing here runs on a panel whose server answers. @req PROV-2 @req SEC-36 */
 /* True while a join is open: the panel has no server and seeks none. */
 bool cap_mqtt_join_open(void);
-/* The screen's state as JSON: the core's `members` ("" or ending in a comma), status, go (absent: no such button),
- * skip, typing and rows of {label, verb}, each row's verb `row_verb` and its index; false when no join is open or it
- * does not fit `room`. The core names the verbs. */
-bool cap_mqtt_join_state(char *state, size_t room, const char *row_verb, const char *members);
-/* One step of the screen: look, pick.<n>, type with the typed address in `text`, again (a new code, or the address
- * field) or skip; false for another or one that does nothing now. */
+/* What the setup screen draws; false when there is nothing to draw. */
+bool cap_mqtt_join_read(cap_mqtt_join_t *join);
+/* One step of the screen: look, hand (type an address), type with the address in `text`, back (from typing), again (a
+ * new code) or skip; false for another or one that does nothing now. */
 bool cap_mqtt_join_step(const char *step, const char *text);
 /* `changed` runs on the UI task whenever the state may have changed; NULL stops it. */
 void cap_mqtt_join_watch(void (*changed)(void));

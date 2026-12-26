@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""test_wifi_picker - the network picker lists every network a scan hears (PROV-3), and its pages and the server join's draw.
+"""test_wifi_picker - the network picker lists every network a scan hears (PROV-3), and its pages and the server join's screens draw.
 
     python3 panel/test/test_wifi_picker.py [--sources DIR] [--no-render] [--out DIR]
 
 1. Builds test_wifi_picker.c with panel/main's ui_wifi.c and panel_wifi.c over the Wi-Fi, NVS and httpd doubles, lumilang
    faked, and runs it: 1, 8, 9, 30, 63, 64 and 80 networks, one row per name, names with JSON's bytes and of 32 bytes,
    Other network.
-2. Renders the picker with 3 and 30 networks, the server join's states on the same picker (PROV-2) and the password
-   page, asking for a name or the password, with harness.py's tier-2 renderer (real LVGL and lumilang)
-   at 320x240 and 480x480: the state is JSON with every row, and lumilang takes all of it.
+2. Renders the picker with 3 and 30 networks and the password page, asking for a name or the password, with harness.py's
+   tier-2 renderer (real LVGL and lumilang) at 320x240 and 480x480: the state is JSON with every row, and lumilang takes
+   all of it. Renders every state of the server join, English and German, as ui_server.c writes it, at those sizes,
+   720x1280, 1280x720 and round 240x240: lumilang takes all of it, nothing
+   above the buttons is cut, and no text is as tall as a digit of the code.
 --sources DIR builds against another checkout's panel/main (main's, to show the test red there). --no-render skips
 step 2 where no host LVGL is built; --out keeps the PNGs. Exit 0 passed, 1 failed, 2 could not build.
 
-@req PROV-3 @req PROV-2
+@req PROV-3 @req PROV-2 @req UI-212
 """
 import argparse
 import json
@@ -30,6 +32,8 @@ import screenpack  # noqa: E402
 TEST = ROOT / "panel" / "test"
 HOST = ROOT / "plugin" / "host"
 SIZES = ((320, 240, 120), (480, 480, 160))   # width, height, dpi
+JOIN_SIZES = ((320, 240, 143, "rect"), (480, 480, 170, "rect"), (720, 1280, 294, "rect"), (1280, 720, 294, "rect"),
+              (240, 240, 265, "round"))      # and the shape
 
 
 def build(main, directory):
@@ -52,47 +56,71 @@ def build(main, directory):
     return binary
 
 
-def drawn(draw, name, state, stem, size, out):
-    """Whether lumilang drew screen `name` with `state` at `size` and took all of it; the PNG kept in `out`."""
+def nodes(output):
+    """The renderer's report of every node drawn."""
+    return [json.loads(line[4:]) for line in output.splitlines() if line.startswith("@@W ")]
+
+
+def join_misplaced(drawn_nodes):
+    """What of a join screen is cut by the part above its buttons, or as tall as the code."""
+    at = {node["name"]: node for node in drawn_nodes if not node["hidden"]}
+    body = at["pair_body"]
+    for name in ("pair_mark", "pair_title", "pair_brief", "pair_code", "pair_text", "pair_address"):
+        node = at.get(name)
+        if node and (node["y"] < body["y"] or node["y"] + node["h"] > body["y"] + body["h"] + 1
+                     or node["x"] < body["x"] or node["x"] + node["w"] > body["x"] + body["w"] + 1):
+            return f"{name} is cut: {node['y']}..{node['y'] + node['h']} in {body['y']}..{body['y'] + body['h']}"
+    if "pair_code" in at:
+        code = at["pair_code"]
+        digit = code["h"] if code["w"] >= 3 * code["h"] else code["h"] / 2.12   # two lines of three, 6 % apart
+        taller = [name for name, node in at.items() if node["type"] == "label" and node["h"] >= digit]
+        if taller:
+            return f"the code's digits are {digit:.0f} px tall, {taller[0]} is taller"
+    return None
+
+
+def drawn(draw, name, state, stem, size, out, misplaced=None):
+    """Whether lumilang drew screen `name` with `state` at `size` and took all of it; the PNG kept in `out`.
+    `misplaced(nodes)` names what stands wrong among the nodes drawn, or nothing."""
     width, height, dpi = size
     document = stem.with_suffix(".doc.json")
     document.write_text(screenpack.substituted((ROOT / "panel" / "main" / "screens" / f"{name}.lumi.json").read_text()))
     result = draw("--doc", str(document), "--state", state, "--size", f"{width}x{height}", "--dpi", str(dpi), "--png", str(stem))
     said = report(result.stdout)
     ok = result.returncode == 0 and said.get("ok") is True and not any(said.get(key) for key in UNTAKEN)
+    fault = misplaced(nodes(result.stdout)) if ok and misplaced else None
+    if fault:
+        print(f"      {fault}")
     png = stem.parent / f"{stem.name}-{width}x{height}.png"
     if not ok:
         print((result.stdout + result.stderr)[-800:])
     elif out and png.exists():
         out.mkdir(parents=True, exist_ok=True)
         shutil.copy(png, out / png.name)
-    return ok
+    return ok and not fault
 
 
-JOIN_VERBS = {"go_verb": "sys.server.again", "skip_verb": "sys.server.skip", "skip": "Not now"}
-JOIN_STATES = {   # as mqtt-link's cap_mqtt_join_state() writes them
-    "nothing found": {**JOIN_VERBS, "status": "No server found yet. The panel keeps looking.", "go": "Type the address",
-                      "typing": 0, "rows": []},
-    "two found": {**JOIN_VERBS, "status": "Tap your server.", "go": "Type the address", "typing": 0,
-                  "rows": [{"label": "Home", "verb": "sys.server.pick.0"}, {"label": "Cabin", "verb": "sys.server.pick.1"}]},
-    "typing": {**JOIN_VERBS, "status": "No server found yet. The panel keeps looking.", "typing": 1, "rows": []},
-    "code": {**JOIN_VERBS, "status": "Enter this code in Home: 123 456", "go": "New code", "typing": 0, "rows": []},
-}
-
-
-def join_renders(draw, scratch, out):
-    """The server join's states on the same picker (PROV-2) at both sizes; the number that failed."""
+def join_renders(binary, scratch, out):
+    """Every state of the server join at each panel size; the number that failed."""
+    states = Path(scratch) / "join"
+    states.mkdir()
+    if subprocess.run([str(binary), "--join", str(states)], check=False).returncode:
+        print("FAIL  the test could not write the join's states")
+        return 1
     failed = 0
-    for name, join_state in JOIN_STATES.items():
-        for size in SIZES:
-            ok = drawn(draw, "picker", json.dumps(join_state), Path(scratch) / f"join-{name}", size, out)
-            print(f"{'ok  ' if ok else 'FAIL'}  the server join, {name}, draws at {size[0]}x{size[1]}, lumilang took all of it")
+    for width, height, dpi, shape in JOIN_SIZES:
+        draw = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
+        for state in sorted(states.glob("*.json")):
+            name, language, document = state.name.removesuffix(".json").split(".")
+            ok = drawn(draw, document, str(state), Path(scratch) / f"join-{name}.{language}", (width, height, dpi), out,
+                       join_misplaced)
+            print(f"{'ok  ' if ok else 'FAIL'}  the server join, {name} ({language}), draws at {width}x{height} {shape}")
             failed += not ok
     return failed
 
 
 def renders(binary, scratch, out):
-    """The picker with 3 and 30 networks and the password page, asking for a name or the password,, at both sizes."""
+    """The picker with 3 and 30 networks and the password page, asking for a name or the password, at both sizes."""
     failed = 0
     draw = harness.renderer(CARRIER, "--size", "480x480", "--dpi", "160")
     for count in (3, 30):
@@ -113,14 +141,14 @@ def renders(binary, scratch, out):
             ok = drawn(draw, "picker", str(state), Path(scratch) / f"wifi-{count}", size, out)
             print(f"{'ok  ' if ok else 'FAIL'}  the picker with {count} networks draws at {size[0]}x{size[1]}, lumilang took all of it")
             failed += not ok
-    failed += join_renders(draw, scratch, out)
+    failed += join_renders(binary, scratch, out)
     for size in SIZES:
         for naming in (1, 0):
             page_state = json.dumps({"naming": naming, "status": "Type its name." if naming else "", "ssid": "" if naming else "Flat 01"})
             ok = drawn(draw, "wifi_password", page_state, Path(scratch) / f"wifi_password-{naming}", size, out)
             print(f"{'ok  ' if ok else 'FAIL'}  the password page asking for {'a name' if naming else 'the password'} draws at "
                   f"{size[0]}x{size[1]}, lumilang took all of it")
-        failed += not ok
+            failed += not ok
     return failed
 
 

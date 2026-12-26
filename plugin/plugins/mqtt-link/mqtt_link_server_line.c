@@ -22,7 +22,7 @@ static bool part_fits(char *part, size_t room)
     return !part || (percent_decode(part) && strlen(part) < room);
 }
 
-static bool erased(const char *key)
+bool mqtt_link_erased(const char *key)
 {
     esp_err_t done = cap_keep_erase(MQTT_LINK_KEEP_NS, key);
     return done == ESP_OK || done == ESP_ERR_NOT_FOUND;
@@ -31,7 +31,8 @@ static bool erased(const char *key)
 /* A broker from this line is no LAN server a seek may move (PROV-2). */
 static bool login_keep(const char *login, const char *password, const char *claim)
 {
-    return erased(MQTT_LINK_KEEP_SERVER) && erased(MQTT_LINK_KEEP_PAIRING) && (!claim || cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim) == ESP_OK) &&
+    return mqtt_link_erased(MQTT_LINK_KEEP_SERVER) && mqtt_link_erased(MQTT_LINK_KEEP_PAIRING) && mqtt_link_erased(MQTT_LINK_KEEP_CN) &&
+           (!claim || cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim) == ESP_OK) &&
            cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PASS, password) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login) == ESP_OK;
 }

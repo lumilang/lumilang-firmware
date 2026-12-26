@@ -98,6 +98,8 @@ const esp_app_desc_t *esp_app_get_description(void)
 
 /* -------------------------------------------------------- esp_crt_bundle */
 
+/* Weak: the live panel's real_tls.c verifies for real. */
+#pragma weak esp_crt_bundle_attach
 esp_err_t esp_crt_bundle_attach(void *conf)
 {
     (void) conf;

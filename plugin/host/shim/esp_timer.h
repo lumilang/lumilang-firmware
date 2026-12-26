@@ -39,3 +39,4 @@ esp_err_t esp_timer_delete(esp_timer_handle_t t);
 
 void host_clock_set_us(int64_t us);
 void host_clock_advance_us(int64_t us);
+void host_clock_live(void);   /* the machine's own clock from here on */

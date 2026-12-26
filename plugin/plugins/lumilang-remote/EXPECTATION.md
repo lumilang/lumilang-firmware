@@ -20,7 +20,7 @@ state, so they read as one family (WEB-16):
 | broker not answered | `home-assistant` | Connecting to Home Assistant… | |
 | up, nothing heard from Home Assistant | `home-assistant` | Waiting for approval | where to add the panel |
 | up, heard, no document | `check-network-outline` | Nothing to show yet | where to give it a screen |
-| refused | `alert-circle` | Home Assistant refused this panel | the broker's reason, then how to reinstall |
+| refused | `alert-circle` | Home Assistant refused this panel, or for its certificate: The connection is not trusted | the reason, then how to pair again or reinstall |
 | failed | `alert-circle` | Can't reach Home Assistant | the error, then restart |
 
 Nothing on it is a target, except on the two `up` rows: there a "Try the
@@ -28,6 +28,9 @@ demo" key opens a local demo (PLG-106) - a thermostat, a light, an energy
 flow and the panel's clock - under a banner reading "Demo" and the status
 title, which taps back to the status page; the status page comes back by
 itself when the status changes, and a document replaces it all.
+
+A refusal that lasts half a minute takes the server's document off the glass for this screen (SEC-40); a connection
+later asks for the document again.
 
 **A new screen from the server** takes the glass by itself only from the home
 screen or a panel nobody has touched for a minute (PLG-94). Anywhere else

@@ -738,13 +738,11 @@ static void lvgl_task(void *arg)
          * through LVGL's own input processing, which deletes widgets the call
          * stack above is still holding. @req UI-3 */
         panel_gesture_service();
-        /* Unconditional. The deferred half of the channel - TREE, SCROLLTO,
-         * NEXTAPP - and net_console_service(), which used to be reached only
-         * from here under PANEL_SIM and so never advanced the NET-3 console
-         * strip on a board. @req LAB-13 */
+        /* The deferred half of the channel, TREE, SCROLLTO and NEXTAPP, and the NET-3 console strip. @req LAB-13 */
         ctrl_service();
         panel_globals_service();
         ota_screen_service();
+        ui_server_service();
         power_service(s_net_up || !panel_wifi_have_creds());   /* @req PWR-1: does not return when it sleeps */
 #if PANEL_SIM
         /* 10 ms: a synthesised 120 ms tap must outlive two LVGL input reads; touch boards are already <=10 (UI-3). */
