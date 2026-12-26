@@ -10,8 +10,7 @@ const {fpSession, detectPage, csvTable, partsTable} = require('./pageharness');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const GOLDEN = path.join(__dirname, 'testdata', 'evidence-report.json');
 const lineOf = (text = read('evidence.js')) => new Function(read('fpqueue.js') + text + '; return evidenceLine;')();
-const unitOf = (text = read('evidence.js')) => new Function(read('fpqueue.js') + text + '; return {evidenceNvs, evidenceSerial, evidenceValueMayLeave, nvsContents, nvsText};')();
-const sha256 = async bytes => require('crypto').createHash('sha256').update(bytes).digest('hex');
+const unitOf = (text = read('evidence.js')) => new Function('require', read('fpqueue.js') + text + '; return {evidenceNvs, evidenceSerial, nvsContents, nvsText};')(require);
 
 // A silent board with one region that failed: the line must read it as three read and one not, never as one list of five.
 const SILENT_BOARD = {flash: {table: {entries: [1]}, nvs: {why: 'read failed at nvs'}, otadata: {entries: ['a']}, slots: [{header: 'x'}]}, serial: null};
@@ -63,6 +62,47 @@ function crashedFlash() {
 const LOOP_LINES = ['ESP-ROM:esp32s3-20210327', 'rst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)', 'I (312) cpu_start: Project name:     panel',
   'I (330) wifi: STA MAC c0:4e:30:00:8b:00', 'I (331) wifi: pass=PLANTED-SERIAL-PASSWORD', 'Guru Meditation Error: Core  1 panic\'ed (LoadProhibited). Exception was unhandled.',
   'Backtrace: 0x42012345:0x3fc9a0b0 0x42001234:0x3fc9a0d0', 'ELF file SHA256: bbbbccddeeff0011', 'Rebooting...'];
+const BOARDS = ['esp32-4848s040c'];
+// Everything a report could give away about the planted values: the value in any form, or a hash of it cut to any length from four bytes.
+const HELD = [['PLANTED-HOME-SSID'], ['PLANTED-WIFI-PASSWORD'], ['PLANTED-IDENT-ID'], ['PLANTED-BROKER-PASSWORD'], ['PLANTED-TOKEN'], ['c0:4e:30:00:8b:00'], ['C0:4E:30:00:8B:00'], ['c04e30008b00'], ['C04E30008B00'],
+  [Buffer.from('c04e30008b00', 'hex')], ['broker.example.test'], [Buffer.from('5141a5c2d3e4f5061728394a5b6c7d8e9fa0b1c2d3e4f50617283940', 'hex')]].map(([value]) => Buffer.from(value));
+function derivedFrom(text) {
+  const found = [];
+  for (const value of HELD) {
+    for (const bytes of [value, Buffer.concat([value, Buffer.alloc(1)])]) {
+      const forms = [bytes.toString('latin1'), bytes.toString('hex'), bytes.toString('base64').replace(/=+$/, ''), encodeURIComponent(bytes.toString('latin1'))]
+        .concat(['sha256', 'sha1', 'md5'].flatMap(name => { const hash = require('crypto').createHash(name).update(bytes).digest(); return [hash.toString('hex').slice(0, 8), hash.toString('base64').slice(0, 6)]; }))
+        .concat([(require('zlib').crc32(bytes) >>> 0).toString(16).padStart(8, '0')]);
+      for (const form of forms) if (text.toLowerCase().includes(form.toLowerCase())) found.push(value.toString('latin1') + ' as ' + form);
+    }
+  }
+  return found.concat(/"(length|hash|board)":/.test(text) ? ['a field of a length, a hash or a board'] : []);
+}
+const MUTATIONS = [
+  ['a page that sends every value', '  if (EVIDENCE_ID_KEYS[namespace] === key)', '  return text;\n  if (EVIDENCE_ID_KEYS[namespace] === key)'],
+  ['a hash beside the name', "{dropped: true} : {value}", "{dropped: true, sum: require('crypto').createHash('sha256').update(String(text)).digest('hex').slice(0, 8)} : {value}"],
+  ['a length beside the name', "{dropped: true} : {value}", "{dropped: true, length: String(text).length} : {value}"]];
+// An NVS partition that holds the panel's settings as its one blob (DEV-46): [name, kind, value] a record.
+function settingsPartition(records, namespace = 'panelcfg') {
+  const body = Buffer.concat(records.map(([name, kind, value]) => {
+    const bytes = kind === 6 ? Buffer.concat([Buffer.from([value.length]), Buffer.from(value)]) : Buffer.from(Array.from({length: kind}, (_, at) => (value >> (8 * at)) & 255));
+    return Buffer.concat([Buffer.from([name.length << 4 | kind]), Buffer.from(name), bytes]);
+  }));
+  const blob = Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0, 0]), body]), span = 1 + Math.ceil(blob.length / 32), page = Buffer.alloc(4096, 0xFF);
+  page.writeUInt32LE(0xFFFFFFFE, 0); page.writeUInt32LE(0, 4);
+  const entry = (index, owner, type, size, key, data) => {
+    const at = 64 + index * 32;
+    page.fill(0, at, at + 32);
+    page[at] = owner; page[at + 1] = type; page[at + 2] = size; page[at + 3] = 0xFF;
+    page.write(key, at + 8, 'latin1');
+    data.copy(page, at + 24);
+    for (let covered = index; covered < index + size; covered++) page[32 + (covered >> 2)] &= ~(1 << ((covered & 3) * 2));
+  };
+  entry(0, 0, 0x01, 1, namespace, Buffer.from([1]));
+  entry(1, 1, 0x41, span, 'config', Buffer.from([blob.length & 255, blob.length >> 8]));
+  blob.copy(page, 64 + 2 * 32);
+  return page;
+}
 const FIRST = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
 const evidenceRequests = page => page.requests.filter(request => request.url.endsWith('/v1/evidence-reports'));
 const leaks = text => PLANTED.filter(secret => text.includes(secret));
@@ -73,6 +113,90 @@ async function crashLoopRun(rom = {}, extra = {}, loop = {lines: LOOP_LINES, eve
   await page.install('probe');
   await page.clock.advance(8000);
   return page;
+}
+
+// What of the stored values and of the boot log leaves the page.
+async function valueScenarios({check, scenario, crashed}) {
+  const nvsPartition = () => fs.readFileSync(path.join(__dirname, 'testdata', 'evidence-nvs.bin'));
+
+  await scenario('NVS is parsed on the page: of a value that may not leave the report holds the key\'s name and type and nothing made from it (WEB-102)', async function secrets() {
+    const rows = unitOf().evidenceNvs(nvsPartition(), BOARDS);
+    const find = (namespace, key) => rows.find(row => row.namespace === namespace && row.key === key);
+    check(rows.length === 20 && leaks(JSON.stringify(rows)).length === 0, 'every key listed, no planted secret in them: ' + rows.length + ' ' + leaks(JSON.stringify(rows)));
+    for (const [namespace, key] of [['wifi', 'ssid'], ['wifi', 'pass'], ['ident', 'key'], ['ident', 'id'], ['ota', 'url'], ['broker', 'mqtt_pass'], ['broker', 'token'], ['broker', 'host'], ['broker', 'retries'], ['panelcfg', 'cfg']]) {
+      check(Object.keys(find(namespace, key)).join() === 'namespace,key,type,dropped', namespace + '/' + key + ': name and type alone: ' + JSON.stringify(find(namespace, key)));
+    }
+  });
+
+  await scenario('what is sent for a board that holds a network, its password and a broker login has none of them, in no form (WEB-102)', async function sentBytes() {
+    const {sent} = await crashed();
+    const found = derivedFrom(sent[0].body);
+    check(found.length === 0, 'the bytes sent hold no value, no hash of one and no length: ' + found.join(' | '));
+    for (const [what, from, to] of MUTATIONS) {
+      check(read('evidence.js').includes(from), what + ': the line the mutation changes is there');
+      const rows = await Promise.all(unitOf(read('evidence.js').replace(from, to)).evidenceNvs(nvsPartition(), BOARDS));
+      check(derivedFrom(JSON.stringify(rows)).length > 0, 'mutation: ' + what + ' is found');
+    }
+  });
+
+  await scenario('the panel\'s own settings and counters are kept, from single keys and from its one blob, and a board\'s id only when the page lists it (WEB-102)', async function kept() {
+    const unit = unitOf(), rows = unit.evidenceNvs(nvsPartition(), BOARDS);
+    const value = (namespace, key) => rows.find(row => row.namespace === namespace && row.key === key).value;
+    check(value('panelcfg', 'id') === 'esp32-4848s040c' && value('panelcfg', 'w') === '480' && value('panelprev', 'id') === undefined, 'panelcfg, and an id no board has stays here');
+    check(value('setuprvt', 'src') === 'hang' && value('setuprvt', 'pend') === '1' && value('ota', 'tried') === '0.9.9' && value('ota', 'floor') === '-5', 'setuprvt and ota');
+    const records = unit.evidenceNvs(settingsPartition([['id', 6, 'annas-lamp'], ['w', 2, 480], ['x', 1, -3], ['rst', 0, 0], ['ctrl', 6, 'st7796'], ['note', 6, 'Anna']]), BOARDS);
+    check(JSON.stringify(records.map(row => [row.key, row.value])) === JSON.stringify([['id', undefined], ['w', '480'], ['x', '-3'], ['?', undefined], ['ctrl', 'st7796'], ['?', undefined]]), 'the blob, record by record: ' + JSON.stringify(records));
+    check(unit.evidenceNvs(settingsPartition([]).fill(0xEE, 32 * 5, 32 * 5 + 4), BOARDS).every(row => row.dropped), 'a blob that does not read is not sent');
+    const words = unit.evidenceNvs(settingsPartition([['ctrl', 6, 'Anna Smith 12 Maple Lane'], ['part', 6, '192.168.1.5'], ['out', 6, 'hunter2'], ['pwr', 6, '43:1;44:0'], ['src', 6, 'page']]), BOARDS);
+    const versions = ['0.1.1+7c0eacd6.4dfa0c7', '0.1.1+7c0eacd6.dev', '2.4'], real = unit.evidenceNvs(settingsPartition(versions.concat('pcf85063:touch:0x51:-', 'EK9716BD3+EK73002ACGB', 'GC9A01').map(text => ['part', 6, text])), BOARDS);
+    check(real.every(row => row.value), 'real versions, parts and controllers do: ' + JSON.stringify(real));
+    check(unit.evidenceNvs(settingsPartition(['5ccf7f001122', '01701234567', '0170.1234567', '192,168,1,5', '192:168:1:5', '12:34:56:78:90:12', 'st1234annaspassword'].map(text => ['part', 6, text])), BOARDS).every(row => row.dropped), 'an address, a telephone number and a chip\u2019s name with more behind it do not');
+    check(words.map(row => row.value || '').join() === ',,,43:1;44:0,page', 'a text leaves only in a form no person\u2019s words have: ' + JSON.stringify(words));
+    const names = unit.evidenceNvs(settingsPartition([['w', 2, 480]], 'MapleLaneNet'), BOARDS);
+    check(names.length === 1 && names[0].namespace === '?' && names[0].dropped, 'a name no firmware we know gives is not given: ' + JSON.stringify(names));
+    check(unit.nvsText(new Uint8Array(600000).fill(65)).length === 600000, 'a blob of 600,000 bytes is read as text without overflowing the stack');
+  });
+
+  await scenario('a slot that cannot be read is not taken for one of ours: what the log says in words stays here (WEB-102)', async function slotUnread() {
+    const loop = {lines: ['I (5) disp: Hello Anna', 'Rebooting...'], every: 2500, times: 4};
+    const textOf = async rom => JSON.parse(evidenceRequests(await crashLoopRun(rom, {}, loop))[0].body).serial.text;
+    check((await textOf({})).includes('disp: Hello Anna'), 'every slot read and ours: a hardware line stays whole');
+    check(!(await textOf({readError: address => (address === 0x320000 ? new Error('no answer') : null)})).includes('Anna'), 'one unread: it does not');
+    check(!(await textOf({readError: address => (address === 0x9000 ? new Error('no answer') : null)})).includes('Anna'), 'NVS unread: it does not, for a typed board name could stand in it');
+  });
+
+  await scenario('of the boot log leave the lines of the ROM, the bootloader and a crash; of what a firmware says, who and when (WEB-102)', async function bootLines() {
+    const unit = unitOf(), of = (lines, own, secrets = []) => (unit.evidenceSerial({lines, seconds: 10}, secrets, own) || {}).text.split('\n');
+    const crashed = ['ESP-ROM:esp32s3-20210327', 'rst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)', 'load:0x3fce2820,len:0x1188', 'I (24) boot: ESP-IDF v5.5 2nd stage bootloader', 'E (30) esp_image: invalid segment length 0xffffffff',
+      'Guru Meditation Error: Core  1 panic\'ed (LoadProhibited). Exception was unhandled.', 'PC      : 0x42012345  PS      : 0x00060030  A1      : 0x3fc9a0b0', 'EXCVADDR: 0x00000004  LBEG    : 0x400014fd', 'Backtrace: 0x42012345:0x3fc9a0b0 0x40212345:0x3ffb5e50', 'abort() was called at PC 0x42012345 on core 0',
+      'Rebooting...'];
+    const whole = crashed.concat('assert failed: draw main.c:12 (x > 0)', 'ELF file SHA256: bbbbccddeeff0011');
+    check(of(crashed, false).join('\n') === crashed.join('\n'), 'whole: ' + of(crashed, false).join('\n'));
+    check(of(whole, true).join('\n') === whole.join('\n') && of(whole, false).length === crashed.length, 'of an image of ours also what quotes its source');
+    check(of(['W (12) crash: fault: {"reset":4,"fault":{"pc":"0x42"}}', 'E (13) disp: no answer'], true).join('|') === 'W (12) crash: fault: {"reset":4,"fault":{"pc":"0x42"}}|E (13) disp: no answer', 'the panel\'s own crash record and hardware lines');
+    const said = ['Hello Anna', 'I (5) main: Anna\'s lamp is ready', '[I][app:100]: ESPHome on annas-lamp', 'I (7) cpu_start: Project name:     annas-lamp', '\u001b[0;32mI (8) mqtt: anna@broker.example.org\u001b[0m', 'E (9) disp: Anna',
+      '3fc9a0b0: 0x616e6e61 0x00000000', 'A2      : 0x616e6e61  A3      : 0x00000001', 'S0/FP   : 0x616e6e61  S1      : 0x00000000', 'assert failed: draw /home/anna/lamp/main.c:12 (x)', 'I (9) boot: Anna',
+      'mode: Anna sleeps', 'entry Anna 14:02', 'Build: annas-lamp', 'T1 : Anna room', 'file: "/spiffs/anna.jpg"', 'I (9) psram: host annas-nas.local', 'I (3) AnnasLamp: up', 'I (3) wifi_pass: ok', 'CORRUPT HEAP: Bad tail at 0x3ffb1234. Expected 0xbaad5678 got 0x616e6e61',
+      'MEPC    : 0x42012345  RA      : 0x616e6e61', 'EXCVADDR: 0x616e6e61  LBEG    : 0x400014fd', 'Backtrace: 0x42012345:0x3fc9a0b0 0x616e6e61:0x3fc9a0d0 |<-CORRUPTED',
+      'abort() was called at PC 0x616e6e61 on core 0', 'I (9) boot: image at 0x20000 has invalid magic byte for Anna', 'Anna : 0x00000001', 'anna2pw: 0x00'];
+    const left = of(said, false, ['Anna']).join('\n');
+    check(!/anna|616e6e61|broker/i.test(left) && /^I \(5\) main: redacted$/m.test(left) && /^I \(8\) mqtt: redacted$/m.test(left) && /^I \(3\) \?: redacted$/m.test(left) && /^MEPC {4}: 0x42012345 {2}RA {6}: redacted$/m.test(left), 'nothing anybody typed: ' + left);
+  });
+}
+
+// The lines panel_wifi.c and the Wi-Fi driver print, and one that names the network NVS holds after no word the page knows.
+async function networkScenario({check, scenario}) {
+  const NETWORK_LINES = ['I (312) cpu_start: Project name:     panel', 'I (400) wifi: credentials stored for Nachbar Netz - restarting', 'I (500) wifi: joining Nachbar Netz',
+    '\u001b[0;32mI (900) wifi:connected with Nachbar Netz, aid = 1, channel 6, BW20\u001b[0m', 'I (990) wifi: joined Nachbar Netz as 192.168.178.23',
+    'I (995) esp_netif_handlers: sta ip: 192.168.178.23, mask: 255.255.255.0, gw: 192.168.178.1', 'W (999) app: lost PLANTED-HOME-SSID', 'I (999) wifi: no credentials stored - join "panel-setup-8B00" and open http://192.168.4.1',
+    'Backtrace: 0x42012345:0x3fc9a0b0'];
+  await scenario('the boot log leaves with no IP address and no network name, whoever printed it (WEB-102)', async function network() {
+    const page = await crashLoopRun({}, {}, {lines: NETWORK_LINES, every: 2500, times: 4});
+    const serial = JSON.parse(evidenceRequests(page)[0].body).serial;
+    const left = ['Nachbar', 'PLANTED-HOME-SSID', '192.168', '255.255', 'panel-setup-8B00'].filter(word => serial.text.includes(word));
+    check(left.length === 0, 'none of them left: ' + left + ' in ' + serial.text.slice(0, 600));
+    check(/^I \(990\) wifi: redacted$/m.test(serial.text) && /Backtrace: 0x42012345/.test(serial.text) && serial.dropped === 0, 'and who spoke when stays: ' + serial.dropped);
+  });
 }
 
 // `crashLoopRun` and `evidenceRequests` are also what the QEMU proof drives with a real panic loop's text (the PR names the command).
@@ -87,8 +211,7 @@ async function evidenceScenarios({check, scenario}) {
   await scenario('a board in a crash loop is listened to for 10 s and its report carries the table, otadata, NVS and slots by the table\'s own sizes (WEB-102)', async function captured() {
     const {sent, report} = await crashed();
     check(sent.length === 1, 'one evidence report: ' + sent.length);
-    check(report.schema === 'evidence/1' && /^[0-9a-f]{32}$/.test(report.id) && /^[0-9a-f]{64}$/.test(report.board), 'schema, id and board key: ' + report.board);
-    check(report.board === require('crypto').createHash('sha256').update('c0:4e:30:00:8b:00').digest('hex'), 'the board key is the sha256 of the MAC, not the MAC');
+    check(report.schema === 'evidence/2' && /^[0-9a-f]{32}$/.test(report.id) && Object.keys(report).sort().join() === 'chip,client,flash,id,read_seconds,schema,serial', 'schema, the report\u2019s own id, and no name of the board: ' + Object.keys(report));
     const serial = report.serial;
     check(serial.seconds >= 9.8 && serial.seconds <= 10.2, 'about 10 s of the loop: ' + serial.seconds);
     check(/Backtrace: 0x42012345/.test(serial.text) && /ELF file SHA256: bbbbccdd/.test(serial.text), 'with its backtrace and ELF line');
@@ -106,7 +229,7 @@ async function evidenceScenarios({check, scenario}) {
     const details = page.$('flashLog').textContent;
     check(/evidence saved\. Read: boot log 10(\.\d)? s, table, NVS 24 KB, otadata, 2 app slots$/m.test(details), 'the Details line, what was read: ' + (details.match(/evidence[^\n]*/) || ['none'])[0]);
     check(leaks(sent[0].body).length === 0 && leaks(details).length === 0, 'no planted secret in the upload or the Details: ' + leaks(sent[0].body + details));
-    const golden = Object.assign({}, report, {id: '0'.repeat(32), client: {kind: 'page', version: 'local'}});   // CI's page version is the commit's
+    const golden = Object.assign({}, report, {id: '0'.repeat(32), client: {version: 'local'}});   // CI's page version is the commit's
     if (process.env.EVIDENCE_GOLDEN === 'write') fs.writeFileSync(GOLDEN, JSON.stringify(golden, null, 1) + '\n');
     check(JSON.stringify(golden) === JSON.stringify(JSON.parse(read('testdata/evidence-report.json'))), 'the report is the one tools/test_evidence_decode.py decodes (EVIDENCE_GOLDEN=write refreshes it)');
   });
@@ -144,47 +267,6 @@ async function evidenceScenarios({check, scenario}) {
     check(evidenceRequests(off).length === 0 && /sharing is switched off/.test(off.$('flashLog').textContent) && off.writes.length === 1, 'sharing off: nothing sent, said, installed');
   });
 
-  const nvsPartition = () => fs.readFileSync(path.join(__dirname, 'testdata', 'evidence-nvs.bin'));
-
-  await scenario('NVS is parsed on the page and no secret value is uploaded, whatever the entry holds (WEB-102)', async function secrets() {
-    const rows = await unitOf().evidenceNvs(nvsPartition(), sha256);
-    const find = (namespace, key) => rows.find(row => row.namespace === namespace && row.key === key);
-    check(rows.length === 20 && leaks(JSON.stringify(rows)).length === 0, 'every key listed, no planted secret in them: ' + rows.length + ' ' + leaks(JSON.stringify(rows)));
-    for (const [namespace, key] of [['wifi', 'ssid'], ['wifi', 'pass'], ['ident', 'key'], ['ident', 'id'], ['ota', 'url'], ['broker', 'mqtt_pass'], ['broker', 'token'], ['broker', 'host']]) {
-      const row = find(namespace, key);
-      check(row && row.dropped === true && !('value' in row) && /^[0-9a-f]{8}$/.test(row.hash) && row.type, namespace + '/' + key + ' is dropped and keeps type, hash: ' + JSON.stringify(row));
-    }
-    check(find('wifi', 'pass').length === 'PLANTED-WIFI-PASSWORD'.length + 1 && find('ident', 'key').length === 28, 'string length (with its NUL) and blob length are kept');
-    check(find('ident', 'key').type === 'blob' && find('wifi', 'pass').type === 'string', 'and their types');
-  });
-
-  await scenario('the panel\'s own settings and counters are kept, the boot log loses its credential line and its address, and a mutation that leaks is caught (WEB-102)', async function kept() {
-    const unit = unitOf(), rows = await unit.evidenceNvs(nvsPartition(), sha256);
-    const value = (namespace, key) => rows.find(row => row.namespace === namespace && row.key === key).value;
-    check(value('panelcfg', 'id') === 'esp32-4848s040c' && value('panelcfg', 'w') === '480' && value('panelcfg', 'cfg') === '0a0b0c0d0e0f10111213141516171819', 'panelcfg');
-    check(value('setuprvt', 'src') === 'hang' && value('setuprvt', 'pend') === '1' && value('ota', 'tried') === '0.9.9' && value('ota', 'floor') === '-5' && value('broker', 'retries') === '4', 'setuprvt, ota and a counter');
-    const leaky = unitOf(read('evidence.js').replace('function evidenceValueMayLeave(namespace, key, type, text) {', 'function evidenceValueMayLeave(namespace, key, type, text) {\n  return true;'));
-    const leaked = JSON.stringify(await leaky.evidenceNvs(nvsPartition(), sha256));
-    check(leaks(leaked).length >= 5, 'mutation: a page that keeps every value is caught by the same search: ' + leaks(leaked).length);
-    check(unit.nvsText(new Uint8Array(600000).fill(65)).length === 600000, 'a blob of 600,000 bytes is read as text without overflowing the stack');
-    const serial = unit.evidenceSerial({lines: LOOP_LINES, seconds: 10}, []);
-    check(!/PLANTED|c0:4e/i.test(serial.text) && serial.dropped === 1 && /Backtrace/.test(serial.text), 'the boot log drops the credential line and masks the address: dropped ' + serial.dropped);
-  });
-
+  await valueScenarios({check, scenario, crashed});
   await networkScenario({check, scenario});
-};
-
-// The lines panel_wifi.c and the Wi-Fi driver print, and one that names the network NVS holds after no word the page knows.
-async function networkScenario({check, scenario}) {
-  const NETWORK_LINES = ['I (312) cpu_start: Project name:     panel', 'I (400) wifi: credentials stored for Nachbar Netz - restarting', 'I (500) wifi: joining Nachbar Netz',
-    '\u001b[0;32mI (900) wifi:connected with Nachbar Netz, aid = 1, channel 6, BW20\u001b[0m', 'I (990) wifi: joined Nachbar Netz as 192.168.178.23',
-    'I (995) esp_netif_handlers: sta ip: 192.168.178.23, mask: 255.255.255.0, gw: 192.168.178.1', 'W (999) app: lost PLANTED-HOME-SSID', 'I (999) wifi: no credentials stored - join "panel-setup-8B00" and open http://192.168.4.1',
-    'Backtrace: 0x42012345:0x3fc9a0b0'];
-  await scenario('the boot log leaves with no IP address and no network name, whoever printed it (WEB-102)', async function network() {
-    const page = await crashLoopRun({}, {}, {lines: NETWORK_LINES, every: 2500, times: 4});
-    const serial = JSON.parse(evidenceRequests(page)[0].body).serial;
-    const left = ['Nachbar', 'PLANTED-HOME-SSID', '192.168', '255.255', 'panel-setup-8B00'].filter(word => serial.text.includes(word));
-    check(left.length === 0, 'none of them left: ' + left + ' in ' + serial.text.slice(0, 600));
-    check(/Project name:     panel/.test(serial.text) && /joined redacted/.test(serial.text) && /Backtrace: 0x42012345/.test(serial.text) && serial.dropped === 0, 'and the rest of each line stays: ' + serial.dropped);
-  });
 }

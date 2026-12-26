@@ -456,7 +456,7 @@ function makeFingerprint(env) {
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
   const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines}), Touch = makeTouchWatch(env, () => loop.step, () => renderStep());
-  const loop = {told: {probe: [], attempts: []}, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, struck: [], said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
+  const loop = {places: new WeakMap(), told: {probe: [], attempts: []}, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, struck: [], said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', display_id: 'tid', xpt2046: 'xpt2046', touch: 'touch'};
@@ -476,10 +476,10 @@ function makeFingerprint(env) {
     env.working(() => report('detect')).then(sessionOrSaid);
   }
 
-  function loopLine(raw) {
+  function loopLine(raw, place) {
     const line = probeLineOf(raw);
     if (!line) return;
-    loop.lines.push(line);
+    loop.places.set(line, place); loop.lines.push(line);
     if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
     Listen.line(line); orient.noted(line);
     if (line.t === 'panel' && !('up' in line)) loop.probeGone = true;   // the probe's own map record carries `up`
@@ -501,7 +501,7 @@ function makeFingerprint(env) {
     const sent = takeSent(loop), told = repeated(loop, sent, env);
     if (!extra) { env.waiting(false); if (loop.onStep) controlsOff($, loop); else stepCard('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); }
     const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
-      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch', 'step_touch_issue', 'step_display_id']}, share: !env.shareOff(), probe: told.probe.length ? told.probe : null,
+      compact({client: Object.assign(compact(payload().client), {lines: 'probe'}), panel: {caps: ['step_ask', 'step_touch', 'step_touch_issue', 'step_display_id']}, share: !env.shareOff(), probe: told.probe.length ? told.probe : null,
                attempts: told.attempts.length ? told.attempts : null, stay: true}), F.session.key, true));
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
@@ -1160,7 +1160,7 @@ function makeFingerprint(env) {
     if (sessions().some(held => !held.del && temporary(held))) deleteRecords('unshared').then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onOpen: G.opened, onLine: line => { loopLine(line, G.line(line)); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
@@ -1918,8 +1918,14 @@ function photoCause(records) {
   if (!last) return undefined;
   return last.t === 'lamp' && last.answer === 'dark' ? PHOTO_CAUSES[1] : last.t === 'draw' && PICTURE_UNPLACED.includes(last.answer) ? PHOTO_CAUSES[2] : PHOTO_CAUSES[0];
 }
+// @req WEB-28 - of the board's own records only the probe's are sent, without what it repeats of a typed line; a row with no place is the page's own.
+// One the probe has not shown itself for yet waits here: what follows a restart is needed, and is known for the probe's a little later.
+const recordWaits = place => !!place && place.own && !place.stretch.probe && !place.stretch.ended;
+const recordLeaves = (line, place) => (!place ? line : place.own && place.stretch.probe ? JSON.parse(probeEcho(JSON.stringify(line))) : null);
 function takeSent(loop) {
-  const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
+  const place = line => loop.places.get(line), waits = loop.lines.findIndex(line => recordWaits(place(line)));   // what stands behind one that waits, waits too: the order says which line a picture was of
+  const taken = loop.lines.splice(0, waits < 0 ? 600 : Math.min(waits, 600));
+  const sent = {probe: taken.map(line => recordLeaves(line, place(line))).filter(Boolean), attempts: loop.pending.splice(0)};
   loop.cause = photoCause(sent.probe) || loop.cause;
   return sent;
 }

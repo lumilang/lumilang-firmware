@@ -31,7 +31,7 @@ async function cardsAfter(how, {language = 'en', mutate, rollback = false, rom =
   page.click(how === 'skipped' ? 'touchSkip' : 'touchTry');
   if (how === 'failed') { await page.clock.advance(800); page.click('touchSkip'); }
   const cards = [];
-  for (let spent = 0; spent < 60; spent++) { await page.clock.advance(250); cards.push({at: spent * 250, step: page.$('side').dataset.view, body: page.cardSeen().body}); }
+  for (let spent = 0; spent < 60; spent++) { await page.clock.advance(250); cards.push({at: spent * 250, step: page.$('side').dataset.view, body: page.cardSeen().body, words: page.cardSeen().bodyWords}); }
   if (page.$('side').dataset.view === 'check') { await confirmOnGlass(page); await page.clock.advance(1000); }
   return Object.assign(cards, {kept: page.cardSeen().body});
 }
@@ -51,6 +51,16 @@ module.exports = async function saidScenarios({check, scenario}) {
     check(shownFor(second, WORDS.en.skipped) >= 5000, 'a board without an address, written twice: ' + shownFor(second, WORDS.en.skipped) + ' ms: ' + second[second.length - 1].body);
     const lost = await cardsAfter('skipped', {mutate: LOST});
     check(shownFor(lost, WORDS.en.skipped) === 0, 'mutation: a page that leaves the sentence to the test\'s own card shows it for ' + shownFor(lost, WORDS.en.skipped) + ' ms');
+  });
+  await scenario('a slow start of the write after the test says only what to do: how the test ended gives way to the help (WEB-108)', async function slowStart() {
+    const HELP = {en: 'hold BOOT', de: 'BOOT gedrückt halten'}, ALWAYS = [[" && !(id === 'outcomeSaid' && stop)", '']];
+    const helped = async (language, mutate) => (await cardsAfter('skipped', {language, mutate, rom: {flashId: 0xffffff, macUnreadable: true, connects: 1}})).filter(card => card.body.includes(HELP[language]));
+    for (const language of ['en', 'de']) {
+      const cards = await helped(language), over = cards.filter(card => card.words > 35 || card.body.includes(WORDS[language].skipped));
+      check(cards.length > 4 && !over.length, language + ': ' + cards.length + ' cards with the help, at most 35 words: ' + JSON.stringify(over[0] || cards[0]));
+    }
+    const both = await helped('en', ALWAYS);
+    check(both.some(card => card.words > 35), 'mutation: with both on the card it has ' + (both[0] || {}).words + ' words');
   });
   await scenario('a panel that went back to the probe is said while the page starts it once more, beside what the test left open (WEB-116)', async function rolledBack() {
     for (const [language, back] of [['en', 'The board went back to the probe instead of staying in the panel software. Trying again.'], ['de', 'Das Board ist zur Probe zurückgekehrt statt in der Panel-Software zu bleiben. Ein weiterer Versuch.']]) {

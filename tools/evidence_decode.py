@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""evidence_decode - read a board's saved evidence report (the flashing page's `evidence/1`) as the board's own facts.
+"""evidence_decode - read a board's saved evidence report (the flashing page's `evidence/2`) as the board's own facts.
 
     python3 tools/evidence_decode.py REPORT.json [--elf panel.elf] [--addr2line TOOL]
 
-Prints, in this order: NVS keys per namespace (a dropped secret shows its length and hash, never a value), the otadata state (the slot the
+Prints, in this order: NVS keys per namespace (a value the page kept back is said to be), the otadata state (the slot the
 bootloader picks, pending verify, aborted), the version fields of each app slot, and the serial log, with every `Backtrace:` line decoded
 against --elf when the ELF's sha256 begins with the log's `ELF file SHA256:` line. Another ELF is refused in one line. Exit 0 read, 2 refused.
 
@@ -41,9 +41,8 @@ def nvs_lines(nvs):
     for namespace in sorted(namespaces):
         lines.append(f"  {namespace}")
         for entry in sorted(namespaces[namespace], key=lambda row: row["key"]):
-            size = "" if entry["length"] is None else f" {entry['length']} bytes"
-            shown = f"dropped, hash {entry['hash']}" if entry.get("dropped") else repr(entry["value"]) if entry["type"] in ("string", "blob") else entry["value"]
-            lines.append(f"    {entry['key']} ({entry['type']}{size}) = {shown}")
+            shown = "not sent" if entry.get("dropped") else repr(entry["value"]) if entry["type"] == "string" else entry["value"]
+            lines.append(f"    {entry['key']} ({entry['type']}) = {shown}")
     return lines
 
 
@@ -87,6 +86,12 @@ def app_description(header_hex):
             "idf": text(base + 112, 32), "elf": raw[base + 144:base + 176].hex()}
 
 
+def describe(found):
+    if not found["project"]:
+        return f"another firmware (its name is not sent), IDF {found['idf']}"
+    return f"{found['project']} {found['version']}, built {found['built']}, IDF {found['idf']}, ELF sha256 {found['elf'][:16]}"
+
+
 def slot_lines(flash):
     lines = ["app slots:"]
     for slot in flash.get("slots", []):
@@ -97,7 +102,7 @@ def slot_lines(flash):
         if found is None:
             lines.append(f"  {slot['label']} at {slot['offset']:#x}: no app image here")
             continue
-        lines.append(f"  {slot['label']} at {slot['offset']:#x}: {found['project']} {found['version']}, built {found['built']}, IDF {found['idf']}, ELF sha256 {found['elf'][:16]}")
+        lines.append(f"  {slot['label']} at {slot['offset']:#x}: {describe(found)}")
     return lines + ([] if flash.get("slots") else ["  none in the report"])
 
 
@@ -108,7 +113,7 @@ def elf_sha(path):
 def serial_lines(serial, elf, tool):
     if not serial:
         return ["serial: no boot log in the report"]
-    lines = [f"serial: {serial['seconds']} s at {serial['baud']} baud, {serial['lines']} lines kept, {serial['dropped']} dropped", ""]
+    lines = [f"serial: {serial['seconds']} s, {serial['lines']} lines kept, {serial['dropped']} dropped", ""]
     sha = SHA_LINE.search(serial["text"])   # the panic prints it after the backtrace, so the whole log is searched
     named = sha.group(1).lower() if sha else None
     for text in serial["text"].split("\n"):
@@ -137,10 +142,10 @@ def main(argv=None):
         report = json.load(sys.stdin if given.report == "-" else open(given.report))
     except (OSError, ValueError) as error:
         sys.exit(f"evidence_decode: cannot read {given.report}: {error}")
-    if report.get("schema") != "evidence/1":
-        sys.exit(f"evidence_decode: {given.report} is not an evidence/1 report")
+    if report.get("schema") not in ("evidence/1", "evidence/2"):   # /1: a row stored before 2026-12-26
+        sys.exit(f"evidence_decode: {given.report} is not an evidence report")
     flash = report["flash"]
-    print(f"board {report['board'][:16]} ({report['chip']}), read {report['read_seconds']} s, page {report['client'].get('version')}")
+    print(f"{report['chip']}, read {report['read_seconds']} s, page {report['client'].get('version')}")
     for block in (nvs_lines(flash.get("nvs")), otadata_lines(flash), slot_lines(flash), serial_lines(report.get("serial"), given.elf, given.addr2line)):
         print("\n".join(block))
         print()

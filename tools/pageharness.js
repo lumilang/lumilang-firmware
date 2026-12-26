@@ -576,7 +576,7 @@ class ProbeSim {
   state() {
     if (this.lastBoard) { this.emitted.push(this.lastBoard); if (this.sink) this.sink(this.lastBoard); }
     this.say({t: 'state', phase: this.phase, asking: this.pending ? this.pending.id : null,
-              safe_mode: false, cmd: 'run',
+              run: 1, safe_mode: false, cmd: 'run',
               note: 'this line answers !sync, which is safe to send at any moment'});
     if (this.pending) {
       this.emitted.push(this.pending.line);
@@ -974,7 +974,7 @@ function fakeEsptool(clock, rom, writes, answerGate, tabHidden = () => false) {
       writes.calls.push('main');
       this.transport.device.held = true;
       for (const line of rom.say || []) this.terminal.writeLine(line);
-      if (rom.hang === 'connect') return new Promise(() => {});   // a loader that never answers
+      if (rom.hang === 'connect' || writes.calls.filter(call => call === 'main').length > rom.connects) return new Promise(() => {});   // a loader that never answers, or not once it has `connects` times
       this.syncStubDetected = !!this.transport.device.stubRunning;
       if (rom.stubOutlives) this.transport.device.stubRunning = true;
       await sleep(100);

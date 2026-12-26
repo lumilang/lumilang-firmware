@@ -64,17 +64,24 @@ function consoleLineMayLeave(line) {
 }
 
 function makeFpLog(now, tap) {   // namecheck: ok an existing name; this line only adds the tap
-  const L = {t0: null, lines: [], bytes: 0, dropped: 0, ev: []};
+  const L = {t0: null, lines: [], places: [], bytes: 0, dropped: 0, ev: []}, stretches = makeProbeStretches();
   function line(raw) {
     if (L.t0 === null) L.t0 = now();
-    const text = '+' + (now() - L.t0) + ' ' + raw;
-    if (!consoleLineMayLeave(raw) || L.bytes + text.length > FP_LOG_MAX) { L.dropped++; return; }
+    const text = '+' + (now() - L.t0) + ' ' + raw, place = stretches.follow(raw);
+    if (!consoleLineMayLeave(raw) || L.bytes + text.length > FP_LOG_MAX) { L.dropped++; return place; }
     L.lines.push(text);
+    L.places.push(place);
     L.bytes += text.length + 1;
+    return place;
   }
+  // The log as it is sent: what is held above is for this page alone.
+  const leaves = () => L.lines.map((text, index) => {
+    const from = text.indexOf(' ') + 1, left = probeLineLeaves(text.slice(from), L.places[index]);
+    return left === null ? null : text.slice(0, from) + left;
+  }).filter(text => text !== null);
   const seq = () => L.ev.filter(x => x.t === 'ask' || x.t === 'ans').length;
   return {line, lines: () => L.lines, seq, event: record => { L.ev.push(record); if (tap) tap(record.t, record); }, asked: question => L.ev.some(x => x.t === 'ask' && x.q === question),
-          text: () => L.lines.join('\n'), events: () => L.ev.slice(), dropped: () => L.dropped};
+          opened: stretches.opened, text: () => ['+0 ' + PROBE_LINES_MARK].concat(leaves()).join('\n'), events: () => L.ev.slice(), dropped: () => L.dropped};
 }
 
 // The record as the events' `rec` hashes it: keys in order, so the same record always has the same text.

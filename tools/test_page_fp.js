@@ -1526,7 +1526,7 @@ scenario('the probe-level body carries the probe’s log and the typed events, n
   check(Object.keys(body).sort().join() === 'build,events,fwk,log,src' && body.src === 'probe' && body.fwk === 'probe' && body.build === BUILD,
         'its fields: ' + Object.keys(body));
   check(ups[ups.length - 1].headers.authorization === 'Bearer k1', 'with the session key');
-  check(body.log.includes('boot: ready, chip ESP32-S3') && body.log.includes('{"t":"fp"'), 'the probe’s own lines, in order, with timestamps: ' + body.log.slice(0, 100));
+  check(body.log.includes('{"t":"fp"') && body.log.indexOf('{"t":"fp"') < body.log.indexOf('{"t":"board","chip"'), 'the probe’s own lines, in order, with timestamps: ' + body.log.slice(0, 100));
   check(new RegExp('^\\+\\d+ ', 'm').test(body.log), 'each behind its offset in ms');
   check(!['hunter2', 'Workshop', 'Neighbour', 'eyJ', 'setup mac', 'mqtt user'].some(w => body.log.includes(w)), 'none of the dropped lines: ' + body.log);
   check(body.log.includes('{"t":"board","chip":"ESP32-S3","mac":"redacted"}') && !body.log.toUpperCase().includes(MAC), 'the board line kept, its MAC replaced');
@@ -1534,6 +1534,80 @@ scenario('the probe-level body carries the probe’s log and the typed events, n
   check(kinds.startsWith('conf') && kinds.includes('conf') && kinds.includes('qr') && body.events.every(e => /^[0-9a-f]{16}$/.test(e.rec)),
         'the typed events, each tied to the record: ' + kinds);
   check(!sent(P).some(r => (r.body || '').toString().includes('hunter2')), 'and no request holds a credential');
+});
+
+// What the firmware a board had before prints, and the panel after the install: plain text, log lines and records of the probe's own type names.
+const PLANTED = ['Nachbar', '192.168.178', 'anna', 'example.org', 'Kitchen', '616e6e61'];
+const EARLIER = ['Connecting to Nachbar Netz', '{"t":"note","msg":"anna is home"}', '{"t":"temp","room":"Kitchen"}', 'I (500) wifi: joining Nachbar Netz', 'I (990) wifi: joined Nachbar Netz as 192.168.178.23',
+  'I (995) mqtt: anna@broker.example.org', 'Kitchen : 0x00000001', 'A2      : 0x616e6e61', '{"t":"state","at":"Kitchen"}'];
+const RESTART = ['ESP-ROM:esp32s3-20210327', 'rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)'];
+const PANEL_SAYS = ['I (30) boot: ESP-IDF v5.5 2nd stage bootloader', 'I (400) wifi: joining Nachbar Netz', '{"t":"wifi","state":"joined","ip":"192.168.178.23"}', '{"t":"note","msg":"hello Kitchen"}',
+  '{"t":"err","msg":"anna@example.org refused"}', 'Backtrace: 0x42012345:0x3fc9a0b0'];
+const plantedIn = page => page.requests.flatMap(request => [request.url, JSON.stringify(request.headers || {}), String(request.body || '')].flatMap(text =>
+  PLANTED.filter(word => text.toLowerCase().includes(word.toLowerCase())).map(word => word + ' in ' + request.url.slice(API.length))));
+async function besideForeign(mutate) {
+  const page = await detected({identify: true, rom: RESTART.concat(EARLIER, RESTART).join('\n'), svc: fpSession.service({candidates: [THREE[2]]}), page: {builds: WITH_LIST, mutate}});
+  page.sim.say({t: 'err', msg: 'unknown command', cmd: 'join Nachbar Netz'});
+  page.sim.say({t: 'note', msg: 'the probe says this'});
+  for (const line of [JSON.stringify({t: 'panel', cfg: 'stored', id: 'Kitchen'})].concat(PANEL_SAYS.slice(3), PANEL_SAYS)) page.sim.raw(line);
+  await page.clock.advance(10);
+  await fpAccept(page);
+  await fpFinish(page, null);
+  page.click('fpScanned');
+  await page.clock.advance(10);
+  return page;
+}
+// One log and one search's records, line by line, with the page's own code: what leaves of each.
+function leavingOf(lines) {
+  const files = ['fpqueue.js', 'evidence.js'].map(name => fs.readFileSync(path.join(__dirname, name), 'utf8')).join('\n');
+  const log = new Function('module', files + '; return makeFpLog(() => 0);')(undefined);
+  for (const line of lines) if (line === null) log.opened(); else log.line(typeof line === 'string' ? line : JSON.stringify(line));
+  return log.text().split('\n').slice(1).map(line => line.slice(3));
+}
+// @req WEB-28
+scenario('whose a line is: from the port opening to a start or another firmware, whatever a driver logs between', async function whose() {
+  const hello = {t: 'hello', fwk: 'probe'}, board = {t: 'board', chip: 'ESP32-S3'}, draw = {t: 'draw', answer: 'yes'}, note = {t: 'note', msg: 'anna is home'}, announce = {t: 'panel', cfg: 'stored', id: 'annas-lamp'};
+  const same = (lines, left, what) => { const got = leavingOf(lines); check(JSON.stringify(got) === JSON.stringify(left.map(line => (typeof line === 'string' ? line : JSON.stringify(line)))), what + ': ' + got.join(' | ')); };
+  same([null, {t: 'hello', fwk: 'panel'}, announce, note, null, board, hello], [board, hello], 'another firmware before the probe, the port opened between, no start in sight');
+  same([null, note, null, board, hello], [board, hello], 'one that showed no name');
+  same([null, {t: 'hello', fwk: 'panel'}, note, board, hello, draw], [hello, draw], 'and with no opening seen: only what follows the probe’s hello');
+  same([null, hello, draw, announce, note], [hello, draw], 'the panel right after the probe, no start in sight');
+  same([null, {t: 'fp', src: 'panel', chip: 'ESP32-S3'}, note, board], [], 'a panel\u2019s fingerprint does not show the probe');
+  same([null, board, {t: 'fp', src: 'probe'}, draw], [board, {t: 'fp', src: 'probe'}, draw], 'the probe\u2019s does');
+  same([null, hello, 'I (9) wifi: up', note], [hello, 'I (9) wifi: redacted'], 'or by its log lines');
+  same([null, hello, 'E (30215) lcd_panel.io.i2c: nack', 'I (5) gc9a01: LCD panel create success', 'E (4) GT911: x', draw], [hello, 'E (30215) ?: redacted', 'I (5) ?: redacted', 'E (4) ?: redacted', draw], 'a driver’s lines in any order of time end nothing');
+  same([null, hello, 'rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)', board, {t: 'err', msg: 'no DMA memory'}, hello], [hello, 'rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)', board, {t: 'err', msg: 'no DMA memory'}, hello], 'the probe started again');
+  same([null, hello, null, {t: 'state', phase: 'idle', run: 1, safe_mode: false}, draw], [hello, {t: 'state', phase: 'idle', run: 1, safe_mode: false}, draw], 'the cable was out for a moment: the probe\u2019s answer to the handshake is enough');
+  same([null, hello, {t: 'err', msg: 'lamp map refused x:Nachbar: no', key: 'Nachbar'}], [hello, {t: 'err', msg: 'lamp map refused ?: no', key: '?'}], 'what it repeats is masked');
+});
+
+// @req WEB-28
+scenario('a cable that was out for a moment costs no answer of the probe', async function cable() {
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2]]}), page: {builds: WITH_LIST}});
+  await page.unplug();
+  await page.clock.advance(500);
+  await page.replug({same: true});
+  await page.clock.advance(5000);
+  page.sim.say({t: 'draw', answer: 'after the cable'});
+  await page.clock.advance(10);
+  await fpAccept(page);
+  await fpFinish(page, null);
+  page.click('fpScanned');
+  await page.clock.advance(10);
+  const log = (sent(page).filter(request => request.url.endsWith('/probe')).pop() || {body: '{}'}).body;
+  check(log.includes('after the cable'), 'the answer is in the log: ' + String(log).slice(-600));
+});
+
+// @req WEB-28
+scenario('of what another firmware prints beside the probe, before it or after the install, no word is in any request; the probe’s own lines are whole', async function foreignLines() {
+  const page = await besideForeign(), log = JSON.parse((sent(page).filter(request => request.url.endsWith('/probe')).pop() || {body: '{"log":""}'}).body).log;
+  check(plantedIn(page).length === 0, 'in no address, header or body of ' + page.requests.length + ' requests: ' + [...new Set(plantedIn(page))]);
+  check(log.includes('{"t":"note","msg":"the probe says this"}') && log.includes('"cmd":"?"') && log.includes('{"t":"fp"'), 'the probe’s records are whole, but for what it repeats: ' + log.slice(-900));
+  check(/^\+\d+ I \(400\) wifi: redacted$/m.test(log) && log.includes('Backtrace: 0x42012345:0x3fc9a0b0') && log.includes('rst:0x1 (POWERON)'), 'and who spoke when, the start and the crash of the other: ' + log.slice(-900));
+  const open = await besideForeign([['const probeLineLeaves = (raw, place) =>', 'const probeLineLeaves = (raw, place) => raw ||']]);
+  check(plantedIn(open).some(where => where.endsWith('/probe')), 'a page that sends the log unfiltered is caught');
+  const told = await besideForeign([['(!place ? line : place.own', '(true ? line : place.own']]);
+  check(plantedIn(told).some(where => where.endsWith('/candidates')), 'and one that sends every record with a search step');
 });
 
 scenario('the page sends no probe-level body for a build that is not on its list, and stops after a 403', async function probe2() {
