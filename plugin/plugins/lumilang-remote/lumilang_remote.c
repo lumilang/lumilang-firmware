@@ -1075,7 +1075,7 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
 }
 
 /* When `camera` is asked for next, `now` its answer: as its Retry-After says, else at once after a new frame, else after a
- * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS, cut to CAM_CHANGE_GAP_MS for a link that changed meanwhile. */
+ * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS. */
 static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
 {
     if (whole || done->retry_after >= 0) {
@@ -1084,7 +1084,7 @@ static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole
     }
     camera->wait_ms = camera->wait_ms ? camera->wait_ms * 2 : CAMERA_RETRY_MS;
     if (camera->wait_ms > CAMERA_NO_ROOM_MS) camera->wait_ms = CAMERA_NO_ROOM_MS;
-    return now + (camera->changed && camera->wait_ms > CAM_CHANGE_GAP_MS ? CAM_CHANGE_GAP_MS : camera->wait_ms);
+    return now + camera->wait_ms;
 }
 
 /* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
@@ -1098,11 +1098,10 @@ static void cam_took(const cam_done_t *d)
         c->done_ms = answered_ms;
         c->due_ms = camera_next_due(c, d, whole, answered_ms);
     }
-    if (!whole || !c) {
-        cam_missed(d, c, answered_ms);
-        return;
-    }
-    camera_draw(d, c);
+    if (whole && c) camera_draw(d, c);
+    else cam_missed(d, c, answered_ms);
+    /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
+    if (c && c->changed && c->due_ms > answered_ms + CAM_CHANGE_GAP_MS) c->due_ms = answered_ms + CAM_CHANGE_GAP_MS;
 }
 
 static uint32_t cam_hash(const char *s)
