@@ -425,20 +425,24 @@ async function pick({board, library}) {
 
 // HW-72, WEB-30: a picked board kept on its glass prints its report (as QEMU printed one); the page posts it to the
 // real service and acknowledges it to the panel, or, with the opt-out box ticked, sends nothing.
-async function screen({board, report, shareOff}) {
-  const before = running.counted.n;
-  const picked = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: running.public}, service: forward(running.public)});
+async function screen({board, report, shareOff, verdict, ownBoards}) {
+  const before = running.counted.n, seen = answered.length;
+  // `ownBoards`: the list and the setup line come from the service too, which then opens the pick's session.
+  const picked = loadPage(Object.assign({probe: {mode: 'silent'}, env: {DF_SETUP_API: running.public}, service: forward(running.public)}, ownBoards ? {boards: null} : {}));
   await picked.ready;
   await picked.clock.advance(60);
+  await quiet(picked);
   picked.$('shareOff').checked = !!shareOff;
   pickFromList(picked, board);
   await picked.clock.advance(10);
-  await fpFinish(picked);
+  await quiet(picked);
+  await fpFinish(picked, verdict);
   picked.sim.say(report);
-  await settle(picked);
+  await quiet(picked);
   const health = picked.requests.filter(request => new URL(request.url).pathname === '/v1/health').length;
   return {posted: said(picked).filter(path => path.endsWith('/v1/screen-reports')).length, server: running.counted.n - before - health,
-          panel: picked.sim.sent.filter(line => line.startsWith('screen ') || line.startsWith('setup '))};
+          outcomes: picked.requests.filter(request => request.url.endsWith('/outcome')).map(request => new URL(request.url).pathname.split('/')[3]),
+          refused: answered.slice(seen).filter(reply => reply.status >= 400), panel: picked.sim.sent.filter(line => line.startsWith('screen ') || line.startsWith('setup '))};
 }
 
 

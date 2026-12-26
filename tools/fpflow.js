@@ -826,12 +826,13 @@ function makeFingerprint(env) {
     return Object.assign({}, report, {record: report.record || F.panelRecord || null, session: F.attempt, origin,
                                       client: compact({kind: 'page', version: env.page ? String(env.page).slice(0, 40) : null})});
   }
+  const postScreen = screenPost({flow: F, env, call, probed: () => identifying() && !!F.raw && !!F.session});
   async function onScreen(message) {
     const report = message && message.report;
     if (!postable(report)) return;
     const id = report.id;
     F.posted.add(id);
-    const out = await call('POST', '/v1/screen-reports', withPage(report), null, true);
+    const out = await postScreen(withPage(report));
     if (!out || out.rejected === 404) { F.posted.delete(id); return; }   // unreachable, busy or not there yet: the panel keeps it
     env.send((out.rejected ? 'screen refused ' : 'screen ack ') + id);
   }
@@ -1482,6 +1483,42 @@ function showConsent({$, environment, tx, draw}, shown, handlers) {
   $('fpTry').onclick = handlers.yes;
   $('fpNotThis').onclick = handlers.no;
   $(weak ? 'fpNotThis' : 'fpTry').focus();
+}
+
+// --- a verdict on the glass, joined to the setup session that led to it (@req WEB-30) ---------------------------------
+// The panel's screen/1 report as the screen/2 attempt the service links to a session, by that session's key: the only way a kept
+// setup is joined to the scan or the pick that led to it. It adds the session's random id and nothing about the person.
+function linkedReport(report, session) {
+  const r = report.result || {}, change = report.source === 'restore' ? 'restore' : ['settings', 'control', 'touch', 'display'].includes(report.source) ? 'setting' : 'initial';
+  return compact({schema: 'screen/2', session: session.id, panel: report.panel || undefined, dropped: report.dropped, record: report.record, client: report.client,
+    attempt: compact({id: report.id, config: report.config, change, source: report.source, firmware: report.firmware, provenance: report.origin ? {kind: report.origin} : undefined,
+      verdict: r.ok ? 'kept' : 'reverted', reason: r.reason, elapsed_ms: r.seconds === undefined ? undefined : r.seconds * 1000}),
+    test: compact({id: report.id, input: r.input, evidence: r.evidence, misses: r.misses, reached: r.reached, unreached: r.unreached})});
+}
+// Whether a report is about the board chosen from the list: the panel also lists older reports, of another setup.
+const ofChosen = (report, chosen) => !!chosen && !!chosen.board && lineFields(report.config).id === lineFields(chosen.line).id;
+// The outcome of a board chosen from the list, which the probe never measured: the board, that it was picked, and how the glass judged it.
+function pickedOutcome(report, chosen, confirm) {
+  const ok = !!(report.result || {}).ok;
+  if (!ofChosen(report, chosen) || !confirm || confirm.state !== (ok ? 'kept' : 'reverted')) return null;
+  return Object.assign({confirmed: {board: chosen.board, how: 'picked', variant: null}, success: ok}, ok ? {} : {failed_stage: 'screen'});
+}
+// Posts a report under the session held, then a pick's outcome: the service counts a success only once it holds the kept attempt.
+// A session the service refuses the link for (gone, or a report it takes only unlinked) never costs the report: it goes alone.
+function screenPost({flow, env, call, probed}) {
+  return async report => {
+    // The session a pick opened takes only reports about the board picked, also once the flow works in it.
+    const chosen = env.chosen(), picked = !flow.session || (!!flow.pick && flow.session.id === flow.pick.id);
+    const held = !picked ? flow.session : ofChosen(report, chosen) ? flow.pick : null;
+    if (held && held.key && report.schema === 'screen/1' && !env.shareOff()) {
+      const out = await call('POST', '/v1/screen-reports', linkedReport(report, held), held.key, true);
+      if (!out) return out;
+      const outcome = !out.rejected && !probed() && pickedOutcome(report, chosen, flow.confirm);
+      if (outcome && !(await call('POST', '/v1/identify/' + encodeURIComponent(held.id) + '/outcome', outcome, held.key, true))) return null;   // the panel keeps the report, and both go again
+      if (!out.rejected) return out;
+    }
+    return call('POST', '/v1/screen-reports', report, null, true);
+  };
 }
 
 // @req WEB-46 A restart on the same board: its answers go to the fresh session and its struck lines with the first candidate request; another board starts clean.

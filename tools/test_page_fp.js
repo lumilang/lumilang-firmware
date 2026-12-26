@@ -69,11 +69,12 @@ scenario('a request the connection drops once is sent again; one dropped every t
 
 // What a panel (QEMU, HW-72) printed for a kept configuration, and the service's screen reports among the requests.
 const QEMU_REPORT = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'screen-report-qemu.json'), 'utf8'));
+QEMU_REPORT.report.config = QEMU_REPORT.report.config.replace('id=qemu', 'id=esp32-4848s040c');   // about the board pickedAndStored() installs
 const screenPosts = page => page.requests.filter(request => request.url === API + '/v1/screen-reports');
 
 // A picked board flashed and its line stored, up to the restart into the trial; the glass has not spoken yet.
 async function pickedAndStored(options = {}) {
-  const page = loadPage({probe: {mode: 'silent'}, lang: options.lang, mutate: options.mutate, env: Object.assign({DF_SETUP_API: API}, options.env), service: fpSession.service(options.svc || {})});
+  const page = loadPage({probe: {mode: 'silent'}, lang: options.lang, mutate: options.mutate, env: Object.assign({DF_SETUP_API: API}, options.env), service: options.service || fpSession.service(options.svc || {})});
   await page.ready;
   await page.clock.advance(60);
   page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
@@ -445,10 +446,12 @@ scenario('the panel’s report is posted on the pick path too, then acknowledged
   page.sim.say(QEMU_REPORT);
   await page.clock.advance(50);
   const posts = screenPosts(page), body = posts.length ? JSON.parse(posts[0].body) : {};
-  check(posts.length === 1 && body.id === QEMU_REPORT.report.id && body.client.kind === 'page' && body.record.t === 'fp',
+  // The pick opened a session, so the report goes as the attempt of that session, under its key: the join of scan and success.
+  check(posts.length === 1 && body.schema === 'screen/2' && body.attempt.id === QEMU_REPORT.report.id && body.attempt.verdict === 'kept' && body.client.kind === 'page' && body.record.t === 'fp',
         'one POST /v1/screen-reports with the record, as the page: ' + JSON.stringify(body).slice(0, 120));
   check(!/mac|ssid|pass/.test(posts.length ? posts[0].body : ''), 'nothing personal in it');
-  check(/^[0-9a-f]{32}$/.test(body.session) && body.origin === 'catalogue', 'the setup attempt it belongs to, and where the line came from');
+  check(body.session === 'pick1' && /^Bearer ./.test((posts[0].headers || {}).authorization || '') && body.attempt.provenance.kind === 'catalogue',
+        'linked to the setup session by its key, and where the line came from: ' + JSON.stringify([body.session, posts[0].headers]));
   check(page.sim.sent.includes('screen ack ' + QEMU_REPORT.report.id), 'acknowledged to the panel');
   page.sim.say(QEMU_REPORT);
   await page.clock.advance(50);
@@ -469,7 +472,86 @@ scenario('the page posts the panel’s own source untouched, whatever the panel 
     page.sim.say({t: 'screen', report: Object.assign({}, QEMU_REPORT.report, {id: String(index + 1).repeat(32), source})});
     await page.clock.advance(50);
   }
-  check(screenPosts(page).map(post => JSON.parse(post.body).source).join() === sources.join(), 'posted as the panel named them: ' + screenPosts(page).length);
+  check(screenPosts(page).map(post => JSON.parse(post.body).attempt.source).join() === sources.join(), 'posted as the panel named them: ' + screenPosts(page).length);
+});
+
+scenario('a service that refuses the linked report gets it alone, as the panel wrote it (WEB-30)', async function reportUnlinked() {
+  const base = fpSession.service({});
+  const refusing = (url, init) => (url.endsWith('/v1/screen-reports') && JSON.parse(init.body).schema === 'screen/2'
+    ? {ok: false, status: 401, json: async () => ({})} : base(url, init));
+  const page = await pickedAndStored({service: refusing});
+  await confirmOnGlass(page);
+  page.sim.say(QEMU_REPORT);
+  await page.clock.advance(50);
+  const posts = screenPosts(page).map(post => JSON.parse(post.body));
+  check(posts.length === 2 && posts[1].schema === 'screen/1' && posts[1].id === QEMU_REPORT.report.id, 'linked, then alone: ' + posts.map(post => post.schema));
+  check(page.sim.sent.includes('screen ack ' + QEMU_REPORT.report.id), 'and acknowledged');
+});
+
+// @req WEB-30 - from the choice in the list to the outcome under the same session, sent after the report the service judges it by.
+scenario('a picked board records success or failure in the session its pick opened (WEB-30)', async function pickedOutcome() {
+  for (const [verdict, report, expected] of [[undefined, QEMU_REPORT, {success: true}], [{state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''}, FAILED_REPORT, {success: false, failed_stage: 'screen'}]]) {
+    const page = await pickedAndStored();
+    await confirmOnGlass(page, verdict);
+    check(!outcomes(page).length, 'nothing before the panel reported');
+    page.sim.say(report);
+    await page.clock.advance(50);
+    const posts = outcomes(page), body = posts.length ? JSON.parse(posts[0].body) : null;
+    check(posts.length === 1 && posts[0].url === API + '/v1/identify/pick1/outcome' && posts[0].headers.authorization === 'Bearer key1', 'one outcome, under the pick\u2019s session and key: ' + posts.map(post => post.url));
+    check(JSON.stringify(body) === JSON.stringify(Object.assign({confirmed: {board: 'esp32-4848s040c', how: 'picked', variant: null}}, expected)), 'the board, picked, and how it ended: ' + JSON.stringify(body));
+    check(page.requests.indexOf(screenPosts(page)[0]) < page.requests.indexOf(posts[0]), 'after the report');
+  }
+});
+
+scenario('an older report about another board joins no pick, and an outcome that never arrived is sent again (WEB-30)', async function pickedOther() {
+  const older = await pickedAndStored();
+  await confirmOnGlass(older);
+  older.sim.say({t: 'screen', report: Object.assign({}, QEMU_REPORT.report, {config: QEMU_REPORT.report.config.replace('id=esp32-4848s040c', 'id=esp-box-lite')})});
+  await older.clock.advance(50);
+  check(screenPosts(older).map(post => JSON.parse(post.body).schema).join() === 'screen/1' && !outcomes(older).length, 'posted alone, no outcome');
+  const base = fpSession.service({}), state = {down: true};
+  const page = await pickedAndStored({service: (url, init) => { if (state.down && url.endsWith('/outcome')) throw new TypeError('Failed to fetch'); return base(url, init); }});
+  await confirmOnGlass(page);
+  page.sim.say(QEMU_REPORT);
+  await page.clock.advance(20000);
+  check(!page.sim.sent.some(line => line.startsWith('screen ack')), 'not acknowledged: the panel keeps it');
+  state.down = false;
+  const before = outcomes(page).length;
+  page.sim.say(QEMU_REPORT);
+  await page.clock.advance(50);
+  check(outcomes(page).length === before + 1 && page.sim.sent.includes('screen ack ' + QEMU_REPORT.report.id), 'both go again, then it is acknowledged');
+});
+
+scenario('a session a pick opened takes no report about another board, also once the flow works in it (WEB-30)', async function pickedSession() {
+  const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8'), part = source.slice(source.indexOf('function linkedReport('), source.indexOf('// @req WEB-46 A restart on the same board'));
+  const screenPost = new Function('compact', 'lineFields', part + '; return screenPost;')(object => object, line => ({id: / id=(\S+)/.exec(line)[1]}));
+  const sentFor = async (board, session, pick) => {
+    const posts = [], chosen = {board: 'board-a', line: 'setup id=board-a'};
+    await screenPost({flow: {session, pick, confirm: {state: 'kept'}}, env: {chosen: () => chosen, shareOff: () => false}, probed: () => true, call: async (method, url, body) => { posts.push(body.schema + ' ' + (body.session || 'alone')); return {}; }})(
+      {schema: 'screen/1', id: 'a', config: 'setup id=' + board, result: {ok: true}});
+    return posts.join();
+  };
+  const pick = {id: 'pick', key: 'key'};
+  check(await sentFor('board-b', pick, pick) === 'screen/1 alone', 'another board: alone');
+  check(await sentFor('board-a', pick, pick) === 'screen/2 pick', 'the board picked: under the pick');
+  check(await sentFor('board-b', {id: 'probed', key: 'key'}, null) === 'screen/2 probed', 'a session the probe opened takes what its board reports');
+});
+
+scenario('Get help shows the whole log of the visit, only its secrets replaced, and sends none of it (WEB-37)', async function helpSerialLog() {
+  const page = await pickedAndStored();
+  for (const line of ['I (512) panel_wifi: joining Maple Lane Net', 'SSID=Maple Lane Net PASSWORD=correct-horse-7', 'I (700) board: display st7796 320x480',
+    '{"t":"wifi","ap":"SmithFamily","rssi":-70,"open":false}', 'got SmithFamily']) page.sim.say(line);
+  await confirmOnGlass(page);
+  await page.clock.advance(26000);
+  page.click('wifiSkip');
+  await page.clock.advance(50);
+  const before = page.requests.length, shown = page.$('ssLogText').value;
+  check(page.$('ssHelp').innerHTML.includes('id="ssLogSave"') && shown.includes('display st7796 320x480'), 'offered with its text: ' + page.$('ssHelp').innerHTML.slice(0, 200) + shown);
+  check(!shown.includes('correct-horse') && shown.includes('SSID=Maple Lane Net PASSWORD=<password-1>'), 'the password is replaced, its line is whole: ' + shown);
+  check(shown.includes('ap\\":\\"SmithFamily') && shown.split('got SmithFamily').length === 2, 'every line of the board stands there once: ' + shown);
+  check(/^hardware id ([0-9a-f]{2}:){5}[0-9a-f]{2}$/im.test(shown) && /^chosen board esp32-4848s040c$/m.test(shown) && /^\S+ # /m.test(shown) && /^\S+ > /m.test(shown), 'with the hardware id, the board chosen, the page’s steps and the lines it sent');
+  check(/hardware id and the names of nearby Wi-Fi networks/.test(page.$('ssHelp').innerHTML), 'and the box says what a reader of the post can see');
+  check(page.requests.length === before && !page.requests.some(request => String(request.body).includes('st7796 320x480')), 'and the log went nowhere');
 });
 
 // A test the glass could not conclude, as the panel reports it after the revert: the tried line, the corners, no record.
@@ -488,8 +570,8 @@ scenario('by default a test that timed out is reported too: the page asks the pa
   page.sim.say(FAILED_REPORT);
   await page.clock.advance(50);
   const posts = screenPosts(page), body = posts.length ? JSON.parse(posts[0].body) : {};
-  check(posts.length === 1 && body.result.ok === false && body.result.seconds === 30 && body.result.reached[0] === 'top-left',
-        'posted once, with the corners and the time: ' + JSON.stringify(body.result));
+  check(posts.length === 1 && body.attempt.verdict === 'reverted' && body.attempt.reason === 'timeout' && body.attempt.elapsed_ms === 30000 && body.test.reached[0] === 'top-left',
+        'posted once, with the corners and the time: ' + JSON.stringify(body.attempt));
   check(body.record && body.record.t === 'fp' && body.record.src === 'panel', 'with the fingerprint the panel printed on its trial boot');
   check(page.sim.sent.includes('screen ack ' + FAILED_REPORT.report.id), 'and acknowledged');
 });

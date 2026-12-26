@@ -98,8 +98,10 @@ const SERIAL_NUMBER_PATTERN = new RegExp('\\b(serial(?: number)?|s/n)\\s*[:=#]\\
 // @req WEB-102 - an IPv4 address, and a network name after the words the firmware and the Wi-Fi driver print before it.
 const IP_ADDRESS_PATTERN = new RegExp('\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b', 'g');
 const NETWORK_NAME_PATTERN = new RegExp('([EWIDV] \\(\\d+\\) [\\w.-]+: ?(?:joining|joined|credentials stored for|no credentials stored - join|connected with)) .*', 'g');
+// @req WEB-102 - another firmware's own words before a network name; the line is cut there.
+const FOREIGN_NETWORK_PATTERN = new RegExp('\\b((?:connect(?:ing|ed)?|associat(?:ing|ed)) (?:to|with))\\b(?! redacted)[ :"\']+.*', 'gi');
 const maskedText = (text, secrets) => (secrets || []).filter(Boolean).reduce((masked, secret) => masked.split(secret).join('redacted'),
-  String(text).replace(MAC_ADDRESS_PATTERN, 'redacted').replace(NETWORK_NAME_PATTERN, '$1 redacted').replace(IP_ADDRESS_PATTERN, 'redacted')
+  String(text).replace(MAC_ADDRESS_PATTERN, 'redacted').replace(NETWORK_NAME_PATTERN, '$1 redacted').replace(FOREIGN_NETWORK_PATTERN, '$1 redacted').replace(IP_ADDRESS_PATTERN, 'redacted')
     .replace(SECRET_KEY_PATTERN, '$1"redacted"').replace(SERIAL_NUMBER_PATTERN, '$1 redacted'));
 const macAddressEnd = mac => { const bytes = String(mac || '').match(new RegExp('[0-9a-f]{2}', 'gi')) || []; return bytes.length >= 6 ? bytes.slice(-3).join(':') : ''; };
 const REPORT_LOG_LINES = 50;
@@ -157,6 +159,6 @@ function detailsReportText(facts, secrets) {
     rows('touch and screen:', records.filter(record => ['touch', 'test', 'screen', 'confirm'].includes(record.t))
       .map(record => fieldRow(record, CONSOLE_FIELDS))
       .concat((facts.verdicts || []).map(record => fieldRow(record, VERDICT_FIELDS)))),
-    ['log, the last ' + REPORT_LOG_LINES + ' lines:'], facts.log.slice(-REPORT_LOG_LINES).map(line => '  ' + line));
+    facts.log ? ['log, the last ' + REPORT_LOG_LINES + ' lines:'].concat(facts.log.slice(-REPORT_LOG_LINES).map(line => '  ' + line)) : []);
   return maskedText(text.join('\n'), secrets);
 }

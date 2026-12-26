@@ -319,6 +319,7 @@ function setupForms(env, ss) {
 function setupRequest(environment, session, renderMine) {
   const $ = environment.$, t = session.t, S = session.state;
   const tx = (key, params) => environment.esc(t(key, params));
+  const serial = serialLog(environment, t);
   const saidOf = (answer, email) => {
     const refused = answer && answer.rejected;
     if (answer && answer.request) return t(email ? 'ss.request.sent.email' : 'ss.request.sent');
@@ -330,7 +331,8 @@ function setupRequest(environment, session, renderMine) {
     const box = $('ssHelp');
     if (!box) return;
     box.hidden = false;
-    box.innerHTML = requestFormHtml(tx);
+    box.innerHTML = requestFormHtml(tx) + serial.html(tx);
+    serial.show();
     $('ssRequestSend').onclick = async () => {
       const email = String($('ssRequestEmail').value || '').trim();
       $('ssRequestSend').disabled = true;
@@ -399,11 +401,35 @@ function helpLinkHtml(tx, escapeHtml, live, view, said) {
     '<p><button class="mini" id="ssHelpClose">' + tx('ss.help.close') + '</button></p></details>' +
     '<p class="hint" id="ssHelpSaid" role="status">' + escapeHtml(said) + '</p>';
 }
+// The log beside a help request: the exact text, secrets replaced, to copy or save. The post goes to a public forum, so the page
+// attaches it to nothing and sends it nowhere; the person does, or does not. @req WEB-37
+function serialLogHtml(tx) {
+  return '<div id="ssLog"><h4>' + tx('ss.log.title') + '</h4><p class="hint">' + tx('ss.log.note') + '</p>' +
+    '<textarea id="ssLogText" rows="10" readonly spellcheck="false" style="width:100%"></textarea>' +
+    '<p><button class="mini" id="ssLogCopy">' + tx('ss.log.copy') + '</button> <button class="mini" id="ssLogSave">' + tx('ss.log.save') + '</button> ' +
+    '<span class="hint" id="ssLogSaid" role="status"></span></p></div>';
+}
+function serialLog(environment, t) {
+  const log = environment.serialLog, $ = environment.$;
+  const held = () => !!(log && log.size());
+  function show() {
+    if (!held()) return;
+    const area = $('ssLogText');
+    area.value = log.text(environment.typedSecrets ? environment.typedSecrets() : [], environment.logHead ? environment.logHead() : '');
+    $('ssLogCopy').onclick = async () => {
+      let done = false;
+      try { await environment.clipboard.writeText(area.value); done = true; } catch (refused) { area.focus(); area.select(); }
+      $('ssLogSaid').textContent = t(done ? 'ss.log.copied' : 'ss.help.copyhand');
+    };
+    $('ssLogSave').onclick = () => environment.save('lumilang-serial-log.txt', area.value + '\n');
+  }
+  return {held, show, html: tx => (held() ? serialLogHtml(tx) : '')};
+}
 // Get help (WEB-37): offered when setup ends and from My setups; nothing is published before the consent box is ticked.
 function setupHelp(environment, session, renderMine) {
   const $ = environment.$, esc = environment.esc, S = session.state, t = session.t, current = session.current;
   const tx = (key, params) => esc(t(key, params));
-  const help = {entry: null, view: null, said: ''};
+  const help = {entry: null, view: null, said: ''}, serial = serialLog(environment, t);
   const said = text => '<h3>' + tx('ss.help.title') + '</h3><p class="hint" role="status">' + esc(text) + '</p>';
 
   async function copyPost() {
@@ -423,7 +449,8 @@ function setupHelp(environment, session, renderMine) {
     if (!view) { box.innerHTML = said(S.said || t('ss.help.loading')); return; }
     if (!live) {
       const photos = (entry.photos || []);
-      box.innerHTML = helpFormHtml(tx, esc, photos, consent, help.said);
+      box.innerHTML = helpFormHtml(tx, esc, photos, consent, help.said) + serial.html(tx);
+      serial.show();
       $('ssHelpConsent').checked = false;
       $('ssHelpMake').disabled = true;
       $('ssHelpConsent').onchange = () => { $('ssHelpMake').disabled = !$('ssHelpConsent').checked; };
@@ -439,7 +466,8 @@ function setupHelp(environment, session, renderMine) {
       };
       return;
     }
-    box.innerHTML = helpLinkHtml(tx, esc, live, view, help.said);
+    box.innerHTML = helpLinkHtml(tx, esc, live, view, help.said) + serial.html(tx);
+    serial.show();
     $('ssHelpPost').value = postText(view.post);
     $('ssHelpCopy').onclick = copyPost;
     $('ssHelpAddImages').onclick = async () => {
@@ -473,7 +501,8 @@ function setupHelp(environment, session, renderMine) {
     const box = $('ssHelp');
     if (!box) return;
     box.hidden = false;
-    box.innerHTML = '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.offer') + '</p><p><button class="mini" id="ssHelpStart">' + tx('ss.help.button') + '</button></p>';
+    box.innerHTML = '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.offer') + '</p><p><button class="mini" id="ssHelpStart">' + tx('ss.help.button') + '</button></p>' + serial.html(tx);
+    serial.show();
     $('ssHelpStart').onclick = async () => {
       const entry = current() || await session.open(board ? {claimed_board: board} : undefined);
       if (!entry) { box.innerHTML = said(S.said); return; }
