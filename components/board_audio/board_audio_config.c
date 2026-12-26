@@ -232,11 +232,11 @@ static const char *key_i2s(board_audio_wiring_t *wiring, const char *value)
 
 static const char *key_amplifier_expander(board_audio_wiring_t *wiring, const char *value)
 {
-    board_io_expander_hold_t hold;
-    if (board_io_expander_holds_parse(value, &hold) != 1) {
+    board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];   /* the parser may write every slot before it counts */
+    if (board_io_expander_holds_parse(value, holds) != 1) {
         return "0xAA:PIN:LEVEL, one expander output";
     }
-    wiring->amplifier_expander_address = hold.address, wiring->amplifier_pin = hold.pin, wiring->amplifier_level = hold.level;
+    wiring->amplifier_expander_address = holds[0].address, wiring->amplifier_pin = holds[0].pin, wiring->amplifier_level = holds[0].level;
     if (!wiring->amplifier_expander[0]) {
         strcpy(wiring->amplifier_expander, "pi4ioe5v6408");   /* the chip a line named before aampc existed */
     }

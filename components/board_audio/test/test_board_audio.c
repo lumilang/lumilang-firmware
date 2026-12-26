@@ -254,6 +254,7 @@ static void refused_cases(void)
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,31,26,28",                                                      /* GPIO 31 twice */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aamp=0x43:1:1 aampg=5:1",                              /* two amplifier switches */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aamp=0x43:16:1",                                       /* expander pin 16 */
+        "adac=26 aamp=0x24:1:1,0x25:2:1", "adac=26 aamp=0x24:1:1,0x25:2:1,0x26:3:1,0x27:4:1",                     /* two and four expander pins */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 arate=7999", "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 arate=16000x",
         "amic=es7210@0x40/4 amicmap=0,1,1,3 abus=31,32 ai2s=30,27,29,26,28",                                       /* a slot twice */
         "amic=es7210@0x40/2 amicmap=0,2,-1,-1 abus=31,32 ai2s=30,27,29,26,28",                                     /* a slot beyond the frame */
