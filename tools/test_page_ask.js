@@ -118,7 +118,7 @@ function phoneService(options = {}) {
   };
   return service;
 }
-const listPolls = page => page.requests.filter(request => request.method === 'GET' && new RegExp('^https://api\\.test/v1/setups/(?!consent$)[^/]+$').test(request.url)).length;
+const listPolls = page => page.requests.filter(request => request.method === 'GET' && new RegExp('^https://api\\.stand-in\\.local/v1/setups/(?!consent$)[^/]+$').test(request.url)).length;
 const calls = (page, method, tail) => page.requests.filter(request => request.method === method && request.url.endsWith(tail));
 const phoneCard = async (options = {}, language = 'en-US', mutate) => {
   const service = phoneService(options), page = await askPage([photoStep(), SCAN], {svc: service.handler, page: {lang: language, mutate}});

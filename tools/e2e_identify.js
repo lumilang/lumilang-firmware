@@ -364,7 +364,7 @@ async function identify({fp: fingerprint, board, library, decline, api, qemu, ho
 
 // The page against the local service or `api`, its probe QEMU's, the host build's or the harness's answering `fp`.
 async function identifyPage({fingerprint, library, api, qemu, host, replay, published, desk}) {
-  const base = api || running.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
+  const base = api || running.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.stand-in.local' : base}, library ? {BFP_LIBRARY: library} : {});
   const html = published ? fs.readFileSync(published, 'utf8') : undefined;   // a published page's own bytes, else one built here
   if (qemu) return serialPage(clock => qemuProbe(clock, qemu), qemuBooted, environment, base, html);
   if (host) return serialPage(clock => hostProbe(clock, host, desk), () => true, environment, base, html);
