@@ -775,6 +775,46 @@ def test_no_published_page_takes_its_service_from_its_address():
         check("none reads an api query", not [page.name for page in pages if override.search(page.read_text())])
 
 
+def test_a_stand_in_board_service_is_not_published():
+    """An empty service, or a name that can never resolve, fails the build of the site and not a check after its publish. @req WEB-39"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = site(Path(temporary))
+        for value, fine in (("/api/setup", True), ("", False), ("https://board-service.example.invalid", False), ("https://board-service.test/v1", False)):
+            result = subprocess.run([sys.executable, str(MKSITE), str(root), "--identify-api", value], capture_output=True, text=True)
+            check(f"--identify-api {value!r} is {'published' if fine else 'refused, and named'}",
+                  result.returncode == 0 if fine else result.returncode != 0 and "board service" in result.stderr, result.stderr.strip()[-200:])
+
+
+def test_a_served_store_channel_comes_forward():
+    """A panel pinned to a set's channel keeps the manifest and the images it reads today once that set is no longer built. @req OTA-18"""
+    with tempfile.TemporaryDirectory() as temporary:
+        old, new = Path(temporary, "old"), Path(temporary, "new")
+        for store, name in ((old, "0ld"), (new, "4ew")):
+            (store / "sets" / name).mkdir(parents=True)
+            (store / "img").mkdir()
+            images = [{"key": key, "url": f"../../img/{name}{suffix}.bin"} for key, suffix in (("release", ""), ("dev", "-dev"))]
+            (store / "sets" / name / "firmware.json").write_text(json.dumps({"url": images[0]["url"], "images": images}) + "\nsig 00\n")
+            for suffix in ("", "-dev"):
+                (store / "img" / f"{name}{suffix}.bin").write_bytes(app_image(f"0.1.0+{name}.build"))
+
+        def carry():
+            return subprocess.run([sys.executable, str(MKSITE.with_name("pages_manifest.py")), "channels", str(old), str(new)], capture_output=True, text=True)
+        result = carry()
+        served = [path.relative_to(old) for path in old.rglob("*") if path.is_file()]
+        check("the served channel and both its images are in the new store, byte for byte",
+              result.returncode == 0 and len(served) == 3 and all((new / path).is_file() and (new / path).read_bytes() == (old / path).read_bytes() for path in served),
+              result.stderr.strip()[-200:])
+        check("the channel this build made is kept as built", (new / "sets" / "4ew" / "firmware.json").is_file())
+        built = (new / "sets" / "0ld" / "firmware.json")
+        if built.is_file():
+            built.write_text("{}")
+        check("a set this build does make is not replaced by the served one", carry().returncode == 0 and built.is_file() and built.read_text() == "{}")
+        shutil.rmtree(new / "sets" / "0ld", ignore_errors=True)
+        (old / "img" / "0ld-dev.bin").unlink()
+        broken = carry()
+        check("a channel whose image is gone is refused, and named", broken.returncode != 0 and "0ld-dev.bin" in broken.stderr, broken.stderr.strip()[-200:])
+
+
 def test_the_page_offers_what_the_manifest_calls_supported():
     """HW-151: a board whose expander or expander role the firmware cannot drive is listed with what it waits on; no generated file carries a touch part the image cannot open."""
     support = mksite.firmware_support()
@@ -1670,7 +1710,8 @@ def main():
                test_an_update_image_without_a_build_number_is_not_published,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
-               test_no_published_page_takes_its_service_from_its_address,
+               test_no_published_page_takes_its_service_from_its_address, test_a_stand_in_board_service_is_not_published,
+               test_a_served_store_channel_comes_forward,
                test_the_listing_never_drops_a_board, test_the_page_offers_what_the_manifest_calls_supported,
                test_every_listed_board_has_a_public_page,
                test_no_board_page_carries_a_pin,

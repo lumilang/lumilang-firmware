@@ -6,6 +6,7 @@
     python3 tools/pages_manifest.py virtual-panel OLD NEW MANIFEST BUNDLE...
                                                        OLD's published virtual panels into NEW, then BUNDLE, which
                                                        must name MANIFEST's version; prints that version
+    python3 tools/pages_manifest.py channels OLD NEW   the store channels OLD serves and NEW does not build, with their images, into NEW
 
 A manifest is one JSON line, then a `sig` line when signed (OTA-2); every reader here takes the leading
 JSON value. The pages job runs on main only, so on a pull request that changes this file, mksite.py or
@@ -65,6 +66,30 @@ def virtual_panel(old, new, manifest, bundles):
     return mklib.publish(bundles[0], new, version, "virtual-panel.tgz", pins, strict=False, named=named)
 
 
+def channels(old, new):
+    """The set ids whose channel (sets/<id>/, and the images its manifests name) `new` took from `old` as served, bytes unchanged: a panel
+    pinned to one (`ota/url`, the plugin manager's `follow`) keeps an answer once its set is no longer built. @req OTA-18"""
+    kept = []
+    for directory in sorted(path for path in (old / "sets").glob("*") if path.is_dir() and not (new / "sets" / path.name).exists()):
+        images = set()
+        for manifest in directory.rglob("firmware.json"):
+            named = leading_json(manifest.read_text())
+            for entry in [named, *named.get("chips", {}).values()]:
+                for url in {entry["url"], *(image["url"] for image in entry.get("images", []))}:
+                    images.add((manifest.parent / url).resolve())
+        for image in sorted(images):
+            if not image.is_file() or not image.is_relative_to(old.resolve()):
+                raise SystemExit(f"refused: the served channel {directory.name} names {image.name}, which its store does not hold")
+            target = new / image.relative_to(old.resolve())
+            if target.exists() and target.read_bytes() != image.read_bytes():
+                raise SystemExit(f"refused: this build has other bytes at {target.relative_to(new)}, which the served channel {directory.name} names")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(image, target)
+        shutil.copytree(directory, new / "sets" / directory.name)
+        kept.append(directory.name)
+    return kept
+
+
 def main(arguments):
     if arguments[:1] == ["check"] and len(arguments) == 2:
         check(Path(arguments[1]))
@@ -72,6 +97,8 @@ def main(arguments):
         print(set_id(Path(arguments[1])))
     elif arguments[:1] == ["virtual-panel"] and len(arguments) >= 4:
         print(virtual_panel(*map(Path, arguments[1:4]), [Path(bundle) for bundle in arguments[4:]]))
+    elif arguments[:1] == ["channels"] and len(arguments) == 3:
+        print("store channels brought forward:", " ".join(channels(Path(arguments[1]), Path(arguments[2]))) or "none")
     else:
         print(__doc__)
         return 0 if arguments[:1] in (["--help"], ["-h"]) else 2

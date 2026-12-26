@@ -24,6 +24,14 @@ const EVIDENCE_PARTITION_APP = 0, EVIDENCE_PARTITION_DATA = 1, EVIDENCE_SUBTYPE_
 // esp_app_desc_t ends at 0x20 + 256: magic, versions, project name, build time and date, IDF version, the ELF's sha256.
 const EVIDENCE_HEADER_BYTES = 0x120, EVIDENCE_NVS_MAX = 1048576, EVIDENCE_SECTOR = 4096;
 const EVIDENCE_SERIAL_MAX = 98304, EVIDENCE_READ_MS = 30000, EVIDENCE_SERIAL_BAUD = 115200;
+// @req WEB-110 - a hidden tab's timers wake about once a second, and esptool-js measures its own read deadline on the wall
+// clock while polling through one, so it gives up with the board's answer already in its buffer. Hidden time is not time this
+// page could use: the first region broken that way waits this long for the tab to come back and is then read again. One wait
+// serves the whole pass, so a person who does not come back holds the install up once rather than once a region.
+const EVIDENCE_SHOWN_WAIT_MS = 30000, TAB_HIDDEN_SLACK_MS = 250, EVIDENCE_WALL_MS = 90000;
+const tabClock = flasher => ({wall: flasher.now(), shown: flasher.visibleMs()});
+// Whether the tab was hidden while that ran: hidden time passes on the wall clock and not on the shown one.
+const tabWasHidden = (flasher, since) => (flasher.now() - since.wall) - (flasher.visibleMs() - since.shown) > TAB_HIDDEN_SLACK_MS;
 
 const NVS_INTEGER_WIDTH = {0x01: 1, 0x11: 1, 0x02: 2, 0x12: 2, 0x04: 4, 0x14: 4, 0x08: 8, 0x18: 8};
 const NVS_TYPE_NAMES = {0x01: 'u8', 0x11: 'i8', 0x02: 'u16', 0x12: 'i16', 0x04: 'u32', 0x14: 'i32', 0x08: 'u64', 0x18: 'i64', 0x21: 'string', 0x41: 'blob', 0x48: 'blob'};
@@ -117,10 +125,9 @@ function evidenceSerial(capture, secrets) {
   return {seconds: capture.seconds, baud: EVIDENCE_SERIAL_BAUD, lines: kept.length, dropped, text: kept.join('\n')};
 }
 
-// esptool-js reads flash only with its stub running: without it every read throws. One read bounded by the whole read's deadline; a failure is the region's note, never an exception.
-async function evidenceRead(loader, flasher, address, size, deadline) {
-  const left = deadline - flasher.now();
-  if (left <= 0) return {why: 'the read time was used'};
+// esptool-js reads flash only with its stub running: without it every read throws. One read bounded by what is left of the
+// whole read's deadline; a failure is the region's note, never an exception.
+async function evidenceOneRead(loader, flasher, address, size, left) {
   const work = loader.readFlash(address, size);
   work.catch(() => { /* a read that ends after the race is lost has nobody to tell */ });
   try {
@@ -128,27 +135,43 @@ async function evidenceRead(loader, flasher, address, size, deadline) {
   } catch (error) { return {why: String((error && error.message) || error).slice(0, 120)}; }
 }
 
-async function evidenceFlash(loader, flasher, deadline, keeper) {
+// @req WEB-110 - the budget is the time the tab was shown, and a region the tab's throttled timers broke is read again
+// rather than lost: the port stayed open, only the timers stopped. `budget.waits` is the pass's one wait for the tab.
+async function evidenceRead(loader, flasher, address, size, budget) {
+  for (;;) {
+    const left = budget.until - flasher.visibleMs();
+    const wall = budget.wallUntil - flasher.now();   // @req WEB-75 - shown time alone would leave a hidden tab holding the port
+    if (left <= 0 || wall <= 0) return {why: 'the read time was used'};
+    const since = tabClock(flasher);
+    const read = await evidenceOneRead(loader, flasher, address, size, Math.min(left, wall));
+    if (read.bytes || !tabWasHidden(flasher, since)) return read;
+    if (budget.waits < 1) return {why: 'this tab was hidden while it was read'};
+    budget.waits--;
+    await Promise.race([flasher.shown(), flasher.wait(EVIDENCE_SHOWN_WAIT_MS)]);
+  }
+}
+
+async function evidenceFlash(loader, flasher, budget, keeper) {
   const flash = {slots: []}, notes = [];
   let networks = [];
   const note = (name, read) => { if (!read.bytes) notes.push(name + ' ' + read.why); return read; };
-  const table = note('partition table', await evidenceRead(loader, flasher, TABLE_AT, TABLE_BYTES, deadline));
+  const table = note('partition table', await evidenceRead(loader, flasher, TABLE_AT, TABLE_BYTES, budget));
   const entries = boardPartitions(table.bytes);
   flash.table = entries ? {hex: hexOf(table.bytes), entries} : {why: table.why || 'not a partition table'};
   if (table.bytes && !entries) notes.push('partition table is not one');
   const data = subtype => (entries || []).find(entry => entry.type === EVIDENCE_PARTITION_DATA && entry.subtype === subtype);
   const otadata = data(EVIDENCE_SUBTYPE_OTA), nvs = data(EVIDENCE_SUBTYPE_NVS);
   if (otadata) {
-    const read = note('otadata', await evidenceRead(loader, flasher, otadata.offset, Math.min(otadata.size, 2 * EVIDENCE_SECTOR), deadline));
+    const read = note('otadata', await evidenceRead(loader, flasher, otadata.offset, Math.min(otadata.size, 2 * EVIDENCE_SECTOR), budget));
     flash.otadata = read.bytes ? {size: otadata.size, entries: [0, EVIDENCE_SECTOR].filter(at => at + 32 <= read.bytes.length).map(at => hexOf(read.bytes.subarray(at, at + 32)))} : {why: read.why};
   }
   if (nvs) {
-    const read = note('NVS', await evidenceRead(loader, flasher, nvs.offset, Math.min(nvs.size, EVIDENCE_NVS_MAX), deadline));
+    const read = note('NVS', await evidenceRead(loader, flasher, nvs.offset, Math.min(nvs.size, EVIDENCE_NVS_MAX), budget));
     flash.nvs = read.bytes ? {size: nvs.size, entries: await evidenceNvs(read.bytes, keeper.sha256)} : {why: read.why};
     if (read.bytes) networks = nvsNetworkNames(read.bytes);
   }
   for (const slot of (entries || []).filter(entry => entry.type === EVIDENCE_PARTITION_APP)) {
-    const read = note('app slot ' + slot.label, await evidenceRead(loader, flasher, slot.offset, EVIDENCE_HEADER_BYTES, deadline));
+    const read = note('app slot ' + slot.label, await evidenceRead(loader, flasher, slot.offset, EVIDENCE_HEADER_BYTES, budget));
     flash.slots.push(read.bytes ? {label: slot.label, offset: slot.offset, header: hexOf(read.bytes)} : {label: slot.label, offset: slot.offset, why: read.why});
   }
   return {flash, notes, entries, networks};
@@ -165,22 +188,27 @@ async function evidenceMac(loader, keeper) {
 }
 
 const evidenceKilobytes = bytes => Math.max(1, Math.round(bytes / 1024)) + ' KB';
-// The one line of Details: what was read, and what was not.
+// @req WEB-102 - the Details line as two statements: what was read, then what was not. One comma list beginning "no boot log"
+// read as though every region had failed when three of five were read.
 function evidenceLine(report, notes) {
   const flash = report.flash, slots = flash.slots.filter(slot => slot.header).length;
-  const parts = [report.serial ? 'boot log ' + report.serial.seconds + ' s' : 'no boot log'];
-  if (flash.table.entries) parts.push('table');
-  if (flash.nvs && flash.nvs.entries) parts.push('NVS ' + evidenceKilobytes(flash.nvs.size));
-  if (flash.otadata && flash.otadata.entries) parts.push('otadata');
-  if (slots) parts.push(slots + (slots === 1 ? ' app slot' : ' app slots'));
-  return (notes.length ? 'evidence partly saved: ' : 'evidence saved: ') + parts.join(', ') + (notes.length ? '; not read: ' + notes.join('; ') : '');
+  const read = [];
+  if (report.serial) read.push('boot log ' + report.serial.seconds + ' s');
+  if (flash.table.entries) read.push('table');
+  if (flash.nvs && flash.nvs.entries) read.push('NVS ' + evidenceKilobytes(flash.nvs.size));
+  if (flash.otadata && flash.otadata.entries) read.push('otadata');
+  if (slots) read.push(slots + (slots === 1 ? ' app slot' : ' app slots'));
+  const missing = (report.serial ? [] : ['no boot log']).concat(notes);
+  return (missing.length ? 'evidence partly saved' : 'evidence saved') + '. Read: ' + (read.length ? read.join(', ') : 'nothing')
+    + (missing.length ? '. Not read: ' + missing.join('; ') : '');
 }
 
 // Reads the board, hands the report to `flasher.evidence.keep` without waiting for the service, and returns the board's table for the plans
 // that compare it. Never throws: a failure is a note in the line.
 async function collectEvidence(loader, flasher, chip) {
   const keeper = flasher.evidence;
-  const started = flasher.now(), flash = await evidenceFlash(loader, flasher, started + EVIDENCE_READ_MS, keeper).catch(error => ({
+  const budget = {until: flasher.visibleMs() + EVIDENCE_READ_MS, wallUntil: flasher.now() + EVIDENCE_WALL_MS, waits: 1};   // @req WEB-110 - shown time, and one wait for the tab
+  const started = flasher.now(), flash = await evidenceFlash(loader, flasher, budget, keeper).catch(error => ({
     flash: {table: {why: 'read failed'}, slots: []}, notes: ['read failed: ' + String((error && error.message) || error).slice(0, 120)], entries: null}));
   const seconds = Math.round((flasher.now() - started) / 100) / 10;
   try {

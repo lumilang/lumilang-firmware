@@ -540,11 +540,15 @@ scenario('with no identify service set, the page offers the list only: no probe 
   const box = P.choice();
   check(!box.includes('id="fpProbeGo"') && !box.includes('id="fpIdentify"') && box.includes('choose your board from the list.'),
         'no Identify and no probe without a service, the list: ' + box.slice(0, 240));
-  const buildSet = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: 'https://staging.example'}, service: fpSession.service()});
+  const buildSet = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: 'https://staging.stand-in.local'}, service: fpSession.service()});
   await buildSet.ready;
   await buildSet.clock.advance(60);
   buildSet.click('detectOpen');
   check(buildSet.choice().includes('id="fpIdentify"'), 'the build sets one (the tests build with their own)');
+  const published = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: '/api/setup'}, service: fpSession.service()});
+  await published.ready;
+  await published.clock.advance(60);
+  check(published.requests.some(request => request.url === API + '/v1/health'), 'the path the publish builds with reaches the service: ' + published.requests.map(request => request.url).join(' '));
   const queryIgnored = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=https://evil.example', service: fpSession.service()});
   await queryIgnored.ready;
   await queryIgnored.clock.advance(60);
@@ -1024,7 +1028,7 @@ scenario('Identify: success links the fingerprint, and the glass that kept it en
   check(!P.sim.sent.some(l => l.startsWith('proof ')) && P.$('fpCheck').dataset.state === 'done', 'kept on the glass: the service offered a proof link, and none is sent');
   const old = await fpSession.oneGo({identify: true, fp: BOARD, verdict: null});
   const proof = old.sim.sent.find(l => l.indexOf('proof ') === 0) || '';
-  check(proof === 'proof HTTPS://API.TEST/S/0123456789ABCDEFGHJKMNPQRS 47 gbr', 'a panel that gives no verdict gets the proof line: ' + proof);
+  check(proof === 'proof HTTPS://API.STAND-IN.LOCAL/S/0123456789ABCDEFGHJKMNPQRS 47 gbr', 'a panel that gives no verdict gets the proof line: ' + proof);
   const shown = old.$('fpProof').innerHTML;
   check(shown.includes('Scan this code with your phone to add this display to the database.'), 'the scan request, word for word');
   check(['fpScanned', 'fpDigits', 'fpProofSkip', 'fpBlank'].every(w => shown.includes(w)), 'scan, digits, skip, or nothing shows');

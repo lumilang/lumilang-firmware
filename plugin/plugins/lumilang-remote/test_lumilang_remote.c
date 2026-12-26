@@ -535,6 +535,41 @@ static void camera_pace(void)
     fake_https_reset();             /* the fake holds eight rules */
 }
 
+/* A link that changes while a fetch is out is fetched soon after that answer, whatever wait the answer asks for. @req PLG-95 */
+static void camera_changed_while_out(void)
+{
+    static const struct { int status, retry_after; size_t bytes, room; const char *answer; } cases[] = {
+        { 304, 20, 0, SIZE_MAX, "a 304 with Retry-After" },
+        { 503, 60, 0, SIZE_MAX, "a 503 with Retry-After" },
+        { 200, 60, 12 + 96 * 96 * 2, SIZE_MAX, "a new frame with Retry-After" },
+        { 400, -1, 0, SIZE_MAX, "a refused query" },
+        { 200, -1, 12 + 96 * 96 * 2, 0, "a frame that found no room" },
+    };
+    for (size_t case_index = 0; case_index < sizeof cases / sizeof cases[0]; case_index++) {
+        fake_https_reset();
+        fake_https_reply_of_size("/api/lumilang/camera/", cases[case_index].bytes);
+        fake_https_status(cases[case_index].status);
+        if (cases[case_index].retry_after >= 0) fake_https_retry_after(cases[case_index].retry_after);
+        s_slot = 20 + (uint32_t) case_index;
+        s_src = "https://ha.local:8123/api/lumilang/camera/old";
+        int calls = fake_https_call_count();
+        hp_tick();                  /* submitted; the worker has not run it */
+        s_src = "https://ha.local:8123/api/lumilang/camera/new";
+        hp_tick();                  /* the change is seen while the fetch is out */
+        s_room = cases[case_index].room;
+        hp_settle(1000);
+        hp_tick();
+        s_room = SIZE_MAX;
+        fetch_round(150);
+        hp_check(fake_https_call_count() == calls + 1, "after %s the change gap is waited", cases[case_index].answer);
+        fetch_round(100);
+        hp_check(fake_https_call_count() == calls + 2, "after %s the new link is asked for", cases[case_index].answer);
+        s_slot = 0;
+        fetch_round(70000);
+    }
+    fake_https_reset();
+}
+
 /* A frame the box can bring with no room for it is not asked for, and is reported; one the renderer refuses is
  * reported; with no room for a second frame the one on the glass takes the next. @req PLG-95 */
 static void camera_room(void)
@@ -658,6 +693,7 @@ static void camera_frames(void)
     fetch_round(20000);
     hp_eq_int(fake_https_call_count(), calls, "a slot gone from the glass is not fetched");
     camera_pace();
+    camera_changed_while_out();
     s_box_width = 480;
     s_box_height = 320;
     link_addresses();

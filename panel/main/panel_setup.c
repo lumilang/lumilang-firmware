@@ -23,7 +23,6 @@
 #define SETUP_NATIVE_USB 1   /* a board whose USB-C is the chip's own port has no UART0 bridge */
 #endif
 #include "esp_app_desc.h"
-#include "esp_chip_info.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
@@ -370,21 +369,17 @@ static void lacks_listed(const panel_config_t *config, char *out, size_t size)
 /* @req SEC-24. What the board is, said at boot; a MAC is identity and is never printed. */
 void panel_setup_announce(const panel_config_t *config)
 {
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
-    const char *model = chip.model == CHIP_ESP32S3 ? "ESP32-S3"
-                      : chip.model == CHIP_ESP32   ? "ESP32"
-                      : chip.model == CHIP_ESP32S2 ? "ESP32-S2"
-                      : chip.model == CHIP_ESP32C3 ? "ESP32-C3" : "unknown";
+    /* @req HW-275. The chip comes from the target this image was built for; a target with no name leaves the key out. */
+    char chip_json[BFP_CHIP_KEY_BYTES];
 
     const esp_app_desc_t *app = esp_app_get_description();
     char lacking[SETUP_LACKS_JSON_BYTES];
     lacks_listed(config, lacking, sizeof(lacking));
 
     /* `wifi` says whether a re-install kept a network; `caps` which setup keys this image reads. @req WEB-16 @req HW-147 */
-    emit("{\"t\":\"panel\",\"chip\":\"%s\",\"version\":\"%s\","
+    emit("{\"t\":\"panel\",%s\"version\":\"%s\","
          "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s%s,\"caps\":" SETUP_CAPS "%s%s%s}",
-         model, app ? app->version : "unknown",
+         bfp_chip_key_json(PANEL_TARGET, chip_json, sizeof(chip_json)), app ? app->version : "unknown",
          config->from_nvs ? "stored" : "none", printable(config->id),
          config->width, config->height, panel_wifi_have_creds() ? "true" : "false",
          config->power_refused ? ",\"pwr_refused\":true" : "",   /* @req HW-83 */
