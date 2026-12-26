@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LumiLang document in the browser</title>
+<style>
+  body { margin: 0; padding: 16px; display: grid; justify-items: center; gap: 12px;
+         background: #15171a; color: #ccd; font: 14px/1.4 system-ui, sans-serif; }
+  #glass { box-shadow: 0 0 0 8px #000; border-radius: 4px; }
+  #error { color: #fb8; white-space: pre-wrap; }
+  #log { min-height: 1.4em; color: #9ab; }
+</style>
+<div>
+  <select id="name" aria-label="document"></select>
+  <select id="size" aria-label="screen size"><option>320x240<option selected>480x480<option>800x480<option>240x320</select>
+</div>
+<div id="glass"></div>
+<div id="error"></div>
+<div id="log">Edit <span id="path"></span> and save: the screen follows. Actions a tap sends to the server show here.</div>
+<script type="module">
+import "./lumilang-widget.js";
+
+const byId = (id) => document.getElementById(id);
+const { first, names } = await (await fetch("documents")).json();
+byId("name").append(...names.map((name) => new Option(name, name, false, name === first)));
+
+byId("name").onchange = () => { byId("log").textContent = ""; };   // the last action was another document's
+
+let widget = null, shown = "";
+function open(answer) {   // a new element, so the document starts as it does on a panel
+  const [width, height] = byId("size").value.split("x");
+  widget?.remove();
+  widget = document.createElement("lumilang-widget");
+  Object.assign(widget.style, { width: `${width}px`, height: `${height}px` });
+  widget.setAttribute("wasm", "render.wasm");
+  widget.setAttribute("dpi", "150");
+  widget.addEventListener("lumilang-action", (event) => { byId("log").textContent = JSON.stringify(event.detail); });
+  widget.addEventListener("lumilang-error", (event) => { byId("error").textContent = event.detail; });
+  widget.state = answer.state;
+  widget.document = answer.document;
+  byId("glass").append(widget);
+}
+
+for (;;) {
+  try {
+    const answer = await (await fetch("document?" + new URLSearchParams({ name: byId("name").value }))).json();
+    const now = JSON.stringify([answer, byId("size").value]);
+    if (now !== shown) {
+      shown = now;
+      byId("error").textContent = answer.error;
+      if (byId("path")) byId("path").textContent = answer.path;
+      if (!answer.error) open(answer);
+    }
+  } catch {
+    shown = "";   // the next answer clears the message
+    byId("error").textContent = "light_build.py has stopped";
+  }
+  await new Promise((next) => setTimeout(next, 400));
+}
+</script>

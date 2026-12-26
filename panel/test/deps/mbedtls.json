@@ -1,0 +1,8 @@
+{
+  "url": "https://github.com/espressif/mbedtls.git",
+  "commit": "ce3f3485a121c100f58f36d700cb35b060f6e866",
+  "license": "Apache-2.0 OR GPL-2.0-or-later",
+  "ships": false,
+  "source": "https://github.com/espressif/mbedtls",
+  "why": "the host's signature checks and the live panel's TLS where no ESP-IDF is installed; the commit the recorded ESP-IDF holds"
+}

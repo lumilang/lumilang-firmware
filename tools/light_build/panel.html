@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LumiLang panel on Linux</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px;
+         background: #15171a; color: #ccd; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { touch-action: none; user-select: none; box-shadow: 0 0 0 8px #000; border-radius: 4px; }
+  canvas.round { border-radius: 50%; }
+  #note { min-height: 1.4em; color: #fb8; }
+</style>
+<canvas id="screen" width="480" height="480"></canvas>
+<div id="note"></div>
+<script type="module">
+const screen = document.getElementById("screen"), note = document.getElementById("note");
+
+let last = Promise.resolve(), waiting = null;
+function touch(event, down) {   // in order, and a slow panel gets the newest move, not every one
+  const box = screen.getBoundingClientRect(), move = event.type === "pointermove";
+  const at = { x: Math.round(event.clientX - box.left), y: Math.round(event.clientY - box.top), down: down ? 1 : 0 };
+  if (move && waiting?.move) { Object.assign(waiting.at, at); return; }   // never into a press: a drag starts where it was put down
+  const entry = waiting = { at, move };
+  last = last.then(() => {
+    if (waiting === entry) waiting = null;
+    return fetch("touch?" + new URLSearchParams(at), { headers: { "X-Light-Build": "1" } }).catch(() => {});
+  });
+}
+screen.onpointerdown = (event) => { screen.setPointerCapture(event.pointerId); touch(event, true); };
+screen.onpointermove = (event) => { if (event.buttons) touch(event, true); };
+screen.onpointerup = screen.onpointercancel = (event) => touch(event, false);
+
+for (let seen = ""; ;) {
+  try {
+    const answer = await fetch("frame?" + new URLSearchParams({ seen }));
+    const tag = answer.headers.get("X-Frame"), picture = await answer.blob();
+    note.textContent = answer.headers.get("X-Note");
+    screen.classList.toggle("round", answer.headers.get("X-Shape") === "round");
+    if (tag !== seen && picture.size) {
+      const image = await createImageBitmap(picture);
+      if (screen.width !== image.width || screen.height !== image.height) Object.assign(screen, { width: image.width, height: image.height });
+      screen.getContext("2d").drawImage(image, 0, 0);
+    }
+    if (!picture.size) await new Promise((next) => setTimeout(next, 500));
+    seen = tag;
+  } catch {
+    note.textContent = "light_build.py has stopped";
+    await new Promise((next) => setTimeout(next, 1000));
+  }
+}
+</script>

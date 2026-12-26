@@ -71,12 +71,17 @@ def run(command, **options):
     return subprocess.run(command, capture_output=True, text=True, **options)
 
 
-def crypto_library():
-    """libpsa.a of the IDF tree's PSA crypto built for the host, cached by the tree's path and mbedtls version."""
+def mbedtls_tree():
+    """ESP-IDF's mbedTLS sources: the installed tree's (IDF_PATH), else the same commit fetched alone (deps/mbedtls.json)."""
     idf = os.environ.get("IDF_PATH")
-    if not idf:
-        sys.exit("test_plug_verify: IDF_PATH is not set; the PSA library is built from its mbedtls")
-    tree = Path(idf) / "components" / "mbedtls" / "mbedtls" / "tf-psa-crypto"
+    if idf:
+        return Path(idf) / "components" / "mbedtls" / "mbedtls"
+    return harness.fetchdep.source_dir(HERE / "deps" / "mbedtls.json")
+
+
+def crypto_library():
+    """libpsa.a of that mbedTLS's PSA crypto built for the host, cached by the tree's path and mbedtls version."""
+    tree = mbedtls_tree() / "tf-psa-crypto"
     if not tree.is_dir():
         sys.exit(f"test_plug_verify: {tree} does not exist")
     cache = Path(tempfile.gettempdir()) / ("plug-verify-psa-" + hashlib.sha256(str(tree).encode()).hexdigest()[:10])

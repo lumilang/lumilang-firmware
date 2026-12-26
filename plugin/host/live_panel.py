@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """live_panel - the panel's own code as a Linux process on the real network: it finds, joins and obeys a real server.
 
-    python3 plugin/host/live_panel.py --out FILE        build the panel and copy it to FILE
-    FILE [WIDTH HEIGHT [rect|round]]                    run it; commands on stdin: tap ID, tapat X Y, tree, shot PATH, quit
+    python3 plugin/host/live_panel.py --out FILE [--with PLUGIN ...]   build the panel and copy it to FILE
+    FILE [WIDTH HEIGHT [rect|round]]                    run it; host_live.c lists the commands on stdin
 
 panel/main, mqtt-link and lumilang-remote are compiled unchanged; the browse, the pairing's arithmetic and the TLS with
-mqtt-link's certificate checks (the IDF tree's mbedTLS, IDF_PATH), the MQTT client (real_esp_mqtt.c: mqtt(s):// and
+mqtt-link's certificate checks (ESP-IDF's mbedTLS: test_plug_verify.mbedtls_tree()), the MQTT client (real_esp_mqtt.c: mqtt(s):// and
 ws(s)://) and the kept values (CAP_KEEP_DIR) are real, the display, the radio and NVS are the host tier's. PANEL_SEED gives
 the panel its identity, so a restart with the same one is the same panel; PANEL_AUTHORITIES names the PEM file of the
 authorities it knows in place of the system's. What it cannot show: ESP-IDF, target RAM and timing. @req PROV-2 @req SEC-36 @req SEC-37
 """
 import argparse
 import concurrent.futures
-import os
+import fcntl
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -29,10 +30,10 @@ SET = ("launcher", "mqtt-link", "lumilang-remote")
 
 
 def tls_library(crypto_includes):
-    """libtls.a of the IDF tree's mbedTLS for the host, beside its PSA library; and what its headers need."""
-    tree = Path(os.environ["IDF_PATH"]) / "components" / "mbedtls" / "mbedtls"
+    """libtls.a of ESP-IDF's mbedTLS for the host, beside its PSA library; and what its headers need."""
+    tree = test_plug_verify.mbedtls_tree()
     includes = [f"-iquote{tree / 'include'}", f"-I{tree / 'include'}", f"-I{tree / 'library'}", *crypto_includes]
-    folder = harness.BUILD / "tls"
+    folder = harness.BUILD / ("tls-" + hashlib.sha256(str(tree).encode()).hexdigest()[:10])   # as crypto_library(): by the tree
     dates = folder / "no_dates.h"   # as ESP-IDF builds it: a panel does not check a certificate's dates
     includes.append(f'-DTF_PSA_CRYPTO_USER_CONFIG_FILE="{dates}"')
     library = folder / "libtls.a"
@@ -53,8 +54,8 @@ def tls_library(crypto_includes):
     return library, includes
 
 
-def build():
-    """The live panel's binary."""
+def build(plugins=()):
+    """The live panel's binary, with `plugins` beside its own set."""
     library, crypto_includes = test_plug_verify.crypto_library()
     harness.MANAGED_ON_HOST["espressif/mqtt"] = lambda: [HERE / "real" / "real_esp_mqtt.c", HERE / "real" / "real_tls.c"]
     harness.HOST_ONLY_SOURCES["mqtt-link"] = [LINK / "mqtt_link_lan.c", LINK / "mqtt_link_mac.c", LINK / "mqtt_link_pair.c"]
@@ -65,13 +66,15 @@ def build():
     def composed(ids, name, **choices):
         result, directory, sources, includes, fakes, flags, extra = compose(ids, name, net="real", keep="real", **choices)
         flags[LINK / "mqtt_link_mac.c"] = flags[LINK / "mqtt_link_pair.c"] = list(crypto_includes)
+        flags[LINK / "mqtt_link_lan.c"] = ["-U_FORTIFY_SOURCE", "-Drecvfrom=host_receive"]   # host_live.c's, which lets the screen go on
+        flags[LINK / "mqtt_link_guest.c"] = ["-Desp_fill_random=host_fill_random"]   # the pairing's code and numbers, from the machine
         for source in (LINK / "mqtt_link.c", LINK / "mqtt_link_tls.c", HERE / "real" / "real_tls.c"):
             flags[source] = [*flags.get(source, []), *tls_includes]
         return result, directory, sources, includes, fakes, flags, [*extra, str(tls), str(library)]
 
     harness.compose_os = composed
     try:
-        return harness.build_os(list(SET), "live", driver="host_live.c")[0]
+        return harness.build_os([*SET, *(name for name in plugins if name not in SET)], "live", driver="host_live.c")[0]
     finally:
         harness.compose_os = compose
 
@@ -79,8 +82,12 @@ def build():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, required=True, help="where the binary goes")
+    parser.add_argument("--with", dest="plugins", action="append", default=[], metavar="PLUGIN", help="add this plugin to the set (repeatable)")
     args = parser.parse_args()
-    shutil.copy(build(), args.out)
+    harness.BUILD.mkdir(parents=True, exist_ok=True)
+    with open(harness.BUILD / "live.lock", "w") as lock:   # two panels build in one folder, each its own set
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        shutil.copy(build(args.plugins), args.out)
     print(f"live panel: {args.out}")
     return 0
 

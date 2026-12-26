@@ -1,5 +1,10 @@
 # Contributing
 
+## Build and try it
+
+[DEVELOPING.md](DEVELOPING.md) has the ways to run the panel or one screen on your own computer, from a fresh clone, and says
+when you need ESP-IDF.
+
 ## Sign the CLA
 
 Each commit author signs the [contributor licence agreement](CLA.md) once per

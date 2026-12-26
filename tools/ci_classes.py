@@ -33,7 +33,8 @@ LUMILANG = ("lumilang/", "tools/lumilang", "tools/websim/", "tools/wasmsim/", "d
 BUILD_TREES = ("probe/", "panel/", "lumilang/", "plugin/", "android/")
 CODE = (".py", ".sh", ".js", ".mjs", ".c", ".h")  # a script under a prose tree is still run by a check (a skill's test)
 PROSE = ("research/", "lessons/", ".claude/", ".codex/", ".agents/", "benchmarks/")
-TOOLING = ("tools/", ".githooks/", ".github/")
+GUIDE = "DEVELOPING.md"   # its commands are run by the host group (LAB-30)
+TOOLING = ("tools/", ".githooks/", ".github/", GUIDE)
 # A file tools/depinventory.py reads a dependency from is not prose wherever it lies (SEC-6).
 DEPENDENCY_FILE = re.compile(r"(^|/)(package(-lock)?\.json|idf_component\.yml|dependencies\.lock|[^/]*requirements[^/]*\.txt|"
                              r"[^/]*Dockerfile[^/]*|deps/[^/]+\.json)$")
@@ -63,7 +64,7 @@ POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lan
                   "lumilang-ha": ("reg",),
                   "lumilang-interfaces": ("reg", "ids")}  # the shared register and the register tools
 # A tooling path that only one check reads, or one more check reads.
-TOOLING_ONLY = (("tools/keyword-baseline.json", ("doc",)), ("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
+TOOLING_ONLY = ((GUIDE, ("host", "npm")), ("tools/keyword-baseline.json", ("doc",)), ("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
 TOOLING_PLUS = (
     (("tools/reqidcheck.py", "tools/github_api.py", "tools/github_cache.py"), ("ids",)),   # the CI tools read GitHub through github_api
     (("tools/keywordcheck.py",), ("doc",)),   # FMT-22: it reads the examples and the lumilang-tools schema
@@ -81,7 +82,7 @@ def submodules(gitmodules="", read=None):
 
 def prose_note(path):
     """A .md outside the build trees, or an agent's CLAUDE.md or AGENTS.md anywhere: no check reads it as code."""
-    return path.endswith(".md") and (not path.startswith(BUILD_TREES) or path.endswith(("CLAUDE.md", "AGENTS.md")))
+    return path.endswith(".md") and path != GUIDE and (not path.startswith(BUILD_TREES) or path.endswith(("CLAUDE.md", "AGENTS.md")))
 
 
 def register_path(path):
@@ -188,6 +189,7 @@ def cmd_show(base, head):
 
 def _cases():
     yield "prose alone runs no group", ["research/a.md", "README.md", ".claude/x", "mcp/README.md"], "prose", set()
+    yield "the guide whose commands CI runs starts the host group", ["DEVELOPING.md"], "tooling", {"host", "npm"}
     yield "a .md in a build tree keeps its class", ["lumilang/TOUCH.md"], "lumilang", set(CLASS_GROUPS["lumilang"])
     yield "an agent's CLAUDE.md in a build tree is prose", ["probe/CLAUDE.md", "panel/CLAUDE.md"], "prose", set()
     yield "an image in a prose tree runs the register checks", ["research/a-shots/a.png"], "register", {"reg", "ids"}
