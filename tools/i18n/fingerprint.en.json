@@ -522,6 +522,7 @@
   "page.probe.older.head": "This board runs an older probe the page cannot join.",
   "page.probe.older.text": "Press Start detection again: it writes the current one.",
   "page.probe.option": "“{got}” is not one of the options.",
+  "page.probe.option.unnamed": "That was not one of the options.",
   "page.probe.option.text": "The question is still open — fetching it again.",
   "page.fp.reading": "Testing your board",
   "page.probe.working": "the probe is working — nothing to answer yet",

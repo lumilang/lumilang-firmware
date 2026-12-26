@@ -21,7 +21,9 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # own trace is the only thing that says which of them happened and how far it
 # got before it stopped.
 CONFIG_MBEDTLS_DEBUG=y
-CONFIG_MBEDTLS_DEBUG_LEVEL_VERBOSE=y
+# Info names each step. Debug and verbose also dump the keys and what is sent before it is encrypted, the broker
+# password among it. @req SEC-60
+CONFIG_MBEDTLS_DEBUG_LEVEL_INFO=y
 
 # Names the panic, and survives it. A backtrace decoded on the board beats one
 # reconstructed from addresses afterwards, and the reboot is what usually

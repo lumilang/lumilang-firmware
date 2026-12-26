@@ -529,8 +529,8 @@ static void case_stall_end(void)
     snprintf(source, sizeof source, PRINTER, 3000);
     consumer_reset("p2", 0);
     ok(upload("p2", source, strlen(source), NULL), "uploaded");
+    uint32_t began = python_dev_now_ms();   /* before PYGO: the script runs on its own thread, and a loaded runner may pause this one right after it */
     line("PYGO p2");
-    uint32_t began = python_dev_now_ms();
     ok(run_until(finished, 5000), "a consumer that never acks ends the session");
     uint32_t took = python_dev_now_ms() - began;
     ok(!strcmp(c.done, "stalled") && strstr(c.done_detail, "no PYACK"), "as `stalled` (%s: %s)", c.done, c.done_detail);

@@ -96,6 +96,19 @@ static bool is_resync(const char *line)
     return strcmp(line, RESYNC_TOKEN) == 0;
 }
 
+/* The words of a refused line the page acts on. Any other word may be a password typed at the wrong prompt, so it is not
+ * printed back. @req SEC-60 */
+static const char *refused_word(const char *word)
+{
+    static const char *const KNOWN[] = {RESYNC_TOKEN, "hello", "boot", "fingerprint", "proof", "listen"};
+    for (size_t index = 0; index < sizeof KNOWN / sizeof KNOWN[0]; index++) {
+        if (strcmp(word, KNOWN[index]) == 0) {
+            return KNOWN[index];
+        }
+    }
+    return "";
+}
+
 /* What a reconnecting host needs to know and cannot ask for twice: who this
  * board is, how far the run has got, and what it is waiting on.
  *
@@ -381,7 +394,7 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
         probe_emitf("{\"t\":\"err\",\"msg\":\"not one of the options\","
                     "\"id\":\"%s\",\"got\":\"%s\",\"note\":\"the question is "
                     "still open - send " RESYNC_TOKEN " to have it repeated\"}",
-                    id, jesc(e1, sizeof(e1), line));
+                    id, refused_word(line));
     }
 }
 
@@ -870,7 +883,7 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         probe_emitf("{\"t\":\"panel\",\"up\":false}");
     } else {
         probe_emitf("{\"t\":\"err\",\"msg\":\"unknown command\",\"cmd\":\"%s\","
-                    "\"note\":\"try help, or menu to be asked instead\"}", buf);
+                    "\"note\":\"try help, or menu to be asked instead\"}", refused_word(buf));
     }
 
     s_sink = saved;

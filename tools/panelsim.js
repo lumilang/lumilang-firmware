@@ -108,7 +108,7 @@ class PanelSim {
         '/dn/ctrl","up_topic":"disp/' + id + '/up/ctrl"}'));
   }
   keepLine(how, plugin, key, value) {
-    const said = {t: 'keep', plugin, key};
+    const said = {t: 'keep'};
     if (how === 'get') {
       if (this.secrets.has(key)) said.err = 'ESP_ERR_NOT_ALLOWED';
       else if (key in this.keep) said.value = this.keep[key];

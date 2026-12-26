@@ -1724,7 +1724,7 @@ static void heaptrace_verb(const char *arg)
         fflush(stdout);
     } else {
         reply("@@ERR HEAPTRACE takes START [records] [ALL|LEAKS], STOP, "
-              "SUMMARY or DUMP: %s\n", arg);
+              "SUMMARY or DUMP\n");
     }
 }
 #endif /* CONFIG_HEAP_TRACING_STANDALONE */
@@ -1869,8 +1869,8 @@ static void restart_verb(const char *args)
     }
     if (strcmp(given, s_board_name) != 0) {
         restart_say("@@ERR RESTART names the board it reboots; this one names "
-                    "'%.24s' and this board is '%s'. Nothing was "
-                    "restarted.\n", given, s_board_name);
+                    "another and this board is '%s'. Nothing was "
+                    "restarted.\n", s_board_name);
         return;
     }
 
@@ -1878,8 +1878,8 @@ static void restart_verb(const char *args)
     if ((rest[0] && !override) || extra[0]) {
         restart_say("@@ERR RESTART takes this board's id and, to reboot an "
                     "image that has not confirmed itself, %s - and nothing "
-                    "after it. It does not take '%.24s'.\n",
-                    RESTART_OVERRIDE, extra[0] ? extra : rest);
+                    "after it.\n",
+                    RESTART_OVERRIDE);
         return;
     }
 
@@ -2011,9 +2011,9 @@ static void follow_verb(const char *arg)
     } else if (*arg) {
         answer = false;
 #if PANEL_UPDATE_CHANNEL
-        reply("@@ERR FOLLOW takes HOLD, RELEASE, STABLE or nothing: %s\n", arg);
+        reply("@@ERR FOLLOW takes HOLD, RELEASE, STABLE or nothing\n");
 #else
-        reply("@@ERR FOLLOW takes HOLD, RELEASE or nothing: %s\n", arg);
+        reply("@@ERR FOLLOW takes HOLD, RELEASE or nothing\n");
 #endif
     }
     if (answer) {
@@ -2162,6 +2162,12 @@ static bool word_verb(const char *line)
     return false;
 }
 
+/* Only the verbs a tool asks an image for are said back: another word may be a password typed at the wrong prompt. @req SEC-60 */
+static const char *refused_verb(const char *line)
+{
+    return !strncmp(line, "FRAME", 5) ? "FRAME" : !strncmp(line, "BAND", 4) ? "BAND" : "";
+}
+
 /* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
  * was PING/@@PONG until it collided with a composed plugin's own real
  * "PING <ip>" verb and shadowed it permanently. @req LAB-16 */
@@ -2251,7 +2257,7 @@ static void handle_line(char *line)
             l = ESP_LOG_NONE;
         }
         esp_log_level_set("*", l);
-        reply("@@DEBUG {\"level\":\"%s\"}\n", lvl);
+        reply("@@DEBUG {\"level\":%d}\n", l);
     } else if (strncmp(line, "FOLLOW", 6) == 0) {
         follow_verb(line + 6);
     } else if (word_verb(line)) {
@@ -2286,7 +2292,7 @@ static void handle_line(char *line)
     } else if (sim_control_verb(line)) {
     } else if (cap_control_dispatch(line)) {
     } else if (line[0] != '\0') {
-        reply("@@ERR unknown command: %s\n", line);
+        reply("@@ERR unknown command: %s\n", refused_verb(line));
     }
 
     if (s_tag[0]) {

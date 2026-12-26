@@ -453,14 +453,14 @@ static void pass_json(const char *pass, const uint8_t *list, int count, int prob
 }
 
 static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const char *outcome, bool recovered,
-                   const char *found, const char *pass, const char *asked, int ms)
+                   const char *found, const char *first, const char *asked, int ms)
 {
     const char *low = low_kind(sda, scl, outcome);
     probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"%s\",%s%s%s\"sda_mv\":%d,\"scl_mv\":%d,"
                 "\"sda_rise_us\":%d,\"scl_rise_us\":%d,\"recovered\":%s,\"half_us\":%d,\"hz\":%d,%s%s%s\"ms\":%d}",
                 bus->sda, bus->scl, outcome, low ? "\"low\":\"" : "", low ? low : "", low ? "\"," : "", sda->millivolts,
                 scl->millivolts, sda->rise_us, scl->rise_us, recovered ? "true" : "false", bus->half_us,
-                bus->half_us ? 500000 / bus->half_us : 0, found, pass, asked, ms);
+                bus->half_us ? 500000 / bus->half_us : 0, found, first, asked, ms);
 }
 
 static bool ch422g_address(uint8_t address)

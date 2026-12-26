@@ -522,6 +522,7 @@
   "page.probe.older.head": "Dieses Board führt eine ältere Probe aus, der die Seite nicht beitreten kann.",
   "page.probe.older.text": "Drück noch einmal „Erkennung starten“: Das schreibt die aktuelle.",
   "page.probe.option": "„{got}“ gehört nicht zu den Optionen.",
+  "page.probe.option.unnamed": "Das gehört nicht zu den Optionen.",
   "page.probe.option.text": "Die Frage ist noch offen — ich hole sie noch einmal.",
   "page.fp.reading": "Teste dein Board",
   "page.probe.working": "die Probe arbeitet — noch nichts zu beantworten",

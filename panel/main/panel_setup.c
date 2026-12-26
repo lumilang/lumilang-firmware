@@ -716,7 +716,7 @@ static int fields_apply(const char *args, panel_config_t *c, char *changed, size
         }
         const setup_field_t *f = v ? field_named(key) : NULL;
         if (!f) {
-            return field_refused("not a field setup takes", key);
+            return field_refused("not a field setup takes", "");   /* the word is not printed: it may be a password's. @req SEC-60 */
         }
         int got = field_set(c, f, v);
         if (!got) {
@@ -1400,7 +1400,22 @@ static void cmd_wifi(char *args)
     panel_wifi_provision(args, pass);
 }
 
-/* `keep get|set|secret|erase <plugin> <key> [value]`: value is the rest of the line; a secret is never printed. @req WEB-16 */
+/* What is neither kept as an ordinary value nor read back: a value named for a secret, and an address that carries a login,
+ * which the MQTT client prints when it cannot read it. @req SEC-60 */
+static bool keep_holds_secret(const char *key, const char *value)
+{
+    static const char *const SECRET[] = {"pass", "token", "claim", "secret", "psk", "pair"};
+    for (size_t index = 0; index < sizeof SECRET / sizeof SECRET[0]; index++) {
+        if (strstr(key, SECRET[index])) {
+            return true;
+        }
+    }
+    const char *address = strstr(value, "://");
+    return address && strchr(address, '@');
+}
+
+/* `keep get|set|secret|erase <plugin> <key> [value]`: value is the rest of the line. The answer repeats no word of it, for a password may
+ * stand in the wrong place. @req WEB-16 @req SEC-60 */
 static void cmd_keep(char *args)
 {
     char *plugin = split(args);
@@ -1419,8 +1434,9 @@ static void cmd_keep(char *args)
     esp_err_t e;
     if (strcmp(args, "get") == 0) {
         e = cap_keep_get(plugin, key, got, sizeof(got));
+        e = e == ESP_OK && keep_holds_secret(key, got) ? ESP_ERR_NOT_ALLOWED : e;
     } else if (strcmp(args, "set") == 0) {
-        e = cap_keep_set(plugin, key, value);
+        e = keep_holds_secret(key, value) ? ESP_ERR_NOT_ALLOWED : cap_keep_set(plugin, key, value);
     } else if (strcmp(args, "secret") == 0) {
         e = cap_keep_set_secret(plugin, key, value);
     } else if (strcmp(args, "erase") == 0) {
@@ -1430,13 +1446,11 @@ static void cmd_keep(char *args)
         return;
     }
     if (e != ESP_OK) {
-        emit("{\"t\":\"keep\",\"plugin\":\"%s\",\"key\":\"%s\",\"err\":\"%s\"}",
-             plugin, key, esp_err_to_name(e));
+        emit("{\"t\":\"keep\",\"err\":\"%s\"}", esp_err_to_name(e));
     } else if (strcmp(args, "get") == 0) {
-        emit("{\"t\":\"keep\",\"plugin\":\"%s\",\"key\":\"%s\",\"value\":\"%s\"}",
-             plugin, key, printable(got));
+        emit("{\"t\":\"keep\",\"value\":\"%s\"}", printable(got));
     } else {
-        emit("{\"t\":\"keep\",\"plugin\":\"%s\",\"key\":\"%s\",\"ok\":true}", plugin, key);
+        emit("{\"t\":\"keep\",\"ok\":true}");
     }
 }
 
