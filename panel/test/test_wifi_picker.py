@@ -8,8 +8,8 @@
    Other network.
 2. Renders the picker with 3 and 30 networks and the password page, asking for a name or the password, with harness.py's
    tier-2 renderer (real LVGL and lumilang) at 320x240 and 480x480: the state is JSON with every row, and lumilang takes
-   all of it. Renders every state of the server join, English and German, as ui_server.c writes it, at those sizes,
-   720x1280, 1280x720 and round 240x240: lumilang takes all of it, nothing
+   all of it. Renders every state of the server join, English and German, as ui_server.c writes it, at every
+   shipped board's size and density (JOIN_SIZES): lumilang takes all of it, nothing
    above the buttons is cut, and no text is as tall as a digit of the code.
 --sources DIR builds against another checkout's panel/main (main's, to show the test red there). --no-render skips
 step 2 where no host LVGL is built; --out keeps the PNGs. Exit 0 passed, 1 failed, 2 could not build.
@@ -32,8 +32,11 @@ import screenpack  # noqa: E402
 TEST = ROOT / "panel" / "test"
 HOST = ROOT / "plugin" / "host"
 SIZES = ((320, 240, 120), (480, 480, 160))   # width, height, dpi
-JOIN_SIZES = ((320, 240, 143, "rect"), (480, 480, 170, "rect"), (720, 1280, 294, "rect"), (1280, 720, 294, "rect"),
-              (240, 240, 265, "round"))      # and the shape
+# Every shipped board's screen (boards/*.yml) at its density, and 320x240 and 480x480 at the densities tried before.
+JOIN_SIZES = ((320, 240, 167, "rect"), (320, 240, 143, "rect"), (240, 320, 167, "rect"), (480, 320, 165, "rect"),
+              (400, 300, 119, "rect"), (480, 480, 170, "rect"), (800, 480, 133, "rect"), (800, 480, 124, "rect"),
+              (1024, 600, 170, "rect"), (720, 1280, 294, "rect"), (1280, 720, 294, "rect"),
+              (240, 240, 265, "round"), (240, 240, 188, "round"))      # and the shape
 
 
 def build(main, directory):

@@ -10,7 +10,8 @@ draws itself.
 setup screen, centred on the theme background - an icon in a soft circle,
 a title saying where the link is, a muted line with the reason and what to
 do, and the panel's id in the caption role. The same layout for every
-state, so they read as one family (WEB-16):
+state, so they read as one family (WEB-16). A round panel has room for the
+title and the line alone: no icon and no id there.
 
 | link | icon | title | line |
 |---|---|---|---|

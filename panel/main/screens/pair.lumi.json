@@ -47,6 +47,9 @@
    "background-color": "#f5f6f7",
    "color": "#101113"
   },
+  "ink": {
+   "color": "#101113"
+  },
   "side": {
    "background-color": "#2a2d31",
    "color": "#f5f6f7"
@@ -117,7 +120,7 @@
     "grow": 1,
     "align": "center",
     "justify": "center",
-    "gap": "1.2mm",
+    "gap": "0.7mm",
     "when": {
      "wide": {
       "gap": "4mm",
@@ -134,8 +137,8 @@
      {
       "type": "shapes",
       "id": "pair_mark",
-      "width": "8.5mm",
-      "height": "8.5mm",
+      "width": "7mm",
+      "height": "7mm",
       "hidden": "{mark == ''}",
       "children": [
        {
@@ -241,6 +244,7 @@
       "id": "pair_code",
       "hidden": "{!has(code)}",
       "width": "50.16mm",
+      "max-width": "100%",
       "height": "8.72mm",
       "binding": {
        "two": "{w < 3 * h ? 1 : 0}"
@@ -254,6 +258,7 @@
        "portrait": {
         "width": "49.50mm",
         "height": "40.13mm",
+        "max-height": "52%",
         "margin": "1mm"
        },
        "round": {
@@ -619,6 +624,7 @@
       "children": [
        {
         "type": "row",
+        "class": "{quiet == 0 ? 'ink' : ''}",
         "width": "fill",
         "height": "fill",
         "align": "center",

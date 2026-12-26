@@ -2,23 +2,26 @@
   "lumilang": 1,
   "id": "remote.wait",
   "classes": {
-    "mark": { "width": "14mm", "height": "14mm", "border-radius": "7mm", "align": "center",
+    "mark": { "width": "10mm", "height": "10mm", "border-radius": "5mm", "align": "center",
               "justify": "center", "background-color": "surface-2" },
-    "big": { "font": "title", "color": "fg", "width": "fill", "text-align": "center", "max-lines": 2 },
-    "sub": { "font": "label", "color": "muted", "width": "fill", "text-align": "center", "max-lines": 3 },
+    "big": { "font": "title", "color": "fg", "width": "fill", "text-align": "center", "max-lines": 2,
+             "when": { "round": { "font": "label", "max-lines": 3 } } },
+    "sub": { "font": "label", "color": "muted", "width": "fill", "text-align": "center", "max-lines": 3,
+             "when": { "round": { "font": "caption", "max-lines": 6 } } },
     "id": { "font": "caption", "color": "muted", "width": "fill", "text-align": "center" }
   },
   "root": {
     "type": "col", "width": "fill", "height": "fill", "justify": "center",
-    "align": "center", "gap": "2mm", "padding": "6mm",
+    "align": "center", "gap": "1.4mm", "padding": "3mm",
+    "when": { "round": { "gap": "0.6mm", "padding": "2.4mm" } },
     "children": [
-      { "type": "row", "class": "mark", "children": [
+      { "type": "row", "class": "mark", "when": { "round": { "hidden": true } }, "children": [
         { "type": "image", "id": "wait_icon", "src": { "$": "sys_icon" }, "alt": "status", "tint": "accent" }
       ] },
       { "type": "label", "id": "wait_title", "text": "{sys_title}", "class": "big" },
       { "type": "label", "id": "wait_detail", "text": "{sys_detail}", "class": "sub",
         "hidden": "{sys_more == 0}" },
-      { "type": "label", "id": "wait_id", "text": "{sys_id}", "class": "id" }
+      { "type": "label", "id": "wait_id", "text": "{sys_id}", "class": "id", "when": { "round": { "hidden": true } } }
     ]
   }
 }
