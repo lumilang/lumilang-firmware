@@ -972,6 +972,7 @@ function fakeEsptool(clock, rom, writes, answerGate, tabHidden = () => false) {
       writes.reads.push([address, size]);
       writes.order.push('read');
       if (rom.tabAt) rom.tabAt(address);   // the scenario moves the tab as this region is read
+      if (address >= rom.hangFrom) return new Promise(() => {});   // a region that never answers
       await throttled();
       if (rom.table instanceof Error) throw rom.table;
       const refused = rom.readError && rom.readError(address);
@@ -1309,7 +1310,7 @@ function loadPage(opts = {}) {
 //   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
 //   fpFinish(P, v)       flash the panel, let it store its line, restart and its glass give verdict v (touch kept by default, null none): returns the proof line's words, empty when none was sent.
 //   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default; null: a panel that never asks).
-const API = 'https://api.test';
+const API = 'https://api.stand-in.local';
 const BUILD = '0123456789abcdef';
 // What `hello` answers: the probe's own record (probe/test/vectors/primitives.json, which its backtest holds it to), with a release build.
 const DRAW_OPTIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'probe', 'test', 'vectors', 'primitives.json'), 'utf8')).draw.questions;   // what the probe's draw asks

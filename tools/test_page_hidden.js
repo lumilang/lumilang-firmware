@@ -62,10 +62,10 @@ async function throughTheLibrary(clamped) {
 
 // The owner's path, with the tab in the background: Start detection on a board that holds a flash to read. `hideAt` is the
 // region whose read the person is away for, `showAfterMs` how long after leaving they come back, `scriptFor` the write.
-const NVS_AT = 0x9000;
-async function hiddenRun({hideAt = NVS_AT, showAfterMs = null, mutate = null, scriptFor = null} = {}) {
+const NVS_AT = 0x9000, TABLE_AT = 0x8000;
+async function hiddenRun({hideAt = NVS_AT, showAfterMs = null, mutate = null, scriptFor = null, rom = {}} = {}) {
   const page = await detectPage({probe: {mode: 'silent'}, builds: FIRST, mutate,
-                                 rom: {flashId: 0x1840ef, flash: crashedFlash(), mac: 'c0:4e:30:00:8b:00', throttled: true}});
+                                 rom: {flashId: 0x1840ef, flash: crashedFlash(), mac: 'c0:4e:30:00:8b:00', throttled: true, ...rom}});
   let left = false;   // the person leaves once; coming back must not send them away again
   page.rom.tabAt = address => {
     if (address !== hideAt || left) return;
@@ -127,6 +127,36 @@ module.exports = async function hiddenTabScenarios({check, scenario}) {
     check(!new RegExp(SILENT).test(page.$('banner').innerHTML), 'and not the library\'s serial noise');
     const blamed = await hiddenRun({hideAt: -1, scriptFor: away, mutate: [['tabHidden: tabWasHidden(flasher, since)', 'tabHidden: false']]});
     check(new RegExp(SILENT).test(blamed.$('banner').innerHTML), 'mutation: without that the card quotes serial noise again: ' + blamed.$('banner').textContent.slice(0, 200));
+  });
+
+  await scenario('a tab glanced away from before the last confirmed block does not take the blame for a later failure (WEB-110)', async function glance() {
+    const REASON = 'Unable to verify flash chip connection';
+    const script = page => fileArray => {
+      const block = {index: 0, written: 1024, total: fileArray[0].data.length};
+      return [{wait: 100, ...block, look: () => { page.tab('hidden'); page.clock.setTimeout(() => page.tab('visible'), 400); }},
+              {wait: 1000, ...block}, {wait: 100, look: () => { throw new Error(REASON); }}];
+    };
+    const page = await hiddenRun({hideAt: -1, scriptFor: script, rom: {throttled: false}});
+    check(page.$('banner').textContent.includes(REASON) && !/in the background/.test(page.$('banner').textContent),
+          'the card keeps the true reason: ' + page.$('banner').textContent.slice(0, 200));
+    const spanned = await hiddenRun({hideAt: -1, scriptFor: script, rom: {throttled: false}, mutate: [['confirmedBlocks++; since = tabClock(flasher); }', 'confirmedBlocks++; }']]});
+    check(/in the background/.test(spanned.$('banner').textContent), 'mutation: counted over the whole write, the glance is blamed: ' + spanned.$('banner').textContent.slice(0, 200));
+  });
+
+  await scenario('a cable lost while the tab was hidden says both (WEB-110)', async function lostHidden() {
+    const lost = () => { throw Object.assign(new Error('The device has been lost.'), {name: 'NetworkError'}); };
+    const script = page => () => [{wait: 100, look: () => page.tab('hidden')}, {wait: 1000, look: lost}];
+    const page = await hiddenRun({hideAt: -1, scriptFor: script, rom: {throttled: false}});
+    const card = page.$('banner').textContent;
+    check(/connection was lost/.test(card) && /in the background/.test(card), 'both facts: ' + card.slice(0, 300));
+  });
+
+  await scenario('a tab that stays hidden over regions that never answer still ends the evidence read on the wall clock (WEB-75)', async function bounded() {
+    const stuck = {hideAt: TABLE_AT, rom: {throttled: false, hangFrom: NVS_AT}};
+    const page = await hiddenRun(stuck);
+    check(evidenceRequests(page).length === 1 && /the read time was used/.test(evidenceSaid(page)), 'the read ended and said why: ' + evidenceSaid(page));
+    const unbounded = await hiddenRun({...stuck, mutate: [['EVIDENCE_WALL_MS = 90000', 'EVIDENCE_WALL_MS = 3600000']]});
+    check(evidenceRequests(unbounded).length === 0, 'mutation: without the wall bound it is still reading: ' + evidenceSaid(unbounded));
   });
 };
 

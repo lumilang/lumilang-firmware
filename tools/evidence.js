@@ -28,7 +28,7 @@ const EVIDENCE_SERIAL_MAX = 98304, EVIDENCE_READ_MS = 30000, EVIDENCE_SERIAL_BAU
 // clock while polling through one, so it gives up with the board's answer already in its buffer. Hidden time is not time this
 // page could use: the first region broken that way waits this long for the tab to come back and is then read again. One wait
 // serves the whole pass, so a person who does not come back holds the install up once rather than once a region.
-const EVIDENCE_SHOWN_WAIT_MS = 30000, TAB_HIDDEN_SLACK_MS = 250;
+const EVIDENCE_SHOWN_WAIT_MS = 30000, TAB_HIDDEN_SLACK_MS = 250, EVIDENCE_WALL_MS = 90000;
 const tabClock = flasher => ({wall: flasher.now(), shown: flasher.visibleMs()});
 // Whether the tab was hidden while that ran: hidden time passes on the wall clock and not on the shown one.
 const tabWasHidden = (flasher, since) => (flasher.now() - since.wall) - (flasher.visibleMs() - since.shown) > TAB_HIDDEN_SLACK_MS;
@@ -140,9 +140,10 @@ async function evidenceOneRead(loader, flasher, address, size, left) {
 async function evidenceRead(loader, flasher, address, size, budget) {
   for (;;) {
     const left = budget.until - flasher.visibleMs();
-    if (left <= 0) return {why: 'the read time was used'};
+    const wall = budget.wallUntil - flasher.now();   // @req WEB-75 - shown time alone would leave a hidden tab holding the port
+    if (left <= 0 || wall <= 0) return {why: 'the read time was used'};
     const since = tabClock(flasher);
-    const read = await evidenceOneRead(loader, flasher, address, size, left);
+    const read = await evidenceOneRead(loader, flasher, address, size, Math.min(left, wall));
     if (read.bytes || !tabWasHidden(flasher, since)) return read;
     if (budget.waits < 1) return {why: 'this tab was hidden while it was read'};
     budget.waits--;
@@ -206,7 +207,7 @@ function evidenceLine(report, notes) {
 // that compare it. Never throws: a failure is a note in the line.
 async function collectEvidence(loader, flasher, chip) {
   const keeper = flasher.evidence;
-  const budget = {until: flasher.visibleMs() + EVIDENCE_READ_MS, waits: 1};   // @req WEB-110 - shown time, and one wait for the tab
+  const budget = {until: flasher.visibleMs() + EVIDENCE_READ_MS, wallUntil: flasher.now() + EVIDENCE_WALL_MS, waits: 1};   // @req WEB-110 - shown time, and one wait for the tab
   const started = flasher.now(), flash = await evidenceFlash(loader, flasher, budget, keeper).catch(error => ({
     flash: {table: {why: 'read failed'}, slots: []}, notes: ['read failed: ' + String((error && error.message) || error).slice(0, 120)], entries: null}));
   const seconds = Math.round((flasher.now() - started) / 100) / 10;
