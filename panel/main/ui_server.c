@@ -15,6 +15,7 @@
 #include "esp_err.h"
 #include "lumilang.h"
 #include "panel.h"
+#include "plug.h"
 #include "server_join.h"
 
 static const char *TAG = "ui.server";
@@ -187,12 +188,15 @@ static bool state_write(state_t *state)
 /* The glass back to the panel: the server's first screen once it sends one, the lock screen till then. */
 static void leave(void)
 {
+    bool paired = !s_later;   /* the only other screen with a Done button is the pair-later one */
     s_closes_us = 0;
     s_later = false;
     s_shown = 0;
     cap_mqtt_join_watch(NULL);
     ui_settings_took_back();
     ui_lock_show();
+    /* The server sends its first screen once, while this one still holds the glass: draw what the app kept. */
+    if (paired && plug_active()) plug_refresh(NULL);
 }
 
 static bool up(void)

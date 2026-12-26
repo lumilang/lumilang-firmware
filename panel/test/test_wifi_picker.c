@@ -14,6 +14,7 @@
 #include "nvs_flash.h"
 #include "panel.h"
 #include "platform.h"
+#include "plug.h"
 #include "server_join.h"
 
 #define LISTED_MAX 63   /* ui_wifi.c's NETWORK_ROWS: the list's 64 rows less Other network */
@@ -129,6 +130,12 @@ bool cap_mqtt_forget(void) { s_forgets++; return true; }
 void esp_restart(void) { s_esp_restarts++; }
 void ui_settings_show(void) {}
 void ui_settings_hide(void) {}
+
+/* The app the panel runs: what the server sent while pairing held the glass is drawn when it is asked to refresh. */
+static int s_app_redraws;
+static const plug_entry_t s_app;
+const plug_entry_t *plug_active(void) { return &s_app; }
+void plug_refresh(const char *state_json) { (void) state_json; s_app_redraws++; }
 
 /* ---- the radio ------------------------------------------------------------------------------------------------ */
 
@@ -378,9 +385,10 @@ static void paired_done(void)
     const char *of = "Done after pairing";
     join_shows(5);
     s_join_open = false;
-    int locks = s_locks;
+    int locks = s_locks, redraws = s_app_redraws;
     s_step[0] = '\0';
     CHECK(first_button_tap() && s_locks == locks + 1 && !strcmp(s_step, "skip"), "the button does nothing", of);
+    CHECK(s_app_redraws == redraws + 1, "the screen the server sent meanwhile is not drawn", of);
     settle();
     CHECK(s_locks == locks + 1, "the screen closes a second time", of);
     CHECK(!ui_server_verb("sys.server.skip", NULL), "a verb is taken with no pairing screen up", of);
@@ -397,9 +405,10 @@ static void two_screens_close(void)
 {
     const char *of = "a screen that closes";
     join_shows(5);
-    int locks = s_locks;
+    int locks = s_locks, redraws = s_app_redraws;
     settle();
     CHECK(s_locks == locks + 1 && !strcmp(s_step, "skip"), "the paired screen stays up", of);
+    CHECK(s_app_redraws == redraws + 1, "the screen the server sent meanwhile is not drawn", of);
     join_shows(0);
     settle();
     CHECK(s_locks == locks + 1, "the looking screen closes", of);
@@ -407,6 +416,7 @@ static void two_screens_close(void)
     CHECK(strstr(s_state, "You can pair later") && !strstr(s_state, "skip_verb"), "Not now does not say where to go on", of);
     settle();
     CHECK(s_locks == locks + 2, "the Not now screen stays up", of);
+    CHECK(s_app_redraws == redraws + 1, "an unpaired panel redraws an app for a server it has not", of);
     ui_server_verb("sys.server", NULL);
     ui_server_verb("sys.server.skip", NULL);
     s_document_id++;
