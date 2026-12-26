@@ -45,12 +45,15 @@ bool ota_crash_loop(uint8_t count);
 /* True when a version at this count has failed OTA_TRIES_MAX tries and is not fetched again. */
 bool ota_tries_spent(uint8_t count);
 
-/* What a software restart keeps for OTA-23, in RTC memory (random at power-on): whether the next boot starts no app and
- * only receives an update, and how often `version` has restarted for that since power-on. */
+#define OTA_OFFER_URL_SIZE 240   /* a server's offer url and its NUL */
+
+/* OTA-23's record, kept over a software restart in RTC memory (random at power-on); `offer` is "" for none. */
 typedef struct {
     uint32_t magic;
     uint8_t receive_next, restarts, all;
     char version[32];
+    bool managed;
+    char offer[OTA_OFFER_URL_SIZE];
 } ota_receive_t;
 
 /* Once at boot: true when this boot only receives. The mark goes as it is read, so any later reset starts every app. */

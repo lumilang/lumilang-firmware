@@ -34,7 +34,7 @@ bool ota_tries_spent(uint8_t count)
     return count > OTA_TRIES_MAX;
 }
 
-#define RECEIVE_MAGIC 0x52435659u   /* "RCVY" */
+#define RECEIVE_MAGIC 0x5243565au   /* "RCVZ": change it with ota_receive_t's layout */
 
 bool ota_receive_boot(ota_receive_t *kept)
 {

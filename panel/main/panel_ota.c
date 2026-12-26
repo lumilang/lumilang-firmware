@@ -72,6 +72,7 @@ static const char *TAG = "ota";
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
 static char *s_offer;   /* a server's manifest url for the next person's check, taken once (OTA-24) */
+static char *s_offered;   /* the url the running pass follows, NULL for the store's */
 static volatile bool s_managed;   /* a server said it manages this panel: no store check this boot (OTA-24) */
 static bool s_watch;                /* the watch runs, and runs a manual check too */
 static void watch_kick(void);
@@ -388,13 +389,28 @@ bool panel_ota_receive_only(void)
     return only;
 }
 
-/* Never on probation: that reset would roll the running image back. */
-void panel_ota_receive_restart(const char *version, const char *why)
+/* Never on probation (that reset rolls the image back); the next boot hears no broker word, so the record carries it (OTA-3). */
+static void receive_restart(const char *version, const char *why, const char *offer)
 {
     if (panel_ota_receive_only() || panel_ota_unconfirmed() || power_sleeper() || !ota_receive_restart(&s_receive, version)) return;
+    s_receive.managed = s_managed || offer;
+    snprintf(s_receive.offer, sizeof s_receive.offer, "%s", offer ? offer : "");
     ESP_LOGW(TAG, "%s: restarting to receive %s with no app started", why, version);
     vTaskDelay(pdMS_TO_TICKS(1500));    /* the failure's report and log drain */
     panel_restart_planned();
+}
+
+void panel_ota_receive_restart(const char *version, const char *why) { receive_restart(version, why, NULL); }
+
+const char *ctrl_update_offer(const char *url, panel_ota_cb_t progress);   // namecheck: ok the ctrl_ seam names every core answer a capability asks for
+
+/* Two asks a minute apart, never more: each one reports, and every report restarts the screen's 120 s. */
+static bool offer_again(void)
+{
+    static uint8_t asked;
+    if (!panel_ota_receive_only() || !s_receive.offer[0]) return false;
+    if (asked < 2 && !ctrl_update_offer(s_receive.offer, s_cb)) asked++;
+    return true;
 }
 
 void panel_ota_leave_receive_only(void)
@@ -410,6 +426,7 @@ static bool receives(const char *version)
 }
 #else
 static bool receives(const char *version) { (void) version; return false; }
+static bool offer_again(void) { return false; }
 #endif
 
 int64_t panel_ota_seconds_since_check(void)
@@ -850,7 +867,7 @@ static const char *stopped(const char *why)
 static const char *transfer_failed(const char *version, const char *why)
 {
     report(0, why);
-    panel_ota_receive_restart(version, why);
+    receive_restart(version, why, s_offered);
     return why;
 }
 #else
@@ -984,12 +1001,12 @@ static __attribute__((noinline)) manifest_t fetch_followed(const char *condition
                                                            size_t version_size, char *bin, size_t bin_size)
 {
     char followed[256];
-    char *offer = s_offer;
+    free(s_offered);
+    char *offer = s_offered = s_offer;
     bool answered = s_origin_answered;   /* a server's origin is not the one this panel follows: it proves nothing to probation */
     s_offer = NULL;
     if (offer) {
         strlcpy(followed, offer, sizeof(followed));
-        free(offer);
     } else {
         manifest_url(followed, sizeof(followed));
         if (!host_answers(followed)) return MANIFEST_FAILED;   /* @req OTA-3 */
@@ -1015,6 +1032,8 @@ static __attribute__((noinline)) manifest_t channel_switch(char *version, size_t
     bool answered = s_origin_answered;   /* an origin this panel does not follow yet proves nothing to probation */
     manifest_t got = MANIFEST_FAILED;
     s_channel_ask = -1;
+    free(s_offered);
+    s_offered = NULL;
     report(0, "checking");
     store_url_set_id(panel_ota_running_version(), set, sizeof set);
     if (store_channel_url(channel, set, url, sizeof(url))) {
@@ -1206,6 +1225,9 @@ static void watch_job(void *unused)
         /* Verifies the image the bootloader left behind, signature included: far more stack than an event task has. @req OTA-22 */
         refusal_load();
         rolled_back_note();
+#if PANEL_OTA_RECEIVE
+        if (panel_ota_receive_only()) s_managed = s_receive.managed;
+#endif
         uint32_t first_seconds = panel_ota_receive_only() ? 5 : OTA_RHYTHM_BOOT_SECONDS;   /* @req OTA-23 */
         ESP_LOGI(TAG, "running %s, checking for a newer one in %u s, then hourly%s",
                  panel_ota_running_version(), (unsigned) first_seconds,
@@ -1224,7 +1246,7 @@ static void watch_job(void *unused)
     }
     s_due = false;
     uint32_t wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
-    if (!power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
+    if (!offer_again() && !power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
         ota_check_t outcome = watch_pass(&s_rhythm);
         wait_seconds = ota_rhythm_next(&s_rhythm, outcome, panel_ota_unconfirmed());
         if (outcome == OTA_CHECK_REACHED) ESP_LOGI(TAG, "next manifest check in %u s", (unsigned) wait_seconds);
@@ -1303,6 +1325,7 @@ const char *ctrl_update_offer(const char *url, panel_ota_cb_t progress)   // nam
     }
     if (panel_ota_source() == UPDATE_SOURCE_OFF) return "updates are off on this panel";   /* @req OTA-3 */
     if (!panel_wifi_is_connected()) return "no network yet";
+    if (strlen(url) >= OTA_OFFER_URL_SIZE) return "the offer's url is too long";   /* a receive-only boot must hold it whole */
     if (!panel_ota_claim()) return "an update is running";
     s_offer = strdup(url);
     if (!s_offer) {
