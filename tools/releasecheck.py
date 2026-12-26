@@ -17,14 +17,21 @@ ESP-IDF build directory (panel/sets/<chip>/<name>/build) and is refused when
 (a `-dev` name under firmware/, or a dev manifest; `--dev-channel` allows the dev-key-signed copies the dev channel serves),
 when it holds no image, or when a .bin under it holds what `check` refuses in an image, or a broker scheme followed within
 1 KB by a credential-shaped string. `--accounts github` reads the deployed ACL (ACCOUNTS_SOURCE) with $GH_TOKEN; an ACL
-is read at check time and never printed or kept.
+is read at check time and never printed or kept. When GitHub refuses the read over a request limit, it is asked again for
+QUOTA_WAIT_SECONDS at most; a read that still fails, or fails for another reason, fails the check.
 """
 import argparse
+import contextlib
+import email.message
+import io
 import json
 import os
 import re
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 DEBUG_DEFINES = ("PANEL_MQTT_OTA", "PANEL_MQTT_PLUG", "PANEL_MQTT_URI", "PANEL_MQTT_USER", "PANEL_MQTT_PASS",
@@ -47,6 +54,9 @@ DEV_MARKERS = ((re.compile(rb"ota/approve"), "the push receiver's approval topic
                (re.compile(rb"[A-Za-z0-9-]+\.ts\.net|\.svc\.cluster\.local|[A-Za-z0-9-]+\.github\.io"), "a development host"),
                (re.compile(rb"(?<![0-9.])100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}(?![0-9])"),
                 "a private network address"))
+LIMIT_HEADERS = ("Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "X-RateLimit-Resource")
+# The longest wait for GitHub's request limit. Every step that runs the check allows five minutes more (.github/workflows*).
+QUOTA_WAIT_SECONDS = 20 * 60
 ACCOUNTS_SOURCE = "https://api.github.com/repos/lumilang/private-infra/contents/base/mosquitto/acl"
 
 
@@ -140,16 +150,63 @@ def credential_shaped(text):
             and re.search(rb"[A-Z]", text) and re.search(rb"[a-z]", text) and re.search(rb"[0-9]", text))
 
 
+def refusal(error):
+    """What GitHub says with an error: (its message, the headers about its request limits as one text). Never the token."""
+    headers = error.headers or {}
+    try:
+        message = str(json.loads(error.read() or b"{}").get("message", ""))[:160]
+    except (AttributeError, OSError, ValueError):   # no body, a broken one, or no JSON object
+        message = ""
+    named = [f"{name}: {headers[name]}" for name in LIMIT_HEADERS if headers.get(name)]
+    return re.sub(r"user ID \d+", "user ID", message), ", ".join(named) or "no limit headers"
+
+
+def limit_pause(error, message, asked, now):
+    """Seconds until the next try after a 403 or 429 that speaks of a request limit, None for any other error. `Retry-After` is
+    kept; else the pauses grow from 15 s to two minutes and end at the reset GitHub names: it was seen refusing one read and
+    answering the next long before that time (2026-12-26)."""
+    headers = error.headers or {}
+    if error.code not in (403, 429) or not (headers.get("Retry-After") or headers.get("X-RateLimit-Remaining") == "0"
+                                            or "rate limit" in message.lower()):
+        return None
+    pause = min(120, 15 * 2 ** asked)
+    try:
+        if headers.get("Retry-After"):
+            return max(pause, float(headers["Retry-After"]) + 5)
+        until_reset = float(headers.get("X-RateLimit-Reset")) - now + 5
+    except (TypeError, ValueError):   # a date, or no reset time
+        return max(60, pause)
+    return min(pause, until_reset) if until_reset > 15 else pause
+
+
+def read_within_limit(request, read=None, sleep=time.sleep, now=time.time):
+    """The answer to `request`. A used-up limit is waited out, QUOTA_WAIT_SECONDS in all, and asked again; what is refused after
+    that, and every other error, is raised: an ACL that was not read never counts as one without accounts."""
+    read = read or (lambda asked: urllib.request.urlopen(asked, timeout=30).read())
+    deadline, tries = now() + QUOTA_WAIT_SECONDS, 0
+    while True:
+        try:
+            return read(request)
+        except urllib.error.HTTPError as error:
+            message, limits = refusal(error)
+            pause, left = limit_pause(error, message, tries, now()), deadline - now()
+            print(f"releasecheck: GitHub refused the broker's account list: {error.code} {message!r} ({limits})", flush=True)
+            if pause is None or left <= 0:
+                raise
+            pause, tries = min(pause, left), tries + 1
+            print(f"releasecheck: a request limit: asking again in {pause:.0f} s", flush=True)
+            sleep(pause)
+
+
 def account_names(access_list):
     """The account names of a mosquitto ACL file (`user NAME` lines), or of the deployed one for `github`; only compared,
     never printed or written down."""
     if not access_list:
         return set()
     if access_list == "github":
-        import urllib.request
         request = urllib.request.Request(ACCOUNTS_SOURCE, headers={"Accept": "application/vnd.github.raw",
                                                                    "Authorization": "Bearer " + os.environ["GH_TOKEN"]})
-        text = urllib.request.urlopen(request, timeout=30).read().decode()
+        text = read_within_limit(request).decode()
     else:
         text = Path(access_list).read_text()
     return {line.split()[1].encode() for line in text.splitlines() if len(line.split()) == 2 and line.split()[0] == "user"}
@@ -245,6 +302,58 @@ def check(builds, secret_envs, expect_found, access_list=None):
     return 1 if failed else 0
 
 
+def quota_cases():
+    """The names of the request-limit cases read_within_limit() answers wrongly."""
+    def refused(code, message="", **named):
+        headers = email.message.Message()   # what urllib hands over: any case of a name finds it
+        for name, value in named.items():
+            headers[name.replace("_", "-")] = value
+        return lambda: urllib.error.HTTPError("acl", code, "refused", headers, io.BytesIO(json.dumps({"message": message}).encode()))
+
+    def run(*answers):
+        """(the answer or the error's code, the pauses taken) of a read that meets `answers` in turn, the last one for good."""
+        clock, pauses, left = [1000.0], [], list(answers)
+
+        def read(_request):
+            answer = left.pop(0) if len(left) > 1 else left[0]
+            if callable(answer):
+                raise answer()
+            return answer
+
+        def sleep(seconds):
+            pauses.append(seconds)
+            clock[0] += seconds
+        try:
+            with contextlib.redirect_stdout(said):
+                return read_within_limit(None, read, sleep, lambda: clock[0]), pauses
+        except urllib.error.HTTPError as error:
+            return error.code, pauses
+
+    said = io.StringIO()
+    acl, no_calls = b"user x", {"x_ratelimit_remaining": "0"}
+    far, near, past = (refused(403, **no_calls, x_ratelimit_reset=at) for at in ("9999999", "1035", "900"))
+    message = refused(403, "API rate limit exceeded for user ID 12345678.", x_ratelimit_remaining="4253", x_ratelimit_reset="9999999")
+    endless = run(far)
+    cases = {
+        "a used-up limit is asked again, each pause longer": run(far, far, far, far, far, acl) == (acl, [15, 30, 60, 120, 120]),
+        "no pause goes past the reset": run(near, near, acl) == (acl, [15, 25]),
+        "a reset time gone by does not hurry it": run(past, past, acl) == (acl, [15, 30]),
+        "Retry-After is kept": run(refused(429, retry_after="400"), acl) == (acl, [405]),
+        "a Retry-After of nothing does not hurry it": run(refused(429, retry_after="-9"), acl) == (acl, [15]),
+        "a limit with no time is asked again after a minute": run(refused(403, **no_calls), acl) == (acl, [60]),
+        "GitHub's message alone names a limit": run(refused(403, "You have exceeded a secondary rate limit."), acl) == (acl, [60]),
+        "its message counts though calls are said to be left": run(message, acl) == (acl, [15]),
+        "another 403 fails at once": run(refused(403, "Resource not accessible", x_ratelimit_remaining="4000", x_ratelimit_reset="1300"), acl) == (403, []),
+        "a 403 that says nothing fails at once": run(lambda: urllib.error.HTTPError("acl", 403, "refused", None, None), acl) == (403, []),
+        "another error fails at once": run(refused(500, "rate limit", **no_calls), acl) == (500, []),
+        "a limit that lasts fails at the bound": endless[0] == 403 and sum(endless[1]) == QUOTA_WAIT_SECONDS,
+        "a Retry-After past the bound fails at it": run(refused(429, retry_after="9999")) == (429, [QUOTA_WAIT_SECONDS]),
+        "the log holds GitHub's words and headers": "403 'Resource not accessible' (X-RateLimit-Remaining: 4000" in said.getvalue()
+                                                    and "12345678" not in said.getvalue(),
+    }
+    return [name for name, right in cases.items() if not right]
+
+
 def selftest():
     """A clean build passes; each kind of finding fails it on its own."""
     secret = "stand-in-secret-0123"
@@ -329,6 +438,7 @@ def selftest():
         os.environ["RELEASECHECK_SELFTEST_EMPTY"] = ""
         if unread_secrets([*names, "RELEASECHECK_SELFTEST_EMPTY"]) != ["RELEASECHECK_SELFTEST_EMPTY"]:
             wrong.append("a named secret with no value")
+        wrong += quota_cases()
         for name in wrong:
             print(f"selftest: case {name} answered wrongly")
         print("selftest: ok" if not wrong else "selftest: FAILED")
