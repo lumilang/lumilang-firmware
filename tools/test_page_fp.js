@@ -545,6 +545,10 @@ scenario('with no identify service set, the page offers the list only: no probe 
   await buildSet.clock.advance(60);
   buildSet.click('detectOpen');
   check(buildSet.choice().includes('id="fpIdentify"'), 'the build sets one (the tests build with their own)');
+  const published = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: '/api/setup'}, service: fpSession.service()});
+  await published.ready;
+  await published.clock.advance(60);
+  check(published.requests.some(request => request.url === API + '/v1/health'), 'the path the publish builds with reaches the service: ' + published.requests.map(request => request.url).join(' '));
   const queryIgnored = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=https://evil.example', service: fpSession.service()});
   await queryIgnored.ready;
   await queryIgnored.clock.advance(60);

@@ -858,6 +858,8 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
                 revokeObjectURL: u => blobs.delete(u)};
   function Blob(parts, o) { this.parts = parts; this.type = (o && o.type) || ''; }
+  // The published page names the service by a path on its own origin, forwarded there to the service: the stand-in origin drops that path.
+  const SAME_ORIGIN_SERVICE = '/api/setup';
   // Anything absolute is the setup service (WEB-26): logged whole, answered by `service` or refused as offline.
   const serviceFetch = async (name, init) => {
     requests.push({url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null,
@@ -894,6 +896,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
       return {ok: 400 > reply.status, status: reply.status, json: async () => body, headers: {get: key => headers[key.toLowerCase()] || null}};
     }
     if (name.startsWith('https:') || name.startsWith('http:')) return serviceFetch(name, init);
+    if (name.startsWith(SAME_ORIGIN_SERVICE + '/')) return serviceFetch(API + name.slice(SAME_ORIGIN_SERVICE.length), init);
     if (name.startsWith('firmware/') && !missingParts.includes(name)) return partResponse(name);   // a part the page writes itself (WEB-39)
     if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); },
                                   arrayBuffer: async () => new TextEncoder().encode('<h1>404</h1>').buffer};
