@@ -1733,20 +1733,25 @@ async function usedBeside(options = {}) {
   const page = await detectedAfterFlash(null, Object.assign({}, FOUR_MB, {door: panelDoor(door)}, options));
   page.click('fpUse');
   await page.clock.advance(1700);
-  page.$('wifiSsid').value = 'Workshop Net';
-  page.$('wifiPass').value = PASSWORD;
   if (!options.keepIt) page.click('installGo');
   await page.clock.advance(15000);
-  return {page, door, writes: page.writes.length, ordered: inOrder(page.sim.sent, ['boot panel', 'setup ssid=', 'setup mac='])};
+  return {page, door, writes: page.writes.length, ordered: inOrder(page.sim.sent, ['boot panel', 'setup mac='])};
 }
-const usedBesideHolds = run => run.writes === 1 && run.ordered && run.door.cfg === 'stored' && run.door.wifi;
+const usedBesideHolds = run => run.writes === 1 && run.ordered && run.door.cfg === 'stored';
 
-scenario('after a combined first flash the card says Use this board and the press sends the typed Wi-Fi, then the settings, flashing nothing again (WEB-39, DEC-151)', async function useBoard() {
+scenario('after a combined first flash the card says Use this board and the press sends the settings, flashing nothing again (WEB-39, DEC-151)', async function useBoard() {
   const run = await usedBeside();
   const hint = run.page.$('installHint').textContent;
   check(run.page.$('installGo').textContent === 'Use this board' && hint.includes('not written again') && !/Replaces everything/.test(hint), 'the button and its line: ' + run.page.$('installGo').textContent + ' | ' + hint);
-  check(usedBesideHolds(run), 'one write; boot panel, the Wi-Fi line, the settings line, in that order: ' + run.writes + ' ' + run.ordered + ' ' + JSON.stringify(run.door));
-  check(!run.page.sim.sent.some(line => line.startsWith('setup mac=') && /ssid=|pass=/.test(line)), 'the settings line carries no Wi-Fi');
+  check(usedBesideHolds(run), 'one write; boot panel then the settings line, in that order: ' + run.writes + ' ' + run.ordered + ' ' + JSON.stringify(run.door));
+  check(!run.page.sim.sent.some(line => /ssid=|pass=/.test(line)), 'and no credential goes out before the glass has spoken (WEB-57)');
+  await confirmOnGlass(run.page, undefined, 'wait');
+  run.page.$('wifiSsid').value = 'Workshop Net';
+  run.page.$('wifiPass').value = PASSWORD;
+  run.page.click('wifiSend');
+  await run.page.clock.advance(500);
+  check(inOrder(run.page.sim.sent, ['boot panel', 'setup mac=', 'setup ssid=']) && run.page.writes.length === run.writes && run.door.wifi,
+        'then the step sends the network on its own line, with nothing flashed again (WEB-57): ' + run.page.writes.length + ' writes, wifi ' + run.door.wifi);
   check([...run.page.store.values(), ...run.page.session.values(), ...run.page.consoleLines].join('\n').indexOf(PASSWORD) < 0, 'the password is in no log or storage');
 });
 
@@ -1811,7 +1816,7 @@ const SILENT_PANEL = (text, simulator) => text === 'boot panel' && (simulator.sa
 // The primary buttons on screen, read from the markup the person sees (the harness answers any id, so `$` alone proves nothing).
 function primaryActions(page) {
   const {skeleton, seen} = require('./test_page_steps');   // here, not at the top: test_page_steps requires this file
-  const markup = [page.html, ...['sendBox', 'sendNote', 'wifiHost', 'banner'].map(id => page.$(id).innerHTML || '')].join('\n');
+  const markup = [page.html, ...['sendBox', 'sendNote', 'banner'].map(id => page.$(id).innerHTML || '')].join('\n');
   const primary = id => new RegExp('<button(?=[^>]*\\sid="' + id + '")(?=[^>]*\\sclass="btn")[^>]*>').test(markup);
   const view = seen(page, skeleton(page.html));
   return {primaries: view.buttons.map(button => button.id).filter(primary), links: view.links.map(button => button.id)};
@@ -1825,11 +1830,11 @@ for (const [language, words] of [['en', {send: 'Send the settings of', advanced:
     const label = (new RegExp('id="sendCfg">([^<]*)<').exec(page.$('sendBox').innerHTML) || [])[1] || '';
     check(label.startsWith(words.send), 'the send button names the board: ' + label);
     check(primaries.join() === 'sendCfg', 'exactly one primary, Send: ' + primaries.join());
-    check(!links.includes('wifiSkip'), 'the Wi-Fi fields are not on screen beside Send: ' + links.join());
+    check(!links.includes('wifiSkip') && !/id="wifiSsid"/.test(page.$('sendBox').innerHTML), 'the Wi-Fi fields are not on screen beside Send: ' + links.join());
     check(page.$('advanced').querySelector('summary').textContent === words.advanced && page.$('fpHelp').querySelector('summary').textContent === words.help, 'the disclosures speak ' + language);
     page.click('sendCfg');
     await page.clock.advance(1000);
-    check(page.sim.sent.some(line => line.startsWith('setup ssid=')), 'the one press sends the typed Wi-Fi first');
+    check(page.sim.sent.some(line => line.startsWith('setup ')) && !page.sim.sent.some(line => / ssid=/.test(line)), 'the one press sends the settings, and no network with them (WEB-57): ' + page.sim.sent.slice(-4).join(' | '));
   });
 }
 

@@ -23,7 +23,8 @@ const stateOf = page => page.$('progress').dataset.state;
 const file = (name, type = 'image/jpeg') => new File(['x'], name, {type});
 // WEB-63: the questions the service chooses over the shortlist, with options that are ids and numbers only.
 const QUESTIONS = {
-  diagonal: {options: ['3.5', '7', 'other', 'dont_know'], en: ['About 3.5 in', 'About 7 in'], de: ['Etwa 3,5 Zoll', 'Etwa 7 Zoll'], text: ['How large is the screen diagonal?', 'Wie groß ist die Bildschirmdiagonale?']},
+  // WEB-63: every size carries centimetres beside the inches, derived from the option's own number, in both languages.
+  diagonal: {options: ['3.5', '7', 'other', 'dont_know'], en: ['About 3.5 in (8.9 cm)', 'About 7 in (17.8 cm)'], de: ['Etwa 3,5 Zoll (8,9 cm)', 'Etwa 7 Zoll (17,8 cm)'], text: ['How large is the screen diagonal?', 'Wie groß ist die Bildschirmdiagonale?']},
   shape: {options: ['rect', 'round', 'dont_know'], en: ['Rectangular', 'Round'], de: ['Rechteckig', 'Rund'], text: ['What shape is the screen?', 'Welche Form hat der Bildschirm?']},
   tech: {options: ['epaper', 'colour', 'dont_know'], en: ['E-paper', 'Colour LCD or OLED'], de: ['E-Paper', 'Farb-LCD oder OLED'], text: ['What kind of screen is it?', 'Was für ein Bildschirm ist es?']},
   resolution: {options: ['480x320', '800x480', 'dont_know'], en: ['480 × 320', '800 × 480'], de: ['480 × 320', '800 × 480'], text: ['What is the screen resolution?', 'Wie hoch ist die Bildschirmauflösung?']},
@@ -317,8 +318,10 @@ async function adaptiveScenarios({check, scenario}) {
   await scenario('every question the service may choose shows the page’s own labels made from its ids and sizes, and I don’t know, in both languages (WEB-63)', async function everyQuestion() {
     const problems = await questionProblems();
     check(problems.length === 0, 'size 3.5 against 7, rectangular against round, e-paper against colour, two resolutions: ' + problems.join('; '));
-    const wrongLabels = await questionProblems([['String(Number(option)).replace', 'String(Math.round(Number(option))).replace']]);
-    check(wrongLabels.length > 0, 'mutation: a size label rounded to the next inch is caught: ' + wrongLabels.length);
+    const wrongLabels = await questionProblems([['const decimalIn = (number, tx) => String(number)', 'const decimalIn = (number, tx) => String(Math.round(number))']]);
+    check(wrongLabels.length > 0, 'mutation: a size label rounded to the next whole unit is caught: ' + wrongLabels.length);
+    const noCentimetres = await questionProblems([["tx('step.ask.diagonal.sized', {size: decimalIn(Number(option), tx), cm: decimalIn(centimetresOf(Number(option)), tx)})", "tx('step.ask.diagonal.about', {size: decimalIn(Number(option), tx)})"]]);
+    check(noCentimetres.length > 0, 'mutation: a size given in inches alone is caught: ' + noCentimetres.length);
     const noWay = await questionProblems([["skip('step.ask.dontknow')", "''"]]);
     check(noWay.length > 0, 'mutation: a card without I don’t know is caught: ' + noWay.length);
   });

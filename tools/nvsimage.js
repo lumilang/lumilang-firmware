@@ -218,13 +218,8 @@ function nvsPanelcfg(line) {
   return [...rows, ['src', 'string', 'page']].map(([key, type, value]) => ['panelcfg', key, type, value]);   // DEV-28: who wrote it
 }
 
-// The `wifi` namespace panel_wifi.c reads; a value its buffers cannot hold reads back as no Wi-Fi at all.
-function nvsWifi(ssid, pass = '') {
-  if (!ssid) return [];
-  const bytes = s => new TextEncoder().encode(s).length;
-  if (bytes(ssid) > 32 || bytes(pass) > 64) throw new Error('A Wi-Fi name is at most 32 bytes, a password at most 64.');
-  return [['wifi', 'ssid', 'string', ssid], ['wifi', 'pass', 'string', pass]];
-}
+// There is no wifi row: @req WEB-57 asks for the network after the screen test and sends it over the cable, so no
+// image this page writes can carry a credential. A caller that wants one has to add the namespace back here first.
 
 // The fingerprint state the panel's first boot reads (HW-51): `skipped` is the only value a page writes; absence is `none`.
 function nvsFp(skip) {
@@ -241,7 +236,7 @@ function nvsShare(off) {
   return off ? [['prefs', 'share', 'u8', 0]] : [];
 }
 
-const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, fp: nvsFp, trial: nvsTrial, share: nvsShare, crc32: nvsCrc32};
+const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, fp: nvsFp, trial: nvsTrial, share: nvsShare, crc32: nvsCrc32};
 if (typeof module !== 'undefined') module.exports = NVS;
 
 // @req HW-149 CI-42. The setup line's keys, with the NVS keys each stores: lumilang-tools' setup_fields.json, read by node and written in by the page build (tools/mksite.py) in place of the next line, which the page's script cannot read.

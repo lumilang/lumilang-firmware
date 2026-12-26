@@ -1,7 +1,7 @@
 // @req WEB-57
 // @req WEB-16
-// The Wi-Fi step and card (WEB-57) on the flashing page against a fake board: order, skip, the planted password,
-// the board that already has settings, one component for both paths, English and German. Run by tools/test_page.js.
+// The Wi-Fi step and card (WEB-57) on the flashing page against a fake board: that nothing asks before the screen test,
+// the order, skip, the planted password, the board that already has settings, English and German. Run by tools/test_page.js.
 
 'use strict';
 const {fpSession, confirmOnGlass, loadPage, API} = require('./pageharness');   // namecheck: ok the harness's own exports
@@ -12,8 +12,9 @@ const ENGLISH = new RegExp('\\b(the|and|your|skip|password|connect|network|setti
 const setups = page => page.sim.sent.filter(line => line.startsWith('setup '));
 const wifiLines = page => page.sim.sent.filter(line => / ssid=/.test(line));
 const stepHtml = page => page.$('wifiStepHost').innerHTML;
-const visible = page => [page.$('wifiStepHost').textContent, page.$('wifiHost').textContent, page.$('wifiStatus').textContent, page.$('sendBox').textContent].join(' ');
-const withoutHidden = html => html.replace(new RegExp(' hidden', 'g'), '');
+// The markup the page ships, without the script: the card's own HTML lives in there as a string the step writes out.
+const withoutScript = html => html.replace(new RegExp('<script[^]*?</script>', 'g'), '');
+const visible = page => [page.$('wifiStepHost').textContent, page.$('wifiStatus').textContent, page.$('sendBox').textContent].join(' ');
 const checkEnded = page => page.$('ssHelp').hidden === false && !page.sim.sent.some(line => line.startsWith('proof '));   // Get help follows the check (WEB-37)
 // A key keeps the setup here, so the check ends after the Wi-Fi step with no proof (WEB-25).
 const BY_KEY = {state: 'kept', input: 'keys'};
@@ -85,17 +86,19 @@ async function stepScenarios({check, scenario}) {
 };
 
 async function sharedScenarios({check, scenario}) {
-  await scenario('the Install card and the step are one component with the same markup, and Install keeps its Wi-Fi in the image (WEB-57)', async function shared() {
+  await scenario('no card before the screen test asks for a network, and no image the page writes can carry one (WEB-57)', async function askedLate() {
     const page = await kept();
-    const installed = page.$('wifiHost').innerHTML;
-    check(installed.includes('id="wifiSsid"') && installed.includes('id="wifiSkip" hidden') && !installed.includes('wifiDevice'), 'the Install card draws the card, its empty fields the skip (WEB-108)');
+    check(!/id="wifiSsid"|id="wifiPass"/.test(withoutScript(page.html)), 'the page’s own markup holds no credential field at all');
+    check(!/wifiSsid|wifiPass/.test(page.screen()), 'and nothing on screen asks for one while the board is being installed: ' + page.screen().slice(0, 100));
     await confirmOnGlass(page, BY_KEY, 'wait');
-    check(withoutHidden(stepHtml(page)) === withoutHidden(installed) && page.$('wifiHost').innerHTML === '', 'the step draws the identical markup, and only one copy exists');
-    const typed = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
-    check(checkEnded(typed) && wifiLines(typed).length === 0 && /Wi-Fi: saved on the board/.test(visible(typed)),
-          'typed at Install, written with the image: no second question, no serial line, the state shown: ' + visible(typed).slice(0, 120));
+    check(stepHtml(page).includes('id="wifiSsid"') && stepHtml(page).includes('id="wifiSkip"') && !stepHtml(page).includes('wifiDevice'),
+          'the step is where it is asked, with Connect and Skip both offered (WEB-108)');
+    const typed = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS, shareOff: true});
+    check(wifiLines(typed).length === 1 && !typed.nvs.includes(Buffer.from(SSID)) && !typed.nvs.includes(Buffer.from('ssid')),
+          'answered in the step, it goes as one serial line and the written NVS image names no ssid key');
+    check(checkEnded(typed) && /Wi-Fi: saved on the board/.test(visible(typed)), 'and the board’s own answer is what the page reports: ' + visible(typed).slice(0, 120));
     const bare = await fpSession.oneGo({identify: true, fp: BOARD});
-    check(checkEnded(bare) && /Wi-Fi: not set/.test(visible(bare)), 'left empty at Install, the board says not set: ' + visible(bare).slice(0, 120));
+    check(checkEnded(bare) && wifiLines(bare).length === 0 && /Wi-Fi: not set/.test(visible(bare)), 'skipped, the board says not set: ' + visible(bare).slice(0, 120));
   });
 
   await scenario('the planted password reaches the board once and no server, store, log or screen, on both paths; the check can fail', async function planted() {
@@ -104,8 +107,8 @@ async function sharedScenarios({check, scenario}) {
     await typeAndSend(step);
     const carriers = step.sim.sent.filter(line => line.includes(PASS) || line.includes('%C3%9C'));
     check(!leaked(step) && carriers.length === 1 && carriers[0].startsWith('setup ssid='), 'the step: only the one serial line');
-    const image = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS, env: {debug: true}});
-    check(!leaked(image) && image.sim.sent.every(line => !line.includes(PASS)), 'the Install path: in the NVS image, nowhere else');
+    const whole = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS, shareOff: true, env: {debug: true}});
+    check(!leaked(whole) && !whole.nvs.includes(Buffer.from(PASS)), 'a whole run through the first flash: not in the image either');
     const mutant = await kept({mutate: [["encode: encodeWord, send: line => write(line, false),", "encode: encodeWord, send: line => { fetch(D.fp.api + '/v1/oops', {method: 'POST', body: line}); write(line, false); },"]]});
     await confirmOnGlass(mutant, BY_KEY, 'wait');
     await typeAndSend(mutant);
@@ -149,11 +152,11 @@ async function storedScenarios({check, scenario}) {
     check(setups(using).length === 0 && /Using the settings stored/.test(sendBox(using)), 'Use sends nothing and goes on to the glass');
   });
 
-  await scenario('the card, the step and the stored-settings card speak German with none of the English left', async function german() {
+  await scenario('the step and the stored-settings card speak German with none of the English left', async function german() {
     const page = await kept({lang: 'de'});
-    check(/WLAN \(freiwillig\)/.test(page.$('wifiHost').textContent) && /Jetzt überspringen/.test(page.$('wifiHost').textContent), 'the Install card: ' + page.$('wifiHost').textContent.slice(0, 100));
-    check(!ENGLISH.test(page.$('wifiHost').textContent), 'no English on the Install card: ' + page.$('wifiHost').textContent);
     await confirmOnGlass(page, BY_KEY, 'wait');
+    check(/WLAN \(freiwillig\)/.test(page.$('wifiStepHost').textContent) && /Jetzt überspringen/.test(page.$('wifiStepHost').textContent), 'the step card: ' + page.$('wifiStepHost').textContent.slice(0, 100));
+    check(!ENGLISH.test(page.$('wifiStepHost').textContent), 'no English on the step card: ' + page.$('wifiStepHost').textContent);
     page.$('wifiSsid').value = SSID;
     page.click('wifiSend');
     await page.clock.advance(50);

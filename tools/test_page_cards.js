@@ -41,7 +41,9 @@ const stateOf = page => Object.assign(Object.fromEntries(STATE_PARTS.map(id => [
 const snapshot = (page, label, parts = STEP_PARTS) => ({label, card: page.$('cards').dataset.card, run: !!page.$('cards').dataset.run, back: page.$('cardBack').textContent,
   html: Object.fromEntries(parts.map(id => [id, markup(page.$(id))])), state: stateOf(page)});
 const ASK = (question, options) => ({kind: 'ask', id: 'ask.' + question, question_key: 'step.ask.' + question, options, why: ''});
-const RUN_STEPS = [ASK('shape', ['rect', 'round', 'dont_know']), ASK('touch', []), ASK('diagonal', ['3.5', '7', 'other', 'dont_know']), ASK('photo', []), SIGNED('dlc35010r', '7,8')];
+// The widest answers a run offers: three shapes (German's Quadratisch is the longest word any button carries) and the
+// seven size bands, each in two units. A narrower set hides the one fault these cards have: a label broken mid-word.
+const RUN_STEPS = [ASK('shape', ['rect', 'square', 'round', 'dont_know']), ASK('touch', []), ASK('diagonal', ['lt2', '2to3', '3to4', '4to5', '5to6', '6to8', 'gt8', 'dont_know']), ASK('photo', []), SIGNED('dlc35010r', '7,8')];
 const ASKED = new RegExp('data-ask="([^"]+)"');
 // A button in a step's body that is neither an answer of its grid nor the size field's or the photo card's own.
 const LOOSE_BUTTON = new RegExp('<button(?![^>]*id="(?:fpAnswer\\d+|fpAskSize\\d+|fpAskYes|fpAskNo|fpAskUse|fpAskPhoneOpen)")');
@@ -196,7 +198,7 @@ async function runScenarios({check, scenario}) {
     check(shots.filter(shot => shot.card !== 'detect').every(shot => STEP_PARTS.slice(3).every(id => count(shot.html[id], '<button') <= 1)), 'one button per slot');
     const summary = shots[shots.length - 1].html.cardSummary;
     const asked = shots.find(shot => shot.card === 'look').html.cardSummary;
-    check(asked.split('<br>').length === 2 && asked.includes('Elecrow') && asked.includes('Rectangular · touch · About 3.5 in'), 'the summary strip: the board, then the answers in the page’s words: ' + asked);
+    check(asked.split('<br>').length === 2 && asked.includes('Elecrow') && asked.includes('Rectangular · touch · Under 2 in (5.1 cm)'), 'the summary strip: the board, then the answers in the page’s words: ' + asked);
     check(!summary.includes('Elecrow') && summary.includes('Rectangular'), 'on the offer the heading names the board, so the strip does not: ' + summary);
     page.click('cardBack');
     check(page.$('cards').dataset.card === 'select' && !page.$('cards').dataset.run && ['cardSummary', ...STEP_PARTS.slice(3)].every(id => !page.$(id).innerHTML), 'Stop ends the run on board selection; the side card keeps no slot or summary of it');
@@ -207,7 +209,7 @@ async function runScenarios({check, scenario}) {
 
   await scenario('the safety card holds the bullets and Start detection; on every later card the CSS hides them, and on the safety card the run’s body (WEB-58)', async function safetyHidden() {
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
-    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice,#detectChannel,#wifiDetect),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
+    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice,#detectChannel),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
     const {shots} = await detectionRun();
     check(count(shots[0].html.probeWarn, '<li') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
           'three bullets, Start detection in the primary slot, the session form behind the link: ' + shots[0].html.slotLink);
@@ -342,6 +344,29 @@ function overBudget(budget) {
   if (controls.length > budget.bodyControls) problems.push(controls.length + ' controls in the body outside the answer grid');
   return problems;
 }
+// WEB-108: a button's label breaks at spaces, never inside a word, so a word wider than the button is the fault to catch -
+// the break itself is only how the browser shows it. Each visible word is measured against the button's content box. Runs in the page.
+function narrowButtons() {
+  const shown = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('details:not([open]) > :not(summary)');
+  const ruler = document.createElement('span');
+  ruler.style.cssText = 'position:absolute;left:-9999px;top:0;white-space:pre;visibility:hidden';
+  document.body.appendChild(ruler);
+  const narrow = [];
+  for (const button of [...document.querySelectorAll('.card-body button, .card-actions button')].filter(shown)) {
+    const style = getComputedStyle(button);
+    ruler.style.font = style.font;
+    ruler.style.letterSpacing = style.letterSpacing;
+    let widest = 0, longest = '';
+    for (const word of button.textContent.trim().split(new RegExp('\\s+')).filter(Boolean)) {
+      ruler.textContent = word;
+      if (ruler.offsetWidth > widest) { widest = ruler.offsetWidth; longest = word; }
+    }
+    const room = button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    if (widest > room + 0.5) narrow.push('“' + longest + '” needs ' + Math.ceil(widest) + ' px in a button with ' + Math.floor(room) + ' px: ' + button.textContent.trim().slice(0, 40));
+  }
+  ruler.remove();
+  return narrow;
+}
 // WEB-100: where the person acts, the body leads the card and what sits under it is quiet; on any card the heading is whole. Runs in the page.
 function directionProblems(acting, name) {
   const problems = [], visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
@@ -429,11 +454,14 @@ async function walkSteps(page, label, shots, plant) {
     const seen = await page.evaluate(measure);
     first[seen.card] = first[seen.card] || seen;
     problems.push(...stepProblems(step, seen, first[seen.card], first[Object.keys(first)[0]], label.includes('reduce') && animating));
+    problems.push(...await narrowProblems(page, step));
     if (shots && ['load', 'pick', 'detect'].includes(step)) await page.screenshot({path: path.join(shots, 'cards-' + LANGUAGE + '-' + label + '-' + step + '.png')});
     console.log('      ' + step.padEnd(14) + seen.card.padEnd(8) + 'actions ' + seen.actions + '  focus ' + seen.focus);
   }
   return problems;
 }
+// What narrowButtons found on the card now drawn, named for it.
+const narrowProblems = async (page, label) => (await page.evaluate(narrowButtons)).map(narrow => label + ': a label does not fit its button, ' + narrow);
 // The run's cards replayed in order: each keeps the side card's rows, stays in budget, and shows nothing of the card before it.
 async function walkTour(page, tour, label, shots, plant) {
   const problems = [];
@@ -444,6 +472,7 @@ async function walkTour(page, tour, label, shots, plant) {
     await page.evaluate(replay, shot);
     if (plant) await page.evaluate(plant);
     const seen = await page.evaluate(measure), over = await page.evaluate(overBudget, BUDGET), left = await page.evaluate(leftovers);
+    problems.push(...await narrowProblems(page, shot.label));
     if (shot.card !== 'detect') rows = rows || seen;   // the safety card lays itself out around its button (WEB-76)
     first[shot.card] = first[shot.card] || seen;
     if (shot.card !== 'detect') problems.push(...rowProblems(shot, seen, rows, first[shot.card]));
@@ -488,6 +517,8 @@ function reportMutant(what, caught) {
 const EXTRA_TEXT = () => document.getElementById('fpBox').insertAdjacentHTML('beforeend', '<p>One sentence too many. And another one here.</p>');
 const SMALL_START = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards .slot.primary{justify-content:flex-start!important}#cards .slot.primary .btn{min-height:0!important;width:80px!important}</style>');
 const SHOW_SAFETY = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards #probeWarn{display:block!important}</style>');
+// The narrow answer grid this page had until a German label was cut in half: the columns the swatches use, for words too.
+const NARROW_GRID = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards .fpaskgrid{grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))!important}</style>');
 
 // The code field in a real browser: typed a digit at a time across the countdown's redraws, and typed fast. `redraw` plants the old per-tick redraw.
 async function typingCheck(browser, redraw) {
@@ -559,11 +590,13 @@ async function browserCheck(shots) {
       await page.close();
     }
     const mutant = await open(width, 'dark', 'no-preference');
-    console.log(width + ' mutants: a removed button, a card over budget, an earlier card left visible');
+    console.log(width + ' mutants: a removed button, a card over budget, an earlier card left visible' + (width === 1280 ? ', a label that does not fit' : ''));
     failures += reportMutant('a removed button', await walkSteps(mutant, width + '-mutant', null, () => document.getElementById('detectOpen').remove()));
     failures += reportMutant('a third sentence', (await walkTour(mutant, tour.slice(1, 2), width + '-mutant', null, EXTRA_TEXT)).filter(problem => problem.includes('over budget')));
     failures += reportMutant('the safety text on a later card', (await walkTour(mutant, tour.slice(0, 2), width + '-mutant', null, SHOW_SAFETY)).filter(problem => problem.includes('still visible')));
     failures += reportMutant('the action after the progress block', (await walkTour(mutant, tour.filter(shot => shot.label === 'touch-spi-2'), width + '-mutant', null, LAST)).filter(problem => problem.includes('below the progress')));
+    // Only where the old rule still fits two columns: on a phone it had already dropped to one, which is why the fault showed on the wider window.
+    if (width === 1280) failures += reportMutant('an answer grid too narrow for its longest word', (await walkTour(mutant, tour.filter(shot => shot.card === 'ask'), width + '-mutant', null, NARROW_GRID)).filter(problem => problem.includes('does not fit')));
     await mutant.close();
     const small = await open(width, 'dark', 'no-preference');
     failures += reportMutant('a small Start detection', (await walkSteps(small, width + '-mutant', null, SMALL_START)).filter(problem => problem.includes('small')));

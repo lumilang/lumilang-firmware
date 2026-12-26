@@ -1310,7 +1310,8 @@ function loadPage(opts = {}) {
 //   fpSession({fp, identify, svc, wait, rom, page, env, agree})  a page with a probe that answers `fingerprint`, attached
 //       and identified. `svc`: a function (url, init) -> {status, body}; null: unreachable; fpSession.forward(base)
 //       sends every request to a real API (set env.DF_SETUP_API to that base).
-//   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
+//   fpSession.oneGo(o)   the same, accepted and installed in one go, back on the proof stage; o.ssid/o.pass are typed
+//                        and sent in the Wi-Fi step that follows the glass (WEB-57), o.shareOff ticks the opt-out box.
 //   fpFinish(P, v)       flash the panel, let it store its line, restart and its glass give verdict v (touch kept by default, null none): returns the proof line's words, empty when none was sent.
 //   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default; null: a panel that never asks).
 const API = 'https://api.stand-in.local';
@@ -1506,19 +1507,27 @@ fpSession.forward = base => async (url, init) => {
 fpSession.oneGo = async o => {
   const P = await fpSession(Object.assign({page: {builds: [{name: 'panel-esp32s3'}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']}}, o));
   await fpAccept(P);
-  P.$('wifiSsid').value = o.ssid || '';
-  P.$('wifiPass').value = o.pass || '';
+  if (o.shareOff) P.$('shareOff').checked = true;   // an NVS image is written only for a row that exists, and this is the one a test can ask for
   await P.clock.advance(10);
   P.sim.mode = 'panel';
   const written = await P.install('new');
   P.nvs = Buffer.from(written.files.get(written.addresses[written.addresses.length - 1]));   // the NVS image is the last part
-  P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: !!o.ssid});
-  await confirmOnGlass(P, o.verdict);
+  P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: false});
+  await confirmOnGlass(P, o.verdict, o.ssid ? 'wait' : 'skip');
+  if (!o.ssid) return P;
+  P.$('wifiSsid').value = o.ssid;
+  P.$('wifiPass').value = o.pass || '';
+  P.click('wifiSend');
+  await P.clock.advance(50);
+  P.sim.say({t: 'setup', stored: true, wifi: o.ssid, note: 'saved'});
+  await P.clock.advance(50);
+  P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: true});
+  await P.clock.advance(200);
   return P;
 };
 
 // HW-73: the restarted panel asks its glass, and a person keeps the setup ({state: 'reverted', ...} to refuse it).
-// WEB-57: a kept setup is followed by the Wi-Fi step; `wifi: 'wait'` leaves it standing, else the person skips it.
+// WEB-57: a kept setup is followed by the Wi-Fi step, the one place the network is asked; `wifi: 'wait'` leaves it standing, else the person skips it.
 async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}, wifi = 'skip') {
   await page.clock.advance(200);
   if (verdict === null) await page.clock.advance(26000);   // the page's own 25 s end

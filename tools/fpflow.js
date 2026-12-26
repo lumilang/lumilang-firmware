@@ -1062,19 +1062,18 @@ function runReport({env, choice, log, loop}, extra) {
 // @req WEB-108 - what a card offers past its one primary and one secondary action waits behind one closed More; `label` is escaped.
 const moreOptions = (label, html) => '<details class="more"><summary>' + label + '</summary><p>' + html + '</p></details>';
 
-// The one markup of the Wi-Fi card; Install mode hides Save and Skip, the Install button being its primary and empty fields its skip.
-function wifiCardHtml(say, escapeHtml, mode) {
-  const shownInStep = mode === 'install' ? ' hidden' : '';
+// The markup of the Wi-Fi card, drawn only in its own step: @req WEB-57 keeps every earlier card free of a credential field.
+function wifiCardHtml(say, escapeHtml) {
   return '<div class="wifi" id="wifiCard"><h3>' + escapeHtml(say('wifi.head')) + '</h3>' +
     '<div id="wifiFields">' +
     '<label for="wifiSsid">' + escapeHtml(say('wifi.ssid')) + '</label><input id="wifiSsid" list="wifiNets" autocomplete="off" spellcheck="false">' +
     '<datalist id="wifiNets"></datalist>' +
     '<label for="wifiPass">' + escapeHtml(say('wifi.pass')) + '</label><input id="wifiPass" type="password" autocomplete="off">' +
     '<p class="hint">' + escapeHtml(say('wifi.private')) + '</p></div>' +
-    '<p><button class="btn" id="wifiSend"' + shownInStep + '>' + escapeHtml(say('wifi.send')) + '</button> ' +
+    '<p><button class="btn" id="wifiSend">' + escapeHtml(say('wifi.send')) + '</button> ' +
     '<button class="btn" id="wifiChange">' + escapeHtml(say('wifi.change')) + '</button> ' +
-    '<button class="btn ghost" id="wifiSkip"' + shownInStep + '>' + escapeHtml(say('wifi.skip')) + '</button></p>' +
-    '<p class="hint"' + shownInStep + '>' + escapeHtml(say('wifi.offline')) + '</p><p class="hint" id="wifiStatus" role="status"></p></div>';
+    '<button class="btn ghost" id="wifiSkip">' + escapeHtml(say('wifi.skip')) + '</button></p>' +
+    '<p class="hint">' + escapeHtml(say('wifi.offline')) + '</p><p class="hint" id="wifiStatus" role="status"></p></div>';
 }
 
 const WIFI_MESSAGE = {sending: 'wifi.state.sending', stored: 'wifi.state.stored', skipped: 'wifi.state.skipped'};
@@ -1085,23 +1084,22 @@ function wifiStatusHtml(card, say, escapeHtml) {
   return lines.filter(Boolean).map(escapeHtml).join('<br>');
 }
 
-// @req WEB-57 - the Wi-Fi card: drawn on the Install card and as the step after the glass kept the configuration, from this one function.
+// @req WEB-57 - the Wi-Fi card, drawn in the step after the glass kept the configuration and on no card before it: a person
+// whose install fails has handed over no secret, and the board is still on the serial port, so the line costs no second write.
 // The password lives only in its field: sent as one setup line, emptied, never held here, stored or logged (`send` masks it).
 function makeWifiCard(environment) {
   const {$, esc: escapeHtml, say} = environment;
-  const card = {host: null, mode: 'install', phase: 'idle', board: null, why: '', changing: false, done: null, aps: [], sends: 0};
+  const card = {host: null, phase: 'idle', board: null, why: '', changing: false, done: null, aps: [], sends: 0};
   const field = id => ($(id) && $(id).value) || '';
   function drawStatus() {
     if (!$('wifiStatus')) return;
     $('wifiStatus').innerHTML = wifiStatusHtml(card, say, escapeHtml);
     const folded = card.board === 'had' && !card.changing;
-    [$('wifiFields').hidden, $('wifiChange').hidden] = [folded, !folded];
-    if (card.mode !== 'install') $('wifiSend').hidden = folded;
+    [$('wifiFields').hidden, $('wifiChange').hidden, $('wifiSend').hidden] = [folded, !folded, folded];
     $('wifiNets').innerHTML = card.aps.map(name => '<option value="' + escapeHtml(name) + '">').join('');
   }
   function draw(typed) {
-    card.host.dataset.mode = card.mode;
-    card.host.innerHTML = wifiCardHtml(say, escapeHtml, card.mode);
+    card.host.innerHTML = wifiCardHtml(say, escapeHtml);
     $('wifiSsid').value = typed.ssid;
     $('wifiPass').value = typed.pass;
     const retype = () => { if (card.phase !== 'idle' && card.phase !== 'sending' && card.phase !== 'stored') { card.phase = 'idle'; drawStatus(); } };
@@ -1146,8 +1144,9 @@ function makeWifiCard(environment) {
     return true;
   }
   // The panel's own `wifi` flag is stored credentials; credentials the page did not send are named as already there.
+  // It is kept whether or not a card is up: the handover announces it, and the step draws minutes later (WEB-57).
   function announced(message) {
-    if (!card.host || typeof message.wifi !== 'boolean') return;
+    if (typeof message.wifi !== 'boolean') return;
     card.board = message.wifi ? (card.phase === 'stored' ? 'saved' : 'had') : 'none';
     if (card.board === 'none' && card.phase === 'stored') card.phase = 'idle';
     if ($('wifiStatus')) drawStatus();
@@ -1160,32 +1159,27 @@ function makeWifiCard(environment) {
     if (!card.aps.includes(name)) card.aps.push(name);
     if ($('wifiNets')) drawStatus();
   }
-  function show(host, mode) {
+  function show(host) {
     const typed = card.host ? {ssid: field('wifiSsid'), pass: field('wifiPass')} : {ssid: '', pass: ''};
     if (card.host && card.host !== host) card.host.innerHTML = '';
-    Object.assign(card, {host, mode, changing: false});
+    Object.assign(card, {host, changing: false});
     draw(typed);
   }
-  // A new board: nothing chosen yet, nothing known about its Wi-Fi.
-  function reset(host) {
+  // Another board, or another port: nothing asked yet, and nothing known about its Wi-Fi until it announces itself.
+  function reset() {
     if (card.done) environment.asks(false);
-    Object.assign(card, {phase: 'idle', board: null, why: '', aps: [], done: null});
-    show(host, 'install');
+    if (card.host) card.host.innerHTML = '';
+    Object.assign(card, {host: null, phase: 'idle', board: null, why: '', changing: false, aps: [], done: null});
   }
-  // The step: skipped when the Install card already decided, else it asks and waits for the owner.
+  // The step, the only place the question is put: it asks, and the check waits for the owner.
   function step(host, done) {
-    show(host, 'step');
-    if (['stored', 'skipped'].includes(card.phase)) { done(); return; }
+    show(host);
+    if (['stored', 'skipped'].includes(card.phase)) { done(); return; }   // a second verdict must not ask again once the owner has answered
     card.done = done;
     environment.asks(true);
     environment.send('wifi scan');
   }
-  // The Install path reads what is typed (nothing once the owner skipped) and, written, says so and empties the password.
-  const values = () => (card.phase === 'idle' && field('wifiSsid').trim() ? {ssid: field('wifiSsid').trim(), password: field('wifiPass')} : null);
-  function written() { card.phase = 'stored'; $('wifiPass').value = ''; drawStatus(); }
-  // Another card of the same install: what was written stays written.
-  const keep = host => show(host, 'install');
-  return {reset, keep, step, values, submit, written, result, announced, heard, phase: () => card.phase};
+  return {reset, step, submit, result, announced, heard, phase: () => card.phase};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
@@ -1779,6 +1773,12 @@ const ASK_CHOICES = {shape: ['rect', 'square', 'round'], tech: ['epaper', 'colou
 const PRINTED_SIZE = new RegExp('^\\d{1,2}(?:\\.\\d{1,2})?$'), RESOLUTION = new RegExp('^\\d{2,5}x\\d{2,5}$');
 const ASK_ID = new RegExp('^[a-z][a-z0-9._]{0,39}$');
 const DIAGONAL_SIZES = ['lt2', '2to3', '3to4', '4to5', '5to6', '6to8', 'gt8'];
+// @req WEB-63 - a diagonal is answered by looking at the glass in hand, so every size is offered in centimetres as well as
+// the inches a board is sold by. One conversion, from the number in the option's own id, so a band or a printed size added
+// later carries both units with no second string to keep in step. Above this many inches an id names no screen at all.
+const MILLIMETRES_PER_INCH = 25.4, DIAGONAL_INCHES_MAX = 100;
+const centimetresOf = inches => Math.round(inches * MILLIMETRES_PER_INCH) / 10;
+const decimalIn = (number, tx) => String(number).replace('.', tx('step.ask.decimal'));
 const ASK_PHOTOS = 4, ASK_PHOTO_BYTES = 10 * 1024 * 1024;   // one upload's limits at the service
 function sizeRange(option) {
   const parts = new RegExp('^(?:lt(\\d+)|(\\d+)to(\\d+)|gt(\\d+))$').exec(option);
@@ -1837,6 +1837,25 @@ function renderTouchIssue(step, {$, environment, tx, call, session, lines, hold,
   if ($('fpIssueAgain')) $('fpIssueAgain').onclick = () => measure(measured.pair);
   if ($('fpIssueReport')) $('fpIssueReport').onclick = () => environment.setup.askSupport(session);
 }
+// A size band's label, both units from the numbers in the band's own id; null where the id names no screen anyone holds.
+function diagonalBandLabel(range, tx) {
+  const decimal = number => decimalIn(number, tx);
+  const asCentimetres = inches => decimal(centimetresOf(inches));
+  if ((range[1] === Infinity ? range[0] : range[1]) >= DIAGONAL_INCHES_MAX) return null;
+  if (range[0] === 0) return tx('step.ask.diagonal.under', {in: decimal(range[1]), cm: asCentimetres(range[1])});
+  if (range[1] === Infinity) return tx('step.ask.diagonal.over', {in: decimal(range[0]), cm: asCentimetres(range[0])});
+  return tx('step.ask.diagonal.between', {from: decimal(range[0]), to: decimal(range[1]), fromCm: asCentimetres(range[0]), toCm: asCentimetres(range[1])});
+}
+// The label of one option, in the page's words and made from the id alone; null for an id the page has no words for.
+function optionLabel(question, option, tx) {
+  if (question === 'diagonal') {
+    const range = sizeRange(option);
+    if (range) return diagonalBandLabel(range, tx);
+    return PRINTED_SIZE.test(option) ? tx('step.ask.diagonal.sized', {size: decimalIn(Number(option), tx), cm: decimalIn(centimetresOf(Number(option)), tx)}) : null;
+  }
+  if (question === 'resolution') return RESOLUTION.test(option) ? option.replace('x', ' \u00d7 ') : null;
+  return ASK_CHOICES[question].includes(option) ? tx('step.ask.' + question + '.' + option) : null;
+}
 // @req WEB-52 - an ask step: the page's own words for its question_key, one primary action, and an `asked` line however it ends.
 function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next, answered, draw, cause}) {
   const key = typeof step.question_key === 'string' ? step.question_key : '', known = ASK_IDS[key];
@@ -1867,15 +1886,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
     $('fpAskYes').onclick = () => answer('yes');
     $('fpAskNo').onclick = () => answer('no');
   }
-  // The label of one option, in the page's words and made from the id alone; null for an id the page has no words for.
-  function labelOf(question, option) {
-    if (question === 'diagonal') {
-      if (sizeRange(option)) return environment.strings.en['step.ask.diagonal.size.' + option] ? tx('step.ask.diagonal.size.' + option) : null;
-      return PRINTED_SIZE.test(option) ? tx('step.ask.diagonal.about', {size: String(Number(option)).replace('.', tx('step.ask.decimal'))}) : null;
-    }
-    if (question === 'resolution') return RESOLUTION.test(option) ? option.replace('x', ' \u00d7 ') : null;
-    return ASK_CHOICES[question].includes(option) ? tx('step.ask.' + question + '.' + option) : null;
-  }
+  function labelOf(question, option) { return optionLabel(question, option, tx); }
   // One card shape for every question: the question, its hint, a grid of the options, the size field if asked, a message slot, then I don't know; nothing is removed once shown.
   function askChoice(question, sized) {
     const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length || question !== 'diagonal' ? given : DIAGONAL_SIZES;
@@ -2109,8 +2120,9 @@ function stepView(step, parts, board, tx, button) {
 function stepOf(reply) { return reply.step || {kind: 'unconfirmed', why: ''}; }
 // The probe's question: its sentence, the preview of what was drawn, one button per answer in a fixed grid (or a text field), I don't know in the link slot.
 function questionParts(question, unsure, tx, escapeHtml, tagLength) {
+  const swatches = question.options.some(option => option.colour) ? ' data-swatches=""' : '';   // colours are compared side by side; words are not
   const choices = question.options.length
-    ? '<div class="fpaskgrid" data-options="' + question.options.length + '">' + question.options.map((option, index) =>
+    ? '<div class="fpaskgrid" data-options="' + question.options.length + '"' + swatches + '>' + question.options.map((option, index) =>
       '<button class="btn ghost" id="fpAnswer' + index + '" data-value="' + escapeHtml(option.value) + '"' + (option.colour ? ' data-colour="' + escapeHtml(option.colour) + '"' : '') + '>' + (option.shape ? orientGlyph(option.shape) : '') + escapeHtml(option.label) + '</button>').join('') + '</div>'
     : '<p><input id="fpAnswerText" type="text" maxlength="' + (QUESTION_LINE_MAX - tagLength) + '" placeholder="' + tx('loop.answer.placeholder') +
       '"> <button class="btn" id="fpAnswerSend">' + tx('loop.answer.send') + '</button></p>';

@@ -36,7 +36,7 @@ function skeleton(html) {
   }
   return nodes;
 }
-const HOSTS = ['banner', 'unplug', 'boardPick', 'boardNote', 'sendNote', 'sendBox', 'wifiHost', 'wifiStepHost', 'fpConfirm', 'fpProof', 'fpContribute', 'fpBox', 'probeWarn', 'fpChoice', 'slotPrimary', 'slotSecondary', 'slotLink'];
+const HOSTS = ['banner', 'unplug', 'boardPick', 'boardNote', 'sendNote', 'sendBox', 'wifiStepHost', 'fpConfirm', 'fpProof', 'fpContribute', 'fpBox', 'probeWarn', 'fpChoice', 'slotPrimary', 'slotSecondary', 'slotLink'];
 const CHOICE = new RegExp('data-(v|ask|pick|preview)=|id="fpAnswer\\d+"|id="fpAskSize\\d+"');
 const CHOICE_IDS = ['roundChip', 'touchChip', 'chanProd', 'chanDev'];
 const CLOSED = new RegExp('<details(?![^>]*\\sopen)[^>]*>(<summary>[^]*?</summary>)?[^]*?</details>', 'g');   // a closed disclosure shows its summary only
@@ -257,7 +257,7 @@ module.exports = Object.assign(async function stepScenarios({check, scenario}) {
     const shot = STATES.find(candidate => candidate.name.includes('the owner screenshot')), page = await shot.make();
     check(page.document.activeElement === page.$('stuckAgain'), 'the button of the failure card has the focus the hidden Install held');
     const markup = (await english()).html;
-    check(markup.indexOf('id="installGo"') < markup.indexOf('id="wifiHost"') && markup.indexOf('id="updateGo"') < markup.indexOf('id="installGo"'), 'Install is above the Wi-Fi card, not below its fields');
+    check(markup.indexOf('id="updateGo"') < markup.indexOf('id="installGo"') && !/id="wifiSsid"|id="wifiPass"/.test(markup.replace(new RegExp('<script[^]*?</script>', 'g'), '')), 'Update is above Install, and no card before the screen test holds a credential field (WEB-57)');
     const layout = await STATES.find(candidate => candidate.name.includes('table does not allow')).make();
     check(layout.$('banner').innerHTML.includes('<button class="btn" id="layoutCancel">') && layout.$('banner').innerHTML.includes('<button class="btn ghost" id="layoutInstall">'), 'Cancel is the primary of the layout card, the erasing install the ghost');
     const small = await STATES.find(candidate => candidate.name.includes('no image of the chip fits')).make();

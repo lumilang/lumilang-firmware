@@ -44,7 +44,7 @@ const styleOf = (markup, script) => Object.assign(Object.fromEntries((markup || 
 const dataOf = attributes => Object.fromEntries(Object.entries(attributes).filter(([name]) => name.startsWith('data-'))
   .map(([name, value]) => [name.slice(5).replace(new RegExp('-(\\w)', 'g'), (whole, letter) => letter.toUpperCase()), value]));
 
-const ASKING = ['ask', 'look', 'touch', 'listen', 'offer', 'test'], DETECT_ONLY = ['detectNote', 'probeWarn', 'detectMore', 'fpChoice', 'detectChannel', 'wifiDetect'];
+const ASKING = ['ask', 'look', 'touch', 'listen', 'offer', 'test'], DETECT_ONLY = ['detectNote', 'probeWarn', 'detectMore', 'fpChoice', 'detectChannel'];
 // The page's hiding rules (its CSS) that decide what a card shows; `path` is the node's ancestors, nearest last.
 function hiddenItself(node, path) {
   const parent = path[path.length - 1];
