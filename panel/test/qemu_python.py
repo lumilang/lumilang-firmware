@@ -36,6 +36,7 @@ order, with the panel answering and no panic.
 @req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req PLG-139 @req PLG-150 @req FMT-31 @req SEC-28
 """
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -52,7 +53,6 @@ sys.path.insert(0, str(ROOT / "panel" / "test"))
 sys.path.insert(0, str(ROOT / "plugin" / "test"))
 sys.path.insert(0, str(ROOT / "plugin"))
 from test_blend_pie import qemu_bin, sh  # noqa: E402  - the QEMU esp32s3 harness
-from test_qemu import mqtt_env_missing, mqtt_push  # noqa: E402  - the plugin push, as the stored-app case drives it
 from test_cap_python import repetition_gaps  # noqa: E402  - the host test's reading of a linked binary
 import plugc  # noqa: E402
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
@@ -449,6 +449,84 @@ def node_centre(widgets, node_id):
             found = re.search(r'"cx":(-?\d+),"cy":(-?\d+)', line)
             return (int(found[1]), int(found[2])) if found else None
     return None
+
+
+# The plugin push over MQTT, which only this file still drives: plugin/test/test_qemu.py dropped its own MQTT cases
+# with WAMR (#199) and took these with them, leaving this module importing two names nobody defined. They live with
+# their one caller now. tools/otaflash.py's Conn and chunks() do the wire: a second offset-prefix encoder is a second
+# place for the one arithmetic bug that shows at neither end. @req CI-62
+
+
+def mqtt_env_missing():
+    """None when this lab can run the case; otherwise why not."""
+    need = ("MQTT_HOST", "MQTT_USERNAME", "MQTT_PASSWORD")
+    missing = [name for name in need if not os.environ.get(name)]
+    return f"not a full lab with a broker (unset: {', '.join(missing)})" if missing else None
+
+
+def broker_session(tag):
+    """A broker connection as `server`, the credential a lab holds and the one the ACL lets write a device's dn/."""
+    # `tag` only separates client identifiers: a broker drops the older session when two share one [MQTT-3.1.4-2].
+    sys.path.insert(0, str(ROOT / "tools"))
+    from otaflash import Conn
+
+    return Conn(os.environ["MQTT_HOST"], int(os.environ.get("MQTT_PORT", "1883")),
+                os.environ["MQTT_USERNAME"], os.environ["MQTT_PASSWORD"],
+                f"qemupython-{tag}-{os.getpid()}")
+
+
+def plugin_session(device, tag, *extra_topics):
+    """broker_session(), subscribed to this board's up/plug and any `extra_topics`."""
+    session = broker_session(tag)
+    session.subscribe(f"disp/{device}/up/plug", *extra_topics)
+    return session
+
+
+def mqtt_push(device, blob, plugin_id, timeout=60, done=None, extra=None):
+    """Approve `device` and push `blob` over dn/plug/{begin,data,end}; None when it took, else why not."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from otaflash import chunks
+
+    session = plugin_session(device, "push", f"disp/{device}/up/ota")
+    base = f"disp/{device}/dn/plug/"
+    replies = []
+
+    def sink(message):
+        replies.append(message[1])   # otaflash.Conn.pump() already decodes a PUBLISH payload to str
+
+    # `approve` is the one message this device cannot yet be subscribed to receive, because its own MQTT reconnect runs
+    # on a schedule nothing here controls. So it is retried alone until anything answers - proof the session is up.
+    end = time.time() + timeout
+    while not replies:
+        if time.time() > end:
+            session.close()
+            return f"no reply at all after {timeout}s - is the board's own MQTT session ever up?"
+        session.publish(f"disp/{device}/dn/ota/approve", device.encode(), qos=1, sink=sink)
+        for message in session.pump(3.0):
+            sink(message)
+
+    digest = hashlib.sha256(blob).hexdigest()
+    header = json.dumps({"id": plugin_id, "size": len(blob), "sha256": digest, "version": "pushed-472",
+                         **(extra or {})}, separators=(",", ":"))   # extra: a python app's kind and caps (PLG-103)
+    # "pushed bytes" is in both of do_end()'s success lines and in neither failure line; "installed:" alone also matches
+    # its "written to pluginfs - not part of this image's linked set", which is not a push this case may call good.
+    took = done or (lambda reply: "pushed bytes" in reply and "running" in reply)
+    # Time-budgeted, not a fixed count: do_end() runs the digest check and a real plug_init() inside the same MQTT
+    # callback as the render loop's other work, and a short fixed wait was seen to time out a good push.
+    push_end = time.time() + 30.0
+    while time.time() < push_end:
+        replies.clear()
+        session.publish(base + "begin", header.encode(), qos=1, sink=sink)
+        for _, payload in chunks(blob, 512):
+            session.publish(base + "data", payload, qos=1, sink=sink)
+        session.publish(base + "end", b"", qos=1, sink=sink)
+        for message in session.pump(8.0):
+            sink(message)
+        if any(took(reply) for reply in replies):
+            session.close()
+            return None
+    session.close()
+    return f"no matching reply on up/plug after 30s (replies seen: {replies!r})"
 
 
 def push_flappy(done):
