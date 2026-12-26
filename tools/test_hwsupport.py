@@ -333,6 +333,13 @@ def unlevelled_display_supply(support):
     check([each["key"] for each in hwsupport.supply_nodes({"power_enable": supplies})] == ["supply:43"], "a display supply with no level is a fact still missing")
     check(not hwsupport.supply_nodes({"power_enable": [{**supplies[0], "level": "high"}]}), "with its level it is none")
     check(not hwsupport.supply_nodes({"power_enable": [{**supplies[0], "powers": "board"}]}), "a board rail with no level is not the glass's")
+    check(not hwsupport.supply_nodes({"power_enable": [*supplies, {"name": "GPIO43", "pin": 43, "level": "high", "powers": "display"}]}),
+          "a second source's level for the same GPIO is enough")
+    check(hwsupport.supply_nodes({"power_enable": [*supplies, {"name": "LED", "pin": 43, "level": "high", "powers": "led"}]}),
+          "a level stated for another load is not written for the display")
+    check(hwsupport.supply_nodes({"power_enable": [{"pin": -1, "powers": "display"}, {"pin": -1, "level": "high", "powers": "display"}]}),
+          "a level on no GPIO is none")
+    check(support.results["adafruit_feather_esp32s3_tft"]["verdict"] == "supported", "the Feather's GPIO 21 supply states its level in one of two rows")
     check(support.results["seeed_ee02"]["verdict"] == "unknown", "seeed_ee02, whose GPIO 43 supply states no level, is unknown")
 
 
