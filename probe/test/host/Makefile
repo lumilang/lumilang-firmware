@@ -28,7 +28,7 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c lcdread.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
-           $(TARGET_FLAGS_$(TARGET))
+           -DCONFIG_IDF_TARGET='"$(TARGET)"' $(TARGET_FLAGS_$(TARGET))
 # The board_io driver switches the probe's sdkconfig.defaults leaves on (HW-97).
 SWITCH_SOURCES := $(BOARD_IO)/Kconfig ../../sdkconfig.defaults
 SWITCHES := $(shell python3 ../../../tools/lcdgolden.py switches probe)
