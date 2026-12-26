@@ -20,7 +20,7 @@ const MAC_OR_IP = new RegExp('[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}|\\b\\d{1,3}(\\.
 async function restarted(hello, language = 'en') {
   const page = await fpSession({fp: BOARD, identify: true, hello: HELLO, page: {lang: language, builds: BUILDS, rom: FLASHER}});
   if (hello === null) page.sim.helloSilent = true; else page.sim.hello = hello;
-  page.click('fpIdentify');
+  page.detectAgain();
   await page.clock.advance(7000);   // a silent board is asked for 6 s before it is flashed
   return page;
 }

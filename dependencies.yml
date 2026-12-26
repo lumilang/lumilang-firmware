@@ -639,9 +639,6 @@ dependencies:
   pin https://components-file.espressif.com/components/espressif/esp_codec_dev/1.5.11/espressif__esp_codec_dev-v1.5.11.zip:
     match: {keyword: esp_codec_dev}
   pin https://registry.npmjs.org/@mdi/font/-/font-7.4.47.tgz: {match: {keyword: materialdesignicons}}
-  pin https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-10.4.0.tgz:
-    match: {keyword: esp-web-tools}
-    note: its bundle also carries lit, @material/web, esptool-js, improv-wifi-serial-sdk and tslib
   pin https://registry.npmjs.org/esptool-js/-/esptool-js-0.7.0.tgz: {match: {keyword: esptool-js}}
   pin https://registry.npmjs.org/yaml/-/yaml-2.9.0.tgz: {match: {keyword: eemeli yaml}}
   pin https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz: {match: {keyword: spleen font}}

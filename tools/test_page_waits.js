@@ -113,9 +113,8 @@ async function serialScenarios({check, scenario}) {
 }
 
 // The panel restarted into its glass confirm: `seconds` is its own deadline, 0 with `paper` an e-paper one.
-async function confirming(seconds, paper) {
-  const page = await fpSession({fp: BOARD, identify: true, agree: false, wait: 1, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG]})});
-  await page.clock.advance(100);
+async function confirming(seconds, paper, lang = 'en') {
+  const page = await fpSession({fp: BOARD, identify: true, page: {lang, builds: [{name: 'panel-esp32s3'}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']}});
   page.click('fpUse');
   await page.clock.advance(10);
   page.sim.mode = 'panel';
@@ -126,13 +125,29 @@ async function confirming(seconds, paper) {
   return page;
 }
 async function confirmScenarios({check, scenario}) {
+  await scenario('a panel that never reports its check leaves Ask again and Stop; Stop ends the wait, a late verdict takes it away (WEB-75)', async function silentCheckStop() {
+    for (const [language, stop, back] of [['en', '‹ Stop', '‹ Back'], ['de', '‹ Abbrechen', '‹ Zurück']]) {
+      const page = await confirming(30, false, language);
+      const before = page.$('cardBack').textContent;
+      await page.clock.advance(46000);
+      check(before === back && page.shows('fpConfirmAsk') && page.$('cardBack').textContent === stop, language + ': first ' + before + ', then ' + page.$('cardBack').textContent);
+      const sent = page.sim.sent.length;
+      page.click('cardBack');
+      await page.clock.advance(60000);
+      check(page.$('cards').dataset.card === 'select' && !page.sim.sent.slice(sent).some(line => /^(setup|screen|boot)/.test(line)), language + ': Stop leads to the list and asks the board nothing more: ' + page.$('cards').dataset.card + ' ' + page.sim.sent.slice(sent).join('|'));
+    }
+    const late = await confirming(30, false);
+    await late.clock.advance(46000);
+    late.sim.say({t: 'confirm', state: 'kept', input: 'touch'});
+    await late.clock.advance(200);
+    check(late.$('cardBack').textContent === '‹ Back', 'a verdict that comes late ends the wait: ' + late.$('cardBack').textContent);
+  });
   await scenario('a panel that never reports its verdict stops the countdown and is asked again; an e-paper wait has no timer (WEB-75, WEB-74)', async function verdictSilent() {
     const page = await confirming(30, false);
     await page.clock.advance(30000);
     check(!page.$('fpConfirm').innerHTML.includes('fpConfirmAsk'), 'inside the panel’s own 30 s the page only counts');
     await page.clock.advance(16000);
     check(page.$('fpConfirm').innerHTML.includes('id="fpConfirmAsk"') && text(page.$('fpConfirm').innerHTML).includes('has not said how its check ended'), 'past it the page says the panel has not reported: ' + text(page.$('fpConfirm').innerHTML).slice(0, 100));
-    check(page.$('cardBack').textContent.includes('Stop'), 'and Stop is there: ' + page.$('cardBack').textContent);
     const asked = page.sim.sent.filter(line => line === 'screen').length;
     page.click('fpConfirmAsk');
     await page.clock.advance(100);
@@ -183,9 +198,9 @@ async function reloadScenarios({check, scenario}) {
     check(again.$('banner').hidden || again.$('banner').innerHTML === '', 'Start over returns to the board list');
     const quiet = await detectPage({session: again.session});
     check(quiet.$('banner').hidden || quiet.$('banner').innerHTML === '', 'a second reload says nothing: the entry is read once');
-    const done = await fpSession.oneGo({identify: true, fp: BOARD, verdict: null});
+    const done = await fpSession({identify: true, fp: BOARD});
     check(done.session.get('df.flow') !== undefined, 'a run in progress is marked: ' + [...done.session.entries()].join(' '));
-    done.click('fpProofSkip');
+    done.click('cardBack');
     await done.clock.advance(500);
     check(!done.session.has('df.flow'), 'the finished run clears it: ' + [...done.session.entries()].join(' '));
     const idle = await detectPage({});

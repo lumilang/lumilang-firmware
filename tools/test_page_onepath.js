@@ -7,7 +7,7 @@
 'use strict';
 const {detectPage, fpSession, confirmOnGlass, HELLO} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {BOARD} = require('./test_page_fp');
-const {panelDoor, inOrder, writtenWifi} = require('./test_page_probefirst');
+const {panelDoor, inOrder, writtenWifi, sendWhenOffered} = require('./test_page_probefirst');
 
 const SSID = 'Owner Net 5', PASS = 'not-a-real-pass-7K';
 const CANDIDATE = {board: 'esp32-4848s040c', line: 'id=esp32-4848s040c', why: 'bench sample', source: 'builtin'};
@@ -38,7 +38,8 @@ async function ownersDetectRun({dev = false, wifi = true, restart = false, mutat
   }
   const offered = page.step();
   page.click('fpUse');
-  await page.clock.advance(20000);
+  await sendWhenOffered(page);
+  await page.clock.advance(15000);
   await confirmOnGlass(page, undefined, 'wait');
   if (wifi) {
     page.$('wifiSsid').value = SSID;
@@ -69,7 +70,8 @@ async function reloadRun(named = true, fromList = false) {
       for (const id of ['testSkip', 'touchSkip']) if (page.choice().includes('id="' + id + '"')) page.click(id);
     }
   } else page.click('fpUse');
-  await page.clock.advance(20000);
+  await sendWhenOffered(page);
+  await page.clock.advance(15000);
   return {writes: page.writes.length, offered, booted: page.sim.sent.includes('boot panel'), door};
 }
 const problems = run => [].concat(run.writes === 1 ? [] : ['writes: ' + run.writes], run.ordered ? [] : ['no boot panel then settings: ' + run.sent.slice(-6).join(' | ')],

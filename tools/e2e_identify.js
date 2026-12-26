@@ -24,7 +24,7 @@ const {pathToFileURL} = require('url');
 const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim, standInImage, BUILD} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {PanelSim} = require('./panelsim');
 const {SimulatedOwner, staticPolicy, deskSteps, askActions, askIdOf} = require('./simulated_owner');
-const {answerValue} = require('./pageanswer');
+const {pressSend, answerValue} = require('./pageanswer');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
@@ -215,6 +215,8 @@ async function installJudged(P, kept) {
   await P.install('panel');
   const mac = P.sim.mac;
   P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
+  await P.clock.advance(50);
+  pressSend(P);
   await P.clock.advance(6000);
   P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await P.clock.advance(50);
@@ -439,34 +441,31 @@ async function screen({board, report, shareOff}) {
           panel: picked.sim.sent.filter(line => line.startsWith('screen ') || line.startsWith('setup '))};
 }
 
-const unescapeHtml = text => String(text || '').replace(new RegExp('&#(\\d+);', 'g'), (whole, code) => String.fromCharCode(+code))
-  .replace(new RegExp('&(amp|lt|gt|quot);', 'g'), (whole, name) => ({amp: '&', lt: '<', gt: '>', quot: '"'})[name]);
 
 // WEB-32: the install page's evidence form, against the real service, with no detection: a guess and a listing open a
-// session, the page asks for the words-only suggestions, and the phone link is renewed by itself before it expires.
+// session, and the phone link is renewed by itself before it expires.
 async function evidence({guess, listing}) {
   const real = running.clock.t, start = Date.UTC(2026, 0, 1, 0, 1);   // the page's own clock starts on 2026-01-01
   running.clock.t = start;
-  const P = loadPage({page: 'install.html', makeSim: clock => new PanelSim(clock, {}), env: {DF_SETUP_API: running.public}, service: forward(running.public)});
-  await P.ready;
-  await quiet(P);
-  P.$('ssDetails').open = true;
-  P.$('ssDetails').ontoggle();
-  await quiet(P);
-  P.$('ssGuess').value = guess;
-  P.$('ssListing').value = listing;
-  P.$('ssSend').onclick();
-  await quiet(P);
-  const session = JSON.parse(P.store.get('df.identify') || '[]')[0] || null;
-  const live = P.$('ssLive').innerHTML, text = id => unescapeHtml((new RegExp('id="' + id + '"[^>]*>([^<]*)<').exec(live) || [])[1]);
-  const before = {suggest: text('ssSuggest'), said: text('ssSaid'), link: /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML)};
+  const loaded = loadPage({makeSim: clock => new PanelSim(clock, {}), env: {DF_SETUP_API: running.public}, service: forward(running.public)});
+  await loaded.ready;
+  await quiet(loaded);
+  loaded.$('ssDetails').open = true;
+  loaded.$('ssDetails').ontoggle();
+  await quiet(loaded);
+  loaded.$('ssGuess').value = guess;
+  loaded.$('ssListing').value = listing;
+  loaded.$('ssSend').onclick();
+  await quiet(loaded);
+  const session = JSON.parse(loaded.store.get('df.identify') || '[]')[0] || null;
+  const before = /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(loaded.$('ssLive').innerHTML);
   running.clock.t = start + 15.5 * 60000;   // the token lasts 15 minutes from the first request; the page renews 30 s before
-  await P.clock.advance(15.5 * 60000);
-  await quiet(P);
-  const after = /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML);
+  await loaded.clock.advance(15.5 * 60000);
+  await quiet(loaded);
+  const after = /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(loaded.$('ssLive').innerHTML);
   running.clock.t = real;
-  return {session, requests: said(P).filter(request => request.includes('/v1/setups')), suggest: before.suggest, said: before.said, asked: answered.filter(reply => reply.path.endsWith('/candidates')).slice(-1).map(reply => ({status: reply.status, suggestions: reply.body && reply.body.suggestions, ai: reply.body && reply.body.ai, reason: reply.body && reply.body.ai_reason, error: reply.body && reply.body.code})),
-          first: before.link && before.link[1], renewed: after && after[1]};
+  return {session, requests: said(loaded).filter(request => request.includes('/v1/setups')),
+          first: before && before[1], renewed: after && after[1]};
 }
 
 // The package's matcher on one library, for a fingerprint.

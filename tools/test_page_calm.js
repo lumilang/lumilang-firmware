@@ -20,8 +20,7 @@ const MORE = '<details id="pickMoreBox"';
 const inline = page => { const html = page.$('boardList').innerHTML, at = html.indexOf(MORE); return at < 0 ? html : html.slice(0, at); };
 
 // Every place the board search could say how many boards there are.
-const countTexts = page => [text(page.$('boardList').innerHTML), page.$('chipFilter').innerHTML, page.$('pickUnsupportedCount').textContent, text(page.$('pickNote').innerHTML),
-  page.$('pickCount') ? page.$('pickCount').textContent : ''].filter(line => COUNT.test(line));
+const countTexts = page => [text(page.$('boardList').innerHTML), page.$('chipFilter').innerHTML, page.$('pickUnsupportedCount').textContent, text(page.$('pickNote').innerHTML)].filter(line => COUNT.test(line));
 const typed = (page, value) => { page.$('pickFilter').value = value; page.$('pickFilter').fire('input'); };
 async function searchCounts(mutate) {
   const page = await loadSettled({probe: {mode: 'silent'}, mutate}), found = [];

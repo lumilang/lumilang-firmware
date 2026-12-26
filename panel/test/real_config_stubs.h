@@ -33,9 +33,10 @@ void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) 
 void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 7, size); }
 #include "store_stubs.h"
 void panel_wifi_provision(const char *ssid, const char *pass) { (void) ssid; (void) pass; }
-bool panel_wifi_have_creds(void) { return false; }   // namecheck: ok the name panel_setup.c links against
-esp_err_t panel_wifi_store(const char *ssid, const char *pass) { (void) ssid; (void) pass; return ESP_OK; }
-void panel_wifi_forget(void) {}
+static bool s_network_stored;
+bool panel_wifi_have_creds(void) { return s_network_stored; }   // namecheck: ok the name panel_setup.c links against
+esp_err_t panel_wifi_store(const char *ssid, const char *pass) { (void) ssid; (void) pass; s_network_stored = true; return ESP_OK; }
+void panel_wifi_forget(void) { s_network_stored = false; }
 bool panel_wifi_scan_start(void) { return false; }
 bool panel_wifi_scan_busy(void) { return false; }
 int panel_wifi_scan_take(panel_wifi_ap_t **rows) { *rows = NULL; return 0; }

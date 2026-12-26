@@ -18,6 +18,129 @@
 const HEX16 = new RegExp('^[0-9a-f]{16}$');
 // Real boards print a 9-digit hello build, not the documented 16; a record's `build` stays HEX16 (the service's parser).
 const PROBE_HASH = new RegExp('^[0-9a-f]{9,16}$');
+// Deletes what the service holds of the sessions this browser started; one it did not take is kept, marked, for the next load.
+async function eraseRecords(records, only) {
+  const elsewhere = await records.elsewhere(), wanted = held => !only || (held.del ? only !== 'unshared' : temporary(held) && !elsewhere.has(held.id));
+  const list = records.sessions().filter(wanted), gone = new Set();
+  for (const held of list) if (await records.call('DELETE', '/v1/identify/' + encodeURIComponent(held.id), null, held.key)) gone.add(held.id);
+  const failed = new Set(list.map(held => held.id).filter(id => !gone.has(id)));   // the list is read again: a new session may have come meanwhile
+  records.keep(records.sessions().filter(held => !gone.has(held.id)).map(held => (failed.has(held.id) ? Object.assign({}, held, {del: true}) : held)));
+  return (gone.size ? (gone.size === 1 ? records.say('deleted') : records.say('deleted.many', {n: gone.size})) : '') +
+    (failed.size ? ' ' + records.say('delete.failed', {n: failed.size}) : '');
+}
+// @req WEB-119 - an unshared record goes, unless the person sent a request, a help thread or a contribution with it.
+const temporary = held => !!held.unshared && !held.request && !held.support && !held.given;
+// Each tab holds a browser lock per search it runs, so another tab does not delete a search under way; the lock ends with the tab.
+function openSearches(locks) {
+  const own = new Set(), name = 'df.identify ';
+  return {
+    open(id) { own.add(id); if (locks) locks.request(name + id, () => new Promise(() => {})); },
+    async elsewhere() {
+      const {held} = locks ? await locks.query().catch(() => ({held: []})) : {held: []};   // a browser that refuses to say: the promise to delete goes first
+      return new Set(held.map(lock => lock.name).filter(lock => lock.startsWith(name)).map(lock => lock.slice(name.length)).filter(id => !own.has(id)));
+    },
+  };
+}
+
+// The browser's list of sessions, as the flow changes it; `flow.session` is the one under way.
+function sessionRows({env, flow, queue, sessions, call, say, keep}) {
+  const searches = openSearches(env.locks), marked = began => env.shareOff() || !!began || undefined;
+  const heldSession = change => keep(sessions().map(held => (flow.session && held.id === flow.session.id ? compact(Object.assign({}, held, change)) : held)));
+  // "Delete this setup's record", by the stored key, at once; the setup session retries on load what the service did not take.
+  async function deleteRecords(only) {
+    const said = await eraseRecords({sessions, call, say, elsewhere: searches.elsewhere, keep}, only);
+    if (env.recordsChanged) env.recordsChanged();
+    return said;
+  }
+  return {
+    heldSession, deleteRecords,
+    // @req WEB-119 - an unshared search is over: the service keeps nothing of it, and the person is told.
+    async endUnshared() {
+      if (!env.shareOff() || !flow.session || !flow.identify || flow.identify.deleted || flow.identify.ended) return;
+      const {id, joined} = flow.session; heldSession({unshared: true});
+      if (!sessions().some(held => held.id === id && temporary(held))) return;
+      Object.assign(flow, {session: null, starting: null}).identify.deleted = true; const said = await deleteRecords(true);
+      env.notice(said + (joined && !sessions().some(held => held.id === id) ? ' ' + say('deleted.joined') : '')); env.$('fpDelete').hidden = true;
+    },
+    addSession(session, key, began) {
+      keep(sessions().concat([compact({id: session.id, key, token: session.delete_token, at: new Date().toISOString(), unshared: marked(began)})]));
+      searches.open(session.id);
+    },
+    // @req WEB-119 - the choice counts from the tick on, however the search ends, and no longer once it has ended; one that began unshared stays so.
+    shareChanged(joined) {
+      if (flow.identify && flow.identify.ended) return;
+      const entry = flow.entry;
+      if (!flow.session && entry && !entry.unshared && env.shareOff()) { entry.unshared = true; queue.del(entry.client_id); }   // not taken yet: it may not wait for another visit
+      if (!flow.session) return;
+      if (joined === true) searches.open(flow.session.id);
+      if (joined !== true || env.shareOff()) heldSession({unshared: marked(flow.entry && flow.entry.unshared)});
+    },
+  };
+}
+
+// --- @req WEB-119 - the opt-out box ticked: the record says so in its first request ----------------------------------
+// The service takes `share` with a fingerprint only on /v1/setups; a record queued before the tick leaves the queue first.
+async function openingOf(entry, optedOut, queue, legacy) {
+  if (optedOut && !entry.unshared) { entry.unshared = true; await queue.del(entry.client_id); }
+  const {body} = entry;
+  if (!entry.unshared) return ['/v1/identify', Object.assign({}, body, legacy ? {} : {client_id: entry.client_id, session_key: entry.session_key})];
+  return ['/v1/setups', {client: body.client, fingerprint: body.record, record_origin: body.record_origin, answers: body.answers, share: false}];
+}
+// With the box ticked an earlier visit's queued records wait, and this run's own is tried again from memory.
+function toDeliver(queued, flow, optedOut) {
+  const own = flow.entry, waiting = own && own.unshared && !flow.session ? [own] : [];
+  return optedOut ? waiting.concat(queued.filter(entry => own && entry.client_id === own.client_id)) : waiting.concat(queued);
+}
+// The service keeps no line and no attempt of an unshared search, so each request repeats them; earlier attempts only when no candidate stands, or it would be passed over.
+const REQUEST_LINES = 600;
+function repeated(loop, sent, env) {
+  if (!env.shareOff()) return sent;
+  const told = loop.told, probe = told.probe.concat(sent.probe), standing = ((loop.reply && loop.reply.candidates) || []).length > 0;
+  if (probe.length > REQUEST_LINES) env.log('[' + (probe.length - REQUEST_LINES) + ' older probe lines are no longer sent]');
+  return {probe: probe.slice(-REQUEST_LINES), attempts: sent.attempts.length || !standing ? told.attempts.concat(sent.attempts) : []};
+}
+// @req WEB-115 - the verdict of one install's glass: left standing, the next board was never asked and stood as confirmed.
+function forgetVerdict(env, run) {
+  env.clearTimeout(run.confirmTimer);
+  run.confirm = run.proof = null;
+  run.t.screen0 = run.t.screen1 = undefined;
+  env.$('fpConfirm').innerHTML = env.$('fpProof').innerHTML = '';
+}
+// @req WEB-100 - an answered question stays, its answers off, until the next one or ANSWERED_HOLD_MS: quick steps never flip the card to and fro.
+const ANSWERED_HOLD_MS = 2500;
+function answersOff($, loop, off) { for (let index = 0; index < loop.asked; index++) $('fpAnswer' + index).disabled = off; }
+// A card left up while the service is asked takes no second press.
+function controlsOff($, loop) {
+  answersOff($, loop, true);
+  for (const id of ['fpNo', 'fpUnsure']) if ($(id)) $(id).disabled = true;
+}
+// @req WEB-75 - a question nobody answered in time is asked again on the person's word; the silence decides nothing about the board.
+function missedCard(env, {draw, tx, button, running}, again, goOn) {
+  running(false); env.waiting(true);
+  draw('ask', '<p id="fpMissed">' + tx('loop.missed') + '</p>', {head: tx('loop.missed.head'), primary: button('fpAskAgain', 'loop.missed.again'), secondary: button('fpAskOn', 'loop.missed.on', 'btn ghost')});
+  env.$('fpAskAgain').focus();
+  env.$('fpAskAgain').onclick = () => { env.waiting(false); again(); };
+  env.$('fpAskOn').onclick = () => { env.waiting(false); goOn(); };
+}
+// @req WEB-34 - a part of the record that came after its wait is no longer missing. True when the record brought only that: the part asked for now is still awaited.
+function onlyLate(flow) {
+  const still = flow.sectionsMissing.filter(section => !(section in flow.raw)), late = still.length < flow.sectionsMissing.length;
+  flow.sectionsMissing = still;
+  return late && !(flow.tried[flow.tried.length - 1] in flow.raw);
+}
+// A check that ran out of time has a short sentence of its own; any other verdict, or none, has not.
+const timedOutSaid = (verdict, say) => (verdict && (verdict.reason || 'timeout') === 'timeout' ? say('confirm.timedout') : '');
+// What a glass verdict says of the settings that were installed: the attempt to record, and whether the check is over or the person rejected the screen.
+function installVerdict(message, touchPassed) {
+  const state = message ? message.state : null;
+  if (state === 'reverted') {
+    const rejected = !['timeout', 'restarted'].includes(message.reason || 'timeout');
+    return {result: 'reverted', cause: ['timeout', 'misses', 'digits', 'restarted', 'user'].includes(message.reason) ? message.reason : null, facts: [], rejected, over: rejected};
+  }
+  if (state !== 'kept') return {result: 'unknown', cause: null, facts: [], rejected: false, over: false};
+  if (message.input === 'skipped') return {result: 'unknown', cause: 'user', facts: [], rejected: false, over: true};
+  return {result: 'kept', cause: null, facts: message.input === 'touch' || touchPassed ? [{kind: 'touch.answering', value: true, origin: 'measured'}] : [], rejected: false, over: true};
+}
 function makeFingerprint(env) {
   const {$, esc} = env;
   const B = () => env.win.BoardFingerprint || null;
@@ -48,6 +171,7 @@ function makeFingerprint(env) {
   const button = (id, key, kind, params) => '<button class="' + (kind || 'btn') + '" id="' + id + '">' + tx(key, params) + '</button>';
   // @req WEB-58 @req WEB-59 - every step is drawn by the page's one card call: body, slot buttons and the run so far; a stopped run draws nothing more.
   function stepCard(name, body, parts = {}) {
+    env.clearTimeout(loop.hold); loop.hold = null; loop.onStep = false; loop.asked = 0;
     const current = name === 'offer' ? null : trial.job || loop.current, tested = !!current && !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === current.board;
     if (!F.halted) env.step(name, body, Object.assign({summary: summaryHtml(current && (trial.job ? trial.job.name : nameOf(current.board)), tested, loop.said, esc, tx)}, parts));
   }
@@ -97,7 +221,7 @@ function makeFingerprint(env) {
     if (!B() || !F.raw || !identifying()) return null;
     const p = payload();
     // One session per setup: a report that arrives while the first is starting waits for it.
-    if (!(await ensureSession(p))) return null;
+    if (!(await ensureSession(p)) || env.shareOff()) return null;   // @req WEB-119
     const at = '/v1/identify/' + encodeURIComponent(F.session.id);
     let out = null;
     if (what === 'answers') out = await call('POST', at + '/answers', {answers: p.answers, asked: p.asked}, F.session.key);
@@ -111,13 +235,13 @@ function makeFingerprint(env) {
   }
   // The session the person opened with what they know (WEB-32) is the one the fingerprint joins, as evidence.
   async function ensureSession(p) {
-    const open = !F.session && !F.starting && env.setup && env.setup.current();
-    if (open) F.session = {id: open.id, key: open.key, joined: true};
+    const open = !F.session && !F.starting && env.setup && !env.shareOff() && env.setup.current();   // @req WEB-119 - an unshared search ends deleted, so it joins none
+    if (open) { F.session = {id: open.id, key: open.key, joined: true}; shareChanged(true); }
     if (!F.session) return !!(await (F.starting = F.starting || startSession(p)));
     if (!F.session.joined || F.session.sent) return true;
     if (env.api && !(await gateOpen())) return false;
     F.session.sent = true; $('fpDelete').hidden = false;
-    await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/evidence', evidenceOf(declaredBody(identifyBody(p), F.hello)), F.session.key, true);
+    await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/evidence', evidenceOf(declaredBody(identifyBody(p), F.hello), env.shareOff()), F.session.key, true);
     return true;
   }
 
@@ -161,7 +285,7 @@ function makeFingerprint(env) {
     const entry = {client_id: Q.uuid(), session_key: Q.sessionKey(), body: declaredBody(identifyBody(p), F.hello), created: new Date().toISOString()};
     if (F.testFor) entry.body.test_for = F.testFor;  // @dbg
     F.entry = entry;
-    await Q.put(entry);
+    if (!env.shareOff()) await Q.put(entry);
     return deliver(entry);
   }
 
@@ -170,8 +294,8 @@ function makeFingerprint(env) {
     if (F.inflight && F.inflight.has(e.client_id)) return false;
     (F.inflight = F.inflight || new Set()).add(e.client_id);
     try {
-      let r = await call('POST', '/v1/identify', Object.assign({}, e.body, F.legacy ? {} : {client_id: e.client_id, session_key: e.session_key}), null, true);
-      if (r && r.rejected && !F.legacy) { F.legacy = true; r = await call('POST', '/v1/identify', e.body, null, true); }
+      let r = await call('POST', ...await openingOf(e, env.shareOff(), Q, F.legacy), null, true);
+      if (r && r.rejected && !F.legacy && !e.unshared) { F.legacy = true; r = await call('POST', '/v1/identify', e.body, null, true); }
       if (r && r.rejected) { await Q.del(e.client_id); svcNote('HTTP ' + r.rejected); return false; }
       if (!r || !r.session || !r.session.id) { retryLater(); return false; }
       return await landed(e, r);
@@ -181,9 +305,9 @@ function makeFingerprint(env) {
     const key = r.session.key || (F.legacy ? null : e.session_key);
     await Q.del(e.client_id);
     if (!key) return false;
-    write(SESSIONS_KEY, sessions().concat([compact({id: r.session.id, key, token: r.session.delete_token, at: new Date().toISOString()})]));
+    addSession(r.session, key, e.unshared);
     const mine = F.entry && F.entry.client_id === e.client_id;
-    if (mine && !identifying()) { await deleteRecords(false); return false; }   // deleted while it was starting
+    if (mine && !identifying()) { await deleteRecords(); return false; }   // deleted while it was starting
     if (!mine) return true;
     F.session = {id: r.session.id, key};
     $('fpDelete').hidden = false; await carryOver(F, loop, call);
@@ -203,7 +327,7 @@ function makeFingerprint(env) {
   async function flush() {
     F.retryTimer = null;
     if (!env.api || !F.healthy) return;
-    for (const e of await Q.all()) {
+    for (const e of toDeliver(await Q.all(), F, env.shareOff())) {
       if (F.busyUntil > now()) { retryLater(); return; }
       const mine = F.entry && F.entry.client_id === e.client_id;
       if (await deliver(e) && mine && F.outcome) report('outcome');   // the session came up late: bring it to where the person already is
@@ -217,7 +341,7 @@ function makeFingerprint(env) {
   // Only a released probe build's body is sent: the service says so too (403), and then the page stops trying.
   async function probeUpload() {
     const h = F.hello, e = F.entry;
-    if (F.noProbe || F.legacy || !F.session || !h || h.fwk !== 'probe' || !h.build || !e || !(env.probeBuilds || []).includes(h.build)) return;
+    if (env.shareOff() || F.noProbe || F.legacy || !F.session || !h || h.fwk !== 'probe' || !h.build || !e || !(env.probeBuilds || []).includes(h.build)) return;
     if (!F.raw || F.raw.src !== 'probe') return;
     const hash = await env.sha256(JSON.stringify(fpCanonical(e.body.record))), rec = hash.slice(0, 16);
     const events = G.events().map(x => Object.assign({}, x, {rec}));
@@ -226,24 +350,14 @@ function makeFingerprint(env) {
     if (r && r.rejected) F.noProbe = true;
   }
 
-  // "Delete this setup's record", by the stored key, at once; a delete the service did not take is retried on load.
-  async function deleteRecords(only) {
-    const all = sessions(), list = all.filter(s => !only || s.del), left = all.filter(s => !list.includes(s));
-    for (const s of list) {
-      if (!(await call('DELETE', '/v1/identify/' + encodeURIComponent(s.id), null, s.key))) left.push(Object.assign({}, s, {del: true}));
-    }
-    write(SESSIONS_KEY, left);
-    const failed = left.filter(s => s.del).length, gone = list.length - failed;
-    return (gone ? (gone === 1 ? t('deleted') : t('deleted.many', {n: gone})) : '') +
-      (failed ? ' ' + t('delete.failed', {n: failed}) : '');
-  }
+  const {deleteRecords, heldSession, addSession, shareChanged, endUnshared} = sessionRows({env, flow: F, queue: Q, sessions, call, say: t, keep: list => write(SESSIONS_KEY, list)});
   async function deleteNow() {
     if (F.identify) F.identify.deleted = true;
     running(false);
     F.session = null;
     F.starting = null;
     for (const e of await Q.all()) await Q.del(e.client_id);   // what was never delivered is not sent
-    const said = await deleteRecords(false);
+    const said = await deleteRecords();
     $('fpDelete').hidden = true;
     $('fpContribute').innerHTML = '';
     env.notice(said || t('delete.nothing'));
@@ -281,12 +395,13 @@ function makeFingerprint(env) {
   }
   function begin() {
     if (!B() || !identifying()) return false;
+    if (sessions().some(temporary)) deleteRecords(true);
     const lr = B().loadLibrary(env.lib);
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], trace: [], given: [], answered: {}, struck: [], findingWaits: 0, cause: PHOTO_CAUSES[0], carry: F.raw ? {raw: F.raw, answered: loop.answered, struck: loop.struck} : loop.carry});
-    Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
+    env.clearTimeout(loop.timer); Object.assign(loop, {told: {probe: [], attempts: []}, pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], trace: [], given: [], answered: {}, struck: [], findingWaits: 0, cause: PHOTO_CAUSES[0], carry: F.raw ? {raw: F.raw, answered: loop.answered, struck: loop.struck} : loop.carry});
+    Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionsMissing: [], session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
     Listen.reset();
     F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
     F.t.detect0 = now();
@@ -308,7 +423,7 @@ function makeFingerprint(env) {
     if (!F.active) return;
     env.log('[no fingerprint ' + section + ' from the board]');
     if (!F.raw) { if (F.tried.length < SILICON_TRIES) collect(section); else readDown(); return; }   // only silicon is asked before a record: a restart or a USB re-enumeration is asked again, then said
-    F.sectionMissing = true;
+    F.sectionsMissing.push(section);
     F.want = null;
     collected();
   }
@@ -325,7 +440,7 @@ function makeFingerprint(env) {
     onHello({fwk: p.record.src});   // a probe or panel from before `hello` names itself in its record (no build)
     if (!F.active && F.raw) return;
     F.raw = merged(JSON.parse(line.slice(line.indexOf('{'))));
-    if (!F.active) return;
+    if (onlyLate(F) || !F.active) return;
     env.clearTimeout(F.timer);
     F.want = null;
     collected();
@@ -341,7 +456,7 @@ function makeFingerprint(env) {
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
   const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines}), Touch = makeTouchWatch(env, () => loop.step, () => renderStep());
-  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, struck: [], said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
+  const loop = {told: {probe: [], attempts: []}, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, struck: [], said: [], trace: [], given: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', display_id: 'tid', xpt2046: 'xpt2046', touch: 'touch'};
@@ -374,6 +489,7 @@ function makeFingerprint(env) {
   function stepLine(step, line) {
     if (step.after) step.seen.push(line);
     Touch.note(step, line);
+    if (line.t === 'answer') step.missed = line.value === null && /timed out/.test(String(line.note));
     if (askedAQuestion(line)) { step.asking = line; renderStep(); return; }
     const command = step.commands[step.at] || '';
     const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
@@ -382,17 +498,18 @@ function makeFingerprint(env) {
 
   async function nextCandidate(extra) {
     if (!identifying() || !F.session) return;
-    const sent = takeSent(loop);
-    if (!extra) { env.waiting(false); stepCard('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); }
+    const sent = takeSent(loop), told = repeated(loop, sent, env);
+    if (!extra) { env.waiting(false); if (loop.onStep) controlsOff($, loop); else stepCard('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); }
     const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
-      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch', 'step_touch_issue', 'step_display_id']}, share: true, probe: sent.probe.length ? sent.probe : null,
-               attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true));
+      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch', 'step_touch_issue', 'step_display_id']}, share: !env.shareOff(), probe: told.probe.length ? told.probe : null,
+               attempts: told.attempts.length ? told.attempts : null, stay: true}), F.session.key, true));
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
       loop.pending.unshift(...sent.attempts);
       if (!extra) loopDown(reply ? 'HTTP ' + reply.rejected : null);
       return;
     }
+    loop.told.probe.push(...sent.probe); loop.told.attempts.push(...sent.attempts);
     if (!answerWordsOnly(reply)) { if (!extra) loopDown(t('page.service.noline')); return; }   // @req SEC-33 - none of such an answer is offered or sent
     if (reply.ai_reason === 'failed') svcNote(null, 'svc.ai.failed');   // @req WEB-75 - beside the card, never on it (DEC-141); the search goes on
     if (!extra) renderCandidate(reply);
@@ -406,7 +523,7 @@ function makeFingerprint(env) {
   }
   // Back on a run's card is Stop: nothing more is driven, drawn or sent for this run.
   function stop() {
-    env.clearTimeout(loop.timer); Touch.clear(); env.clearTimeout(F.timer); env.left(0); loop.step = null; Object.assign(F, {active: false, halted: true});
+    env.clearTimeout(loop.timer); Touch.clear(); env.clearTimeout(F.timer); env.clearTimeout(loop.hold); loop.asked = 0; env.left(0); loop.step = null; Object.assign(F, {active: false, halted: true});
     if (trial.job) stopTest(); running(false); env.waiting(false);
     Listen.stop();
   }
@@ -415,7 +532,7 @@ function makeFingerprint(env) {
 
   // The one definition of a passed probe (DEC-130): whole record taken, hello answered, and the API's `confirm` step; anything else gets no install.
   // @req WEB-34 - an imported configuration has no `confirm` step, so it needs the probe's half alone.
-  const probeRecordWhole = () => !!(F.session && F.hello && F.raw && !F.sectionMissing);
+  const probeRecordWhole = () => !!(F.session && F.hello && F.raw && !F.sectionsMissing.length);
   const probePassed = (candidate, step) => probeRecordWhole() && !!candidate && step.kind === 'confirm' && !!(step.line || candidate.line);
 
   // @req WEB-73 - the card comes first on an e-paper shortlist, then the reply is drawn as it always was.
@@ -436,14 +553,14 @@ function makeFingerprint(env) {
     const offer = offerParts(passed, probeStep, step, tx, env.panelBeside, candidate);
     stepCard('offer', '<div id="fpLoop" data-board="' + esc(candidate.board) + '">' + offer.body + '</div>', Object.assign({head: heading(candidate)}, offer.slots));
     wireWays();
-    if (passed) $('fpUse').onclick = () => { const line = touchLine(String(step.line || candidate.line), touchPassedOf(candidate.board)); loop.installed = {line, board: candidate.board}; F.passedLine = {board: candidate.board, line}; use(candidate.board, 'accepted', line); };
+    if (passed) $('fpUse').onclick = () => { const line = touchLine(String(step.line || candidate.line), touchPassedOf(candidate.board)); loop.installed = {line, board: candidate.board}; F.passedLine = env.installsAs(candidate.board, line); use(candidate.board, 'accepted', F.passedLine.line); };   // @req WEB-118 - a twin passed as the board it installs
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
   }
 
   // No board the service can offer or test: said as that, with the list, the probe again, and the import behind Details; @req WEB-78 a failed colour test says why.
   function notFound(step) {
     env.waiting(false); const failed = step.failed === 'colour';
-    stepCard('none', failed ? '<div id="fpColourFailed" role="alert"><p>' + tx('test.colours') + '</p></div>' : notFoundHtml(importForm(), tx), failed ? {head: tx('colours.failed.head'), primary: button('fpRun', 'not.run'), secondary: button('fpPicker', 'notrec.choose', 'btn ghost')} : {primary: button('fpPicker', 'notrec.choose'), secondary: button('fpRun', 'not.run', 'btn ghost')});
+    stepCard('none', failed ? '<div id="fpColourFailed" role="alert"><p>' + tx('test.colours') + '</p></div>' : notFoundHtml(importForm(), tx, env.shareOff()), failed ? {head: tx('colours.failed.head'), primary: button('fpRun', 'not.run'), secondary: button('fpPicker', 'notrec.choose', 'btn ghost')} : {primary: button('fpPicker', 'notrec.choose'), secondary: button('fpRun', 'not.run', 'btn ghost')});
     wireWays();
   }
 
@@ -472,8 +589,8 @@ function makeFingerprint(env) {
     if (step.at >= step.commands.length) {
       loop.step = null;
       if (step.after) { step.after(step.seen); return; }
-      loop.lines.push({t: 'sent', kind: step.kind, commands: step.commands});
-      nextCandidate();
+      const goOn = () => { loop.lines.push({t: 'sent', kind: step.kind, commands: step.commands}); nextCandidate(); };
+      if (step.missed) missedCard(env, {draw: stepCard, tx, button, running}, () => runStep(step), goOn); else goOn();
       return;
     }
     const command = step.commands[step.at], hold = command.startsWith('touch ') ? TOUCH_MS : Number((new RegExp('hold=(\\d+)').exec(command) || [])[1]) || 0;
@@ -488,7 +605,13 @@ function makeFingerprint(env) {
   // A probe step: the probing card while it works, the question's own card while the probe asks; the touch test is its own card.
   function renderStep() {
     const step = loop.step, asked = step.asking, question = stepQuestion(step, t), asking = !!asked && !!question, beside = !step.after && !!loop.current;
+    if (!asking && loop.asked && step.kind !== 'touch') {
+      answersOff($, loop, true); env.waiting(false);
+      if (!loop.hold) loop.hold = env.setTimeout(() => { loop.asked = 0; loop.hold = null; if (loop.step) renderStep(); }, ANSWERED_HOLD_MS);
+      return;
+    }
     stepCard(...stepView(step, asking && questionParts(question, step.unsure, tx, esc, answerTag(asked).length), beside && esc(loop.current.board), tx, button));
+    loop.onStep = true; loop.asked = asking ? question.options.length : 0; answersOff($, loop, false);
     // Not this stops the step where it is: no `sent` line, and a record still in flight goes with the next request.
     if ($('fpNo')) $('fpNo').onclick = () => { env.clearTimeout(loop.timer); env.left(0); loop.step = null; attempt('cancelled', 'user', [], loop.current.line); nextCandidate(); };
     env.waiting(asking && !step.unsure);
@@ -520,15 +643,14 @@ function makeFingerprint(env) {
   const touchDone = board => !!(loop.answered.touch === 'no' || (loop.touch && loop.touch.board === board && ['passed', 'none'].includes(loop.touch.verdict)));
   // SRV-61: confirmed only on a kept screen verdict and a touch verdict (a passed test or the owner's no); an untestable or skipped one never counts.
   const verified = () => !!F.confirm && F.confirm.state === 'kept' && F.confirm.method !== 'skipped' && (F.confirm.touched || touchDone(confirmed().board));
-  // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next, no verdict stays unknown.
+  // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, a rejected screen goes on to the next one.
+  // @req WEB-75 - a check nobody finished (none asked, timed out, restarted) is recorded but decides nothing: the installed board stays on the card.
   function installed(message) {
     if (!loop.installed || !identifying() || !F.session) return Promise.resolve();
-    const {line, board} = loop.installed, kept = !!message && message.state === 'kept' && message.input !== 'skipped';
-    loop.installed = null;
-    if (kept) attempt('kept', null, message.input === 'touch' || touchPassedOf(board) ? [{kind: 'touch.answering', value: true, origin: 'measured'}] : [], line);
-    else if (message && message.state === 'reverted') attempt('reverted', ['timeout', 'misses', 'digits', 'restarted', 'user'].includes(message.reason) ? message.reason : null, [], line);
-    else attempt('unknown', message && message.state === 'kept' ? 'user' : null, [], line);
-    return nextCandidate(kept);
+    const {line, board} = loop.installed, said = installVerdict(message, touchPassedOf(board));
+    if (said.over) loop.installed = null;   // undecided: the retry's verdict is this line's too
+    attempt(said.result, said.cause, said.facts, line);
+    return nextCandidate(!said.rejected);
   }
 
   // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
@@ -606,6 +728,7 @@ function makeFingerprint(env) {
   function use(id, how, line) {
     F.choice = {board: id, how, variant: null};
     confEvent();
+    env.waiting(false);   // the offer was answered; the next question says so itself
     mark('flash0');
     const b = env.boards.find(x => x.id === id && (x.status === 'ready' || x.status === 'builtin'));
     if (b && line && env.useLine) { env.useLine(b, line); return; }
@@ -662,7 +785,7 @@ function makeFingerprint(env) {
     if (!F.confirm || F.confirm.state !== 'asking') return;
     if (confirmOverdue(F.confirm, now())) F.confirm.state = 'overdue';
     renderConfirm();
-    if (F.confirm.state === 'overdue') return;
+    if (F.confirm.state === 'overdue') { env.stoppable(true); return; }   // @req WEB-75 - Ask again and Stop
     env.setTimeout(countdown, 1000);
   }
   function renderConfirm() {
@@ -674,7 +797,7 @@ function makeFingerprint(env) {
   const orient = makeOrient({flow: F, environment: env, $, tx, translate: t, loop, redraw: () => renderConfirm(), failed: text => screenFailed(text)});   // @req WEB-91
   // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
   async function glassSaid(message) {
-    env.clearTimeout(F.confirmTimer);
+    env.clearTimeout(F.confirmTimer); env.stoppable(false);
     F.confirm.state = message ? message.state : 'none';
     F.confirm.method = message ? METHOD[message.input] || null : 'unverifiable';
     F.confirm.touched = !!message && message.state === 'kept' && message.input === 'touch';
@@ -686,12 +809,12 @@ function makeFingerprint(env) {
     $('fpConfirm').innerHTML = confirmNoticeHtml(message, F.confirm.method, !verified(), tx);
     await attempted;   // the attempt reaches the service before the outcome that rests on it
     const next = F.confirm.method === 'skipped' ? skipProof : proofStep;
-    if (env.wifiStep) env.wifiStep(next); else next();   // Wi-Fi is its own optional step; the proof follows it
+    if (env.wifiStep) env.wifiStep(next, !!message); else next();   // Wi-Fi is its own optional step; the proof follows it
   }
   function screenReverted(message) {
     const unreached = (Array.isArray(message.unreached) ? message.unreached : []).map(corner => t('corner.' + corner)).join(', ');
     $('fpConfirm').innerHTML = '';
-    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : '') + paperCheck(F.confirm, t), true);
+    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : '') + paperCheck(F.confirm, t), true, message);
   }
   // --- the panel's report of a verdict (HW-72): posted unless the box is ticked, then acknowledged ----------------
   // A report to post: well formed, not posted yet, and sharing on.
@@ -729,8 +852,7 @@ function makeFingerprint(env) {
     F.t.flash1 = F.t.screen0 = F.t.screen1 = now();
     F.proof = {url: null};
     $('fpCheck').dataset.state = 'done'; if (env.enter) env.enter('check');
-    renderContribute();
-    offerHelp();
+    ended();
   }
 
   // The person skipped the check on the glass: no second one is asked, and the outcome says skipped.
@@ -792,17 +914,17 @@ function makeFingerprint(env) {
       F.outcome = Object.assign({}, F.outcome, how === 'digits' ? {proof: 'digits', digits: typed} : {proof: 'skipped'});
       await report('outcome');
     } else if (identifying() && F.session) await probeUpload();   // a scan is the service's to record; the log is still ours
-    renderContribute();
-    offerHelp();
+    await ended();
   }
+  async function ended() { await endUnshared(); if (F.identify) F.identify.ended = true; renderContribute(); offerHelp(); }
   // @req WEB-37 - Get help once the screen check ends, kept or failed: a support link to post in the Home Assistant community.
-  function offerHelp() { env.finished(); if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
+  function offerHelp() { env.finished(!!F.confirm && F.confirm.state === 'kept'); if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
 
-  async function screenFailed(text, offerAnyway) {
+  async function screenFailed(text, offerAnyway, verdict) {
     F.t.screen1 = now();
     G.event({t: 'qr', out: 'fail', ms: ms()});
     $('fpProof').innerHTML = '<div class="notice warn"><strong>' + tx('fail.head') + '</strong> ' + esc(text) + '</div>';
-    env.troubleshoot(offerAnyway);
+    env.troubleshoot(offerAnyway, timedOutSaid(verdict, t));
     // The service refuses an outcome without the board tried and how it was chosen; a first failure has no outcome yet.
     F.outcome = Object.assign({confirmed: confirmed()}, F.outcome, {success: false, failed_stage: 'screen'});
     if (identifying() && F.session) await report('outcome');
@@ -851,6 +973,7 @@ function makeFingerprint(env) {
     form.append('meta', JSON.stringify(compact({maker: m.maker, model: m.model, shop_url: m.shop_url, licence: m.licence})));
     if (photo) form.append('photo', photo, photo.name || 'photo');
     const r = await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/contribution', form, F.session.key);
+    if (r) heldSession({given: true});
     $('fpContribute').innerHTML = '<p class="after" style="display:block">' + tx(r ? 'contrib.sent' : 'contrib.failed') + '</p>';
   }
   // --- a chosen board's install starts with the probe (DEC-136, WEB-24) -------------------------------------------
@@ -1000,7 +1123,7 @@ function makeFingerprint(env) {
     if (F.session) return true;
     const answer = F.pick ? {session: F.pick} : await call('POST', '/v1/setups', {client: payloadClient(), share: !env.shareOff(), claimed_board: job.board}, null, true);   // @req WEB-98
     if (!answer || answer.rejected || !answer.session || !answer.session.id) return false;
-    write(SESSIONS_KEY, sessions().concat([compact({id: answer.session.id, key: answer.session.key, token: answer.session.delete_token, at: new Date().toISOString()})]));
+    addSession(answer.session, answer.session.key);
     F.identify = {at: new Date().toISOString()};
     F.session = {id: answer.session.id, key: answer.session.key};
     $('fpDelete').hidden = false;
@@ -1034,10 +1157,10 @@ function makeFingerprint(env) {
     $('fpDelete').textContent = t('delete');
     $('fpDelete').hidden = true;
     $('fpDelete').onclick = () => deleteNow();
-    if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
+    if (sessions().some(held => !held.del && temporary(held))) deleteRecords('unshared').then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
@@ -1126,7 +1249,8 @@ function makeWifiCard(environment) {
     if (!ssid) { card.phase = 'failed'; card.why = say('wifi.state.missing'); drawStatus(); return; }
     card.phase = 'sending';
     drawStatus();
-    environment.send('setup ssid=' + environment.encode(ssid) + (password ? ' pass=' + environment.encode(password) : ''));
+    environment.send('setup ssid=' + environment.encode(ssid) + (password ? ' pass=' + environment.encode(password) : '') +
+      (environment.address() ? ' mac=' + environment.address() : ''));   // @req WEB-115 - a board swapped before this step refuses another board's network
     $('wifiPass').value = '';
     const attempt = ++card.sends;
     environment.setTimeout(() => { if (attempt === card.sends) fail(say('wifi.state.noanswer')); }, 20000);
@@ -1140,7 +1264,7 @@ function makeWifiCard(environment) {
   // The panel's answer to the setup line: stored (it restarts and announces itself next), or refused with its reason.
   function result(message) {
     if (card.phase !== 'sending') return false;
-    if (message.stored === true) { card.phase = 'stored'; card.board = 'saved'; drawStatus(); environment.setTimeout(finish, 15000); } else fail(message.err || message.note || '');
+    if (message.stored === true) { card.phase = 'stored'; card.board = 'saved'; drawStatus(); environment.setTimeout(finish, 15000); } else fail(message.err === 'wrong board' ? say('wifi.state.other') : message.err || message.note || '');
     return true;
   }
   // The panel's own `wifi` flag is stored credentials; credentials the page did not send are named as already there.
@@ -1179,7 +1303,9 @@ function makeWifiCard(environment) {
     environment.asks(true);
     environment.send('wifi scan');
   }
-  return {reset, step, submit, result, announced, heard, phase: () => card.phase};
+  // @req WEB-116 - the step's card closes as it is answered: what became of the network, for the cards after it.
+  const said = () => card.phase === 'stored' ? say('wifi.board.saved') : card.phase !== 'skipped' ? '' : say(card.board === 'had' ? 'wifi.board.had' : 'wifi.offline');
+  return {reset, step, submit, result, announced, heard, phase: () => card.phase, said};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
@@ -1204,7 +1330,7 @@ function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds, orient, ag
     return;
   }
   const shape = confirm.orient ? orientCardHtml(tx) : confirmCardHtml(confirm, tx, escapeHtml);
-  if (box.dataset.shape !== shape) {
+  if (box.dataset.shape !== shape || !$('fpConfirmHead')) {   // a notice or nothing may stand where the question was
     box.dataset.shape = shape;
     box.innerHTML = '<p id="fpConfirmHead"></p>' + shape;
     if (confirm.orient) { orient.wire(); $('fpConfirmHead').innerHTML = confirmHeadHtml(confirm, seconds, tx); return; }
@@ -2053,7 +2179,7 @@ function proofFields(given, outcome) {
 }
 // @req SRV-97 A firmware that said hello with a build hash declares a board; the service lets a host or QEMU marker outrank it.
 const declaredBody = (body, hello) => Object.assign(body, hello && hello.hashed ? {record_origin: 'board'} : {});
-const evidenceOf = body => ({fingerprint: body.record, record_origin: body.record_origin});
+const evidenceOf = (body, unshared) => Object.assign({fingerprint: body.record, record_origin: body.record_origin}, unshared ? {share: false} : {});
 // The device's fwk and build, only in their typed shapes, read when the gate opens: a hello after the report still counts.
 function deviceExtras(raw, hello) {
   const record = raw || {}, said = hello || {}, out = {}, fwk = said.fwk || record.fwk, build = String(said.build || record.build || '');
@@ -2062,8 +2188,8 @@ function deviceExtras(raw, hello) {
   return out;
 }
 // No board the service can offer or test: said as that, with the import behind Details.
-function notFoundHtml(form, tx) {
-  return '<div id="fpNotFound"><p>' + tx('loop.notfound') + '</p><details id="fpImport"><summary>' + tx('cards.details') + '</summary><p>' + tx('not.import') + '</p>' + form + '</details></div>';
+function notFoundHtml(form, tx, unshared) {
+  return '<div id="fpNotFound"><p>' + tx(unshared ? 'loop.notfound.unshared' : 'loop.notfound') + '</p><details id="fpImport"><summary>' + tx('cards.details') + '</summary><p>' + tx('not.import') + '</p>' + form + '</details></div>';
 }
 // @req WEB-100 - the touch card's body: the four squares as a small screen, how many are done and where the green one is, then only the hints that apply.
 const TOUCH_MARKS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'], TOUCH_STALL_MS = 10000;
@@ -2140,13 +2266,13 @@ function httpsHost(url) {
   return found ? found[1] : null;
 }
 function findingOf(reply) { return reply.finding && FINDING_BLOCKED.includes(reply.finding.blocked) ? reply.finding : null; }
-function notRecognisedHtml(reply, tx, escapeHtml) {
+function notRecognisedHtml(reply, tx, escapeHtml, unshared) {
   const finding = findingOf(reply), host = finding && httpsHost(finding.url);
   const looks = !finding ? '' : finding.name ? tx('notrec.looks', {name: (finding.maker && !finding.name.includes(finding.maker.split(' ')[0]) ? finding.maker + ' ' : '') + finding.name})
     : finding.maker ? tx('notrec.looks.maker', {maker: finding.maker}) : tx('notrec.looks.unnamed');
   const body = finding
     ? '<p id="fpFinding">' + looks + (host ? ' · <a id="fpFindingSource" href="' + escapeHtml(finding.url) + '" target="_blank" rel="noopener">' + escapeHtml(host) + '</a>' : '') + '</p>' +
-      '<p class="hint">' + tx('notrec.blocked.' + finding.blocked) + '</p>'
+      '<p class="hint">' + tx('notrec.blocked.' + finding.blocked + (unshared ? '.unshared' : '')) + '</p>'
     : '<p class="hint">' + tx('notrec.why') + '</p>' + (reply.ai === 'pending' ? '<p class="fpwait" id="fpLooking">' + tx('notrec.looking') + '</p>' : '');
   return '<div id="fpNotRecognised">' + body + '<details id="fpTellMore"><summary>' + tx('notrec.tell') + '</summary><p class="hint" id="fpHave"></p>' +
     '<p><input id="fpTell" maxlength="500" autocomplete="off" placeholder="' + tx('notrec.tell.ph') + '"> <button class="mini" id="fpTellSend">' + tx('notrec.tell.send') + '</button></p>' +
@@ -2156,7 +2282,7 @@ function notRecognisedHtml(reply, tx, escapeHtml) {
 async function showNotRecognised(reply, card) {
   const {$, environment, translate, session} = card, at = '/v1/setups/' + encodeURIComponent(session.id), helps = !!(environment.setup && environment.setup.showHelp);
   const asks = !!(environment.setup && environment.setup.askSupport);
-  card.show(notRecognisedHtml(reply, card.tx, card.escapeHtml), {head: card.tx(findingOf(reply) ? 'notrec.found' : 'notrec.head'),
+  card.show(notRecognisedHtml(reply, card.tx, card.escapeHtml, environment.shareOff()), {head: card.tx(findingOf(reply) ? 'notrec.found' : 'notrec.head'),
     primary: asks ? '<button class="btn" id="fpAskSupport">' + card.tx('notrec.support') + '</button>' : '',
     secondary: helps ? '<button class="btn ghost" id="fpAskHelp">' + card.tx('notrec.help') + '</button>' : ''});
   // @req WEB-70 - the support request fills the primary slot, for this probed session.
@@ -2209,14 +2335,21 @@ function stepQuestion(step, translate) {
   return {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
 }
 // @req WEB-83 - a candidate the probe cannot draw on says it was not tested, not that it failed.
+function notPassedWhy(probeStep, drawn, step) {
+  if (probeStep) return 'loop.needs.probe';
+  if (!drawn) return 'loop.notdrawn';
+  return step.kind === 'untested' ? 'loop.unfinished' : 'loop.notpassed';
+}
 // The install button only for a passed probe; else the reason, with the probe again when the step needs it, and Not this one.
 // @req WEB-39 - with the panel already beside the probe the press writes only the settings, and the line before it says so.
 function offerParts(passed, probeStep, step, tx, panelBeside, candidate) {
-  const beside = !!panelBeside && panelBeside(), no = '<button class="btn' + (passed || probeStep ? ' ghost' : '') + '" id="fpNo">' + tx('loop.no') + '</button>';
-  const hint = passed ? [step.note === 'epaper_untested' ? tx('loop.epaper') : '', beside ? tx('loop.apply.note') : ''].filter(Boolean).join(' ') : probeStep ? tx('loop.needs.probe') : tx(candidate && candidate.probe_draws === false ? 'loop.notdrawn' : 'loop.notpassed');
+  const drawn = !candidate || candidate.probe_draws !== false;   // a bus the probe cannot draw on fails every run alike
+  const again = probeStep || (drawn && step.kind === 'untested');   // a test nobody finished is offered once more, never a dead end
+  const beside = !!panelBeside && panelBeside(), no = '<button class="btn' + (passed || again ? ' ghost' : '') + '" id="fpNo">' + tx('loop.no') + '</button>';
+  const hint = passed ? [step.note === 'epaper_untested' ? tx('loop.epaper') : '', beside ? tx('loop.apply.note') : ''].filter(Boolean).join(' ') : tx(notPassedWhy(probeStep, drawn, step));
   return {body: hint ? '<p class="hint"' + (passed ? '' : ' id="fpNotPassed"') + '>' + hint + '</p>' : '',
     slots: passed ? {primary: '<button class="btn" id="fpUse">' + tx(beside ? 'loop.apply' : 'loop.install') + '</button>', secondary: no}
-      : probeStep ? {primary: '<button class="btn" id="fpRun">' + tx('not.run') + '</button>', secondary: no} : {primary: no}};
+      : again ? {primary: '<button class="btn" id="fpRun">' + tx('not.run') + '</button>', secondary: no} : {primary: no}};
 }
 // The service unknown, unreachable, or refused by the browser; once checked, a way to check again.
 function serviceDownHtml(api, state, tx) {
@@ -2448,12 +2581,12 @@ async function fetchedFiles(flasher, planned) {
   return planned;
 }
 
-// The owner has confirmed this port and chip in this run (`flasher.run`, the page's, emptied when a run starts), or says so now.
+// The owner has confirmed this port, chip and board in this run (`flasher.run`, the page's, emptied when a run starts), or says so now.
 async function ownerConfirmed(flasher, picked) {
-  const run = flasher.run || {};
-  if (run.port === flasher.port && run.chip === picked.chip) return true;
+  const run = flasher.run || {}, address = flasher.evidence.mac();
+  if (run.port === flasher.port && run.chip === picked.chip && run.address === address) return true;
   if (!(await flasher.confirm(picked))) return false;
-  Object.assign(run, {port: flasher.port, chip: picked.chip});
+  Object.assign(run, {port: flasher.port, chip: picked.chip, address});
   return true;
 }
 
@@ -2588,7 +2721,7 @@ async function writeImage(flasher, loader, fileArray, picked, note, eraseAll) {
   } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0, tabHidden: tabWasHidden(flasher, since)});
   } finally { stopTicking(); }
   if (flasher.run) delete flasher.run.parts;
-  try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
+  await hardReset(flasher, loader);
 }
 
 // The chip handed to the page's own state the moment the loader names it, as `sawMac` hands back the MAC: without it a run
@@ -2614,10 +2747,28 @@ async function mainNamingUnknownChip(loader) {
 
 // One ROM-loader session at `baud`: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
 // yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main(), readFlashId() and readFlash() touch RAM and read only (WEB-79: a copy; WEB-102: the evidence).
-async function romSession(flasher, choose, baud, slower) {
+function romLoader(flasher) {
   const transport = new flasher.esptool.Transport(flasher.port);
-  const loader = new flasher.esptool.ESPLoader({transport, baudrate: ROM_BAUD,
-    terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}});
+  return {transport, loader: new flasher.esptool.ESPLoader({transport, baudrate: ROM_BAUD, terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}})};
+}
+async function hardReset(flasher, loader) {
+  if (flasher.restarting) flasher.restarting();   // native USB leaves the port now, and that is no unplugging
+  try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the restart from the ROM loader failed: ' + ((error && error.message) || error)); }
+}
+const letGo = async (flasher, transport) => { try { await Promise.race([transport.disconnect(), flasher.wait(RESET_WAIT_MS)]); } catch (closed) { /* already closed */ } };
+
+// @req WEB-115 - the address of the board now on the port, read and nothing else; null where the ROM loader gives none. The board then restarts.
+async function boardAddress(flasher) {
+  const {transport, loader} = romLoader(flasher);
+  try {
+    await bounded(flasher, 'connect', mainNamingUnknownChip(loader), CONNECT_MS);
+    return (await bounded(flasher, 'connect', loader.chip.readMac(loader), STEP_MS)) || null;
+  } catch (unread) { flasher.log('the board\'s address was not read: ' + ((unread && unread.message) || unread)); return null;
+  } finally { await hardReset(flasher, loader); await letGo(flasher, transport); }
+}
+
+async function romSession(flasher, choose, baud, slower) {
+  const {transport, loader} = romLoader(flasher);
   const note = slower ? ' · ' + flasher.say('flash.slower', {baud: ROM_BAUD}) : '';
   let raised = false;
   try {
@@ -2655,7 +2806,7 @@ async function romSession(flasher, choose, baud, slower) {
   } catch (error) {
     throw raised ? Object.assign(error, {afterBaudChange: true}) : error;
   } finally {
-    try { await Promise.race([transport.disconnect(), flasher.wait(RESET_WAIT_MS)]); } catch (closed) { /* already closed */ }
+    await letGo(flasher, transport);
   }
 }
 
@@ -2703,6 +2854,7 @@ const classMatches = (flash, stated) => ({matched: !!(flash.mb && stated && stat
 async function boardFlash(flasher) {
   return romFlash(flasher, (chip, flash, psram, revision) => {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
+    if (flasher.sameBoard && !flasher.sameBoard()) return {build: null, otherBoard: true};   // @req WEB-115 - the test that let this write skip the pictures was another board's
     const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0], revision)
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip && revisionFits(candidate, revision)) || null;
     if (!build) return {build, ...((flasher.classes || flasher.builds || []).some(candidate => candidate.chipFamily === chip) && flash.mb ? {why: flasher.say('flash.toosmall', {mb: flash.mb})} : {})};   // a chip the panel is built for, no image that fits its flash

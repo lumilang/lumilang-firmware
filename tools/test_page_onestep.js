@@ -96,7 +96,7 @@ module.exports = async function oneStepScenarios({check, scenario}) {
         const progress = page.$('progress');
         check(stateOf(page) === 'waiting' && page.$('progStatus').textContent === said && page.$('progPct').textContent === '' && page.$('unplug').hidden === true && !startShown(page),
               language + ' ' + name + ': waiting, "' + said + '", no percent, no note, no Start: ' + stateOf(page) + ' / ' + page.$('progStatus').textContent);
-        check(['identifyWhy', 'installWhy', 'updateWhy'].every(id => page.$(id).hidden === true), language + ' ' + name + ': no working reason beside the question');
+        check(['identifyWhy', 'installWhy', 'updateWhy'].every(id => !page.shows(id) || page.$(id).hidden === true), language + ' ' + name + ': no working reason beside the question');
       }
     }
     const idle = await detectPage({probe: {mode: 'boot-report', fp: BOARD}});

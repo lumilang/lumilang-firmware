@@ -5,6 +5,7 @@
 
 'use strict';
 const {loadSettled, fpSession, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
+const {pressSend} = require('./pageanswer');
 const {BOARD} = require('./test_page_fp');
 
 const sentSetups = simulator => simulator.sent.filter(line => line.startsWith('setup '));
@@ -16,9 +17,9 @@ await scenario('a setup line goes out in pieces of at most 64 bytes behind a len
     const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS});
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === 'esp32-4848s040c').click();
     await page.install('panel', {chip: 'ESP32-S3'});
-    page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
     page.sim.chunks.length = 0;
     page.sim.lose = lose;
+    page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
     await page.clock.advance(6000);
     return page;
   };
@@ -49,12 +50,12 @@ const probedBus = async (bus, pins, options = {}) => {
   page.$('fleetBody').querySelectorAll('[data-send]')[0].click();
   await page.clock.advance(50);
   if (options.press === false) return page;   // the caller presses itself, to see what the page does before the press
-  page.click('sendCfg');
+  if (page.shows('sendCfg')) page.click('sendCfg');   // a refused record offers no Send
   await page.clock.advance(50);
   return page;
 };
 // @req WEB-57 - a record this page did not write to the board on the port waits for the press: a panel answering with no
-// settings must not start the three seconds, or settings measured on another board go out with nobody having pressed.
+// settings must not start a send, or settings measured on another board go out with nobody having pressed.
 await scenario('a remembered board\u2019s settings wait for the press, however the panel on the port answers (WEB-57)', async function waitsForPress() {
   const page = await probedBus('qspi', {sck: 47, d0: 21, d1: 48, d2: 40, d3: 39, cs: 45, rst: -1, backlight: 1}, {press: false});
   page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
@@ -109,6 +110,8 @@ await scenario('a picked board whose line from the service brings a network or m
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === BOARD_ID).click();
     await page.install('panel', {chip: 'ESP32-S3'});
     page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    await page.clock.advance(50);
+    pressSend(page);
     await page.clock.advance(6000);
     const smuggled = page.sim.written.filter(line => line.includes('theirs') || line.startsWith('setup ') && line.includes(added.trim().split(' ')[0]) && !added.startsWith(' mac='));
     check(smuggled.length === 0 && !page.sim.written.some(line => line.includes('AA:BB:CC')), JSON.stringify(added) + ' reached the board: ' + smuggled);
@@ -132,6 +135,8 @@ await scenario('a service line outside the panel\'s grammar, picked or detected,
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === BOARD_ID).click();
     await page.install('panel', {chip: 'ESP32-S3'});
     page.sim.say({t: 'panel', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
+    await page.clock.advance(50);
+    pressSend(page);
     await page.clock.advance(6000);
     check(sentSetups(page.sim).length === 0 && !page.sim.written.some(line => line.startsWith('setup ')), JSON.stringify(added.slice(0, 20)) + ' picked: no setup line reached the board: ' + sentSetups(page.sim).map(line => line.slice(-40)));
     check(page.screen().includes('no usable setup line') || page.$('flashLog').textContent.includes('no usable setup line'), JSON.stringify(added.slice(0, 20)) + ' picked: said');
@@ -149,19 +154,21 @@ await scenario('a detection answer whose line brings the owner\'s confirm choice
   check(!page.sim.written.some(line => line.includes('confirm=')), 'nothing of it was written');
 });
 
-await scenario('a board record saved before the check whose line brings a network is not sent, and the page says why (SEC-33)', async function savedBeforeCheck() {
-  const saved = {mac: MAC, chip: 'ESP32-S3', preset: true, presetLine: FIXTURE_LINE + ' ssid=theirs pass=secret', board_id: BOARD_ID,
-                 probed_at: '2026-09-01T10:00:00.000Z', config: {width: 480, height: 480}};
-  const page = await loadSettled({seed: [saved], probe: {mode: 'boot-report'}, env: {debug: true}});
-  await page.clock.advance(2000);
-  await page.attach();
-  await page.clock.advance(100);
-  page.$('fleetBody').querySelectorAll('[data-send]')[0].click();
-  await page.clock.advance(50);
-  if (page.$('sendCfg')) page.click('sendCfg');
-  await page.clock.advance(50);
-  check(!page.sim.written.some(line => line.includes('theirs')), 'nothing of it was written: ' + page.sim.written.filter(line => line.includes('theirs')));
-  check(/not the board/.test(page.$('banner').textContent), 'the refusal is said: ' + page.$('banner').textContent);
+await scenario('a board record saved before the check whose line brings a network is not sent, and the page says why in its language (SEC-33, WEB-117)', async function savedBeforeCheck() {
+  for (const [lang, said] of [['en-US', /not the board/], ['de-DE', /ein Wort, das nicht zum Board gehört/]]) {
+    const saved = {mac: MAC, chip: 'ESP32-S3', preset: true, presetLine: FIXTURE_LINE + ' ssid=theirs pass=secret', board_id: BOARD_ID,
+                   probed_at: '2026-09-01T10:00:00.000Z', config: {width: 480, height: 480}};
+    const page = await loadSettled({seed: [saved], probe: {mode: 'boot-report'}, env: {debug: true}, lang});
+    await page.clock.advance(2000);
+    await page.attach();
+    await page.clock.advance(100);
+    page.$('fleetBody').querySelectorAll('[data-send]')[0].click();
+    await page.clock.advance(50);
+    if (page.shows('sendCfg')) page.click('sendCfg');
+    await page.clock.advance(50);
+    check(!page.sim.written.some(line => line.includes('theirs')), 'nothing of it was written: ' + page.sim.written.filter(line => line.includes('theirs')));
+    check(said.test(page.$('banner').textContent), 'the refusal is said: ' + page.$('banner').textContent);
+  }
 });
 
 await scenario('an imported board record whose setup line brings a network is not taken (SEC-33)', async function smuggledImport() {

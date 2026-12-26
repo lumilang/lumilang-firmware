@@ -44,6 +44,7 @@ async function resetRun(options = {}) {
     if (count === 0) { after(sim, 400, press(14)); sim.clock.setTimeout(() => restart(sim), 1500); } else { after(sim, 300, press(12)); after(sim, 4000, closing([12])); }
   }, options);
   await page.clock.advance(3000);
+  if (!page.shows('fpListenDone')) return ['the card left before Done was pressed'];
   const note = page.$('fpListenNote').textContent, pins = page.$('fpListenPins').textContent;
   if (note !== (options.lang === 'de' ? 'Das war RESET, drücke die anderen' : 'That was RESET, press the others')) problems.push('no RESET note: ' + note);
   if (!page.sim.sent.includes('hello') || listens(page) < 2) problems.push('the probe was not asked again: ' + listens(page) + ' listens');

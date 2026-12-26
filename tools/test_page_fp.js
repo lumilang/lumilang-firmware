@@ -11,8 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const {loadPage, loadSettled, detectPage, fpSession, fpFinish, fpAccept, API, BUILD, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {confirmOnGlass, probeSteps, standInImage} = require('./pageharness');
-const {panelDoor, inOrder} = require('./test_page_probefirst');
-const {answerValue} = require('./pageanswer');
+const {panelDoor, inOrder, sendWhenOffered} = require('./test_page_probefirst');
+const {answerValue, pressSend} = require('./pageanswer');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
@@ -82,6 +82,8 @@ async function pickedAndStored(options = {}) {
   await page.install('panel');
   const mac = page.sim.mac;
   page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
+  await page.clock.advance(50);
+  pressSend(page);
   await page.clock.advance(6000);
   page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await page.clock.advance(50);
@@ -312,7 +314,7 @@ scenario('the code field keeps what is typed and its focus while the countdown t
   page.click('fpConfirmGo');
   await page.clock.advance(1);
   check(page.sim.sent.includes('screen confirm 42'), 'and Check sends the two digits: ' + page.sim.sent.slice(-1));
-  const mutant = await typeCodeSlowly(await pickedAndStored({mutate: [['if (box.dataset.shape !== shape) {', 'if (true) {']]}));
+  const mutant = await typeCodeSlowly(await pickedAndStored({mutate: [["if (box.dataset.shape !== shape || !$('fpConfirmHead')) {", 'if (true) {']]}));
   check(mutant.value !== '42', 'mutation: a card redrawn on every tick is caught');
 });
 
@@ -375,6 +377,8 @@ scenario('three wrong codes is not confirmed: try again, or install anyway and t
   await page.clock.advance(4000);   // the install runs again, up to the restart into the trial
   const mac = page.sim.mac;
   page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
+  await page.clock.advance(50);
+  pressSend(page);
   await page.clock.advance(6000);
   page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await page.clock.advance(50);
@@ -563,7 +567,7 @@ scenario('the card of an unverified board names where its pins come from (WEB-29
   await page.clock.advance(60);
   page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
   const card = page.$('boardNote').innerHTML;
-  check(card.includes('Not yet seen on a screen; from <a href="https://github.com/rzeldent/') && card.includes('>github.com</a>.'),
+  check(card.includes('Nobody has seen its screen work yet. Its settings come from <a href="https://github.com/rzeldent/') && card.includes('>github.com</a>.'),
         'a link to the source: ' + card.slice(0, 400));
 });
 
@@ -572,7 +576,7 @@ scenario('a busy service (429) is waited out by its Retry-After; identification 
   check(P.$('fpSvc').textContent.includes('try again in 120 s'), 'said once: ' + P.$('fpSvc').textContent);
   check(inBox(P, 'fpAgain') && P.step().includes('busy'), 'the loop says it waits: ' + P.step().slice(0, 160));
   const n = sent(P).length;
-  await fpAccept(P);
+  P.click('fpPicker');
   await fpFinish(P);
   check(sent(P).length === n, 'nothing is sent before Retry-After has passed: ' + bodies(P));
 });
@@ -825,6 +829,8 @@ async function installJudged(P, verdict) {
   await P.install('panel');
   const mac = P.sim.mac;
   P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
+  await P.clock.advance(50);
+  pressSend(P);
   await P.clock.advance(6000);
   P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await P.clock.advance(50);
@@ -838,10 +844,10 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
   const P = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[0]],
     steps: [{kind: 'confirm', board: 'esp32-4848s040c', line: edited, why: 'GPIO 38 lights the screen; the line drives it'}, Object.assign({}, LAMP)]})});
   check(inBox(P, 'fpUse'), 'the install, without the service’s English reason');
-  await installJudged(P, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''});
+  await installJudged(P, {state: 'reverted', input: 'touch', reason: 'misses', unreached: ['top-left'], back_on: ''});
   check(P.sim.sent.some(l => l.startsWith('setup ') && l.includes('sig=18,17,16,21,38')), 'the service’s line went to the panel: ' + P.sim.sent.filter(l => l.startsWith('setup ')).join(' | '));
   const last = asked(P).slice(-1)[0] || {};
-  check(JSON.stringify(last.attempts) === JSON.stringify([{line: edited, verdict: 'reverted', reason: 'timeout'}]), 'reverted, posted with the line it tested: ' + JSON.stringify(last.attempts));
+  check(JSON.stringify(last.attempts) === JSON.stringify([{line: edited, verdict: 'reverted', reason: 'misses'}]), 'reverted, posted with the line it tested: ' + JSON.stringify(last.attempts));
   const box = P.step();
   check(shows(P, 'nm-epd-420') && box.includes('no longer on the board') && inBox(P, 'fpRun') && !inBox(P, 'fpUse') && probeSaid(P).length === 0,
         'the next one’s lamp step needs the probe, which is said; no install, nothing is sent to a panel: ' + box.slice(0, 260));
@@ -849,7 +855,7 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
 
 // @req WEB-34
 // DEC-130: the detect path installs nothing before the probe passed. Every card the loop shows is checked for its buttons.
-const WAYS_ON = ['fpNo'];
+const WAYS_ON = ['fpNo'], UNFINISHED_WAYS = ['fpRun', 'fpNo'];
 const buttonsOf = page => [...page.step().matchAll(new RegExp('<button[^>]*id="(\\w+)"[^>]*>([^<]*)', 'g'))].map(found => ({id: found[1], label: found[2]}));
 function cardOffers(page, expectInstall, ways, what) {
   const buttons = buttonsOf(page), ids = buttons.map(button => button.id);
@@ -885,9 +891,9 @@ scenario('the loop: a lamp test nobody answered ends untested; no install is off
   const page = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [THREE[2]], steps: [Object.assign({}, LAMP), UNTESTED]})});
   check(inBox(page, 'fpAnswer0'), 'the lamp question waits');
   await page.clock.advance(50001);
-  cardOffers(page, false, WAYS_ON, 'lamp test unanswered');
+  cardOffers(page, false, UNFINISHED_WAYS, 'lamp test unanswered');
   const box = page.step();
-  check(inBox(page, 'fpNotPassed') && box.includes('Not installed: the probe did not pass this candidate') && !box.includes(NOT_PASSED), 'and says, in the page\u2019s words, why: ' + box.slice(0, 300));
+  check(inBox(page, 'fpNotPassed') && box.includes('Not installed: the test was not finished') && !box.includes(NOT_PASSED), 'and says, in the page\u2019s words, why: ' + box.slice(0, 300));
   check(!page.sim.sent.some(line => line.startsWith('setup ')), 'nothing was sent to a panel');
 });
 
@@ -913,14 +919,90 @@ scenario('the loop: no install without a passed probe in any other state, whatev
       return url.endsWith(CANDIDATES) && what === 'an answer with no step' ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {step: undefined})}) : reply;
     };
     const page = await detected(Object.assign({identify: true, svc: withoutStep}, options));
-    cardOffers(page, false, WAYS_ON, what);
+    cardOffers(page, false, what === 'an untested step' ? UNFINISHED_WAYS : WAYS_ON, what);
   }
+});
+
+// @req WEB-75 - a silence never decides: a question the probe gave up on is asked again, and an unfinished screen check keeps the board.
+scenario('the loop: a question that timed out on the board is offered again, and nothing is asked of the service until it is answered', async function missedQuestion() {
+  const steps = probeSteps();
+  let lamps = 0;
+  const silentOnce = (text, sim) => {
+    if (!text.startsWith('lamp white') || lamps++) return steps(text, sim);
+    sim.say({t: 'panel', board: 'map', up: true});
+    sim.say({t: 'answer', id: 'lamp.lit', value: null, note: 'timed out'});
+    sim.say({t: 'lamp', asked: '', white: true});
+    return true;
+  };
+  const page = await detected({identify: true, steps: silentOnce, svc: fpSession.service({candidates: [THREE[2]], steps: [Object.assign({}, LAMP), UNTESTED]})});
+  const requests = asked(page).length;
+  check(inBox(page, 'fpMissed') && inBox(page, 'fpAskAgain') && inBox(page, 'fpAskOn') && !inBox(page, 'fpUse'), 'said, with the question again: ' + page.step().slice(0, 300));
+  await page.clock.advance(60000);
+  check(inBox(page, 'fpAskAgain') && asked(page).length === requests, 'it waits for the person: ' + (asked(page).length - requests) + ' requests');
+  page.click('fpAskAgain');
+  await page.clock.advance(100);
+  check(page.sim.sent.filter(line => line.startsWith('lamp white')).length === 2 && inBox(page, 'fpAnswer0'), 'the lamp command ran again and its question is up');
+});
+
+for (const [what, verdict] of [['that timed out', {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''}], ['the panel never asked', null]]) {
+  scenario('the loop: a screen check ' + what + ' does not move on to another board', async function undecidedScreen() {
+    const P = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[0]]})});
+    await installJudged(P, verdict);
+    check(!P.step().includes('nm-epd-420') && !inBox(P, 'fpRun') && !inBox(P, 'fpNone'), 'the installed board stays: ' + P.step().slice(0, 300));
+    check(verdict === null || (P.$('banner').innerHTML.includes('ran out of time') && P.$('banner').innerHTML.includes('id="againInstall"')), 'the reason and the way to try again: ' + P.$('banner').innerHTML.slice(0, 300));
+  });
+}
+
+scenario('the loop: once the offered install is pressed nothing is said to wait for an answer that no question asks for', async function offerAnswered() {
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2]]})});
+  check(page.$('progStatus').textContent === 'Waiting for your answer', 'the offer waits: ' + page.$('progStatus').textContent);
+  page.click('fpUse');
+  await page.clock.advance(10);
+  check(page.$('progStatus').textContent !== 'Waiting for your answer', 'answered: ' + page.$('progStatus').textContent);
+});
+
+scenario('the loop: while the service is asked after the last answer the card left up takes no second press', async function askingLocked() {
+  const service = fpSession.service({candidates: [THREE[2]], steps: [Object.assign({}, LAMP, {commands: ['lamp white=1 hold=20000']})]});
+  let hang = false;
+  const page = await detected({identify: true, steps: probeSteps(), svc: (url, init) => (hang && url.endsWith(CANDIDATES) ? new Promise(() => {}) : service(url, init))});
+  hang = true;
+  page.click('fpAnswer0');
+  await page.clock.advance(500);
+  check(inBox(page, 'fpAnswer0') && page.$('fpAnswer0').disabled === true && page.$('fpUnsure').disabled === true, 'the answers are off: ' + page.step().slice(0, 200));
+});
+
+scenario('the loop: an answered question stays, its answers off, until the next command takes long', async function answeredHeld() {
+  const steps = probeSteps();
+  const silentScan = (text, sim) => text.startsWith('i2cscan 8') && sim.sent.some(line => line.startsWith('lamp white')) ? true : steps(text, sim);
+  const page = await detected({identify: true, steps: silentScan, svc: fpSession.service({candidates: [THREE[2]], steps: [Object.assign({}, LAMP, {commands: ['lamp white=1 hold=20000', 'i2cscan 8 18']})]})});
+  page.click('fpAnswer0');
+  await page.clock.advance(500);
+  check(inBox(page, 'fpAnswer0') && page.$('fpAnswer0').disabled === true && !inBox(page, 'fpNo'), 'the question stays, not answerable twice');
+  await page.clock.advance(3000);
+  check(!inBox(page, 'fpAnswer0') && inBox(page, 'fpNo'), 'a slow command is said on the testing card: ' + page.step().slice(0, 200));
 });
 
 scenario('the loop: a record with a section the probe never gave is not a passed probe', async function notPassedRecord() {
   const page = await detected({identify: true, fp: Object.assign({}, BOARD, {i2c: undefined}), svc: fpSession.service({candidates: [THREE[2]]}), wait: 60000});
   check(page.sim.sent.includes('fingerprint i2c') && !page.step().includes('Reading'), 'the probe did not answer the last section: ' + page.step().slice(0, 120));
   cardOffers(page, false, WAYS_ON, 'incomplete record');
+});
+scenario('the loop: a section that came after its wait completes the record, and a passed probe is offered', async function lateSection() {
+  const fp = Object.assign({}, BOARD, {pins: undefined});
+  const page = await detected({identify: true, fp, svc: fpSession.service({candidates: [THREE[2]]}), wait: 17000});
+  check(page.sim.sent.includes('fingerprint decay') && !page.sim.sent.includes('fingerprint i2c'), 'the pins were given up and the next section is read: ' + page.sim.sent.join(' | '));
+  fp.pins = BOARD.pins;
+  page.sim.fingerprint('pins');
+  await page.clock.advance(60000);
+  cardOffers(page, true, WAYS_ON, 'the pins came late');
+  for (const lost of ['decay', 'i2c']) {
+    const part = Object.assign({}, BOARD, {pins: undefined, [lost]: undefined});
+    const short = await detected({identify: true, fp: part, svc: fpSession.service({candidates: [THREE[2]]}), wait: 17000});
+    part.pins = BOARD.pins;
+    short.sim.fingerprint('pins');
+    await short.clock.advance(90000);
+    cardOffers(short, false, WAYS_ON, 'the pins came late and ' + lost + ' never');
+  }
 });
 
 scenario('the loop: a board that never said hello and a service that refuses show no install', async function notPassedGateAndService() {
@@ -930,7 +1012,6 @@ scenario('the loop: a board that never said hello and a service that refuses sho
   silent.click('detectOpen');
   silent.click('fpIdentify');
   await silent.clock.advance(2000);
-  await silent.attach();
   await silent.clock.advance(30000);
   check(!buttonsOf(silent).some(button => button.id === 'fpUse') && !asked(silent).length, 'no hello and no record: no install control, nothing asked: ' + silent.step().slice(0, 160));
   for (const status of [503, 429, 403]) {
@@ -1041,8 +1122,6 @@ scenario('Identify: success links the fingerprint, and the glass that kept it en
 
 scenario('Contribute: last and optional; Send stays off until the licence is ticked; multipart with the photo', async function fp4e() {
   const P = await fpSession.oneGo({identify: true, fp: BOARD});
-  P.click('fpScanned');
-  await P.clock.advance(10);
   const box = P.$('fpContribute').innerHTML;
   check(box.includes('Help others with this board (optional)') && box.includes('id="fpContribSkip"'), 'offered, with Skip');
   check(box.includes('No personal data is in the photo or the text. The photo is only used to verify the settings and is deleted afterwards. The text is released under CC0 1.0.') && !box.includes('{'),
@@ -1093,9 +1172,6 @@ scenario('Contribute refuses a shop link that is not https or carries credential
 
 scenario('Identify: no SSID, password, MAC or NVS byte is in any request', async function fp4c() {
   const P = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
-  P.$('fpDigits').value = '47';
-  P.click('fpDigitsGo');
-  await P.clock.advance(50);
   const all = bodies(P) + JSON.stringify(sent(P).map(r => r.headers));
   for (const [what, v] of [['the SSID', SSID], ['the password', PASS], ['the MAC', MAC], ['the MAC without colons', MAC.split(':').join('')],
                            ['the MAC in lower case', MAC.toLowerCase()], ['NVS', 'panelcfg'],
@@ -1168,7 +1244,7 @@ const confirmed = o => JSON.stringify(o.confirmed || null);
 
 scenario('Another way: a board from the full picker is recorded as picked', async function fp7b() {
   const {o} = await outcomeAfter(async P => {
-    P.click('fpPicker');
+    P.click('cardBack');
     P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'dlc35010r').click();
     await P.clock.advance(10);
   });
@@ -1181,6 +1257,8 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
   let seen = null;
   const spy = {FORMATS: {esphome: {}}, importBoard: (text, opts) => { seen = opts; return IMPORTED; }};
   const {P, o} = await outcomeAfter(async P => {
+    P.click('fpNo');   // the import form is on the card for a board not found
+    await P.clock.advance(500);
     P.$('fpImpText').value = PASTED;
     P.click('fpImpGo');
     check(P.$('fpImpOut').innerHTML.includes('Imported GC9A01 240×240'), 'the importer’s board is read: ' + P.$('fpImpOut').innerHTML.slice(0, 120));
@@ -1205,6 +1283,8 @@ async function importWithoutPassedProbe(mutate) {
   const importer = {FORMATS: {esphome: {}}, importBoard: () => IMPORTED};
   const page = await detected({identify: true, fp: Object.assign({}, BOARD, {pins: undefined}), page: {modules: {BoardImport: importer}, mutate}});
   await page.clock.advance(120000);
+  page.click('fpNo');
+  await page.clock.advance(500);
   page.$('fpImpText').value = PASTED;
   page.click('fpImpGo');
   await page.clock.advance(10);
@@ -1238,7 +1318,7 @@ scenario('a service that is down is said once and never stops the flow', async f
   const P = await detected({identify: true, svc: fpSession.service({down: 'later'})});
   check(P.$('fpSvc').textContent.includes('unreachable') && P.$('fpSvc').textContent.includes('Try again once it answers'),
         'healthy at load, refused on identify: said once: ' + P.$('fpSvc').textContent);
-  await fpAccept(P);
+  P.click('fpPicker');
   const proof = await fpFinish(P, null);
   check(proof[1] === '-' && /^\d\d$/.test(proof[2]), 'without the service the page picks the digits: ' + proof.join(' '));
   P.$('fpDigits').value = proof[2];
@@ -1250,7 +1330,7 @@ scenario('a service that is down is said once and never stops the flow', async f
 
 scenario('a panel that cannot draw the check is asked about plainly', async function fp11() {
   const P = await detected({page: {probe: {mode: 'boot-report', fp: BOARD, oldPanel: true}}});
-  await fpAccept(P);
+  P.click('cardBack');
   await fpFinish(P, null);
   check(P.$('fpProof').innerHTML.includes('cannot draw the screen check') && !P.$('fpProof').innerHTML.includes('fpDigits'),
         'no digits are asked for that the panel never showed');
@@ -1326,9 +1406,7 @@ scenario('a slow hello opens the gate when it comes, and the gate closed is said
   await P.clock.advance(60);
   P.click('detectOpen');
   P.click('fpIdentify');
-  await P.clock.advance(2000);
-  await P.attach();
-  await P.clock.advance(5000);
+  await P.clock.advance(7000);
   P.sim.helloSilent = false;
   P.sim.say({t: 'hello', fwk: 'probe', fw: 'x', build: BUILD});
   await P.clock.advance(16000);
@@ -1672,7 +1750,7 @@ scenario('a detected board whose panel the first flash already wrote starts with
   });
   check(page.writes.length === 1 && inBox(page, 'fpUse'), 'one write, the first flash, and the candidate offered: ' + page.writes.length);
   page.click('fpUse');
-  await page.clock.advance(8000);
+  await sendWhenOffered(page);
   const setups = page.sim.sent.filter(line => line.startsWith('setup '));
   check(page.sim.sent.includes('boot panel') && page.writes.length === 1, 'the panel is started, not written again: ' + page.sim.sent.slice(-4).join(' | '));
   check(setups.length === 1 && setups[0].startsWith('setup mac=' + page.sim.mac + ' ' + THREE[2].line), 'and the candidate’s line goes to it: ' + setups.join(' | '));
@@ -1735,9 +1813,10 @@ async function usedBeside(options = {}) {
   await page.clock.advance(1700);
   if (!options.keepIt) page.click('installGo');
   await page.clock.advance(15000);
-  return {page, door, writes: page.writes.length, ordered: inOrder(page.sim.sent, ['boot panel', 'setup mac='])};
+  const wroteAgain = !options.keepIt && /Writing/.test(page.screen());
+  return {page, door, wroteAgain, writes: page.writes.length, ordered: inOrder(page.sim.sent, ['boot panel', 'setup mac='])};
 }
-const usedBesideHolds = run => run.writes === 1 && run.ordered && run.door.cfg === 'stored';
+const usedBesideHolds = run => run.writes === 1 && !run.wroteAgain && run.ordered && run.door.cfg === 'stored';
 
 scenario('after a combined first flash the card says Use this board and the press sends the settings, flashing nothing again (WEB-39, DEC-151)', async function useBoard() {
   const run = await usedBeside();
@@ -1770,7 +1849,7 @@ scenario('a panel that never keeps its settings is sent them three times at most
   page.click('installGo');
   for (let press = 0; press < 5; press++) {
     await page.clock.advance(20000);
-    if (page.$('sendBox').innerHTML.includes('id="sendAgain"')) page.click('sendAgain');
+    for (const id of ['sendAgain', 'sendCfg']) if (page.$('sendBox').innerHTML.includes('id="' + id + '"')) { page.click(id); break; }
   }
   await page.clock.advance(20000);
   const sends = page.sim.sent.filter(line => line.startsWith('setup mac=')).length;
@@ -1831,7 +1910,7 @@ for (const [language, words] of [['en', {send: 'Send the settings of', advanced:
     check(label.startsWith(words.send), 'the send button names the board: ' + label);
     check(primaries.join() === 'sendCfg', 'exactly one primary, Send: ' + primaries.join());
     check(!links.includes('wifiSkip') && !/id="wifiSsid"/.test(page.$('sendBox').innerHTML), 'the Wi-Fi fields are not on screen beside Send: ' + links.join());
-    check(page.$('advanced').querySelector('summary').textContent === words.advanced && page.$('fpHelp').querySelector('summary').textContent === words.help, 'the disclosures speak ' + language);
+    check(page.$('advancedHead').textContent === words.advanced && page.$('fpHelpHead').textContent === words.help, 'the disclosures speak ' + language);
     page.click('sendCfg');
     await page.clock.advance(1000);
     check(page.sim.sent.some(line => line.startsWith('setup ')) && !page.sim.sent.some(line => / ssid=/.test(line)), 'the one press sends the settings, and no network with them (WEB-57): ' + page.sim.sent.slice(-4).join(' | '));
@@ -1852,7 +1931,7 @@ scenario('a panel image other than the one the board needs is named on the card,
 
 scenario('mutation: Install on a card whose panel is beside the probe flashes again, and the run fails', async function useBoardMutation() {
   const mutant = await usedBeside({mutate: [['(S.besideCard === S.card ? useBeside(S.card) : installBoard(S.card, true))', 'installBoard(S.card, true)']]});
-  check(!usedBesideHolds(mutant), 'the mutant writes again: ' + mutant.writes + ' writes');
+  check(!usedBesideHolds(mutant) && mutant.wroteAgain, 'the mutant starts a second write: ' + mutant.page.screen().slice(0, 120));
 });
 
 // A restart is a new run on the held port: hello and the fingerprint again, a session of its own, the old one abandoned and never deleted behind the owner.
@@ -1860,8 +1939,7 @@ const sessionPosts = page => page.requests.filter(request => request.method === 
 const probeSent = (page, line) => page.sim.sent.filter(sent => sent === line).length;
 async function restarted(page, press) {
   const before = {hello: probeSent(page, 'hello'), fingerprint: probeSent(page, 'fingerprint silicon'), sessions: sessionPosts(page)};
-  if (press === 'fpIdentify') { page.click('cardBack'); page.click('detectOpen'); }   // Start detection lives on the safety card: Stop, then Detect my board
-  page.click(press);
+  if (press === 'fpIdentify') page.detectAgain(); else page.click(press);
   await page.clock.advance(3000);
   if (page.$('banner').innerHTML.includes('probeContinue')) page.click('probeContinue');   // the card a restart on a probe that answers hello shows
   await page.clock.advance(20000);
@@ -1883,6 +1961,7 @@ scenario('Run the probe again after a candidate the probe did not pass restarts 
   const page = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [THREE[2], THREE[2]], steps: [Object.assign({}, LAMP), UNTESTED]})});
   await page.clock.advance(50001);
   check(inBox(page, 'fpNotPassed') && !inBox(page, 'fpUse'), 'the first run is not passed: no install');
+  while (page.shows('fpNo')) { page.click('fpNo'); await page.clock.advance(500); }   // the probe is offered again once no board is left to try
   await restarted(page, 'fpRun');
 });
 

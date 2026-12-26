@@ -74,8 +74,8 @@ module.exports = async function updateScenarios({check, scenario}) {
   await scenario('Install is the write that erases: every data partition, then the parts and the new NVS, and its button says so (WEB-39)', async function install() {
     const {page, written} = await update([{name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'], 'new');   // no probe build: nothing tests the board first
     check(wiped(written) && written.addresses.includes(0x9000), 'erased, and NVS written: ' + (written && written.eraseAll));
-    check(/Replaces everything on the board, its settings too/.test(page.$('installHint').textContent) &&
-          /Keeps the board’s settings/.test(page.$('updateHint').textContent), 'each button says what it does to the settings');
+    check(/Replaces everything, its settings too/.test(page.$('installHint').textContent) &&
+          /Keeps its settings/.test(page.$('updateHint').textContent), 'each button says what it does to the settings');
     check(page.html.includes('class="btn" id="updateGo"') && page.html.includes('class="btn ghost" id="installGo"'), 'Update is the primary and the erasing Install the secondary button (WEB-82, WEB-108)');
   });
 
@@ -92,8 +92,8 @@ module.exports = async function updateScenarios({check, scenario}) {
       ['unreadable table', {table: new Error('read failed'), builds: OLD_BUILD}, 'unreadable'], ['erased flash', {table: Buffer.alloc(0), builds: OLD_BUILD}, 'unreadable'],
       ['garbage', {table: Buffer.alloc(0xC00, 0x5A), builds: OLD_BUILD}, 'unreadable']];
     for (const [name, {table, builds}, kind] of cases) {
-      for (const [language, say] of [['en-US', {head: kind === 'different' ? 'different flash layout' : 'could not be read', erase: 'Replaces everything on the board, its settings too', go: 'Install with this software’s layout', cancel: 'Cancel'}],
-                                 ['de-DE', {head: kind === 'different' ? 'anderes Flash-Layout' : 'konnte nicht gelesen werden', erase: 'Ersetzt alles auf dem Board, auch seine Einstellungen', go: 'Mit dem Layout dieser Software installieren', cancel: 'Abbrechen'}]]) {
+      for (const [language, say] of [['en-US', {head: kind === 'different' ? 'different flash layout' : 'could not be read', erase: 'Replaces everything, its settings too', go: 'Install with this software’s layout', cancel: 'Cancel'}],
+                                 ['de-DE', {head: kind === 'different' ? 'anderes Flash-Layout' : 'konnte nicht gelesen werden', erase: 'Ersetzt alles, auch seine Einstellungen', go: 'Mit dem Layout dieser Software installieren', cancel: 'Abbrechen'}]]) {
         const page = await loadSettled({probe: {mode: 'silent'}, lang: language, builds: [builds, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin'], rom: {flashId: FLASH_16, table}});
         pick(page, 'esp32-4848s040c');
         const written = await page.install('panel'), html = page.$('banner').innerHTML;

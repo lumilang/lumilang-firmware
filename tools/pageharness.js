@@ -50,8 +50,10 @@ function watched(method, url, reply) {
 
 const ROOT = path.resolve(__dirname, '..');
 // @req WEB-108 - every card a published page reaches in any scenario, by what it shows; tools/test_page_budget.js judges them.
-const {parse: parseMarkup, cardSeen, decode} = require('./cardview');
+const {parse: parseMarkup, cardSeen, pageTexts, decode} = require('./cardview');
+const {pressSend} = require('./pageanswer');
 const cardsShown = new Map();
+const textsShown = {en: new Set(), de: new Set()};   // every text of every published page, by language (tools/test_page_language.js)
 // CARD_LOG=file: one JSON line per distinct state of the page's elements after each clock step, for tools/page_census.js to replay in a browser.
 const cardLog = process.env.CARD_LOG, cardLanguage = process.env.CARD_LANGUAGE, cardsSeen = new Set(), UNLOGGED = new Set(['boardList', 'pickUnsupported', 'flashLog']);
 const attributesOf = element => JSON.stringify([element.hidden, !!element.disabled, element.dataset, [...element.classList._s], element.style]);
@@ -79,7 +81,7 @@ const RE = {id: new RegExp('id="([\\w:-]+)"', 'g'), data: new RegExp('data-(send
 //
 // Virtual, because the page is mostly timeouts: a handshake retried every two
 // seconds, a twenty-second wait for the installer to let go of the port, a
-// three-second countdown before a configuration is sent. Real timers would
+// fifteen-second wait for a configuration to be stored. Real timers would
 // make this suite take a minute and make it flaky at the edges.
 function makeClock() {
   const EPOCH = Date.parse('2026-01-01T00:00:00Z');
@@ -120,11 +122,9 @@ function makeClock() {
 
 // ------------------------------------------------------------------ the DOM
 //
-// Elements exist because the page's own HTML declares an id, or because the
-// page created one. Anything asked for by a selector that is not an id is
-// vivified on demand and remembered: the page reads `.bar i` and `.msg` off
-// every progress box and `.r` off every pin, and what the tests check is what
-// it then writes into them, not that a selector engine agrees.
+// An element exists because the page's own markup declares it or the page made it, and goes when the page
+// replaces or removes it. The page gets null for one that is not there, as in a browser; a test gets an error, since a
+// check of an invented element cannot fail.
 // The markup's own data-* attributes, `hidden` and `disabled`, as a browser reads them when it parses the tag; `readTag` takes the tag an id sits in.
 function readAttrs(el, attrs) {
   for (const data of attrs.matchAll(new RegExp('\\sdata-([\\w-]+)="([^"]*)"', 'g'))) el.dataset[data[1].replace(new RegExp('-(\\w)', 'g'), (whole, letter) => letter.toUpperCase())] = decode(data[2]);
@@ -136,8 +136,26 @@ function readTag(el, html, at) {
   if (tag) { el.tagName = tag[1].toUpperCase(); readAttrs(el, tag[2]); }
 }
 
+// Whether `markup` holds an element the last step of a selector names: a tag, a class or a [data-x].
+function markupHolds(markup, selector) {
+  const step = selector.trim().split(RE.space).pop(), tag = (new RegExp('^\\w+').exec(step) || [''])[0], classes = [...step.matchAll(new RegExp('\\.([\\w-]+)', 'g'))].map(found => found[1]);
+  const attributes = [...step.matchAll(new RegExp('\\[([\\w-]+)(?:=[^\\]]*)?\\]', 'g'))].map(found => found[1]);
+  return [...String(markup).matchAll(new RegExp('<(\\w+)([^>]*)>', 'g'))].some(([, name, rest]) => (!tag || name === tag) &&
+    classes.every(wanted => ((new RegExp('class="([^"]*)"').exec(rest) || [])[1] || '').split(' ').includes(wanted)) && attributes.every(wanted => new RegExp('\\s' + wanted + '(?=[\\s=]|$)').test(rest)));
+}
+// The markup between an element's own tags, read off the page as served.
+function markupInside(html, id) {
+  const open = new RegExp('<(\\w+)[^>]*\\sid="' + id + '"[^>]*>').exec(html);
+  if (!open) return '';
+  const tags = new RegExp('<(/?)' + open[1] + '\\b[^>]*>', 'g');
+  tags.lastIndex = open.index + open[0].length;
+  for (let depth = 1, tag; (tag = tags.exec(html));) { depth += tag[1] ? -1 : 1; if (!depth) return html.slice(open.index + open[0].length, tag.index); }
+  return '';
+}
+
 function makeDom(clock) {
   const byId = new Map();
+  const forget = element => { for (const child of element.children) forget(child); if (element.id && byId.get(element.id) === element) byId.delete(element.id); };
   class El {
     constructor(tag, doc) {
       this.tagName = (tag || 'div').toUpperCase();
@@ -151,6 +169,7 @@ function makeDom(clock) {
       this.hidden = false;
       this.listeners = {};
       this._sel = new Map();
+      this.served = '';            // the markup the page came with, until the page writes its own
       this.className = '';
       this.classList = {
         _s: new Set(),
@@ -161,7 +180,7 @@ function makeDom(clock) {
       };
     }
     get textContent() { return this._text || strip(this._html); }
-    set textContent(v) { this._text = String(v); this._html = ''; }
+    set textContent(v) { this.dropChildren(); this._text = String(v); this._html = ''; }
     get innerHTML() { return this._html; }
     set innerHTML(v) {
       this._html = String(v);
@@ -170,7 +189,7 @@ function makeDom(clock) {
       if (this.parent && this.id) this.parent._html = this.parent._html.replace(new RegExp('(<(\\w+)[^>]*\\bid="' + this.id + '"[^>]*>)[^]*?(</\\2>)'), (whole, open, tag, close) => open + this._html + close);
       // A browser drops focus when the focused element leaves the page.
       if (this.children.includes(this.doc.activeElement)) this.doc.activeElement = null;
-      this.children = [];
+      this.dropChildren();
       // Whatever the page just wrote, the ids in it are now reachable - which
       // is how it wires up the buttons it renders into a notice.
       for (const m of this._html.matchAll(RE.id)) {
@@ -188,13 +207,14 @@ function makeDom(clock) {
         this.children.push(el);
       }
     }
-    contains(node) { return node === this || this.children.includes(node); }
+    dropChildren() { for (const [, id] of this.served.matchAll(RE.id)) if (byId.has(id) && !byId.get(id).parent) byId.delete(id); for (const child of this.children) { forget(child); child.parent = null; } this.children = []; this._sel.clear(); this.served = ''; }
+    contains(node) { return node === this || this.children.some(child => child.contains(node)); }
     append(...kids) { for (const child of kids) { child.parent = this; this.children.push(child); if (child.id) byId.set(child.id, child); } }
-    replaceChildren(...kids) { this.children = []; this._html = ''; this.append(...kids); }
-    remove() {}
+    replaceChildren(...kids) { this.dropChildren(); this._html = ''; this.append(...kids); }
+    remove() { forget(this); if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
     focus() { this.doc.activeElement = this; }
     select() {}
-    click() { if (this.onclick) this.onclick(); }
+    click() { if (!this.disabled && this.onclick) this.onclick(); }   // as a browser does: a disabled button takes no press
     scrollIntoView() {}
     setAttribute(k, v) { this.attrs[k] = v; }
     getAttribute(k) { return this.attrs[k]; }
@@ -210,7 +230,9 @@ function makeDom(clock) {
       for (const c of this.children) {
         if (sel.startsWith('#') && c.id === sel.slice(1)) return c;
       }
+      if (sel.startsWith('#')) return byId.get(sel.slice(1)) || null;
       if (!this._sel.has(sel)) {
+        if (!markupHolds(this._html || this.served, sel)) return null;
         const el = new El(sel.split(RE.tag)[0] || 'div', this.doc);
         el.parent = this;
         this._sel.set(sel, el);
@@ -233,10 +255,10 @@ function makeDom(clock) {
 
 const strip = html => decode(String(html).replace(RE.tags, ' ')).replace(RE.space, ' ').trim();   // textContent, entities read as a browser reads them
 
-// The document: elements by id, the installer's dialog, and the rail the page reads by selector.
+// The document: elements by id, and the rail the page reads by selector.
 function makeDocument(El, byId) {
+  const rail = [1, 2, 3, 4].map(() => new El('div', null));
   const document = {
-    _dialog: null,
     title: 'LumiLang',
     visibilityState: 'visible',   // @req WEB-110 - the tab, as a browser reports it; the page object's `tab(state)` moves it
     createElement(tag) { return new El(tag, document); },
@@ -244,16 +266,15 @@ function makeDocument(El, byId) {
     addEventListener(event, listener) { (document.listeners[event] = document.listeners[event] || []).push(listener); },
     fire(event) { for (const listener of document.listeners[event] || []) listener(); },
     getElementById(id) {
-      if (!byId.has(id)) byId.set(id, Object.assign(new El('div', document), {id}));
-      return byId.get(id);
+      return byId.get(id) || null;
     },
     querySelector(sel) {
-      if (sel === 'ewt-install-dialog') return document._dialog;
-      return document.getElementById(sel.replace(RE.hash, ''));
+      if (sel === '.lumilang-bar') return document._siteLink || null;   // not the page's: the site adds it (`siteLink`)
+      return sel.startsWith('#') ? document.getElementById(sel.slice(1)) : null;
     },
     querySelectorAll(sel) {
       if (sel === '#rail div') {
-        return [1, 2, 3, 4].map(n => document.getElementById('__rail' + n));
+        return rail;
       }
       return [];
     },
@@ -397,6 +418,8 @@ function makeSerial(clock, sim, port, opts) {
     language: opts.lang,
     clipboard,
     permissions,
+    wakeLock: opts.wakeLock,   // @req WEB-113 - absent where a browser has none
+    locks: opts.locks,   // @req WEB-119 - absent where a browser has none
     serial: {
       getPorts: async () => (opts.noPorts ? [] : ports.slice()),
       requestPort: async () => {
@@ -642,10 +665,11 @@ class ProbeSim {
     const f = this.fp;
     if (section !== 'silicon' && f[section] === undefined) return;
     const along = section === 'decay' ? {temp_dc: f.temp_dc, race: f.race} : {};
-    this.fpHave = Object.assign(this.fpHave || {}, section === 'silicon' ? {} : {[section]: f[section]},
-                                Object.fromEntries(Object.entries(along).filter(([, value]) => value !== undefined)));
-    this.clock.setTimeout(() => this.say(Object.assign({t: 'fp'}, f.record, this.fpHave)),
-                          section === 'decay' ? 9000 : 200);
+    this.clock.setTimeout(() => {   // a record holds what was collected when it is printed, not what was asked since
+      this.fpHave = Object.assign(this.fpHave || {}, section === 'silicon' ? {} : {[section]: f[section]},
+                                  Object.fromEntries(Object.entries(along).filter(([, value]) => value !== undefined)));
+      this.say(Object.assign({t: 'fp'}, f.record, this.fpHave));
+    }, section === 'decay' ? 9000 : 200);
   }
 
   pick(id, opts) {
@@ -719,7 +743,8 @@ class ProbeSim {
 function standInImage(version = '0.1.0+testpage', project = 'panel', build = '') {
   const buf = Buffer.alloc(0x100, 0);
   buf.writeUInt8(0xE9, 0);                 // image magic
-  buf.writeUInt8(1, 1);                    // one segment
+  buf.writeUInt8(1, 1);                    // one segment, whose length the page's build cuts the image to
+  buf.writeUInt32LE(0x100 - 0x20 - 0x10, 0x1C);
   buf.writeUInt32LE(0xABCD5432, 0x20);     // esp_app_desc_t magic
   buf.writeUInt32LE(6611, 0x20 + 4);       // secure_version: the build number mksite requires of an update image (OTA-2)
   buf.write(version, 0x20 + 16, 32, 'utf8');
@@ -838,10 +863,6 @@ function generateFresh(builds, page, environment) {
     fs.rmSync(dir, {recursive: true, force: true});
   }
 }
-
-// The bring-up tool and the owner install page (WEB-16): what each publishes and how its script is found.
-const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
-               'install.html': {key: 'INSTALL', marker: 'INSTALL_FLOW'}};
 
 // The size a manifest publishes for a part: what a part served as it is published weighs.
 function publishedBytes(files, name) {
@@ -1078,19 +1099,19 @@ function fakeCrypto() {
 
 function loadPage(opts = {}) {
   if (cardLanguage) opts = Object.assign({}, opts, {lang: cardLanguage});
-  const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
   const files = new Map();
   // `mutate`: [from, to] pairs applied to the generated page, for a test that shows its check can fail.
   const html = (opts.mutate || []).reduce((text, [from, to]) => { if (!text.includes(from)) throw new Error('mutation target gone: ' + from); return text.replace(from, to); },
-                                          opts.html || generatePage(opts.builds, page, files, opts.env));
+                                          opts.html || generatePage(opts.builds, 'index.html', files, opts.env));
   const clock = makeClock();
   const {document, El, byId} = makeDom(clock);   // namecheck: ok the DOM class keeps its name; this line only adds byId
 
   // The ids the page's own markup declares. Registering them up front is what
   // makes "the page asked for an element that does not exist" a thing this
   // harness could notice, rather than something it papers over.
-  const declared = new Set([...html.matchAll(new RegExp('id="([\\w:-]+)"', 'g'))].map(m => m[1]));
-  for (const id of declared) document.getElementById(id);
+  const markup = html.replace(new RegExp('<script[^>]*>[\\s\\S]*?</script>|<!--[\\s\\S]*?-->', 'g'), '');   // an id in the page's code is no element
+  const declared = new Set([...markup.matchAll(new RegExp('id="([\\w:-]+)"', 'g'))].map(m => m[1]));
+  for (const id of declared) byId.set(id, Object.assign(new El('div', document), {id, served: markupInside(markup, id)}));
   // The tags the markup declares, read before the script runs.
   for (const tag of html.matchAll(new RegExp('<(\\w+)((?:\\s+[\\w:-]+(?:="[^"]*")?)*)\\s*>', 'g'))) {
     const id = (new RegExp('\\sid="([\\w:-]+)"').exec(tag[2]) || [])[1];
@@ -1099,8 +1120,8 @@ function loadPage(opts = {}) {
   const markupAttributes = new Map([...byId].map(([id, element]) => [id, attributesOf(element)]));
 
   const scripts = [...html.matchAll(new RegExp('<script>([\\s\\S]*?)</script>', 'g'))].map(m => m[1]);
-  const dataLine = scripts.find(s => s.includes('window.' + key));
-  const flow = scripts.find(s => s.includes(marker));
+  const dataLine = scripts.find(script => script.includes('window.FLEET'));
+  const flow = scripts.find(script => script.includes('startRunWatch'));
   if (!flow) throw new Error('the generated page has no flow script in it');
   const DATA = JSON.parse(dataLine.slice(dataLine.indexOf('=') + 1).trim().replace(new RegExp(';$'), ''));
 
@@ -1134,11 +1155,14 @@ function loadPage(opts = {}) {
   // The text selection: what a person has marked, as far as the page asks (`selectAllChildren` is what the page does on a refused copy).
   const selection = {isCollapsed: true, anchorNode: null, selectAllChildren(node) { selection.isCollapsed = false; selection.anchorNode = node; }};
   document.getSelection = () => selection;
-  const win = {[key]: DATA, getSelection: () => selection, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(a, b, url) { win.url = url; }},
+  const winListeners = {};
+  const win = {FLEET: DATA, addEventListener: (event, listener) => { (winListeners[event] = winListeners[event] || []).push(listener); }, fire: event => (winListeners[event] || []).forEach(listener => listener({})), getSelection: () => selection, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(state, title, url) { win.url = url; location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; }},
                sessionStorage: {getItem: k => (session.has(k) ? session.get(k) : null),
                                 setItem: (k, v) => session.set(k, String(v)), removeItem: k => session.delete(k)}};
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
-                    pathname: '/cvsfl/' + page};
+                    pathname: '/cvsfl/index.html', assign(url) { win.assigned = url; }};
+  if (opts.path) location.pathname = opts.path;
+  if (opts.siteLink) document._siteLink = opts.siteLink;
 
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply, opts.hungFiles);
@@ -1180,22 +1204,25 @@ function loadPage(opts = {}) {
 
   let template = null;
   const seeCard = () => cardSeen(template = template || parseMarkup(html), byId), language = (opts.lang || 'en').slice(0, 2);
-  const published = page === 'index.html' && !opts.mutate && !opts.html && !(opts.env || {}).debug;
+  const seeTexts = () => pageTexts(template = template || parseMarkup(html), byId);
+  const published = !opts.mutate && !opts.html && !(opts.env || {}).debug;
   const advance = clock.advance;
   clock.advance = async ms => {
     const result = await advance(ms);
     if (cardLog) logCards(document, byId, markupAttributes, language);
-    if (published) { const seen = Object.assign(seeCard(), {language}); cardsShown.set(JSON.stringify(seen), seen); }
+    if (published) { const seen = Object.assign(seeCard(), {language}); cardsShown.set(JSON.stringify(seen), seen); for (const text of seeTexts()) (textsShown[language]).add(text); }
     return result;
   };
-  const $ = id => document.getElementById(id);
+  const shows = id => byId.has(id) && onPage(byId.get(id));   // for a check that something is gone
+  const pressable = () => [...byId].filter(([, element]) => element.tagName === 'BUTTON' && !element.disabled && onPage(element)).map(([id]) => id);
+  const $ = id => { const element = document.getElementById(id); if (!element) throw new Error('the page has no #' + id + ' now; a person can press ' + pressable().join(' ')); return element; };
   const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
   return {
-    clock, document, html, sim, port, $, win, store, cardSeen: seeCard, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
+    clock, document, html, sim, port, $, shows, pressable, win, location, store, cardSeen: seeCard, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, texts: seeTexts, copied: () => opts.copied || [],
     rom, writes, parts, chooser,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
-    screen: () => ['banner', 'boardPick', 'sendBox', 'fpConfirm', ...STEP_PARTS, 'stageNow', 'question', 'log']
+    screen: () => ['banner', 'boardPick', 'sendBox', 'fpConfirm', ...STEP_PARTS, 'stageNow', 'question', 'log'].filter(id => byId.has(id))   // stageNow and log are the debug build's
         .map(id => $(id).textContent + ' ' + $(id).innerHTML).join('\n'),
     // The run's step card as it reads top to bottom: heading, summary, body, then the primary, secondary and link slots (WEB-59).
     step: () => STEP_PARTS.map(id => $(id).innerHTML).join('\n').replace(RE.quote, '"').replace(RE.apostrophe, "'"),   // quotes read as shown
@@ -1245,6 +1272,8 @@ function loadPage(opts = {}) {
     type(text) { for (const key of text) if (document.activeElement) document.activeElement.value += key; },
     // The debug view's "just connect" (a page built with `debug: true`); the published page connects through Start detection.
     async attach() { $('justConnect').click(); await clock.advance(1); },
+    // Start detection pressed again, by the way a person has: Stop, then Detect my board.
+    detectAgain() { $('cardBack').click(); $('detectOpen').click(); $('fpIdentify').click(); },
 
     ports,
     fireSerial,
@@ -1256,8 +1285,6 @@ function loadPage(opts = {}) {
     // that does not answer `hello`), or the board card's Install (`new`) and Update (`panel`); the ROM loader holds the port,
     // writes, hard-resets (none with `installerReset: false`) and lets go. Returns that write: addresses and bytes.
     async install(which, opts = {}) {
-      if (which === 'install') return installerDialog('installBtn', opts);   // namecheck: ok the method's parameter as it was
-      if (which === 'panel' && declared.has('panelBtn')) return installerDialog('panelBtn', opts);   // a page published before 2026-10-14
       // `chip: undefined` passed on purpose is a loader that synced and named no chip, which a board really can do; `||` made that
       // untestable by handing every run an ESP32-S3, so no test could reach the page's absent-identity branch.
       Object.assign(rom, {chip: 'chip' in opts ? opts.chip : 'ESP32-S3', hardReset: opts.installerReset !== false});
@@ -1276,32 +1303,6 @@ function loadPage(opts = {}) {
       return writes.length > before ? writes[writes.length - 1] : null;
     },
   };
-  // The install page's esp-web-tools 10.4.0, in the order it performs one: the button is pressed, a dialog takes the port,
-  // the write finishes, the installer hard-resets over RTS (not with `installerReset: false`), lets go, and closes.
-  async function installerDialog(button, options) {
-    const host = $(button);
-    host.querySelector('button[slot=activate]').fire('click');
-    const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};
-    port.held = true;
-    if (!ports.includes(port)) ports.push(port);   // the installer's own chooser granted it
-    const dlg = new El('ewt-install-dialog', document);
-    dlg.port = port;
-    dlg._closeDialog = () => { document._dialog = null; };
-    dlg._installState = {state: 'writing', chipFamily: options.chip || 'ESP32-S3', details: {percentage: 50}};
-    document._dialog = dlg;
-    await clock.advance(400);
-    dlg._installState = {state: 'finished', chipFamily: options.chip || 'ESP32-S3'};
-    await clock.advance(600);
-    if (options.installerReset !== false) {
-      await port.setSignals({dataTerminalReady: false, requestToSend: true});
-      await clock.advance(200);
-      await port.setSignals({dataTerminalReady: false, requestToSend: false});
-    }
-    port.resetsAtHandover = port.resets;   // what follows is the page's own doing
-    port.held = false;
-    await clock.advance(2000);
-    return handed;
-  }
 }
 
 // ------------------------------------------------- identification (WEB-25, WEB-26)
@@ -1404,7 +1405,7 @@ function fakeService(opts = {}) {
 // `opts.lines` replace the fixture; the returned handler's `state` (down, status, delay) can change between calls.
 const BOARDS_FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'boards-api.json'), 'utf8'));
 // A card as the index carries it: no confirmations, and of its attribution only the source.
-const INDEX_KEYS = ['id', 'name', 'maker', 'chip', 'controller', 'bus', 'w', 'h', 'inch', 'shape', 'touch', 'tier', 'status', 'reason', 'borrowed'];   // borrowed: HW-162, a contract field the board service gains
+const INDEX_KEYS = ['id', 'name', 'maker', 'chip', 'controller', 'bus', 'w', 'h', 'inch', 'shape', 'touch', 'tier', 'status', 'reason', 'borrowed', 'installs_as'];   // borrowed: HW-162; installs_as: WEB-118
 const indexCard = card => Object.assign(Object.fromEntries(INDEX_KEYS.map(key => [key, card[key]])), {attribution: {source: (card.attribution || {}).source || null}});
 const cardText = card => [card.name, card.id, card.maker, card.chip, card.controller, card.bus, card.w + 'x' + card.h, card.inch].join(' ').toLowerCase();
 function boardsPage(hits, url) {
@@ -1556,6 +1557,8 @@ async function fpFinish(page, verdict) {   // namecheck: ok called from four tes
   await page.install('panel');
   const mac = page.sim.mac;   // the same chip the probe ran on
   page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
+  await page.clock.advance(50);
+  pressSend(page);
   await page.clock.advance(6000);
   page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await page.clock.advance(50);
@@ -1616,4 +1619,4 @@ function blankAddresses(write) {
   return files.slice(first).map(([address]) => address);
 }
 const wiped = write => !!write && (write.eraseAll === true || blankAddresses(write).length > 0);
-module.exports = {wiped, blankAddresses, cardsShown, csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {wiped, blankAddresses, cardsShown, textsShown, csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};

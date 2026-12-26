@@ -151,11 +151,9 @@ async function serviceCallsScenario({check}) {
 async function publishedScenario({check}) {
   const debugBuild = generatePage(undefined, 'index.html', null, DEBUG);
   check(leakedMarkers(debugBuild).length === MARKERS.length, 'the debug build holds every marker, so the scan can see them: ' + leakedMarkers(debugBuild));
-  for (const name of ['index.html', 'install.html']) {
-    const published = generatePage(undefined, name);
-    check(leakedMarkers(published).length === 0 && !published.includes('Inspector'), name + ' is clean: ' + leakedMarkers(published));
-    check(leakedMarkers(published + '\n// dbg.event(1)').join() === 'dbg.event' , 'a leaked call in ' + name + ' is caught');
-  }
+  const published = generatePage();
+  check(leakedMarkers(published).length === 0 && !published.includes('Inspector'), 'the published page is clean: ' + leakedMarkers(published));
+  check(leakedMarkers(published + '\n// dbg.event(1)').join() === 'dbg.event', 'a leaked call in it is caught');
 }
 
 module.exports = async function inspectorScenarios({check, scenario}) {
@@ -166,5 +164,5 @@ module.exports = async function inspectorScenarios({check, scenario}) {
   await scenario('filters by source, level and text, and the open state survives a reload (WEB-56)', () => filtersScenario({check}));
   await scenario('the ring buffer holds 5000 entries, drops the oldest and survives blocked storage (WEB-56)', () => ringBufferScenario({check}));
   await scenario('service calls log method, path, status and duration with every secret masked, also in the reply (WEB-56)', () => serviceCallsScenario({check}));
-  await scenario('the published pages hold none of the inspector, and the scan fails on a planted marker (WEB-56)', () => publishedScenario({check}));
+  await scenario('the published page holds none of the inspector, and the scan fails on a planted marker (WEB-56)', () => publishedScenario({check}));
 };

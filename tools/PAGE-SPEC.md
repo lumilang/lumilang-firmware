@@ -1,6 +1,6 @@
 # Flashing and detect page: specification
 
-Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner page `install.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here; its inspector is WEB-56 (`tools/inspector.js`; `node tools/inspector_layout.js` checks 400 and 1280 px in a lab browser). `node tools/test_page_cards.js --browser` checks the card geometry the same way. Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
+Scope: `tools/mksite.py` (page `index.html`, the same bytes at `install/index.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here; its inspector is WEB-56 (`tools/inspector.js`; `node tools/inspector_layout.js` checks 400 and 1280 px in a lab browser). `node tools/test_page_cards.js --browser` checks the card geometry the same way. Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
 
 | Topic | Where |
 |---|---|
@@ -15,7 +15,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 | Remembered boards, storage, privacy | §9 |
 | Consent, naming, never-list | §10 |
 | Accessibility, layout, language | §11 |
-| Owner page `install.html` | §12 |
+| The address and old links | §12 |
 | Conformance | §13 |
 | UNSPECIFIED / PENDING | §14 |
 | Cards (WEB-58..60; shell built, steps PENDING) | §16 |
@@ -91,7 +91,7 @@ Phases in `S.phase` (not drawn): ready, flashProbe, handover, probing, flashPane
 
 ## 3. Constants
 
-Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` every 500 ms for 6 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s, then an error with Listen again, Send and Stop (WEB-75); settings sent and unanswered 15 s, then an error with Send again and Stop; matched Send countdown 3 s. Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
+Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` every 500 ms for 6 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s, then an error with Listen again, Send and Stop (WEB-75); settings sent and unanswered 15 s, then an error with Send again and Stop; settings go by themselves only to a board whose address was read, else Send waits for the press (WEB-115). Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
 
 ## 4. Web Serial
 
@@ -109,7 +109,7 @@ Firefox gets the browser card with its own reason (`page.browser.firefox`, displ
 | Detect, probe not answering | largest first build <= flash, else probe alone | none | kept if combined, else replaced |
 | Update | panel parts that fit an app slot or otadata only; refused if any part overlaps NVS or a data partition, or the build has no table, or the board's own table (read at 0x8000) differs from the build's or cannot be read (card: full install, erases settings) | none | kept |
 
-"Data partitions": every data partition of the build's table that no part covers whole is written blank (0xff) in the same write, app slots are left as they are; a build with no table, or a part covering a data partition in part, falls back to erase-all. A wrong chip, no fitting image or a build with no NVS slot writes nothing. The erase checkbox is debug-only (§14). esptool-js, esp-web-tools and `yaml` come from the site's `third-party/` at their pins (`tools/deps/`); each page's policy runs only those and its own inline scripts (SEC-34).
+"Data partitions": every data partition of the build's table that no part covers whole is written blank (0xff) in the same write, app slots are left as they are; a build with no table, or a part covering a data partition in part, falls back to erase-all. A wrong chip, no fitting image or a build with no NVS slot writes nothing. The erase checkbox is debug-only (§14). esptool-js and `yaml` come from the site's `third-party/` at their pins (`tools/deps/`); the page's policy runs only those and its own inline scripts (SEC-34).
 
 ## 6. Manifests
 
@@ -121,7 +121,7 @@ Lines end `\n`; JSON lines have `t`. Page sends: `!sync`, `hello`, `fingerprint 
 
 ## 8. API (all `credentials:omit`, CORS; no service means local pick only)
 
-`--identify-api` is an https origin or a path on the page's own origin (`/api/setup` on lumilang.ai). Every setup line the service sends (candidate or step) passes the panel's own grammar (`BoardSetup.parseLine`) whole, or none of it reaches the board (SEC-33). `--owner-page` names the owner page; a `#t=` link that opens the flashing page goes there.
+`--identify-api` is an https origin or a path on the page's own origin (`/api/setup` on lumilang.ai). Every setup line the service sends (candidate or step) passes the panel's own grammar (`BoardSetup.parseLine`) whole, or none of it reaches the board (SEC-33).
 
 - `GET /v1/boards?fields=index` revalidated by ETag; `GET /v1/health` gives `{ok,decay}`.
 - `POST /v1/boards/{id}/setup` `{client:{kind:'page'}}` gives `{setup,source,experimental}`.
@@ -145,9 +145,9 @@ D-134 consent per candidate; D-140 one consent per board, step-named buttons; D-
 
 Status sentence, banner and card name are live regions; tooltip opens on hover, focus, tap, closes on Escape; a consent card focuses its primary button. One card fills the screen at every width (§16). `prefers-reduced-motion` stops bar, sweep and card fade. No language switch.
 
-## 12. Owner page `install.html`
+## 12. The address and old links
 
-Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, identify, wifi, ha, done; writes broker keys through `keep` lines. Out of detail here.
+One install page (WEB-16): `sitecheck.py` refuses a second. `?board=<id>` opens that board's card once the list arrived. `#identify` opens detection. Any other fragment is dropped unread before anything can log, keep or send the address: links of Home Assistant integration 0.3.0 (`#t=`) carry a broker login there. The panel joins with the code it shows.
 
 ## 13. Conformance
 
@@ -241,7 +241,7 @@ The rule, for every screen of the install page (decided 2026-10-19):
 1. **One step.** The screen shows the current step only. A finished step is at most one summary line or hidden, never repeated in full; a later step is not visible; what the last step showed is hidden now.
 2. **One callout.** At most one error, warning or notice shows at a time, error over warning over notice. The others merge into it or sit behind a fold. A callout that applies replaces the stale content it contradicts.
 3. **Two buttons.** At most two buttons per step: one primary, one secondary. More actions go behind Advanced or become a link. A choice's inputs (multi-select, radio, picker items, an answer grid) are not buttons. A destructive action is never the primary and never shares a row with it. Exception (DEC-145): the board card keeps Install and Update as two rows of equal weight, Install saying beside it that it replaces everything on the board.
-4. **No impossible action.** An action the state cannot perform is not offered (hidden, or disabled with its reason; never removed, WEB-59). A waiting state names what it awaits and has one way out. A wait the page ends by itself also shows what is left of it (`#progLeft`, `timeLeft()`; the owner page's `#nowLeft`), and a question waiting on the person shows none.
+4. **No impossible action.** An action the state cannot perform is not offered (hidden, or disabled with its reason; never removed, WEB-59). A waiting state names what it awaits and has one way out. A wait the page ends by itself also shows what is left of it (`#progLeft`, `timeLeft()`), and a question waiting on the person shows none.
 
 **How the page applies it (O).** `S.view` is the one value: plan, work, send, wifi or check. Each block of the side card carries `data-view` (the steps it may show in); `drawView()` in `tools/mksite.py` is the only code that hides them (`data-vh`). Writers move the step with `enter()`: `openCard` plan, `setBusy`, the handovers and `listenForPanel` work, `showResult` send, the Wi-Fi step wifi, the glass confirm and proof check. `banner()` is the one callout: a warning with its own button is the whole card (progress hidden, focus on its button, scrolled to its top); a warning without one falls back to its step's home (work to plan), where the next action is; a notice shows beside the step; in each case the step's own notes (`boardNote`, `sendNote`, `probeWarn`, `data-kind="notice"`) fold into it. Send is disabled with its reason while there is no port; the do-not-unplug note goes once the port is gone. With no Web Serial the board card shows the browser card in place of Install and Update. The card of a board that borrows the ILI9341 init shows one warning, which stands in for the unverified one (HW-162); the card of a declined board is a warning; the layout card's erasing install is its ghost button; the Wi-Fi card sits below Install, never between the two buttons; a refused flash size says so and does not blame the chip. The screen proof's fold opens when the page sends the proof, so the panel never shows a code whose answer is folded away; and when the glass kept the setting (corners, key or code), no proof is sent.
 

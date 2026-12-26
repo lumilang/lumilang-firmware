@@ -45,14 +45,14 @@ async function stepScenarios({check, scenario}) {
     check(page.$('wifiNets').innerHTML.includes('value="Cafe Net"'), 'its answer becomes suggestions');
     await typeAndSend(page);
     const line = wifiLines(page)[0] || '';
-    check(line === 'setup ssid=Workshop%20Net%207 pass=planted-Pass-%C3%9C-4711', 'one setup line carries the Wi-Fi, percent-encoded: ' + line.replace(PASS, '*'));
+    check(line === 'setup ssid=Workshop%20Net%207 pass=planted-Pass-%C3%9C-4711 mac=' + page.sim.mac, 'one setup line carries the Wi-Fi, percent-encoded, and the board it is for: ' + line.replace(PASS, '*'));
     check(page.$('log').textContent.includes('> setup ssid=Workshop%20Net%207 pass=********') && page.$('wifiPass').value === '', 'the log masks it and the field is emptied');
     page.sim.say({t: 'setup', stored: true, wifi: SSID, note: 'saved'});
     await page.clock.advance(50);
     check(/Saved on the board/.test(visible(page)) && !checkEnded(page), 'stored, the panel restarts');
     page.sim.say({t: 'panel', mac: page.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480', wifi: true});
     await page.clock.advance(50);
-    check(/Wi-Fi: saved on the board/.test(visible(page)) && checkEnded(page), 'its next announcement says so, and the check ends');
+    check(checkEnded(page) && /Wi-Fi: saved on the board/.test(page.cardSeen().body), 'the check ends and the card left on screen says so (WEB-116): ' + page.cardSeen().body.slice(0, 200));
   });
 
   await scenario('skipping sends nothing, says the panel shows its own screen, and the check ends; a refused line can be retried', async function skip() {
@@ -60,7 +60,7 @@ async function stepScenarios({check, scenario}) {
     await confirmOnGlass(page, BY_KEY, 'wait');
     page.click('wifiSkip');
     await page.clock.advance(50);
-    check(wifiLines(page).length === 0 && /shows its own screen/.test(visible(page)) && checkEnded(page), 'skipped: ' + visible(page).slice(0, 160));
+    check(wifiLines(page).length === 0 && /Without Wi-Fi the panel shows its own screen/.test(page.cardSeen().body) && checkEnded(page), 'skipped, on the card left on screen (WEB-116): ' + page.cardSeen().body.slice(0, 200));
     check(page.$('progress').dataset.state !== 'waiting', 'the owner no longer waits');
     const failing = await kept();
     await confirmOnGlass(failing, BY_KEY, 'wait');
@@ -70,6 +70,12 @@ async function stepScenarios({check, scenario}) {
     check(/did not take it: bad ssid/.test(visible(failing)) && !checkEnded(failing), 'a refusal is named on the card, the step stays');
     await typeAndSend(failing);
     check(wifiLines(failing).length === 2, 'and it can be sent again');
+    failing.sim.say({t: 'setup', stored: false, err: 'wrong board', note: 'refused.'});
+    await failing.clock.advance(50);
+    check(/This is another board; it stored nothing/.test(visible(failing)), 'a board swapped before this step is told as another board (WEB-115): ' + visible(failing).slice(0, 160));
+    await confirmOnGlass(failing, BY_KEY, 'wait');
+    await failing.clock.advance(500);
+    check(!checkEnded(failing) && failing.$('side').dataset.view === 'wifi', 'a second verdict after a refusal still leaves the question open: ' + failing.$('side').dataset.view + ' ' + checkEnded(failing) + ' ' + failing.cardSeen().body.slice(0, 200));
   });
 
   await scenario('a board that already holds Wi-Fi says so, offers Change, and the page never claims it added it', async function had() {
@@ -109,10 +115,25 @@ async function sharedScenarios({check, scenario}) {
     check(!leaked(step) && carriers.length === 1 && carriers[0].startsWith('setup ssid='), 'the step: only the one serial line');
     const whole = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS, shareOff: true, env: {debug: true}});
     check(!leaked(whole) && !whole.nvs.includes(Buffer.from(PASS)), 'a whole run through the first flash: not in the image either');
-    const mutant = await kept({mutate: [["encode: encodeWord, send: line => write(line, false),", "encode: encodeWord, send: line => { fetch(D.fp.api + '/v1/oops', {method: 'POST', body: line}); write(line, false); },"]]});
+    const mutant = await kept({mutate: [["address: () => S.mac, send: line => write(line, false),", "address: () => S.mac, send: line => { fetch(D.fp.api + '/v1/oops', {method: 'POST', body: line}); write(line, false); },"]]});
     await confirmOnGlass(mutant, BY_KEY, 'wait');
     await typeAndSend(mutant);
     check(leaked(mutant), 'with the password put into an API call, the same check fails');
+  });
+  await scenario('a board that prints the password while it stands in the field puts it into no log a person can copy (WEB-93)', async function echoed() {
+    const echo = async mutate => {
+      const page = await kept({mutate});
+      await confirmOnGlass(page, BY_KEY, 'wait');
+      page.$('wifiPass').value = PASS;
+      page.sim.raw('joined with ' + PASS + ' on 7c:df:a1:00:48:48');
+      await page.clock.advance(300);
+      page.$('flashLogCopy').click();
+      await page.clock.advance(5);
+      return page.$('flashLog').textContent;
+    };
+    const text = await echo();
+    check(/joined with/.test(text) && !text.includes(PASS), 'the line stands in the report, masked: ' + text.slice(-200));
+    check((await echo([['maskedText(line, [typedPassword()])', 'line'], ["return maskedText(text.join('\\n'), secrets);", "return text.join('\\n');"]])).includes(PASS), 'mutation: without the masks it is there');
   });
 
 };
@@ -123,7 +144,7 @@ async function storedScenarios({check, scenario}) {
     unknown.sim.mode = 'panel';
     unknown.sim.say({t: 'panel', mac: unknown.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'old-board', panel: '480x480', wifi: false});
     await unknown.clock.advance(20000);
-    const sendBox = page => page.$('sendBox').textContent;
+    const sendBox = page => page.$('banner').textContent + ' ' + page.$('sendBox').textContent;
     check(setups(unknown).length === 0 && /This board already has settings/.test(sendBox(unknown)) && unknown.$('storedUse') && !/Replace them/.test(sendBox(unknown)),
           'a board this browser has no record of: only Use the stored settings, nothing sent: ' + sendBox(unknown).slice(0, 160));
     const page = await loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service({})});
@@ -139,6 +160,7 @@ async function storedScenarios({check, scenario}) {
     page.click('storedReplace');
     await page.clock.advance(50);
     check(setups(page).length === 1 && setups(page)[0].startsWith('setup mac='), 'Replace sends the configuration, on the press');
+    check(!/already has settings/.test(sendBox(page)), 'and the question it answered is gone: ' + sendBox(page).slice(0, 160));
     const using = await loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service({})});
     await using.ready;
     await using.clock.advance(60);
@@ -149,8 +171,28 @@ async function storedScenarios({check, scenario}) {
     await using.clock.advance(50);
     using.click('storedUse');
     await using.clock.advance(50);
-    check(setups(using).length === 0 && /Using the settings stored/.test(sendBox(using)), 'Use sends nothing and goes on to the glass');
+    check(setups(using).length === 0 && /Using the settings stored/.test(sendBox(using)) && !/already has settings/.test(sendBox(using)), 'Use sends nothing, goes on to the glass and leaves no question behind');
   });
+
+  const ONE_CARD = {
+    en: {stored: /This board already has settings.*Nothing is sent until you press a button\./, use: 'Use the stored settings', none: /has no settings in this browser\. Choose it from the list, or detect it\./, ways: 'Choose the board from the list|Detect it'},
+    de: {stored: /Dieses Board hat schon Einstellungen.*Es wird nichts gesendet, bis du eine Schaltfläche drückst\./, use: 'Gespeicherte Einstellungen verwenden', none: /hat in diesem Browser keine Einstellungen\. Wähle es aus der Liste oder erkenne es\./, ways: 'Board aus der Liste wählen|Erkennen'},
+  };
+  // Every button a person can see, the way back left out.
+  const labels = page => page.cardSeen().actions.filter(action => action.look !== 'back').map(action => action.text).join('|');
+  for (const [language, words] of Object.entries(ONE_CARD)) {
+    await scenario('a panel that answers while the page offers to install it gets one card, not two that contradict each other (WEB-82, ' + language + ')', async function oneCard() {
+      for (const [cfg, said, buttons] of [['stored', words.stored, words.use], ['none', words.none, words.ways]]) {
+        const page = await fpSession({fp: BOARD, identify: true, page: {lang: language}});
+        const before = labels(page);
+        page.sim.mode = 'panel';
+        page.sim.say({t: 'panel', mac: page.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg, id: cfg === 'none' ? '' : 'old-board', panel: '480x480', wifi: false});
+        await page.clock.advance(20000);
+        check(before !== '' && said.test(page.cardSeen().body) && labels(page) === buttons && setups(page).length === 0,
+              cfg + ': first ' + before + '; then ' + page.cardSeen().body + ' [' + labels(page) + ']');
+      }
+    });
+  }
 
   await scenario('the step and the stored-settings card speak German with none of the English left', async function german() {
     const page = await kept({lang: 'de'});
@@ -168,8 +210,8 @@ async function storedScenarios({check, scenario}) {
     lone.sim.mode = 'panel';
     lone.sim.say({t: 'panel', mac: lone.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'old-board', panel: '480x480'});
     await lone.clock.advance(50);
-    check(/Dieses Board hat schon Einstellungen/.test(lone.$('sendBox').textContent) && /Gespeicherte Einstellungen verwenden/.test(lone.$('sendBox').textContent) && !ENGLISH.test(lone.$('sendBox').textContent),
-          'the stored-settings card: ' + lone.$('sendBox').textContent);
+    check(/Dieses Board hat schon Einstellungen/.test(lone.$('banner').textContent) && /Gespeicherte Einstellungen verwenden/.test(lone.$('banner').textContent) && !ENGLISH.test(lone.$('banner').textContent),
+          'the stored-settings card: ' + lone.$('banner').textContent);
   });
 };
 

@@ -5,7 +5,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {detectPage, csvTable, partsTable} = require('./pageharness');
+const {fpSession, detectPage, csvTable, partsTable} = require('./pageharness');
 
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const GOLDEN = path.join(__dirname, 'testdata', 'evidence-report.json');
@@ -135,7 +135,7 @@ async function evidenceScenarios({check, scenario}) {
   });
 
   await scenario('a service that refuses or does not answer is noted in Details and the install goes on; sharing off sends nothing (WEB-102)', async function serviceDown() {
-    const refused = await crashLoopRun({}, {service: undefined});
+    const refused = await crashLoopRun({}, {service: async (url, init) => (url.endsWith('/v1/evidence-reports') ? {status: 503, body: {}} : fpSession.service()(url, init))});
     check(/not uploaded/.test(refused.$('flashLog').textContent) && refused.writes.length === 1, 'no service: said, and installed');
     const off = await detectPage({probe: {mode: 'loop', loop: {lines: LOOP_LINES, every: 2500, times: 4}}, builds: FIRST, rom: {flashId: 0x1840ef, flash: crashedFlash()}});
     off.$('shareOff').checked = true;

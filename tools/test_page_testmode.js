@@ -26,7 +26,7 @@ async function run(press) {
 module.exports = async function testModeScenarios({check, scenario}) {
   await scenario('the debug build offers the test on a known board and starts a run with an unknown board’s start information, labelled test_for (WEB-66)', async function started() {
     const test = await run(page => { check(hasButton(page), 'the card has the test button'); page.$('testMethod').click(); });
-    const plain = await run(page => page.$('fpIdentify').click());
+    const plain = await run(page => page.detectAgain());
     const body = identifyBody(test);
     check(body && body.test_for === LISTED, 'the session carries test_for: ' + (body && body.test_for));
     check(JSON.stringify(strip(body)) === JSON.stringify(strip(identifyBody(plain))), 'apart from the label the start information is that of a run with no board chosen');
@@ -45,11 +45,9 @@ module.exports = async function testModeScenarios({check, scenario}) {
   await scenario('the published page has no test button, label or code, and the scan fails on a planted trace (WEB-66)', async function published() {
     const debugBuild = generatePage(undefined, 'index.html', null, {debug: true});
     check(TRACES.every(trace => debugBuild.includes(trace)), 'the debug build holds every trace, so the scan can see them: ' + TRACES.filter(trace => !debugBuild.includes(trace)));
-    for (const name of ['index.html', 'install.html']) {
-      const text = generatePage(undefined, name);
-      check(TRACES.every(trace => !text.includes(trace)), name + ' holds none: ' + TRACES.filter(trace => text.includes(trace)));
-      check(TRACES.some(trace => (text + '\n// testFor').includes(trace)), 'a planted trace in ' + name + ' is caught');
-    }
+    const text = generatePage();
+    check(TRACES.every(trace => !text.includes(trace)), 'it holds none: ' + TRACES.filter(trace => text.includes(trace)));
+    check(TRACES.some(trace => (text + '\n// testFor').includes(trace)), 'a planted trace is caught');
     const page = await fpSession({fp: BOARD, identify: true, page: {builds: BUILDS}});
     pickListed(page);
     check(page.$('boardPick').children.length === 0 || !hasButton(page), 'no test button on the published card');

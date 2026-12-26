@@ -180,9 +180,8 @@ async function evidenceFlash(loader, flasher, budget, keeper) {
 // @req SEC-24 - no firmware prints a MAC, so this ROM-loader read is the page's only source; `sawMac` hands it back,
 // nothing included: a read that failed on this board must not leave the last board's MAC standing for it.
 async function evidenceMac(loader, keeper) {
-  if (!loader.chip.readMac) return keeper.mac();   // an esptool-js chip module that cannot be asked, the same for every board
   let mac = null;
-  try { mac = await loader.chip.readMac(loader); } catch (unreadable) { /* an older ROM: this run has none */ }
+  try { mac = await loader.chip.readMac(loader); } catch (unreadable) { /* an older ROM, or a chip module without the call: this run has none */ }
   try { keeper.sawMac(mac); } catch (nowhere) { /* a keeper with nowhere to put it: a MAC that was read never breaks the write */ }
   return mac;
 }
@@ -210,9 +209,9 @@ async function collectEvidence(loader, flasher, chip) {
   const budget = {until: flasher.visibleMs() + EVIDENCE_READ_MS, wallUntil: flasher.now() + EVIDENCE_WALL_MS, waits: 1};   // @req WEB-110 - shown time, and one wait for the tab
   const started = flasher.now(), flash = await evidenceFlash(loader, flasher, budget, keeper).catch(error => ({
     flash: {table: {why: 'read failed'}, slots: []}, notes: ['read failed: ' + String((error && error.message) || error).slice(0, 120)], entries: null}));
-  const seconds = Math.round((flasher.now() - started) / 100) / 10;
+  const seconds = Math.round((flasher.now() - started) / 100) / 10, mac = await evidenceMac(loader, keeper);   // outside the report's try: the page keeps one board's settings from another by it
   try {
-    const id = keeper.uuid(), mac = await evidenceMac(loader, keeper);
+    const id = keeper.uuid();
     const report = {schema: 'evidence/1', id, board: await keeper.sha256(new TextEncoder().encode(String(mac || id).toLowerCase())), client: {kind: 'page', version: keeper.version},
                     chip, serial: evidenceSerial(keeper.serial(), keeper.secrets().concat(flash.networks || [])), flash: flash.flash, read_seconds: seconds};
     const line = evidenceLine(report, flash.notes);

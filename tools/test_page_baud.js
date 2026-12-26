@@ -93,7 +93,7 @@ module.exports = async function baudScenarios({check, scenario}) {
     await page.replug();
     await page.clock.advance(60000);
     check(sessions() === 1 && page.writes.length === 1, 'a reconnect alone writes nothing: ' + page.writes.bauds.join(' '));
-    page.$('fpIdentify').click();
+    page.detectAgain();
     await page.clock.advance(10000);
     check(sessions() === 1 && page.writes.length === 1 && page.$('writeAgain'), 'Start detection on the silent board does not write again: ' + page.writes.bauds.join(' '));
     page.rom.dropsWhenRaised = false;

@@ -1,7 +1,7 @@
 // @req WEB-32
 // @req WEB-37
 // @req WEB-70
-// The setup session as the person sees it, shared by the install page and the bring-up page (inlined into both): what they
+// The setup session as the person sees it, inlined into the install page: what they
 // know about the board (a guess, a shop link or pasted title, photos with consent, a QR for the phone) goes into one session
 // of the board service, and "My setups" lists the sessions this browser holds, each deletable with the key or the delete-only
 // token kept in local storage (`df.identify`), "Get help": a two-week support link to post in the Home Assistant community, with its
@@ -89,7 +89,7 @@ const RENEW_EARLY_MS = 30000;
 function makeSetupSession(env) {
   const t = (key, params) => String((env.strings[env.lang] || {})[key] || env.strings.en[key] || key)
     .replace(new RegExp('\\{(\\w+)\\}', 'g'), (whole, name) => (params && name in params ? params[name] : whole));
-  const S = {consent: null, upload: null, failures: 0, said: '', suggest: null, identified: false, redraw: null, renew: null};
+  const S = {consent: null, upload: null, failures: 0, said: '', redraw: null, renew: null};   // namecheck: ok this line only drops fields
   const store = setupStore(env), {call, taken} = setupCalls(env, S, t);
   const at = entry => '/v1/setups/' + encodeURIComponent(entry.id);
 
@@ -110,7 +110,6 @@ function makeSetupSession(env) {
       at: new Date(env.now()).toISOString(), guess: (first && first.claimed_board) || null, photos: []};
     store.add(entry);
     S.upload = answer.upload || null;
-    S.identified = !!answer.identification;
     keepLink();
     if (answer.consent && answer.consent.version) S.consent = {version: answer.consent.version, text: answer.consent.text, notice: answer.consent.notice};
     S.first = answer.evidence || null;
@@ -127,18 +126,9 @@ function makeSetupSession(env) {
     if (had) {
       answer = await taken('POST', at(entry) + '/evidence', clean, entry.key);
       if (!answer) return null;
-      if (answer.identification) S.identified = true;
       if (clean.claimed_board) store.update(entry.id, {guess: clean.claimed_board});
     }
-    if (env.suggest && !S.identified) await suggest(entry);   // the bring-up page's loop shows them with its candidates, and a words-only request would use one of its lines
     return answer;
-  }
-
-  // Without a fingerprint (the install page) the words alone name boards (the service's text match); why its AI source did not help stays in the reply (DEC-141).
-  async function suggest(entry) {
-    const reply = await taken('POST', at(entry) + '/candidates', {client: {kind: 'page', version: env.page}, share: !env.shareOff()}, entry.key);
-    if (!reply) return;
-    S.suggest = {names: (reply.suggestions || []).map(card => String(card.name || card.board || card.id))};
   }
 
   // The phone link expires (`upload.expires`): a new one is asked for just before, so the code on screen works; a refusal stops it.
@@ -258,11 +248,6 @@ function setupForms(env, ss) {
     wireEvidence();
     drawLive();
   }
-  function suggestionsHtml() {
-    const found = S.suggest;
-    if (!found) return '';
-    return '<p id="ssSuggest" class="hint">' + tx(found.names.length ? 'ss.suggest' : 'ss.nosuggest', {names: found.names.join(', ')}) + '</p>';
-  }
   function drawLive() {
     const live = $('ssLive');
     if (!live) return;
@@ -271,7 +256,7 @@ function setupForms(env, ss) {
     const entry = current(), up = S.upload, photos = (entry && entry.photos) || [];
     live.innerHTML = (entry && up && up.url ? '<div id="ssQr"><p class="hint">' + tx('ss.qr') + '</p>' + env.qr(up.url, t('ss.qr.label')) +
         '<p class="hint"><code>' + esc(up.url) + '</code> <button class="mini" id="ssLink">' + tx('ss.newlink') + '</button></p></div>' : '') +
-      '<p id="ssSaid" class="hint" role="status">' + esc(S.said) + '</p>' + suggestionsHtml() +
+      '<p id="ssSaid" class="hint" role="status">' + esc(S.said) + '</p>' +
       (photos.length ? '<div id="ssReceived"><p class="hint">' + tx('ss.received', {n: photos.length}) + '</p>' +
         photos.map(p => p.thumb ? '<img alt="" width="64" height="64" src="' + esc(p.thumb) + '"> ' : '<code>' + esc(String(p.sha256).slice(0, 8)) + '</code> ').join('') + '</div>' : '');
     if ($('ssLink')) $('ssLink').onclick = async () => { await newLink(); drawLive(); };
@@ -322,7 +307,7 @@ function setupForms(env, ss) {
   }
   // Deletions the service did not take are tried again when the page opens.
   async function retryDeletes() {
-    for (const entry of read().filter(e => e.del)) await remove(entry.id);
+    for (const entry of read().filter(held => held.del)) await remove(entry.id);
     renderMine();
   }
   const asking = setupRequest(env, ss, () => renderMine());

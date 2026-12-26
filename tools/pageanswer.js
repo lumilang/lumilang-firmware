@@ -14,4 +14,8 @@ function clickValue(page, value) {
 const choices = (questionId, value) => (questionId === 'draw.bars' ? BARS_PATH[value] : [value]);
 function answerValue(page, questionId, value) { for (const choice of choices(questionId, value)) clickValue(page, choice); }
 
-module.exports = {BARS_PATH, clickValue, answerValue};
+// The person presses Send, where the page offers it: nothing goes to a board without that press (WEB-115).
+const offersSend = page => page.$('sendBox').innerHTML.includes('id="sendCfg"');
+function pressSend(page) { if (offersSend(page)) page.click('sendCfg'); }
+
+module.exports = {BARS_PATH, clickValue, answerValue, offersSend, pressSend};

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """tools/sitecheck.py passes a complete stand-in site and names each thing removed or broken in a copy of it,
-each way of loading a script from another origin among them.
+each way of loading a script from another origin and each shape of a second install page among them.
 
     python3 tools/test_sitecheck.py
 
+@req WEB-16
 @req WEB-36
 @req SEC-34
 """
@@ -47,9 +48,9 @@ def panel_build(root, target):
                                                 for offset, relative in PANEL_FILES.items()]}
 
 
-def page(data_name, manifest):
-    data = json.dumps({"boards": [{"id": "board", "status": "ready", "manifest": manifest}]})
-    return f'<html><script>window.{data_name} = {data};</script></html>'
+def page(manifest):
+    data = json.dumps({"installable": ["board"], "boards": [{"id": "board", "status": "ready", "manifest": manifest}]})
+    return f'<html><script>window.FLEET = {data};</script></html>'
 
 
 def complete_site(root):
@@ -74,18 +75,21 @@ def complete_site(root):
     write(root, f"{HIDDEN}/firmware/first-esp32s3/probe.bin", image())
     write(root, f"{HIDDEN}/first-manifest.json", json.dumps({"builds": [first]}))   # WEB-39
     shutil.copytree(root / HIDDEN / "firmware" / "panel-esp32s3", root / "install/firmware/panel-esp32s3")
-    write(root, "install/install-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
-    write(root, "install/detect.html", "<html></html>")
+    for tree in (HIDDEN, "install"):
+        write(root, f"{tree}/install-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
+    write(root, "install/pick-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
     write(root, f"{HIDDEN}/firmware/panel-ota-esp32s3.bin", image())
     write(root, sitecheck.OTA, json.dumps({"url": "panel-ota-esp32s3.bin"}))
     write(root, "index.html", "<html></html>")
     write(root, "robots.txt", "User-agent: *\n")
-    write(root, f"{HIDDEN}/index.html", page("FLEET", "pick-board.json").replace(
-        "</html>", '<script type="module" src="board-import/src/index.js"></script></html>'))
-    write(root, f"{HIDDEN}/board-import/src/index.js", 'export * from "./parse.js";\n')
-    write(root, f"{HIDDEN}/board-import/src/parse.js", "export const parse = 1;\n")
-    write(root, f"{HIDDEN}/install.html", page("INSTALL", "../install/install-board.json"))
-    write(root, "install/index.html", '<script>window.INSTALL = {"installable": ["board"], "boards": []};</script>')
+    install_page = page("pick-board.json").replace("</html>", '<script type="module" src="board-import/src/index.js"></script>'
+                                                   "<script>const loader = new esptool.ESPLoader({});</script></html>")
+    for tree in (HIDDEN, "install"):
+        write(root, f"{tree}/index.html", install_page)
+        write(root, f"{tree}/board-import/src/index.js", 'export * from "./parse.js";\n')
+        write(root, f"{tree}/board-import/src/parse.js", "export const parse = 1;\n")
+        write(root, f"{tree}/third-party/esptool-js/bundle.js", "export class ESPLoader {}\n")
+    write(root, "store/index.html", "<p>ESPLoader is a flasher.</p><script>navigator.serial.requestPort(); send('follow ' + address)</script>")   # the plugin store installs no board
     write(root, f"{HIDDEN}/sim/index.html", '<script src="sim.js"></script>')
     write(root, f"{HIDDEN}/sim/sim.js", "")
     write(root, f"{HIDDEN}/sim/render.wasm", b"\0asm")
@@ -93,7 +97,7 @@ def complete_site(root):
     write(root, f"{HIDDEN}/docs/assets/site.css", "")
     write(root, "boards/index.json", '["board"]')
     write(root, "boards/index.html", '<a href="board/">Board</a>')
-    write(root, "boards/board/index.html", '<a href="../../install/?board=board">Install</a>')
+    write(root, "boards/board/index.html", '<html><a href="../../install/?board=board">Install</a></html>')
     write(root, "support/expired/index.html", '<a href="../../boards/">Boards</a>')
 
 
@@ -110,6 +114,7 @@ def adds(relative, markup):
 
 
 FOREIGN = "https://scripts.invalid/x.js"
+SECOND_PAGE = "a second page that installs boards"
 FOREIGN_NAMED = "loads a script from another origin"
 
 
@@ -118,7 +123,7 @@ def shrink(relative, size):
 
 
 BREAKS = {
-    "a page": (remove(f"{HIDDEN}/install.html"), f"{HIDDEN}/install.html is missing"),
+    "a page": (remove("install/index.html"), "install/index.html is missing"),
     "the simulator's module": (remove(f"{HIDDEN}/sim/render.wasm"), "sim/render.wasm is missing"),
     "a probe chip": (remove(f"{HIDDEN}/firmware/probe-esp32c3.bin"), "probe-esp32c3.bin at 0x0 is missing"),
     "a first-flash probe": (remove(f"{HIDDEN}/firmware/first-esp32s3/probe.bin"), "probe.bin at 0x320000 is missing"),
@@ -138,12 +143,17 @@ BREAKS = {
     "the OTA image": (remove(f"{HIDDEN}/firmware/panel-ota-esp32s3.bin"), "panel-ota-esp32s3.bin is missing"),
     "a board page": (remove("boards/board/index.html"), "boards/board/index.html is missing"),
     "a board the index does not link": (rewrite("boards/index.html", 'href="board/"', 'href="#"'), "does not link board"),
-    "a script tag naming another origin": (adds(f"{HIDDEN}/install.html", f'<script type="module" src="{FOREIGN}"></script>'), FOREIGN_NAMED),
-    "a script tag naming a host without a scheme": (adds("install/detect.html", '<script src="//scripts.invalid/x.js"></script>'), FOREIGN_NAMED),
-    "an import map pointing away": (adds("install/detect.html", f'<script type="importmap">{{"imports": {{"yaml": "{FOREIGN}"}}}}</script>'), FOREIGN_NAMED),
-    "a preloaded module from away": (adds("install/detect.html", f'<link rel="modulepreload" href="{FOREIGN}">'), FOREIGN_NAMED),
-    "an inline module importing from away": (adds("install/detect.html", f'<script type="module">import * as tool from "{FOREIGN}";</script>'), FOREIGN_NAMED),
+    "a script tag naming another origin": (adds("boards/board/index.html", f'<script type="module" src="{FOREIGN}"></script>'), FOREIGN_NAMED),
+    "a script tag naming a host without a scheme": (adds("install/index.html", '<script src="//scripts.invalid/x.js"></script>'), FOREIGN_NAMED),
+    "an import map pointing away": (adds("install/index.html", f'<script type="importmap">{{"imports": {{"yaml": "{FOREIGN}"}}}}</script>'), FOREIGN_NAMED),
+    "a preloaded module from away": (adds("install/index.html", f'<link rel="modulepreload" href="{FOREIGN}">'), FOREIGN_NAMED),
+    "an inline module importing from away": (adds("install/index.html", f'<script type="module">import * as tool from "{FOREIGN}";</script>'), FOREIGN_NAMED),
     "a published module importing from away": (rewrite(f"{HIDDEN}/board-import/src/parse.js", "export", f'import("{FOREIGN}");export'), FOREIGN_NAMED),
+    "a second install page beside the first": (lambda root: write(root, "install/ha/index.html", "<script>navigator.serial.requestPort(); send('setup ' + line)</script>"), SECOND_PAGE),
+    "a copy of the install page that changed": (adds(f"{HIDDEN}/index.html", "<p>One more card</p>"), SECOND_PAGE),
+    "a second page on the installer element": (lambda root: write(root, "owner.html", "<esp-web-install-button></esp-web-install-button>"), SECOND_PAGE),
+    "a second page's own script": (lambda root: write(root, "install/owner.js", "const loader = new esptool.ESPLoader({});"), SECOND_PAGE),
+    "a second page reading the flash manifests": (lambda root: write(root, "start.html", "<script>fetch('install/first-manifest.json')</script>"), SECOND_PAGE),
     "a page no list names": (lambda root: write(root, f"{HIDDEN}/sim/extra.html", f'<script src="{FOREIGN}"></script>'), FOREIGN_NAMED),
 }
 

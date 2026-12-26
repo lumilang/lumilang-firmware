@@ -14,7 +14,7 @@ const decode = text => text.replace(new RegExp('&(#x?[\\da-fA-F]+|\\w+);', 'g'),
 // Markup to a tree of {tag, attributes, children} and strings; script and style bodies are dropped.
 function parse(markup) {
   const root = {tag: '#root', attributes: {}, children: []}, stack = [root];
-  for (const match of String(markup).replace(new RegExp('<(script|style)[^>]*>[\\s\\S]*?</\\1>', 'g'), '').matchAll(TOKEN)) take(match, stack);
+  for (const match of String(markup).replace(new RegExp('<(script|style)[^>]*>[\\s\\S]*?</\\1>|<!doctype[^>]*>', 'gi'), '').matchAll(TOKEN)) take(match, stack);
   return root;
 }
 function take([whole, closing, name, attributeText], stack) {
@@ -96,4 +96,22 @@ function cardSeen(template, byId) {
   return {card, heading: textOf(current(heading, byId)), body, bodyWords: words(body), actions: seen.actions};
 }
 
-module.exports = {parse, cardSeen, words, decode};
+// @req WEB-117
+// Every text a person can read or hear on the page as it stands, the shell around the cards, tooltips and placeholders included, each once. Closed
+// disclosures count, hidden elements do not; a log and a region that names its own language (`lang`) are no text of the page.
+const READ_ALOUD = ['placeholder', 'title', 'aria-label', 'alt'], SILENT = ['pre', 'textarea', 'head'];
+function pageTexts(template, byId) {
+  const texts = new Set();
+  const add = text => { const plain = String(text || '').replace(new RegExp('\\s+', 'g'), ' ').trim(); if (new RegExp('\\p{L}{2,}', 'u').test(plain)) texts.add(plain); };
+  const visit = node => {
+    if (typeof node === 'string') { add(node); return; }
+    const shown = current(node, byId), element = byId.get(node.attributes.id);
+    if (shown.hidden || shown.style.display === 'none') return;
+    for (const name of READ_ALOUD) add((element && ((element.getAttribute && element.getAttribute(name)) || element[name])) || shown.attributes[name]);
+    if (!SILENT.includes(shown.tag) && (shown.tag === 'html' || !('lang' in shown.attributes))) shown.children.forEach(visit);
+  };
+  visit(template);
+  return texts;
+}
+
+module.exports = {parse, cardSeen, pageTexts, words, decode};

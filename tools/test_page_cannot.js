@@ -6,7 +6,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const {detectPage, fpSession, probeSteps, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own export
-const {probe, service} = require('./test_page_probefirst');
+const {probe, service, sendWhenOffered} = require('./test_page_probefirst');
 
 const BOARD = 'esp32-4848s040c', LISTED_LINE = BOARDS_FIXTURE.lines[BOARD].setup;
 const BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
@@ -63,9 +63,9 @@ module.exports = async function cannotScenarios({check, scenario}) {
     const page = await tested(CAUSES['an error row for the draw']);
     check(!page.sim.sent.includes('boot panel'), 'nothing starts on its own');
     page.click('testGoOn');
-    await page.clock.advance(8000);
+    await sendWhenOffered(page);
     check(page.sim.sent.includes('boot panel') && page.sim.sent.some(line => line.startsWith('setup mac=' + page.sim.mac + ' ' + LISTED_LINE)) && page.writes.length === 1, 'the panel starts with the board’s line, no second flash');
-    for (const id of ['testStop', 'testPicker']) {
+    for (const id of ['cardBack', 'testPicker']) {
       const other = await tested(CAUSES['no draw row in time']);
       other.click(id);
       await other.clock.advance(5000);

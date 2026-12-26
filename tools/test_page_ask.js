@@ -96,7 +96,7 @@ async function sizeScenarios({check, scenario}) {
 // WEB-67: the photo card's phone path, against a fake service that follows the API's routes (mint a link, list photos, serve one, delete; confirm only counted).
 const SHA = digit => digit.repeat(64);
 const WORDS = {'en-US': {via: 'Via phone', removeLabel: 'aria-label="Remove photo 1"', more: 'Add more', alt: 'alt="Photo 1 of this setup"'},
-  'de-DE': {via: 'Per Handy', removeLabel: 'aria-label="Foto 1 entfernen"', more: 'Mehr hinzufügen', alt: 'alt="Foto 1 dieses Setups"'}};
+  'de-DE': {via: 'Per Handy', removeLabel: 'aria-label="Foto 1 entfernen"', more: 'Mehr hinzufügen', alt: 'alt="Foto 1 dieser Einrichtung"'}};
 function phoneService(options = {}) {
   const base = fpSession.service({candidates: [STRONG], steps: [photoStep(), SCAN]});
   const service = {photos: [], minted: 0, page: null};
@@ -183,7 +183,7 @@ async function phoneScenarios({check, scenario}) {
     }
     const waiting = await phoneProblems('en-US', [['photoCount: () => phone.photos.length', 'photoCount: () => phone.photos.filter(photo => photo.confirmed).length']]);
     check(waiting.length > 0, 'mutation: a phone photo that waits for a confirmation is caught: ' + waiting.join('; '));
-    const kept = await phoneProblems('en-US', [['const finish = () => { if (phone) phone.stop(); done(); };', 'const finish = () => { done(); };']]);
+    const kept = await phoneProblems('en-US', [['const finish = () => { if (phone) phone.stop(); done(); };', 'const finish = () => { done(); };'], ["if (!phone.open || $('fpAskPhone') !== host) { stop(); return; }", '']]);
     check(kept.length > 0, 'mutation: polling that outlives the card is caught: ' + kept.join('; '));
   });
 
@@ -322,7 +322,7 @@ async function adaptiveScenarios({check, scenario}) {
     check(wrongLabels.length > 0, 'mutation: a size label rounded to the next whole unit is caught: ' + wrongLabels.length);
     const noCentimetres = await questionProblems([["tx('step.ask.diagonal.sized', {size: decimalIn(Number(option), tx), cm: decimalIn(centimetresOf(Number(option)), tx)})", "tx('step.ask.diagonal.about', {size: decimalIn(Number(option), tx)})"]]);
     check(noCentimetres.length > 0, 'mutation: a size given in inches alone is caught: ' + noCentimetres.length);
-    const noWay = await questionProblems([["skip('step.ask.dontknow')", "''"]]);
+    const noWay = await questionProblems([["skip('step.ask.dontknow')", "'<span id=\"fpAskSkip\"></span>'"]]);
     check(noWay.length > 0, 'mutation: a card without I don’t know is caught: ' + noWay.length);
   });
 

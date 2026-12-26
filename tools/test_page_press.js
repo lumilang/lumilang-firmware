@@ -26,7 +26,7 @@ module.exports = async function pressScenarios({check, scenario, PARTS}) {
   await scenario('Install on this board and Update state the fate of the settings at the button, and the press on a matching named board starts the write (DEC-145)', async function pressed() {
     const loaded = await loadSettled({probe: {mode: 'silent'}, builds: LEGACY, rom: manual({chip: 'ESP32-S3', flashId: FLASH_ID[16]})});
     loaded.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === BOARD).click();
-    check(/Replaces everything on the board, its settings too/.test(loaded.$('installHint').textContent) && /^Keeps the board/.test(loaded.$('updateHint').textContent),
+    check(/Replaces everything, its settings too/.test(loaded.$('installHint').textContent) && /^Keeps its settings/.test(loaded.$('updateHint').textContent),
           'both consequences stand beside their buttons before any press: ' + loaded.$('installHint').textContent);
     const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[16]}, LEGACY);
     const write = page.writes[0];

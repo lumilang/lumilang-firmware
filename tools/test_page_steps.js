@@ -179,7 +179,7 @@ const STATES = [
   {name: 'Send is offered while the port is gone', spec: {step: 'send', impossible: ['sendCfg'], working: true}, make: async (options = {}) => {
     const page = await installTab5(options); await reenumerate(page, 20000); await page.clock.advance(3000); return page;
   }},
-  {name: 'the panel announces a board that is not the picked one', spec: {step: 'send'}, make: async () => { const page = await installTab5({}, 3000); PANEL(page, {chip: 'ESP32-P4', mac: '30:ED:A0:00:00:01'}); await page.clock.advance(500); return page; }},
+  {name: 'the panel announces itself without settings: they are on their way (WEB-115)', spec: {step: 'work', working: true}, make: async () => { const page = await installTab5({}, 3000); PANEL(page, {chip: 'ESP32-P4', mac: '30:ED:A0:00:00:01'}); await page.clock.advance(500); return page; }},
   {name: 'an update finds settings on the board it did not write', spec: {step: 'send'}, make: async () => { const page = await tab5(); pick(page, 'm5stack-tab5'); await page.clock.advance(300); await page.install('panel', {chip: 'ESP32-P4'}); await page.clock.advance(3000); PANEL(page, {chip: 'ESP32-P4', cfg: 'stored', id: 'someone-else'}); await page.clock.advance(500); return page; }},
   {name: 'the panel announces itself with the settings written: done', spec: {step: 'check', still: true}, make: async () => { const page = await installTab5({}, 3000); PANEL(page, {chip: 'ESP32-P4', cfg: 'stored', id: 'm5stack-tab5'}); await page.clock.advance(500); return page; }},
   {name: 'an update the board table does not allow: the full install is offered', spec: {step: 'banner'}, make: async () => { const page = await tab5({rom: {chip: 'ESP32-P4', flashId: 0x1840ef, table: new Error('read failed')}}); pick(page, 'm5stack-tab5'); return pressed(page, 'updateGo', 4000); }},
@@ -203,7 +203,7 @@ const STATES = [
   }},
   {name: 'detection: a candidate asks for consent', spec: {step: 'run'}, make: async () => consentPage({svc: fpSession.service({candidates: [STRONG], steps: undefined})})},
   {name: 'detection: no board matched', spec: {step: 'run'}, make: async () => fpSession({fp: PROBED, identify: true, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})})},
-  {name: 'detection: the identify service is down', spec: {step: 'run'}, make: async () => fpSession({fp: PROBED, identify: true, svc: async () => { throw new TypeError('Failed to fetch'); }})},
+  {name: 'detection: the identify service is down', spec: {step: 'run'}, make: async () => { const page = await detectPage({probe: {mode: 'boot-report', fp: PROBED}, service: async () => { throw new TypeError('Failed to fetch'); }}); await openDetect(page); return page; }},
   {name: 'the Wi-Fi step: the panel refuses the network', spec: {step: 'wifi', also: ['progress']}, make: async () => {
     const page = await pickedAndStored({wifi: false}); await confirmOnGlass(page, undefined, 'wait');
     page.$('wifiSsid').value = 'Workshop'; page.$('wifiPass').value = 'secret-pass'; page.click('wifiSend'); await page.clock.advance(50);
@@ -241,10 +241,10 @@ module.exports = Object.assign(async function stepScenarios({check, scenario}) {
       const page = await english({boards: BORROWED, lang: language}); pick(page, 'm5stack-tab5');
       const note = page.$('boardNote').innerHTML;
       check(note.split('class="notice').length === 2 && note.includes(say), 'the borrowed card is one callout naming the borrowed setup: ' + note);
-      check(!/Unverified|Ungeprüft/.test(note), 'the unverified callout stands aside: ' + note);
+      check(!/Untested|Ungetestet/.test(note), 'the unverified callout stands aside: ' + note);
     }
     const plain = await english(); pick(plain, 'm5stack-tab5');
-    check(/Unverified/.test(plain.$('boardNote').innerHTML) && !/borrowed/.test(plain.$('boardNote').innerHTML), 'a board that borrows nothing keeps the unverified callout');
+    check(/Untested/.test(plain.$('boardNote').innerHTML) && !/borrowed/.test(plain.$('boardNote').innerHTML), 'a board that borrows nothing keeps the unverified callout');
   });
   await scenario('the panel announce wait of nine seconds shows what is left of it and ends when Send is offered (WEB-82)', async function announceWait() {
     const waiting = await STATES.find(candidate => candidate.name.startsWith('written, waiting for the panel to announce itself')).make();

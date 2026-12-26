@@ -13,9 +13,9 @@ const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, 
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef};
 const WORDS = {
   en: {left: seconds => 'Waiting up to ' + seconds + ' s more.', running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board', slow: 'Still reading; this board is slow to answer.',
-    writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board.', details: /^Installing part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
+    writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board. Keep this tab in front.', testing: 'Do not unplug the board.', details: /^Installing part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
   de: {left: seconds => 'Wartet noch höchstens ' + seconds + ' s.', running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet', slow: 'Ich lese noch; dieses Board antwortet langsam.',
-    writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Installiere Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
+    writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab. Lass diesen Tab im Vordergrund.', testing: 'Zieh das Board nicht ab.', details: /^Installiere Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
 };
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
 const hasButton = page => page.choice().includes('id="fpIdentify"');
@@ -100,7 +100,7 @@ module.exports = async function probingScenarios({check, scenario}) {
       let asked = null;
       const question = (line, probe) => {
         if (line.split(' ')[0] !== 'i2cscan') return probeSteps()(line, probe);
-        probe.say({t: 'ask', seq: 1, id: 'lit', q: 'Is the screen lit?', opts: [{v: 'yes', l: 'Yes'}]});
+        probe.say({t: 'ask', seq: 1, id: 'lit', q: 'Is the screen lit?', opts: [{v: 'yes', l: 'Lamp glows'}]});
         return true;
       };
       asked = await fpSession({fp: BOARD, identify: true, agree: false, steps: question, svc: fpSession.service({candidates: [STRONG], steps: [{kind: 'scan', commands: ['i2cscan 1 2'], why: 'x'}]}), page: {lang: language}});
@@ -118,7 +118,7 @@ module.exports = async function probingScenarios({check, scenario}) {
             'mid-write: sentence, percent, details row and warning: ' + JSON.stringify(seen.write));
       check(page.writes.length === 1, 'the flash ran once: ' + page.writes.length);
       check(!hasButton(page) && text(page.choice()).includes(words.running), 'no start button, the running sentence: ' + text(page.choice()));
-      check(JSON.stringify(status(page)) === JSON.stringify({sentence: '', note: words.unplug}), 'mid-probe: the card heading names the test, the status line does not, the warning stays: ' + JSON.stringify(status(page)));
+      check(JSON.stringify(status(page)) === JSON.stringify({sentence: '', note: words.testing}), 'mid-probe: the card heading names the test, the status line does not, the warning stays: ' + JSON.stringify(status(page)));
       check(generatePage(FIRST).includes('id="progStatus" aria-live="polite"'), 'the status sentence is a polite live region');
       check(fingerprints(page) === 1, 'the fingerprint was asked for once with nothing pressed after Start detection: ' + fingerprints(page));
       await page.clock.advance(60000);

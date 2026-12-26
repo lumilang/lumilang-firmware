@@ -500,7 +500,7 @@ def test_the_probe_images_name_their_released_builds():
         check("mksite.py ran", result.returncode == 0, result.stderr.strip()[-200:])
         listed = json.loads((root / "install" / "probe-builds.json").read_text())["builds"]
         check("both images' builds are listed", listed == ["0efe33d400e14045", "a1217595a06009a0"], str(listed))
-        page = (root / "install" / "detect.html").read_text()
+        page = (root / "install" / "index.html").read_text()
         check("and the page carries the same list", '"probeBuilds": ["0efe33d400e14045", "a1217595a06009a0"]' in page, "")
 
 
@@ -675,11 +675,10 @@ def test_dev_channel_gets_its_own_manifest():
         check("the release manifest never names them",
               all("-dev" not in p["path"] for b in rel["builds"] for p in b["parts"]), rel["builds"])
         own = json.loads((hidden / "install-dlc35010r-dev.json").read_text())
-        check("the owner page gets a dev manifest per board, naming only -dev parts",
+        check("each board gets a dev manifest, naming only -dev parts",
               [p["path"].split("/")[1] for p in own["builds"][0]["parts"]] == ["panel-esp32s3-dev"] * 4,
               own["builds"])
-        page = (hidden / "install.html").read_text()
-        data = json.loads(re.search(r"window.INSTALL = (\{.*?\});</script>", page).group(1))
+        data = page_data(hidden)
         check("and offers it", "dlc35010r" in data["dev"] and "lines" not in data)
 
 
@@ -699,36 +698,41 @@ def test_the_packages_are_inlined_unchanged():
         mksite.publish_setup_composer.cache_clear()
         mksite.publish_setup_composer(out)
         setup = mksite.package_root("board-fingerprint")
-        check("the setup composer and its schema are published beside the pages unchanged (HW-149)",
+        check("the setup composer and its schema are published beside the page unchanged (HW-149)",
               all((out / "board-fingerprint" / name).read_bytes() == (setup / name).read_bytes() for name in ("index.js", "setup.js", "setup_fields.json")))
-        check("and both pages' head imports it", mksite.PAGE_HEAD.count('import * as BoardSetup from "./board-fingerprint/setup.js"') == 1)
+        check("and the page's head imports it", mksite.PAGE_HEAD.count('import * as BoardSetup from "./board-fingerprint/setup.js"') == 1)
     finally:
         shutil.rmtree(out)
         mksite.publish_importer.cache_clear()
         mksite.publish_setup_composer.cache_clear()
 
 
-def test_the_owner_install_keeps_nvs_and_names_one_chip():
-    """install.html's per-board manifest: that board's chip only, as parts."""
+def test_a_board_install_keeps_nvs_and_names_one_chip():
+    """@req WEB-16: /install/ is the one install page, and a board's own manifest names that board's chip only, as parts."""
     with tempfile.TemporaryDirectory() as t:
         hidden = published(Path(t))
         if not hidden:
             return
         m = json.loads((hidden / "install-dlc35010r.json").read_text())
         pub = hidden.parent / "install"
-        public = (pub / "index.html").read_text()
-        check("install links open the same page at /install/, never naming the unlisted slug",
-              "INSTALL_FLOW" in public and "cvsfl" not in public)
-        detect = (pub / "detect.html").read_text()
-        check("the public address also holds the bring-up page, never naming the unlisted slug (WEB-35)",
-              "cvsfl" not in detect and 'id="fpChoice"' in detect, detect[:80])
+        public = (pub / "index.html").read_bytes()
+        check("/install/ holds the install page byte for byte, never naming the unlisted slug (WEB-35)",
+              public == (hidden / "index.html").read_bytes() and b"cvsfl" not in public and b'id="fpChoice"' in public, public[:80])
+        second = []
+        sitecheck.check_one_install_page(sitecheck.Site(str(hidden.parent)), second)
+        check("no other page or script of the site installs boards", not second, second)
+        (pub / "ha").mkdir()
+        (pub / "ha" / "index.html").write_bytes(public)
+        sitecheck.check_one_install_page(sitecheck.Site(str(hidden.parent)), second)
+        check("and a third address for it is named, even as an exact copy", len(second) == 1 and second[0].startswith("install/ha/index.html"), second)
+        check("neither the page nor the site carries the old installer", not list(hidden.parent.rglob("*esp-web-tools*")))
         check("with the probe's manifest, its parts and the importers beside it",
               (pub / "probe-manifest.json").is_file() and (pub / "board-import" / "src" / "index.js").is_file() and
               all((pub / p["path"]).is_file() for b in json.loads((pub / "probe-manifest.json").read_text())["builds"] for p in b["parts"]))
         pm = json.loads((pub / "install-dlc35010r.json").read_text())
         check("with its own manifest and every part it names beside it",
               all((pub / p["path"]).is_file() for b in pm["builds"] for p in b["parts"]), pm["builds"])
-        check("the owner manifest holds one build, for the board's chip",
+        check("the board's manifest holds one build, for its chip",
               [b["chipFamily"] for b in m["builds"]] == ["ESP32-S3"])
         check("the erase is asked, not done", m["new_install_prompt_erase"] is True)
         after = apply_parts(board_in_the_field(), hidden, m["builds"][0])
@@ -736,31 +740,25 @@ def test_the_owner_install_keeps_nvs_and_names_one_chip():
               nvs_of(after) == nvs_of(board_in_the_field()))
 
 
-def install_data(scratch):
-    """(hidden dir, the install page's text, its data) from a fresh publish; (None, None, None) without a fixture."""
-    hidden = published(Path(scratch))
-    if not hidden:
-        return None, None, None
-    page = (hidden / "install.html").read_text()
-    return hidden, page, json.loads(re.search(r"window.INSTALL = (\{.*?\});</script>", page).group(1))
+def page_data(hidden):
+    """The data the published install page carries."""
+    return json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", (hidden / "index.html").read_text()).group(1))
 
 
 def test_the_install_page_keeps_pins_out():
-    """WEB-29, WEB-33: no setup line and no pin travels with either page; the board service answers them."""
+    """WEB-29, WEB-33: no setup line and no pin travels with the page; the board service answers them."""
     with tempfile.TemporaryDirectory() as scratch:
-        hidden, page, data = install_data(scratch)
+        hidden = published(Path(scratch))
         if not hidden:
             return
+        page, data = (hidden / "index.html").read_text(), page_data(hidden)
         check("no setup line travels with the page", "lines" not in data and "setup=" not in page)
-        check("and no pin", page.count("sig=") == 0 and True)
+        check("and no pin", not re.search(r"sig=\d", page))
         check("and carries no board, since none is built into the panel image", "boards" not in data)
         check("every board with a manifest is named, experimental ones too, and each manifest is a file",
               len(data["installable"]) > 5 and "dlc35010r" in data["installable"] and "nm-epd-420" in data["installable"]
               and all((hidden / f"install-{board}.json").is_file() for board in data["installable"]), data["installable"])
         check("no per-board setup file is published", not (hidden / "setup").exists() and not (hidden.parent / "install" / "setup").exists())
-        fleet = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", (hidden / "index.html").read_text()).group(1))
-        check("the bring-up page carries the same, and no setup line either",
-              "lines" not in fleet and fleet["installable"] == data["installable"] and "boards" not in fleet)
 
 
 def test_no_published_page_takes_its_service_from_its_address():
@@ -769,9 +767,8 @@ def test_no_published_page_takes_its_service_from_its_address():
         hidden = published(Path(scratch))
         if not hidden:
             return
-        pages = sorted(hidden.glob("*.html"))
+        pages = [hidden / "index.html", hidden.parent / "install" / "index.html"]
         override = re.compile(r"""\.get\(\s*['"]api['"]\s*\)""")
-        check("pages were read", len(pages) >= 2, pages)
         check("none reads an api query", not [page.name for page in pages if override.search(page.read_text())])
 
 
@@ -1003,7 +1000,7 @@ def test_the_picker_preselects_what_the_firmware_parses():
     want = "".join(re.findall(r'"([^"]*)"', door[door.index("LINE = "):door.index(";", door.index("LINE = "))]))
     check("the picker's line is the one the door's test stores",
           same_fields("setup " + (mksite.board_setup(b, unverified_ok=True) or ""), want), want)
-    check("the owner page does not offer it while unverified", mksite.board_setup(b) is None)
+    check("without `unverified_ok` it has no line while unverified", mksite.board_setup(b) is None)
     g = mksite.read_board(ROOT / "boards" / "esp32-2424s012.yml")
     at = door.index('LINE = "setup id=esp32-2424s012')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
@@ -1013,8 +1010,7 @@ def test_the_picker_preselects_what_the_firmware_parses():
         hidden = published(Path(t))
         if not hidden:
             return
-        data = json.loads(re.search(r"window.INSTALL = (\{.*?\});</script>", (hidden / "install.html").read_text()).group(1))
-        have = set(data["installable"])
+        have = set(page_data(hidden)["installable"])
         check("the 4848S040 has an image and a manifest",
               "esp32-4848s040c" in have and (hidden / "install-esp32-4848s040c.json").is_file())
         m = json.loads((hidden / "install-esp32-4848s040c.json").read_text())
@@ -1073,9 +1069,9 @@ def test_the_install_site_offers_every_published_image():
         check("a site with the S3 image alone is refused", refused.returncode != 0 and "esp32c3-4mb" in refused.stderr
               and "esp32s3," not in refused.stderr, refused.stderr.strip()[-300:])
         plain = subprocess.run([sys.executable, str(MKSITE), str(root), "--no-board-pages"], capture_output=True, text=True)
-        owner = (root / "install" / "index.html").read_text() if plain.returncode == 0 else ""
-        check("--no-board-pages writes no page per board, and the owner page links none", plain.returncode == 0
-              and not (root / "boards").exists() and '"boardPages": false' in owner, plain.stderr.strip()[-300:])
+        page = (root / "install" / "index.html").read_text() if plain.returncode == 0 else ""
+        check("--no-board-pages writes no page per board, and the install page links none", plain.returncode == 0
+              and not (root / "boards").exists() and '"boardPages": false' in page, plain.stderr.strip()[-300:])
         firmware = Path(t) / "every"
         for name in published_targets:
             (firmware / f"first-{name}").mkdir(parents=True)
@@ -1124,12 +1120,12 @@ def test_a_new_board_of_a_class_needs_no_rule():
     for n, f in classes.items():
         b = {"id": "new-" + n, "name": "New", "mcu": {"chip": f, "flash_mb": "4"}}
         with tempfile.TemporaryDirectory() as t:
-            out = mksite.board_manifests(b, builds, [], Path(t), "1", "pick")
+            out = mksite.board_manifests(b, builds, [], Path(t), "1")
             got = json.loads((Path(t) / out["manifest"]).read_text())["builds"] if out else []
             check(f"{f} 4 MB gets the class image and no other", [x.get("class") for x in got] == [n], got)
     sixteen = {"id": "new-16", "name": "New", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}
     with tempfile.TemporaryDirectory() as t:
-        out = mksite.board_manifests(sixteen, builds, [], Path(t), "1", "pick")
+        out = mksite.board_manifests(sixteen, builds, [], Path(t), "1")
         got = json.loads((Path(t) / out["manifest"]).read_text())["builds"]
         check("a 16 MB ESP32-S3 board keeps the chip's image", got == [chip_s3], got)
     check("the all-boards manifest names the chip's image, and a class for a chip with none",
@@ -1156,7 +1152,7 @@ def test_only_a_board_needing_an_untried_driver_gets_the_experimental_image():
     check("the all-boards manifest names no experimental image", not any(x.get("experimental") for x in mksite.chip_builds(builds)))
     with tempfile.TemporaryDirectory() as temporary:
         for board, want in ((proven, False), (untried, True)):
-            out = mksite.board_manifests({"id": "x", **board}, builds, [], Path(temporary), "1", "pick")
+            out = mksite.board_manifests({"id": "x", **board}, builds, [], Path(temporary), "1")
             classes = json.loads((Path(temporary) / out["manifest"]).read_text())["classes"]
             check(f"the flash-size choices of a {'board needing an untried driver' if want else 'proven board'} are only "
                   f"{'experimental' if want else 'proven'} images", classes and all(bool(x.get("experimental")) == want for x in classes), classes)
@@ -1302,15 +1298,14 @@ class References(html.parser.HTMLParser):
 
 
 def page_references(text):
-    """Every reference a page makes to a file of the site: its tags, the modules it imports, the address its data names for Detect."""
+    """Every reference a page makes to a file of the site: its tags and the modules it imports."""
     parser = References()
     parser.feed(text)
     found = parser.found + re.findall(r'from "(\./[^"]+)"', text)
-    detect = re.search(r'"detect": "([^"#]+)', text)
-    return [reference for reference in found + ([detect.group(1)] if detect else []) if not reference.startswith(("http:", "https:", "data:", "#", "mailto:"))]
+    return [reference for reference in found if not reference.startswith(("http:", "https:", "data:", "#", "?lang=", "mailto:"))]
 
 
-SCRIPTED_PAGES = ("cvsfl/index.html", "cvsfl/install.html", "install/index.html", "install/detect.html")
+SCRIPTED_PAGES = ("cvsfl/index.html", "install/index.html")
 
 
 def check_page_scripts(page, text):
@@ -1393,7 +1388,7 @@ def test_every_reference_in_the_published_pages_resolves():
             return
         root = hidden.parent
         missing = []
-        for page in ("index.html", "cvsfl/index.html", "cvsfl/install.html", "install/index.html", "install/detect.html"):
+        for page in ("index.html", *SCRIPTED_PAGES):
             for reference in page_references((root / page).read_text()):
                 target = (root / page).parent / urllib.parse.urlsplit(reference).path
                 if not target.resolve().is_relative_to(root.resolve()) or not target.is_file():
@@ -1708,7 +1703,7 @@ def main():
                test_two_chips_ota_images_share_one_manifest,
                test_an_experimental_image_has_its_own_update_entry, test_only_a_board_needing_an_untried_driver_gets_the_experimental_image,
                test_an_update_image_without_a_build_number_is_not_published,
-               test_the_owner_install_keeps_nvs_and_names_one_chip,
+               test_a_board_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
                test_no_published_page_takes_its_service_from_its_address, test_a_stand_in_board_service_is_not_published,
                test_a_served_store_channel_comes_forward,

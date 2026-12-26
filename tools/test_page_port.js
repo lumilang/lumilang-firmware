@@ -18,9 +18,16 @@ const NATIVE = {usbVendorId: 0x303a, usbProductId: 0x1001};
 
 // Start detection pressed again, as the owner presses it, and the board given time to answer.
 async function again(page) {
-  page.click('detectOpen');
-  page.click('fpIdentify');
+  page.detectAgain();
   await page.clock.advance(16000);
+}
+
+// The probe is kept and its board refused, which is where the page offers to run the probe again.
+async function declined(page) {
+  page.click('probeContinue');
+  await page.clock.advance(16000);
+  page.click('fpNo');
+  await page.clock.advance(500);
 }
 
 module.exports = async function portScenarios({check, scenario}) {
@@ -30,6 +37,7 @@ module.exports = async function portScenarios({check, scenario}) {
     const before = hellos(page);
     await again(page);
     check(page.chooser.calls === 1 && hellos(page) > before, 'Start detection again asks the probe and not the chooser: ' + page.chooser.calls);
+    await declined(page);
     const resets = page.port.resets;
     page.click('fpRun');
     await page.clock.advance(16000);
@@ -94,15 +102,16 @@ module.exports = async function portScenarios({check, scenario}) {
   await scenario('a reused port is not a confirmation: a new press, a new port object or another chip asks before any write (DEC-131)', async function confirmation() {
     const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
     const confirmed = new Function(source.slice(source.indexOf('async function ownerConfirmed'), source.indexOf('// An update writes only app slots')) + '; return ownerConfirmed;')();
-    let questions = 0;
+    let questions = 0, address = 'C0:4E:30:00:8B:00';
     const run = {}, first = {}, moved = {};   // `moved`: the same device after it re-enumerated, a new object
-    const ask = (port, chip) => confirmed({run, port, confirm: async () => { questions++; return true; }}, {chip});
+    const ask = (port, chip) => confirmed({run, port, evidence: {mac: () => address}, confirm: async () => { questions++; return true; }}, {chip});
     await ask(first, 'ESP32-S3'); await ask(first, 'ESP32-S3');
     check(questions === 1, 'the same port object and chip is asked once: ' + questions);
     await ask(moved, 'ESP32-S3');
     check(questions === 2, 'a re-enumerated device is a new port and is asked again: ' + questions);
     await ask(moved, 'ESP32');
     check(questions === 3, 'another chip is asked again: ' + questions);
+    address = 'C0:4E:30:00:99:11'; await ask(moved, 'ESP32'); check(questions === 4, 'another board of the same chip on the same port is asked again: ' + questions);
     const page = await detectPage({probe: {mode: 'silent'}, builds: FIRST, rom: {manualGate: true, chip: 'ESP32-S3', flashId: 0x1740ef}});
     await page.install('probe', {chip: 'ESP32-S3'});
     page.$('flashNot').click();

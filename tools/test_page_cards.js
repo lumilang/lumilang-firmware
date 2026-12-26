@@ -22,7 +22,7 @@ const {clickValue} = require('./pageanswer');
 const LANGUAGE = process.argv.includes('--lang') ? process.argv[process.argv.indexOf('--lang') + 1] : 'en', LANGUAGE_TAG = LANGUAGE === 'de' ? 'de-DE' : 'en-US';
 
 const LISTED = 'esp32-4848s040c';
-const FOCUS_LINE = '    firstControl(card).focus();\n';
+const FOCUS_LINE = '    if (!same) firstControl(card).focus();\n';
 const CLEAR_LINE = "    if (!filled) for (const id of SLOTS) $(id).innerHTML = '';\n";
 const count = (html, text) => html.split(text).length - 1;
 const pickBoard = (page, id) => page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === id).click();
@@ -264,8 +264,8 @@ async function runScenarios({check, scenario}) {
 // The detect card before and after the press, in one language: what it must show, hide and demote (WEB-76). Empty when all holds.
 const DETECT_MUTANTS = [
   ['Start detection not in the primary slot', "byId('slotPrimary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';", "byId('slotSecondary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';"],
-  ['the note missing', "$('detectNote').textContent = FP.say('probe.note') + ' ' + FP.say('probe.sends');", "$('detectNote').textContent = '';"],
-  ['what detection sends unsaid', "FP.say('probe.note') + ' ' + FP.say('probe.sends');", "FP.say('probe.note');"],
+  ['the note missing', "$('detectNote').textContent = FP.say('probe.note') + ' ' + FP.say(shareOff() ? 'probe.sends.unshared' : 'probe.sends');", "$('detectNote').textContent = '';"],
+  ['what detection sends unsaid', "FP.say('probe.note') + ' ' + FP.say(shareOff() ? 'probe.sends.unshared' : 'probe.sends');", "FP.say('probe.note');"],
   ['the safety strip removed', "['probe.warn.usb', 'probe.warn.external', 'probe.warn.mains'].map(", '[].map('],
   ['still shown after the press', 'byId(id).hidden = !!started;', 'byId(id).hidden = false;'],
   ['Tell us about the board a primary', "button('detectTell', 'detect.tell', 'btn ghost')", "button('detectTell', 'detect.tell', 'btn')"],

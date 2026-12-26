@@ -7,9 +7,10 @@
 Checked: every page; a board page for every board the install page lists (boards/index.json, WEB-38) and its internal links; every manifest the pages name parses, and each part it names exists with a plausible size at
 the offset its flasher_args.json gives; a probe image per chip the probe job builds and a panel image per target;
 firmware.json's images; every script, stylesheet, link and module import a page names resolves (external ones by
-HTTP); no page or script loads a script from another origin. It reads files by name, so a published site is checked
+HTTP); no page or script loads a script from another origin; only the one install page installs boards. It reads files by name, so a published site is checked
 the same way as a local tree, except that a local one has every page and script of the tree read for that.
 
+@req WEB-16
 @req WEB-36
 @req SEC-34
 """
@@ -31,15 +32,20 @@ HIDDEN = mksite.SLUG
 # build.yml's probe matrix and the panel job's flash-parts directories besides the class images.
 PROBE_TARGETS = ("esp32", "esp32c3", "esp32s3", "esp32p4")
 PANEL_TARGETS = ("esp32s3", "esp32s3-dev", "esp32p4")
-PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html", "install/detect.html", "boards/index.html", "support/expired/index.html",
+INSTALL_PAGE = "install/index.html"
+PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", INSTALL_PAGE, "boards/index.html", "support/expired/index.html",
          f"{HIDDEN}/sim/index.html", f"{HIDDEN}/sim/render.wasm", f"{HIDDEN}/docs/index.html")
 MANIFESTS = (f"{HIDDEN}/probe-manifest.json", f"{HIDDEN}/first-manifest.json", f"{HIDDEN}/panel-manifest.json",
              f"{HIDDEN}/panel-dev-manifest.json")
 OTA = f"{HIDDEN}/firmware/firmware.json"
-DATA = re.compile(r"window\.(?:FLEET|INSTALL) = (\{.*?\});</script>", re.S)
+DATA = re.compile(r"window\.FLEET = (\{.*?\});</script>", re.S)
 MODULE_IMPORT = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
 OTHER_ORIGIN = re.compile(r"\s*(?:[a-z][a-z0-9+.-]*:|//)", re.I)
 FOREIGN_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\bimportScripts\s*\(\s*)["']((?:https?:)?//[^"'\s]+)["']""")
+# What installs a board: a flasher or a flash manifest, or a serial port that is sent settings. The store page's `follow` line is neither.
+FLASHES = re.compile(r"\bESPLoader\b|esp-web-(?:tools|install-button)|\b(?:first|probe|panel)(?:-dev)?-manifest\.json")
+OPENS_SERIAL = re.compile(r"\brequestPort\b|\bnavigator\s*(?:\?\.\s*|\.\s*|\[\s*['\"])serial\b")
+SENDS_SETTINGS = re.compile(r"['\"`](?:setup|wifi|keep) ")
 SCRIPTED = (".html", ".js", ".mjs")
 IMAGE_MAGIC = 0xE9
 MINIMUM_APP_BYTES = 64 * 1024
@@ -130,14 +136,38 @@ def foreign_scripts(name, text):
     return loaded + FOREIGN_IMPORT.findall(text)
 
 
-def check_scripts(site, problems):
-    """No script from another origin in any page or script: all of a local tree, else every file the checks above read."""
+def scripted_files(site):
+    """Every page and script of a local tree; of a remote site, which cannot be listed, those the checks have read."""
     root = None if site.remote else Path(site.where)
     names = list(site.cache) if root is None else sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
-    for name in (name for name in names if name.endswith(SCRIPTED)):
+    return [name for name in names if name.endswith(SCRIPTED)]
+
+
+def check_scripts(site, problems):
+    """No script from another origin in any page or script: all of a local tree, else every file the checks above read."""
+    for name in scripted_files(site):
         body = site.read(name)
         if body is not None:
             problems += [f"{name}: loads a script from another origin: {address}" for address in foreign_scripts(name, body.decode(errors="replace"))]
+
+
+def installs_boards(name, text):
+    """Whether the page or script `name` does; a page's prose may name a flasher, its tags and scripts may not."""
+    if name.endswith(".html"):
+        page = References()
+        page.feed(text)
+        text = "\n".join(page.inline + re.findall(r"<[a-z][^>]*>", text))
+    return bool(FLASHES.search(text) or OPENS_SERIAL.search(text) and SENDS_SETTINGS.search(text))
+
+
+def check_one_install_page(site, problems):
+    """Only the install page and its copy under the slug install a board, so no second page can miss a fix. @req WEB-16"""
+    install_page = site.read(INSTALL_PAGE)
+    for name in scripted_files(site):
+        body = site.read(name)
+        copy = name in (INSTALL_PAGE, f"{HIDDEN}/index.html") and body == install_page
+        if body is not None and not copy and "/third-party/" not in name and installs_boards(name, body.decode(errors="replace")):
+            problems.append(f"{name}: a second page that installs boards; {INSTALL_PAGE} is the only one")
 
 
 def references(text):
@@ -337,6 +367,7 @@ def check(where):
         families[relative] = check_manifest(site, relative, problems)
     check_images(site, families, problems)
     check_scripts(site, problems)
+    check_one_install_page(site, problems)
     return problems
 
 

@@ -57,7 +57,7 @@ async function errorScenarios({check, scenario}) {
       for (let second = 0; second < 300 && !inBox(page, 'fpTouch') && !wentOn(page); second++) await page.clock.advance(1000);   // a silent probe ends on the step's own bound
       if (wentOn(page) !== goes) problems.push(name + (goes ? ' did not go on' : ' went on'));
       if (!goes) {
-        if (!inBox(page, 'fpTouch')) problems.push(name + ' has no card');
+        if (!page.shows('fpTouchNone')) { problems.push(name + ' has no card'); continue; }
         page.click('fpTouchNone');
         await page.clock.advance(16000);
         if (!wentOn(page)) problems.push(name + ': the person\'s word of no touch did not end the step');
@@ -224,7 +224,7 @@ async function touchScenarios({check, scenario}) {
     // The checks above can fail: with the rule removed the unverified setups are reported as a success, and a skip as a kept screen.
     const claimed = await finished({state: 'kept', input: 'keys'}, [], [['success: verified() || null', 'success: true']]);
     check(claimed.outcome.success === true, 'mutation: success without the verdict check is posted, so the no-success check above can fail');
-    const kept = await finished({state: 'kept', input: 'skipped'}, [], [[" && message.input !== 'skipped'", '']]);
+    const kept = await finished({state: 'kept', input: 'skipped'}, [], [["if (message.input === 'skipped') return", 'if (false) return']]);
     check(kept.attempts.some(attempt => attempt.verdict === 'kept'), 'mutation: without the skip guard a skipped check is a kept attempt, so the unknown check above can fail');
     const order = page => [page.requests.findIndex(request => request.url.endsWith('/candidates') && /"attempts"/.test(request.body)), page.requests.findIndex(request => request.url.endsWith('/outcome'))];
     check(order(touched.page)[0] >= 0 && order(touched.page)[0] < order(touched.page)[1], 'the attempt reaches the service before the outcome that rests on it: ' + order(touched.page));
