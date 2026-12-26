@@ -1,0 +1,3 @@
+# screens_own.c: LVGL's widgets that draw many parts as one object.
+CONFIG_LV_USE_BUTTONMATRIX=y
+CONFIG_LV_USE_TABLE=y

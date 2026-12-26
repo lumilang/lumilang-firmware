@@ -1,0 +1,23 @@
+<component>
+  <api>
+    <prop name="title" type="string" default=""/>
+    <prop name="value" type="subject"/>
+    <prop name="heat" type="subject"/>
+  </api>
+  <styles>
+    <style name="card" bg_color="0xFFFFFF" bg_opa="255" radius="12"/>
+    <style name="track" bg_color="0xCFD4D2" bg_opa="255" radius="1000"/>
+    <style name="track_on" bg_color="0xFF9A4A"/>
+    <style name="knob" bg_color="0xFFFFFF" bg_opa="255" radius="1000" pad_all="-3"/>
+  </styles>
+  <view extends="lv_obj" width="126" height="60" scrollable="false" clickable="false">
+    <style name="card"/>
+    <lv_label x="10" y="7" text="$title" style_text_font="label" style_text_color="0x5D6A70"/>
+    <lv_label x="10" y="26" width="66" height="26" bind_text="$value" style_text_font="title" style_text_color="0x20323B"/>
+    <lv_switch x="78" y="28" width="40" height="24" ext_click_area="8" bind_checked="$heat">
+      <style name="track"/>
+      <style name="track_on" selector="checked"/>
+      <style name="knob" selector="knob"/>
+    </lv_switch>
+  </view>
+</component>

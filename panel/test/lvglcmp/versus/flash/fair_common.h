@@ -1,6 +1,7 @@
 #pragma once
 /* What both flash programs do alike: a band buffer flushed into a hash and, for a screenshot, printed as runs. */
 #include <stdio.h>
+#include "esp_heap_caps.h"
 #include "lvgl.h"
 
 #define WIDTH 480
@@ -29,6 +30,14 @@ static void flush_band(lv_display_t *display, const lv_area_t *area, uint8_t *pi
         printf("\n");
     }
     lv_display_flush_ready(display);
+}
+
+/* What is in use now: internal heap and LVGL's pool. */
+static inline size_t ram_used(void)
+{
+    lv_mem_monitor_t pool;
+    lv_mem_monitor(&pool);
+    return heap_caps_get_total_size(MALLOC_CAP_INTERNAL) - heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + pool.total_size - pool.free_size;
 }
 
 static uint32_t tick_ms(void) { return s_tick_ms; }

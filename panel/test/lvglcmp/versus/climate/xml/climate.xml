@@ -1,0 +1,100 @@
+<screen>
+  <gradients>
+    <vertical name="dusk">
+      <stop color="0x17335A" offset="0"/>
+      <stop color="0x6F7EA6" offset="50%"/>
+      <stop color="0xF6B27C" offset="100%"/>
+    </vertical>
+  </gradients>
+  <styles>
+    <style name="page" bg_color="0xF3EDE1" bg_opa="255"/>
+    <style name="sky" bg_opa="255" bg_grad="dusk"/>
+    <style name="card" bg_color="0xFFFFFF" bg_opa="255" radius="12"/>
+    <style name="name" text_font="label" text_color="0x5D6A70"/>
+    <style name="axis" text_font="caption" text_color="0x7B868A" text_align="center" text_line_space="5"/>
+    <style name="shape" bg_opa="255"/>
+    <style name="soft" text_font="label" text_color="0xE8EDF6" text_align="center"/>
+    <style name="target" text_font="numeral" text_color="0xFFFFFF" text_align="center"/>
+    <style name="ring" arc_width="12" arc_rounded="true" arc_color="0x3A5580"/>
+    <style name="ring_on" arc_width="12" arc_rounded="true" arc_color="0xFF9A4A"/>
+    <style name="ring_knob" bg_color="0xF4EFE9" bg_opa="255" radius="1000"/>
+    <style name="grid" line_color="0xE8E2D6" line_width="1" pad_bottom="1"/>
+    <style name="curve" line_width="3" line_rounded="true"/>
+    <style name="no_point" width="0" height="0"/>
+    <style name="now" width="12" height="12" radius="1000" bg_opa="255" border_color="0xE2703A" border_width="3"/>
+    <style name="modes" bg_color="0xE2DACB" bg_opa="255" radius="14" pad_all="4" pad_column="4"/>
+    <style name="mode" text_font="label" text_color="0x4A575C"/>
+    <style name="mode_on" bg_color="0x20323B" bg_opa="255" radius="11" text_color="0xFFFFFF"/>
+  </styles>
+  <view scrollable="false">
+    <style name="page"/>
+    <lv_obj width="204" height="320" scrollable="false" clickable="false">
+      <style name="sky"/>
+      <lv_obj x="38" y="180" width="44" height="44" scrollable="false" clickable="false" style_radius="22" style_bg_color="0xFFE09A"><style name="shape"/></lv_obj>
+      <lv_obj x="150" y="190" width="46" height="13" scrollable="false" clickable="false" style_radius="11" style_bg_color="0x8F9CBD"><style name="shape"/></lv_obj>
+      <lv_obj x="162" y="180" width="22" height="22" scrollable="false" clickable="false" style_radius="11" style_bg_color="0x8F9CBD"><style name="shape"/></lv_obj>
+      <lv_obj x="-70" y="206" width="230" height="230" scrollable="false" clickable="false" style_radius="192" style_bg_color="0x6D8F7A"><style name="shape"/></lv_obj>
+      <lv_obj x="70" y="214" width="260" height="260" scrollable="false" clickable="false" style_radius="192" style_bg_color="0x48775C"><style name="shape"/></lv_obj>
+      <lv_obj x="37" y="258" width="6" height="24" scrollable="false" clickable="false" style_bg_color="0x5B4030"><style name="shape"/></lv_obj>
+      <lv_obj x="22" y="222" width="36" height="42" scrollable="false" clickable="false" style_radius="18" style_bg_color="0x2B6A4D"><style name="shape"/></lv_obj>
+      <lv_obj x="178" y="262" width="5" height="22" scrollable="false" clickable="false" style_bg_color="0x5B4030"><style name="shape"/></lv_obj>
+      <lv_obj x="166" y="232" width="29" height="36" scrollable="false" clickable="false" style_radius="18" style_bg_color="0x2B6A4D"><style name="shape"/></lv_obj>
+      <lv_obj x="126" y="218" width="10" height="24" scrollable="false" clickable="false" style_bg_color="0x8C4A3A"><style name="shape"/></lv_obj>
+      <lv_obj x="74" y="226" width="74" height="34" scrollable="false" clickable="false" style_radius="14" style_bg_color="0xB4533C"><style name="shape"/></lv_obj>
+      <lv_obj x="82" y="246" width="58" height="42" scrollable="false" clickable="false" style_bg_color="0xFBEED6"><style name="shape"/></lv_obj>
+      <lv_obj x="90" y="256" width="14" height="14" scrollable="false" clickable="false" style_border_width="2" style_border_color="0x8A5A3C" style_bg_color="0xFFC14D"><style name="shape"/></lv_obj>
+      <lv_obj x="120" y="256" width="14" height="14" scrollable="false" clickable="false" style_border_width="2" style_border_color="0x8A5A3C" style_bg_color="0xFFC14D"><style name="shape"/></lv_obj>
+      <lv_obj x="106" y="264" width="11" height="24" scrollable="false" clickable="false" style_radius="4" style_bg_color="0x8A5A3C"><style name="shape"/></lv_obj>
+      <lv_obj x="-90" y="284" width="384" height="300" scrollable="false" clickable="false" style_radius="192" style_bg_color="0x2F5A45"><style name="shape"/></lv_obj>
+      <lv_obj name="smoke" x="129" y="167" width="22" height="53" scrollable="false" clickable="false">
+        <bind_flag_if_eq subject="heating" flag="hidden" ref_value="0"/>
+      </lv_obj>
+    </lv_obj>
+
+    <lv_arc x="10" y="12" width="184" height="184" rotation="135" bg_start_angle="0" bg_end_angle="270"
+            min_value="32" max_value="52" bind_value="target">
+      <style name="ring"/>
+      <style name="ring_on" selector="indicator"/>
+      <style name="ring_knob" selector="knob"/>
+    </lv_arc>
+    <lv_label x="42" y="46" width="120" height="16" text="Target"><style name="soft"/></lv_label>
+    <lv_label x="44" y="69" width="116" height="46" bind_text="target_text"><style name="target"/></lv_label>
+    <lv_label x="62" y="122" width="80" height="16" bind_text="now_text"><style name="soft"/></lv_label>
+
+    <lv_obj x="212" y="8" width="260" height="114" scrollable="false" clickable="false">
+      <style name="card"/>
+      <lv_label x="10" y="8" text="Living room today"><style name="name"/></lv_label>
+      <lv_label x="150" y="8" width="100" text="18.1° to 21.3°" style_text_align="right"><style name="name"/></lv_label>
+      <lv_chart x="30" y="34" width="220" height="61" scrollable="false" clickable="false"
+                type="line" point_count="25" hor_div_line_count="4" ver_div_line_count="0">
+        <style name="grid"/>
+        <style name="curve" selector="items"/>
+        <style name="no_point" selector="indicator"/>
+        <style name="now" selector="cursor"/>
+        <lv_chart-axis axis="primary_y" min_value="160" max_value="220"/>
+        <lv_chart-series color="0xE2703A" axis="primary_y"
+          values="190 187 184 182 181 183 192 203 209 208 206 207 209 210 209 206 203 204 209 213 212 208 2147483647 2147483647 2147483647"/>
+        <lv_chart-cursor color="0xFFFFFF" dir="left" pos_x="192" pos_y="12"/>
+      </lv_chart>
+      <lv_label x="8" y="28" text="22&#10;20&#10;18&#10;16"><style name="axis"/></lv_label>
+      <lv_label x="24" y="98" width="20" text="0"><style name="axis"/></lv_label>
+      <lv_label x="75" y="98" width="20" text="6"><style name="axis"/></lv_label>
+      <lv_label x="130" y="98" width="20" text="12"><style name="axis"/></lv_label>
+      <lv_label x="185" y="98" width="20" text="18"><style name="axis"/></lv_label>
+      <lv_label x="235" y="98" width="20" text="24"><style name="axis"/></lv_label>
+    </lv_obj>
+
+    <room x="212" y="128" title="Kitchen" value="kitchen_text" heat="kitchen_heat"/>
+    <room x="346" y="128" title="Bath" value="bath_text" heat="bath_heat"/>
+    <room x="212" y="194" title="Bedroom" value="bedroom_text" heat="bedroom_heat"/>
+    <room x="346" y="194" title="Study" value="study_text" heat="study_heat"/>
+
+    <lv_buttonmatrix name="modes" x="212" y="260" width="260" height="52" map="'Day' 'Eco' 'Night' 'Away'"
+                     ctrl_map="click_trig|checked click_trig click_trig click_trig">
+      <style name="modes"/>
+      <style name="mode" selector="items"/>
+      <style name="mode_on" selector="items|checked"/>
+      <event_cb trigger="value_changed" callback="mode_pressed"/>
+    </lv_buttonmatrix>
+  </view>
+</screen>

@@ -62,7 +62,9 @@ static uint32_t tick_cb(void)
     return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
-static void display_open(int w, int h)
+#define BANDS 8   /* --bands: the display is drawn in eighths, only where something changed, as a board without a frame buffer does */
+
+static void display_open(int w, int h, bool bands)
 {
     s_w = w;
     s_h = h;
@@ -78,8 +80,8 @@ static void display_open(int w, int h)
     }
     s_disp = lv_display_create(w, h);
     lv_display_set_flush_cb(s_disp, flush_cb);
-    lv_display_set_buffers(s_disp, s_buf, NULL, (uint32_t) w * h * 2,
-                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(s_disp, s_buf, NULL, (uint32_t) w * h * 2 / (bands ? BANDS : 1),
+                           bands ? LV_DISPLAY_RENDER_MODE_PARTIAL : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
 }
 
@@ -312,6 +314,13 @@ __attribute__((noinline, noipa)) static void bench_fling_frame(void)
     frame_step();
 }
 
+/* A value changes while the screen runs, and the frame that shows it: a region each, as above. */
+__attribute__((noinline, noipa)) static void bench_step(int step)
+{
+    arm_update(step);
+    frame_step();
+}
+
 /* ------------------------------------------------- the region postcondition */
 
 /* Did the region just measured leave a layout pass owing?
@@ -360,10 +369,10 @@ static void usage(void)
     fprintf(stderr,
         "usage: cmp --screen value|grid|list|scale41|knurl121|arc|bar|slider|buttons|page|page-snap|mixed|list-text|list-rich|table-text\n"
         "           [--n N] [--size WxH]\n"
-        "           [--op build|draw|redraw|update|change|sweep|touch|fling|scroll|idle|swap|cycle|ladder|sheet|\n"
-        "                 sheet-covered] [--iters K]\n"
+        "           [--op build|draw|redraw|update|change|sweep|touch|fling|scroll|idle|steps|swap|cycle|ladder|\n"
+        "                 sheet|sheet-covered] [--iters K]\n"
         "           [--touch GESTURE] [--touch-before GESTURE] [--eased]   (down X Y; move X Y N; hold N; up; wait N)\n"
-        "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
+        "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree] [--bands]\n"
         "           [--swap-to value|grid|list] [--swap-n N]\n"
         "           [--doc FILE] [--state-file FILE] [--state2-file FILE]\n"
         "           [--scroll-id ID] [--hoist]\n"
@@ -521,6 +530,15 @@ static void run_fling(int at_px)
     heap("flung");
 }
 
+static void run_steps(int count)
+{
+    for (int step = 1; step <= count; step++) {
+        int flushes = s_flushes;
+        bench_step(step);
+        printf("@@FRAME {\"frame\":%d,\"flushes\":%d}\n", step - 1, s_flushes - flushes);
+    }
+}
+
 static void run_swap(const char *target, int count)
 {
     /* The peak is reset immediately before, so what comes back is the
@@ -554,7 +572,7 @@ struct options {
     const char *swap_screen, *dump_path, *touch_spec, *touch_before_spec;
     const char *files[4];       /* --doc, --state-file, --state2-file, --scroll-id */
     int item_count, width, height, iterations, cycles, scroll_pixels;
-    int swap_count, tree, hoist, eased;
+    int swap_count, tree, hoist, eased, bands;
 };
 
 struct option_rule {
@@ -583,6 +601,7 @@ static const struct option_rule OPTION_RULES[] = {
     { "--size",       OPTION_SIZE,   0 },
     { "--hoist",      OPTION_FLAG,   offsetof(struct options, hoist) },
     { "--eased",      OPTION_FLAG,   offsetof(struct options, eased) },
+    { "--bands",      OPTION_FLAG,   offsetof(struct options, bands) },
     { "--dump-doc",   OPTION_TEXT,   offsetof(struct options, dump_path) },
     { "--touch",      OPTION_TEXT,   offsetof(struct options, touch_spec) },
     { "--touch-before", OPTION_TEXT, offsetof(struct options, touch_before_spec) },
@@ -651,6 +670,7 @@ static void run_follow_up(const struct options *options)
     else if (!strcmp(operation, "sweep")) run_sweep(options->iterations);
     else if (!strcmp(operation, "touch")) run_touch();
     else if (!strcmp(operation, "fling")) run_fling(options->scroll_pixels);
+    else if (!strcmp(operation, "steps")) run_steps(options->iterations);
     else if (!strcmp(operation, "swap")) run_swap(options->swap_screen, options->swap_count);
     else if (!strcmp(operation, "scroll")) run_scroll(options->iterations, options->scroll_pixels);
     else if (!strncmp(operation, "sheet", 5)) run_sheet(options->scroll_pixels, !strcmp(operation, "sheet-covered"));
@@ -720,7 +740,7 @@ int main(int argc, char **argv)
     heap("pre_lv");
     lv_init();
     lv_tick_set_cb(tick_cb);
-    display_open(options.width, options.height);
+    display_open(options.width, options.height, options.bands != 0);
     host_clock_set_us(0);
     pool("boot");
     heap("boot");

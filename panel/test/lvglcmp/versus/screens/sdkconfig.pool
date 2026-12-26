@@ -1,0 +1,2 @@
+# The lists in C: the board's pool is sized for LumiLang and holds fewer than 50 rows of LVGL objects.
+CONFIG_PANEL_LVGL_POOL_SIZE=196608

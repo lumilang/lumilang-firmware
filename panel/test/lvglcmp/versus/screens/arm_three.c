@@ -10,9 +10,11 @@
 #include "cmp_arm.h"
 #include "ground.h"
 #include "lumilang_fonts.h"
+#include "touch_pointer.h"
 
 static cmp_screen_t s_screen;
 static int s_n;
+static lv_obj_t *s_list;   /* what scrolls, for the driver's fling */
 
 #if THREE_XML
 static const char *NAMES[] = {"value", "key", "keypad", "row", "list"};
@@ -35,7 +37,7 @@ static char *slurp(const char *name)
 #else
 void screen_value(lv_obj_t *screen);
 void screen_keypad(lv_obj_t *screen, int keys);
-void screen_list(lv_obj_t *screen, int rows);
+lv_obj_t *screen_list(lv_obj_t *screen, int rows);
 #endif
 
 const char *arm_name(void) { return THREE_XML ? "xml" : "c"; }
@@ -72,11 +74,13 @@ void arm_build(void)
     if (s_screen == SCREEN_GRID) lv_xml_register_component_from_data("key", s_xml[1]);
     if (s_screen == SCREEN_LIST) lv_xml_register_component_from_data("row", s_xml[3]);
     lv_xml_register_component_from_data(name, s_xml[s_screen == SCREEN_VALUE ? 0 : s_screen == SCREEN_GRID ? 2 : 4]);
-    if (!lv_xml_create(screen, name, NULL)) { fprintf(stderr, "lv_xml_create %s failed\n", name); exit(3); }
+    lv_obj_t *made = lv_xml_create(screen, name, NULL);
+    if (!made) { fprintf(stderr, "lv_xml_create %s failed\n", name); exit(3); }
+    s_list = made;
 #else
     if (s_screen == SCREEN_VALUE) screen_value(screen);
     else if (s_screen == SCREEN_GRID) screen_keypad(screen, s_n);
-    else screen_list(screen, s_n);
+    else s_list = screen_list(screen, s_n);
 #endif
     lv_screen_load(screen);
     if (old && old != screen) lv_obj_delete(old);
@@ -98,6 +102,15 @@ void arm_teardown(void)
     if (old && old != blank) lv_obj_delete(old);
 }
 int arm_nodes(void) { return 0; }
-void arm_touch_open(void) {}
-void widgets_scroll_to(int px) { (void) px; }   /* the driver's long-list calls: these screens have none */
-int widgets_scroll_offset(int *first) { *first = 0; return 0; }
+void arm_touch_open(void) { touch_pointer_open(NULL); }
+void widgets_scroll_to(int px)
+{
+    lv_obj_scroll_to_y(s_list, px, LV_ANIM_OFF);
+    lv_obj_update_layout(s_list);
+}
+int widgets_scroll_offset(int *first)
+{
+    int offset = (int) lv_obj_get_scroll_y(s_list);
+    *first = offset / 60;
+    return offset;
+}

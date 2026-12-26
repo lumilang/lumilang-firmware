@@ -1,0 +1,203 @@
+{
+  "lumilang": 1,
+  "id": "climate",
+  "classes": {
+    "sky": {"background-color": "#17335a", "gradient-via": "#6f7ea6", "gradient-to": "#f6b27c", "gradient-direction": "to-bottom", "clip": true},
+    "paper": {"background-color": "#f3ede1"},
+    "sun": {"background-color": "#ffe09a", "border-radius": 22},
+    "cloud": {"background-color": "#8f9cbd", "border-radius": 11},
+    "hill": {"border-radius": 192},
+    "far": {"background-color": "#6d8f7a"},
+    "mid": {"background-color": "#48775c"},
+    "near": {"background-color": "#2f5a45"},
+    "trunk": {"background-color": "#5b4030"},
+    "tree": {"background-color": "#2b6a4d", "border-radius": 18},
+    "chimney": {"background-color": "#8c4a3a"},
+    "roof": {"background-color": "#b4533c", "border-radius": 14},
+    "wall": {"background-color": "#fbeed6"},
+    "pane": {"background-color": "#ffc14d", "border-width": 2, "border-color": "#8a5a3c"},
+    "door": {"background-color": "#8a5a3c", "border-radius": 4},
+    "puff": {"background-color": "#f4f1ec", "background-opacity": 70, "border-radius": 10},
+    "dial": {"arc-width": 12, "track-color": "#3a5580", "arc-color": "#ff9a4a"},
+    "target": {"font": "numeral", "color": "#ffffff"},
+    "soft": {"font": "label", "color": "#e8edf6"},
+    "card": {"background-color": "#ffffff", "border-radius": 12},
+    "name": {"font": "label", "color": "#5d6a70"},
+    "axis": {"font": "caption", "color": "#7b868a"},
+    "grid": {"background-color": "#e8e2d6"},
+    "curve": {"stroke-color": "#e2703a", "stroke-width": 3},
+    "dot": {"background-color": "#ffffff", "border-color": "#e2703a", "border-width": 3, "border-radius": 6},
+    "bar": {"background-color": "#e2dacb", "border-radius": 14},
+    "mode": {"border-radius": 11, "font": "label", "border-width": 0},
+    "chosen": {"background-color": "#20323b", "color": "#ffffff"},
+    "free": {"background-color": "#e2dacb", "color": "#4a575c"}
+  },
+  "components": {
+    "room": {
+      "params": {"name": null},
+      "classes": {
+        "value": {"font": "title", "color": "#20323b"},
+        "track": {"border-radius": 12},
+        "warm": {"background-color": "#ff9a4a"},
+        "cool": {"background-color": "#cfd4d2"},
+        "knob": {"background-color": "#ffffff", "border-radius": 9}
+      },
+      "root": {"type": "box", "class": "card", "width": 126, "height": 60,
+        "children": [
+          {"type": "label", "class": "name", "text": "{name}", "width": 106, "at": [50.0, 25.83]},
+          {"type": "label", "class": "value", "text": "{fixed(temp, 1)}°", "width": 66, "at": [34.13, 65.83]},
+          {"type": "box", "id": "heat", "class": ["track", "{heat ? 'warm' : 'cool'}"], "width": 40, "height": 24, "at": [77.78, 66.67], "zone": {"pad": 8},
+            "while": [{"state": "pressed", "opacity": 80}],
+            "on": {"tap": {"set": {"heat": "{1 - heat}"}, "emit": "heat"}},
+            "children": [
+              {"type": "box", "class": "knob", "width": 18, "height": 18, "at": {"x": {"expr": "heat ? 70 : 30", "ease": {"duration": 150}}, "y": 50}}
+            ]}
+        ]}
+    }
+  },
+  "root": {"type": "box", "class": "paper", "width": "fill", "height": "fill", "padding": 0,
+    "children": [
+      {"type": "box", "class": "sky", "width": 204, "height": 320, "at": [21.25, 50.0],
+        "children": [
+          {"type": "shapes", "width": 408, "height": 640, "at": [100, 100],
+            "children": [
+              {"type": "box", "class": "sun", "width": 44, "height": 44, "at": [14.71, 31.56]},
+              {"type": "box", "class": "cloud", "width": 46, "height": 13, "at": [42.4, 30.7]},
+              {"type": "box", "class": "cloud", "width": 22, "height": 22, "at": [42.4, 29.84]},
+              {"type": "box", "class": ["hill", "far"], "width": 230, "height": 230, "at": [11.03, 50.16]},
+              {"type": "box", "class": ["hill", "mid"], "width": 260, "height": 260, "at": [49.02, 53.75]},
+              {"type": "box", "class": "trunk", "width": 6, "height": 24, "at": [9.8, 42.19]},
+              {"type": "box", "class": "tree", "width": 36, "height": 42, "at": [9.8, 37.97]},
+              {"type": "box", "class": "trunk", "width": 5, "height": 22, "at": [44.24, 42.66]},
+              {"type": "box", "class": "tree", "width": 29, "height": 36, "at": [44.24, 39.06]},
+              {"type": "box", "class": "chimney", "width": 10, "height": 24, "at": [32.11, 35.94]},
+              {"type": "box", "class": "roof", "width": 74, "height": 34, "at": [27.21, 37.97]},
+              {"type": "box", "class": "wall", "width": 58, "height": 42, "at": [27.21, 41.72]},
+              {"type": "box", "class": "pane", "width": 14, "height": 14, "at": [23.77, 41.09]},
+              {"type": "box", "class": "pane", "width": 14, "height": 14, "at": [31.13, 41.09]},
+              {"type": "box", "class": "door", "width": 11, "height": 24, "at": [27.33, 43.12]},
+              {"type": "box", "class": ["hill", "near"], "width": 384, "height": 300, "at": [25.0, 67.81]}
+            ]}
+        ]},
+      {"type": "shapes", "width": 40, "height": 56, "at": [27.92, 60.0], "hidden": "{now >= target}",
+        "children": [
+          {"type": "repeat", "count": 3,
+            "children": [
+              {
+                "type": "box",
+                "class": "puff",
+                "width": "{5 + ((g.uptime / 3000 + i / 3) % 1) * 9}",
+                "height": "{5 + ((g.uptime / 3000 + i / 3) % 1) * 9}",
+                "at": {"x": "{42 + ((g.uptime / 3000 + i / 3) % 1) * 34}", "y": "{94 - ((g.uptime / 3000 + i / 3) % 1) * 80}"}
+              }
+            ]}
+        ]},
+      {
+        "type": "arc",
+        "id": "target",
+        "class": "dial",
+        "width": 184,
+        "height": 184,
+        "at": [21.25, 32.5],
+        "bind": {"$": "target", "min": 16, "max": 26, "step": 0.5}
+      },
+      {"type": "label", "class": "soft", "text": "Target", "width": 120, "at": [21.25, 17.03], "text-align": "center"},
+      {"type": "label", "class": "target", "text": "{fixed(target, 1)}°", "width": 140, "at": [21.25, 29.06], "text-align": "center"},
+      {"type": "label", "class": "soft", "text": "now {fixed(now, 1)}°", "width": 120, "at": [21.25, 40.78], "text-align": "center"},
+      {"type": "box", "class": "card", "width": 260, "height": 114, "at": [71.25, 20.31],
+        "children": [
+          {"type": "label", "class": "name", "text": "Living room today", "width": 140, "at": [30.77, 13.6]},
+          {"type": "label", "class": "name", "text": "{fixed(low, 1)}° to {fixed(high, 1)}°", "width": 100, "at": [76.92, 13.6], "text-align": "end"},
+          {"type": "box", "class": "grid", "width": 220, "height": 1, "at": [53.85, 30.25]},
+          {"type": "box", "class": "grid", "width": 220, "height": 1, "at": [53.85, 47.79]},
+          {"type": "box", "class": "grid", "width": 220, "height": 1, "at": [53.85, 65.33]},
+          {"type": "box", "class": "grid", "width": 220, "height": 1, "at": [53.85, 82.88]},
+          {"type": "label", "class": "axis", "text": "22", "width": 18, "at": [6.54, 30.7]},
+          {"type": "label", "class": "axis", "text": "20", "width": 18, "at": [6.54, 48.25]},
+          {"type": "label", "class": "axis", "text": "18", "width": 18, "at": [6.54, 65.79]},
+          {"type": "label", "class": "axis", "text": "16", "width": 18, "at": [6.54, 83.33]},
+          {
+            "type": "line",
+            "class": "curve",
+            "width": 220,
+            "height": 60,
+            "at": [53.85, 56.14],
+            "points": [
+              [0.0, "{(22 - d0) * 100 / 6}"],
+              [4.17, "{(22 - d1) * 100 / 6}"],
+              [8.33, "{(22 - d2) * 100 / 6}"],
+              [12.5, "{(22 - d3) * 100 / 6}"],
+              [16.67, "{(22 - d4) * 100 / 6}"],
+              [20.83, "{(22 - d5) * 100 / 6}"],
+              [25.0, "{(22 - d6) * 100 / 6}"],
+              [29.17, "{(22 - d7) * 100 / 6}"],
+              [33.33, "{(22 - d8) * 100 / 6}"],
+              [37.5, "{(22 - d9) * 100 / 6}"],
+              [41.67, "{(22 - d10) * 100 / 6}"],
+              [45.83, "{(22 - d11) * 100 / 6}"],
+              [50.0, "{(22 - d12) * 100 / 6}"],
+              [54.17, "{(22 - d13) * 100 / 6}"],
+              [58.33, "{(22 - d14) * 100 / 6}"],
+              [62.5, "{(22 - d15) * 100 / 6}"],
+              [66.67, "{(22 - d16) * 100 / 6}"],
+              [70.83, "{(22 - d17) * 100 / 6}"],
+              [75.0, "{(22 - d18) * 100 / 6}"],
+              [79.17, "{(22 - d19) * 100 / 6}"],
+              [83.33, "{(22 - d20) * 100 / 6}"],
+              [87.5, "{(22 - d21) * 100 / 6}"]
+            ]
+          },
+          {"type": "box", "class": "dot", "width": 12, "height": 12, "at": {"x": 85.58, "y": "{(34 + (22 - d21) * 10) * 100 / 114}"}},
+          {"type": "label", "class": "axis", "text": "0", "width": 20, "at": [13.08, 92.11], "text-align": "center"},
+          {"type": "label", "class": "axis", "text": "6", "width": 20, "at": [32.69, 92.11], "text-align": "center"},
+          {"type": "label", "class": "axis", "text": "12", "width": 20, "at": [53.85, 92.11], "text-align": "center"},
+          {"type": "label", "class": "axis", "text": "18", "width": 20, "at": [75.0, 92.11], "text-align": "center"},
+          {"type": "label", "class": "axis", "text": "24", "width": 20, "at": [94.23, 92.11], "text-align": "center"}
+        ]},
+      {"type": "room", "id": "kitchen", "at": [57.29, 49.38], "name": "Kitchen"},
+      {"type": "room", "id": "bath", "at": [85.21, 49.38], "name": "Bath"},
+      {"type": "room", "id": "bedroom", "at": [57.29, 70.0], "name": "Bedroom"},
+      {"type": "room", "id": "study", "at": [85.21, 70.0], "name": "Study"},
+      {"type": "box", "class": "bar", "width": 260, "height": 52, "at": [71.25, 89.38]},
+      {
+        "type": "button",
+        "id": "mode0",
+        "class": ["mode", "{mode == 0 ? 'chosen' : 'free'}"],
+        "width": 60,
+        "height": 44,
+        "at": [51.25, 89.38],
+        "text": "Day",
+        "on": {"tap": {"set": {"mode": 0}, "emit": "climate.mode"}}
+      },
+      {
+        "type": "button",
+        "id": "mode1",
+        "class": ["mode", "{mode == 1 ? 'chosen' : 'free'}"],
+        "width": 60,
+        "height": 44,
+        "at": [64.58, 89.38],
+        "text": "Eco",
+        "on": {"tap": {"set": {"mode": 1}, "emit": "climate.mode"}}
+      },
+      {
+        "type": "button",
+        "id": "mode2",
+        "class": ["mode", "{mode == 2 ? 'chosen' : 'free'}"],
+        "width": 60,
+        "height": 44,
+        "at": [77.92, 89.38],
+        "text": "Night",
+        "on": {"tap": {"set": {"mode": 2}, "emit": "climate.mode"}}
+      },
+      {
+        "type": "button",
+        "id": "mode3",
+        "class": ["mode", "{mode == 3 ? 'chosen' : 'free'}"],
+        "width": 60,
+        "height": 44,
+        "at": [91.25, 89.38],
+        "text": "Away",
+        "on": {"tap": {"set": {"mode": 3}, "emit": "climate.mode"}}
+      }
+    ]}
+}

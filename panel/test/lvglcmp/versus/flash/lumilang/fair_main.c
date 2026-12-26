@@ -13,7 +13,9 @@
 #define DOC(name) extern const char name##_doc[] asm("_binary_" #name "_lumi_json_start"); \
                   extern const char name##_state[] asm("_binary_" #name "_state_json_start");
 DOC(value) DOC(keypad) DOC(list) DOC(dial)
-
+#if FAIR_CLIMATE
+DOC(climate)
+#endif
 
 static void frame(void)
 {
@@ -26,6 +28,8 @@ static void screen(const char *name, const char *doc, const char *state)
     lumilang_report_t report;
     lumilang_err_t loaded = lumilang_load(doc, state, &report);
     printf("@@FAIR {\"screen\":\"%s\",\"loaded\":%d,\"nodes\":%d}\n", name, (int) loaded, (int) report.nodes);
+    const char *missing = NULL;
+    if (loaded != LUMILANG_OK && lumilang_records_refused(&missing) && missing) printf("@@FAIR {\"refused\":\"%s\"}\n", missing);   /* the part to build */
     for (int settle = 0; settle < 3; settle++) frame();
     shot_open(name);
     lumilang_redraw();
@@ -43,6 +47,11 @@ void app_main(void)
     lumilang_set_seed(1);
     lumilang_set_safe_inset(0);
     lumilang_set_bar_inset(0);
+#if FAIR_CLIMATE   /* the first screen after start, as each RAM figure of the page */
+    size_t before = ram_used();
+    screen("climate", climate_doc, climate_state);
+    printf("@@FAIR {\"screen\":\"climate\",\"ram\":%d}\n", (int) (ram_used() - before));
+#endif
     screen("value", value_doc, value_state);
     screen("keypad", keypad_doc, keypad_state);
     lumilang_input(60, 80, true, s_tick_ms); frame();

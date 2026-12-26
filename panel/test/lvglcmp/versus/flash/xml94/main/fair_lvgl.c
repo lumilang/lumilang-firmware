@@ -8,6 +8,9 @@
 #include "lvgl.h"
 #include "fair_common.h"
 #include "ground.h"
+#if FAIR_CLIMATE
+#include "climate.h"
+#endif
 
 #define TOK_BG 0x181008
 #define TOK_SURFACE2 0x312821
@@ -45,7 +48,13 @@ static void ground(lv_obj_t *object) { ground_of(object, &hearth_body_17); }
 #if FAIR_XML
 #define XML(name) extern const char name##_xml[] asm("_binary_" #name "_xml_start");
 XML(value) XML(key) XML(keypad) XML(row) XML(list) XML(dial)
-static void build(lv_obj_t *screen, const char *name) { lv_xml_create(screen, name, NULL); }
+#if FAIR_CLIMATE
+XML(room) XML(climate)
+#endif
+static void build(lv_obj_t *screen, const char *name)
+{
+    lv_xml_create(screen, name, NULL);
+}
 #else
 /* The XML's tree, written in C: every attribute the XML sets, in its order. */
 static lv_obj_t *plain(lv_obj_t *parent)
@@ -175,9 +184,23 @@ static void build(lv_obj_t *screen, const char *name)
 static void screen(const char *name)
 {
     lv_obj_t *old = lv_screen_active();
-    lv_obj_t *screen = lv_obj_create(NULL);
-    ground(screen);
-    build(screen, name);
+    lv_obj_t *screen = NULL;
+#if FAIR_CLIMATE
+    if (!strcmp(name, "climate")) {
+        climate_values();
+#if FAIR_XML
+        climate_xml_init();
+        screen = climate_xml_screen(room_xml, climate_xml);
+#else
+        screen = climate_screen();
+#endif
+    }
+#endif
+    if (!screen) {
+        screen = lv_obj_create(NULL);
+        ground(screen);
+        build(screen, name);
+    }
     lv_screen_load(screen);
     if (old) lv_obj_delete(old);
     printf("@@FAIR {\"screen\":\"%s\",\"loaded\":0,\"nodes\":%d}\n", name, (int) lv_obj_get_child_count_by_type(screen, NULL));
@@ -194,6 +217,11 @@ void app_main(void)
     lv_indev_t *pointer = lv_indev_create();
     lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer, touch_read);
+#if FAIR_CLIMATE   /* the first screen after start, as each RAM figure of the page */
+    size_t before = ram_used();
+    screen("climate");
+    printf("@@FAIR {\"screen\":\"climate\",\"ram\":%d}\n", (int) (ram_used() - before));
+#endif
     lv_subject_init_string(&s_time, s_time_text, NULL, sizeof s_time_text, "12:00:00");
     lv_subject_init_string(&s_note, s_note_text, NULL, sizeof s_note_text, "Tuesday");
     lv_subject_init_string(&s_readout, s_readout_text, NULL, sizeof s_readout_text, "1000");

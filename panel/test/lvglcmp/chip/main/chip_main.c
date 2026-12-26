@@ -62,6 +62,10 @@ static const shot_t SHOTS[] = {
     {SCREEN_GRID, 24, "grid24"},
     {SCREEN_LIST, 50, "list50"},
     {SCREEN_SCALE41, 1, "scale41"},
+#ifdef LVGLCMP_ONLY   /* versus/versus.py: how a list grows */
+    {SCREEN_LIST, 10, "list10"},
+    {SCREEN_LIST, 200, "list200"},
+#endif
 #endif
 };
 
