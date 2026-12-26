@@ -17,7 +17,7 @@ static const char *APP_DOC =
 
 static int64_t s_clock_us;
 static bool s_epd, s_gestures = true, s_has_app = true;
-static int s_settings_hidden, s_taken_back, s_refreshes, s_locks, s_restarts;
+static int s_settings_hidden, s_taken_back, s_refreshes, s_homes, s_restarts;
 static const plug_entry_t s_app;
 static bool s_rebuilt;
 
@@ -45,7 +45,7 @@ void panel_display_full_next(void) {}
 void panel_gesture_enable(bool on) { s_gestures = on; }
 void ui_settings_hide(void) { s_settings_hidden++; }
 void ui_settings_took_back(void) { s_taken_back++; }
-void ui_lock_show(void) { s_locks++; }
+void panel_home(void) { s_homes++; }
 void panel_ota_leave_receive_only(void) { s_restarts++; }
 const plug_entry_t *plug_active(void) { return s_has_app ? &s_app : NULL; }
 bool plug_view_on_glass(void) { return s_has_app; }
@@ -73,7 +73,7 @@ static void up(void)
     atomic_store(&s_updating, false);
     s_epd = false;
     s_has_app = true;
-    s_settings_hidden = s_taken_back = s_refreshes = s_locks = 0;
+    s_settings_hidden = s_taken_back = s_refreshes = s_homes = 0;
     s_gestures = true;
     plug_refresh(NULL);
     s_refreshes = 0;
@@ -157,7 +157,7 @@ static void failure_puts_the_view_back(void)
                && !rig_layers_refused());
 }
 
-static void no_app_gets_the_lock_screen(void)
+static void no_app_gets_the_home_app(void)
 {
     up();
     s_has_app = false;
@@ -165,8 +165,8 @@ static void no_app_gets_the_lock_screen(void)
     ota_screen_failed("x");
     pass_ms(10);
     pass_ms(3000);
-    snprintf(got, sizeof got, "locks %d, refreshes %d, unloaded %d", s_locks, s_refreshes, lumilang_unloaded());
-    expect("with no app in front the lock screen comes back", s_locks == 1 && !s_refreshes && !lumilang_unloaded());
+    snprintf(got, sizeof got, "homes %d, refreshes %d, unloaded %d", s_homes, s_refreshes, lumilang_unloaded());
+    expect("with no app in front the home app is opened", s_homes == 1 && !s_refreshes && !lumilang_unloaded());
 }
 
 static void end_without_begin_changes_nothing(void)
@@ -254,6 +254,6 @@ static void a_boot_that_only_receives_ends_by_a_restart(void)
 }
 
 RUN_ALL(clear_lets_the_document_go, progress_on_lcd_and_paper, failure_puts_the_view_back,
-        no_app_gets_the_lock_screen, end_without_begin_changes_nothing, a_stalled_update_gives_the_glass_back,
+        no_app_gets_the_home_app, end_without_begin_changes_nothing, a_stalled_update_gives_the_glass_back,
         a_store_retry_of_the_same_version_leaves_the_glass_alone, a_boot_that_only_receives_ends_by_a_restart,
         progress_between_two_reads_is_no_stall)

@@ -657,7 +657,7 @@ MUTATIONS = {
             (LUMILANG, "    lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);\n    ground_say",
              "    lv_obj_add_flag(lv_layer_top(), 0);\n    ground_say")]),
         ("a render while it holds the glass is refused", "a render while the update holds the glass is refused", [
-            (LUMILANG, "    if (s_unloaded) return LUMILANG_ERR_INVALID_STATE;", "    if (0) return LUMILANG_ERR_INVALID_STATE;")]),
+            (LUMILANG, "        err = s_unloaded || (grows && !s_doc_owned)", "        err = (grows && !s_doc_owned)")]),
         ("a backlit panel shows each percentage", "a backlit panel shows each percentage", [
             (OTA, "panel_display_is_epd() ? percent / EPD_STEP * EPD_STEP : percent", "percent / EPD_STEP * EPD_STEP")]),
         ("e-paper shows 0, 50 and 100 %", "e-paper changes its text only", [
@@ -669,8 +669,8 @@ MUTATIONS = {
         ("the view and input come back", "then the app renders again, the indicator is gone and input is back", [
             (LUMILANG, "    if (s_hid_top) lv_obj_remove_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);",
              "    if (s_hid_top) lv_obj_remove_flag(lv_layer_top(), 0);")]),
-        ("no app gets the lock screen", "with no app in front the lock screen comes back", [
-            (OTA, "    else ui_lock_show();", "    else (void) 0;")]),
+        ("no app gets the home app", "with no app in front the home app is opened", [
+            (OTA, "    else plug_home();", "    else (void) 0;")]),
         ("a failure with nothing cleared changes nothing", "a failure with no update cleared leaves the glass alone", [
             (OTA, "    } else if (!updating && s_phase == SHOWN) {\n        fail();",
              "    } else if (!updating && s_phase != FAILED) {\n        if (s_phase == IDLE) clear();\n        fail();")]),

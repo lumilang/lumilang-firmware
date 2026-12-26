@@ -344,8 +344,8 @@ bool panel_ota_in_progress(void) { return s_running; }
  * So the flag gets a test-and-set, and this pair is the only way to take it
  * or give it back. Not only for callers outside this file: the writers in
  * here race each other too, and did before DEV-14 existed. watch_task() is
- * its own task, panel_ota_start() is called from the UI task (ui_clock.c,
- * ui_settings.c) and from the MQTT subscriber (panel_mqtt_log.c), so an
+ * its own task, panel_ota_start() is called from the UI task (ui_settings.c)
+ * and from the MQTT subscriber (panel_mqtt_log.c), so an
  * `if (s_running)` followed a few lines later by `s_running = true` is the
  * same gap this pair was introduced to close - a spinlock held on one side
  * of a race is not a fix. Every writer below therefore goes through
@@ -1254,11 +1254,8 @@ static void watch_job(void *unused)
     watch_arm(wait_seconds);
 }
 
-void panel_ota_watch_start(panel_ota_cb_t progress)
+void panel_ota_watch_start(void)
 {
-    if (!s_cb) {
-        s_cb = progress;
-    }
     const esp_timer_create_args_t due = {.callback = watch_due, .name = "ota_due"};
     const esp_timer_create_args_t retry = {.callback = watch_retry, .name = "ota_retry"};
     if (s_watch || esp_timer_create(&due, &s_watch_timer) != ESP_OK || esp_timer_create(&retry, &s_watch_retry) != ESP_OK) {

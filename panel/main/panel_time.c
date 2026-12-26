@@ -4,14 +4,14 @@
  * The panel's one clock.
  *
  * Two things live here and they were previously in four places between them:
- * starting the SNTP client, which was the last four lines of ui_clock.c, and
- * deciding whether the resulting time means anything, which was the same
- * `tm_year < 120` written out in ui_lock.c, ui_clock.c and ui_settings.c.
+ * starting the SNTP client, which the clock screen did in its last four
+ * lines, and deciding whether the resulting time means anything, which was
+ * the same `tm_year < 120` written out in three screens.
  *
  * When the request goes out, and why that changed
  * -----------------------------------------------
  * It used to go out from the Wi-Fi association callback:
- * ui_clock_sync_time() had exactly one caller, on_wifi() in main.c, reached
+ * the clock's own sync call had exactly one caller, on_wifi() in main.c, reached
  * only through panel_wifi_start(), which is inside `#if !PANEL_SIM`. So the
  * clock was a function of *being associated to Wi-Fi* rather than of *having
  * a route*. A board composed with a non-Wi-Fi link gets an address and never
@@ -34,10 +34,9 @@
  * cap_tcp_up() calls it: it is idempotent, and lwIP's core has to be up
  * before sntp_init() can create a socket. An image whose set asked for no
  * network capability still pays for it - one lwIP task - and that is the
- * honest cost of a panel that has a clock on its lock screen in every image.
- * It is RAM and not flash: ui_clock.c has referenced esp_netif_sntp_init()
- * from an unconditionally compiled file since it was written, so lwIP has
- * been linked into every panel image all along.
+ * honest cost of a panel that knows the time in every image. It is RAM and
+ * not flash: this file is compiled unconditionally and names
+ * esp_netif_sntp_init(), so lwIP is linked into every panel image anyway.
  *
  * How "answered" is known
  * -----------------------

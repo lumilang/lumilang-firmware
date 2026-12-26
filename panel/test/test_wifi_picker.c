@@ -61,7 +61,9 @@ size_t lumilang_json_escape(char *out, size_t room, const char *in)
 void ui_settings_hand_off(void) {}
 static int s_locks;
 void ui_settings_took_back(void) {}
-void ui_lock_show(void) { s_locks++; }
+void panel_home(void) { s_locks++; }
+bool lumilang_unloaded(void) { return false; }
+bool panel_updating(void) { return true; }
 
 typedef struct {
     lv_timer_cb_t callback;

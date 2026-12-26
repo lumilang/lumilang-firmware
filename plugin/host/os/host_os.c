@@ -103,7 +103,7 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: os --size WxH [--shape rect|round] [--app ID] [--png PATH]\n"
-        "          [--screen lock|clock|wifi] [--ap SSID[:RSSI[:open]]]\n"
+        "          [--screen wifi] [--ap SSID[:RSSI[:open]]]\n"
         "          [--max-nodes N]\n"
         "          [--version V] [--project NAME] [--settle MS] [--no-tree]\n"
         "          [--fresh] [--no-creds] [--ssid S] [--join|--no-join]\n"
@@ -170,11 +170,11 @@ int main(int argc, char **argv)
      * plug_home() put up, because the boot ends by handing the glass to the
      * set. The provisioning screens were unphotographable and therefore
      * ungradeable - lumilang/uicheck.py takes a tree dump and there was no way
-     * to produce one of a lock screen - which is a large part of why they
-     * were still hand-built LVGL long after everything else was a document.
+     * to produce one of them - which is a large part of why they were still
+     * hand-built LVGL long after everything else was a document.
      *
-     * It is a scenario like the others, not a debug hook: "the person tapped
-     * through to the clock" is a state the panel is genuinely in, and the
+     * It is a scenario like the others, not a debug hook: "the person asked
+     * for the network picker" is a state the panel is genuinely in, and the
      * screen it produces is the same one a finger would have produced,
      * rendered by the same call. */
     const char *screen = NULL;
@@ -352,15 +352,14 @@ int main(int argc, char **argv)
     }
 
     /* After the set has had the glass, because that is the order a person
-     * meets these screens in: the panel boots into its app, and the lock
-     * screen is what they come back to. Rendering it before plug_home() would
+     * meets this screen in: the panel boots into its app, and the picker is
+     * what they ask for from there. Rendering it before plug_home() would
      * photograph a screen the next call was about to delete. */
     if (screen) {
-        if (!strcmp(screen, "lock"))       ui_lock_show();
-        else if (!strcmp(screen, "clock")) ui_clock_show();
-        else if (!strcmp(screen, "wifi"))  ui_wifi_show();
-        else {
-            fprintf(stderr, "no screen '%s': lock, clock or wifi\n", screen);
+        if (!strcmp(screen, "wifi")) {
+            ui_wifi_show();
+        } else {
+            fprintf(stderr, "no screen '%s': wifi\n", screen);
             return 3;
         }
         /* Long enough for the screens that ask the radio something - the

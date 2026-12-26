@@ -1380,7 +1380,7 @@ static void cmd_wifi(char *args)
     if (strcmp(args, "forget") == 0) {
         panel_wifi_forget();
         emit("{\"t\":\"wifi\",\"stored\":false,\"note\":\"credentials "
-             "erased. After a restart the panel shows its own screen offline; Settings or the lock screen's Wi-Fi key, or wifi here, joins again.\"}");
+             "erased. After a restart the panel shows its own screen offline; Settings, or wifi here, joins again.\"}");
         return;
     }
     char *pass = split(args);

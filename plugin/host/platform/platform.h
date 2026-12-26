@@ -184,8 +184,8 @@ int         fake_ota_abort_count(void);
 
 void fake_time_reset(void);
 /* Where the clock starts. Before 2020 by default, which is what a panel that
- * has never reached a time server reads, and what makes ui_clock.c draw
- * `--:--:--` rather than a number nobody can predict. */
+ * has never reached a time server reads, and what makes panel_time.c refuse
+ * the time rather than hand out a number nobody can predict. */
 void fake_time_set(int64_t unix_seconds);
 void fake_time_advance(int seconds);
 /* Whether a sync lands, and what it lands on. Nothing scripted means the

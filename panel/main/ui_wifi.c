@@ -272,15 +272,12 @@ bool ui_wifi_event(const char *verb)
         return true;
     }
     if (!strcmp(verb, V_SKIP)) {
-        /* A panel with no network is still a panel: it shows what time it has
-         * and says it has none. Refusing to leave this screen would make a
-         * board whose router is down unusable, which is worse than what this
-         * screen is here to fix. */
+        /* Not now must always leave: a board whose router is down stays usable. @req UI-213 */
         free(s_rows);
         s_rows = NULL;
         s_row_count = 0;
         ui_settings_took_back();
-        ui_lock_show();
+        panel_home();
         return true;
     }
     if (!strcmp(verb, VERB_OTHER)) {

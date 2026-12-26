@@ -1,14 +1,18 @@
-# The Wi-Fi screen a person opened keeps the glass while the app under it renders again.
+# The Wi-Fi screen a person opened keeps the glass while the app under it renders again, and leaving it opens home.
 #
 # a system screen is the panel's own:
 # @req SEC-32
+# a panel with nothing else to show opens its home app:
+# @req UI-213
+# the picker is asked for and left, never first:
+# @req PROV-1
 # a scenario is a file, not a script:
 # @req LAB-6
 #
 #     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/system-screens-hold.yml --out /tmp/system-screens-hold
 
 scenario: system-screens-hold
-title: An app's next render does not cover the Wi-Fi screen
+title: The Wi-Fi screen stays over an app's render, and leaving it opens home
 
 panel:
   size: 480x320
@@ -55,11 +59,8 @@ steps:
   - name: leave
     do: tap
     target: picker_skip
-  - name: home
-    do: drag
-    x: 240
-    y: 318
-    dy: -200
     expect:
       open: launcher
+      at_home: true
       present: [open_clock-face]
+      absent: [picker_skip]

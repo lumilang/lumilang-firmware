@@ -11,8 +11,7 @@
  * epoch and reports 1970 with the same confidence it would report today. So
  * each consumer invents the same test - `tm_year < 120`, "before 2020, which
  * is a year no board reaches by counting up from its own boot" - and each one
- * gets it slightly differently. This tree had three of them, in ui_lock.c,
- * ui_clock.c and ui_settings.c, and the third arrived with a comment saying
+ * gets it slightly differently. This tree had three of them, and the third arrived with a comment saying
  * it had to stay the same test as the other two "or the panel would have two
  * opinions about whether it knows the time".
  *

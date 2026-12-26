@@ -15,6 +15,7 @@
 #include "esp_err.h"
 #include "lumilang.h"
 #include "panel.h"
+#include "panel_gesture.h"
 #include "plug.h"
 #include "server_join.h"
 
@@ -123,7 +124,6 @@ static const screen_t LATER = {"home", false, false, {"You can pair later", "Du 
     {"You will find it in Settings.", "Du findest es in den Einstellungen."}, &LATER_OK, NULL};
 
 static uint64_t s_shown;
-static bool s_offered;
 static bool s_forget_asking;   /* Settings shows the forget confirm instead of its row */
 
 static bool s_later;          /* Not now was tapped: its last screen is up */
@@ -194,7 +194,7 @@ static void leave(void)
     s_shown = 0;
     cap_mqtt_join_watch(NULL);
     ui_settings_took_back();
-    ui_lock_show();
+    panel_home();   /* @req UI-213 */
     /* The server sends its first screen once, while this one still holds the glass: draw what the app kept. */
     if (paired && plug_active()) plug_refresh(NULL);
 }
@@ -202,18 +202,6 @@ static void leave(void)
 static bool up(void)
 {
     return s_shown && s_shown == lumilang_doc_id();
-}
-
-void ui_server_service(void)
-{
-    if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
-        return;
-    }
-    s_closes_us = 0;
-    cap_mqtt_join_step("skip", NULL);   /* the join ends even where the server's screen already covers this one */
-    if (up()) {
-        leave();
-    }
 }
 
 static uint32_t text_hash(const char *text)
@@ -300,18 +288,39 @@ static void show(void)
     draw();
 }
 
-/* The lock screen's timer, which runs from boot: once a boot, online and with no server, this screen takes the glass. */
-bool ui_server_offer(void)
+/* Once a boot, online with no server, the join takes the glass; not while an update holds it, which would block its restore.
+ * @req PROV-2 @req UI-13 */
+static void offer_once(void)
 {
-    if (s_offered || !panel_wifi_is_connected()) {
-        return false;
+#if !PANEL_SIM
+    static uint32_t asked_ms;
+    static bool offered;
+    uint32_t now_ms = (uint32_t) (esp_timer_get_time() / 1000);
+    if (offered || lumilang_unloaded() || now_ms - asked_ms < 1000) {
+        return;
     }
-    s_offered = true;
-    if (!ui_server_available()) {
-        return false;
+    asked_ms = now_ms;
+    if (!panel_updating() || !panel_wifi_is_connected()) {
+        return;
     }
-    show();
-    return true;
+    offered = true;
+    if (ui_server_available()) {
+        show();
+    }
+#endif
+}
+
+void ui_server_service(void)
+{
+    offer_once();
+    if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
+        return;
+    }
+    s_closes_us = 0;
+    cap_mqtt_join_step("skip", NULL);   /* the join ends even where the server's screen already covers this one */
+    if (up()) {
+        leave();
+    }
 }
 
 /* The capability's step for one of the screen's verbs, or NULL for another verb. */

@@ -150,7 +150,7 @@
     {
       "binding": "sntp",
       "double": "fake_time.c",
-      "summary": "Frozen unless a test moves it, which is what makes ui_clock's output assertable.",
+      "summary": "Frozen unless a test moves it, which is what makes a screen with a time on it assertable.",
       "shims": [
         "esp_netif_sntp.h"
       ],

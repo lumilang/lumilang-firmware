@@ -548,7 +548,7 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         return true;
     }
     if (!strcmp(verb, VERB_OTA)) {
-        /* One OTA path, asked from two screens (ui_clock.c's button too). Not patched: a check only just started has
+        /* One OTA path, asked from this sheet. Not patched: a check only just started has
          * not finished, and the row's `checking...` is read at the next open. */
         ESP_LOGI(TAG, "checking for an update from the settings sheet");
         panel_ota_start(NULL);

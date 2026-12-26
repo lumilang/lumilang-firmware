@@ -131,15 +131,14 @@ void ota_screen_receive_only(void)
     atomic_store(&s_updating, true);
 }
 
-/* What was up comes back: the app's view (a server document is asked for again), else the lock screen; in a boot that
- * only receives, every app, by a restart. */
+/* A receive-only boot gets every app back by a restart. @req UI-213 */
 static void restore(void)
 {
     if (PANEL_OTA_RECEIVE && s_receive_only) panel_ota_leave_receive_only();
     lumilang_resume();
     panel_gesture_enable(true);
     if (s_app_was_up && plug_active()) plug_refresh(NULL);
-    else ui_lock_show();
+    else panel_home();
     s_phase = IDLE;
 }
 

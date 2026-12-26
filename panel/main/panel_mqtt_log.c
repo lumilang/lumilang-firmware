@@ -140,7 +140,6 @@ static volatile bool          s_session_opened;
 
 /* The downlink. One topic, one verb: "check now". */
 static char                   s_ota_topic[64];
-static panel_ota_cb_t         s_ui_cb;   /* whatever the caller wants driven on the glass */
 
 /* Where DEV-14's binary push answers. @req DEV-14
  *
@@ -203,15 +202,12 @@ static void setup_say(const char *line) { publish_line(s_setup_up, line); }
  * go through report() first is panel_ota_start()'s own early exit when
  * Wi-Fi is not up, which calls a progress callback directly and nothing
  * else. That is exactly the answer this trigger most needs to be able to
- * show on the wire - proof the check ran, now, not in a minute - so relaying
+ * show on the wire - proof the check ran, now, not in a minute - so logging
  * unconditionally here is what keeps it from going out silently, without
  * this file needing to know which of panel_ota.c's paths it came from. */
 static void ota_relay(int pct, const char *state)
 {
     ESP_LOGI(TAG, "%s (%d%%)", state, pct);
-    if (s_ui_cb) {
-        s_ui_cb(pct, state);
-    }
 }
 
 /* The hook. Runs on whatever task called ESP_LOGx.
@@ -485,7 +481,7 @@ static void open_later(void)
     }
 }
 
-void panel_mqtt_log_start(panel_ota_cb_t progress)
+void panel_mqtt_log_start(void)
 {
     if (s_q) {
         return;
@@ -494,7 +490,6 @@ void panel_mqtt_log_start(panel_ota_cb_t progress)
         ESP_LOGI(TAG, "no broker compiled in; logs stay on the console");
         return;
     }
-    s_ui_cb = progress;
 
     /* The 7.7 KB of lines go to PSRAM where there is some; the publisher's stack stays internal. */
     s_q = xQueueCreateWithCaps(QUEUE_LEN, sizeof(line_t), MALLOC_CAP_SPIRAM);
@@ -524,9 +519,8 @@ void panel_mqtt_log_start(panel_ota_cb_t progress)
 /* The host tier has no broker and no need of one: it is a process on a
  * workstation with a console already attached. The stub exists so the single
  * call in main.c links on every tier. */
-void panel_mqtt_log_start(panel_ota_cb_t progress)
+void panel_mqtt_log_start(void)
 {
-    (void) progress;
 }
 
 #endif /* ESP_PLATFORM */

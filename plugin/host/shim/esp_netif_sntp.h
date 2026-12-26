@@ -3,14 +3,13 @@
  * @req PLAB-16
  *
  * Copied from components/esp_netif/include/esp_netif_sntp.h, reduced to the
- * one call ui_clock.c makes and the config macro it makes it with.
+ * one call panel_time.c makes and the config macro it makes it with.
  *
- * The point of the double is the clock it does *not* move. ui_clock.c draws
- * `--:--:--` until tm_year reaches 120 and the wall time afterwards; with the
- * host's own clock underneath, every screenshot of the clock screen differs
- * from every other and the only assertion anybody can write is "it contains a
- * colon". So time here starts before 2020 and moves when a scenario moves it,
- * which is what makes ui_clock's output assertable at all.
+ * The point of the double is the clock it does *not* move. panel_time.c
+ * refuses the time until tm_year reaches 120; with the host's own clock
+ * underneath, every screenshot with a time on it differs from the last and
+ * the only assertion anybody can write is "it contains a colon". So time here
+ * starts before 2020 and moves only when a scenario moves it.
  */
 #include <stdbool.h>
 #include <sys/time.h>
@@ -19,7 +18,7 @@
 #include "esp_err.h"
 #include "esp_netif.h"
 /* As the IDF header does, and load-bearing for the same reason FreeRTOS.h
- * pulls in esp_system.h: ui_clock.c ends with setenv()/tzset() and includes
+ * pulls in esp_system.h: panel_time.c ends with setenv()/tzset() and includes
  * neither <stdlib.h> nor <time.h> for them - it gets both through this
  * chain. Left out, the file builds with an implicit declaration on both
  * sides of the seam and nobody finds out until a compiler makes that an

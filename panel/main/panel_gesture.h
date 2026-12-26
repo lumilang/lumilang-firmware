@@ -58,8 +58,8 @@ void panel_gesture_start(int w, int h, int dpi, bool round);
  * holding. The filter decides; this acts. */
 void panel_gesture_service(void);
 
-/* Off while a screen the core owns is up — the lock screen and the Wi-Fi
- * provisioning screen. Those are not a plugin's screen to go back from, and
+/* Off while a screen the core owns is up — the Wi-Fi provisioning screen and
+ * the server join. Those are not a plugin's screen to go back from, and
  * `home` on a board that has not been provisioned yet has nowhere to go. */
 void panel_gesture_enable(bool on);
 
@@ -110,9 +110,9 @@ uint32_t panel_present_since_seconds(void);
 bool panel_wake_remote(void);
 
 /* Whether anything drawn now would reach the glass at all. False while the
- * panel is off, and the one screen in this tree that redraws itself on a
- * timer asks before it does (ui_lock.c) - otherwise "off means stop updating"
- * would be false on exactly the panel it was written for. */
+ * panel is off, and the one timer in this tree that can take the glass by
+ * itself asks before it does (ui_server.c) - otherwise "off means stop
+ * updating" would be false on exactly the panel it was written for. */
 bool panel_updating(void);
 
 /* ms since a person last touched the panel; 0 while the settings sheet is up

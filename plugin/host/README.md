@@ -276,15 +276,15 @@ widget records, byte-identical, and `uicheck.py` returns the same verdict —
 
 ### And the grading runs on a push now
 
-`harness.py os --screen lock|clock|wifi` puts one of the panel's own screens
-on the glass and writes its dump. Until #56 those dumps were produced on
+`harness.py os --screen wifi` puts the panel's own screen on the glass and
+writes its dump. Until #56 those dumps were produced on
 demand and a person read them, which is how the regression in #45 — buttons
 whose corners fall off a round panel, and a primary button whose label sits
 below the contrast floor — reached `main` and stayed for three merges.
 
-The `os-e2e` job now renders all three screens at all five panels in
-`lumilang/TOUCH.md` section 13, both shapes, and puts the fifteen dumps through
-`lumilang/uicheck.py`. Fifteen renders, about ten seconds warm, and the PNGs and
+The `os-e2e` job now renders that screen at all five panels in
+`lumilang/TOUCH.md` section 13, both shapes, and puts the dumps through
+`lumilang/uicheck.py`. A few seconds warm, and the PNGs and
 dumps upload as an artefact from a red run as well as a green one. It is not a
 golden-image check — LAB-5 is still open and still the right answer to class A
 — but it grades every rule in `TOUCH.md` that survives without a reference
@@ -487,8 +487,8 @@ the tier: the emulator boots straight into the composed set, so
 `panel_config_load()`, `panel_setup_start()`, the provisioning screens and the
 probation check had never been executed anywhere but on a board.
 
-- **A use-after-free on every boot of a provisioned board.** `main.c` builds
-  `ui_clock`, `ui_lock` and `ui_wifi`, shows one, and then calls `plug_home()`.
+- **A use-after-free on every boot of a provisioned board.** `main.c` built
+  a clock, a lock and a Wi-Fi screen, showed one, and then called `plug_home()`.
   `lumilang_render()` deletes the screen it replaces - correctly; a document owns
   the screen while it is on it - and the deleted screen's `lv_timer` keeps
   firing into freed labels about a second later. Fixed here, minimally: each
@@ -511,15 +511,6 @@ probation check had never been executed anywhere but on a board.
   is a frozen panel with no message. Not fixed - whether `main.c` may keep
   three screens resident is a question about the product - and it is why
   PLG-30 is `gap`.
-
-- **The provisioning screens are unreachable at boot.** `main.c` shows
-  `ui_lock` or `ui_wifi` and then calls `plug_home()` with nothing in between,
-  and `lumilang_render()` deletes the screen it replaces - so the screen a board
-  "comes up on" is on for no frames at all. A board with no credentials shows
-  the set's home screen, not the one that fixes that. The rest of that path
-  does work, and the doubles show it: the access point goes up as
-  `panel-setup-2234` and the portal serves its page. It is the screen that
-  never appears. Same design question as the heap, and not fixed here either.
 
 - ~~**`panel_config_t.diagonal_mm` is written by nothing and read by
   nothing.**~~ Fixed under `HW-11`. It was true and it was fleet-wide: every

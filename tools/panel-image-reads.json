@@ -645,8 +645,6 @@
 "panel/main/target_wake.h": ["ninja", "tools/firmware_headers.py"],
 "panel/main/theme_choice.c": ["ninja", "tools/firmware_headers.py", "tools/shipcheck.py"],
 "panel/main/theme_choice.h": ["ninja", "tools/firmware_headers.py"],
-"panel/main/ui_clock.c": ["ninja", "tools/firmware_headers.py", "tools/shipcheck.py"],
-"panel/main/ui_lock.c": ["ninja", "tools/firmware_headers.py", "tools/shipcheck.py"],
 "panel/main/ui_settings.c": ["ninja", "tools/firmware_headers.py", "tools/shipcheck.py"],
 "panel/main/ui_wifi.c": ["ninja", "panel/main/screens/screenpack.py", "tools/firmware_headers.py", "tools/shipcheck.py"],
 "panel/main/wake_line.c": ["ninja", "tools/firmware_headers.py", "tools/shipcheck.py"],

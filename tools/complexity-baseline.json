@@ -137,8 +137,8 @@
    62
   ],
   "plugin/host/os/host_os.c::main": [
-   66,
-   275
+   64,
+   274
   ],
   "plugin/host/os/host_scenario.c::main": [
    39,
@@ -405,6 +405,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 23814,
+ "measured": 24164,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

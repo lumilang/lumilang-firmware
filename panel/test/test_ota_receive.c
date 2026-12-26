@@ -246,7 +246,7 @@ static void server_update_breaks(void)
 {
     s_version = "2.0";
     s_transfer_breaks = true;
-    panel_ota_watch_start(NULL);
+    panel_ota_watch_start();
     run_jobs();
     ctrl_update_offer("managed", NULL);
     ctrl_update_offer(SERVER_URL, NULL);
@@ -257,7 +257,7 @@ static void offer_without_the_word_breaks(void)
 {
     s_version = "2.0";
     s_transfer_breaks = true;
-    panel_ota_watch_start(NULL);
+    panel_ota_watch_start();
     run_jobs();
     ctrl_update_offer(SERVER_URL, NULL);
     settle(1);
@@ -272,14 +272,14 @@ static void managed_push_breaks(void)
 static void store_update_breaks(void)
 {
     s_transfer_breaks = true;
-    panel_ota_watch_start(NULL);
+    panel_ota_watch_start();
     settle(2);
 }
 
 /* The boot that follows: no plugin, so no broker word; three rounds of the watch's timers. */
 static void receive_boot(void)
 {
-    panel_ota_watch_start(NULL);
+    panel_ota_watch_start();
     settle(3);
 }
 

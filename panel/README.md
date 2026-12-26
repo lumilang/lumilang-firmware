@@ -60,8 +60,9 @@ A compiled-in pin map is a real board's, and a guess on any other (HW-1).
   opens on its own screen, works offline, and brings up an access point and a
   one-page form; the on-glass picker is in Settings. After that it connects on
   its own and never asks again.
-- **A clock**, set over SNTP once there is a network.
-- **A lock screen**, which is what the panel shows when idle.
+- **A clock**, set over SNTP once there is a network, offered to every app as
+  the `time` capability. The faces are the clock app's; the firmware draws
+  none, and an idle panel shows the home screen of its set.
 - **Firmware updates over the air**, pulled from a static URL on GitHub Pages
   when someone presses the button. No server, no broker — a file on a web
   page and a rollback if it does not boot.

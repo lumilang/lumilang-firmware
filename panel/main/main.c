@@ -217,8 +217,7 @@ static void on_emit(const char *verb, const char *from)
          * before it is acted on; then the display test's and the sheet's own
          * verbs; then the three navigation verbs, which go where the gestures go. */
         if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || panel_touch_test_event(verb) ||
-            ui_settings_event(verb) || ui_lock_event(verb) || ui_clock_event(verb) ||
-            ui_wifi_event(verb) || ui_server_verb(verb, NULL) || panel_gesture_verb(verb)) {
+            ui_settings_event(verb) || ui_wifi_event(verb) || ui_server_verb(verb, NULL) || panel_gesture_verb(verb)) {
             return;
         }
 #if PANEL_HOST_VERBS
@@ -472,6 +471,22 @@ static bool first_screen_open(void)
     return true;
 }
 
+/* Else LVGL's unthemed default stays on the glass; a receive-only boot draws its own screen on the next pass. @req DEV-9 */
+static void notice_if_nothing_drawn(void)
+{
+    if (nothing_drawn_yet() && !panel_ota_receive_only()) {
+        render(NULL, NULL);
+    }
+}
+
+/* With no app to open, the screen being left would stay up and could not be closed. @req DEV-9 */
+void panel_home(void)
+{
+    if (!plug_home()) {
+        render(NULL, NULL);
+    }
+}
+
 /* Every app, except in a boot that only receives an update: their RAM is the update's. @req OTA-23 */
 static void apps_start(void)
 {
@@ -492,12 +507,9 @@ static __attribute__((noinline)) void bench_first_screen(void)
     if (panel_nvs_error() != ESP_OK) {
         lumilang_report_t report;
         lumilang_load_local(NVS_DOWN_VIEW, NULL, &report);   /* @req DEV-21: the bench has no setup mode to wait in */
-    } else if (!first_screen_open()) {
-        /* No app to hand the screen to: a set of libraries only, or an image
-         * nobody composed a set into. Neither may leave the glass blank
-         * (DEV-9), so the view that says so goes up; on the bench there is no
-         * provisioning UI under it. */
-        render(NULL, NULL);
+    } else {
+        first_screen_open();
+        notice_if_nothing_drawn();
     }
 }
 #endif
@@ -538,8 +550,6 @@ static uint32_t lvgl_tick_cb(void)
 static volatile bool s_net_up;
 static bool s_watching;
 
-void ui_ota_progress(int pct, const char *state);
-
 static void on_wifi(bool connected)
 {
     s_net_up = connected;
@@ -561,7 +571,7 @@ static void on_wifi(bool connected)
      * every time a router hiccups. */
     if (!s_watching) {
         s_watching = true;
-        panel_ota_watch_start(ui_ota_progress);
+        panel_ota_watch_start();
         ESP_LOGI(TAG, "%s: %u bytes of its stack never used", pcTaskGetName(NULL), (unsigned) uxTaskGetStackHighWaterMark(NULL));
     }
 }
@@ -644,8 +654,7 @@ static void lvgl_task(void *arg)
 {
 #if PANEL_SIM
     /* The bench boots straight into the set. Provisioning screens want a radio
-     * and a person standing at the glass, and the emulator models neither -
-     * showing a lock screen no key can open would just be scenery. */
+     * and a person standing at the glass, and the emulator models neither. */
     /* The pointer is wrapped before anything is drawn on it, so there is no
      * window in which a screen is up and the escapes are not. @req UI-3 */
     panel_gesture_start(lv_display_get_horizontal_resolution(NULL),
@@ -689,26 +698,13 @@ static void lvgl_task(void *arg)
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
     apply_boot_prefs();
 
-    /* Stored credentials or not, the panel opens on its own screen: the picker is for Settings and the lock screen's Wi-Fi key. @req PROV-1 */
+    /* Stored credentials or not, the panel opens on its home app: the picker is for Settings to ask for. @req PROV-1 @req UI-213 */
     ESP_LOGI(TAG, "first screen: %s", boot_screen_choose(true, panel_wifi_have_creds()) == BOOT_CONNECT
-                                          ? "own screen, connecting" : "own screen, offline");
-    ui_lock_show();
-    panel_display_backlight(true);
+                                          ? "home app, connecting" : "home app, offline");
     first_screen_open();
-
-    /* And the last resort, which the bench above has had all along and this
-     * path never did. Nothing so far is guaranteed to have drawn: a panel
-     * screen that did not fit the pool, a set with no app for plug_home() to
-     * enter, an app whose own view was refused - each of those ends here with
-     * the glass exactly as panel_display_start() left it, which is LVGL's
-     * unthemed default screen with the backlight now on. DEV-9 does not allow
-     * that, and the view that says so is already written. It is not a
-     * guarantee, only the last thing worth trying: this view is two nodes and
-     * a pool with room for fewer refuses it too, and then all a board can do
-     * is say so in the log, which lumilang.c does. */
-    if (nothing_drawn_yet()) {
-        render(NULL, NULL);
-    }
+    notice_if_nothing_drawn();
+    /* After the first screen, so the light never comes on over LVGL's unthemed default. */
+    panel_display_backlight(true);
 
     panel_gesture_enable(true);
 #endif
@@ -947,8 +943,8 @@ void app_main(void)
 
     /* The debug log sink and dn/ota trigger, if built with a broker; outside every `#if`, like
      * panel_time_sync(): esp-mqtt backs off on its own, and gating it on Wi-Fi left every
-     * non-Wi-Fi board without it. `ui_ota_progress` is what an MQTT trigger drives on screen. */
-    panel_mqtt_log_start(ui_ota_progress);
+     * non-Wi-Fi board without it. */
+    panel_mqtt_log_start();
     panel_chain_boot();   /* after the log sink, so the loader's outcome reaches up/log. @req OTA-11 */
 
     panel_plug_req_publish(); panel_plug_install_start();   /* the board's plugin storage: @req PLG-77 @req PLG-107 */

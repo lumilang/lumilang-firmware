@@ -4,9 +4,9 @@
  * The panel's clock, and whether anything set it.
  *
  * One implementation, because the panel is allowed exactly one opinion about
- * whether it knows the time. Before this file there were three: ui_lock.c,
- * ui_clock.c and ui_settings.c each ran `tm.tm_year < 120` on the result of
- * localtime_r() and each decided for itself. The third one arrived with a
+ * whether it knows the time. Before this file there were three screens, each
+ * running `tm.tm_year < 120` on the result of localtime_r() and each deciding
+ * for itself. The third one arrived with a
  * comment saying it had to stay the same test as the other two "or the panel
  * would have two opinions about whether it knows the time" - which is a rule
  * held in a comment, and a rule held in a comment is a rule until somebody

@@ -180,12 +180,6 @@ ALLOW = {
         "already a lumilang document and what is left is the lv_layer_top() "
         "holder around it"),
 
-    "panel/main/ui_clock.c": (MIGRATE,
-        "the idle clock; every site is a redraw timer, a screen-identity check or an LV_SYMBOL_* codepoint; it goes with the "
-        "panel's built-in lock and clock screens"),
-    "panel/main/ui_lock.c": (MIGRATE,
-        "the lock screen; same shape as the clock, and it goes with it"),
-
     # System chrome the core draws. UI-6 says the way out of an app belongs
     # to the system, and today the system draws it with lv_obj_create()
     # rather than by rendering a document of its own.
@@ -238,7 +232,7 @@ ALLOW = {
 }
 
 # Both counts change only by an edit here. `migrate` is owed by the files' owners, `delete` waits on what LumiLang can draw.
-EXPECTED_MIGRATE = 14
+EXPECTED_MIGRATE = 12
 EXPECTED_DELETE = 1
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+[<"]([^>"]+)[>"]', re.M)
