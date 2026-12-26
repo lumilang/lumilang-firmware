@@ -2569,10 +2569,11 @@ async function writeImage(flasher, loader, fileArray, picked, note, eraseAll) {
   const stopTicking = flasher.every(show, 1000);
   show();
   let confirmedBlocks = 0;
+  const since = tabClock(flasher);   // @req WEB-110 - a block's acknowledgement is read on the same throttled poll an evidence read is
   try {
     await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll, compress: true,
       reportProgress: (index, written, total) => { if (written > 0) confirmedBlocks++; progress.event(index, written, total); show(); }});
-  } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0});
+  } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0, tabHidden: tabWasHidden(flasher, since)});
   } finally { stopTicking(); }
   if (flasher.run) delete flasher.run.parts;
   try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }

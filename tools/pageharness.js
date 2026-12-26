@@ -238,6 +238,7 @@ function makeDocument(El, byId) {
   const document = {
     _dialog: null,
     title: 'LumiLang',
+    visibilityState: 'visible',   // @req WEB-110 - the tab, as a browser reports it; the page object's `tab(state)` moves it
     createElement(tag) { return new El(tag, document); },
     listeners: {},
     addEventListener(event, listener) { (document.listeners[event] = document.listeners[event] || []).push(listener); },
@@ -908,13 +909,23 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
 // after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), revision (major x 100 + minor), unreachable,
 // unidentified (the loader synced and has no chip), manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
-// changeBaudFails, silentWhenRaised (the chip stops answering once the baud is raised), writeFailsWhenRaised (the first block times out), dropsWhenRaised (the port is lost after the first block: a NetworkError), failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
+// changeBaudFails, silentWhenRaised (the chip stops answering once the baud is raised), writeFailsWhenRaised (the first block times out), dropsWhenRaised (the port is lost after the first block: a NetworkError), failAt (the write throws failError, else a timeout, after that many parts), throttled (a hidden tab's clamped timers: a region read and a written block give up as the library's own poll does, WEB-110),
+// tabAt (address => ...: the scenario moves the tab as that region is read), stubOutlives (the first write fails with the RAM stub left running; a
 // loader that syncs onto it must use the stub's commands, as the library does once IS_STUB is set; the board's reset clears it), partBytes (the size of every part), script (fileArray => steps
 // {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
 const SIMULATED_MAC = 'C0:4E:30:00:8B:00';   // the one board every simulator here stands for
 
-function fakeEsptool(clock, rom, writes, answerGate) {
+function fakeEsptool(clock, rom, writes, answerGate, tabHidden = () => false) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
+  // @req WEB-110 - `rom.throttled`: what the pinned esptool-js does while a hidden tab clamps its timers. Its read measures
+  // the deadline on the wall clock and polls through a timer, so it sleeps past the deadline and gives up with the board's
+  // answer in the transport's buffer. tools/test_page_hidden.js drives the library itself to show that is what it does.
+  const THROTTLED_MS = 3000;   // the block and region deadline its poll sleeps past
+  const throttled = async () => {
+    if (!rom.throttled || !tabHidden()) return;
+    await sleep(THROTTLED_MS);
+    throw new Error('Serial data stream stopped: Possible serial noise or corruption.');
+  };
   class Transport {
     constructor(device) { this.device = device; }
     async disconnect() { (this.device.disconnects = this.device.disconnects || []).push(this.device.held); this.device.resetsAtHandover = this.device.resets; this.device.held = false; }
@@ -960,6 +971,8 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     async readFlash(address, size) {
       writes.reads.push([address, size]);
       writes.order.push('read');
+      if (rom.tabAt) rom.tabAt(address);   // the scenario moves the tab as this region is read
+      await throttled();
       if (rom.table instanceof Error) throw rom.table;
       const refused = rom.readError && rom.readError(address);
       if (refused) throw refused;
@@ -984,6 +997,7 @@ function fakeEsptool(clock, rom, writes, answerGate) {
         await sleep(step.wait);
         if (step.written !== undefined) options.reportProgress(step.index, step.written, step.total);
         if (step.look) step.look();
+        await throttled();   // a block's acknowledgement is read on the same poll as a region (WEB-110)
         if (rom.dropsWhenRaised && this.raised) throw Object.assign(new Error('The device has been lost.'), {name: 'NetworkError'});
       }
       if (!rom.script) for (const [index, file] of options.fileArray.entries()) {
@@ -1135,7 +1149,7 @@ function loadPage(opts = {}) {
     const use = document.getElementById('flashUse');
     if (use && !use.disabled) use.click();
     return !!use;
-  });
+  }, () => document.visibilityState === 'hidden');
   if (boards && !DATA.api) DATA.api = API;   // the board service's base, as --identify-api sets it
   // The page's module scripts (the board-fingerprint package, the importers), imported as the ES modules they are;
   // their exports become the window global the page reads lazily. `ready` resolves when all are in.
@@ -1230,6 +1244,9 @@ function loadPage(opts = {}) {
 
     ports,
     fireSerial,
+    // @req WEB-110 - the person switches to another tab ('hidden') and comes back ('visible'); the port stays open, only the
+    // timers are throttled. Synchronous, so a scenario can schedule it on the clock, from inside a run.
+    tab(state) { document.visibilityState = state; document.fire('visibilitychange'); },
     ...link,
     // Every write is the page's own esptool-js session (WEB-39): detection's first flash (`probe`, Start detection on a board
     // that does not answer `hello`), or the board card's Install (`new`) and Update (`panel`); the ROM loader holds the port,
