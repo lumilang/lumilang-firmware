@@ -194,8 +194,11 @@ static void leave(void)
     s_shown = 0;
     cap_mqtt_join_watch(NULL);
     ui_settings_took_back();
-    panel_home();   /* @req UI-213 */
-    /* The server sends its first screen once, while this one still holds the glass: draw what the app kept. */
+    /* The server sends its first screen while this one still holds the glass, and its app may be open by now:
+     * going home would close it. */
+    if (!paired || !plug_active() || plug_at_home()) {
+        panel_home();   /* @req UI-213 */
+    }
     if (paired && plug_active()) plug_refresh(NULL);
 }
 

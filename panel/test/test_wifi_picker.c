@@ -138,6 +138,8 @@ static int s_app_redraws;
 static const plug_entry_t s_app;
 const plug_entry_t *plug_active(void) { return &s_app; }
 void plug_refresh(const char *state_json) { (void) state_json; s_app_redraws++; }
+static bool s_app_at_home = true;
+bool plug_at_home(void) { return s_app_at_home; }
 
 /* ---- the radio ------------------------------------------------------------------------------------------------ */
 
@@ -402,6 +404,19 @@ static void paired_done(void)
     CHECK(s_locks == locks + 1 && !strcmp(s_step, "skip"), "the join is kept for good once another screen covers it", of);
 }
 
+/* The server's first screen may open its app under the paired screen: closing that screen leaves the app open. */
+static void paired_into_an_app(void)
+{
+    const char *of = "the server's app opened under the paired screen";
+    s_app_at_home = false;
+    join_shows(5);
+    int locks = s_locks, redraws = s_app_redraws;
+    settle();
+    CHECK(s_locks == locks, "the panel goes home and closes it", of);
+    CHECK(s_app_redraws == redraws + 1, "its screen is not drawn", of);
+    s_app_at_home = true;
+}
+
 /* The paired screen and Not now's last screen close by themselves; a screen that took the glass meanwhile stays. */
 static void two_screens_close(void)
 {
@@ -495,6 +510,7 @@ int main(int argc, char **argv)
     every_phase_has_its_screen();
     server_join();
     two_screens_close();
+    paired_into_an_app();
     paired_done();
     forget_asks_first();
     printf(s_failures ? "wifi picker: %d FAILED\n" : "wifi picker: ok\n", s_failures);
