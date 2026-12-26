@@ -468,7 +468,8 @@
       "when": {
        "round": {
         "hidden": "{brief == ''}",
-        "width": "20mm"
+        "width": "20mm",
+        "max-lines": 2
        }
       }
      },

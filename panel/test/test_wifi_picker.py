@@ -64,6 +64,15 @@ def nodes(output):
     return [json.loads(line[4:]) for line in output.splitlines() if line.startswith("@@W ")]
 
 
+def join_shortened(drawn_nodes):
+    """Which line of a join screen ends in an ellipsis, or nothing."""
+    for node in drawn_nodes:
+        if (not node["hidden"] and node["name"] in ("pair_brief", "pair_title", "pair_text")
+                and node["text"].endswith(("...", "\u2026"))):
+            return f"{node['name']} is shortened: {node['text']}"
+    return None
+
+
 def join_misplaced(drawn_nodes):
     """What of a join screen is cut by the part above its buttons, or as tall as the code."""
     at = {node["name"]: node for node in drawn_nodes if not node["hidden"]}
@@ -116,7 +125,7 @@ def join_renders(binary, scratch, out):
         for state in sorted(states.glob("*.json")):
             name, language, document = state.name.removesuffix(".json").split(".")
             ok = drawn(draw, document, str(state), Path(scratch) / f"join-{name}.{language}", (width, height, dpi), out,
-                       join_misplaced)
+                       lambda drawn_nodes: join_shortened(drawn_nodes) or join_misplaced(drawn_nodes))
             print(f"{'ok  ' if ok else 'FAIL'}  the server join, {name} ({language}), draws at {width}x{height} {shape}")
             failed += not ok
     return failed
