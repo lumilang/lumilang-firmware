@@ -3,7 +3,7 @@
 
 A panel image used to name the four chips a hand-written conditional had a row for and print `unknown` for the rest, so every
 P4, C6, C2 and H2 board told the page a word instead of its chip. The name now comes from the target the image was built for
-(bfp_chip_name_of_target), which is exact for every chip; this check holds the derivation's own table of targets against the
+(bfp_chip_key_json), which is exact for every chip; this check holds the table panel/test/test_setup_door.c walks against the
 targets CI builds, the page's chip families, the catalogue's spellings, and the rule that nobody else spells a chip name.
 
 usage: chipname.py check      # exits 1 and names each problem

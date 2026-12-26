@@ -33,6 +33,8 @@ const char *bfp_chip_name(bfp_chip_t chip);           /* "ESP32-S3"; NULL when u
 /* @req HW-275. The chip key of a JSON line, from the target an image was built for: `"chip":"ESP32-P4",` written into `out`
  * and returned, or "" where that target is not of Espressif's scheme, so a line says nothing rather than a word. */
 #define BFP_CHIP_KEY_BYTES sizeof("\"chip\":\"ESP32-C61\",")   // namecheck: ok the component's existing prefix
+/* The longest suffix a key can hold, so widening the buffer widens the bound with it and the two cannot drift apart. */
+#define BFP_CHIP_SUFFIX_MAX (BFP_CHIP_KEY_BYTES - sizeof("\"chip\":\"ESP32-\","))   // namecheck: ok the component's existing prefix
 const char *bfp_chip_key_json(const char *target, char *out, size_t size);   // namecheck: ok the component's existing prefix
 /* Whether `gpio` exists on this chip and package; the record lists exactly these. */
 bool bfp_gpio_exists(bfp_chip_t chip, unsigned pkg, int gpio);

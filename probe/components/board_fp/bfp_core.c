@@ -20,9 +20,6 @@ const char *bfp_chip_name(bfp_chip_t chip)
     return chip > BFP_CHIP_UNKNOWN && chip <= BFP_ESP32P4 ? NAME[chip] : NULL;
 }
 
-/* @req HW-275. Espressif's targets are "esp32" and "esp32" + a letter + digits, and the marketing name is that uppercased
- * behind a dash. An image boots only on the target it was built for, so this names the silicon with no table to go stale;
- * a target of another shape is named by nobody here, and the caller leaves its key out. */
 /* @req HW-275. One place writes a chip into a line, so no reader of ours meets two spellings or a word in a chip's place.
  * Espressif's targets are "esp32" and "esp32" + a letter + digits, and the marketing name is that uppercased behind a dash;
  * an image boots only on the target it was built for, so this names the silicon with no table to go stale. A target of
@@ -35,7 +32,7 @@ const char *bfp_chip_key_json(const char *target, char *out, size_t size)
     }
     const char *suffix = target + 5;
     const size_t length = strlen(suffix);
-    if (length > sizeof("C61") - 1 || (length > 0 && (suffix[0] < 'a' || suffix[0] > 'z'))) {
+    if (length > BFP_CHIP_SUFFIX_MAX || (length > 0 && (suffix[0] < 'a' || suffix[0] > 'z'))) {
         return "";
     }
     for (size_t at = 1; at < length; at++) {
