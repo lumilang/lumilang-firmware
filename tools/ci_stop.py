@@ -606,7 +606,7 @@ def selftest_pull_request(check):
     check("a red required job with no steps (a lost runner) is the cause too; a probe chip no rule requires is not",
           pull_request_verdict(lost, "r1") == "probe (esp32s3): the job: failure")
     check("a shard of the OS job and the kernels the panel awaits feed a required check, a look-alike does not",
-          feeds_required("the OS, booted on a host: the host renderer (shard 3)") and feeds_required("panel kernels on QEMU")
+          feeds_required("the OS, booted on a host: the host renderer (shard 3)") and feeds_required("panel kernels on QEMU: frames")
           and not feeds_required("probe (esp32c3)") and not feeds_required(f"{LOGIC}X"))
     check("a pull request judges by the first red step in every job; a push or schedule only in the OS jobs, by logic and validate, never in panel, whose legs publish main's size figures",
           ci_stop_watch.judge({"GITHUB_EVENT_NAME": "pull_request", "RUNNER_NAME": "r1", "GITHUB_JOB": "android"})(jobs) == f"{VALIDATE}: part 1: docs: failure"
