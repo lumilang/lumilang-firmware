@@ -5,7 +5,7 @@
     python3 panel/test/lvglcmp/versus/versus.py check [--out DIR]   # the instrument against known cases, no valgrind or ESP-IDF
     ... host | rows | ram | flash | docs | climate | climate-chip          # one stage, merged into DIR/figures.json
 
-What is compared, what each figure means and what went wrong before: README.md beside this file.
+What is compared, what each figure means and what went wrong before: README.md beside this file. @req MEA-24
 """
 import argparse
 import collections
