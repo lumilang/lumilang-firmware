@@ -614,6 +614,32 @@ static bool dispatch_or_stop(void)
 
 const char *cap_python_report(void) { return s_room ? s_room->report : ""; }
 
+/* What a document's script printed: a ring allocated by its first reader, so an image nobody reads it on spends no heap;
+ * a read racing a print may tear a line. */
+static char *s_log;
+static size_t s_log_end, s_log_used;
+
+void python_document_print(const char *text, size_t length)
+{
+    printf("%.*s", (int) length, text);
+    if (!s_log) return;
+    for (size_t index = 0; index < length; index++) {
+        s_log[s_log_end] = text[index];
+        s_log_end = (s_log_end + 1) % CAP_PYTHON_LOG_BYTES;
+    }
+    s_log_used = s_log_used + length < CAP_PYTHON_LOG_BYTES ? s_log_used + length : CAP_PYTHON_LOG_BYTES;
+}
+
+size_t cap_python_log(char *out, size_t room)
+{
+    if (!s_log && !(s_log = malloc(CAP_PYTHON_LOG_BYTES))) room = 1;
+    size_t length = s_log_used < room ? s_log_used : room - 1;
+    size_t start = (s_log_end + CAP_PYTHON_LOG_BYTES - length) % CAP_PYTHON_LOG_BYTES;
+    for (size_t index = 0; index < length; index++) out[index] = s_log[(start + index) % CAP_PYTHON_LOG_BYTES];
+    out[length] = '\0';
+    return length;
+}
+
 /* What the handler just run asked for, on the caller's task; dropped when it failed. */
 static void apply(bool ran) { python_queue_apply(&s_room->queue, ran ? s_host : NULL); }
 

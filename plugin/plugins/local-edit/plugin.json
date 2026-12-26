@@ -1,0 +1,68 @@
+{
+  "plugin": 1,
+  "id": "local-edit",
+  "version": "0.1.0",
+  "title": "Local editing",
+  "kind": "app",
+  "component": "local_edit",
+  "symbol": "local_edit_api",
+  "icon": "",
+  "shape": "any",
+  "summary": "The panel's own web page on the LAN, off until turned on at the panel: a browser that types the code shown on the glass stores screens and Python apps in this panel's plugin storage, shows one, stops it and removes it, with no server, broker or internet. Shows a stored plain document itself; one with a script is python-host's.",
+  "requires": [
+    {
+      "cap": "plugins",
+      "range": "^1.1"
+    },
+    {
+      "cap": "keep",
+      "range": "^1.0"
+    },
+    {
+      "cap": "tcp",
+      "range": "^1.0"
+    }
+  ],
+  "provides": [],
+  "uses": [
+    {
+      "header": "esp_http_server.h",
+      "why": "The page and its API. Every image links this server already for the Wi-Fi setup page; its task is ESP-IDF's, and its handlers only store through `plugins` and leave a show or stop in a one-slot mailbox the UI task takes."
+    },
+    {
+      "header": "esp_netif.h",
+      "why": "The panel's own IPv4 address, shown on the glass so the user knows what to open."
+    },
+    {
+      "header": "esp_random.h",
+      "why": "The six-digit code shown on the glass: drawn when local editing is turned on, at boot and after five wrong tries."
+    },
+    {
+      "header": "esp_timer.h",
+      "why": "The minute the API rests after five wrong codes in a row, so the code cannot be guessed at network speed."
+    },
+    {
+      "header": "esp_log.h",
+      "why": "One line when the server starts or cannot start."
+    }
+  ],
+  "designed_for": {
+    "shape": "any",
+    "class": "compact",
+    "min": [
+      240,
+      240
+    ]
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "a local setup path so users add LumiLang documents and Python scripts to a panel with no cloud: a webserver on the panel with a tiny UI",
+    "source": "plugin/plugins/local-edit",
+    "tested_against": [
+      "plugin/plugins/local-edit/test_local_edit.c",
+      "panel/test/test_plug_install.c",
+      "plugin/test/test_boundaries.py"
+    ]
+  },
+  "runtime_bounds": "one HTTP server task of 6,144 bytes while turned on, at most 3 sockets; a stored document of at most 64 KB read into the heap only while a browser views it; nothing while turned off."
+}

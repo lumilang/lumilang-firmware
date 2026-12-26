@@ -49,16 +49,20 @@
 #define MICROPY_VM_HOOK_LOOP                    MICROPY_VM_HOOK_POLL
 #define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
 void python_budget_poll(void);
+/* A document's print() and tracebacks go to the console and cap_python_log() (cap_python.c). @req PLG-186 */
+#include <stddef.h>
+void python_document_print(const char *text, size_t length);
 #if PANEL_DEV_PYTHON && !defined(CAP_PYTHON_SESSION)
 #define CAP_PYTHON_SESSION 1   /* a dev session runs on the app session's worker */
 #endif
 #if CAP_PYTHON_SESSION
 
 /* A session's print() and tracebacks go to the dev ring or an app's log (python_dev_vm.c); a document's to the log. */
-#include <stddef.h>
 void python_dev_print(const char *text, size_t length);
 #define MP_PLAT_PRINT_STRN(str, len) python_dev_print(str, len)
 #define MICROPY_ENABLE_FINALISER                (1)   /* a Response the script drops gives its transfer back (python_dev_http.c) */
+#else
+#define MP_PLAT_PRINT_STRN(str, len) python_document_print(str, len)
 #endif
 
 #if defined(__xtensa__) || defined(__riscv) || defined(__wasm__)

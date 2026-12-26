@@ -11,6 +11,11 @@ bool plug_install_kind_ok(const char *kind, bool sig_ok)
     return kind != NULL && !strcmp(kind, "python");
 }
 
+bool plug_install_local_kind_ok(const char *kind)
+{
+    return kind != NULL && (!strcmp(kind, "python") || !strcmp(kind, "document"));
+}
+
 bool plug_install_id_ok(const char *id)
 {
     static const char CHARACTERS[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
@@ -92,7 +97,7 @@ static bool open_session(const plug_install_ports_t *ports, const plug_install_r
     /* PluginFS has one write session: a second begin is BUSY, and the other writer's session is left alone. */
     pluginfs_write_handle_t *handle = NULL;       /* the session is ports->fs->session */
     pluginfs_err_t rc = pluginfs_write_begin(ports->fs, request->id, filename, request->bytes, version,
-                                             request->sha256, NULL, NULL, &handle);
+                                             request->local ? NULL : request->sha256, NULL, NULL, &handle);
     if (rc == PLUGINFS_OK) {
         ports->hold(ports->context, true);
     }
@@ -126,10 +131,11 @@ static const char *refusal(const plug_install_ports_t *ports, const plug_install
     if (!plug_install_id_ok(request->id)) {
         return "that is not a plugin id this board could hold";
     }
-    if (!plug_install_kind_ok(request->kind, false)) {                        /* GUARD: kind */
+    if (request->local ? !plug_install_local_kind_ok(request->kind)
+                       : !plug_install_kind_ok(request->kind, false)) {       /* GUARD: kind */
         return "that kind of app does not install from the store";
     }
-    if (request->url == NULL || request->url[0] == '\0' || request->bytes == 0
+    if ((!request->local && (request->url == NULL || request->url[0] == '\0')) || request->bytes == 0
         || (request->version != NULL && strlen(request->version) >= PLUGINFS_VERSION_LEN)) {
         return "the store's entry is incomplete";
     }
@@ -152,7 +158,7 @@ bool plug_install_run(const plug_install_ports_t *ports, const plug_install_requ
         return false;
     }
     char filename[PLUGINFS_FILENAME_LEN];
-    const char *extension = !strcmp(request->kind, "python") ? ".json" : ".wasm";    /* a document, or a module */
+    const char *extension = !strcmp(request->kind, "wasm") ? ".wasm" : ".json";     /* a module, or a document */
     int filename_length = snprintf(filename, sizeof filename, "%s%s", request->id, extension);
     if (filename_length >= (int) sizeof filename) {
         snprintf(reason, reason_size, "that id is too long for a file name");
@@ -175,7 +181,7 @@ bool plug_install_run(const plug_install_ports_t *ports, const plug_install_requ
     uint8_t actual[PLUGINFS_SHA256_LEN];
     if (job.reason[0] == '\0') {
         ports->fs->digest->final(job.digest_state, actual);
-        if (memcmp(actual, request->sha256, sizeof actual) != 0) {            /* GUARD: sha256 */
+        if (!request->local && memcmp(actual, request->sha256, sizeof actual) != 0) {   /* GUARD: sha256 */
             fail(&job, "the file does not match the store's sha256");
         }
     } else if (ports->fs->digest->abort != NULL) {
@@ -205,6 +211,10 @@ __attribute__((weak)) void cap_plugins_provide_install(
     bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
                     const char *version, const char *caps, char *why, size_t why_size),
     bool (*can_install)(const char *caps));
+__attribute__((weak)) void cap_plugins_provide_local(
+    bool (*put)(const char *id, const char *kind, uint32_t bytes, int (*pull)(void *, void *, size_t), void *context,
+                char *why, size_t why_size),
+    long (*read)(const char *id, void *out, size_t room));
 
 /* The install in flight: the plugin worker writes it, the UI task reads it; `active` publishes `id` (release/acquire). */
 static struct {
@@ -295,6 +305,48 @@ static bool install(const char *id, const char *kind, const char *url, uint32_t 
     return false;
 }
 
+/* A local upload's body, pulled in pieces into the installer's sink. @req PLG-186 */
+typedef struct {
+    int  (*pull)(void *context, void *out, size_t room);   /* bytes read, 0 at the end, below 0 failed */
+    void *context;
+} pulling_t;
+
+static int fetch_pulled(void *context, const char *url, plug_install_sink_t sink, void *sink_context)
+{
+    (void) url;
+    pulling_t *pulling = context;
+    char piece[512];
+    for (;;) {
+        int got = pulling->pull(pulling->context, piece, sizeof piece);
+        if (got <= 0) return got;
+        if (!sink(piece, (size_t) got, sink_context)) return 0;   /* the sink said why */
+    }
+}
+
+static bool put_local(const char *id, const char *kind, uint32_t bytes, int (*pull)(void *, void *, size_t),
+                      void *context, char *why, size_t why_size)
+{
+    pulling_t pulling = { pull, context };
+    plug_install_request_t request = { .id = id, .kind = kind, .bytes = bytes, .local = true };
+    plug_install_ports_t ports = { .fs = panel_plugfs_fs(), .context = &pulling, .announced = ctrl_caps(),
+                                   .lock = lock_storage, .unlock = unlock_storage, .hold = hold_storage,
+                                   .free_internal = free_internal, .fetch = fetch_pulled };
+    bool done = plug_install_run(&ports, &request, why, why_size);
+    ESP_LOGW(TAG, "local %s %s: %s", id, done ? "stored" : "refused", done ? "" : why);
+    return done;
+}
+
+/* `id`'s stored bytes into `out`; their length, or -1 when absent, busy or larger than `room`. */
+static long read_local(const char *id, void *out, size_t room)
+{
+    panel_plugfs_entry_t entry;
+    if (!panel_plugfs_find(id, &entry) || entry.length > room) return -1;
+    panel_plugfs_lock();
+    pluginfs_err_t result = pluginfs_read(panel_plugfs_fs(), id, out, (uint32_t) room);
+    panel_plugfs_unlock();
+    return result == PLUGINFS_OK ? (long) entry.length : -1;
+}
+
 /* Whether an app needing `caps` could install on this panel: the one allowed kind's capability and every name of `caps` announced. */
 static bool can_install(const char *caps)
 {
@@ -308,6 +360,9 @@ void panel_plug_install_start(void)
     panel_plugfs_mount();
     if (cap_plugins_provide_install != NULL && panel_plugfs_fs() != NULL) {
         cap_plugins_provide_install(install, can_install);
+    }
+    if (cap_plugins_provide_local != NULL && panel_plugfs_fs() != NULL) {
+        cap_plugins_provide_local(put_local, read_local);
     }
 }
 

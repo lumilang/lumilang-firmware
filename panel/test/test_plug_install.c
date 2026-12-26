@@ -228,6 +228,35 @@ static void test_kind_and_id(void)
     done();
 }
 
+/* @req PLG-186 - a local upload: documents and Python apps, no url, no sha256, and every other guard still holds. */
+static void test_local_upload(void)
+{
+    fresh();
+    char reason[160];
+    plug_install_request_t upload = { .id = "screen", .kind = "document", .bytes = sizeof body_a, .local = true };
+    CHECK(run(&upload, reason, sizeof reason), "a local document refused: %s", reason);
+    const struct plugstore_entry *entry = pluginfs_find(&fs, "screen");
+    CHECK(entry != NULL && entry->length == sizeof body_a && !strcmp(entry->filename, "screen.json"), "the document is not stored");
+    upload.id = "app";
+    upload.kind = "python";
+    CHECK(run(&upload, reason, sizeof reason), "a local Python app refused: %s", reason);
+    upload.kind = "wasm";
+    CHECK(!run(&upload, reason, sizeof reason), "a local wasm module was stored");
+    upload.kind = "document";
+    upload.local = false;
+    CHECK(!run(&upload, reason, sizeof reason), "a document installed from the store");
+    upload.local = true;
+    upload.bytes = sizeof body_a + 1;
+    CHECK(!run(&upload, reason, sizeof reason), "a local upload shorter than it said was stored");
+    check_clean("app2", 2, "short local upload");
+    upload = request();
+    upload.url = "";
+    CHECK(!run(&upload, reason, sizeof reason), "a store install with no url ran");
+    CHECK(plug_install_local_kind_ok("document") && plug_install_local_kind_ok("python")
+          && !plug_install_local_kind_ok("wasm") && !plug_install_local_kind_ok(NULL), "the local kind policy");
+    done();
+}
+
 static void test_cleanup_on_failure(void)
 {
     char reason[160];
@@ -283,6 +312,7 @@ int main(void)
     test_floor();
     test_kind_and_id();
     test_cleanup_on_failure();
+    test_local_upload();
     test_bundle_follows_the_build_flag();
     printf(fails ? "test_plug_install: %d FAILED\n" : "test_plug_install: ok\n", fails);
     return fails != 0;

@@ -28,6 +28,7 @@ typedef struct {
     const char *caps;          /* comma-separated capability names, or NULL */
     uint8_t     sha256[32];
     uint32_t    bytes;
+    bool        local;         /* an upload on the LAN (PLG-186): kinds document and python, no url, no sha256 to match */
 } plug_install_request_t;
 
 typedef bool (*plug_install_sink_t)(const void *data, size_t size, void *sink_context);
@@ -51,6 +52,8 @@ typedef struct {
 /* Whether an app of `kind` may install from the store; the one place that says which. `sig_ok` is
  * whether a verified signature covers the row: signature checking is a later change, callers pass false. */
 bool plug_install_kind_ok(const char *kind, bool sig_ok);
+/* The kinds a local upload may store: a document, and a Python app. @req PLG-186 */
+bool plug_install_local_kind_ok(const char *kind);
 
 /* The plugin id rule (A-Z a-z 0-9 . _ - within PluginFS's id length). */
 bool plug_install_id_ok(const char *id);

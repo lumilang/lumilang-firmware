@@ -168,8 +168,42 @@ static bool p_asked(char *id, size_t idn, char *state, size_t staten,
     return true;
 }
 
+/* A local upload (PLG-186): pulled whole, held as one entry, its text kept for a read. */
+static char s_put_text[4096];
+static char s_put_id[CAP_PLUGINS_ID_LEN];
+static char s_put_kind[12];
+
+static bool provided_put(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
+                         char *why, size_t why_size)
+{
+    size_t got = 0;
+    for (int piece; got < sizeof s_put_text - 1 && (piece = pull(context, s_put_text + got, 7)) > 0;) got += (size_t) piece;
+    s_put_text[got] = '\0';
+    if (got != bytes) {
+        snprintf(why, why_size, "the body is %u bytes, not %u", (unsigned) got, (unsigned) bytes);
+        return false;
+    }
+    snprintf(s_put_id, sizeof s_put_id, "%s", id);
+    snprintf(s_put_kind, sizeof s_put_kind, "%s", kind);
+    fake_plugins_hold(id, "1", bytes);
+    return true;
+}
+
+static long provided_read(const char *id, void *out, size_t room)
+{
+    size_t length = strlen(s_put_text);
+    if (strcmp(id, s_put_id) || length > room) return -1;
+    memcpy(out, s_put_text, length);
+    return (long) length;
+}
+
+const char *fake_plugins_put_text(void) { return s_put_text; }
+const char *fake_plugins_put_kind(void) { return s_put_kind; }
+
 void fake_plugins_reset(void)
 {
+    cap_plugins_provide_local(NULL, NULL);
+    s_put_text[0] = s_put_id[0] = s_put_kind[0] = '\0';
     /* Back to an image whose application never registered. */
     cap_plugins_provide(NULL, NULL, NULL, NULL);
     cap_plugins_provide_install(NULL, NULL);
@@ -196,6 +230,7 @@ void fake_plugins_provide_defaults(void)
 {
     cap_plugins_provide(p_list, p_ask, p_drop, p_asked);
     cap_plugins_provide_install(provided_install, can_install);
+    cap_plugins_provide_local(provided_put, provided_read);
 }
 
 void fake_plugins_hold(const char *id, const char *version, uint32_t length)

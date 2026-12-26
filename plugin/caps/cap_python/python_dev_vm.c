@@ -36,7 +36,7 @@ static bool s_live;   /* this file's interpreter is up: print() goes to the ring
 void python_dev_print(const char *text, size_t length)
 {
     if (!s_live || !python_dev_owns_vm()) {
-        printf("%.*s", (int) length, text);
+        python_document_print(text, length);
         return;
     }
     if (python_dev_write(text, length) != DEV_OK) python_dev_vm_abort();

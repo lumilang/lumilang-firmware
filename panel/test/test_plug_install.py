@@ -32,7 +32,9 @@ INCLUDES = [HERE, ROOT / "panel" / "main", ROOT / "panel" / "components" / "plug
 
 # (what the guard does, the text that carries it, what replaces it)
 MUTATIONS = [
-    ("kind policy", "if (!plug_install_kind_ok(request->kind, false)) {", "if (0) {"),
+    ("kind policy", ": !plug_install_kind_ok(request->kind, false)) {", ": 0) {"),
+    ("local kind policy", "if (request->local ? !plug_install_local_kind_ok(request->kind)", "if (request->local ? 0"),
+    ("a store install needs its url", "if ((!request->local && (request->url", "if ((0 && (request->url"),
     ("id rule", "if (!plug_install_id_ok(request->id)) {", "if (0) {"),
     ("capability names", "if (!caps_announced(ports->announced, request->caps, detail, detail_size)) {",
      "if (0 && !caps_announced(ports->announced, request->caps, detail, detail_size)) {"),
@@ -40,7 +42,7 @@ MUTATIONS = [
     ("a refused begin fetches nothing", "request, filename, version, reason, reason_size)) {", "request, filename, version, reason, reason_size) && 0) {"),
     ("body longer than declared", "if (size > job->bytes - job->received) {", "if (0) {"),
     ("body shorter than declared", "if (job.received != job.bytes) {", "if (0) {"),
-    ("sha256", "if (memcmp(actual, request->sha256, sizeof actual) != 0) {", "if (0) {"),
+    ("sha256", "if (!request->local && memcmp(actual, request->sha256, sizeof actual) != 0) {", "if (0) {"),
     ("abort on failure", "} else if (!commit) {", "} else if (0) {"),
     ("writer released", "    ports->hold(ports->context, false);\n", ""),
     ("writer held while open", "        ports->hold(ports->context, true);\n", ""),

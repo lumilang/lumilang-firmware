@@ -35,7 +35,7 @@
     "world-globe",
     "ble-agent",
     "sailboat",
-    "example-browser"
+    "example-browser", "local-edit"
   ],
   "sets": [
     {
@@ -92,7 +92,8 @@
         "clock-faces",
         "mqtt-link",
         "lumilang-remote",
-        "example-browser"
+        "example-browser",
+        "local-edit"
       ],
       "target": "esp32s3",
       "app": "panel"
@@ -108,7 +109,8 @@
         "mqtt-link",
         "lumilang-remote",
         "ble-agent",
-        "example-browser"
+        "example-browser",
+        "local-edit"
       ],
       "target": "esp32p4",
       "app": "panel"

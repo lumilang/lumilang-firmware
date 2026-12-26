@@ -71,6 +71,13 @@ bool cap_python_frame(uint32_t now_ms)
 
 const char *cap_python_report(void) { return s_report; }
 
+/* Nothing runs here, so nothing was printed. @req PLG-186 */
+size_t cap_python_log(char *out, size_t room)
+{
+    if (room) out[0] = '\0';
+    return 0;
+}
+
 static uint8_t s_network[32];
 static bool s_network_lent;
 

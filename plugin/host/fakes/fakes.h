@@ -135,6 +135,8 @@ const char *fake_plugins_last_install_url(void);
 const char *fake_plugins_last_install_sha256(void);
 const char *fake_plugins_last_install_caps(void);
 uint32_t    fake_plugins_last_install_bytes(void);
+const char *fake_plugins_put_text(void);   /* @req PLG-186: the last local upload, and its kind */
+const char *fake_plugins_put_kind(void);
 
 /* ----------------------------------------------- time (the real capability,
  * with a scriptable panel behind it)                                        */

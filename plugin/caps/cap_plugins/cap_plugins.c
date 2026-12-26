@@ -27,6 +27,8 @@ static bool (*s_asked)(char *, size_t, char *, size_t, uint32_t *, uint32_t *);
 static bool (*s_install)(const char *, const char *, const char *, uint32_t, const char *, const char *,
                          const char *, char *, size_t);
 static bool (*s_can_install)(const char *);
+static bool (*s_put)(const char *, const char *, uint32_t, cap_plugins_pull_t, void *, char *, size_t);
+static long (*s_read)(const char *, void *, size_t);
 
 void cap_plugins_provide(
     size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
@@ -179,4 +181,29 @@ esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url,
         snprintf(why, why_size, "%s", done ? "" : sentence);
     }
     return done ? ESP_OK : s_install ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_SUPPORTED;
+}
+
+void cap_plugins_provide_local(
+    bool (*put)(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
+                char *why, size_t why_size),
+    long (*read)(const char *id, void *out, size_t room))
+{
+    s_put = put;
+    s_read = read;
+}
+
+esp_err_t cap_plugins_put(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
+                          char *why, size_t why_size)
+{
+    char sentence[160] = "this image has no plugin storage";
+    bool done = s_put && s_put(id, kind, bytes, pull, context, sentence, sizeof sentence);
+    if (why && why_size) {
+        snprintf(why, why_size, "%s", done ? "" : sentence);
+    }
+    return done ? ESP_OK : s_put ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_SUPPORTED;
+}
+
+long cap_plugins_read(const char *id, void *out, size_t room)
+{
+    return s_read ? s_read(id, out, room) : -1;
 }

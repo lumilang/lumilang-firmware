@@ -115,6 +115,15 @@ esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url,
                               const char *sha256, const char *version, const char *caps,
                               char *why, size_t why_size);
 
+/* Store a local upload as `id` (PLG-186): `kind` "document" or "python", `bytes` long, pulled from `pull` (bytes
+ * read into `out`, 0 at the end, below 0 failed), under the installer's checks and session; no sha256 to match.
+ * Blocks; any task. ESP_OK, or a sentence in `why`: nothing is left on storage after a refusal. */
+typedef int (*cap_plugins_pull_t)(void *context, void *out, size_t room);
+esp_err_t cap_plugins_put(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
+                          char *why, size_t why_size);
+/* `id`'s stored bytes into `out`; their length, or -1 when absent, busy or past `room`. Any task. */
+long cap_plugins_read(const char *id, void *out, size_t room);
+
 /* --- what the application calls, once, at boot -------------------------- */
 
 /* Whether install could succeed here for an app needing `caps` (comma-separated capability names, NULL for none):
@@ -140,3 +149,9 @@ void cap_plugins_provide(
     const char *(*drop)(const char *id),
     bool (*asked)(char *id, size_t idn, char *state, size_t staten,
                   uint32_t *written, uint32_t *total));
+
+/* The board's local writer and reader for cap_plugins_put() and cap_plugins_read(). */
+void cap_plugins_provide_local(
+    bool (*put)(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
+                char *why, size_t why_size),
+    long (*read)(const char *id, void *out, size_t room));

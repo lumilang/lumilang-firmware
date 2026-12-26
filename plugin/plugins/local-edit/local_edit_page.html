@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LumiLang panel</title>
+<style>
+body{font:15px system-ui,sans-serif;max-width:40em;margin:1em auto;padding:0 1em;color:#222}
+button{font:inherit;margin:.2em}li{margin:.3em 0}pre,textarea{width:100%;box-sizing:border-box;background:#f4f4f4}
+.note{color:#666;font-size:13px}#ask{border:2px solid #36c;padding:.6em;display:none}
+</style></head><body>
+<h1>This panel</h1>
+<p class="note">Plain HTTP on your own network: others on it can read what you send; only the code on the panel lets them change it. This page loads nothing from the internet.</p>
+<p><label>Code shown on the panel <input id="code" size="6" inputmode="numeric" autocomplete="off"></label> <button id="go">Connect</button> <span id="say"></span></p>
+<p id="direct" class="note" hidden>To send a screen from lumilang.ai, open this page from there; this page is also the panel's own editor.</p>
+<div id="ask"><p id="asktext"></p><button id="allow">Allow and show</button><button id="deny">Decline</button></div>
+<div id="main" hidden>
+<h2>Stored on the panel</h2><ul id="files"></ul><button id="stop">Stop and go home</button>
+<h2>Add a screen or a Python app</h2>
+<p><input type="file" id="file" accept=".json,.py"> <label>Name <input id="name" size="15" maxlength="15"></label> <button id="put">Store and show</button></p>
+<p class="note">A .lumi.json is a screen; a .py file runs as a Python app (panels with Python only). A name is up to 15 letters, digits, dots, dashes or underscores.</p>
+<p><button id="full">Open the full editor</button> <span id="fullsay" class="note"></span></p>
+<iframe id="editor" hidden style="width:100%;height:70vh;border:1px solid #ccc"></iframe>
+<h2>Log</h2><pre id="log"></pre>
+<h2>File</h2><textarea id="text" rows="10" readonly></textarea>
+</div>
+<script>
+const SITES = ['https://lumilang.ai'], $ = id => document.getElementById(id);
+let code = sessionStorage.code || '', asked = null;
+const call = (path, opts = {}) => fetch('/api/' + path, {...opts, headers: {'X-Pairing': code}})
+  .then(r => r.ok ? r : r.json().then(j => { throw new Error(j.error || r.status); }));
+const say = text => $('say').textContent = text;
+const named = s => (s || 'app').replace(/\.(lumi\.json|json|py)$/, '').replace(/[^\w.-]/g, '_').slice(0, 15);
+function wrap(name, text) {   // a .py file becomes a document whose script it is
+  if (!/\.py$/.test(name)) return text;
+  return JSON.stringify({lumilang: 1, id: named(name), script: text,
+    root: {type: 'col', width: 'fill', height: 'fill', children: [{type: 'label', id: 'out', text: '{out}'}]}});
+}
+async function store(id, text, show) {
+  await call('put?id=' + encodeURIComponent(id) + '&kind=' + (/"script"/.test(text) ? 'python' : 'document'),
+    {method: 'POST', body: text});
+  if (show) await call('show?id=' + encodeURIComponent(id), {method: 'POST'});
+  setTimeout(refresh, 500);
+}
+async function refresh() {
+  const s = await (await call('status')).json();
+  $('main').hidden = false; say('Connected.');
+  $('log').textContent = s.log || '';
+  $('files').replaceChildren(...s.files.map(f => {
+    const li = document.createElement('li');
+    li.textContent = f.id + ' (' + f.bytes + ' bytes)' + (f.id === s.shown ? ' - shown ' : ' ');
+    for (const [label, act] of [['Show', () => call('show?id=' + f.id, {method: 'POST'})],
+      ['View', () => call('file?id=' + f.id).then(r => r.text()).then(t => $('text').value = t)],
+      ['Remove', () => call('remove?id=' + f.id, {method: 'POST'})]]) {
+      const b = document.createElement('button'); b.textContent = label;
+      b.onclick = () => act().then(() => setTimeout(refresh, 500), e => say(e.message)); li.append(b);
+    }
+    return li;
+  }));
+}
+$('code').value = code;
+$('go').onclick = () => { code = sessionStorage.code = $('code').value.trim(); refresh().catch(e => say(e.message)); };
+$('stop').onclick = () => call('stop', {method: 'POST'}).then(() => setTimeout(refresh, 500), e => say(e.message));
+$('file').onchange = () => $('name').value = named($('file').files[0] && $('file').files[0].name);
+$('put').onclick = async () => {
+  const f = $('file').files[0]; if (!f) return say('Choose a file first.');
+  store(named($('name').value), wrap(f.name, await f.text()), true).catch(e => say(e.message));
+};
+// lumilang.ai opens this page and posts {type:"screen"}, or its editor framed here posts {type:"save"}: stored only after
+// Allow here and the code.
+const answer = (a, reply) => a.source.postMessage(reply, a.origin);
+addEventListener('message', e => {
+  const m = e.data, framed = e.source === $('editor').contentWindow;
+  if (!SITES.includes(e.origin) || !m) return;
+  if (framed && m.type === 'ready') return e.source.postMessage({type: 'load'}, e.origin);
+  if (m.type !== (framed ? 'save' : 'screen') || !m.document) return;
+  const text = typeof m.document === 'string' ? m.document : JSON.stringify(m.document);
+  const name = m.name || (typeof m.document === 'object' && m.document.id) || 'screen';
+  asked = {m: {name, document: text}, source: e.source, origin: e.origin};
+  $('asktext').textContent = (framed ? 'Save "' + named(name) + '" to this panel?'
+    : new URL(e.origin).host + ' wants to send "' + named(name) + '" to this panel.') +
+    ' Type the code the panel shows above, then allow it.';
+  $('ask').style.display = 'block';
+});
+$('allow').onclick = () => {
+  const a = asked; $('ask').style.display = 'none'; asked = null; if (!a) return;
+  if (!code) code = sessionStorage.code = $('code').value.trim();
+  store(named(a.m.name), wrap(a.m.name || '', a.m.document), true)
+    .then(() => answer(a, {type: 'done'}), e => { say(e.message); answer(a, {type: 'done', error: e.message}); });
+};
+$('deny').onclick = () => { $('ask').style.display = 'none'; if (asked) answer(asked, {type: 'denied'}); asked = null; };
+// The full editor needs the internet; the simple page above keeps working without it.
+$('full').onclick = () => {
+  const frame = $('editor'), offline = 'The full editor needs internet; this simple page keeps working without it.';
+  if (!navigator.onLine) return $('fullsay').textContent = offline;
+  $('fullsay').textContent = 'Loading from lumilang.ai ...'; frame.hidden = false; frame.src = SITES[0] + (/^de/.test(navigator.language) ? '/de' : '') + '/edit/?panel=1';
+  const late = setTimeout(() => { frame.hidden = true; $('fullsay').textContent = offline; }, 10000);
+  addEventListener('message', e => { if (e.source === frame.contentWindow && e.origin === SITES[0])
+    { clearTimeout(late); $('fullsay').textContent = ''; } });
+};
+if (opener) for (const site of SITES) opener.postMessage({type: 'ready'}, site);
+else $('direct').hidden = false;
+if (code) refresh().catch(e => say(e.message));
+</script></body></html>
