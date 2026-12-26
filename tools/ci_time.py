@@ -23,7 +23,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from cibudget import BOOKKEEPING, real_work, secs
-from dailyreport import api as write_api
+from dailyreport import api as write_api, assignees
 from github_api import CannotAsk, api, slug
 
 CHECK = "CI time"
@@ -213,7 +213,7 @@ def report_week(dry_run):
     if same:
         write_api(f"/repos/{slug()}/issues/{same[0]['number']}/comments", {"body": text})
     else:
-        owner = [slug().split("/")[0]] if notify else []
+        owner = assignees(slug().split("/")[0]) if notify else []
         write_api(f"/repos/{slug()}/issues", {"title": title, "body": text, "labels": [LABEL], "assignees": owner})
     return 0
 
