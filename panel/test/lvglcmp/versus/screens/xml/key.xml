@@ -1,0 +1,10 @@
+<component>
+  <api>
+    <prop name="digit" type="string" default="0"/>
+  </api>
+  <view extends="lv_obj" width="83" height="54" scrollable="false" clickable="false"
+        style_bg_color="0x312821" style_bg_opa="255" style_pad_all="0" style_radius="6"
+        style_border_color="0x5A4942" style_border_width="1">
+    <lv_label text="$digit" align="center" style_text_font="title" style_text_color="0xF7EFEF"/>
+  </view>
+</component>

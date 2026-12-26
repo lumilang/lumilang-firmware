@@ -94,6 +94,9 @@ void app_main(void)
            (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) pool_at_init.total_size,
            (unsigned) (pool_at_init.total_size - pool_at_init.free_size));
     for (size_t shot = 0; shot < sizeof SHOTS / sizeof SHOTS[0]; shot++) {
+#ifdef LVGLCMP_ONLY
+        if (strcmp(SHOTS[shot].name, LVGLCMP_ONLY)) continue;
+#endif
         arm_prepare(SHOTS[shot].screen, SHOTS[shot].count);
         lv_mem_monitor_t pool_before, pool_after;
         pool(&pool_before);

@@ -11,12 +11,16 @@ set(reqs lvgl__lvgl esp_timer heap esp_hw_support)
 set(incs "${cmp}" "${theme}" "${root}/lumilang/include")
 if(arm STREQUAL "raw")
     # every colour face the LumiLang arm links, at every tier: the same font tables on both sides
-    list(APPEND srcs "${cmp}/arm_raw.c")
+    if(DEFINED ENV{LVGLCMP_RAW_SRCS})   # versus/versus.py: the page's own C screens instead of arm_raw.c
+        set(raw_srcs $ENV{LVGLCMP_RAW_SRCS})
+    else()
+        set(raw_srcs "${cmp}/arm_raw.c" "raw_tier.c")
+    endif()
+    list(APPEND srcs ${raw_srcs})
     foreach(face hearth_title_22 hearth_body_17 hearth_label_14 hearth_display_62 hearth_numeral_44 hearth_caption_12
                  icons_regular_24 icons_fill_24)
         list(APPEND srcs "${theme}/${face}.c")
     endforeach()
-    list(APPEND srcs "raw_tier.c")
     if(tier GREATER 0)
         list(APPEND srcs "${root}/panel/main/images/icons_compiled.c")
     endif()
@@ -42,6 +46,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
 endif()
 
 idf_component_register(SRCS ${srcs} INCLUDE_DIRS "." PRIV_INCLUDE_DIRS ${incs} PRIV_REQUIRES ${reqs})
+if(DEFINED ENV{LVGLCMP_ONLY})   # one screen, measured first after start, so both arms start alike
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE "LVGLCMP_ONLY=\"$ENV{LVGLCMP_ONLY}\"")
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LVGLCMP_TIER=${tier} LVGLCMP_ARM_${arm}=1)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-function -Wno-format-truncation)
 

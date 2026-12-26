@@ -1,0 +1,46 @@
+{
+  "lumilang": 1,
+  "id": "cmp_list",
+  "classes": {
+    "row": {
+      "background-color": "surface-2",
+      "border-radius": "0.9mm",
+      "color": "fg",
+      "border-color": "outline",
+      "border-width": 1,
+      "opacity": 100,
+      "padding": "1mm"
+    }
+  },
+  "root": {
+    "type": "col",
+    "id": "cmp_rows",
+    "width": "fill",
+    "height": "fill",
+    "scroll": "y",
+    "gap": "1mm",
+    "padding": "1mm",
+    "each": {
+      "$": "items",
+      "limit": 50
+    },
+    "children": [
+      {
+        "type": "row",
+        "id": "cmp_row",
+        "class": "row",
+        "width": "fill",
+        "height": "9mm",
+        "align": "center",
+        "children": [
+          {
+            "type": "label",
+            "id": "cmp_name",
+            "text": "{.name}",
+            "width": "fill"
+          }
+        ]
+      }
+    ]
+  }
+}

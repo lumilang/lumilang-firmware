@@ -1,0 +1,4 @@
+CONFIG_LV_USE_XML=y
+CONFIG_LV_USE_OBJ_NAME=y
+# lv_xml_base_types.h needs lv_grid_align_t: LV_USE_XML does not compile without the grid layout
+CONFIG_LV_USE_GRID=y

@@ -138,6 +138,13 @@ BENCHMARK = [
     # The flash comparison app (flashcompare): LVGL linked on a chip, raw and behind LumiLang, is its subject.
     "panel/test/lvglcmp/chip/main/chip_main.c",
     "panel/test/lvglcmp/chip/main/raw_tier.c",
+    # The comparison page's screens and programs (versus/versus.py): LVGL in C and in XML is one of the two things compared.
+    "panel/test/lvglcmp/versus/screens/arm_three.c",
+    "panel/test/lvglcmp/versus/screens/screens.c",
+    "panel/test/lvglcmp/versus/screens/ground.h",
+    "panel/test/lvglcmp/versus/flash/fair_common.h",
+    "panel/test/lvglcmp/versus/flash/lumilang/fair_main.c",
+    "panel/test/lvglcmp/versus/flash/xml94/main/fair_lvgl.c",
     # Measures nothing, but by the same argument: LVGL as patched (panel/main/patches/lvgl/) is its subject.
     "panel/test/test_lvgl_patches.c",
     # The blend and recolour paths of LVGL itself, drawn against goldens, are its subject (UI-176).
