@@ -17,9 +17,9 @@ from pathlib import Path
 
 CLASSES = ("prose", "register", "document", "lumilang", "firmware", "tooling", "submodule")
 GROUPS = ("lint", "host", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg", "ids",
-          "lab", "cidog", "sub")
+          "cidog", "sub")
 # `logic` and `validate` run their setup only when one of their groups does.
-LOGIC = ("lint", "host", "npm", "pack", "site", "lang", "lab")
+LOGIC = ("lint", "host", "npm", "pack", "site", "lang")
 VALIDATE = ("doc", "theme", "schema", "bound", "reg", "ids", "cidog", "sub")
 
 SHARED = (".github/workflows/build.yml", ".github/workflows-src/", ".github/ci-requirements.txt", ".github/actions/",
@@ -33,7 +33,7 @@ LUMILANG = ("lumilang/", "tools/lumilang", "tools/websim/", "tools/wasmsim/", "d
 BUILD_TREES = ("probe/", "panel/", "lumilang/", "plugin/", "android/")
 CODE = (".py", ".sh", ".js", ".mjs", ".c", ".h")  # a script under a prose tree is still run by a check (a skill's test)
 PROSE = ("research/", "lessons/", ".claude/", ".codex/", ".agents/", "benchmarks/")
-TOOLING = ("tools/", ".githooks/", "k8s/", ".github/")
+TOOLING = ("tools/", ".githooks/", ".github/")
 # A file tools/depinventory.py reads a dependency from is not prose wherever it lies (SEC-6).
 DEPENDENCY_FILE = re.compile(r"(^|/)(package(-lock)?\.json|idf_component\.yml|dependencies\.lock|[^/]*requirements[^/]*\.txt|"
                              r"[^/]*Dockerfile[^/]*|deps/[^/]+\.json)$")
@@ -65,7 +65,6 @@ POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lan
 # A tooling path that only one check reads, or one more check reads.
 TOOLING_ONLY = (("tools/keyword-baseline.json", ("doc",)), ("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
 TOOLING_PLUS = (
-    (("k8s/*", "tools/lab*", "tools/deepen.py", ".githooks/*"), ("lab", "cidog")),
     (("tools/reqidcheck.py", "tools/github_api.py", "tools/github_cache.py"), ("ids",)),   # the CI tools read GitHub through github_api
     (("tools/keywordcheck.py",), ("doc",)),   # FMT-22: it reads the examples and the lumilang-tools schema
     (("tools/kindkeys.py",), ("schema",)),   # test_lumilang.py reads its PENDING keys
@@ -202,7 +201,7 @@ def _cases():
     yield "a shared example script is lumilang code", ["lumilang/examples/check_examples.py"], "lumilang", \
         set(CLASS_GROUPS["lumilang"])
     yield "a shared example helper is lumilang code", ["lumilang/examples/_common.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
-    yield "a skill's test script is tooling, not prose", [".claude/skills/merge-prs/test_mergeplan.py"], "tooling", \
+    yield "a skill's test script is tooling, not prose", [".claude/skills/profiling/test_example.py"], "tooling", \
         set(CLASS_GROUPS["tooling"])
     yield "the dependency manifest runs the register checks", ["dependencies.yml"], "register", {"reg", "ids"}
     yield "a dependency file in a prose tree is not prose", ["benchmarks/x/requirements.txt"], "tooling", \
@@ -210,8 +209,7 @@ def _cases():
     yield "lumilang code runs the host groups", ["lumilang/test_lumilang.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
     yield "the engine is firmware", ["lumilang/engine/lumilang.c"], "firmware", set(CLASS_GROUPS["firmware"])
     yield "a panel change is firmware", ["panel/main/ui.c"], "firmware", set(CLASS_GROUPS["firmware"])
-    yield "a lab script runs the lab tests", ["k8s/esp32-lab/bin/labctl"], "tooling", \
-        set(CLASS_GROUPS["tooling"]) | {"lab", "cidog"}
+    yield "a hook is tooling", [".githooks/pre-push"], "tooling", set(CLASS_GROUPS["tooling"])
     yield "a baseline runs the ratchet it feeds", ["tools/copy-baseline.txt"], "tooling", {"lint"}
     yield "the HA pointer runs the pin check and the trace of its markers", ["lumilang-ha"], "submodule", \
         {"sub", "reg"}

@@ -23,7 +23,6 @@ expectation no longer holds, 2 a file this check reads is missing.
 import argparse
 import ast
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -118,25 +117,6 @@ def check_test_qemu_build_ceiling(results):
     results.append((name, ok, None if ok else "sh()'s signature or capture shape changed - re-read LAB-18"))
 
 
-# @req LAB-18
-# tiny-template.yml's shared pylib/lvgl cache (C=/shared) gates purely on
-# ".ready" existing, with no version or content check against what the
-# template installs - a fix landed in git can be invisible on an
-# already-warmed node (issue #536).
-def check_tinycache_gate_has_no_version(results):
-    name = "tiny-template.yml's C=/shared cache gate stays version-less"
-    text = _read("k8s/esp32-lab/tiny-template.yml", name, results)
-    if text is None:
-        return
-    m = re.search(r'C=/shared.*?(?=\n\s*C=/\w|\Z)', text, re.S)
-    block = m.group(0) if m else ""
-    bare_gate = '[ -f "$C/.ready" ]' in block
-    bare_write = re.search(r'date -u [^\n]*> "\$C/\.ready"', block) is not None
-    versioned = 'grep -qx' in block and '.ready' in block
-    ok = bare_gate and bare_write and not versioned
-    results.append((name, ok, None if ok else "the shared cache's .ready gate changed shape - re-read LAB-18/#536"))
-
-
 # @req LAB-20
 # cmd_send prints text but never calls sys.exit(); the process exits 0
 # whether the firmware replied, replied @@ERR, or never replied at all
@@ -158,7 +138,6 @@ CHECKS = [
     check_ci_never_builds_openeth,
     check_android_never_swaps_cap_ws,
     check_test_qemu_build_ceiling,
-    check_tinycache_gate_has_no_version,
     check_espsim_send_has_no_exit_branch,
 ]
 

@@ -19,8 +19,7 @@ if ! command -v ccache >/dev/null 2>&1; then
 fi
 if [ -n "$wasm" ]; then
   # The pin, not the compiler's content: the wasi-sdk tree on /arc-cache is keyed by it (.github/actions/wasi-sdk).
-  pin=$(sed -n 's/^ *V=\([0-9][0-9.]*\)$/\1/p' k8s/esp32-lab/seed-tools.frag | head -1)
-  [ -n "$pin" ] || { echo "::error::the wasi-sdk pin could not be read from k8s/esp32-lab/seed-tools.frag"; exit 1; }
+  pin=$(jq -er .version tools/wasmsim/deps/wasi-sdk.json) || { echo "::error::tools/wasmsim/deps/wasi-sdk.json names no version"; exit 1; }
   {
     echo "WASMSIM_CCACHE_DIR=$directory"
     echo "WASMSIM_CCACHE_MAXSIZE=$2"

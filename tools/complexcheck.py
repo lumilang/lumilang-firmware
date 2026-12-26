@@ -6,7 +6,7 @@
     python3 tools/complexcheck.py record      rewrite the baseline (a diff)
 
 WHAT THIS IS FOR. `lumilang/engine/lumilang.c` is 4,676 lines and two agents cannot
-work in it at once; `k8s/esp32-lab/bin/labctl` is 2,891 lines of which 2,010
+work in it at once; the lab's `labctl` is 2,891 lines of which 2,010
 are at top level. That is a cost this repository pays in scheduling, every
 day, and until now nothing measured it. This does - and then refuses to let it
 get worse.
@@ -16,7 +16,7 @@ because fifty findings were fixable in an afternoon, 214 functions are over a
 sane gate today and no honest process gets that to zero soon. So today's
 numbers are the baseline, they may only go DOWN, and a function that is not in
 the baseline may not cross the gate. Same shape as
-`lumilang/test_render_boundary.py`'s EXPECTED_MIGRATE and the lvglcmp suite's
+`panel/test/test_render_boundary.py`'s EXPECTED_MIGRATE and the lvglcmp suite's
 `baseline.json`, and for the same reason: a number that may only improve is a
 number people actually improve.
 

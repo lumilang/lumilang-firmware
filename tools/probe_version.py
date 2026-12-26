@@ -39,7 +39,7 @@ INPUTS = (
     "tools/firmware_headers.cmake", "tools/firmware_headers.py", "tools/setupfields.py", "tools/i2c_priors.py",
     "tools/boardview.py", "tools/derived_cache.py", "tools/ccache_namespace.cmake", "tools/fetchdep.cmake", "tools/fetchdep.py",
     "tools/ppaworkaround.py", "tools/probe_version.py",
-    "lumilang-tools", "k8s/esp32-lab/idf-image.yml", ".github/workflows-src/020-probe/",
+    "lumilang-tools", "tools/idf-image.yml", ".github/workflows-src/020-probe/",
 )
 SKIPPED = (".md",)   # prose no build reads
 APP_VERSION_AT = firstflash.APP_DESC_OFFSET + 16   # esp_app_desc_t.version, 32 bytes

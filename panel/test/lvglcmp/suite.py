@@ -229,7 +229,7 @@ NEED = ("valgrind", "callgrind_annotate")
 def need_valgrind():
     """Say what is missing, once, instead of dying in a traceback per scenario.
 
-    valgrind is baked into the lab image (k8s/esp32-lab/Dockerfile.lab) and
+    valgrind is baked into the lab image and
     just on PATH since 2026-09-17 - a lab missing it is on a stale image, not
     a stale mount. This is the line that says so instead of a per-scenario
     traceback.
@@ -250,7 +250,7 @@ def need_valgrind():
     sys.exit(
         "lvglcmp needs valgrind and callgrind_annotate for the instruction "
         "counts; this lab is missing " + " and ".join(missing) + ".\n"
-        "They ship baked into the lab image (k8s/esp32-lab/Dockerfile.lab); "
+        "They ship baked into the lab image; "
         "a lab\n"
         "missing them is most likely on a node holding a stale cached image "
         "- try\n"

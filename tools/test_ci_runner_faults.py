@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""tools/ci_apt.sh and the logic job's ruff repair run against fakes, a mutant of each part goes red, and the
-runner image holds what CI asks for. @req CI-51"""
+"""tools/ci_apt.sh and the logic job's ruff repair run against fakes, and a mutant of each part goes red. @req CI-51"""
 import re
 import subprocess
 import sys
@@ -139,44 +138,6 @@ def runner_image_cases(scratch, helper):
     yield ("the runner image never runs apt-get", not [line for line in scratch.calls()[before:] if line.startswith(("apt-get", "sudo"))])
 
 
-def image_keeps_wheels(dockerfile):
-    """(name, passed): each requirements file a job pip-installs has its wheels in the image's offline /opt/wheels."""
-    for requirements, kept in ((".github/ci-requirements.txt", "ci-requirements.txt"),
-                               ("k8s/esp32-lab/operator/requirements.txt", "operator-requirements.txt")):
-        baked = (f"COPY {requirements} /opt/wheels/{kept}\n" in dockerfile
-                 and re.search(rf"pip download [^\n]*-d /opt/wheels -r /opt/wheels/{re.escape(kept)}", dockerfile) is not None)
-        yield (f"the runner image keeps the wheels of {requirements}, which a job installs with pip offline", baked)
-
-
-def image_holds_what_ci_asks():
-    """(name, passed): the ubuntu pool's image against the packages and pins its jobs name."""
-    dockerfile = (ROOT / "k8s/ci-runners/Dockerfile.ubuntu-runner").read_text()
-    packages = set(re.sub(r"\\\n", " ", dockerfile.split("apt-get install", 1)[1].split("&& rm -rf", 1)[0]).split())
-    # lumilang-fuzz.yml is not read: its pool does not run this image.
-    texts = [(ROOT / name).read_text() for name in ("docs/verify_edit.sh", "tools/owner_flows/browser.sh", ".github/workflows/build.yml")]
-    asked = set()
-    for text in texts:
-        for arguments in re.findall(r"^[^#\n]*tools/ci_apt\.sh\"?((?: +[^\s;|&>]+)+)", re.sub(r"\\\n\s*", " ", text), re.MULTILINE):
-            asked |= {word for word in arguments.split() if not word.startswith("-")}
-    missing = sorted(asked - packages)
-    used = set()
-    for workflow in (ROOT / ".github").glob("**/*.yml"):
-        used |= set(re.findall(r"python-version: *'([0-9]+\.[0-9]+)'", workflow.read_text()))
-    absent = sorted(version for version in used if f"/python-{version}." not in dockerfile)
-    yield ("the runner image holds every CPython a workflow sets up" + (": lacks " + ", ".join(absent) if absent else ""), bool(used) and not absent)
-    yield ("the runner image sets no pip variable that reaches setup-python's own pip", not re.search(r"^ENV .*PIP_NO_INDEX", dockerfile, re.MULTILINE))
-    yield from image_keeps_wheels(dockerfile)
-    yield ("the runner image holds every package its jobs ask tools/ci_apt.sh for" + (": lacks " + ", ".join(missing) if missing else ""),
-           bool(asked) and not missing)
-    for name, argument, path, pattern in (
-            ("Chrome", "CHROME_VERSION", "docs/verify_edit.sh", r"^CHROME_VERSION=(\S+)$"),
-            ("puppeteer-core", "PUPPETEER_VERSION", "k8s/esp32-lab/seed-shared.frag", r"PUPPETEER=([0-9.]+)"),
-            ("puppeteer-core off the image", "PUPPETEER_VERSION", "tools/owner_flows/browser.sh", r"puppeteer-core@([0-9.]+)")):
-        baked = re.findall(rf"^ARG {argument}=(\S+)$", dockerfile, re.MULTILINE)
-        wanted = re.findall(pattern, (ROOT / path).read_text(), re.MULTILINE)
-        yield (f"the runner image's {name} is {path}'s", len(baked) == 1 and wanted[:1] == baked)
-
-
 def logic_cases(helper):
     """(name, passed), lazily: what the helper installs, writes and calls, on a mirror that answers."""
     with tempfile.TemporaryDirectory(prefix="ci-apt-") as directory:
@@ -280,7 +241,6 @@ def main():
                 for file, name, step in steps]
     results.append(("a step of build.yml installs through tools/ci_apt.sh", any(file == "build.yml" for file, _, _ in steps)))
     results += ruff_cases()
-    results += image_holds_what_ci_asks()
     text = HELPER.read_text()
     results += [mutant_is_caught(mutant, text) for mutant in MUTANTS]   # never in threads: a fork holds a script another just wrote, and its exec fails with ETXTBSY
     for name, passed in results:

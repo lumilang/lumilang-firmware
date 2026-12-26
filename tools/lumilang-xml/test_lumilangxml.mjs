@@ -17,10 +17,6 @@ const ok = (cond, msg) => { if (!cond) fail.push(msg); if (!cond || process.env.
 const read = (p) => readFileSync(`${REPO}${p}`, "utf8");
 const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
-// SPEC.md's one exception: a shape's `[x, y]` holding a binding or expression comes back as `{x, y}`.
-const pairAsObject = (p) => (Array.isArray(p) && p.length === 2 && !p.every((c) => typeof c === "number") ? { x: p[0], y: p[1] } : p);
-const asXmlReads = (v) => JSON.parse(JSON.stringify(v, (k, x) => (x && ["line", "polygon"].includes(x.type) && Array.isArray(x.points)
-  ? { ...x, points: x.points.map(pairAsObject) } : x)));
 
 /* ---------------------------------------------------------- documents --- */
 
@@ -49,18 +45,12 @@ function charsHold(xml, conv) {
   return null;
 }
 
-// A document whose value does not come back, named with its cause: the entry fails once the round trip passes.
-const READS_BACK_WRONG = {
-  "lumilang/examples/torture_home_full": "lumilang-xml writes its `components` as one object-literal attribute whose line and polygon points read back as [x, y]",
-};
 let unmapped = 0, bad = 0;
 for (const [name, doc] of docs) {
   const xml = jsonToXml(doc);
   let conv;
   try { conv = xmlToJson(xml); } catch (e) { ok(false, `${name}: its own XML does not parse (${e.message})`); continue; }
-  const same = canon(conv.json) === canon(asXmlReads(doc));
-  if (name in READS_BACK_WRONG) ok(!same, `${name}: its round trip passes now: delete its READS_BACK_WRONG entry`);
-  else ok(same, `${name}: JSON -> XML -> JSON is the same value`);
+  ok(canon(conv.json) === canon(doc), `${name}: JSON -> XML -> JSON is the same value`);
   ok(jsonToXml(conv.json) === xml, `${name}: XML -> JSON -> XML is the same text`);
   ok(conv.text === JSON.stringify(conv.json, null, 2), `${name}: printJson is JSON.stringify(doc, null, 2)`);
   unmapped += [...conv.jsonMap.keys()].filter((p) => !conv.map.has(p)).length;
@@ -184,14 +174,18 @@ ok(charsHold(ptsXml, pc) === null, "every point expression's characters read bac
 const ptsBack = jsonToXml(pc.json);
 ok(ptsBack.includes('<points>0,100 0,40</points>\n    <point x="100" y="{40 + lvl}"/>\n    <repeat count="4" period="2000">')
   && ptsBack.includes('<points kind="polar">26,-9.5 40,-10.7</points>\n    <point radius="{r}" angle="90"/>'),
-  `jsonToXml picks <points> for number runs, <point> for the rest, <repeat> for generated ones:\n${ptsBack}`);
-ok(jsonToXml({ lumilang: 1, root: { type: "line", points: [[0, "{a}"], { x: 1, y: 2 }] } }).includes('<point x="0" y="{a}"/>\n    <point x="1" y="2"/>'),
-  "an [x, y] holding a value string is a <point>, and so is a number-only {x, y}");
+  `jsonToXml picks <points> for [x, y] runs, <point> for an {x, y}, <repeat> for generated ones:\n${ptsBack}`);
+const vsPair = { lumilang: 1, root: { type: "line", points: [[0, "{a}"], { x: 1, y: 2 }] } };
+ok(jsonToXml(vsPair).includes('<points>0,{a}</points>\n    <point x="1" y="2"/>'),
+  "an [x, y] holding a value string joins the <points> run, and a number-only {x, y} is a <point>");
+ok(canon(xmlToJson(jsonToXml(vsPair)).json) === canon(vsPair), "... and that pair comes back as [x, y], not {x, y}");
 const noForm = (doc) => { try { jsonToXml(doc); return false; } catch (err) { return err instanceof TypeError; } };
 ok(noForm({ lumilang: 1, root: { type: "line", points: [[1, 2, 3]] } }) && noForm({ lumilang: 1, root: { type: "line", points: "x" } }),
   "a points value with no element form is a TypeError, not a packed attribute");
 refuse('<lumilang id="x">\n  <line points="[0,0 1,1]"/>\n</lumilang>', 2, 9, /points are <point>, <points> and <repeat> elements/);
-refuse('<lumilang id="x">\n  <line><points>0,0 1,{a}</points></line>\n</lumilang>', 2, 21, /1,\{a\} is not a number pair/);
+ok(canon(xmlToJson('<lumilang id="x">\n  <line><points>0,0 1,{a}</points></line>\n</lumilang>').json.root.points)
+  === canon([[0, 0], [1, "{a}"]]), "a <points> run takes a {…} value string for a coordinate");
+refuse('<lumilang id="x">\n  <line><points>0,0 1,{a}+2</points></line>\n</lumilang>', 2, 21, /is not a pair/);
 refuse('<lumilang id="x">\n  <line><points kind="cartesian">0,0</points></line>\n</lumilang>', 2, 23, /kind is "polar"/);
 refuse('<lumilang id="x">\n  <line><repeat count="2"><point x="1" y="1"/><point x="2" y="2"/></repeat></line>\n</lumilang>', 2, 47, /holds one <point>/);
 refuse('<lumilang id="x">\n  <line><repeat x="1"><point x="2" y="1"/></repeat></line>\n</lumilang>', 2, 30, /x is given twice/);
@@ -205,7 +199,7 @@ function refuse(xml, line, column, like) {
   }
 }
 refuse('<lumilang id="x">\n  <box>\n</lumilang>', 3, 1, /does not close <box>/);
-refuse('<lumilang id="x">\n  <box w="a<b"/>\n</lumilang>', 2, 10, /unexpected character/);
+refuse('<lumilang id="x">\n  <box w="a<b"/>\n</lumilang>', 2, 10, /a < inside a value/);
 refuse('<lumilang id="x">\n  <box w="&nope;"/>\n</lumilang>', 2, 11, /unknown entity/);
 refuse('<lumilang id="x" id="y"/>', 1, 18, /given twice/);
 refuse('<lumilang id="x">\n  <box>hello</box>\n</lumilang>', 2, 8, /text belongs in a <label> or a <button>/);
@@ -213,8 +207,8 @@ ok(xmlToJson('<lumilang version="1" id="b"><button id="up">Up</button></lumilang
 refuse('<lumilang id="x">\n  <box h="{a=1"/>\n</lumilang>', 2, 11, /unterminated \{/);   // an object; an open value string reads as written, for the checker
 refuse('<lumilang id="x">\n  <box on="{}" on.tap.emit="a"/>\n</lumilang>', 2, 16, /on is given twice/);
 refuse('<lumilang id="x">\n  <box/>\n  <col/>\n</lumilang>', 3, 4, /root is given twice/);
-refuse('<lumilang id="x">\n  <box', 2, 7, /Expecting/);
-refuse('<lumilang id="x"/>text', 1, 19, /Redundant input/);
+refuse('<lumilang id="x">\n  <box', 2, 7, /this start tag is not closed/);
+refuse('<lumilang id="x"/>text', 1, 19, /text after <\/lumilang>/);
 refuse('<doc/>', 1, 2, /document element is <lumilang>/);
 refuse('<lumilang id="&constructor;"/>', 1, 15, /unknown entity/);
 

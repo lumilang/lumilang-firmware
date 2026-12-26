@@ -1,25 +1,5 @@
 {
   "findings": {
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::2d63dd67cc": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "ahead=$(git log --oneline --branches HEAD --not --remotes 2>/dev/null | wc -l)"
-    },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::69202ef1fc": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "dirty=$(git status --porcelain 2>/dev/null | wc -l)"
-    },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::7e12faa6fe": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "\"dirty=$(git status --porcelain 2>/dev/null | wc -l)\" \\"
-    },
-    "k8s/esp32-lab/seed-template.yml::sh-pipe-status::e2e46a6795": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/seed-template.yml",
-      "snippet": "dirty=\"$(git -C /workspace status --porcelain 2>/dev/null | wc -l)\""
-    },
     "panel/test/lvglcmp/build.py::py-run-status::19f8a58d9a": {
       "detector": "py-run-status",
       "file": "panel/test/lvglcmp/build.py",

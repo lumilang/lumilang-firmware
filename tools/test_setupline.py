@@ -68,15 +68,23 @@ def gate_refusal(batches):
     """What gate() says when the board's health comes after `batches`, the liveness checks passing."""
     topics = {key: "disp/d/" + key for key in ("up/health", "dn/ctrl", "up/ctrl")}
     arguments = argparse.Namespace(ctrl_timeout=0.1, gate_window=0.1)
-    alive, setupline.live_push.check_alive = setupline.live_push.check_alive, lambda *_: True
+    alive, setupline.answers_alive = setupline.answers_alive, lambda *_: True
     try:
         return setupline.gate(FakeConnection(batches), topics, arguments)
     finally:
-        setupline.live_push.check_alive = alive
+        setupline.answers_alive = alive
 
 
 HEALTH = ("disp/d/up/health", '{"ota_push":"approved"}')
 check(gate_refusal([[], [HEALTH]]) is None, "the retained health after the SUBACK's empty pump still reaches the gate")
+HERE = ("disp/d/up/ctrl", "@@HERE")
+GATE_TOPICS = {key: "disp/d/" + key for key in ("up/health", "dn/ctrl", "up/ctrl")}
+check(setupline.answers_alive(FakeConnection([[HEALTH], [HERE]]), GATE_TOPICS, 0.1), "a board that answers ALIVE is live")
+check(not setupline.answers_alive(FakeConnection([[HEALTH], [("disp/x/up/ctrl", "@@HERE")]]), GATE_TOPICS, 0.05),
+      "another board's answer does not make this one live")
+check(setupline.second_health_refusal(FakeConnection([[HEALTH], [HEALTH]]), HEALTH[0], 0.1) is None, "a second health message is a live board")
+check("only the retained" in setupline.second_health_refusal(FakeConnection([[HEALTH]]), HEALTH[0], 0.05), "the retained health alone is no live board")
+check("no health" in setupline.second_health_refusal(FakeConnection([]), HEALTH[0], 0.05), "a silent board is no live board")
 
 
 def sent(line, batches, timeout=0.3):

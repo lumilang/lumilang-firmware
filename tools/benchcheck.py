@@ -74,7 +74,7 @@ PLACEHOLDER = "TODO"
 
 # --- PyYAML. Hand-rolled until 2026-09-09, for the reason the comment this
 # --- replaced gave: nothing in this tree's images shipped PyYAML then. Now
-# --- k8s/esp32-lab/tiny-template.yml installs it into the shared pylib the
+# --- the lab installs it into the shared pylib the
 # --- same way it already installed jsonschema (decided
 # --- 2026-09-09), so a check that cannot run in the lab it is about is no
 # --- longer the tradeoff hand-rolling here was buying.

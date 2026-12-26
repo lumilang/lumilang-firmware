@@ -7,7 +7,7 @@
 #include "board_io_verdict.h"
 
 #define BOARD_IO_LINE_TEXT_BYTES 512   /* a line body at most (the schema's body limit) and its terminator */
-#define BOARD_IO_LINE_FIELDS_MAX 64    /* the schema's keys; board_io_line.c fails the build when it outgrows this */
+#define BOARD_IO_LINE_FIELDS_MAX 66    /* the schema's keys; board_io_line.c fails the build when it outgrows this */
 #define BOARD_IO_LINE_PROBLEMS 8       /* the refusals kept, in the order met; the first decides */
 
 typedef struct {

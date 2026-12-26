@@ -100,7 +100,7 @@ HEADER_WORDS = 4
 
 # --- PyYAML now (decided 2026-09-09): a tinylab installs it
 # --- into the shared pylib the same way it already installed jsonschema
-# --- (k8s/esp32-lab/tiny-template.yml), so a check that cannot run in the lab
+# ---, so a check that cannot run in the lab
 # --- it is about is no longer the tradeoff a hand-rolled reader was buying.
 def load_block(text, name):
     """A top-level `name:` block -> {entry: {field: str}}, in file order.

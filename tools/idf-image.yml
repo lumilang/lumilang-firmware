@@ -1,0 +1,12 @@
+# The ESP-IDF the firmware builds with: `python3 tools/idfcheck.py check` compares the toolchain it runs in with these
+# commits, in any image built on this one. `idfcheck.py record` rewrites the derived lines after a deliberate upgrade.
+
+# The public image, by digest: a tag can be republished under the same name.
+image_ref: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
+image_tag: espressif/idf:v6.1.1
+idf_describe: v6.1.1
+idf_commit: 051e4c4eb20346e043cdd47bc388fde75ff8af63
+mbedtls_describe: mbedtls-4.1.1-18-gce3f3485a1
+mbedtls_commit: ce3f3485a121c100f58f36d700cb35b060f6e866
+mbedtls_version: 4.1.1
+observed_on: 2026-11-30

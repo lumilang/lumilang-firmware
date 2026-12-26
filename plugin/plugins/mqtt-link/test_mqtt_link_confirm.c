@@ -2,7 +2,7 @@
  *
  * dn/confirm: the owner's word that the running image works. The core confirms and answers; the answer goes out on
  * up/confirm, unretained; a retained one is the broker replaying an old order and is ignored. Who may write the topic is
- * the broker's ACL (tools/brokercheck.py), not this plugin's.
+ * the broker's ACL, not this plugin's.
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */

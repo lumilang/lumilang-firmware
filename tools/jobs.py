@@ -9,7 +9,7 @@ Every lab pod reads the node's own /proc/loadavg, so all labs judge the same
 load. Busy is the larger of the one-minute load and the tasks running at this
 instant (the load lags a minute; the running count does not), and the free
 share of the node's cores picks a step from STEPS. The labs' login profile
-(k8s/esp32-lab/toolchain-env.frag) sets MAKEFLAGS, IDF_PY_BUILD_JOBS,
+(the lab) sets MAKEFLAGS, IDF_PY_BUILD_JOBS,
 CMAKE_BUILD_PARALLEL_LEVEL and HOST_JOBS from it unless the caller set them,
 so it is read when each command, and so each build, starts. A running build
 keeps the count it started with.

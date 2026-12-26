@@ -24,7 +24,6 @@
   "The documents an AI learns LumiLang from hold their best-practice ratchet": 1,
   "The glass-hazard map's markers are well-formed": 3,
   "The hit-shape copies answer as the panel's C does": 1,
-  "The image the manifests pin is the image the record names": 1,
   "The panel and the host derive the same colours": 75,
   "The panel keeps its theme contract": 1,
   "The plugin boundary is where the design says it is": 37,
@@ -42,7 +41,7 @@
   "lumilang/examples/ is formatted": 3,
   "lumilang/examples/ stays regenerable and passes lumilangcheck, lumilang/lib/ passes libcheck": 10,
   "lumilangcheck's rules hold, and every shipped document passes them": 66,
-  "idfcheck reads every container, and every pin": 3
+  "idfcheck refuses another toolchain and a record by tag": 3
  },
  "os-e2e": {
   "A binding's own ease, every curve, frame by frame": 15,
@@ -173,7 +172,7 @@
   "Renderer parts call down the layers": 1,
   "Row stretch for tall pixels": 1,
   "Setup line over MQTT, the tool": 1,
-  "Skill scripts and tool logic": 1,
+  "Tool logic no other step runs": 1,
   "Store URLs": 1,
   "Stored app open": 1,
   "System gestures": 1,
@@ -184,7 +183,6 @@
   "The MCP server refuses what is out of scope": 1,
   "No add-on codename is written": 1,
   "The announced LumiLang caps are the compiled ones": 1,
-  "The broker keeps every listener the images dial": 1,
   "The public tree holds nothing private": 20,
   "The chain gates fail on the mistakes that happened": 54,
   "The copy baseline merges as both branches' lines, shown able to fail": 1,
@@ -200,8 +198,6 @@
   "copycheck's own controls": 2,
   "espsim click aim": 1,
   "espsim rereads a widget tree the console garbled": 1,
-  "a lab move holds commands for the new lab and re-runs nothing it stopped": 50,
-  "labclean prunes and trims only what it should": 1,
-  "merge-prs batches PRs that merge cleanly": 2
+  "labclean prunes and trims only what it should": 1
  }
 }

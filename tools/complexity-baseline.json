@@ -125,8 +125,8 @@
    33
   ],
   "plugin/host/fakes/fake_cap_https.c::cap_https_request_stream": [
-   41,
-   90
+   40,
+   87
   ],
   "plugin/host/harness.py::cmd_os": [
    19,
@@ -360,10 +360,6 @@
    20,
    78
   ],
-  "tools/idfcheck.py::cmd_pods": [
-   32,
-   105
-  ],
   "tools/mkstore.py::verify": [
    22,
    118
@@ -409,6 +405,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 24291,
+ "measured": 23814,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

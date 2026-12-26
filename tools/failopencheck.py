@@ -19,7 +19,7 @@ and its (therefore empty) output is used as data:
 
 A missing `/workspace` makes `git` exit 128 with nothing on stdout; `wc -l`
 exits 0 having counted nothing; `dirty` is `0` and the lab reads clean. The
-two lines above it in `k8s/esp32-lab/seed-template.yml` both carry an
+two lines above it in the lab seed template both carry an
 `|| echo EMPTY` fallback, so the author knew the failure mode — the pipe is
 what hid it, because a pipeline's status is its *last* stage's.
 
@@ -453,20 +453,6 @@ def cmd_selftest(_args):
         want = "fires" if should_fire else "quiet"
         print(f"{'ok  ' if ok else 'FAIL'} {want:5}  {name}"
               f"{'' if ok else f'  -> {hits}'}")
-    # NOT `if real.exists():`. That was the first draft, and it is this file's
-    # own subject matter: a missing fixture would have skipped the one
-    # assertion that reads committed code, and the selftest would have gone
-    # green having tested nothing but its own string literals.
-    real = ROOT / "k8s" / "esp32-lab" / "seed-template.yml"
-    try:
-        hits = list(scan_shell(str(real), real.read_text()))
-    except OSError as e:
-        hits, note = [], f"  -> could not read it: {e}"
-    else:
-        note = "" if hits else "  -> fixed? `record`, and move this fixture"
-    bad += 0 if hits else 1
-    print(f"{'ok  ' if hits else 'FAIL'} fires  the real "
-          f"k8s/esp32-lab/seed-template.yml line{note}")
     if bad:
         print(f"\n{bad} selftest failure(s)")
         return 1

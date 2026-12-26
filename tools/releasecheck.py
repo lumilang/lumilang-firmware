@@ -41,10 +41,10 @@ MAP_SECTION = re.compile(r"^ \.(?:text|literal)\.([A-Za-z0-9_]+)(?:\s+0x[0-9a-f]
 BROKER_URI = re.compile(rb"mqtts?://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[A-Za-z0-9-]+:[0-9]{2,5})")
 SHORTEST_SECRET = 4
 # Strings only a development image holds: the push receiver's approval topic, the CI secrets' name, and hosts of the
-# development network (private network, cluster services, the old development site).
+# development network (a private network's names, cluster services, a GitHub Pages development site).
 DEV_MARKERS = ((re.compile(rb"ota/approve"), "the push receiver's approval topic"),
                (re.compile(rb"MQTT_DEBUG"), "the name MQTT_DEBUG"),
-               (re.compile(rb"[A-Za-z0-9-]+\.ts\.net|\.svc\.cluster\.local|maintainer.github.io"), "a development host"),
+               (re.compile(rb"[A-Za-z0-9-]+\.ts\.net|\.svc\.cluster\.local|[A-Za-z0-9-]+\.github\.io"), "a development host"),
                (re.compile(rb"(?<![0-9.])100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}(?![0-9])"),
                 "a private network address"))
 ACCOUNTS_SOURCE = "https://api.github.com/repos/lumilang/private-infra/contents/base/mosquitto/acl"
@@ -276,14 +276,14 @@ def selftest():
             "host": (build("host", image=b"\0broker.example.test\0"), True),
             "receiver topic": (build("topic", image=b"\0disp/%s/dn/ota/approve\0"), True),
             "debug secret name": (build("debugname", image=b"\0MQTT_DEBUG_USER\0"), True),
-            "private network host": (build("private network", image=b"\0https://lab.host.private.invalid/x\0"), True),
+            "private network host": (build("privatenet", image=b"\0https://lab.example1234" + b".ts" + b".net/x\0"), True),
             "cluster host": (build("cluster", image=b"\0mosquitto.dev.svc.cluster.local\0"), True),
-            "old dev site": (build("devsite", image=b"\0https://maintainer.github.io/display-fleet/cvsfl/\0"), True),
+            "old dev site": (build("devsite", image=b"\0https://maintainer.github.io/project/dev/\0"), True),
             "release site": (build("release", image=b"\0https://lumilang.ai/install/firmware/firmware.json\0"), False),
             "dev site's host, another path": (build("sitehost", image=b"\0https://site.example.test/install/firmware.json\0"), False),
             "dev site's path": (build("sitepath", image=b"\0https://site.example.test/firmware/cvsfl/firmware/firmware.json\0"), True),
             "dev site's path, no scheme": (build("sitebare", image=b"\0site.example.test/firmware/cvsfl\0"), True),
-            "private network address": (build("private networkip", image=b"\0mqtt broker 100.101.7.12\0"), True),
+            "private network address": (build("privatenetip", image=b"\0mqtt broker 100.101.7.12\0"), True),
             "version, not an address": (build("version", image=b"\0v1.100.64.1.5\0esp-idf 5.100.70.1\0"), False),
         }
         wrong = [name for name, (path, should_find) in cases.items()

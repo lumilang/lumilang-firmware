@@ -4,7 +4,7 @@ neither can be mistaken for code by a text-based scanner.
     from csource import blank_c_comments_and_strings
 
 WHY LIZARD, NOT A REGEX: three call sites (plugin/test/test_boundaries.py,
-lumilang/test_render_boundary.py, panel/test/test_lvgl_boundary.py) each
+panel/test/test_render_boundary.py, panel/test/test_lvgl_boundary.py) each
 hand-rolled their own version of this - the same problem solved three times,
 each a fresh chance for the same class of bug. `lizard` is already a pinned
 dependency here (tools/complexcheck.py, .github/ci-requirements.txt) and

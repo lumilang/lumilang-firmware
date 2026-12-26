@@ -29,8 +29,7 @@ an image built with PANEL_MQTT_OTA, a board approved through dn/ota/approve
 (`otaflash.py <id> --approve`), and a publish on the `server` credential.
 Before sending, this checks the same things from outside: the board's
 retained health says `ota_push: approved`, and the board is live right now
-(`ALIVE` answered on the control channel, else two health ticks), the gate
-.claude/skills/board-flash/live_push.py puts in front of a push. Never point
+(`ALIVE` answered on the control channel, else two health ticks). Never point
 it at a board somebody else owns.
 
 Credentials: MQTT_HOST, MQTT_PORT, MQTT_USERNAME, MQTT_PASSWORD, read from
@@ -45,11 +44,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / ".claude" / "skills" / "board-flash"))
 sys.path.insert(0, str(ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "python"))
 import board_setup  # noqa: E402  - the schema's parser, composer and seal
 import otaflash   # noqa: E402  - Conn and env, not a second MQTT client
-import live_push  # noqa: E402  - the liveness gate a push already goes through
+
+
+def answers_alive(connection, topics, seconds):
+    """Whether the board answers ALIVE on its control channel within `seconds`. @req LAB-16"""
+    connection.publish(topics["dn/ctrl"], b"ALIVE", qos=0)
+    end = time.time() + seconds
+    while time.time() < end:
+        if any(topic == topics["up/ctrl"] and "@@HERE" in payload for topic, payload in connection.pump(0.3)):
+            return True
+    return False
+
+
+def second_health_refusal(connection, health_topic, seconds):
+    """None once a second health message arrives within `seconds`, else why not: the first is retained, of unknown age."""
+    end, count = time.time() + seconds, 0
+    while time.time() < end:
+        count += sum(topic == health_topic for topic, _ in connection.pump(1.0))
+        if count > 1:
+            return None
+    return ("only the retained health arrived within %.0fs: the board has not published since" if count else
+            "no health arrived within %.0fs: the broker has heard nothing from this board") % seconds
 
 
 def split_choices(words):
@@ -199,10 +217,9 @@ def gate(conn, t, a):
             if topic == t["up/health"]:
                 health = json.loads(payload)
     why = health_refusal(health)
-    if why or live_push.check_alive(conn, t["dn/ctrl"], t["up/ctrl"], a.ctrl_timeout):
+    if why or answers_alive(conn, t, a.ctrl_timeout):
         return why
-    live, why = live_push.evaluate(live_push.watch_health(conn, t["up/health"], a.gate_window), a.gate_window)
-    return None if live else why
+    return second_health_refusal(conn, t["up/health"], a.gate_window)
 
 
 def message(arguments):

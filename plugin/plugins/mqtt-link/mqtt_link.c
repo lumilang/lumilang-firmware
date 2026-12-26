@@ -1056,7 +1056,7 @@ static void on_brightness_piece(const char *leaf, const char *piece, size_t leng
 }
 
 /* dn/confirm: the owner's word that the image works, answered on up/confirm. The broker's ACL lets only the owner's account
- * write it (tools/brokercheck.py); dn/ctrl, which a lab or the dev MCP may write, has no such verb. MQTT task only. @req OTA-20 */
+ * write it; dn/ctrl, which a lab or the dev MCP may write, has no such verb. MQTT task only. @req OTA-20 */
 #define CONFIRM_COMMAND_MAX 16
 #define CONFIRM_REPLY_MAX 48
 static void on_confirm_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)

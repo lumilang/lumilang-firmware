@@ -284,7 +284,7 @@ dependencies:
     license: Apache-2.0 OR GPL-2.0-or-later
     source: https://github.com/espressif/mbedtls
     why: TLS to the broker and HTTPS
-    pin: [k8s/esp32-lab/idf-image.yml, '^mbedtls_version: (\S+)']
+    pin: [tools/idf-image.yml, '^mbedtls_version: (\S+)']
     note: taken under Apache-2.0
     advisories:
       CVE-2025-27810: &tls_fixed_earlier {verdict: fixed, version: "4.1.1", checked: 2026-11-30,
@@ -421,38 +421,13 @@ dependencies:
     license: Apache-2.0
     source: https://github.com/espressif/esp-idf
     why: the SDK, its CMake build and the xtensa/riscv32 GCC it pins (tools/tools.json)
-    pin: [k8s/esp32-lab/idf-image.yml, '^idf_describe: (\S+)']
-    commit: [k8s/esp32-lab/idf-image.yml, '^idf_commit: (\S+)']
+    pin: [tools/idf-image.yml, '^idf_describe: (\S+)']
+    commit: [tools/idf-image.yml, '^idf_commit: (\S+)']
   toolchain espressif/idf image:
-    covers: [image espressif/idf]
     license: Apache-2.0
     source: https://hub.docker.com/r/espressif/idf
-    why: the base of the lab image every lab, tinylab, seed and CI runner builds in
-    pin: [k8s/esp32-lab/Dockerfile.lab, '^FROM \S+@(sha256:[0-9a-f]+)']
-  toolchain esp32-lab image:
-    covers: [image ghcr.io/OWNER/esp32-lab]
-    license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/lumilang/pkgs/container/esp32-lab
-    why: espressif/idf plus gdb, valgrind, git-lfs, node, ruff, lizard; built by lab-image.yml
-    pin: [k8s/esp32-lab/idf-image.yml, '^image_ref: \S+@(sha256:[0-9a-f]+)']
-  toolchain ci-runner-ubuntu image:
-    covers: [image ghcr.io/OWNER/ci-runner-ubuntu]
-    license: LicenseRef-LumiLang
-    source: https://github.com/OWNER/lumilang/pkgs/container/ci-runner-ubuntu
-    why: ubuntu plus the CI jobs' packages, Node, CPython, headless Chrome and puppeteer-core; built by lab-image.yml
-    pin: [k8s/ci-runners/ubuntu-runner.yml, 'image: ghcr\.io/OWNER/ci-runner-ubuntu@(sha256:[0-9a-f]+)']
-  toolchain debian bookworm-slim:
-    covers: [image debian]
-    license: LicenseRef-Debian
-    source: https://hub.docker.com/_/debian
-    why: the tinylab image's base (host builds, no ESP-IDF)
-    pin: [k8s/esp32-lab/Dockerfile.tiny, '^FROM \S+@(sha256:[0-9a-f]+)']
-  toolchain wasi-sdk:
-    covers: [download github.com/WebAssembly/wasi-sdk]
-    license: Apache-2.0 WITH LLVM-exception
-    source: https://github.com/WebAssembly/wasi-sdk
-    why: compiles wasm plugins (calculator-wasm ships in the esp32s3 set) with -nostdlib, so no wasi-libc ships; provisioned by .github/actions/wasi-sdk
-    pin: [k8s/esp32-lab/seed-tools.frag, '^ *V=([0-9][0-9.]*)$']
+    why: the image the firmware builds in; lab and CI images are built on it
+    pin: [tools/idf-image.yml, '^image_ref: \S+@(sha256:[0-9a-f]+)']
   toolchain gitleaks:
     covers: [download github.com/gitleaks/gitleaks]
     license: MIT
@@ -656,6 +631,8 @@ dependencies:
       CVE-2026-67217: *cjson_host_tests
       CVE-2026-87933: *cjson_host_tests
   pin https://github.com/nst/JSONTestSuite.git: {}
+  pin https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz: {}
+  pin https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz: {}
   pin https://github.com/espressif/esp-tflite-micro.git: {}
   pin https://github.com/kahrendt/ESPMicroSpeechFeatures.git: {}
   pin https://github.com/esphome/micro-wake-word-models.git: {}
@@ -745,14 +722,7 @@ dependencies:
   python jsonschema: {source: "https://pypi.org/project/jsonschema", license: MIT}
   python lizard: {source: "https://pypi.org/project/lizard", license: MIT}
   python ruff: {source: "https://pypi.org/project/ruff", license: MIT}
-  python websockets:
-    source: "https://pypi.org/project/websockets"
-    license: BSD-3-Clause
-    advisories:
-      GHSA-6m5v-9gmr-5665: {verdict: not-reached, version: "==17.0.1", checked: 2026-11-30,
-        reason: "a lab client that connects only to the project's own test server"}
-  python kopf: {source: "https://pypi.org/project/kopf", license: MIT}
-  python kubernetes: {source: "https://pypi.org/project/kubernetes", license: Apache-2.0}
+  python websockets: {source: "https://pypi.org/project/websockets", license: BSD-3-Clause}
   python pillow: {source: "https://pypi.org/project/Pillow", license: MIT-CMU, covers: [import PIL]}
   python python-xlib: {source: "https://pypi.org/project/python-xlib", license: LGPL-2.1-or-later, covers: [import Xlib]}
   python pyserial: {source: "https://pypi.org/project/pyserial", license: BSD-3-Clause, covers: [import serial]}
@@ -768,7 +738,6 @@ dependencies:
   python impacket: {source: "https://pypi.org/project/impacket", license: LicenseRef-Apache-1.1-modified}
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
   python anthropic: {source: "https://pypi.org/project/anthropic", license: Apache-2.0}
-  python aiohttp: {source: "https://pypi.org/project/aiohttp", license: Apache-2.0 AND MIT}
 
 # --- GitHub Actions ------------------------------------------------------------------------------------------------
   action actions/cache: {source: "https://github.com/actions/cache", license: MIT}
@@ -780,50 +749,14 @@ dependencies:
   action contributor-assistant/github-action: {source: "https://github.com/contributor-assistant/github-action", license: Apache-2.0}
 
 # --- container images: the licence of the program each is there for, not of its base packages ----------------------
-  image alpine/git: {source: "https://hub.docker.com/r/alpine/git", license: GPL-2.0-only}
-  image alpine/openssl: {source: "https://hub.docker.com/r/alpine/openssl", license: Apache-2.0}
-  image busybox: {source: "https://hub.docker.com/_/busybox", license: GPL-2.0-only}
-  image docker: {source: "https://hub.docker.com/_/docker", license: Apache-2.0}
   image docker/dockerfile: {source: "https://github.com/moby/buildkit", license: Apache-2.0}
-  image eclipse-mosquitto:
-    source: "https://hub.docker.com/_/eclipse-mosquitto"
-    license: EPL-2.0 OR BSD-3-Clause
-  image gcr.io/kaniko-project/executor: {source: "https://github.com/GoogleContainerTools/kaniko", license: Apache-2.0}
-  image ghcr.io/example/agent-image:
-    source: "https://github.com/example/agent-image"
-    license: MIT
-  image homeassistant/home-assistant:
-    source: "https://github.com/home-assistant/core"
-    license: Apache-2.0
-    advisories:
-      CVE-2026-91131: &home_assistant_newer {verdict: fixed, version: "sha256:d8922685169707fd91e8b9729902d975f06157d005e422874d201e0261dda196", checked: 2026-11-30,
-        reason: "the image is 2026.9.3, newer than every release that fixes it"}
-      CVE-2026-91129: *home_assistant_newer
-      CVE-2026-54317: *home_assistant_newer
-      CVE-2026-91130: *home_assistant_newer
-  image python: {source: "https://hub.docker.com/_/python", license: PSF-2.0}
-  image the private network/the private network:
-    source: "https://github.com/the private network/the private network"
-    license: BSD-3-Clause
   image ubuntu: {source: "https://hub.docker.com/_/ubuntu", license: LicenseRef-Ubuntu}
 
 # --- downloads and web assets --------------------------------------------------------------------------------------
-  download nodejs.org/dist: {source: "https://nodejs.org/dist", license: MIT, why: Node.js for CI runners and labs}
-  download github.com/cli/cli: {source: "https://github.com/cli/cli", license: MIT, why: the gh command in the lab and runner images}
-  download github.com/ccache/ccache: {source: "https://github.com/ccache/ccache", license: GPL-3.0-or-later, why: "the compiler cache of the lab and runner images, 4.10 or later for -fcallgraph-info", ships: false}
-  download github.com/actions/runner: {source: "https://github.com/actions/runner", license: MIT, why: the self-hosted CI runner}
-  download github.com/actions: {source: "https://github.com/actions", license: MIT, why: the actions the lab image caches, covers: [download codeload.github.com/actions]}
-  download github.com/actions/python-versions: {source: "https://github.com/actions/python-versions", license: PSF-2.0, why: the CPython that CI's setup-python uses}
-  download github.com/WebAssembly/binaryen: {source: "https://github.com/WebAssembly/binaryen", license: Apache-2.0, why: wasm-opt for the wasm builds}
   download github.com/espressif/qemu: {source: "https://github.com/espressif/qemu", license: GPL-2.0-only, why: "tools/psramtrace.py builds it with plugins to trace cache use", ships: false}
   download github.com/DaveGamble/cJSON: {source: "https://github.com/DaveGamble/cJSON", license: MIT, why: cloned for the host builds}
   download github.com/lvgl/lvgl: {source: "https://github.com/lvgl/lvgl", license: MIT, why: cloned for the host and fuzz builds}
-  download dl.k8s.io/release: {source: "https://github.com/kubernetes/kubernetes", license: Apache-2.0, why: kubectl}
   download storage.googleapis.com/chrome-for-testing-public: {source: "https://github.com/GoogleChromeLabs/chrome-for-testing", license: BSD-3-Clause, why: headless Chrome for page tests}
-  download github.com/OWNER/lumilang-ha: {source: "https://github.com/OWNER/lumilang-ha", license: LicenseRef-LumiLang, why: "our own repository, cloned by the add-on's deploy script"}
-  download ghcr.io/token: {source: "https://ghcr.io", license: LicenseRef-service, why: "the container registry's login, no code"}
-  download ghcr.io/v2: {source: "https://ghcr.io", license: LicenseRef-service, why: "the container registry's API, no code"}
-  download api.github.com/repos: {source: "https://docs.github.com/rest", license: LicenseRef-service, why: "GitHub's API, no code"}
   download fonts.googleapis.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the flashing page's fonts, ships: true}
   download fonts.googleapis.com/css2: {source: "https://github.com/google/fonts", license: OFL-1.1, why: Archivo and IBM Plex on the flashing page, ships: true}
   download fonts.gstatic.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the font files those style sheets name, ships: true}
@@ -845,13 +778,9 @@ groups:
     source: https://packages.debian.org and https://packages.ubuntu.com
     why: build, CI and lab packages from the distribution's archive, unpinned; nothing a user runs
     names: [
-      bison, build-essential, ca-certificates, ccache, clang, clang-tidy, cmake, cppcheck, curl, file, flex,
-      fontconfig, fonts-dejavu-core, g++, g++-multilib, gcc, gdb, git, git-lfs, gperf, jq, libasound2t64,
-      libatk-bridge2.0-0t64, libatk1.0-0t64, libatspi2.0-0t64, libc6-dev, libclang-rt-18-dev, libcurl4-openssl-dev,
-      libdbus-1-3, libegl-dev, libegl-mesa0, libexpat1, libgbm1, libgcrypt20-dev, libgl1-mesa-dri, libgles-dev,
-      libglib2.0-0t64, libglib2.0-dev, libicu74, libkrb5-3,
-      libnspr4, libnss3, libpixman-1-dev, libsdl2-2.0-0, libslirp-dev, libudev1, libx11-6, libxcb1, libxcomposite1,
-      libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, llvm, make, mosquitto-clients, ninja-build,
-      nodejs, novnc, openssl, pkg-config, python3, python3-jsonschema, python3-pip, python3-venv, python3-yaml, socat,
-      sudo, tar, unzip, valgrind, websockify, wget, x11-utils, x11-xserver-utils, x11vnc, xvfb, xz-utils, zlib1g,
-      zlib1g-dev, zstd]
+      bison, ca-certificates, ccache, clang-tidy, cmake, cppcheck, file, flex, fontconfig, fonts-dejavu-core,
+      g++-multilib, git, gperf, libasound2t64, libatk-bridge2.0-0t64, libatk1.0-0t64, libatspi2.0-0t64,
+      libcurl4-openssl-dev, libdbus-1-3, libexpat1, libgbm1, libgcrypt20-dev, libglib2.0-0t64, libglib2.0-dev,
+      libnspr4, libnss3, libpixman-1-dev, libslirp-dev, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1,
+      libxext6, libxfixes3, libxkbcommon0, libxrandr2, ninja-build, pkg-config, python3, python3-pip, python3-venv,
+      wget, xz-utils, zlib1g-dev]

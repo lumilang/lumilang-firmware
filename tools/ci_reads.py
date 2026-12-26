@@ -43,16 +43,11 @@ CODE = (".py", ".js", ".mjs", ".sh", ".cmake")
 # Files whose reads were settled by reading them, not by scanning their
 # strings: what they name is what they read, nothing more.
 DECLARED = {
-    # `pins` scans every manifest, workflow and k8s/esp32-lab/bin/* for a second copy of the
-    # toolchain pin (tools/idfcheck.py PIN_*). Only validate, which no flag gates, runs `pins`; a gated job runs `check`,
-    # which reads the record alone.
-    "tools/idfcheck.py": ("k8s/esp32-lab/idf-image.yml",),
+    "tools/idfcheck.py": ("tools/idf-image.yml",),
     # The CI-9 stop reads /proc and the jobs API; the script names it marks spare are markers, not reads.
     "tools/ci_stop_watch.py": (),
     # A hint in an error message names idfcheck; the suite never runs it.
     "panel/test/lvglcmp/suite.py": (),
-    # idfcheck scans it for the pin as text; no gated job runs it, so its template paths are no job's reads.
-    "k8s/esp32-lab/bin/portable-lab.py": (),
     # build.yml names it and ci_when reads build.yml as text, so every gated job would reach its band and probe documents; only the os-e2e step runs it (its ci_when paths).
     "lumilang/test_full_colour.py": (),
     "lumilang/full_colour_golden.json": (),

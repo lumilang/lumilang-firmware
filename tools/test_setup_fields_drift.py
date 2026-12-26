@@ -199,7 +199,7 @@ def slot_checks(schema, config_source):
 
 
 def main():
-    schema = json.loads(SCHEMA.read_text())
+    schema = setupfields.served(json.loads(SCHEMA.read_text()))
     source, header, config_source = setupfields.render(schema), (MAIN / "panel.h").read_text(), (MAIN / "panel_config.c").read_text()
     others = [(MAIN / "panel_setup.c").read_text(), (MAIN / "pixel_fix.c").read_text()]
     found = findings(source, header, config_source, others, schema)

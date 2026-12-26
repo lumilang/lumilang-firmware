@@ -65,7 +65,7 @@ def faults(today, idf_describe, texts):
 
 
 def read_pin():
-    text = (ROOT / "k8s/esp32-lab/idf-image.yml").read_text()
+    text = (ROOT / "tools/idf-image.yml").read_text()
     return re.search(r"^idf_describe:\s*(\S+)", text, re.M).group(1)
 
 

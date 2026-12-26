@@ -125,7 +125,7 @@ BASELINE = ROOT / "tools" / "doc-baseline.json"
 # globs straight to `ls-files` is equivalent here and is what git already
 # does correctly: verified to return exactly {CLAUDE.md, lumilang/CLAUDE.md,
 # panel/CLAUDE.md, plugin/CLAUDE.md, probe/CLAUDE.md,
-# k8s/esp32-lab/CLAUDE.md, every .claude/skills/*/SKILL.md, every
+# every .claude/skills/*/SKILL.md, every
 # lumilang/*.md} on this tree, with no duplicate when a path matches two globs
 # at once (lumilang/CLAUDE.md matches both `*/CLAUDE.md` and `lumilang/*.md`).
 PATTERNS = ("CLAUDE.md", "*/CLAUDE.md", ".claude/skills/*/SKILL.md", "lumilang/*.md")

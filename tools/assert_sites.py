@@ -243,10 +243,18 @@ def site_failures(calls, lines, read_line):
     return [failure for function, call in calls for failure in call_failures(function, call, lines, read_line)]
 
 
+# The folders an image's own sources are in: a path of another checkout is only looked up below one of them.
+SOURCE_FOLDERS = ("components", "loader", "lumilang", "lumilang-engine", "panel", "plugin", "probe")
+
+
 def source_reader(root):
-    """read_line(file, number) over the build's sources; a path from another checkout (ccache) maps into this one, and a
-    `..` through a build directory that is gone is resolved by name."""
+    """read_line(file, number) over the build's sources; a path from another checkout (ccache, a renamed repository) maps into
+    this one by its longest tail that starts at a source folder and names a file here, and a `..` through a build directory that is gone is resolved by name."""
     cache = {}
+
+    def in_this_checkout(file):
+        parts = Path(os.path.normpath(file)).parts
+        return [root.joinpath(*parts[first:]) for first in range(1, len(parts) - 1) if parts[first] in SOURCE_FOLDERS]
 
     def read_line(file, number):
         if file not in cache:
@@ -254,7 +262,7 @@ def source_reader(root):
             if "/managed_components/" in file:
                 tail = file.split("/managed_components/", 1)[1]
                 candidates += [root / "panel" / "managed_components" / tail, root / "lumilang" / "minimal" / "managed_components" / tail]
-            found = next((path for path in candidates if path.is_file()), None)
+            found = next((path for path in candidates + in_this_checkout(file) if path.is_file()), None)
             cache[file] = found.read_text(errors="replace").splitlines() if found else None
         text = cache[file]
         return text[number - 1] if text is not None and 0 < number <= len(text) else None
@@ -463,6 +471,12 @@ def command_selftest(_arguments):
         ("the source must print address − 1", bool(source_failures("__builtin_return_address(0)")) and not source_failures(HOOK_SOURCE.read_text())),
         ("a source path through a build directory that is gone is read",
          source_reader(ROOT)(str(ROOT / "panel/gone/build/../../../tools/assert_sites.py"), 1) == "#!/usr/bin/env python3"),
+        ("a source path of a checkout under another repository name is read from this one",
+         source_reader(ROOT)("/work/old-name/old-name/panel/gone/build/../../main/main.c", 1)
+         == (ROOT / "panel/main/main.c").read_text().splitlines()[0]),
+        ("a tail outside the source folders is not taken for a file here",
+         source_reader(ROOT)("/old/build/tools/assert_sites.py", 1) is None),
+        ("a bare file name is not guessed from another path", source_reader(ROOT)("/work/old-name/CLAUDE.md", 1) is None),
         ("addr2line's chains parse, innermost first",
          parse_line_output("0x42000007\nlv_inner\nlv_a.c:10\nlv_one\nlv_a.c:99 (discriminator 1)\n")
          == {0x42000007: [("lv_inner", "lv_a.c:10"), ("lv_one", "lv_a.c:99")]}),

@@ -384,6 +384,12 @@ static board_io_reject_t entry_refusal(const int *pins, int count, board_io_pin_
     return refusal;
 }
 
+/* @req HW-88 @req DEV-70: a co-processor's declared lines are the board's own, never refused as reserved. */
+static bool coprocessor_field(const char *key)
+{
+    return !strcmp(key, "sdio") || !strcmp(key, "colink");
+}
+
 static void check_pins(board_io_line_t *line, board_io_pin_classify_t classify, void *context)
 {
     for (int index = 0; index < BOARD_IO_LINE_FIELD_COUNT; index++) {
@@ -393,7 +399,7 @@ static void check_pins(board_io_line_t *line, board_io_pin_classify_t classify, 
         int pins[ENTRY_PINS_MAX], count = entry_pins(FIELDS[index].kind, line->value[index], pins);
         board_io_reject_t refusal = count >= 0
             ? entry_refusal(pins, count, classify, context)
-            : pin_refusal(line->value[index], classify, context, strcmp(FIELDS[index].key, "sdio") != 0);
+            : pin_refusal(line->value[index], classify, context, !coprocessor_field(FIELDS[index].key));
         if (refusal != BOARD_IO_REJECT_NONE) {
             add_problem(line, refusal, FIELDS[index].key, strlen(FIELDS[index].key));
         }

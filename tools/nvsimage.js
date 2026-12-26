@@ -245,4 +245,4 @@ const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, fp: nvsFp, t
 if (typeof module !== 'undefined') module.exports = NVS;
 
 // @req HW-149 CI-42. The setup line's keys, with the NVS keys each stores: lumilang-tools' setup_fields.json, read by node and written in by the page build (tools/mksite.py) in place of the next line, which the page's script cannot read.
-const SETUP_NVS = require('../lumilang-tools/packages/board-fingerprint/setup_fields.json').fields;
+const SETUP_NVS = require('../lumilang-tools/packages/board-fingerprint/setup_fields.json').fields.filter(row => !/unserved\[\] = \{([^}]*)\}/.exec(require('fs').readFileSync(__dirname + '/../panel/main/ctrl_channel.c', 'utf8'))[1].includes('"' + row.cap + '"'));   // less the keys the panel refuses (setupfields.py served)

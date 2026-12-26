@@ -4,8 +4,9 @@
 
     python3 components/board_io/test/test_board_io_line.py
 
-board_io_line.c is run over every case of lumilang-tools' vectors/setup_line.json (the file the JS and Python parsers pass),
-its field table generated on demand by `tools/setupfields.py line-fields` and never committed; the secret-key vectors,
+board_io_line.c is run over every case of lumilang-tools' vectors/setup_line.json (the file the JS and Python parsers pass)
+on the probe image, which carries every driver, its field table generated on demand by `tools/setupfields.py line-fields`
+and never committed; the secret-key vectors,
 the reason words, board_io_caps_json for the panel's and the probe's switches, board_io_line_check and board_io_id_equal in the three
 lookups follow (test_board_io.py holds board_io_tables_json to the source tables). Host tier: nothing here ran on a board.
 """
@@ -61,7 +62,11 @@ def pins_record(case):
 
 
 def check_vectors(failures, program):
-    """Every case of setup_line.json: accepted or refused, each refusal in order, and the normalised line."""
+    """Every case of setup_line.json: accepted or refused, each refusal in order, and the normalised line.
+
+    The vectors are the grammar the three parsers share, so they run on the probe image: a panel image refuses a `part=` chip
+    whose driver its switches leave out (DEV-67), which the grammar does not express, and test_board_io.py holds that gating.
+    """
     cases = json.loads((VECTORS / "setup_line.json").read_text())["cases"]
     lines = [f"{pins_record(case)}\t{case['in']['line'] if isinstance(case['in']['line'], str) else '!'}" for case in cases]
     answers = ask(program, "line", lines=lines)
@@ -169,7 +174,7 @@ def check_ids(failures, program):
 def run(failures):
     with tempfile.TemporaryDirectory() as directory:
         program = build(directory, "panel")
-        cases = check_vectors(failures, program)
+        cases = check_vectors(failures, build(directory, "probe"))
         keys = check_secret_keys(failures, program)
         check_words(failures, program)
         check_caps(failures, directory)

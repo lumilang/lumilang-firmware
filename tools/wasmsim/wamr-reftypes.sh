@@ -2,7 +2,7 @@
 # Build a second WAMR, identical to the node's except for one line.
 #
 # $WAMR_HOST is built by the seed-wamr initContainer in
-# k8s/esp32-lab/tiny-template.yml with WAMR_BUILD_REF_TYPES 0, and that is a
+# the lab with WAMR_BUILD_REF_TYPES 0, that is a
 # deliberate choice, not an oversight: cap_wasm's contract (PLG-12) is that a
 # plugin module reaches cap_wasm's import table and nothing else, so the
 # runtime it is tested against has no WASI, no libc and no reference types in

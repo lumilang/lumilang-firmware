@@ -22,12 +22,11 @@ def tree(files):
     return root
 
 
-def firmware(lvgl="9.6.0", gh_lab="2.101.0", gh_tiny="2.101.0", seed_rule=freshness.SEED_RULE):
+def firmware(lvgl="9.6.0", minimal=None, image_tag="v6.1.1"):
     return tree({
         "panel/main/idf_component.yml": f'dependencies:\n  lvgl/lvgl: "{lvgl}"\n',
-        "k8s/esp32-lab/seed-shared.frag": f'SPEC="lvgl=$LVGL_PIN {seed_rule} cjson=$CJSON_PIN"\n',
-        "k8s/esp32-lab/Dockerfile.lab": f"ARG GH_VERSION={gh_lab}\n",
-        "k8s/esp32-lab/Dockerfile.tiny": f"ARG GH_VERSION={gh_tiny}\n",
+        "lumilang/minimal/main/idf_component.yml": f'dependencies:\n  lvgl/lvgl: "{minimal or lvgl}"\n',
+        "tools/idf-image.yml": f"image_tag: espressif/idf:{image_tag}\n",
     })
 
 
@@ -36,10 +35,10 @@ def replayed():
 
 
 class Disagreements(unittest.TestCase):
-    def test_two_lab_files_that_spell_one_tool_differently_disagree(self):
-        found = freshness.disagreements(firmware(gh_tiny="2.100.0"))
+    def test_two_files_that_spell_one_dependency_differently_disagree(self):
+        found = freshness.disagreements(firmware(minimal="9.5.0"))
         self.assertEqual(len(found), 1)
-        self.assertIn("gh: 2.100.0 in k8s/esp32-lab/Dockerfile.tiny; 2.101.0 in k8s/esp32-lab/Dockerfile.lab", found[0])
+        self.assertIn("lvgl: 9.5.0 in lumilang/minimal/main/idf_component.yml; 9.6.0 in panel/main/idf_component.yml", found[0])
 
     def test_equal_spellings_agree(self):
         self.assertEqual(freshness.disagreements(firmware()), [])
@@ -49,11 +48,6 @@ class Disagreements(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("the tinylab holds 9.6.1", found[0])
         self.assertEqual(freshness.disagreements(firmware(lvgl="9.6.1"), lab_lvgl="9.6.1"), [])
-
-    def test_a_seed_that_does_not_clone_the_pinned_tag_disagrees(self):
-        found = freshness.disagreements(firmware(seed_rule="lvgl-rule=minor"))
-        self.assertEqual(found, ["lvgl: k8s/esp32-lab/seed-shared.frag does not clone the tag the pin names"
-                                 " (no `lvgl-rule=pin` in its cache marker)"])
 
     def test_a_range_pin_agrees_with_the_newest_tag_it_takes(self):
         self.assertEqual(freshness.disagreements(firmware(lvgl="~9.6.0"), replayed(), lab_lvgl="9.6.1"), [])
@@ -69,12 +63,12 @@ class Disagreements(unittest.TestCase):
 
     def test_a_spelling_that_reads_nothing_fails_and_an_unchecked_submodule_is_a_note(self):
         root = firmware()
-        (root / "k8s/esp32-lab/Dockerfile.tiny").write_text("ENV GH_VERSION=2.101.0\n")
+        (root / "tools/idf-image.yml").write_text("tag: espressif/idf:v6.1.1\n")
         (root / "lumilang-engine").mkdir()
         notes = []
         found = freshness.unmatched(root, notes)
-        self.assertIn("gh: k8s/esp32-lab/Dockerfile.tiny no longer spells a version this tool can read; fix SPELLINGS", found)
-        self.assertFalse(any("Dockerfile.lab" in line and line.startswith("gh:") for line in found))
+        self.assertIn("esp-idf: tools/idf-image.yml no longer spells a version this tool can read; fix SPELLINGS", found)
+        self.assertFalse(any("panel/main/idf_component.yml" in line for line in found))
         self.assertTrue(any("lumilang-engine/host/deps/lvgl.json is in lumilang-engine" in line for line in notes))
 
 
@@ -160,7 +154,7 @@ class Rows(unittest.TestCase):
         self.assertEqual(levels["python ruff"], "minor")
         self.assertEqual(levels["action actions/checkout"], "major")
         self.assertEqual(levels["idf-component lvgl/lvgl"], "patch")
-        self.assertEqual(levels["lab gh (k8s/esp32-lab/Dockerfile.lab)"], "minor")
+        self.assertEqual(levels["lvgl (lumilang/minimal/main/idf_component.yml)"], "patch")
         self.assertEqual(freshness.disagreements(root, lab_lvgl="9.6.0"), [])
 
     def test_an_unanswered_lookup_is_reported_not_raised(self):

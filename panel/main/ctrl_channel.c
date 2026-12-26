@@ -2164,8 +2164,7 @@ static bool word_verb(const char *line)
 
 /* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
  * was PING/@@PONG until it collided with a composed plugin's own real
- * "PING <ip>" verb and shadowed it permanently. @req LAB-16,
- * requirements/LAB-16.md */
+ * "PING <ip>" verb and shadowed it permanently. @req LAB-16 */
 static void handle_line(char *line)
 {
     int x = 0, y = 0, x1 = 0, y1 = 0, ms = 0, hold = 0;

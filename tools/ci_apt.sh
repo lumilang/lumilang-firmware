@@ -28,7 +28,7 @@ done
 [ "${#missing[@]}" -gt 0 ] || exit 0
 # Installing here would hide that the image lacks a package.
 if [ -n "${LUMILANG_RUNNER_IMAGE:-}" ]; then
-  echo "::error::the CI runner image lacks ${missing[*]}: add it to k8s/ci-runners/Dockerfile.ubuntu-runner and roll the image out (k8s/ci-runners/README.md)" >&2
+  echo "::error::the CI runner image lacks ${missing[*]}: the image must hold it" >&2
   exit 1
 fi
 

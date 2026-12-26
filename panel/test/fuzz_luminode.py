@@ -8,7 +8,7 @@
     python3 panel/test/fuzz_luminode.py --corpus-dir /some/durable/dir
                                                       persist new finds there
                                                       across runs (see the
-                                                      k8s/ci-runners/fuzz-runner.yml
+                                                      the fuzz runner
                                                       comment for why this matters)
     python3 panel/test/fuzz_luminode.py --where         the compiler, the corpus,
                                                       the seed files - nothing built

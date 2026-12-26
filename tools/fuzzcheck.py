@@ -11,7 +11,7 @@
     python3 tools/fuzzcheck.py --corpus-root /some/durable/dir
                                                    persist discoveries across runs,
                                                    one subdirectory per target
-                                                   (see k8s/ci-runners/fuzz-runner.yml)
+                                                   (set by the fuzz runner)
 
 One command over independent libFuzzer harnesses, the way
 `lumilangcheck.js`/`glyphcheck.py`/`complexcheck.py` are the one entry point for
@@ -54,7 +54,7 @@ By default each run gets a fresh scratch corpus directory, discarded on
 exit, so two runs a week apart explore independently rather than picking up
 where the last left off. Pass `--corpus-root` to change that: it makes each
 target's discoveries durable across runs, at `<root>/<target>/` - see
-`k8s/ci-runners/fuzz-runner.yml`, which points it at a mounted volume so a
+the fuzz runner, which points it at a mounted volume so a
 scheduled run keeps what an earlier one found.
 
 NOT A SCHEDULED JOB ITSELF. This is a command a person or a CI job runs; it
