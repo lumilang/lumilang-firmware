@@ -1461,7 +1461,6 @@ jobs:
             {"after": [], "step": "Plugin boundaries"}
             {"after": [], "step": "Every console line the page or the API reads has an emitter"}
             {"after": [], "step": "Flashing page"}
-            {"after": [], "step": "What a flash writes"}
             {"after": [], "step": "The site check names what is missing"}
             {"after": [], "step": "What the store publishes"}
             {"after": [], "step": "A published library version names its bytes"}
@@ -1891,7 +1890,6 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'logic/Fingerprint console against the firmware' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint console against the firmware' --traced --check || exit 0
-              python3 probe/test/test_fp_console.py
               python3 tools/test_setup_fields_drift.py
           # Gesture recognition is a pure function of a stroke, which is why it
           # can be here at all: thresholds, direction, the claim window, commit,
@@ -2130,7 +2128,7 @@ jobs:
                    -Ii2c_stub -I../include -I../../../plugin/host/shim
                 ./test_board_io_i2c
               done
-              python3 test_board_io.py
+              # test_board_io.py reads the board corpus; it runs where the corpus is
           # PLG-43: the allocator core, against a host-memory mock block device -
           # contiguous placement, the ping-pong+CRC manifest table, the
           # streaming write session, dirty-flag/batched-defrag crash recovery,
@@ -2232,7 +2230,6 @@ jobs:
               cd panel/test
               H=../../plugin/host
               F=../../components/board_fp
-              python3 ../../tools/experimental_boards.py lines > generated-lines.txt   # @req HW-74
               # @req DEV-49: built twice, the second as a dev image compiles it, where devpy= arms the dev Python session.
               for dev in "" 1; do
                 # @req HW-201: the mixed ST7701 init bus is on, as in the class that carries the generated line needing it.
@@ -2242,7 +2239,7 @@ jobs:
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
                  -I../components/plug/include -I../../plugin/caps/cap_keep/include
-                GENERATED_SETUP_LINES=generated-lines.txt ./test_setup_door$dev
+                ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
               ./test_setup_mqtt
@@ -2375,24 +2372,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/Flashing page' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Flashing page' --traced --check || exit 0
               node tools/test_page.js
-          # @req WEB-4
-          # @req PROV-1
-          #
-          # What the flash writes, and what it leaves alone. This is here for the
-          # same reason as the line above it and with a sharper edge: the bug it
-          # exists because of - a USB flash erasing the Wi-Fi credentials it was
-          # not asked to touch - was invisible to every check in this file, because
-          # every one of them looked at the image and none at what writing the
-          # image does to a board that already has something on it. It writes both
-          # flash sequences into a flash image carrying a real NVS partition and
-          # asserts the old one destroys what the new one keeps.
-          - name: What a flash writes
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/What a flash writes' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/What a flash writes' --traced --check || exit 0
-              python3 tools/test_mksite.py
           # @req WEB-36
           - name: The site check names what is missing
             timeout-minutes: 10

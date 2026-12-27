@@ -1095,7 +1095,7 @@ requirements:
 
   - id: FMT-23
     title: How well a model writes LumiLang from two sentences and the guide alone is measured by a repeatable one-shot benchmark
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: constraint
     projects: [lumilang]
     depends_on: [FMT-20]
@@ -1628,7 +1628,7 @@ requirements:
 
   - id: HW-81
     title: A pin a corpus note names with its role is also in a structured field
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: constraint
     projects: [probe, panel]
     depends_on: [HW-82]
@@ -1885,7 +1885,7 @@ requirements:
 
   - id: HW-115
     title: A board fact set by hand is never changed by a harvest; a source that states it differently is recorded beside it
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: constraint
     projects: [probe, panel]
     depends_on: [HW-82]
@@ -2005,7 +2005,7 @@ requirements:
 
   - id: HW-140
     title: Each e-paper board's facts are cited to the vendor's page or repository, dated, and a value another source states differently is recorded
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [probe, panel]
     depends_on: [HW-82, HW-119]
@@ -2746,7 +2746,7 @@ requirements:
 
   - id: MEA-6
     title: A past commit's renderer is measured with today's definition of every metric
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [MEA-1, MEA-3, CAP-3]
@@ -4431,7 +4431,7 @@ requirements:
 
   - id: UI-34
     title: The panel's p95 frame time has a stated, checkable floor
-    status: gap
+    status: obsolete   # its code left this repository with the split
     kind: budget
     projects: [panel]
     depends_on: [CAP-3, MEA-1]
@@ -4648,7 +4648,7 @@ requirements:
 
   - id: WEB-9
     title: A reader can tap the rendered picture, the way they would touch a real device
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [WEB-8]
@@ -4664,7 +4664,7 @@ requirements:
 
   - id: WEB-11
     title: The docs site lets a reader drag a point and read it as [x, y] and {radius, angle}, turn a polygon with rotate, and fan a repeat into a sunburst
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [WEB-7, UI-50, UI-51, UI-54, UI-55, UI-56, UI-57]
@@ -4680,7 +4680,7 @@ requirements:
 
   - id: WEB-21
     title: A docs page keeps live renderer instances to the screens in view plus three, recycled as the reader scrolls and navigates, and a failed instantiate can be retried
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [WEB-8, WEB-20]

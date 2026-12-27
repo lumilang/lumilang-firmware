@@ -141,7 +141,7 @@
                    -Ii2c_stub -I../include -I../../../plugin/host/shim
                 ./test_board_io_i2c
               done
-              python3 test_board_io.py
+              # test_board_io.py reads the board corpus; it runs where the corpus is
           # PLG-43: the allocator core, against a host-memory mock block device -
           # contiguous placement, the ping-pong+CRC manifest table, the
           # streaming write session, dirty-flag/batched-defrag crash recovery,
@@ -243,7 +243,6 @@
               cd panel/test
               H=../../plugin/host
               F=../../components/board_fp
-              python3 ../../tools/experimental_boards.py lines > generated-lines.txt   # @req HW-74
               # @req DEV-49: built twice, the second as a dev image compiles it, where devpy= arms the dev Python session.
               for dev in "" 1; do
                 # @req HW-201: the mixed ST7701 init bus is on, as in the class that carries the generated line needing it.
@@ -253,7 +252,7 @@
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
                  -I../components/plug/include -I../../plugin/caps/cap_keep/include
-                GENERATED_SETUP_LINES=generated-lines.txt ./test_setup_door$dev
+                ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
               ./test_setup_mqtt

@@ -48,7 +48,6 @@
             run: |
               python3 tools/ci_shard.py --step 'logic/Fingerprint console against the firmware' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint console against the firmware' --traced --check || exit 0
-              python3 probe/test/test_fp_console.py
               python3 tools/test_setup_fields_drift.py
           # Gesture recognition is a pure function of a stroke, which is why it
           # can be here at all: thresholds, direction, the claim window, commit,

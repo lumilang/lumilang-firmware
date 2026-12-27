@@ -44,24 +44,6 @@
               python3 tools/ci_shard.py --step 'logic/Flashing page' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Flashing page' --traced --check || exit 0
               node tools/test_page.js
-          # @req WEB-4
-          # @req PROV-1
-          #
-          # What the flash writes, and what it leaves alone. This is here for the
-          # same reason as the line above it and with a sharper edge: the bug it
-          # exists because of - a USB flash erasing the Wi-Fi credentials it was
-          # not asked to touch - was invisible to every check in this file, because
-          # every one of them looked at the image and none at what writing the
-          # image does to a board that already has something on it. It writes both
-          # flash sequences into a flash image carrying a real NVS partition and
-          # asserts the old one destroys what the new one keeps.
-          - name: What a flash writes
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/What a flash writes' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/What a flash writes' --traced --check || exit 0
-              python3 tools/test_mksite.py
           # @req WEB-36
           - name: The site check names what is missing
             timeout-minutes: 10
