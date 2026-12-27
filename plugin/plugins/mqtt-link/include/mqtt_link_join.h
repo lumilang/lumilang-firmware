@@ -26,7 +26,7 @@
 typedef struct {
     char id[MQTT_LINK_ID_MAX];      /* the server's own id, TXT `id` */
     char name[JOIN_NAME_MAX];       /* JSON-safe: a quote, backslash or control byte became '?' */
-    char uri[MQTT_LINK_URI_MAX];    /* where its broker listens: ws:// or wss://host:port/path */
+    char uri[MQTT_LINK_URI_MAX];    /* where its broker listens: ws:// or wss://host:port/path, or mqtt://host:port */
     char secure[MQTT_LINK_URI_MAX]; /* its wss:// address: `uri` itself or TXT `tls`; "" when it has none */
     bool pairs;                     /* TXT `pair=2`, or typed: it may be offered the code */
 } join_server_t;
@@ -36,8 +36,8 @@ typedef struct {
     const char *value;              /* NULL for a key with no `=` */
 } join_text_t;
 
-/* One answered record as a row: TXT v=1, an id, a name, tr ws or wss and a path. False for a record the
- * panel skips. */
+/* One answered record as a row: TXT v=1, an id, a name, tr ws or wss and a path, or tr mqtt: the broker of
+ * integration 0.3.0, which names no `pair`. False for a record the panel skips. */
 bool join_record_take(const join_text_t *texts, size_t count, const char *host, uint16_t port, join_server_t *row);
 
 /* `row` appended unless a row with its id and address is listed or the list is full; the new count. A second address

@@ -225,6 +225,20 @@ static void plain_to_secure(void)
     hp_eq_str(fake_keep_peek("mqtt-link", "cn", NULL), PIN, "with its certificate");
 }
 
+/* Integration 0.3.0 with its own broker proves the key the same way: a panel updated before it still follows it. */
+static void broker_moved(void)
+{
+    boot("a1b2");
+    fake_join_reset();
+    fake_join_answer_outdated("a1b2", "Home", "mqtt://192.168.1.21:1883");
+    until(124);
+    hp_eq_str(fake_mqtt_last_uri(), "mqtt://192.168.1.21:1883", "a server that cannot pair is still found again");
+    fake_mqtt_connect();
+    fake_join_mac_matches(true);
+    fake_mqtt_deliver(DOWN, PROVED);
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.21:1883", "and its proved address is kept");
+}
+
 static void typed(void)
 {
     boot("");
@@ -240,6 +254,7 @@ int main(void)
     retrying();
     refused();
     fake_first();
+    broker_moved();
     flapping();
     late();
     typed();

@@ -537,6 +537,10 @@ static void check_records(void)
         both[5].value = no_address[index];
         CHECK(join_record_take(both, 6, "h", 8123, &row) && !row.secure[0]);   /* the plain address stands without it */
     }
+    join_text_t broker[] = {{"v", "1"}, {"id", "a"}, {"name", "n"}, {"tr", "mqtt"}, {"tls", "h:443"}};   /* as integration 0.3.0 announces its broker */
+    CHECK(join_record_take(broker, 4, "h", 1883, &row) && !strcmp(row.uri, "mqtt://h:1883") && !row.secure[0]);
+    CHECK(!row.pairs);   /* listed, so the panel says Home Assistant needs an update */
+    CHECK(join_record_take(broker, 5, "h", 1883, &row) && !row.secure[0]);   /* an HTTPS address without a path is none */
     both[3].value = "wss";
     CHECK(join_record_take(both, 6, "h", 8123, &row) && !strcmp(row.uri, "wss://h:8123/p") && !strcmp(row.secure, row.uri));
 }
@@ -549,7 +553,6 @@ static void check_records_refused(void)
         {{"v", "2"}, {"id", "a"}, {"name", "n"}, {"tr", "ws"}, {"path", "/p"}},
         {{"v", "1"}, {"id", "a"}, {"name", "n"}, {"tr", "http"}},
         {{"v", "1"}, {"id", "a"}, {"name", "n"}, {"tr", "ws"}},
-        {{"v", "1"}, {"id", "a"}, {"name", "n"}, {"tr", "mqtt"}, {"path", "/p"}},
         {{"v", "1"}, {"id", "a/b"}, {"name", "n"}, {"tr", "ws"}, {"path", "/p"}},
         {{"v", "1"}, {"id", "a"}, {"name", ""}, {"tr", "ws"}, {"path", "/p"}},
         {{"v", NULL}, {"id", "a"}, {"name", "n"}, {"tr", "ws"}, {"path", "/p"}},

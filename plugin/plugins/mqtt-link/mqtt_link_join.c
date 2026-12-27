@@ -84,21 +84,31 @@ static const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], 
     return text[1] >= '0' && text[1] <= '9' ? end : NULL;
 }
 
+/* The path goes into the WebSocket upgrade's request line. */
+static bool path_fits(const char *path)
+{
+    return path && path[0] == '/' && printable(path, "\"#?@");
+}
+
 /* TXT `tls=<host>:<port>`: the HTTPS address that leads to the same server; none when it does not read as one. */
 static void secure_take(join_server_t *row, const char *address, const char *path)
 {
     char host[MQTT_LINK_URI_MAX];
     unsigned long port = 0;
     const char *rest = address ? address_take(address, host, &port) : NULL;
-    if (!rest || *rest || !uri_make(row->secure, "wss", host, port, path)) {
+    if (!rest || *rest || !path_fits(path) || !uri_make(row->secure, "wss", host, port, path)) {
         row->secure[0] = '\0';
     }
 }
 
-/* The path goes into the WebSocket upgrade's request line. */
-static bool path_fits(const char *path)
+/* Integration 0.3.0 names its own MQTT broker; the servers since are WebSockets with a path. */
+static bool address_make(char uri[MQTT_LINK_URI_MAX], const char *transport, const char *host, uint16_t port, const char *path)
 {
-    return path && path[0] == '/' && printable(path, "\"#?@");
+    if (transport && !strcmp(transport, "mqtt")) {
+        return uri_make(uri, transport, host, port, "");
+    }
+    return transport && (!strcmp(transport, "ws") || !strcmp(transport, "wss")) && path_fits(path) &&
+           uri_make(uri, transport, host, port, path);
 }
 
 bool join_record_take(const join_text_t *texts, size_t count, const char *host, uint16_t port, join_server_t *row)
@@ -107,13 +117,11 @@ bool join_record_take(const join_text_t *texts, size_t count, const char *host, 
     const char *name = text_value(texts, count, "name"), *transport = text_value(texts, count, "tr");
     const char *path = text_value(texts, count, "path"), *pair = text_value(texts, count, "pair");
     memset(row, 0, sizeof *row);
-    bool secure = transport && !strcmp(transport, "wss");
     if (!version || strcmp(version, "1") || !plain(id, sizeof row->id) || !name || !name[0] ||
-        !(secure || (transport && !strcmp(transport, "ws"))) || !path_fits(path) ||
-        !uri_make(row->uri, transport, host, port, path)) {
+        !address_make(row->uri, transport, host, port, path)) {
         return false;
     }
-    if (secure) {
+    if (join_secure(row->uri)) {
         strcpy(row->secure, row->uri);
     } else {
         secure_take(row, text_value(texts, count, "tls"), path);
