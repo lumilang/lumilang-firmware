@@ -103,7 +103,7 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 | what | version | changes when |
 |---|---|---|
-| record | `v: 4` from the probe, `v: 3` from the panel (whose record has no decay); readers take 2, 3 and 4 | a field is added, removed or redefined. Parsers refuse any other version. The numbering is 2, not a reset to 1: version 1 lacked the CPU speed and the raw decay times, the owner decided (2026-10-13) it holds no measurements worth keeping, and nothing reads or writes it. The library samples and vectors were re-encoded once offline |
+| record | `v: 4` from the probe, `v: 3` from the panel (whose record has no decay); readers take 2, 3 and 4 | a field is added, removed or redefined. Parsers refuse any other version. The numbering is 2, not a reset to 1: version 1 lacked the CPU speed and the raw decay times, the maintainer decided (2026-10-13) it holds no measurements worth keeping, and nothing reads or writes it. The library samples and vectors were re-encoded once offline |
 | question set | `qs: 2` in the package and in every request (qs 1 read as is) | a question, an answer id or an attribute mapping changes. Old answers are mapped or dropped, never reinterpreted |
 | matcher model | the package version (`0.x`, 0.2.0 = likelihood ratios), echoed as `matcher` in every result | a weight or threshold in `model/model.json` changes (minimum-data rule, §2.4) |
 | library | `version: YYYY.MM.DD.n` and `sha256` | any sample or catalogue entry changes |

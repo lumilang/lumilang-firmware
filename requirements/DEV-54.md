@@ -19,4 +19,4 @@ sized for verbs its set may not carry.
 
 ## note
 
-Measured 2026-11-26 on the dlc35010r: `~/workspace/reports/ram-s3/stacks.md`. Merging the log sink's MQTT client into mqtt-link's is a design only.
+Measured 2026-11-26 on the dlc35010r: `a research note kept outside this repository`. Merging the log sink's MQTT client into mqtt-link's is a design only.

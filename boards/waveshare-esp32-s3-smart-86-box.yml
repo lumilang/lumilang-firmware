@@ -32,7 +32,7 @@ panel:
   note: >
     Backlight off is computed and unconfirmed: GPIO4 high only biases the AP3032 boost's feedback (R30 across LED_K,
     R37) and CTRL is pulled up with no enable, so off may still pass up to about 2 mA, a faint flicker that follows the
-    supply ([S] p1, AP3032 DS Rev 1.2 VFB 188-212 mV; reports/boards/smart86-backlight-schematic.md). So sleep also
+    supply ([S] p1, AP3032 DS Rev 1.2 VFB 188-212 mV; a research note kept outside this repository). So sleep also
     blanks the controller (HW-176).
   # @req HW-11. Only the diagonal is published ([W]); 480x480 over 101.6 mm is 167 dpi.
   shape: rect

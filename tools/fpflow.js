@@ -1020,7 +1020,7 @@ function makeFingerprint(env) {
     testButtons(changed ? {testTry: testDrive} : {testTry: testDrive, testSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped'}); testGoOn('test.cannot.going'); }});   // @req WEB-106 the test runs unless skipped
   }
 
-  // `only`: the pictures whose question ran out, drawn again; the answers of `earlier` stay (owner, R67: no input never ends the test).
+  // `only`: the pictures whose question ran out, drawn again; the answers of `earlier` stay (R67: no input never ends the test).
   function testDrive(only, earlier) {
     const job = trial.job, pictures = Array.isArray(only) ? only : picturesFor(F.hello);
     env.waiting(false);

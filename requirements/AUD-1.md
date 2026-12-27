@@ -13,7 +13,7 @@ The M5Stack Tab5 has an ES8388 codec, an ES7210 four-channel ADC with two microp
 - the amplifier is off before any part is touched, on only while the DAC runs, off after close; capture is off after open; a play pauses capture and resumes it only if it ran unmuted; a part that does not answer fails the open and leaves nothing on (same test, fake port)
 - the test tone and the chime fill the length and level asked, fade without a click and are the same however they are cut into pieces (same test)
 - no panel, probe or loader build names the component; esp32p4 and esp32s3 builds of its bench app link against ESP-IDF (lab; sizes in the PR)
-- on a Tab5 the bench app's tone and chime are audible, the amplifier pin is low outside a play, and every capture slot returns samples (owner test display-fleet#2790; boot log kept)
+- on a Tab5 the bench app's tone and chime are audible, the amplifier pin is low outside a play, and every capture slot returns samples (tester test display-fleet#2790; boot log kept)
 
 ## note
 

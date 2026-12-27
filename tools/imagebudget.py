@@ -53,7 +53,7 @@ SECTIONS = {
     "dram_static": (".dram0.data", ".dram0.bss", ".noinit"),
     "iram_code": (".iram0.text", ".iram0.vectors", ".iram0.data", ".iram0.bss"),
 }
-# the per-PR line: a raise past it needs a `Budget:` line and the owner's go; a smaller one is only recorded
+# the per-PR line: a raise past it needs a `Budget:` line and the maintainer's go; a smaller one is only recorded
 TOLERANCE = {"flash_code": 256, "flash_rodata": 1024, "dram_static": 32, "iram_code": 32, "dram_free": 32}
 # what two builds of one tree differ by: read-only data moved 4-888 B between runners (display-fleet#3105), the rest not at all
 FIGURE_NOISE = {"flash_code": 0, "flash_rodata": 1024, "dram_static": 0, "iram_code": 0, "dram_free": 0}

@@ -2,7 +2,7 @@
 
 ## need
 
-The owner decided on 2026-12-23 that the project uses the latest released version of each dependency. A tinylab
+The maintainer decided on 2026-12-23 that the project uses the latest released version of each dependency. A tinylab
 seeds LVGL with the newest tag of the firmware pin's minor, so when LVGL 9.6.1 came out the labs carried 9.6.1 while
 the firmware pinned 9.6.0, patch 0001 stopped applying and host builds failed in every new lab. Nothing said so
 before an agent hit it.

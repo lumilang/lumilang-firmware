@@ -2,7 +2,7 @@
 
 ## need
 
-The owner decided on 2026-10-07 to document every dependency and de-vendor what can be, narrowed to the panel firmware. An image links ESP-IDF, registry
+The maintainer decided on 2026-10-07 to document every dependency and de-vendor what can be, narrowed to the panel firmware. An image links ESP-IDF, registry
 components, fetched pins and committed fonts under MIT, BSD, Apache-2.0 and
 OFL-1.1, and each asks for its notice to travel with the binary. A list kept
 by hand drifts the day a manifest changes; one generated from the manifests,

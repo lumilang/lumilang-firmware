@@ -15,7 +15,7 @@ tracks a device or a person (2026-10-10). It is not joined to accounts, the key-
 groups records; a new use needs a register change. Emulator, host and synthetic scans stay out of real-scan statistics.
 
 The browser flashing page belongs to the probe: `tools/mksite.py` and
-`tools/boardgen.py`, with board data in `boards/` (owned boards) and
+`tools/boardgen.py`, with board data in `boards/` (the boards the firmware builds for) and
 `boards/reference/` (harvested pin maps, indexed by the committed `INDEX.md` beside them). `tools/boardgen.py --help`
 writes the panel's board headers. `tools/mksite.py --debug` adds the console and pin grid to a local build only (WEB-35).
 The page's specification (flows, states, constants, API, storage) is `tools/PAGE-SPEC.md`.

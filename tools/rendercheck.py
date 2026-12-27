@@ -3,7 +3,7 @@
 
     rendercheck.py watch BOARD --size WxH --dpi N [--render PATH] [--out DIR] [--settle S] [--seconds S] [--doc F [--state F]] [--theme F]
 
-A lab image with display-fleet-private's render-check module (PANEL_FRAMEBENCH=.../rendercheck.c) says one `@@BAND` line a flushed band
+A lab image with a private repository's render-check module (PANEL_FRAMEBENCH=.../rendercheck.c) says one `@@BAND` line a flushed band
 (frame, rectangle, FNV-1a of its pixels) on the channel that sent `BAND ON`. `watch` sends `BAND ON`, reads the bands on up/ctrl, takes the
 document, state and patches sent on dn/lumilang/ (or `--doc`/`--state` files when its login cannot read them) and the theme: a dn/lumilang/theme
 message, else `--theme`; the board's report on up/lumilang/theme gives its direction and mode (it names neither its seed nor the colours it took). It draws

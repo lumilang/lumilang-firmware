@@ -1707,7 +1707,7 @@
    "native": 731936,
    "pr": "#3632 (UI-124)",
    "ratio": 1.236,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/kn121/first": {
    "delta": -546296,
@@ -1715,7 +1715,7 @@
    "native": 3510812,
    "pr": "#3632 (UI-124)",
    "ratio": 0.844,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/kn121/heap": {
    "delta": 720,
@@ -1723,7 +1723,7 @@
    "native": 708,
    "pr": "#3632 (UI-124)",
    "ratio": 2.017,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/kn121/pool": {
    "delta": -12,
@@ -1731,7 +1731,7 @@
    "native": 1324,
    "pr": "#3632 (UI-124)",
    "ratio": 0.991,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/kn121/redraw": {
    "delta": -463628,
@@ -1739,7 +1739,7 @@
    "native": 3034505,
    "pr": "#3632 (UI-124)",
    "ratio": 0.847,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/kn121/step": {
    "delta": -3169359,
@@ -1747,7 +1747,7 @@
    "native": 18893674,
    "pr": "#3632 (UI-124)",
    "ratio": 0.832,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/kn121/sweep": {
    "delta": -5799078,
@@ -1755,7 +1755,7 @@
    "native": 34550115,
    "pr": "#3632 (UI-124)",
    "ratio": 0.832,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/build": {
    "delta": 545828,
@@ -1763,7 +1763,7 @@
    "native": 727781,
    "pr": "#3632 (UI-124)",
    "ratio": 1.75,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/first": {
    "delta": -660519,
@@ -1771,7 +1771,7 @@
    "native": 2854987,
    "pr": "#3632 (UI-124)",
    "ratio": 0.769,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/heap": {
    "delta": 1604,
@@ -1779,7 +1779,7 @@
    "native": 684,
    "pr": "#3632 (UI-124)",
    "ratio": 3.345,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/pool": {
    "delta": 12,
@@ -1787,7 +1787,7 @@
    "native": 1920,
    "pr": "#3632 (UI-124)",
    "ratio": 1.006,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/redraw": {
    "delta": -711845,
@@ -1795,7 +1795,7 @@
    "native": 2487138,
    "pr": "#3632 (UI-124)",
    "ratio": 0.714,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/step": {
    "delta": -4554087,
@@ -1803,7 +1803,7 @@
    "native": 15863293,
    "pr": "#3632 (UI-124)",
    "ratio": 0.713,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/240/sc41/sweep": {
    "delta": -8352955,
@@ -1811,7 +1811,7 @@
    "native": 29017651,
    "pr": "#3632 (UI-124)",
    "ratio": 0.712,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/build": {
    "delta": 171815,
@@ -1819,7 +1819,7 @@
    "native": 732123,
    "pr": "#3632 (UI-124)",
    "ratio": 1.235,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/first": {
    "delta": -762714,
@@ -1827,7 +1827,7 @@
    "native": 4870304,
    "pr": "#3632 (UI-124)",
    "ratio": 0.843,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/heap": {
    "delta": 668,
@@ -1835,7 +1835,7 @@
    "native": 708,
    "pr": "#3632 (UI-124)",
    "ratio": 1.944,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/per_extra_dial/heap": {
    "delta": 230,
@@ -1843,7 +1843,7 @@
    "native": 331,
    "pr": "#3632 (UI-124)",
    "ratio": 1.695,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/per_extra_dial/pool": {
    "delta": 7,
@@ -1851,7 +1851,7 @@
    "native": 476,
    "pr": "#3632 (UI-124)",
    "ratio": 1.015,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/pool": {
    "delta": -12,
@@ -1859,7 +1859,7 @@
    "native": 1920,
    "pr": "#3632 (UI-124)",
    "ratio": 0.994,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/redraw": {
    "delta": -582550,
@@ -1867,7 +1867,7 @@
    "native": 4060880,
    "pr": "#3632 (UI-124)",
    "ratio": 0.857,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/step": {
    "delta": -3517647,
@@ -1875,7 +1875,7 @@
    "native": 25917666,
    "pr": "#3632 (UI-124)",
    "ratio": 0.864,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/kn121/sweep": {
    "delta": -6494360,
@@ -1883,7 +1883,7 @@
    "native": 47420911,
    "pr": "#3632 (UI-124)",
    "ratio": 0.863,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/build": {
    "delta": 575652,
@@ -1891,7 +1891,7 @@
    "native": 727536,
    "pr": "#3632 (UI-124)",
    "ratio": 1.791,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/first": {
    "delta": -936159,
@@ -1899,7 +1899,7 @@
    "native": 4070002,
    "pr": "#3632 (UI-124)",
    "ratio": 0.77,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/heap": {
    "delta": 1628,
@@ -1907,7 +1907,7 @@
    "native": 684,
    "pr": "#3632 (UI-124)",
    "ratio": 3.38,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/per_extra_dial/heap": {
    "delta": 624,
@@ -1915,7 +1915,7 @@
    "native": 339,
    "pr": "#3632 (UI-124)",
    "ratio": 2.841,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/per_extra_dial/pool": {
    "delta": 0,
@@ -1923,7 +1923,7 @@
    "native": 305,
    "pr": "#3632 (UI-124)",
    "ratio": 1.0,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/pool": {
    "delta": 12,
@@ -1931,7 +1931,7 @@
    "native": 3108,
    "pr": "#3632 (UI-124)",
    "ratio": 1.004,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/redraw": {
    "delta": -859637,
@@ -1939,7 +1939,7 @@
    "native": 3475876,
    "pr": "#3632 (UI-124)",
    "ratio": 0.753,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/step": {
    "delta": -5908524,
@@ -1947,7 +1947,7 @@
    "native": 21854441,
    "pr": "#3632 (UI-124)",
    "ratio": 0.73,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "c3/480/sc41/sweep": {
    "delta": -10835933,
@@ -1955,7 +1955,7 @@
    "native": 39943201,
    "pr": "#3632 (UI-124)",
    "ratio": 0.729,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/build": {
    "delta": 145749,
@@ -1963,7 +1963,7 @@
    "native": 583894,
    "pr": "#3632 (UI-124)",
    "ratio": 1.25,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/first": {
    "delta": -697612,
@@ -1971,7 +1971,7 @@
    "native": 3270856,
    "pr": "#3632 (UI-124)",
    "ratio": 0.787,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/heap": {
    "delta": 664,
@@ -1979,7 +1979,7 @@
    "native": 732,
    "pr": "#3632 (UI-124)",
    "ratio": 1.907,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/pool": {
    "delta": -12,
@@ -1987,7 +1987,7 @@
    "native": 1324,
    "pr": "#3632 (UI-124)",
    "ratio": 0.991,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/redraw": {
    "delta": -564368,
@@ -1995,7 +1995,7 @@
    "native": 2851441,
    "pr": "#3632 (UI-124)",
    "ratio": 0.802,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/step": {
    "delta": -3889663,
@@ -2003,7 +2003,7 @@
    "native": 17758991,
    "pr": "#3632 (UI-124)",
    "ratio": 0.781,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/kn121/sweep": {
    "delta": -7120898,
@@ -2011,7 +2011,7 @@
    "native": 32478134,
    "pr": "#3632 (UI-124)",
    "ratio": 0.781,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/build": {
    "delta": 466846,
@@ -2019,7 +2019,7 @@
    "native": 580929,
    "pr": "#3632 (UI-124)",
    "ratio": 1.804,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/first": {
    "delta": -654585,
@@ -2027,7 +2027,7 @@
    "native": 2597389,
    "pr": "#3632 (UI-124)",
    "ratio": 0.748,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/heap": {
    "delta": 1600,
@@ -2035,7 +2035,7 @@
    "native": 720,
    "pr": "#3632 (UI-124)",
    "ratio": 3.222,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/pool": {
    "delta": 12,
@@ -2043,7 +2043,7 @@
    "native": 1920,
    "pr": "#3632 (UI-124)",
    "ratio": 1.006,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/redraw": {
    "delta": -643067,
@@ -2051,7 +2051,7 @@
    "native": 2290194,
    "pr": "#3632 (UI-124)",
    "ratio": 0.719,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/step": {
    "delta": -4166571,
@@ -2059,7 +2059,7 @@
    "native": 14559805,
    "pr": "#3632 (UI-124)",
    "ratio": 0.714,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/240/sc41/sweep": {
    "delta": -7641295,
@@ -2067,7 +2067,7 @@
    "native": 26625592,
    "pr": "#3632 (UI-124)",
    "ratio": 0.713,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/build": {
    "delta": 147553,
@@ -2075,7 +2075,7 @@
    "native": 583160,
    "pr": "#3632 (UI-124)",
    "ratio": 1.253,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/first": {
    "delta": -870464,
@@ -2083,7 +2083,7 @@
    "native": 4838378,
    "pr": "#3632 (UI-124)",
    "ratio": 0.82,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/heap": {
    "delta": 660,
@@ -2091,7 +2091,7 @@
    "native": 724,
    "pr": "#3632 (UI-124)",
    "ratio": 1.912,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/per_extra_dial/heap": {
    "delta": 226,
@@ -2099,7 +2099,7 @@
    "native": 323,
    "pr": "#3632 (UI-124)",
    "ratio": 1.7,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/per_extra_dial/pool": {
    "delta": 7,
@@ -2107,7 +2107,7 @@
    "native": 476,
    "pr": "#3632 (UI-124)",
    "ratio": 1.015,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/pool": {
    "delta": -12,
@@ -2115,7 +2115,7 @@
    "native": 1920,
    "pr": "#3632 (UI-124)",
    "ratio": 0.994,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/redraw": {
    "delta": -629699,
@@ -2123,7 +2123,7 @@
    "native": 4149736,
    "pr": "#3632 (UI-124)",
    "ratio": 0.848,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/step": {
    "delta": -4181623,
@@ -2131,7 +2131,7 @@
    "native": 26434376,
    "pr": "#3632 (UI-124)",
    "ratio": 0.842,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/kn121/sweep": {
    "delta": -7672101,
@@ -2139,7 +2139,7 @@
    "native": 48330420,
    "pr": "#3632 (UI-124)",
    "ratio": 0.841,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/build": {
    "delta": 493530,
@@ -2147,7 +2147,7 @@
    "native": 580649,
    "pr": "#3632 (UI-124)",
    "ratio": 1.85,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/first": {
    "delta": -925228,
@@ -2155,7 +2155,7 @@
    "native": 4128047,
    "pr": "#3632 (UI-124)",
    "ratio": 0.776,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/heap": {
    "delta": 1628,
@@ -2163,7 +2163,7 @@
    "native": 720,
    "pr": "#3632 (UI-124)",
    "ratio": 3.261,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/per_extra_dial/heap": {
    "delta": 618,
@@ -2171,7 +2171,7 @@
    "native": 327,
    "pr": "#3632 (UI-124)",
    "ratio": 2.89,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/per_extra_dial/pool": {
    "delta": 0,
@@ -2179,7 +2179,7 @@
    "native": 305,
    "pr": "#3632 (UI-124)",
    "ratio": 1.0,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/pool": {
    "delta": 12,
@@ -2187,7 +2187,7 @@
    "native": 3108,
    "pr": "#3632 (UI-124)",
    "ratio": 1.004,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/redraw": {
    "delta": -804989,
@@ -2195,7 +2195,7 @@
    "native": 3650839,
    "pr": "#3632 (UI-124)",
    "ratio": 0.78,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/step": {
    "delta": -5507868,
@@ -2203,7 +2203,7 @@
    "native": 22765129,
    "pr": "#3632 (UI-124)",
    "ratio": 0.758,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   },
   "s3/480/sc41/sweep": {
    "delta": -10099083,
@@ -2211,7 +2211,7 @@
    "native": 41602393,
    "pr": "#3632 (UI-124)",
    "ratio": 0.757,
-   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the maintainer decided on 2026-10-28 that scale is repeats."
   }
  },
  "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block (96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale, lv_line and the widget classes on, with patch 0015, for the raw scale screens and the stock arm; the raw arm from benchmarks/lvglcmp-native.json (47cc9360ba17, not re-run)"

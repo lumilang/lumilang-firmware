@@ -16,6 +16,6 @@ OTA-4 confirms a new image after 60 s of running UI, OTA-3 polls a manifest ever
 
 ## note
 
-2026-10-16: the owner decided that battery boards update themselves, hourly and by their own check, and that rollback after 10 minutes is intentional. The study is reports/epaper-battery/ota-compat.md; the changes it lists are the accepts added to OTA-3, OTA-4, OTA-6, OTA-9, OTA-14, DEV-27, HW-106, UI-13 and UI-97. DEV-14 stays dev only. Slice 6.
+2026-10-16: the maintainer decided that battery boards update themselves, hourly and by their own check, and that rollback after 10 minutes is intentional. The study is reports/epaper-battery/ota-compat.md; the changes it lists are the accepts added to OTA-3, OTA-4, OTA-6, OTA-9, OTA-14, DEV-27, HW-106, UI-13 and UI-97. DEV-14 stays dev only. Slice 6.
 
 2026-10-17: slice 6 builds the check, the lease, the confirm and the rollback in `power_sleep.c` and `panel_ota.c`; the sleeper has no separate lean path, so the ordinary loop feeds the watchdog. Not built: the `hold` request, the setup-screen lease (HW-106), a queued restart (OTA-6), and the loader's bounded retries (OTA-11). Nothing has run on a board.

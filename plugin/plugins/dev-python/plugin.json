@@ -26,7 +26,7 @@
   "provides": [],
   "provenance": {
     "origin": "generated",
-    "request": "The owner asked for an MCP tool that runs Python on a panel (display-fleet-private#132's panel side), with the contract on branch mcp-python-spike.",
+    "request": "An MCP tool runs Python on a panel (this is its panel side), with the contract on branch mcp-python-spike.",
     "source": "plugin/plugins/dev-python",
     "tested_against": [
       "plugin/test/test_cap_python_dev.py"

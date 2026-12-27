@@ -18,4 +18,4 @@ Wake sources are hard-coded: power_wake_keys reads the chip alone, a wake report
 
 ## note
 
-2026-10-20: the owner decided that wake is pluggable per sleep mode, the common sources are built first behind fakes and the other classes are issues (display-fleet#2806). Design: reports/architecture/wake-sources/design.md. Decision DEC-184. HW-172 carries the parts these sources read; PWR-8 is the power monitor and is not a wake source.
+2026-10-20: the maintainer decided that wake is pluggable per sleep mode, the common sources are built first behind fakes and the other classes are issues (display-fleet#2806). Design: reports/architecture/wake-sources/design.md. Decision DEC-184. HW-172 carries the parts these sources read; PWR-8 is the power monitor and is not a wake source.

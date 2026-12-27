@@ -15,4 +15,4 @@ Radio time and long leases cost a battery panel more than any refresh: one 10-mi
 
 ## note
 
-2026-10-19: the owner decided that no panel stays awake about 10 minutes on its own, that every connection step is bounded and that a remembered address never outlives its lease. S0 adds the stamps that can prove it (DEV-38 `draws`, `boot_ms`, `lease`) and changes no behaviour; the audit is reports/epaper-battery/s0-lease-audit.md. S1 builds the startup release, the reachable forced sleep and the gate; the record across restarts, the step bounds and the 120 s image bound wait.
+2026-10-19: the maintainer decided that no panel stays awake about 10 minutes on its own, that every connection step is bounded and that a remembered address never outlives its lease. S0 adds the stamps that can prove it (DEV-38 `draws`, `boot_ms`, `lease`) and changes no behaviour; the audit is reports/epaper-battery/s0-lease-audit.md. S1 builds the startup release, the reachable forced sleep and the gate; the record across restarts, the step bounds and the 120 s image bound wait.
