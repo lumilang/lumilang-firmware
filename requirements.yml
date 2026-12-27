@@ -121,6 +121,13 @@ trees:
          measurement rather than a description of one. A number is not
          firmware.
 
+  docs:
+    classification: supports
+    project: none
+    why: architecture/calling-capabilities.md, the capability reference whose
+         Python examples plugin/test/test_cap_python_dev.py runs as written
+         (PLG-109, PLG-110). Prose; nothing here reaches an image.
+
   boards:
     classification: ships
     project: probe
