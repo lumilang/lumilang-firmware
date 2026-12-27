@@ -1109,13 +1109,6 @@ checks:
     tier: nightly
     owner: probe owner
     reviewed: 2026-12-09
-  - step: stop/Cancel the run when a job ends red (CI-9)
-    catches: builds and QEMU runs that go on after a run is already red (CI-9)
-    evidence: "none yet, review by 2027-03-27"
-    cost_s: 5
-    tier: gate
-    owner: firmware owner
-    reviewed: 2026-12-27
   - step: release/Lay out the release and its SHA256SUMS
     catches: a release missing a panel or probe image, a first-flash part that differs between flash sizes, or a file SHA256SUMS does not list
     evidence: "none yet, review by 2027-03-27"
@@ -1134,6 +1127,13 @@ checks:
     catches: a released file without a provenance attestation naming this workflow, commit and ref
     evidence: "none yet, review by 2027-03-27"
     cost_s: 20
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
+  - step: stop/Cancel the run when a job ends red (CI-9)
+    catches: builds and QEMU runs that go on after a run is already red (CI-9)
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 5
     tier: gate
     owner: firmware owner
     reviewed: 2026-12-27
