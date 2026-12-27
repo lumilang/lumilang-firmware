@@ -227,7 +227,7 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=Fals
 
 
 # What the virtual panel ships, and what render.wasm links besides the theme's fonts.
-BUNDLE = ("render.wasm", "wasi.js", "panel.js", "bundle.json", "LICENSES")
+BUNDLE = ("render.wasm", "wasi.js", "contexts.js", "panel.js", "bundle.json", "LICENSES")
 SITE_ONLY = ("render-2x.wasm",)   # named in LICENSES because the docs site publishes it; the panel bundle does not
 LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt", "MicroPython")
 
@@ -278,6 +278,7 @@ def bundle(sim, fw):
     commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     files = {"render.wasm": (sim / "render.wasm").read_bytes(),
              "wasi.js": (HERE / "wasi.js").read_bytes(),
+             "contexts.js": (HERE / "contexts.js").read_bytes(),
              "panel.js": (HERE / "panel.js").read_bytes(),
              "LICENSES": licences.encode()}
     meta = {"fw": fw, "commit": commit, "files": {

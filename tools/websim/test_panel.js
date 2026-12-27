@@ -7,6 +7,7 @@
  * Moves faster than frames coalesce, so a drag is where the finger is at lift.
  * A server's theme reaches the renderer, survives a cold frame and clears.
  * g.time.* follows the browser's clock each minute, in dn/config/time's zone once one is given.
+ * Panels that take their frames by onFrame share one instance: each shows and says what it does alone, also after one stops it.
  *
  *   node tools/websim/test_panel.js [render.wasm]
  *
@@ -16,11 +17,13 @@
  * @req UI-61
  * @req UI-46
  * @req UI-89
+ * @req WEB-23
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resident, timeGlobals } from "./wasi.js";
+import { Contexts } from "./contexts.js";
 import { startPanel, viewport, WILL } from "./panel.js";
 import { checkMessage, derive, toThemeMessage } from "@lumilang/theme";
 
@@ -320,6 +323,290 @@ check(await clockPanel.frame(16) !== null && shownTime() === "9:42", `the next m
 ct.send("config/time", JSON.stringify({ tz: "Asia/Tokyo", posix: "JST-9" }));
 check(await clockPanel.frame(16) !== null && shownTime() === "16:42", `dn/config/time's zone moves it (${shownTime()})`);
 clockPanel.close();
+
+/* @req WEB-23 - the panels of a page that give onFrame share one instance and show what each would alone. */
+const real = WebAssembly.instantiate;
+let instances = 0, liftTraps = false;
+/* Counts them, and stops one in the middle of a frame, by a trap or by leaving, where what it reads says so. */
+WebAssembly.instantiate = async (compiled, imports) => {
+    instances += 1;
+    const wasi = imports.wasi_snapshot_preview1;
+    let memory;
+    const fd_read = (fd, vectors, count, out) => {
+        const answer = wasi.fd_read(fd, vectors, count, out), view = new DataView(memory.buffer);
+        let read = "";
+        for (let i = 0; i < count; i++)
+            read += Buffer.from(memory.buffer, view.getUint32(vectors + 8 * i, true), view.getUint32(vectors + 8 * i + 4, true)).toString();
+        if (read.includes("TRAPS HERE") || (liftTraps && read.includes("-1000,-1000"))) throw new WebAssembly.RuntimeError("unreachable");
+        if (read.includes("LEAVES HERE")) wasi.proc_exit(3);
+        return answer;
+    };
+    const instance = await real(compiled, { ...imports, wasi_snapshot_preview1: { ...wasi, fd_read } });
+    ({ memory } = instance.exports);
+    return instance;
+};
+const GLASSES = [[300, 120], [180, 56], [400, 300], [240, 240], [120, 48]].map(([w, h]) => ({ w, h, dpi: 119, shape: "rect" }));
+const LAMP = JSON.stringify({ lumilang: 1, id: "lamp", globals: { "g.time.hour": 0, "g.time.minute": 0 }, root: { type: "col", width: "fill", height: "fill", children: [
+    { type: "row", id: "key", width: "fill", height: "fill", checked: { $: "on" }, on: { tap: "lamp.set" }, children: [{ type: "label", id: "n", text: "{n}" }] },
+    { type: "label", id: "time", text: "{g.time.hour}:{g.time.minute}" }] } });
+async function page(share, count = GLASSES.length) {
+    return Promise.all(GLASSES.slice(0, count).map(async (display, i) => {
+        const canvas = new Uint8Array(display.w * display.h * 4), link = fakeTransport(), one = { canvas, link, display };
+        const paint = ({ rgba, areas }) => {
+            one.pixels = 0;
+            for (const [x, y, dw, dh] of areas) {
+                for (let row = y; row < y + dh; row++) canvas.set(rgba.subarray((row * display.w + x) * 4, (row * display.w + x + dw) * 4), (row * display.w + x) * 4);
+                one.pixels += dw * dh;
+            }
+        };
+        one.panel = await startPanel({ module, transport: link, id: `card${i}`, display, clock: () => now, ...(share ? { onFrame: paint } : {}) });
+        one.frame = async (ms) => { const drawn = await one.panel.frame(ms); if (drawn && !share) paint(drawn); return drawn; };
+        link.send("config/time", '{"tz":"Europe/Berlin"}');
+        link.send("lumilang/doc", LAMP);
+        link.send("lumilang/state", JSON.stringify({ on: i % 2, n: i }));
+        return one;
+    }));
+}
+const same = (one, other) => Buffer.compare(Buffer.from(one.canvas), Buffer.from(other.canvas)) === 0;
+now = at;
+instances = 0;
+const cards = await page(true), alone = await page(false);
+await Promise.all(cards.map((card) => card.frame(1000)));   // together: one that waits for the instance does not lose its picture to the next
+check(instances === 1, `panels that give onFrame start one instance (${instances})`);
+await Promise.all(alone.map((card) => card.frame(1000)));
+check(cards.every((card, i) => same(card, alone[i])), "and each first picture is the one it has alone");
+let differ = 0;
+for (let step = 0; step < 40; step++) {
+    now = new Date(at.getTime() + step * 7000);
+    for (const [i, card] of cards.entries()) for (const one of [card, alone[i]]) {
+        if (step % 5 === i % 5) one.link.send("lumilang/patch", JSON.stringify({ n: step * 10 + i, on: step % 2 }));
+        if (step % 8 === i) one.panel.touch(card.display.w / 2, 20, true);
+        if (step % 8 === i + 1) one.panel.touch(card.display.w / 2, 20, false);
+        await one.frame(33);
+    }
+    differ += cards.filter((card, i) => !same(card, alone[i]) || card.pixels > alone[i].pixels).length;
+}
+check(differ === 0, `40 frames of values, presses and a clock differ on none, nor hand over more pixels (${differ})`);
+const told = (card) => card.link.sent.filter((m) => m.leaf === "lumilang/emit").map((m) => m.text).join();
+check(cards.every((card, i) => told(card) && told(card) === told(alone[i])), "a press reaches its own panel, once");
+cards[0].canvas.fill(7);
+cards[0].panel.redraw();
+check(await cards[0].frame(16) && cards[0].pixels === 300 * 120 && await alone[0].frame(16) === null && same(cards[0], alone[0]), "redraw() draws all of a panel whose canvas was lost");
+check(JSON.stringify(cards[1].panel.tree()) === JSON.stringify(alone[1].panel.tree()), "tree() is the panel's own");
+
+/* One that stops the instance stops it for all: it goes on in its own, the others together in a new one. */
+const newest = (i, step) => JSON.stringify({ on: 1, n: step + i });
+for (const [step, how] of ["TRAPS HERE", "LEAVES HERE"].entries()) {
+    const bad = cards[2 + step], others = cards.filter((card) => card !== bad), fault = LAMP.replace('"lamp"', `"${how}"`);
+    instances = 0;
+    for (const [i, card] of cards.entries()) card.link.send("lumilang/state", newest(i, 70 * (step + 1)));
+    const good = bad.canvas.slice();
+    bad.link.send("lumilang/doc", fault);
+    const threw = await bad.frame(33).then(() => false, () => true);
+    for (const card of others) await card.frame(1000);
+    check(threw === (step === 0) && instances === 1, `${how}: the others start again in one instance (${instances})`);
+    check(Buffer.compare(Buffer.from(good), Buffer.from(bad.canvas)) === 0, "the one that stopped it leaves its canvas as it was");
+    const fresh = await page(false);
+    for (const [i, card] of fresh.entries()) { card.link.send("lumilang/state", newest(i, 70 * (step + 1))); await card.frame(1000); }
+    check(others.every((card) => same(card, fresh[cards.indexOf(card)])), "and show their newest state");
+    instances = 0;
+    const next = await page(true, 1);
+    next[0].link.send("lumilang/doc", fault);
+    await next[0].frame(1000).catch(() => null);
+    for (const card of others) { card.panel.redraw(); await card.frame(16); }
+    check(instances === 1 && others.every((card) => same(card, fresh[cards.indexOf(card)])), `another panel with that document gets an instance of its own and stops nobody (${instances})`);
+    bad.link.send("lumilang/doc", LAMP);
+    await bad.frame(1000);
+    check(same(bad, fresh[2 + step]), "a good document brings the one that stopped back");
+    for (const card of [...fresh, ...next]) card.panel.close();
+}
+
+/* What comes while a frame waits, and what one panel leaves behind, reaches no other. */
+for (const card of [...cards, ...alone]) card.panel.close();
+check(await cards[0].frame(33) === null, "a closed panel draws nothing");
+const THEME = JSON.stringify({ seed: "#b00020", mode: "light" }), alike = (some, others) => some.every((card, i) => same(card, others[i]));
+const lone = await page(false, 3);
+for (const card of lone) await card.frame(1000);
+async function trio() {
+    const mates = await page(true, 3);
+    for (const card of mates) await card.frame(1000);
+    return mates;
+}
+const shut = (some) => { for (const card of some) card.panel.close(); };
+
+// A module of its own: its instance is not there yet
+const other = await WebAssembly.compile(readFileSync(wasm)), early = await Promise.all([0, 1].map(async (i) => {
+    const link = fakeTransport(), one = { link, canvas: new Uint8Array(300 * 120 * 4) };
+    one.panel = await startPanel({ module: other, transport: link, id: `early${i}`, display: GLASSES[0], clock: () => now, onFrame: ({ rgba }) => one.canvas.set(rgba) });
+    link.send("config/time", '{"tz":"Europe/Berlin"}');
+    link.send("lumilang/doc", LAMP);
+    link.send("lumilang/state", JSON.stringify({ on: 0, n: 0 }));
+    return one;
+}));
+instances = 0;
+const waits = early[0].panel.frame(1000);
+early[0].link.send("lumilang/theme", THEME);
+await Promise.all([waits, early[0].panel.frame(16)]);   // the second finds no instance to leave yet
+await early[1].panel.frame(1000);
+check(instances === 2 && same(early[1], lone[0]) && !same(early[0], lone[0]), `a theme that arrives while the instance starts colours its own panel only (${instances})`);
+shut(early);
+
+let mates = await trio();
+mates[0].link.send("lumilang/doc", LAMP.replace('"lamp"', '"TRAPS HERE"'));
+await mates[0].frame(33).catch(() => null);
+for (const card of mates.slice(1)) await card.frame(1000);
+instances = 0;
+mates[1].link.send("lumilang/doc", LAMP.replace('"lamp"', '"TRAPS HERE"'));
+await mates[1].frame(33).catch(() => null);
+const still = await mates[2].frame(16);   // started again, it would draw all of itself
+check(instances === 1 && still === null && same(mates[2], lone[2]), `a running panel sent a document known to stop the engine leaves the others in theirs (${instances})`);
+shut(mates);
+
+mates = await trio();
+mates[0].link.send("lumilang/doc", LAMP.replace('"lamp"', '"kept"'));
+await mates[0].frame(33);
+mates[0].link.send("lumilang/doc", "{");
+await mates[0].frame(33);
+mates[0].link.send("lumilang/state", '{"on":0,"n":"TRAPS HERE"}');
+await mates[0].frame(33).catch(() => null);
+instances = 0;
+const again = await page(true, 2);
+again[0].link.send("lumilang/doc", LAMP.replace('"lamp"', '"kept"'));
+for (const card of again) await card.frame(1000);
+check(instances === 2 && same(again[1], lone[1]), `after a refused document it is the drawn one that is kept apart (${instances})`);
+shut([...mates, ...again]);
+
+mates = await trio();
+const { publish } = mates[0].link;
+mates[0].link.publish = (leaf, ...rest) => { if (leaf === "lumilang/emit") mates[0].panel.close(); return publish.call(mates[0].link, leaf, ...rest); };
+mates[0].panel.touch(150, 20, true);
+await mates[0].frame(33);
+mates[0].panel.touch(150, 20, false);
+const ends = await mates[0].frame(33).then(() => "ends", (error) => error.message);
+check(ends === "ends" && told(mates[0]) && await mates[0].frame(33) === null, `a panel may be closed by its own press (${ends})`);
+shut(mates.slice(1));
+
+mates = await trio();
+mates[2].panel.touch(200, 20, true);
+await mates[2].frame(33);
+mates[2].panel.close();
+const [heir] = await page(true, 1);
+await heir.frame(1000);
+for (let i = 0; i < 40; i++) await heir.frame(33);
+const unasked = told(heir);
+heir.panel.touch(150, 20, true);
+await heir.frame(33);
+heir.panel.touch(150, 20, false);
+for (let i = 0; i < 3; i++) await heir.frame(33);
+check(!unasked && told(heir).split("lamp.set").length === 2, `a finger on a closed panel is not on the next one, whose first press counts (${told(heir)})`);
+shut([heir, ...mates.slice(0, 2)]);
+
+mates = await trio();
+mates[0].panel.touch(150, 20, true);
+await mates[0].frame(33);
+for (const down of [false, true, false]) mates[0].panel.touch(150, 20, down);
+mates[0].link.send("lumilang/theme", THEME);
+const already = told(mates[0]).split("lamp.set").length;
+for (let i = 0; i < 5; i++) await mates[0].frame(33);
+for (const [i, card] of mates.entries()) if (i) { card.link.send("lumilang/doc", LAMP.replace('"lamp"', '"after"')); await card.frame(33); }
+check(alike(mates.slice(1), lone.slice(1)) && told(mates[0]).split("lamp.set").length > already, "a theme that comes while a finger is down colours no other panel, and loses no tap behind it");
+shut(mates);
+
+mates = await trio();
+mates[1].panel.touch(90, 20, true);
+await mates[1].frame(33);
+const say = mates[0].link.publish;
+mates[0].link.publish = (leaf, ...rest) => { if (leaf === "lumilang/emit") mates[1].panel.close(); return say(leaf, ...rest); };
+for (const down of [true, false]) { mates[0].panel.touch(150, 20, down); lone[0].panel.touch(150, 20, down); await mates[0].frame(33); await lone[0].frame(33); }
+check(told(mates[0]) && same(mates[0], lone[0]) && await mates[1].frame(33) === null, "a press that closes another panel with a finger on it draws its own picture");
+shut([mates[0], mates[2]]);
+
+mates = await trio();
+instances = 0;
+const ink = fakeTransport(), itsPaper = await startPanel({ module, transport: ink, id: "itsPaper", display: { ...GLASSES[0], color: "mono" }, clock: () => now, onFrame() {} });
+ink.send("lumilang/doc", LAMP);
+await itsPaper.frame(1000);
+for (const card of mates) card.link.send("lumilang/doc", LAMP.replace('"lamp"', '"after"'));
+for (const card of mates) await card.frame(33);
+check(instances === 1 && alike(mates, lone), `an e-paper panel has another instance than a colour one (${instances})`);
+itsPaper.close();
+shut(mates);
+
+mates = await trio();
+const LIFTS = LAMP.replace('"lamp"', '"lifts"');
+mates[0].link.send("lumilang/doc", LIFTS);
+mates[0].panel.touch(90, 20, true);
+await mates[0].frame(33);
+await mates[0].frame(33);
+liftTraps = true;
+mates[0].panel.close();
+liftTraps = false;
+instances = 0;
+const [held] = await page(true, 1);
+held.link.send("lumilang/doc", LIFTS);
+await held.frame(1000);
+for (const card of mates.slice(1)) { card.panel.redraw(); await card.frame(1000); }
+check(instances === 2 && alike(mates.slice(1), lone.slice(1)), `a document that stops the engine as its finger goes up is kept apart from then on (${instances})`);
+shut([held, ...mates.slice(1)]);
+
+mates = await trio();
+mates[0].link.send("lumilang/doc", LAMP.replace('"lamp"', '"TRAPS HERE too"'));
+await mates[0].frame(33).catch(() => null);
+const moving = mates[1].frame(1000);
+mates[1].link.send("lumilang/doc", "");
+check(await moving === null && mates[1].panel.tree().length === 0, "a document cleared while its panel gets a new place leaves no nodes of another");
+shut(mates);
+
+const { open, redraw } = Contexts.prototype;
+let opened = 0;
+Contexts.prototype.open = function () { opened += 1; return open.call(this); };
+const [twice] = await page(true, 1);
+await Promise.all([twice.frame(1000), twice.frame(16), twice.frame(16)]);
+check(opened === 1 && same(twice, lone[0]), `frames asked for together take one place (${opened})`);
+Contexts.prototype.open = open;
+shut([twice]);
+
+mates = await trio();
+const TREED = LAMP.replace('"lamp"', '"treed"'), { select } = Contexts.prototype;
+mates[0].link.send("lumilang/doc", TREED);
+await mates[0].frame(33);
+Contexts.prototype.select = () => { throw new WebAssembly.RuntimeError("unreachable"); };   // the instance stops while the nodes are read
+const nodes = mates[0].panel.tree();
+Contexts.prototype.select = select;
+instances = 0;
+for (const card of mates.slice(1)) { card.panel.redraw(); await card.frame(1000); }
+await mates[0].frame(1000);
+const [reread] = await page(true, 1);
+reread.link.send("lumilang/doc", TREED);
+await reread.frame(1000);
+for (const card of mates.slice(1)) { card.panel.redraw(); await card.frame(16); }
+check(nodes.length === 0 && instances === 3 && alike(mates.slice(1), lone.slice(1)), `a document that stops the engine while its nodes are read is kept apart from then on (${instances})`);
+shut([reread, ...mates]);
+
+const late = fakeTransport();
+let arm = false;
+const lateTheme = await startPanel({ module, transport: late, id: "lateTheme", display: GLASSES[0], clock: () => now, onFrame() {},
+    onOutput() { if (arm) { arm = false; late.send("lumilang/theme", THEME); } } });
+late.send("lumilang/doc", LAMP);
+await lateTheme.frame(1000);
+arm = true;
+await lateTheme.frame(33);
+const lost = late.take("lumilang/report").map((m) => JSON.parse(m.text)).filter((r) => r.what === "theme");
+for (let i = 0; i < 3; i++) await lateTheme.frame(33);
+check(!lost.length && late.take("lumilang/theme").length === 1, `a theme that comes by a callback during a frame is taken in the next (${JSON.stringify(lost)})`);
+lateTheme.close();
+
+mates = await trio();
+instances = 0;
+Contexts.prototype.redraw = () => { throw new WebAssembly.RuntimeError("unreachable"); };
+mates[0].link.send("lumilang/doc", LAMP.replace('"lamp"', '"stops"'));
+mates[0].panel.redraw();
+const broke = await mates[0].frame(16).then(() => false, () => true);
+Contexts.prototype.redraw = redraw;
+for (const card of mates.slice(1)) await card.frame(1000);
+check(broke && instances === 1 && alike(mates.slice(1), lone.slice(1)), `an engine that stops while asked for a whole picture is left by all (${instances})`);
+shut([...mates, ...lone]);
+WebAssembly.instantiate = real;
 
 check(boardWill === "offline" && t.will?.leaf === "status" && t.will.payload === boardWill && t.will.qos === 1 && t.will.retain,
     `the transport holds the board's will (${JSON.stringify(t.will)})`);
