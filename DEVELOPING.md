@@ -21,10 +21,10 @@ On Ubuntu 24.04 or a similar Linux (x86-64):
 ```sh
 sudo apt update && sudo apt install -y git python3 python3-yaml build-essential
 git clone --filter=blob:none https://github.com/lumilang/lumilang-firmware.git && cd lumilang-firmware
-git submodule update --init --depth 1 lumilang-engine lumilang-tools lumilang-interfaces
+git submodule update --init --depth 1 lumilang-engine lumilang-tools lumilang-interfaces boards
 ```
 
-Name the three submodules as shown: they are all these builds need. The commands below fetch the libraries they build with
+Name the four submodules as shown: they are all these builds need (boards holds the board files the panel headers come from). The commands below fetch the libraries they build with
 into `~/.cache/fetchdep`, once.
 
 ## The panel on Linux

@@ -655,6 +655,10 @@ dependencies:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
     why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
+  submodule https://github.com/lumilang/lumilang-boards.git:
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/lumilang-boards.git
+    why: the board files and the reference catalogue the panel headers, the probe's I2C ranking and the install page are generated from (private)
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git

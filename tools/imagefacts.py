@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """imagefacts - what a built image is: its parts and partition table, its version and plugin set read out of the
-binary, its signature, and the update feed firmware.json. Moved unchanged out of mksite.py (R56); it imports only
-boardsite."""
+binary, its signature, and the update feed firmware.json. Moved unchanged out of mksite.py (R56); it imports
+boardsite, firstflash and ota_signature, never mksite."""
 import hashlib
 import json
 import os

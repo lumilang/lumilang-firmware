@@ -25,7 +25,7 @@ VALIDATE = ("doc", "theme", "schema", "bound", "reg", "ids", "cidog", "sub")
 SHARED = (".github/workflows/build.yml", ".github/workflows-src/", ".github/ci-requirements.txt", ".github/actions/",
           "tools/ci_changes.py", "tools/ci_reads.py", "tools/ci_classes.py", "package.json",
           "package-lock.json", "ruff.toml", ".gitmodules")
-FIRMWARE = ("panel/", "plugin/", "probe/", "boards/", "android/", "mcp/", "netscout/", "plugin-labs/",
+FIRMWARE = ("panel/", "plugin/", "probe/", "android/", "mcp/", "netscout/", "plugin-labs/",
             "benchmarks/memory-", "benchmarks/fixtures/", "tools/memhistory.py",
             "lumilang/engine/", "lumilang/include/", "lumilang/ports/")   # the engine every image links, ahead of LUMILANG
 LUMILANG = ("lumilang/", "tools/lumilang", "tools/websim/", "tools/wasmsim/", "docs/")
@@ -46,11 +46,12 @@ JOBS = {"prose": frozenset(), "register": frozenset(), "document": frozenset(),
         "submodule": frozenset(), "lumilang": frozenset({"os_e2e", "lvglcmp"}),
         "firmware": None, "tooling": None}
 # A pointer whose code a gated job runs (#3092).
-POINTER_JOBS = {"lumilang-tools": frozenset({"os_e2e", "lvglcmp"})}
+POINTER_JOBS = {"lumilang-tools": frozenset({"os_e2e", "lvglcmp"}), "boards": None}   # boards: as TABLE says
 # @req CI-52 - what a firmware build reads starts that build whatever its class: skipped, the change would reach flash unmeasured.
 BUILD_INPUTS = {"tools/lumilangpack/": frozenset({"panel"}),   # screenpack.py and plugc.py pack the screens into the image with it
                 "benchmarks/image-budget.json": frozenset({"panel"}),   # plugc.py refuses a set over its figures (PLG-109)
-                "lumilang-tools": frozenset({"panel", "probe"})}   # firmware_headers.py generates headers from its setup_fields.json
+                "lumilang-tools": frozenset({"panel", "probe"}),   # firmware_headers.py generates headers from its setup_fields.json
+                "boards": frozenset({"panel", "probe"})}   # boardgen and firmware_headers.py compile the board files into both
 # `host` runs the pattern suite, whose lumilang/libdoc.py reads node_modules/.bin/lumilanglib: a class that runs host runs npm.
 CLASS_GROUPS = {
     "prose": (), "register": ("reg", "ids"), "document": ("doc", "site", "npm", "reg"),
@@ -62,7 +63,8 @@ CLASS_GROUPS = {
 # lumilang-tools carries the probe golden records, so its pin runs the host group.
 POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"),
                   "lumilang-ha": ("reg",),
-                  "lumilang-interfaces": ("reg", "ids")}  # the shared register and the register tools
+                  "lumilang-interfaces": ("reg", "ids"),  # the shared register and the register tools
+                  "boards": CLASS_GROUPS["firmware"]}   # the board files: every firmware check reads them
 # A tooling path that only one check reads, or one more check reads.
 TOOLING_ONLY = (
     (GUIDE, ("host", "npm")),
@@ -224,6 +226,7 @@ def _cases():
         {"sub", "reg"}
     yield "the lumilang-tools pointer adds every check here that reads its packages", ["lumilang-tools"], "submodule", \
         {"sub", "host", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"}
+    yield "the boards pointer runs every firmware group", ["boards"], "submodule", {"sub", *CLASS_GROUPS["firmware"]}
     yield "two classes are the union", ["research/a.md", "requirements/CI-9.md"], "prose+register", {"reg", "ids"}
     for p in ("tools/ci_changes.py", ".github/workflows/build.yml", "weird.txt", "package.json"):
         yield "%s fails closed" % p, [p, "research/a.md"], "full", set(GROUPS)
@@ -241,8 +244,10 @@ def _jobs_problems():
             out.append("%s starts a gated job" % path)
     if apply_jobs(scope(["lumilang-tools"], subs=pointers), run, reads) != {**host, "panel": True}:
         out.append("a lumilang-tools pointer starts the panel build, which reads it, beside the host renderer and lvglcmp")
+    if not all(apply_jobs(scope(["boards"], subs=pointers | {"boards"}), run, reads)[job] for job in run):
+        out.append("a boards pointer starts every job TABLE gives the board files")
     for path in BUILD_INPUTS:
-        if not apply_jobs(scope([path + "x.py" if path.endswith("/") else path], subs=pointers), run, reads)["panel"]:
+        if not apply_jobs(scope([path + "x.py" if path.endswith("/") else path], subs=pointers | {"boards"}), run, reads)["panel"]:
             out.append("%s, which the image build reads, does not start it" % path)
     if apply_jobs(full("x"), run, lambda _p: frozenset()) != run:
         out.append("a full run starts what TABLE starts")
@@ -294,7 +299,7 @@ def _examples_problems():
 
 
 def selftest():
-    subs = {"lumilang-tools", "lumilang-ha"}
+    subs = {"lumilang-tools", "lumilang-ha", "boards"}
     bad = []
     for label, paths, cls, groups in _cases():
         sc = scope(paths, subs=subs)

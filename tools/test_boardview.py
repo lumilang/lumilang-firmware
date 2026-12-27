@@ -286,7 +286,7 @@ def check_bundle_is_generated_not_committed():
         check(first == boardview.bundle_text(boardview.build_bundle(root)), "the same sources give the same bytes")
         (root / "widget-one.yml").write_text(FILE.replace("flash_mb: 16", "flash_mb: 32"))
         check(first != boardview.bundle_text(boardview.build_bundle(root)), "a changed board file changes the bundle")
-    tracked = subprocess.run(["git", "ls-files", "--", "boards/board-data.json", "boards/reference/INDEX.md"], cwd=boardview.ROOT,
+    tracked = subprocess.run(["git", "ls-files", "--recurse-submodules", "--", "boards/board-data.json", "boards/reference/INDEX.md"], cwd=boardview.ROOT,
                              capture_output=True, text=True, check=True).stdout.split()
     check(tracked == [], f"generated files are in git: {tracked}")
     written = Path(tempfile.mkdtemp()) / "out.json"

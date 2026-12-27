@@ -56,7 +56,7 @@
   },
   ".github/workflows/build.yml::436de3d918": {
    "file": ".github/workflows/build.yml",
-   "line": 5794,
+   "line": 5796,
    "lines": 24,
    "words": 234
   },
@@ -80,7 +80,7 @@
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 5441,
+   "line": 5443,
    "lines": 9,
    "words": 106
   },
@@ -92,13 +92,13 @@
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 5826,
+   "line": 5828,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 5744,
+   "line": 5746,
    "lines": 15,
    "words": 137
   },
@@ -116,7 +116,7 @@
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 5723,
+   "line": 5725,
    "lines": 20,
    "words": 213
   },
@@ -134,7 +134,7 @@
   },
   ".github/workflows/build.yml::beba5bf6ae": {
    "file": ".github/workflows/build.yml",
-   "line": 5320,
+   "line": 5322,
    "lines": 41,
    "words": 426
   },
@@ -173,36 +173,6 @@
    "line": 1,
    "lines": 40,
    "words": 438
-  },
-  "boards/dis08070h.yml::ae892e2ccf": {
-   "file": "boards/dis08070h.yml",
-   "line": 1,
-   "lines": 36,
-   "words": 352
-  },
-  "boards/dlc35010r.yml::215ae43d26": {
-   "file": "boards/dlc35010r.yml",
-   "line": 14,
-   "lines": 7,
-   "words": 102
-  },
-  "boards/dlc35010r.yml::34ff2490b9": {
-   "file": "boards/dlc35010r.yml",
-   "line": 74,
-   "lines": 9,
-   "words": 113
-  },
-  "boards/dlc35010r.yml::72fe8451b7": {
-   "file": "boards/dlc35010r.yml",
-   "line": 35,
-   "lines": 16,
-   "words": 165
-  },
-  "boards/dlc35010r.yml::97762f73b1": {
-   "file": "boards/dlc35010r.yml",
-   "line": 111,
-   "lines": 16,
-   "words": 200
   },
   "panel/components/plug/include/plug.h::1d57617467": {
    "file": "panel/components/plug/include/plug.h",
@@ -1304,13 +1274,13 @@
   },
   "plugin/caps/cap_control/include/cap_control.h::5d97c88e6d": {
    "file": "plugin/caps/cap_control/include/cap_control.h",
-   "line": 178,
+   "line": 179,
    "lines": 20,
    "words": 224
   },
   "plugin/caps/cap_control/include/cap_control.h::5eaef7758e": {
    "file": "plugin/caps/cap_control/include/cap_control.h",
-   "line": 217,
+   "line": 218,
    "lines": 20,
    "words": 214
   },
@@ -1322,7 +1292,7 @@
   },
   "plugin/caps/cap_control/include/cap_control.h::fc82ff766e": {
    "file": "plugin/caps/cap_control/include/cap_control.h",
-   "line": 207,
+   "line": 208,
    "lines": 8,
    "words": 105
   },
@@ -1742,7 +1712,7 @@
   },
   "plugin/host/harness.py::026648b26e": {
    "file": "plugin/host/harness.py",
-   "line": 983,
+   "line": 984,
    "lines": 16,
    "words": 133
   },
@@ -1766,19 +1736,19 @@
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1786,
+   "line": 1787,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::f3091573d2": {
    "file": "plugin/host/harness.py",
-   "line": 1768,
+   "line": 1769,
    "lines": 15,
    "words": 172
   },
   "plugin/host/harness.py::f4a17cadca": {
    "file": "plugin/host/harness.py",
-   "line": 2205,
+   "line": 2206,
    "lines": 9,
    "words": 112
   },
@@ -3062,6 +3032,6 @@
   }
  },
  "gate_words": 100,
- "measured": 3448,
+ "measured": 3404,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

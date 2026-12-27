@@ -33,12 +33,16 @@ def generated_not_committed(manifest, directory):
     def git(*words):
         return subprocess.run(["git", *words], cwd=hwsupport.ROOT, capture_output=True, text=True)
     name = str(hwsupport.MANIFEST.relative_to(hwsupport.ROOT))
-    check(git("ls-files", "--", name).stdout.strip() == "", f"{name} is committed")
-    check(git("check-ignore", "-q", "--", name).returncode == 0, f"{name} is not git-ignored")
+    # boards/ is a submodule: ask the repository that holds the file
+    check((hwsupport.MANIFEST.parent / ".git").exists(), f"{hwsupport.MANIFEST.parent} is not checked out (git submodule update --init)")
+    held = subprocess.run(["git", "ls-files", "--", hwsupport.MANIFEST.name], cwd=hwsupport.MANIFEST.parent, capture_output=True, text=True)
+    ignored = subprocess.run(["git", "check-ignore", "-q", "--", hwsupport.MANIFEST.name], cwd=hwsupport.MANIFEST.parent)
+    check(held.returncode == 0 and held.stdout.strip() == "", f"{name} is committed")
+    check(ignored.returncode == 0, f"{name} is not git-ignored")
     target = Path(directory) / "manifest.json"
     done = subprocess.run([sys.executable, str(Path(hwsupport.__file__)), "generate", str(target)], capture_output=True, text=True)
     check(done.returncode == 0 and target.read_text() == hwsupport.text_of(manifest), f"hwsupport.py generate differs from build(): {done.stderr[-200:]}")
-    readers = [path for path in git("grep", "-l", "--fixed-strings", name, "--", "tools", ".github", "boards", "plugin", "panel", "lumilang").stdout.split()
+    readers = [path for path in git("grep", "--recurse-submodules", "-l", "--fixed-strings", name, "--", "tools", ".github", "boards", "plugin", "panel", "lumilang").stdout.split()
                if path not in ("tools/hwsupport.py", "tools/test_hwsupport.py")]
     check(readers == [], f"{readers} read {name}; they call hwsupport.build() instead")
 

@@ -35,7 +35,7 @@ PREFIX, DIGITS = "probe-", 12
 # record, and the probe job's own build steps. Directories end in `/`.
 INPUTS = (
     "probe/CMakeLists.txt", "probe/sdkconfig.defaults", "probe/sdkconfig.defaults.esp32s3", "probe/sdkconfig.defaults.esp32p4", "probe/sdkconfig.esp32p4-rev3",
-    "probe/main/", "components/board_fp/", "components/board_io/", "boards/",
+    "probe/main/", "components/board_fp/", "components/board_io/", "boards",
     "tools/firmware_headers.cmake", "tools/firmware_headers.py", "tools/setupfields.py", "tools/i2c_priors.py",
     "tools/boardview.py", "tools/derived_cache.py", "tools/ccache_namespace.cmake", "tools/fetchdep.cmake", "tools/fetchdep.py",
     "tools/ppaworkaround.py", "tools/probe_version.py", "tools/quiet_secrets.cmake",

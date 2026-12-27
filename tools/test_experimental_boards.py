@@ -500,7 +500,7 @@ def test_every_generated_board_gives_a_line_the_page_sends():
     offered, _ = generator.plan(SUPPORT, ROOT)
     files = generator.board_files(offered)
     check("there are experimental boards", len(files) > 20, len(files))
-    tracked = subprocess.run(["git", "ls-files", "--", "boards/experimental"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    tracked = subprocess.run(["git", "ls-files", "--recurse-submodules", "--", "boards/experimental"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     check("no generated board file is in git (CI-42)", tracked == [], tracked)
     hand = {path.stem for path in (ROOT / "boards").glob("*.yml")}
     ids = []

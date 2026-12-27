@@ -61,7 +61,7 @@ class Files(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(i2c_priors.main(["write", "--out", directory]), 0)
             self.assertEqual((Path(directory) / i2c_priors.PRIORS.name).read_text(), i2c_priors.priors_text(i2c_priors.load_buses()))
-        tracked = subprocess.run(["git", "ls-files", "--", str(i2c_priors.PRIORS)], cwd=i2c_priors.ROOT, capture_output=True, text=True, check=True).stdout
+        tracked = subprocess.run(["git", "ls-files", "--recurse-submodules", "--", str(i2c_priors.PRIORS)], cwd=i2c_priors.ROOT, capture_output=True, text=True, check=True).stdout
         self.assertEqual(tracked, "")
 
     def test_the_list_is_sixteen_distinct_valid_addresses(self):
