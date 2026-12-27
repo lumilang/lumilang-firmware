@@ -35,7 +35,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "test"))
 import qemu_ota_https as bench  # noqa: E402  - the signed bench, its throwaway keys and image stamping
-from qemu_ota_https import Board, KEPT, RUNNING_NUMBER, check, mksite, stamped  # noqa: E402
+from qemu_ota_https import Board, KEPT, RUNNING_NUMBER, check, imagefacts, stamped  # noqa: E402
 
 MQTT_PORT = int(os.environ.get("OTA_OFFER_MQTT_PORT", "18830"))
 STORE_PORT = int(os.environ.get("OTA_OFFER_STORE_PORT", "8072"))
@@ -88,7 +88,7 @@ def bundle(folder, image, version, key):
     shutil.copy2(image, folder / "panel-ota-esp32s3.bin")
     body = json.dumps({"version": version, "url": "panel-ota-esp32s3.bin", "target": "esp32s3", "notes": "bench"},
                       separators=(",", ":")) + "\n"
-    (folder / "firmware.json").write_text(body + f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(body.encode(), key)}\n")
+    (folder / "firmware.json").write_text(body + f"{imagefacts.SIGNATURE_LINE}{imagefacts.sign_bytes(body.encode(), key)}\n")
     pins = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest(),
                    "size": (folder / name).stat().st_size} for name in ("firmware.json", "panel-ota-esp32s3.bin")}
     (folder / "bundle.json").write_text(json.dumps({"origin": "bench", "version": version, "files": pins}))

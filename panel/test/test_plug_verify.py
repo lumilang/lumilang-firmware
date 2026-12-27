@@ -32,7 +32,7 @@ for folder in ("plugin/host", "plugin", "tools"):
     sys.path.insert(0, str(ROOT / folder))
 
 import harness  # noqa: E402  - for CC only
-import mksite  # noqa: E402
+import imagefacts  # noqa: E402
 import ota_signature  # noqa: E402
 import mkstore  # noqa: E402
 import plugc  # noqa: E402
@@ -167,15 +167,15 @@ def write_fixture(directory):
              f'#define ROW_SHA256 "{row["sha256"]}"\n#define ROW_SHA256_OTHER "{"0" * 64}"\n'
              f'#define ROW_SHA256_UPPERCASE "{row["sha256"].upper()}"\n')
     text += source_string_array("ROW_TARGETS", row["targets"]) + source_string_array("ROW_REQUIRES", row["requires"])
-    # @req OTA-2 - the manifest as tools/mksite.py signs it: the JSON line, then `sig <hex>` over every byte before it.
+    # @req OTA-2 - the manifest as tools/imagefacts.py signs it: the JSON line, then `sig <hex>` over every byte before it.
     body = '{"version":"0.1.2+aa.bb","url":"panel.bin","target":"esp32s3"}\n'
-    line = lambda pem, signed: f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(signed.encode(), pem)}\n"
+    line = lambda pem, signed: f"{imagefacts.SIGNATURE_LINE}{imagefacts.sign_bytes(signed.encode(), pem)}\n"
     manifests = {"MANIFEST_BODY": body, "MANIFEST_RELEASE": body + line(release, body), "MANIFEST_DEV": body + line(dev, body),
                  "MANIFEST_UNSIGNED": body}
     manifests["MANIFEST_CHANGED"] = manifests["MANIFEST_RELEASE"].replace("0.1.2", "0.1.3")
     manifests["MANIFEST_TRAILING"] = manifests["MANIFEST_RELEASE"] + "\n"
     manifests["MANIFEST_RELABELLED"] = manifests["MANIFEST_RELEASE"].replace("\nsig ", "\nsix ")
-    manifests["MANIFEST_UPPERCASE"] = body + mksite.SIGNATURE_LINE + mksite.sign_bytes(body.encode(), release).upper() + "\n"
+    manifests["MANIFEST_UPPERCASE"] = body + imagefacts.SIGNATURE_LINE + imagefacts.sign_bytes(body.encode(), release).upper() + "\n"
     manifests["MANIFEST_JOINED"] = body.rstrip("\n") + line(release, body.rstrip("\n"))
     text += "".join(f"#define {name} {json.dumps(value)}\n" for name, value in manifests.items())
     (directory / "fixture.h").write_text(text)
@@ -200,9 +200,9 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 def release_image(pem):
     """The last sector of an image `pem` signed: a signature block holding its key, as espsecure lays it out."""
-    block = bytearray(mksite.SIG_SECTOR)
+    block = bytearray(imagefacts.SIG_SECTOR)
     block[0] = 0xE7
-    block[mksite.KEY_AT:mksite.KEY_AT + mksite.KEY_LEN] = ota_signature.key_block(ota_signature.pem_modulus(pem), 65537)
+    block[imagefacts.KEY_AT:imagefacts.KEY_AT + imagefacts.KEY_LEN] = ota_signature.key_block(ota_signature.pem_modulus(pem), 65537)
     return bytes(block)
 
 
@@ -214,7 +214,7 @@ def check_lab_build_embeds_the_manifest_signer(directory, release, dev):
             {"key": "dev", "digest": ota_signature.pem_key_digest(dev), "url": "dev.bin"}]
     body = json.dumps({"version": "0.1.2+aa.bb", "url": "release.bin", "target": "esp32s3", "images": rows}) + "\n"
     for name, pem in (("good.json", release), ("forged.json", dev)):
-        (directory / name).write_text(body + f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(body.encode(), pem)}\n")
+        (directory / name).write_text(body + f"{imagefacts.SIGNATURE_LINE}{imagefacts.sign_bytes(body.encode(), pem)}\n")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *arguments: Quiet(*arguments, directory=str(directory)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{server.server_address[1]}/"

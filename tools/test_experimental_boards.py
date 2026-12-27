@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import experimental_boards as generator  # noqa: E402
 import hwsupport  # noqa: E402
-import mksite  # noqa: E402
+import boardsite  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
 import store  # noqa: E402
 
@@ -94,7 +94,7 @@ def planned(entries):
 
 
 def line_of(record):
-    return mksite.board_setup(mksite.read_board_text(generator.render(record)), unverified_ok=True)
+    return boardsite.board_setup(boardsite.read_board_text(generator.render(record)), unverified_ok=True)
 
 
 QSPI_PINS = {"sck": 47, "io0": 21, "io1": 48, "io2": 40, "io3": 39, "cs": 45}
@@ -392,7 +392,7 @@ def test_the_flash_a_source_states_is_written_with_that_source():
     offered, _ = planned([entry("stated", "https://example.org/a", module={"flash_mb": 8}, pins=on(1)),
                           entry("named", "https://example.org/b", aliases=["ESP32-S3-WROOM-1-N16R8"], pins=on(2)),
                           entry("silent", "https://example.org/c", pins=on(4))])
-    mcu = {ident: mksite.read_board_text(generator.render(record))["mcu"] for ident, record in offered.items()}
+    mcu = {ident: boardsite.read_board_text(generator.render(record))["mcu"] for ident, record in offered.items()}
     check("a stated flash is written with the corpus as its source",
           mcu["stated"].get("flash_mb") == 8 and mcu["stated"].get("flash_source") == "corpus module.flash_mb", mcu["stated"])
     check("a part number gives 16 MB", mcu["named"].get("flash_mb") == 16 and "part number" in mcu["named"].get("flash_source", ""), mcu["named"])
@@ -505,8 +505,8 @@ def test_every_generated_board_gives_a_line_the_page_sends():
     hand = {path.stem for path in (ROOT / "boards").glob("*.yml")}
     ids = []
     for name, text in files:
-        board = mksite.read_board_text(text)
-        line = mksite.board_setup(board, unverified_ok=True)
+        board = boardsite.read_board_text(text)
+        line = boardsite.board_setup(board, unverified_ok=True)
         ids.append(board["id"])
         ok = line and line.startswith("id=" + board["id"] + " ") and len(line.encode()) <= 511 and len(board["id"]) <= 31
         check(f"{name}: a line of at most 511 bytes under a 31-character id", ok, line)
@@ -528,11 +528,11 @@ def test_display_facts_reach_the_file_the_catalogue_and_the_listing():
                           entry("bare", "https://example.org/b", aliases=["ACME2432"])])
     record = offered["with_facts"]
     text = generator.render(record)
-    board = mksite.read_board_text(text)
+    board = boardsite.read_board_text(text)
     check("the diagonal and its source sit at the top of the file, the rest in the panel", board["diagonal_inch"] == 2.4
           and board["diagonal_inch_source"] == "name" and board["panel"]["tech"] == "tft" and board["panel"]["shape_source"] == "computed", text)
     check("a derived shape is not in the setup line", "shape=" not in line_of(record), line_of(record))
-    entry_listed = mksite.pick_entry(board)
+    entry_listed = boardsite.pick_entry(board)
     check("the listing carries inch, shape, tech and how each was reached", (entry_listed["inch"], entry_listed["tech"]) == (2.4, "tft")
           and entry_listed["factsSource"] == {"inch": "name", "shape": "computed", "tech": "spec"}, entry_listed)
     twin, _ = planned([entry("bare", "https://github.com/lovyan03/LovyanGFX/blob/x/all.hpp", aliases=["ACME2432"]),

@@ -67,6 +67,10 @@ DECLARED = {
     # Its long strings are the pages it writes; these are the files it opens.
     "tools/mksite.py": ("plugin/targets.json", "plugin/plugins/mqtt-link/include/mqtt_link_keep.h",
                         "boards/*.yml", "tools/deps/*.json"),
+    "tools/boardsite.py": ("plugin/targets.json", "plugin/plugins/mqtt-link/include/mqtt_link_keep.h",
+                        "boards/*.yml", "tools/deps/*.json"),
+    "tools/imagefacts.py": ("plugin/targets.json", "plugin/plugins/mqtt-link/include/mqtt_link_keep.h",
+                        "boards/*.yml", "tools/deps/*.json"),
 }
 
 # Files a suite only scans as text (test_boundaries.py counts board ids in it): their imports and path strings are not reads.

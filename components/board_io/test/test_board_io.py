@@ -890,7 +890,7 @@ def check_expander(program):
     check(sorted([kind for _, kind in layouts] + bare) == sorted(drivers), f"register layouts {layouts} and the unswitched {bare} against the drivers {drivers}")
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
-    import mksite
+    import boardsite
     import boardnvs
     # The Waveshare ESP32-S3-Touch-LCD-4.3's wiring (Espressif's board header): TP_RST IO1, LCD_RST IO3, BL IO2, INT 4.
     board = {"id": "expander-fixture", "mcu": {"chip": "ESP32-S3"},
@@ -900,14 +900,14 @@ def check_expander(program):
     check(boardgen.expander_of(board) == ("CH422G", 0x24, 8, 9, [2, 3, -1, 1, -1, -1, -1], 0b1010),
           f"both resets are active low by default; boardgen reads {boardgen.expander_of(board)}")
     flat_touch = {"sda": 8, "scl": 9, "int": 4, "rst": "none", "controller": "GT911", "addr": "0x5D"}   # mksite flattens
-    line = mksite.expander_setup(board, flat_touch)
+    line = boardsite.expander_setup(board, flat_touch)
     check(line == ["exp=CH422G", "expa=36", "expbus=8,9", "expio=2,3,-1,1,-1,-1,-1", "explow=10", "tirq=4", "tadr=93"],
           f"mksite writes {line}")
     check(boardnvs.gt911_rows(board["touch"], board["touch"]["pins"], board) == [("tirq", "i32", 4), ("tadr", "i32", 0x5D)],
           "boardnvs carries a GT911's INT beside an expander touch reset")
     high = dict(board, io_expander=dict(board["io_expander"], active_high=["touch_reset"], active_low=["backlight"]))
     check(boardgen.expander_of(high)[5] == 0b0011, f"active_high and active_low turn a role: {boardgen.expander_of(high)}")
-    check(mksite.expander_setup(high, flat_touch)[4] == "explow=3", "mksite applies the same rule")
+    check(boardsite.expander_setup(high, flat_touch)[4] == "explow=3", "mksite applies the same rule")
     for bad in ({"active_low": ["lcd_reset"], "active_high": ["lcd_reset"]}, {"active_low": ["reset"]}):
         try:
             boardgen.expander_of(dict(board, io_expander=dict(board["io_expander"], **bad)))
@@ -918,24 +918,24 @@ def check_expander(program):
 
 def check_wall_panel_line():
     """HW-1: no board is compiled in, so the Waveshare 7B's page line carries its link, its SDIO pins and its mounting."""
-    import mksite
-    line = mksite.board_setup(mksite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"), unverified_ok=True) or ""
+    import boardsite
+    line = boardsite.board_setup(boardsite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"), unverified_ok=True) or ""
     words = ("bus=dsi", "dsi=2,1000,3,2500", "sdio=18,19,14,15,16,17,54", "rotm=180")
     check(all(f" {word} " in f" {line} " for word in words), f"the Waveshare 7B has a setup line: {line}")
 
 
 def check_new_board_files():
-    """HW-67, HW-88, HW-89: the Tab5's and the Smart 86 Box's files, read alike by boardnvs (NVS) and mksite."""
+    """HW-67, HW-88, HW-89: the Tab5's and the Smart 86 Box's files, read alike by boardnvs (NVS) and boardsite."""
     sys.path.insert(0, str(ROOT / "tools"))
     import boardnvs
-    import mksite
+    import boardsite
     tab5_path, box_path = ROOT / "boards" / "m5stack-tab5.yml", ROOT / "boards" / "waveshare-esp32-s3-smart-86-box.yml"
     nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(tab5_path.read_text()))}
     check((nvs["exp"], nvs["expa"], nvs["x1"], nvs["x3"], nvs["exup"], nvs["exhold"], nvs["chg"]) == ("PI4IOE5V6408", 0x43, 4, 5, 2, "0x44:0:1,0x44:3:1", "0x44:5:0,0x44:7:1"),
           f"boardnvs: the Tab5's expander, its pull-up release, the 0x44 holds and its charger switches, got {nvs}")
     check([nvs[f"sdio{line}"] for line in range(7)] == [12, 13, 11, 10, 9, 8, 15] and nvs["bus"] == 4 and nvs["dmbps"] == 1000,
           f"boardnvs: the Tab5's SDIO pins and DSI link, got {nvs}")
-    line = mksite.board_setup(mksite.read_board(tab5_path), unverified_ok=True) or ""
+    line = boardsite.board_setup(boardsite.read_board(tab5_path), unverified_ok=True) or ""
     for word in ("bus=dsi", "dsi=2,1000,3,2500", "rgb=70000000,2,40,40,2,8,220,0", "exp=PI4IOE5V6408", "expa=67",
                  "expio=-1,4,-1,5,-1,-1,-1", "expup=2", "exhold=0x44:0:1,0x44:3:1", "chg=0x44:5:0,0x44:7:1", "sdio=12,13,11,10,9,8,15", "tctrl=ST7123"):
         check(f" {word}" in f" {line} ", f"mksite: the Tab5's line lacks {word}: {line}")
@@ -943,7 +943,7 @@ def check_new_board_files():
     box_nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(box_path.read_text()))}
     check([box_nvs[f"x{role}"] for role in range(7)] == [-1, 7, -1, 5, 0, 2, 1] and box_nvs["ics"] == -1 and box_nvs["bl_low"] == 1,
           f"boardnvs: the Smart 86 Box's expander roles and init bus, got {box_nvs}")
-    box_line = mksite.board_setup(mksite.read_board(box_path), unverified_ok=True) or ""
+    box_line = boardsite.board_setup(boardsite.read_board(box_path), unverified_ok=True) or ""
     check(" expio=-1,7,-1,5,0,2,1 " in f" {box_line} " and " ispi=" not in box_line and " bl_low=1 " in f" {box_line} ",
           f"mksite: the Smart 86 Box's line carries its init bus as expander roles: {box_line}")
 
@@ -1061,11 +1061,11 @@ def check_power():
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
     import boardnvs
-    import mksite
-    board = mksite.read_board_text("id: power-fixture\npower_enable:\n  - {gpio: 15, level: high}\n  - {gpio: 16, level: low}\n")
+    import boardsite
+    board = boardsite.read_board_text("id: power-fixture\npower_enable:\n  - {gpio: 15, level: high}\n  - {gpio: 16, level: low}\n")
     check(boardgen.power_enable_text(board) == "15:1,16:0", f"the small reader and boardgen read {board}")
     fixture = (ROOT / "boards" / "dlc35010r.yml").read_text() + "\npower_enable:\n  - {gpio: 17, level: high}\n"
-    line = mksite.board_setup(mksite.read_board_text(fixture), unverified_ok=True) or ""
+    line = boardsite.board_setup(boardsite.read_board_text(fixture), unverified_ok=True) or ""
     check(line.endswith(" pwr=17:1"), f"mksite ends the line with pwr=: {line}")
     rows = boardnvs.rows(dict(boardgen.yaml.safe_load(fixture)))
     check(("pwr", "string", "17:1") in rows, "boardnvs writes the NVS row pwr")

@@ -266,7 +266,7 @@ def spi_data(entry, shown, data):
     shown["miso"] = -1 if int_pin(pins.get("miso")) is None else pins["miso"]
     busy = int_pin(pins.get("busy"))
     if busy is not None and busy >= 0:
-        shown["busy"] = busy   # an e-paper's: without it the page leaves the board out (mksite.busy_missing)
+        shown["busy"] = busy   # an e-paper's: without it the page leaves the board out (boardsite.busy_missing)
     return ((shown, None), None) if data is None else (None, "an SPI entry carrying a data bus is ambiguous")
 
 
@@ -691,8 +691,8 @@ def flash_of(entry):
     if int_pin(stated) and stated > 0:
         return stated, "corpus module.flash_mb"
     sys.path.insert(0, str(ROOT / "tools"))
-    import mksite
-    found = mksite.part_flash_mb(" ".join(str(name) for name in [entry["id"], entry.get("board"), *(entry.get("aliases") or [])]))
+    import boardsite
+    found = boardsite.part_flash_mb(" ".join(str(name) for name in [entry["id"], entry.get("board"), *(entry.get("aliases") or [])]))
     return (found, "part number in the names") if found else (None, None)
 
 
@@ -1106,21 +1106,21 @@ def catalogue(support=None, root=ROOT):
     """The importable artifact: every board the catalogue yields, offered or left out, with its setup line, source and status."""
     sys.path.insert(0, str(ROOT / "tools"))
     import hwsupport
-    import mksite
+    import boardsite
     support = support or hwsupport.support()
     offered, left_out = plan(support, root)
     boards = []
     for ident, record in sorted(offered.items()):
-        board = mksite.read_board_text(render(record))
+        board = boardsite.read_board_text(render(record))
         result = support.result_of(board)
-        borrowed, drivers = result["verdict"] == "borrowed", mksite.experimental_drivers(result)
+        borrowed, drivers = result["verdict"] == "borrowed", boardsite.experimental_drivers(result)
         boards.append({"id": ident, "catalogue_id": record["catalogue_id"], "name": record["name"], "maker": record["vendor"],
                        "chip": record["chip"], "image_class": image_class_of(record), "experimental_drivers": drivers,   # @req HW-274: its -exp image
                        "bus": record["bus"], "controller": record["controller"],
                        "width": record["width"], "height": record["height"], **fact_columns(record["facts"]), "status": "experimental", "confirmations": 0, "borrowed": borrowed,
                        "source": record["sources"][0] if record["sources"] else None, "sources": record["sources"],
                        "also_listed_as": sorted(record.get("also_listed_as", [])), "disagrees": record.get("disagrees", []),
-                       "setup": mksite.board_setup(board, unverified_ok=True)})
+                       "setup": boardsite.board_setup(board, unverified_ok=True)})
     return {"format": "board-catalogue", "v": 1, "origin": "boards/reference/esp32-display-pinmaps.yaml",
             "boards": boards, "left_out": left_out}
 
@@ -1179,10 +1179,10 @@ def lines(root=ROOT):
     """One "<chip key>[+psram]\\t<setup line>" per experimental board, +psram where the chip's PSRAM bus is held (an S3
     with octal PSRAM, HW-94); a board the page cannot make a line of is an error."""
     sys.path.insert(0, str(ROOT / "tools"))
-    import mksite
+    import boardsite
     for name, text in board_files(plan(None, root)[0]):
-        board = mksite.read_board_text(text)
-        line = mksite.board_setup(board, unverified_ok=True)
+        board = boardsite.read_board_text(text)
+        line = boardsite.board_setup(board, unverified_ok=True)
         if not line:
             raise SystemExit(f"{name}: no setup line")
         held = board["mcu"]["chip"] == "ESP32-S3" and board["mcu"].get("psram_mode") == "oct"

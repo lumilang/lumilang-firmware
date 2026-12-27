@@ -345,7 +345,7 @@ def check_outputs_text():
     """A discrete RGB LED with its three GPIOs and its active level becomes `out=`; a level nobody stated is never guessed. @req HW-172"""
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
-    import mksite
+    import boardsite
     led = {"kind": "rgb", "r": 4, "g": 16, "b": 17}
     check(boardgen.outputs_text({"leds": [{**led, "active": "low"}]}) == "rgb:4:16:17:0", "boardgen: an active-low LED should be rgb:4:16:17:0")
     check(boardgen.outputs_text({"leds": [{**led, "active": "high"}]}) == "rgb:4:16:17:1", "boardgen: an active-high LED should end in level 1")
@@ -371,10 +371,10 @@ def check_outputs_text():
             check(False, f"boardgen: {what} should be refused")
         except SystemExit:
             pass
-    board = mksite.read_board_text("id: x\nrelays:\n  - {gpio: 40, variants: [Y1, Y3]}\n  - {gpio: 2, active: high}\n")
-    check(mksite.output_setup(board) == ["out=relay:2:1"], f"mksite: the small reader should keep a variant list whole, got {mksite.output_setup(board)}")
-    board = mksite.read_board_text("id: x\nleds:   # @req HW-172\n  - {kind: rgb, r: 4, g: 16, b: 17, active: low}\n")
-    check(mksite.output_setup(board) == ["out=rgb:4:16:17:0"], f"mksite: the small reader should carry leds into out=, got {mksite.output_setup(board)}")
+    board = boardsite.read_board_text("id: x\nrelays:\n  - {gpio: 40, variants: [Y1, Y3]}\n  - {gpio: 2, active: high}\n")
+    check(boardsite.output_setup(board) == ["out=relay:2:1"], f"mksite: the small reader should keep a variant list whole, got {boardsite.output_setup(board)}")
+    board = boardsite.read_board_text("id: x\nleds:   # @req HW-172\n  - {kind: rgb, r: 4, g: 16, b: 17, active: low}\n")
+    check(boardsite.output_setup(board) == ["out=rgb:4:16:17:0"], f"mksite: the small reader should carry leds into out=, got {boardsite.output_setup(board)}")
     check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")
     check_output_driver_images()
 
@@ -384,7 +384,7 @@ def check_parts_text():
     is refused, an unknown charging sign is 0, and the small reader of the page's line agrees. @req HW-172 @req PWR-8 @req DEV-43"""
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
-    import mksite
+    import boardsite
     monitor = {"name": "power_monitor", "part": "INA226", "bus": "touch", "addr": "0x41", "driver": "ina226", "shunt_micro_ohms": 5000, "charging": "positive", "cells": 2}
     check(boardgen.parts_text({"peripherals": [monitor]}) == "ina226:touch:0x41:-:5000:1:2", "boardgen: an INA226 charging positive should be ina226:touch:0x41:-:5000:1:2")
     check(boardgen.parts_text({"peripherals": [{**monitor, "charging": "negative", "int": 7}]}) == "ina226:touch:0x41:7:5000:-1:2", "boardgen: a negative sign and an interrupt")
@@ -417,10 +417,10 @@ def check_parts_text():
             check(False, f"boardgen: {what} should be refused")
         except SystemExit:
             pass
-    board = mksite.read_board(ROOT / "boards/m5stack-tab5.yml")
-    check(mksite.part_setup(board) == ["part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:-1:2"], f"mksite: the Tab5's line should carry its clock and INA226, got {mksite.part_setup(board)}")
-    board = mksite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
-    check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
+    board = boardsite.read_board(ROOT / "boards/m5stack-tab5.yml")
+    check(boardsite.part_setup(board) == ["part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:-1:2"], f"mksite: the Tab5's line should carry its clock and INA226, got {boardsite.part_setup(board)}")
+    board = boardsite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
+    check(boardsite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {boardsite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
     check_epd_parallel_boards()
     check_coprocessor_link_images()
@@ -806,12 +806,12 @@ def check_light_fields():
 def check_coprocessor_link_line():
     """A board file's COBS UART co-processor reaches the NVS fields and the page's line as colink=tx,rx, and another framing or
     rate is refused. @req DEV-70"""
-    import mksite
+    import boardsite
     link = {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20}
     check(boardnvs.board_fields({"id": "x", "coprocessor": link})["colink"] == [19, 20], "boardnvs: a uart co-processor's tx and rx should reach colink")
     check(boardnvs.board_fields({"id": "x"})["colink"] is None, "boardnvs: a board without a co-processor states no colink")
-    check(mksite.coprocessor_setup({"id": "x", "coprocessor": link}) == ["colink=19,20"], "mksite: the page's line should carry colink=19,20")
-    check(mksite.coprocessor_setup({"id": "x", "coprocessor": {**link, "baud": 9600}}) == [], "mksite: another rate puts no colink on the line")
+    check(boardsite.coprocessor_setup({"id": "x", "coprocessor": link}) == ["colink=19,20"], "mksite: the page's line should carry colink=19,20")
+    check(boardsite.coprocessor_setup({"id": "x", "coprocessor": {**link, "baud": 9600}}) == [], "mksite: another rate puts no colink on the line")
     for wrong in ({"baud": 9600}, {"framing": "slip"}, {"rx": None}):
         try:
             boardgen.coprocessor_link_pins({"id": "x", "coprocessor": {**link, **wrong}})
@@ -824,7 +824,7 @@ def check_backlight_pwm():
     """A board file's backlight PWM is a rate board_io takes, has its source on the same line, sits on a GPIO backlight of its own,
     and reaches the NVS image and the page's line as blhz; a board that states none carries none. @req HW-180"""
     sys.path.insert(0, str(ROOT / "tools"))
-    import mksite
+    import boardsite
     header = (ROOT / "components" / "board_io" / "include" / "board_io_backlight.h").read_text()
     low, high = (int(re.search(rf"#define BOARD_IO_BACKLIGHT_RATE_{end} (\d+)", header)[1]) for end in ("MIN", "MAX"))
     stating = []
@@ -843,7 +843,7 @@ def check_backlight_pwm():
         check(type((panel.get("pins") or {}).get("backlight")) is int, f"{path.name}: backlight_pwm_hz needs a GPIO backlight of its own")
         check(not (board.get("io_expander") or {}).get("backlight"), f"{path.name}: an expander's backlight only switches")
         check(nvs.get("blhz") == rate, f"boardnvs: {path.name} should store blhz {rate}, got {nvs.get('blhz')}")
-        line = mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or ""
+        line = boardsite.board_setup(boardsite.read_board_text(text), unverified_ok=True) or ""
         check(f" blhz={rate}" in line, f"mksite: {path.name}'s page line should carry blhz={rate}")
     check(stating == ["esp32-4848s040c", "m5stack-tab5", "waveshare-esp32-s3-smart-86-box", "waveshare-p4-7b"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
 
@@ -854,7 +854,7 @@ def check_rotation_shown():
     mounting's `rotm`; a board that states none stores `rot` as it stores `rotm`; the fleet lays a document out on the shown screen."""
     sys.path.insert(0, str(ROOT / "tools"))
     import fleetboards
-    import mksite
+    import boardsite
     stating = []
     for path in sorted((ROOT / "boards").glob("*.yml")):
         text = path.read_text()
@@ -864,7 +864,7 @@ def check_rotation_shown():
             continue
         nvs = {key: value for key, _, value in boardnvs.rows(board)}
         _, mount, shown = boardgen.rotation_of(panel)
-        line = " " + (mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or "") + " "
+        line = " " + (boardsite.board_setup(boardsite.read_board_text(text), unverified_ok=True) or "") + " "
         check(nvs["rotm"] == mount, f"boardnvs: {path.name} should store rotm {mount}, got {nvs['rotm']}")
         if shown is None:
             check(nvs["rot"] == mount and " rot=" not in line, f"{path.name} states no shown rotation and should store and send none: rot {nvs['rot']}")
@@ -929,7 +929,7 @@ def check_touch_clock():
     """A board file's touch.freq_hz is an I2C clock the schema's `thz` takes, has its source on the same line, sits on an
     I2C touch bus, and reaches the NVS image and the page's line as thz; a board that states none carries none. @req HW-64"""
     sys.path.insert(0, str(ROOT / "tools"))
-    import mksite
+    import boardsite
     low, high = boardnvs.board_setup.SETUP_FIELDS["thz"]["range"]
     stating = []
     for path in sorted((ROOT / "boards").glob("*.yml")):
@@ -937,7 +937,7 @@ def check_touch_clock():
         board = yaml.safe_load(text) or {}
         touch = board.get("touch") or {}
         nvs = {key: value for key, _, value in boardnvs.rows(board)} if (board.get("panel") or {}).get("interface") else {}
-        line = mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or ""
+        line = boardsite.board_setup(boardsite.read_board_text(text), unverified_ok=True) or ""
         if "freq_hz" not in touch:
             check(nvs.get("thz", 0) == 0, f"boardnvs: {path.name} states no touch clock and should store none, got {nvs.get('thz')}")
             check(" thz=" not in line, f"mksite: {path.name} states no touch clock, but its page line carries thz")
@@ -1192,8 +1192,8 @@ def check_nvs_from_schema():
         check(False, "boardnvs: a key the schema lacks should be refused")
     except SystemExit as refusal:
         check("bogus" in str(refusal), f"boardnvs: the refusal should name the key, got {refusal}")
-    import mksite
-    page = mksite.nvsimage_source()
+    import boardsite
+    page = boardsite.nvsimage_source()
     check("require(" not in page and '"key":"sdio"' in page, "the page's nvsimage.js should carry the schema rows, not require them")
 
 
@@ -1269,14 +1269,14 @@ def check_keys_line():
     """@req HW-42: the page's small reader and boardgen read `keys:` alike, and the line carries them in role order."""
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
-    import mksite
+    import boardsite
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text()) or {}
         if not b.get("id"):
             continue
         gpios = boardgen.key_gpios(b)
         want = [f"keys={','.join(map(str, gpios))}"] if gpios else []
-        check(mksite.keys_field(mksite.read_board(path)) == want, f"{path.name}: the setup line's keys are {want} in boardgen, not on the page")
+        check(boardsite.keys_field(boardsite.read_board(path)) == want, f"{path.name}: the setup line's keys are {want} in boardgen, not on the page")
     check(boardgen.key_gpios(yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text())) == [45, 0], "nm-epd-420: keys are USER 45, BOOT 0")
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("nm-epd-420.yml", "m5dial.yml")])
     check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}},' in header and "m5dial" not in header,

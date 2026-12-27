@@ -47,7 +47,7 @@ from qemu_python import Panel  # noqa: E402  - the QEMU esp32s3 console harness
 from test_blend_pie import sh  # noqa: E402
 import plugc  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
-import mksite  # noqa: E402  - signs a manifest as CI publishes it
+import imagefacts  # noqa: E402  - signs a manifest as CI publishes it
 import ota_signature  # noqa: E402
 import releasecheck  # noqa: E402  - refuses a broker in the release build
 
@@ -120,7 +120,7 @@ def manifest_body(manifest):
     body = json.dumps(manifest, separators=(",", ":")) + "\n"
     key = {None: Origin.key, "unsigned": None, "another key": Origin.other, "changed": Origin.key}[Origin.fault]
     if key:
-        body += f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(body.encode(), key)}\n"
+        body += f"{imagefacts.SIGNATURE_LINE}{imagefacts.sign_bytes(body.encode(), key)}\n"
     if Origin.fault == "changed":
         body = body.replace('{"version"', '{ "version"', 1)
     return body.encode()
@@ -355,7 +355,7 @@ def lab_confirms(work, fresh):
     marker.write_bytes(b"\0" * 4096)
     sign(marker, keys["release"])
     Origin.key, Origin.fault = release, None
-    Origin.rows = [{"key": "release", "digest": mksite.image_key(marker.read_bytes()), "url": marker.name},
+    Origin.rows = [{"key": "release", "digest": imagefacts.image_key(marker.read_bytes()), "url": marker.name},
                    {"key": "dev", "digest": ota_signature.pem_key_digest(dev), "url": marker.name}]
     Origin.offer = (marker, "0.0.0")
     lab_build = ROOT / "panel" / "sets" / "esp32s3" / LAB_SET
@@ -414,7 +414,7 @@ def release_takes_next(work, fresh):
     shutil.rmtree(firmware, ignore_errors=True)
     firmware.mkdir(parents=True)
     _, next_version = stamped(work / "release.bin", firmware / "panel-ota-esp32s3.bin", f"{stem}.r2", RUNNING_NUMBER + 1, None)
-    mksite.ota_manifest(firmware)                 # the manifest exactly as the install page's build writes it
+    imagefacts.ota_manifest(firmware)                 # the manifest exactly as the install page's build writes it
     Origin.offer, Origin.gets = None, {}
     # The bench starts its watch only for a named channel (bench_connection_start), so ota/url names the image's own default: this proves
     # the served path and the image's default string, not the default being read with nothing stored (that branch is manifest_url's).

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The panel's fingerprint never touches a pin its board configuration uses (HW-37).
 
-For every board file, the setup line the flashing page sends (tools/mksite.py
+For every board file, the setup line the flashing page sends (tools/boardsite.py
 board_setup) and the board's holds go through panel_fp_owned() and the shared
 collector with a recording HAL: every claimed pin must come out O (or R where
 the chip reserves it) and the HAL must never have been called on it. And the
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import boardgen  # noqa: E402
 import firmware_headers  # noqa: E402
-import mksite  # noqa: E402
+import boardsite  # noqa: E402
 
 FP = ROOT / "components" / "board_fp"
 
@@ -58,10 +58,10 @@ def board_lines(fails):
     """(id, chip, setup line, holds) for every board file in play."""
     boards = []
     for f in sorted((ROOT / "boards").glob("*.yml")):
-        b = mksite.read_board(f)
+        b = boardsite.read_board(f)
         if not b.get("id"):
             continue   # inert: not in play
-        setup = mksite.board_setup(b, unverified_ok=True) or dsi_setup(b)
+        setup = boardsite.board_setup(b, unverified_ok=True) or dsi_setup(b)
         if setup:
             boards.append((b["id"], b["mcu"]["chip"], setup, holds_of(b)))
         else:

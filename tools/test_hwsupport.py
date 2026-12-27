@@ -396,7 +396,7 @@ def held_level_roles(manifest, support):
 def untried_options_take_the_experimental_image(support):
     """HW-207, HW-236, HW-274: a UC8179 board stating four greys and an SSD1683 glass wider than one controller drives are marked and
     offered only the experimental images; the same boards without either are not. No catalogue board states greys yet, so a copy does."""
-    import mksite
+    import boardsite
     catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
     part = [{"path": "firmware/x/panel.bin", "offset": 0}]
     builds = [{"chipFamily": "ESP32-S3", "parts": part}, {"chipFamily": "ESP32-S3", "parts": part, "experimental": True}]
@@ -408,16 +408,16 @@ def untried_options_take_the_experimental_image(support):
                               (narrow, narrow, []), (cascade, narrow, ["controller:SSD1683 cascade"])):
         result, stated = support.result_of_entry(entry), f"{entry['id']} {entry['panel']['width']} wide, greys {entry['panel'].get('grey_levels')}"
         check(result["experimental"] == want and result["verdict"] == support.result_of_entry(base)["verdict"], f"{stated}: {result}")
-        marked, drivers = mksite.with_untried_drivers({"id": entry["id"], "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, result)
-        check(mksite.pick_build(marked, builds) == builds[1 if want else 0], f"{stated}: offered {drivers}")
+        marked, drivers = boardsite.with_untried_drivers({"id": entry["id"], "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, result)
+        check(boardsite.pick_build(marked, builds) == builds[1 if want else 0], f"{stated}: offered {drivers}")
     for driver in ("UC8179 four greys", "SSD1683 cascade"):
-        check(mksite.untried_facts([driver])["comparedWith"] > 0, f"the {driver} row counts no comparison")
+        check(boardsite.untried_facts([driver])["comparedWith"] > 0, f"the {driver} row counts no comparison")
 
 
 def untried_expanders_take_the_experimental_image(support):
     """HW-274: a board whose expander only the experimental images drive is marked so and offered only those images; the same
     board with a proven expander is not. The Waveshare 3.5 copy stands in: no corpus board with such an expander reaches a line yet."""
-    import mksite
+    import boardsite
     catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
     names = sorted(driver_table.experimental_names())
     part = [{"path": "firmware/x/panel.bin", "offset": 0}]
@@ -428,12 +428,12 @@ def untried_expanders_take_the_experimental_image(support):
         result = support.result_of_entry(board)
         check(any(name in chip.lower() for name in names), f"{chip} is not in experimental_drivers.yml")
         check(result["verdict"] == "supported" and result["experimental"] == [f"expander:{chip}"], f"{chip}: not an experimental expander node: {result}")
-        marked, drivers = mksite.with_untried_drivers({"id": board["id"], "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, result)
-        check(drivers == [chip] and mksite.pick_build(marked, builds) == builds[1], f"{chip}: the board is not offered the experimental image: {drivers}")
-        check(mksite.untried_facts(drivers)["comparedWith"] > 0, f"{chip}: its row counts no comparison")
+        marked, drivers = boardsite.with_untried_drivers({"id": board["id"], "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, result)
+        check(drivers == [chip] and boardsite.pick_build(marked, builds) == builds[1], f"{chip}: the board is not offered the experimental image: {drivers}")
+        check(boardsite.untried_facts(drivers)["comparedWith"] > 0, f"{chip}: its row counts no comparison")
     proven = support.result_of_entry(catalogue["waveshare_esp32_s3_touch_lcd_35"])
-    marked, drivers = mksite.with_untried_drivers({"id": "x", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, proven)
-    check(proven["experimental"] == [] and mksite.pick_build(marked, builds) == builds[0], f"a proven expander is marked untried: {proven}")
+    marked, drivers = boardsite.with_untried_drivers({"id": "x", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, proven)
+    check(proven["experimental"] == [] and boardsite.pick_build(marked, builds) == builds[0], f"a proven expander is marked untried: {proven}")
 
 
 def wake_targets_from_pinned_files():

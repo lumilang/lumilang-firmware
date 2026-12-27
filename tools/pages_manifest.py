@@ -9,8 +9,8 @@
     python3 tools/pages_manifest.py channels OLD NEW   the store channels OLD serves and NEW does not build, with their images, into NEW
 
 A manifest is one JSON line, then a `sig` line when signed (OTA-2); every reader here takes the leading
-JSON value. The pages job runs on main only, so on a pull request that changes this file, mksite.py or
-mkstore.py, tools/test_mksite.py runs these readers on a manifest mksite.py signed with a throwaway key (#3093).
+JSON value. The pages job runs on main only, so on a pull request that changes this file, imagefacts.py or
+mkstore.py, tools/test_mksite.py runs these readers on a manifest imagefacts.py signed with a throwaway key (#3093).
 """
 import json
 import shutil
@@ -19,7 +19,7 @@ import tarfile
 from pathlib import Path
 
 import mklib
-import mksite
+import imagefacts
 
 ROOT = Path(__file__).resolve().parent.parent
 # esp_app_desc_t sits at 0x20 in an app image (24-byte image header plus one 8-byte segment header); `version` is 32 bytes at +16.
@@ -34,7 +34,7 @@ def leading_json(text):
 def check(directory):
     """Refuses when an entry of firmware.json (the top level and every chip's, OTA-17) and its image name different
     versions: a panel compares the two each minute and would download that image forever. Shares no code with
-    mksite.py, which wrote both. @req OTA-3 @req PLG-5"""
+    imagefacts.py, which wrote both. @req OTA-3 @req PLG-5"""
     manifest = leading_json((directory / "firmware.json").read_text())
     for entry in [manifest, *manifest.get("chips", {}).values()]:
         image = (directory / entry["url"]).read_bytes()[VERSION_AT:VERSION_END].split(b"\0")[0].decode()
@@ -45,8 +45,8 @@ def check(directory):
 
 def set_id(image):
     """The set id composed into `image`, read out of the binary rather than repeated from the panel job."""
-    facts = mksite.image_facts(image)
-    mksite.refuse_uncomposed(facts)
+    facts = imagefacts.image_facts(image)
+    imagefacts.refuse_uncomposed(facts)
     return facts["set_id"]
 
 

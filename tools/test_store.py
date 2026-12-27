@@ -107,7 +107,7 @@ def publish(images, require=None, follows=None):
         channels = {}
         for f in (out / mkstore.SLUG / "sets").glob("*/firmware.json") \
                 if (out / mkstore.SLUG / "sets").exists() else []:
-            channels[f.parent.name] = mkstore.mksite.manifest_json(f.read_text())
+            channels[f.parent.name] = mkstore.imagefacts.manifest_json(f.read_text())
         if follows is not None and (out / mkstore.SLUG / "catalogue.json").exists():
             for entry in json.loads((out / mkstore.SLUG / "catalogue.json").read_text())["sets"]:
                 if entry.get("follow"):

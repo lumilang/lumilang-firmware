@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import boardgen  # noqa: E402
 import boardnvs  # noqa: E402
 import firmware_headers  # noqa: E402
-import mksite  # noqa: E402
+import boardsite  # noqa: E402
 import test_boards  # noqa: E402
 
 CHIPS_C = [("ESP32", "PL_CHIP_ESP32", 0), ("ESP32", "PL_CHIP_ESP32", 2), ("ESP32", "PL_CHIP_ESP32", 4),
@@ -129,7 +129,7 @@ def check_tools(f, b, text):
             boardnvs.rows(b)
     except (SystemExit, Exception) as e:  # noqa: BLE001 - any refusal is the finding
         check(False, f"{f}: boardgen/boardnvs refuse it: {e}")
-    line = mksite.board_setup(mksite.read_board_text(text), unverified_ok=True)
+    line = boardsite.board_setup(boardsite.read_board_text(text), unverified_ok=True)
     check(line is not None and line.startswith(f"id={b['id']} ") and " sig=" in line,
           f"{f}: the page makes no setup line from it: {line!r}")
 

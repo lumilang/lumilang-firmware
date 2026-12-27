@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "test"))
 import qemu_ota_https as bench  # noqa: E402  - the signed bench, its throwaway keys and image stamping
-from qemu_ota_https import Board, ORIGIN, KEPT, ROLLED, RUNNING_NUMBER, SIGNED_BUILD, check, mksite, stamped  # noqa: E402
+from qemu_ota_https import Board, ORIGIN, KEPT, ROLLED, RUNNING_NUMBER, SIGNED_BUILD, check, imagefacts, stamped  # noqa: E402
 from qemu_python import label_text  # noqa: E402
 
 DEV_MANIFEST = "firmware/firmware.json"
@@ -72,7 +72,7 @@ class Origin(http.server.SimpleHTTPRequestHandler):
         if digest:
             manifest["images"] = [{"digest": digest, "url": ORIGIN + image.name}]
         body = json.dumps(manifest, separators=(",", ":")) + "\n"
-        body += f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(body.encode(), Origin.key)}\n"
+        body += f"{imagefacts.SIGNATURE_LINE}{imagefacts.sign_bytes(body.encode(), Origin.key)}\n"
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -154,8 +154,8 @@ def switch(work, keys):
     Origin.key = keys["a"].read_text()
     running, foreign, own, foreign_stable = (image(work, stem, "c1", RUNNING_NUMBER, keys["a"]), image(work, stem, "c2", RUNNING_NUMBER + 1, keys["b"]),
                                              image(work, stem, "c3", RUNNING_NUMBER + 1, keys["a"]), image(work, stem, "c4", RUNNING_NUMBER + 2, keys["b"]))
-    foreign_digest = mksite.image_key(foreign[0].read_bytes())
-    check(foreign_digest is not None and foreign_digest != mksite.image_key(own[0].read_bytes()), "the two throwaway keys sign two different images")
+    foreign_digest = imagefacts.image_key(foreign[0].read_bytes())
+    check(foreign_digest is not None and foreign_digest != imagefacts.image_key(own[0].read_bytes()), "the two throwaway keys sign two different images")
     flash = bench.flash_image(work, running[0], SIGNED_BUILD, CHANNEL_SEEDED)
     Origin.manifests = {DEV_MANIFEST: (*foreign, None), stable: None}
     board = Watched(flash, psram=False)

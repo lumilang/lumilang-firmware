@@ -1698,6 +1698,19 @@ def test_a_marketed_size_changes_no_setup_line():
 
 
 
+def test_the_three_modules_import_one_way():
+    """boardsite <- imagefacts <- mksite: board reading imports no image or page code, image facts no page code, so each can
+    move to where it belongs (R56). A tool that imports one of the upper ones counts as that one."""
+    import ast
+    upper = {"boardsite": {"imagefacts", "mksite", "hwsupport", "experimental_boards", "boardpages"},
+             "imagefacts": {"mksite", "hwsupport", "experimental_boards", "boardpages"}}
+    for name, banned in upper.items():
+        tree = ast.parse((Path(__file__).resolve().parent / f"{name}.py").read_text())
+        imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+        check(f"{name}.py imports nothing above it", not imported & banned, sorted(imported & banned))
+
+
 def main():
     share = tempfile.TemporaryDirectory()   # the tree-only half of each mksite.py run, made once (derived_cache.shared, CI-42)
     os.environ.setdefault("TREE_SHARE", share.name)
@@ -1745,7 +1758,7 @@ def main():
                test_the_pages_run_only_the_sites_own_scripts, test_a_page_without_its_charset_line_is_not_published_without_policy,
                test_a_changed_third_party_file_is_not_published,
                test_a_marketed_size_changes_no_setup_line, test_a_diagonal_stated_in_inch_reaches_the_line,
-               test_a_round_board_is_as_dense_as_width_over_diameter):
+               test_a_round_board_is_as_dense_as_width_over_diameter, test_the_three_modules_import_one_way):
         print(f"{test.__name__}:")
         test()
     print()

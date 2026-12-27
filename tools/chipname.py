@@ -108,10 +108,10 @@ def problems_found(names, targets, catalogue, families, derivation, sources):
 
 
 def check():
-    import mksite
+    import boardsite
     names, problems = expected_names()
     targets = built_targets()
-    problems += problems_found(names, targets, catalogue_names(), mksite.CHIP_FAMILY,
+    problems += problems_found(names, targets, catalogue_names(), boardsite.CHIP_FAMILY,
                                DERIVATION.read_text(), firmware_sources())
     for problem in problems:
         print("  " + problem)

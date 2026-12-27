@@ -12,7 +12,7 @@ from boardgen import ROOT, is_inert
 
 # The known keys are the words the readers look a key up with, read from their source; PANEL_RECORDED holds the rest.
 
-PANEL_READERS = ("tools/boardgen.py", "tools/boardnvs.py", "tools/mksite.py", "tools/boardview.py",
+PANEL_READERS = ("tools/boardgen.py", "tools/boardnvs.py", "tools/mksite.py", "tools/boardsite.py", "tools/boardview.py",
                  "tools/harvest_boards/display_facts.py")
 PANEL_TEST_READERS = ("tools/test_boards.py", "components/board_io/test/test_board_io.py")   # their `.get("k")` only
 # Under `panel:`, by dotted path. A key that a reader comes to read is dropped here; a new one says why nothing reads it.
