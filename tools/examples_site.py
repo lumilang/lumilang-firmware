@@ -114,7 +114,11 @@ def left_out(blob):
 
 def topics_of(groups):
     """[(title, [directory])] of the website's pages in its order: what docs/src/groups.js says, a topic of the
-    Home Assistant page or the art page titled by its page, the text after a colon dropped."""
+    Home Assistant page or the art page titled by its page, the text after a colon dropped. The website lives in lumilang-web:
+    without its groups.js here every example goes to the one catch-all topic, and the build says so."""
+    if not Path(groups).is_file():
+        print(f"examples_site: no {groups} (the website is lumilang-web's): every example is listed under {OTHER_TOPIC!r}")
+        return []
     done = subprocess.run(["node", "--input-type=module", "-e",
                            "import(process.argv[1]).then(m=>console.log(JSON.stringify(process.argv.slice(2).map(k=>m[k]))))",
                            Path(groups).resolve().as_uri(), *[page for page, _ in PAGES]], capture_output=True, text=True)
