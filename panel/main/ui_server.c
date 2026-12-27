@@ -266,6 +266,11 @@ bool ui_server_forget_asking(void)
     return s_forget_asking && ui_server_forgettable();
 }
 
+void ui_server_forget_drop(void)
+{
+    s_forget_asking = false;
+}
+
 /* Forget server asks first: it erases the login and restarts into a new join. */
 static bool forget_verb(const char *verb)
 {

@@ -35,7 +35,16 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, set_nav, nav_edge]
+      present: [set_tile_0, set_tile_2, nav_edge]
+
+  - name: reach-about
+    do: scroll_to
+    target: set_tile_5
+
+  - name: open-about
+    do: tap
+    target: set_tile_5
+    after_ms: 500
 
   - name: sheet-end
     do: scroll_to
@@ -63,7 +72,16 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, nav_edge]
+      present: [set_tile_0, nav_edge]
+
+  - name: reach-about-again
+    do: scroll_to
+    target: set_tile_5
+
+  - name: open-about-again
+    do: tap
+    target: set_tile_5
+    after_ms: 500
 
   - name: sheet-end-again
     do: scroll_to
@@ -73,10 +91,25 @@ steps:
       dispatched: []
 
   - name: tap-restart
-    # Last: the panel restarts, which ends this image. Before the sheet left the pill's room the tap went home.
+    # The key asks first: a restart is a tap no other tap takes back.
     do: tap
     target: set_restart
+    after_ms: 500
     expect:
       hit: set_restart
+      dispatched: [sys.page.restart]
+      present: [ask_yes, ask_no]
+      ota: {restarts: 0}
+
+  - name: reach-the-answer
+    do: scroll_to
+    target: ask_yes
+
+  - name: answer-restart
+    # Last: the panel restarts, which ends this image. Before the page left the pill's room the tap went home.
+    do: tap
+    target: ask_yes
+    expect:
+      hit: ask_yes
       dispatched: [sys.restart]
       ota: {restarts: 1}

@@ -29,7 +29,16 @@ steps:
     y: 2
     dy: 200
     expect:
-      present: [set_rot]
+      present: [set_tile_1]
+
+  - name: reach-display
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
 
   - name: reveal-the-field-before-90
     do: scroll_to

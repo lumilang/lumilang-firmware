@@ -28,23 +28,37 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_look]
+      present: [set_tile_1]
       theme: hearth-dark
 
+  - name: reach-display
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
+    expect:
+      present: [set_look, set_mode]
+
   - name: drag-to-the-theme
-    do: drag
-    x: 160
-    y: 210
-    dy: -208
+    do: scroll_to
+    target: set_look
     expect:
       absent: [set_dark, set_sun]
+
+  # The scroller settles a pixel after it is told where to stop, so the rows are read still from here on.
+  - name: settle
+    do: wait
+    ms: 300
 
   - name: open-the-looks
     do: tap
     target: set_look
     after_ms: 500
     expect:
-      unmoved: {set_look: drag-to-the-theme}
+      unmoved: {set_look: settle}
 
   - name: shot-looks
     do: shot
@@ -56,10 +70,12 @@ steps:
     expect:
       theme: lumen-dark
       text: {set_look: Lumen}
-      unmoved: {set_look: drag-to-the-theme}
+      unmoved: {set_look: settle}
 
   - name: shot-lumen
     do: shot
+    expect:
+      grounds: [sys_display_head, sys_display_body]
 
   - name: pick-light
     do: tap
@@ -69,10 +85,12 @@ steps:
     expect:
       hit: set_mode
       theme: lumen-light
-      unmoved: {set_mode: drag-to-the-theme}
+      unmoved: {set_mode: settle}
 
   - name: shot-light
     do: shot
+    expect:
+      grounds: [sys_display_head, sys_display_body]
 
   - name: pick-sun-before-any-sun-times
     do: tap
@@ -81,9 +99,9 @@ steps:
     after_ms: 500
     expect:
       present: [set_sun]
-      text: {set_sun: "no times from the server yet"}
+      text: {set_sun: "The server has sent no sun times yet."}
       theme: lumen-light
-      unmoved: {set_mode: drag-to-the-theme}
+      unmoved: {set_mode: settle}
 
   - name: pick-times
     do: tap
@@ -93,7 +111,7 @@ steps:
     expect:
       present: [set_dark, set_light_from]
       absent: [set_sun]
-      unmoved: {set_mode: drag-to-the-theme}
+      unmoved: {set_mode: settle}
 
   - name: reveal-the-times
     do: scroll_to
@@ -103,6 +121,7 @@ steps:
     # The bench clock reads 2019 and no server answered, so the mode on the glass stays light inside the dark span.
     do: shot
     expect:
+      grounds: [sys_display_head, sys_display_body]
       theme: lumen-light
 
   - name: pick-dark
@@ -117,6 +136,8 @@ steps:
 
   - name: shot-dark
     do: shot
+    expect:
+      grounds: [sys_display_head, sys_display_body]
 
   - name: reach-the-rotation
     do: scroll_to
@@ -140,13 +161,23 @@ steps:
       rotation: 180
       unmoved: {set_rot: reach-the-rotation}
 
-  - name: reach-the-display-row
+  - name: reach-the-screen-setup-row
     do: scroll_to
-    target: set_display
+    target: disp_row_1
+
+  - name: open-screen-setup
+    do: tap
+    target: disp_row_1
+    after_ms: 500
+
+  # Display test, Touch test, Picture and touch options: the bench offers the last of the three.
+  - name: reach-the-options-row
+    do: scroll_to
+    target: set_row_2
 
   - name: open-the-display-options
     do: tap
-    target: set_display
+    target: set_row_2
 
   - name: reach-a-flag
     do: scroll_to

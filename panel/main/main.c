@@ -263,6 +263,9 @@ static void apply_boot_prefs(void)
 {
     apply_nav();
     apply_fps_overlay();
+    char language[8];
+    panel_pref_language_load(language, sizeof language);
+    lumilang_set_keyboard_language(language);   /* @req UI-106 */
     panel_backlight_boot();   /* @req UI-120: the stored level is on before the first frame is */
 }
 

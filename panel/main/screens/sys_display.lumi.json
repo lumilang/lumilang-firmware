@@ -1,0 +1,600 @@
+{
+ "lumilang": 1,
+ "id": "sys_display",
+ "classes": {
+  "page": {
+   "background-color": "bg"
+  },
+  "h": {
+   "font": "title",
+   "color": "fg",
+   "when": {
+    "round": {
+     "font": "body"
+    }
+   }
+  },
+  "k": {
+   "font": "body",
+   "color": "fg"
+  },
+  "v": {
+   "font": "label",
+   "color": "muted"
+  },
+  "cap": {
+   "font": "label",
+   "color": "muted"
+  },
+  "ico": {
+   "font": "body",
+   "color": "muted"
+  },
+  "head": {
+   "width": "fill",
+   "height": "11mm",
+   "align": "center",
+   "gap": "2mm",
+   "padding": "1.5mm"
+  },
+  "key": {
+   "width": "9mm",
+   "height": "9mm",
+   "background-color": "surface-2",
+   "border-radius": "2mm",
+   "color": "fg"
+  },
+  "go": {
+   "background-color": "accent",
+   "border-radius": "2mm",
+   "color": "on-accent"
+  },
+  "row": {
+   "width": "fill",
+   "height": "9mm",
+   "background-color": "surface-1",
+   "border-radius": "2mm",
+   "color": "fg"
+  },
+  "sel": {
+   "border-color": "accent",
+   "border-width": "0.4mm"
+  },
+  "line": {
+   "width": "fill",
+   "height": "fill",
+   "align": "center",
+   "gap": "2mm",
+   "padding": "2mm"
+  },
+  "fact": {
+   "width": "fill",
+   "height": "7mm",
+   "align": "center",
+   "gap": "2mm"
+  },
+  "field": {
+   "width": "fill",
+   "align": "start",
+   "gap": "0.5mm"
+  },
+  "wide": {
+   "width": "fill",
+   "height": "9mm"
+  }
+ },
+ "root": {
+  "type": "col",
+  "width": "fill",
+  "height": "fill",
+  "class": "page",
+  "gap": 0,
+  "children": [
+   {
+    "type": "row",
+    "id": "sys_display_head",
+    "class": "head",
+    "when": {
+     "round": {
+      "height": "7mm",
+      "padding": "0.5mm"
+     }
+    },
+    "children": [
+     {
+      "type": "button",
+      "id": "sys_display_back",
+      "class": "key",
+      "text": "",
+      "hidden": "{!has(back)}",
+      "when": {
+       "round": {
+        "hidden": true
+       }
+      },
+      "on": {
+       "tap": {
+        "emit": "sys.page.back"
+       }
+      }
+     },
+     {
+      "type": "label",
+      "id": "sys_display_title",
+      "text": "{title}",
+      "class": "h",
+      "grow": 1,
+      "when": {
+       "round": {
+        "text-align": "center"
+       }
+      }
+     },
+     {
+      "type": "button",
+      "id": "sys_display_home",
+      "class": "key",
+      "text": "",
+      "hidden": "{has(back)}",
+      "when": {
+       "round": {
+        "hidden": true
+       }
+      },
+      "on": {
+       "tap": {
+        "emit": "sys.home"
+       }
+      }
+     },
+     {
+      "type": "button",
+      "id": "sys_display_close",
+      "class": [
+       "key",
+       "go"
+      ],
+      "text": "",
+      "hidden": "{has(back)}",
+      "when": {
+       "round": {
+        "hidden": true
+       }
+      },
+      "on": {
+       "tap": {
+        "emit": "sys.close"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "col",
+    "id": "sys_display_body",
+    "width": "fill",
+    "grow": 1,
+    "scroll": "y",
+    "gap": "2mm",
+    "padding": "1.5mm",
+    "when": {
+     "regular": {
+      "padding": "3mm"
+     },
+     "wide": {
+      "padding": "4mm"
+     }
+    },
+    "children": [
+     {
+      "type": "row",
+      "id": "disp_bright_row",
+      "hidden": "{!has(level)}",
+      "class": "row",
+      "height": "11mm",
+      "align": "center",
+      "gap": "2mm",
+      "padding": "2mm",
+      "when": {
+       "round": {
+        "height": "9mm"
+       }
+      },
+      "children": [
+       {
+        "type": "label",
+        "text": "",
+        "class": "ico",
+        "width": "5mm",
+        "text-align": "center",
+        "when": {
+         "round": {
+          "hidden": true
+         }
+        }
+       },
+       {
+        "type": "slider",
+        "id": "set_bright",
+        "grow": 1,
+        "height": "7mm",
+        "value": {
+         "$": "level"
+        },
+        "on": {
+         "change": {
+          "emit": "sys.brightness"
+         }
+        }
+       },
+       {
+        "type": "box",
+        "width": "3.5mm",
+        "height": "1mm"
+       }
+      ]
+     },
+     {
+      "type": "col",
+      "class": "field",
+      "hidden": "{!has(theme_mode)}",
+      "children": [
+       {
+        "type": "label",
+        "text": "Light or dark",
+        "class": "cap"
+       },
+       {
+        "type": "input",
+        "id": "set_mode",
+        "kind": "segmented",
+        "class": "wide",
+        "options": [
+         {
+          "value": "server",
+          "label": "Server"
+         },
+         {
+          "value": "light",
+          "label": "Light"
+         },
+         {
+          "value": "dark",
+          "label": "Dark"
+         },
+         {
+          "value": "sun",
+          "label": "Sun"
+         },
+         {
+          "value": "schedule",
+          "label": "Times"
+         }
+        ],
+        "value": {
+         "$": "theme_mode"
+        },
+        "on": {
+         "submit": "sys.theme_mode"
+        },
+        "when": {
+         "round": {
+          "height": "7mm"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "type": "row",
+      "class": "fact",
+      "hidden": "{!has(sun)}",
+      "children": [
+       {
+        "type": "label",
+        "id": "set_sun",
+        "text": "{sun}",
+        "class": "v",
+        "grow": 1,
+        "max-lines": 2
+       }
+      ]
+     },
+     {
+      "type": "row",
+      "width": "fill",
+      "gap": "2mm",
+      "hidden": "{!has(dark_from)}",
+      "children": [
+       {
+        "type": "col",
+        "class": "field",
+        "grow": 1,
+        "children": [
+         {
+          "type": "label",
+          "text": "Dark from",
+          "class": "cap"
+         },
+         {
+          "type": "input",
+          "id": "set_dark",
+          "kind": "text",
+          "class": "wide",
+          "max-length": 5,
+          "value": {
+           "$": "dark_from"
+          },
+          "on": {
+           "submit": "sys.dark_from"
+          }
+         }
+        ]
+       },
+       {
+        "type": "col",
+        "class": "field",
+        "grow": 1,
+        "children": [
+         {
+          "type": "label",
+          "text": "Light from",
+          "class": "cap"
+         },
+         {
+          "type": "input",
+          "id": "set_light_from",
+          "kind": "text",
+          "class": "wide",
+          "max-length": 5,
+          "value": {
+           "$": "light_from"
+          },
+          "on": {
+           "submit": "sys.light_from"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "col",
+      "class": "field",
+      "hidden": "{!has(look)}",
+      "children": [
+       {
+        "type": "label",
+        "text": "Theme",
+        "class": "cap"
+       },
+       {
+        "type": "input",
+        "id": "set_look",
+        "kind": "select",
+        "class": "wide",
+        "options": [
+         {
+          "value": "hearth",
+          "label": "Hearth"
+         },
+         {
+          "value": "instrument",
+          "label": "Instrument"
+         },
+         {
+          "value": "lumen",
+          "label": "Lumen"
+         },
+         {
+          "value": "enamel",
+          "label": "Enamel"
+         },
+         {
+          "value": "signal",
+          "label": "Signal"
+         },
+         {
+          "value": "lantern",
+          "label": "Lantern"
+         }
+        ],
+        "value": {
+         "$": "look"
+        },
+        "on": {
+         "submit": "sys.look"
+        },
+        "when": {
+         "round": {
+          "height": "7mm"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "type": "col",
+      "class": "field",
+      "hidden": "{!has(rotation)}",
+      "children": [
+       {
+        "type": "label",
+        "text": "Rotation",
+        "class": "cap"
+       },
+       {
+        "type": "input",
+        "id": "set_rot",
+        "kind": "segmented",
+        "class": "wide",
+        "options": [
+         "0",
+         "90",
+         "180",
+         "270"
+        ],
+        "value": {
+         "$": "rotation"
+        },
+        "on": {
+         "submit": "sys.rotate"
+        },
+        "when": {
+         "round": {
+          "height": "7mm"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "type": "col",
+      "class": "field",
+      "hidden": "{!has(sleep)}",
+      "children": [
+       {
+        "type": "label",
+        "text": "Sleep",
+        "class": "cap"
+       },
+       {
+        "type": "input",
+        "id": "set_sleep",
+        "kind": "select",
+        "class": "wide",
+        "options": [
+         {
+          "value": "off",
+          "label": "Off"
+         },
+         {
+          "value": "deep",
+          "label": "Deep sleep"
+         }
+        ],
+        "value": {
+         "$": "sleep"
+        },
+        "on": {
+         "submit": "sys.sleep"
+        },
+        "when": {
+         "round": {
+          "height": "7mm"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "type": "col",
+      "class": "field",
+      "hidden": "{!has(checkin)}",
+      "children": [
+       {
+        "type": "label",
+        "text": "Check in every",
+        "class": "cap"
+       },
+       {
+        "type": "input",
+        "id": "set_checkin",
+        "kind": "select",
+        "class": "wide",
+        "options": [
+         "5 min",
+         "15 min",
+         "1 hour",
+         "4 hours"
+        ],
+        "value": {
+         "$": "checkin"
+        },
+        "on": {
+         "submit": "sys.checkin"
+        },
+        "when": {
+         "round": {
+          "height": "7mm"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "type": "col",
+      "id": "disp_rows",
+      "width": "fill",
+      "gap": "2mm",
+      "hidden": "{rows_n == 0}",
+      "each": {
+       "$": "rows",
+       "limit": 12
+      },
+      "children": [
+       {
+        "type": "button",
+        "id": "disp_row",
+        "class": [
+         "row",
+         "{.sel == 1 ? 'sel' : ''}",
+         "{.go == 1 ? 'go' : ''}"
+        ],
+        "when": {
+         "round": {
+          "height": "7mm"
+         }
+        },
+        "on": {
+         "tap": {
+          "emit": {
+           "$": ".verb"
+          }
+         }
+        },
+        "children": [
+         {
+          "type": "row",
+          "class": "line",
+          "children": [
+           {
+            "type": "label",
+            "id": "disp_rowk",
+            "text": "{.name}",
+            "class": "k",
+            "grow": 1
+           },
+           {
+            "type": "label",
+            "id": "disp_rowv",
+            "text": "{.value}",
+            "class": "v"
+           },
+           {
+            "type": "label",
+            "text": "{.sign}",
+            "class": "ico"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "box",
+      "id": "sys_display_bar",
+      "height": "{bar}"
+     },
+     {
+      "type": "box",
+      "id": "sys_display_pill",
+      "hidden": "{pill == 0}",
+      "height": "$NAVBAR_TARGET_MM"
+     }
+    ]
+   }
+  ]
+ }
+}

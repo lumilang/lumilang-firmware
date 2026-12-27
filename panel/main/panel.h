@@ -316,6 +316,9 @@ esp_err_t panel_pref_timeout_store(int dim_s, int off_s);
  * as the two pairs above: a re-probe must not take a person's choice with
  * it. Off when nothing is stored, which is also the shipped default.
  * @req UI-33 */
+/* @req UI-106. Which letters the panel's own keyboard types: an IETF tag the engine knows, "en" where none is stored. */
+void      panel_pref_language_load(char *out, size_t n);
+esp_err_t panel_pref_language_store(const char *tag);
 void      panel_pref_fps_load(bool *out);
 esp_err_t panel_pref_fps_store(bool on);
 
@@ -723,6 +726,7 @@ bool  ui_server_available(void);
 bool  ui_server_forgettable(void);
 void  ui_server_service(void);         /* each pass of the UI loop: a finished pairing leaves the glass by itself */
 bool  ui_server_forget_asking(void);   /* Forget server was tapped: Settings shows its confirm */
+void  ui_server_forget_drop(void);     /* the question is left: nothing is forgotten */
 bool  ui_server_verb(const char *verb, const char *text);   /* sys.server and its children, a typed address in `text` */
 /* Handles the `sys.` verbs the picker emits, and returns whether the verb was
  * one of them - the same shape as ui_settings_event() below, and chained
@@ -738,7 +742,9 @@ bool  ui_wifi_event(const char *verb);
 void ui_settings_show(void);
 void ui_settings_hide(void);
 bool ui_settings_visible(void);
-/* Handles a `sys.` verb from its own sheet. Returns whether it was one. */
+/* One page back, the top page's way out being the system's: false when the top page is up, so back closes the sheet. */
+bool ui_settings_back(void);
+/* Handles a `sys.` verb from its own page. Returns whether it was one. */
 bool ui_settings_event(const char *verb);
 /* The rotation field's pick, as text with its verb: true when taken (applied on the next LVGL pass). @req UI-115 */
 #define SETTINGS_VERB_ROTATE "sys.rotate"

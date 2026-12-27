@@ -4,7 +4,7 @@
 #     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-channel.yml --out /tmp/settings-channel
 #
 # `serves: {<channel>: same | other-app}` makes that channel's manifest name this image, or another application's.
-# `unmoved: {set_title: open-the-sheet}`: an ask or a note is at the sheet's top, so the sheet is shown from there.
+# `unmoved: {sys_settings_title: reach-the-row}`: the Updates page does not scroll under the reader while a channel answers.
 
 scenario: settings-channel
 title: A switch of update channel is stored only once the channel names an image for this panel
@@ -36,16 +36,25 @@ steps:
     dy: 150
     expect:
       open: launcher
-      resident: [set_channel]
+      resident: [set_tile_4]
+
+  - name: reach-updates
+    do: scroll_to
+    target: set_tile_4
+
+  - name: open-updates
+    do: tap
+    target: set_tile_4
+    after_ms: 500
 
   - name: reach-the-row
     # Nothing stored: the manifest compiled in as the default is the development one.
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      present: [set_channel]
-      absent: [set_channeln, set_channelc]
-      text: {set_channelv: Development}
+      present: [set_row_1]
+      absent: [ask_why]
+      text: {set_rowv_1: Development}
       channel: ""
 
   - name: production-does-not-answer
@@ -75,135 +84,134 @@ steps:
   - name: production-finds-nothing
     # One tap, no confirm: the safe direction. Its manifest names another application, so nothing is stored.
     do: tap
-    target: set_channel
+    target: set_row_1
     serves: {stable: other-app}
     after_ms: 3000
     expect:
       dispatched: [sys.channel]
-      present: [set_channeln]
-      text: {set_channeln: nothing published for this panel}
-      unmoved: {set_title: open-the-sheet}
+      present: [set_note]
+      text: {set_note: nothing published for this panel}
+      unmoved: {sys_settings_title: reach-the-row}
       channel: ""
       ota: {installs: 0, restarts: 0}
 
   - name: reach-the-row-again
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Development}
+      text: {set_rowv_1: Development}
 
   - name: production-found
     do: tap
-    target: set_channel
+    target: set_row_1
     serves: {stable: same}
     after_ms: 3000
     expect:
-      unmoved: {set_channel: reach-the-row-again}
+      unmoved: {set_row_1: reach-the-row-again}
       dispatched: [sys.channel]
-      absent: [set_channeln, set_channelc]
+      absent: [ask_why]
       channel: stable
       ota: {installs: 0, restarts: 0}
 
   - name: reach-the-row-for-the-confirm
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Production}
+      text: {set_rowv_1: Production}
 
   - name: development-asks-first
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
-      unmoved: {set_title: open-the-sheet}
+      unmoved: {sys_settings_title: reach-the-row}
       dispatched: [sys.channel]
-      resident: [set_channelc, set_channelb, set_channel_go, set_channel_no]
+      resident: [ask_why, ask_yes, ask_no]
       text:
-        set_channelc: Development firmware is unreviewed and can restart this panel.
-        set_channelb: The developer's broker can update it and reads its log, which names your Wi-Fi network.
-        set_channeld: A failed start returns the previous firmware. Going back keeps it until a release is newer; an older one needs USB.
+        ask_q: Switch to Development firmware?
+        ask_yes: Switch to Development
       channel: stable
 
   - name: reach-the-buttons
     do: scroll_to
-    target: set_channel_no
+    target: ask_no
     expect:
-      present: [set_channel_go, set_channel_no]
+      present: [ask_yes, ask_no]
 
   - name: cancel-keeps-production
     do: tap
-    target: set_channel_no
+    target: ask_no
     expect:
-      unmoved: {set_title: open-the-sheet}
+      unmoved: {sys_settings_title: reach-the-row}
       dispatched: [sys.channel_cancel]
-      absent: [set_channelc, set_channelb, set_channel_go]
+      absent: [ask_why, ask_why, ask_yes]
       channel: stable
 
   - name: ask-again
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Production}
+      text: {set_rowv_1: Production}
 
   - name: ask-again-tap
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
       dispatched: [sys.channel]
-      resident: [set_channel_go]
+      resident: [ask_yes]
 
   - name: reach-the-confirm
     do: scroll_to
-    target: set_channel_go
+    target: ask_yes
     expect:
-      present: [set_channel_go, set_channel_no]
+      present: [ask_yes, ask_no]
 
   - name: development-finds-nothing
     # Confirmed, but the development manifest names no image for this panel: the old channel stays and says why.
     do: tap
-    target: set_channel_go
+    target: ask_yes
     serves: {dev: other-app}
     after_ms: 3000
     expect:
       dispatched: [sys.channel_dev]
-      absent: [set_channelc]
-      present: [set_channeln]
-      text: {set_channeln: nothing published for this panel}
-      unmoved: {set_title: open-the-sheet}
+      absent: [ask_why]
+      present: [set_note]
+      text: {set_note: nothing published for this panel}
+      unmoved: {sys_settings_title: reach-the-row}
       channel: stable
       ota: {installs: 0, restarts: 0}
 
   - name: reach-the-row-once-more
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Production}
+      text: {set_rowv_1: Production}
 
   - name: ask-once-more
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
       dispatched: [sys.channel]
-      resident: [set_channel_go]
+      resident: [ask_yes]
 
   - name: reach-the-confirm-again
     do: scroll_to
-    target: set_channel_go
+    target: ask_yes
     expect:
-      present: [set_channel_go]
+      present: [ask_yes]
 
   - name: development-found
     do: tap
-    target: set_channel_go
+    target: ask_yes
     serves: {dev: same}
     after_ms: 3000
     expect:
       dispatched: [sys.channel_dev]
-      absent: [set_channelc, set_channeln]
+      absent: [ask_why]
       channel: dev
       ota: {installs: 0, restarts: 0}
 
   - name: the-row-says-development
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Development}
+      text: {set_rowv_1: Development}

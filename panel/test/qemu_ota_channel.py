@@ -31,12 +31,13 @@ sys.path.insert(0, str(ROOT / "panel" / "test"))
 import qemu_ota_https as bench  # noqa: E402  - the signed bench, its throwaway keys and image stamping
 from qemu_ota_https import Board, ORIGIN, KEPT, ROLLED, RUNNING_NUMBER, SIGNED_BUILD, check, imagefacts, stamped  # noqa: E402
 from qemu_python import label_text  # noqa: E402
+from settings_pages import TILE, row  # noqa: E402
 
 DEV_MANIFEST = "firmware/firmware.json"
 CHANNEL_SEEDED = ["ch,data,string,dev"]
 OFF_SET = "otasigned-off"
 OTA_STACK = 8192                            # panel_ota.c OTA_STACK
-SHEET_TOP = "set_home"                      # the sheet's first row, there with and without the channel option
+SHEET_TOP = TILE["updates"]                 # the entry the channel lives under, there with and without the option
 
 
 STACK_NEVER_USED = []                       # the OTA task's stack margin, from every boot of this run
@@ -120,6 +121,17 @@ def touch(board, node_id):
     board.wait(r"^@@TAPEND", 15)
     board.drain(2)
     return True
+
+
+def open_updates(board):
+    """Settings, then Updates."""
+    return open_sheet(board) and touch(board, TILE["updates"])
+
+
+def channel_row(board):
+    """The id of the Updates page's channel row, or None in a build without the option."""
+    nodes = [json.loads(line.split(" ", 1)[1]) for line in board.tree() if line.startswith("@@W {")]
+    return row(nodes, "Update channel")
 
 
 def image(work, stem, name, number, key):
@@ -209,8 +221,8 @@ def rollback(work, keys):
         check(any("back on the stable channel" in line for line in board.log), "and the panel says it is back on the stable channel")
         found = health(board)
         check(found.get("ch") == "stable" and found.get("rolled_back") == own[1], f"the console reports stable and the rolled-back version ({found.get('ch')}, {found.get('rolled_back')})")
-        check(open_sheet(board), "the sheet opens")
-        check(label_text(board.tree(), "set_channeln") == "last try failed", "and says the last try failed")
+        check(open_updates(board), "Updates opens")
+        check((label_text(board.tree(), "set_note") or "").startswith("The last try failed"), "and says the last try failed")
     finally:
         board.stop()
         (work / "console-rollback.log").write_text("\n".join(board.log) + "\n")
@@ -221,11 +233,11 @@ def sheet(board):
     closed = health(board).get("heap_int")
     check(open_sheet(board), "the sheet opens")
     print(f"  heap_int [QEMU esp32s3, signed bench, sheet closed -> open]: {closed} -> {health(board).get('heap_int')}")
-    check(touch(board, "set_channel"), "the channel row can be tapped")
-    words = label_text(board.tree(), "set_channelc") or ""
+    check(touch(board, TILE["updates"]) and touch(board, channel_row(board)), "Updates opens and its channel row can be tapped")
+    words = label_text(board.tree(), "ask_why") or ""
     check(words.startswith("Development firmware is unreviewed"), f"the tap on Production asks first ({words[:60]!r})")
-    check(touch(board, "set_channel_go"), "the confirm can be tapped")
-    note = label_text(board.tree(), "set_channeln")
+    check(touch(board, "ask_yes"), "the confirm can be tapped")
+    note = label_text(board.tree(), "set_note")
     check(note == "an agent controls this panel", f"confirming Development is refused while the console drives the panel ({note!r})")
     check(health(board).get("ch") == "stable", "and the channel is still stable")
 
@@ -239,11 +251,11 @@ def pinned(work, keys):
     try:
         check(board.wait(r"^@@READY", 300) is not None, "the bench boots with an address pinned")
         check(health(board).get("ch") == "pinned", "the console reports pinned")
-        check(open_sheet(board) and touch(board, "set_channel"), "the sheet opens and the channel row is tapped")
-        words = label_text(board.tree(), "set_unpinc") or ""
-        check(words.startswith("This panel follows the pinned address ") and "/stable/firmware.json" in words, f"the tap asks first ({words!r})")
-        check(touch(board, "set_unpin_go"), "the confirm can be tapped")
-        note = label_text(board.tree(), "set_channeln")
+        check(open_updates(board) and touch(board, channel_row(board)), "Updates opens and the channel row is tapped")
+        words = label_text(board.tree(), "ask_why") or ""
+        check(words.startswith("This panel follows ") and "/stable/firmware.json" in words, f"the tap asks first ({words!r})")
+        check(touch(board, "ask_yes"), "the confirm can be tapped")
+        note = label_text(board.tree(), "set_note")
         check(note == "an agent controls this panel", f"confirming is refused while the console drives the panel ({note!r})")
         check(health(board).get("ch") == "pinned", "and the pin is kept")
     finally:
@@ -272,8 +284,8 @@ def heap(work, keys, fresh, channel):
         opened = health(board)
         print(f"  heap_int [QEMU esp32s3, no PSRAM, {'ON' if channel else 'OFF'} build, idle 60 s after boot], "
               f"sheet closed -> open: {closed} -> {opened.get('heap_int')} B; heap_int_min {opened.get('heap_int_min')} B")
-        row = any('"name":"set_channel"' in line for line in board.tree())
-        check(row == channel, f"the row is on the sheet exactly when the option is built ({row})")
+        shown = touch(board, TILE["updates"]) and channel_row(board) is not None
+        check(shown == channel, f"the row is on Updates exactly when the option is built ({shown})")
         answer = reply(board, "FOLLOW STABLE", r"^@@(FOLLOW|ERR)")
         known = not (isinstance(answer, str) and "FOLLOW takes HOLD, RELEASE or nothing" in answer)
         check(known == channel, f"and the console knows the word STABLE exactly then ({answer})")

@@ -14,7 +14,7 @@ A panel follows one update stream. Moving it between the production stream and t
 - a channel is stored as a name, never an address: the manifest read is the one compiled in for that name, an `ota/url` pin still wins, and `store_url_ok` is unchanged (`panel/test/test_store_url.c`)
 - a new channel is stored only after its manifest names an image for this panel's own key and chip; otherwise the old channel stays and the panel says why (`panel/test/test_ota_manifest.c`, `qemu_ota_channel.py`)
 - a switch changes no key and no floor: a key-B image is refused after it, a build below the kept floor or older than the running one is not installed, and entering Development erases the push approval (`qemu_ota_channel.py`)
-- an install that rolls back on a panel whose owner chose Development returns it to Production, and the row says the last try failed (`qemu_ota_channel.py`)
+- an install that rolls back on a panel whose owner chose Development returns it to Production, and the Updates page says the last try failed (`qemu_ota_channel.py`)
 - a pinned panel's row says pinned and a tap asks first, naming the address; confirming on the panel's own sheet switches to Production and erases `ota/url` only once Production names an image for this panel, cancel keeps the pin, and a foreign document, remote word or agent control (DEV-41) cannot confirm (`settings-channel-pinned.yml`, `qemu_ota_channel.py`)
 - `up/announce` and `up/health` carry the channel as `ch` (`plugin/plugins/mqtt-link/test_mqtt_link.c`)
 

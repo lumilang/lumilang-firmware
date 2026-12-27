@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qemu_screen_confirm import LINE, VERDICT, check, espsim, espsim_run, fails  # noqa: E402
+from settings_pages import TILE, row  # noqa: E402
 
 TEST_SCREEN = "display_test_field"
 FROM_TEST = False   # --from-test: where the sheet does not fit the pool, the test's Settings control opens the screen
@@ -47,7 +48,10 @@ def open_display():
         off = espsim.log_size()
         espsim.send(f"SWIPE {width // 2} 1 {width // 2} {height * 3 // 4} 300")
         espsim.wait_for(r"@@SETTINGS", off, 10)
-        espsim_run("click", "set_display")
+        espsim_run("click", TILE["display"])
+        for words, prefix in (("Screen setup and tests", "disp_row"), ("Picture and touch options", "set_row")):
+            settled(1)
+            espsim_run("click", row(json.loads(espsim_run("tree", "--json")), words, prefix))
     settled()
     return "display_screen" in names()
 

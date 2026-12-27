@@ -1236,6 +1236,19 @@ esp_err_t panel_pref_nav_store(const char *mode)
     return nvs_store(PREFS_NS, "nav", put_text, mode);
 }
 
+/* @req UI-106. The keyboard's language, stored beside the navigation preference and for the same reason. */
+void panel_pref_language_load(char *out, size_t n)
+{
+    if (!panel_nvs_text_get(PREFS_NS, "language", out, n)) {
+        strlcpy(out, "en", n);
+    }
+}
+
+esp_err_t panel_pref_language_store(const char *tag)
+{
+    return nvs_store(PREFS_NS, "language", put_text, tag);
+}
+
 /* @req HW-46. The `epd` and `epdopt` of panelcfg, as `setup` writes them; a change rewrites only `epd`. */
 bool panel_epd_tri(char *opt, size_t n)
 {

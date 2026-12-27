@@ -35,16 +35,25 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, set_nav, nav_edge]
+      present: [set_tile_0, set_tile_2, nav_edge]
 
-  - name: sheet-end
+  - name: the-about-entry
     do: scroll_to
-    target: set_restart
+    target: set_tile_5
+
+  - name: about-on-small-glass
+    do: tap
+    target: set_tile_5
+    after_ms: 500
+
+  - name: the-small-page-end
+    do: scroll_to
+    target: sys_settings_pill
     expect:
       present: [set_restart, nav_edge]
       dispatched: []
 
-  - name: stroke-up-from-the-pill
+  - name: stroke-up-over-the-pill
     # From the pill's centre, inside the bottom 4 mm strip: 80 px is 13.5 mm at 150 dpi, just past the 12 mm commit
     # (TOUCH.md rule 21); the harness's ten samples are too slow for a shorter fling to commit.
     do: drag
@@ -57,26 +66,50 @@ steps:
       absent: [set_restart]
       at_home: true
 
-  - name: open-again
+  - name: the-sheet-once-more
     do: drag
     x: 160
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, nav_edge]
+      present: [set_tile_0, nav_edge]
 
-  - name: sheet-end-again
+  - name: the-about-entry-once-more
     do: scroll_to
-    target: set_restart
+    target: set_tile_5
+
+  - name: about-once-more
+    do: tap
+    target: set_tile_5
+    after_ms: 500
+
+  - name: the-small-page-end-once-more
+    do: scroll_to
+    target: sys_settings_pill
     expect:
       present: [set_restart]
       dispatched: []
 
-  - name: tap-restart
-    # Last: the panel restarts, which ends this image. Before the sheet left the pill's room the tap went home.
+  - name: ask-to-restart
+    # The key asks first: a restart is a tap no other tap takes back.
     do: tap
     target: set_restart
+    after_ms: 500
     expect:
       hit: set_restart
+      dispatched: [sys.page.restart]
+      present: [ask_yes, ask_no]
+      ota: {restarts: 0}
+
+  - name: reach-the-two-buttons
+    do: scroll_to
+    target: sys_settings_pill
+
+  - name: say-no-to-the-restart
+    # Last: the panel restarts, which ends this image. Before the page left the pill's room the tap went home.
+    do: tap
+    target: ask_yes
+    expect:
+      hit: ask_yes
       dispatched: [sys.restart]
       ota: {restarts: 1}

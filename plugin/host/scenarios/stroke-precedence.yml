@@ -87,7 +87,7 @@ steps:
       # dispatched is what the gesture layer looks like from here.
       dispatched: []
       scrolled: ""
-      present: [set_wifi, set_nav, set_close]
+      present: [set_tile_0, set_tile_2, sys_settings_close]
 
   - name: drag-a-row
     # Layer 3 cancelling layer 4, which is the rule this scenario was written
@@ -96,7 +96,7 @@ steps:
     # a person somewhere they did not ask to go, and `present` below is how
     # that is asserted rather than assumed.
     do: drag
-    target: set_wifi
+    target: set_tile_0
     # 60 px, which is 48 of scroll once the 2 mm threshold is taken off it,
     # and any distance past that threshold would prove the same thing. The
     # figure used to be the next step's business as well as this one's - it
@@ -107,14 +107,24 @@ steps:
     dy: -60
     expect:
       # LVGL decided this press was a scroll, and it names the view it moved.
-      scrolled: set_sheet
+      scrolled: sys_settings_body
       # It reached the row - the row is not covered by anything, and a scroll
       # is not a miss.
-      hit: set_wifi
+      hit: set_tile_0
       verb: sys.wifi
       # And the row did not fire. This is the whole requirement.
       dispatched: []
-      present: [set_wifi, set_nav]
+      present: [set_tile_0, set_tile_2]
+
+  - name: reach-about
+    do: scroll_to
+    target: set_tile_5
+
+  - name: open-about
+    # Restart is the last row of About, the page the sixth entry opens.
+    do: tap
+    target: set_tile_5
+    after_ms: 500
 
   - name: reveal-the-restart-button
     # Setup for the step below, and nothing else: it has to press a real
@@ -176,7 +186,7 @@ steps:
       dispatched: []
       ota: {restarts: 0}
       # And home happened: the sheet is hidden and the launcher has the glass.
-      absent: [set_wifi, set_nav, set_restart]
+      absent: [set_tile_0, set_tile_2, set_restart]
       at_home: true
       open: launcher
 
@@ -187,10 +197,19 @@ steps:
     dy: 150
     expect:
       dispatched: []
-      present: [set_wifi, set_light]
+      present: [set_tile_0, set_tile_1]
+
+  - name: reach-display-again
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display-again
+    do: tap
+    target: set_tile_1
+    after_ms: 500
 
   - name: scroll-to-light
-    # `set_light` is below the fold on a freshly opened sheet - present in the
+    # The Backlight row is below the fold on a freshly opened Display page - present in the
     # tree per the step above, but with nothing drawn where a finger could
     # reach it. This step's only job is putting it on the glass for the
     # twitch-tap below, which is setup, so it names the widget instead of a
@@ -198,10 +217,10 @@ steps:
     # subtracting, and it would have needed choosing again the next time the
     # sheet grew a row.
     do: scroll_to
-    target: set_light
+    target: disp_row_0
     expect:
       dispatched: []
-      present: [set_wifi, set_light]
+      present: [disp_row_0]
 
   - name: a-twitch-is-still-a-tap
     # The opposite failure, and the one that makes a panel feel broken rather
@@ -211,10 +230,10 @@ steps:
     # too low gives a panel where half the presses do nothing, and nobody
     # reports that as a bug - they stop using it.
     do: drag
-    target: set_light
+    target: disp_row_0
     dy: -3
     expect:
       scrolled: ""
-      hit: set_light
+      hit: disp_row_0
       dispatched: [sys.light]
-      present: [set_wifi, set_nav]
+      present: [disp_row_0]

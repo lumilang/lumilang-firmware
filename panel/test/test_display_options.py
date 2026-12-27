@@ -15,6 +15,7 @@ Exit 0 passed, 1 failed, 2 could not build.
 @req UI-119 @req HW-197
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -157,11 +158,16 @@ def mirror_safe(binary):
     """@req WEB-106: on a glass drawn mirrored the touch is not, so a tap lands at the mirror image of what the person aimed at; the way
     to the fix (Settings pulled down from the top edge, its Display row, the flag rows here) must take a tap at either side."""
     settings = json.loads((MAIN / "screens" / "sys_settings.lumi.json").read_text())
-    row = next(node for node in nodes_of(settings["root"]) if node.get("id") == "set_display")
-    width = row.get("width") or settings["classes"].get(row.get("class"), {}).get("width")
-    failed = 0
-    print(f"{'ok  ' if width == 'fill' else 'FAIL'}  Settings' Display row spans the sheet ({width}), so a mirrored tap still opens it")
-    failed += width != "fill"
+    nodes, classes = {node.get("id"): node for node in nodes_of(settings["root"])}, settings["classes"]
+    entry, row = nodes["set_tiles"].get("columns"), nodes["set_rows"]
+    spans = classes["whole"].get("span") == entry and row.get("width") == classes["row"].get("width") == "fill" and "columns" not in row
+    written = (MAIN / "ui_settings.c").read_text()
+    way = {name: bool(re.search(call, written)) for name, call in (
+        ("Display", r'tile\([^;]*VERB_PAGE "display", true\);'), ("Screen setup and tests", r'row_write\([^;]*VERB_PAGE "screen"'),
+        ("Picture and touch options", r'row_write\([^;]*"sys.display"'))}
+    ok = spans and all(way.values())
+    print(f"{'ok  ' if ok else 'FAIL'}  the entry and the rows to the fix span the page ({way}), so a mirrored tap still opens them")
+    failed = int(not ok)
     document = json.loads(run(binary, "--document", str(BUSES["spi"])).stdout)
     widths = {node.get("id"): node.get("width") for node in nodes_of(document["root"]) if node.get("id") in MIRROR_FIX}
     ok = set(widths) == set(MIRROR_FIX) and all(width == "fill" for width in widths.values())

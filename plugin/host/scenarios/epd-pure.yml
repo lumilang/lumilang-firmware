@@ -69,7 +69,7 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_fps]
+      present: [set_tile_0]
       theme: hearth-light-mono
 
   - name: settings-idle

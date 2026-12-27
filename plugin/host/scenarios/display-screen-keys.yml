@@ -13,7 +13,7 @@
 #         plugin/host/scenarios/display-screen-keys.yml --out /tmp/display-screen-keys
 
 scenario: display-screen-keys
-title: Keys alone open the Display screen from the sheet, focus each of its controls and leave it
+title: Keys alone reach the picture options through Settings, focus each control and leave
 
 panel:
   size: 320x240
@@ -64,70 +64,95 @@ steps:
     do: key
     target: act
     expect:
-      hit: set_close
+      hit: sys_settings_home
       dispatched: [sys.settings]
-  - name: row-home
+  - name: the-way-out
     do: key
     target: next
     expect:
-      hit: set_home
+      hit: sys_settings_close
       ring: 4
   # Read with the key still down (no frame after it): the release is read in the wait, and then the key acts.
-  - name: row-wifi-held
+  - name: entry-wifi-held
     do: key
     target: next
     hold_ms: 450
     after_ms: 0
     expect:
-      hit: set_home
+      hit: sys_settings_close
       ring: 7
-  - name: row-wifi
+  - name: entry-wifi
     do: wait
     ms: 500
     expect:
       ring: 4
-  - name: row-nav
+  - name: entry-display
     do: key
     target: next
     expect:
-      hit: set_nav
-  - name: row-fps
+      hit: set_tile_1
+  - name: open-display
     do: key
-    target: next
+    target: act
+    after_ms: 500
     expect:
-      hit: set_fps
-  - name: row-look
-    do: key
-    target: next
-    expect:
-      hit: set_look
-  - name: row-light-or-dark
+      hit: sys_display_back
+      present: [set_mode, set_rot]
+  - name: light-or-dark
     do: key
     target: next
     expect:
       hit: set_mode
-  - name: row-rotation
+  - name: theme
+    do: key
+    target: next
+    expect:
+      hit: set_look
+  - name: rotation
     do: key
     target: next
     expect:
       hit: set_rot
-  - name: row-test
+  - name: backlight
     do: key
     target: next
     expect:
-      hit: set_dtest
-  - name: row-display
+      hit: disp_row_0
+  - name: screen-setup-row
     do: key
     target: next
     expect:
-      hit: set_display
-  - name: open-display
+      hit: disp_row_1
+  - name: open-screen-setup
     do: key
     target: act
+    after_ms: 500
+    expect:
+      present: [set_rows]
+      absent: [set_mode]
+  - name: to-the-first-test
+    do: key
+    target: next
+    expect:
+      hit: set_row_0
+  - name: to-the-touch-test
+    do: key
+    target: next
+    expect:
+      hit: set_row_1
+  - name: to-the-options
+    do: key
+    target: next
+    expect:
+      hit: set_row_2
+  - name: open-the-options
+    do: key
+    target: act
+    after_ms: 500
     expect:
       hit: display_test
       present: [display_screen]
-      absent: [set_close]
+      absent: [sys_settings_close]
   - name: close
     do: key
     target: next
@@ -214,4 +239,4 @@ steps:
     target: act
     hold_ms: 700
     expect:
-      absent: [display_screen, display_apply, set_close]
+      absent: [display_screen, display_apply, sys_settings_head]

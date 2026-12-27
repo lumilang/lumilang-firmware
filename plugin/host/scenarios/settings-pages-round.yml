@@ -1,0 +1,74 @@
+# Round glass has no room for header keys beside a page's title, so the system's stroke is the only way back and the
+# pages must still be reachable with it. Six entries, Display, and the question that stands before a restart.
+# @req UI-211
+# @req UI-5
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-pages-round.yml --out /tmp/round
+
+scenario: settings-pages-round
+title: A round panel reaches every Settings page with the system stroke alone
+
+panel:
+  size: 240x240
+  shape: round
+  dpi: 265
+  nav: gesture
+  dimmable: true
+
+time:
+  tick: 33
+  settle: 3000
+  watchdog: 120
+
+wifi: {creds: true, join: true}
+
+images:
+  - name: ship
+    set: [launcher, plugin-manager]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: entries
+    do: drag
+    x: 120
+    y: 2
+    dy: 144
+    expect:
+      present: [set_tile_0, set_tile_5]
+      absent: [sys_settings_close, sys_settings_home]
+
+  - name: reach-about
+    do: scroll_to
+    target: set_tile_5
+
+  - name: about
+    do: tap
+    target: set_tile_5
+    after_ms: 500
+    expect:
+      present: [set_facts, set_restart]
+      absent: [sys_settings_back]
+
+  - name: reach-restart
+    do: scroll_to
+    target: set_restart
+
+  - name: ask
+    do: tap
+    target: set_restart
+    after_ms: 500
+    expect:
+      present: [ask_yes, ask_no]
+      dispatched: [sys.page.restart]
+
+  - name: stroke-back
+    do: drag
+    x: 2
+    y: 120
+    dx: 144
+    after_ms: 500
+    expect:
+      present: [set_restart]
+      absent: [ask_yes]
+      ota: {restarts: 0}

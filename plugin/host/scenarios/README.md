@@ -130,9 +130,9 @@ strip.
 ## Getting a widget on screen: `scroll_to`
 
 ```yaml
-  - name: reveal-the-light-row
+  - name: reveal-restart
     do: scroll_to
-    target: set_light
+    target: set_restart
 ```
 
 A step whose only job is bringing something into view so the next step can
@@ -141,7 +141,7 @@ touch it. It names the widget, and that is the entire step — the reader
 be the magic number back with a nicer name on it.
 
 It is the one step that is not a coordinate, and the reason is that this is
-setup rather than the thing under test. Before it existed, "put `set_light` on
+setup rather than the thing under test. Before it existed, "put `set_restart` on
 the glass" could only be written as "drag 188 px" — a fact about how tall the
 document happens to be today, and `stroke-precedence.yml` retuned its copy of
 that fact four times in one day, once per row the settings sheet grew. Each

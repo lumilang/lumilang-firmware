@@ -1,13 +1,14 @@
 /*
- * Device settings, pulled down from the top edge: one constant LumiLang document in the layer `sys_settings`.
+ * Device settings, pulled down from the top edge: six entries and one page at a time, each a LumiLang document in the
+ * layer `sys_settings`.
  *
  * @req UI-3
  * @req DEV-9
  * @req OTA-18
+ * @req UI-211
  *
- * Panel-owned, not a plugin, so every image has it. LumiLang keeps the layer over every screen and draws nothing beneath it
- * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches the key it
- * moved and the bar's or pill's room, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c.
+ * A page's header sits outside its scroller, so the way out never scrolls away (TOUCH.md rule 20). Its rows travel as
+ * state arrays an `each` builds, so a page holds the widgets its viewport shows. Wi-Fi hands off to ui_wifi.c.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -45,8 +46,20 @@
 static const char *TAG = "settings";
 static const char *const LAYER = "sys_settings";
 
+/* The glyphs the rows and tiles carry; every one is in the faces each image already links. */
+#define SIGN_CHEVRON "\xEF\x81\x94"
+#define ICON_WIFI    "\xEF\x87\xAB"
+#define ICON_DISPLAY "\xEF\x80\xBE"
+#define ICON_NAV     "\xEF\x81\xB9"
+#define ICON_LANG    "\xEF\x84\x9C"
+#define ICON_UPDATE  "\xEF\x80\x99"
+#define ICON_ABOUT   "\xEF\x80\x8B"
+
+/* The identity's id, never a secret; absent in an image without the capability. @req SEC-10 */
+__attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok the capability's own function
+
 static bool s_light = true;
-static bool s_up;   /* the layer holds the sheet: a refused load leaves it false */
+static bool s_up;   /* the layer holds a page: a refused load leaves it false */
 
 /* The sheet handed the screen to the Wi-Fi screen: unset, a back gesture there answers "already home" (DEV-9). */
 static bool s_handed_off;
@@ -67,22 +80,47 @@ static bool s_handed_off;
 #define VERB_THEME_MODE "sys.theme_mode"
 #define VERB_DARK_FROM  "sys.dark_from"
 #define VERB_LIGHT_FROM "sys.light_from"
+#define VERB_LANGUAGE   "sys.language"  /* @req UI-106: which letters the panel's own keyboard types */
 #define VERB_CHANNEL        "sys.channel"          /* @req OTA-18 */
 #define VERB_CHANNEL_GO     "sys.channel_dev"
 #define VERB_CHANNEL_CANCEL "sys.channel_cancel"
 #define VERB_CHANNEL_UNPIN  "sys.channel_unpin"
+#define VERB_BACK       "sys.page.back"
+#define VERB_PAGE       "sys.page."     /* `sys.page.<name>`, one per page below */
+#define VERB_ASK_RESTART "sys.page.restart"   /* the only page verb a document names in full */
 
-/* screens/sys_settings.lumi.json: every row is 7 mm, the floor, or a 320x240 sheet has Restart below the glass (TOUCH.md
- * rule 15); Restart sits at the far end from the rows people touch (rule 8); `on-accent` and `fg` on `surface-1`, `danger`
- * outlined, are graded pairs (UI-11). The root's opaque ground lets LumiLang skip the app beneath (UI-22); the rows scroll
- * (UI-5) in what the navigation layer above leaves: the bar's `bar` px, or the edge pill's 7 mm (NAVBAR_TARGET_MM), as
- * it takes taps (TOUCH.md rule 22). */
+/* The pages, their documents and the name the `sys.page.<name>` verb carries. One page is up at a time; the stack
+ * holds the way back, and three is its depth: the top, an entry, and the second level under it. */
+typedef enum { PAGE_TOP, PAGE_DISPLAY, PAGE_NAVIGATION, PAGE_LANGUAGE, PAGE_UPDATES, PAGE_ABOUT,
+               PAGE_SERVICE, PAGE_SCREEN, PAGE_ASK, PAGE_COUNT } page_t;
 
-/* The state the sheet reads, written as JSON into `text`; a value that does not fit is cut, never overrun. */
+/* One document draws every page but Display, which alone needs more choice fields than a document may hold (8). */
+#define PAGE_DOC "sys_settings"
+static const struct {
+    const char *document, *verb_tail, *title;
+} PAGE[PAGE_COUNT] = {
+    [PAGE_TOP] =        { PAGE_DOC,     "top",        "Settings" },
+    [PAGE_DISPLAY] =    { "sys_display", "display",   "Display" },
+    [PAGE_NAVIGATION] = { PAGE_DOC,     "navigation", "Navigation" },
+    [PAGE_LANGUAGE] =   { PAGE_DOC,     "language",   "Language" },
+    [PAGE_UPDATES] =    { PAGE_DOC,     "updates",    "Updates" },
+    [PAGE_ABOUT] =      { PAGE_DOC,     "about",      "About this panel" },
+    [PAGE_SERVICE] =    { PAGE_DOC,     "service",    "Service and diagnostics" },
+    [PAGE_SCREEN] =     { PAGE_DOC,     "screen",     "Screen setup and tests" },
+    [PAGE_ASK] =        { PAGE_DOC,     "ask",        "" },
+};
+
+#define PAGE_STACK_DEPTH 3
+static page_t s_page;
+static page_t s_stack[PAGE_STACK_DEPTH];
+static int s_stacked;
+
+/* The state a page reads, written as JSON into `text`; a value that does not fit is cut and said, never overrun. */
 typedef struct {
     char *text;
     size_t room;
     size_t used;
+    bool full;
 } state_writer_t;
 
 static void put(state_writer_t *writer, const char *format, ...) __attribute__((format(printf, 2, 3)));
@@ -93,7 +131,12 @@ static void put(state_writer_t *writer, const char *format, ...)
     va_start(arguments, format);
     int wrote = vsnprintf(writer->text + writer->used, writer->room - writer->used, format, arguments);
     va_end(arguments);
-    writer->used = wrote < 0 ? writer->room : writer->used + (size_t) wrote;
+    if (wrote < 0 || writer->used + (size_t) wrote >= writer->room) {
+        writer->full = true;   /* the page would be short of a value: said once, where it bit */
+        writer->used = writer->room;
+        return;
+    }
+    writer->used += (size_t) wrote;
 }
 
 /* `"key":"value"`, or `"key":null` for NULL, which a document reads as absent. */
@@ -104,7 +147,7 @@ static void put_text(state_writer_t *writer, const char *key, const char *value)
         put(writer, "%s\"%s\":null", comma, key);
         return;
     }
-    char escaped[6 * 32 + 8];   /* an SSID's every byte may escape to six */
+    char escaped[6 * 64 + 8];   /* a store address's or an SSID's every byte may escape to six */
     lumilang_json_escape(escaped, sizeof escaped, value);
     put(writer, "%s\"%s\":\"%s\"", comma, key, escaped);
 }
@@ -114,7 +157,70 @@ static void put_number(state_writer_t *writer, const char *key, int value)
     put(writer, "%s\"%s\":%d", writer->used > 1 ? "," : "", key, value);
 }
 
-/* The sheet's bottom room: the bar as navbar_apply() told LumiLang, in document pixels, and whether the edge pill is up. */
+/* A list of rows as one state key: `list_open` writes `,"rows":[`, each row writes itself, `list_close` the `]`. */
+typedef struct {
+    state_writer_t *writer;
+    const char *key;
+    int rows;
+    bool written;
+} row_list_t;
+
+static row_list_t list_open(state_writer_t *writer, const char *key)
+{
+    put(writer, "%s\"%s\":[", writer->used > 1 ? "," : "", key);
+    return (row_list_t) { .writer = writer, .key = key };
+}
+
+/* The list's `]` and its count: a container whose list is empty is not drawn, so it is no gap in the page either. */
+static void list_close(row_list_t *list)
+{
+    put(list->writer, "],\"%s_n\":%d", list->key, list->rows);
+}
+
+/* A row that opens a page or acts: its name, what it stands at, and the sign that says what a tap does. */
+static void row_write(row_list_t *list, const char *name, const char *value, const char *sign, const char *verb,
+                      int selected)
+{
+    char name_json[6 * 64 + 8], value_json[6 * 64 + 8];
+    lumilang_json_escape(name_json, sizeof name_json, name ? name : "");
+    lumilang_json_escape(value_json, sizeof value_json, value ? value : "");
+    put(list->writer, "%s{\"name\":\"%s\",\"value\":\"%s\",\"sign\":\"%s\",\"verb\":\"%s\"%s}",
+        list->written ? "," : "", name_json, value_json, sign ? sign : "", verb ? verb : "",
+        selected ? ",\"sel\":1" : "");
+    list->written = true;
+    list->rows++;
+}
+
+/* A name and a value that cannot be tapped: the information card every page shows facts in. */
+static void fact(row_list_t *list, const char *name, const char *value)
+{
+    char value_json[6 * 64 + 8];
+    lumilang_json_escape(value_json, sizeof value_json, value ? value : "");
+    put(list->writer, "%s{\"name\":\"%s\",\"value\":\"%s\"}", list->written ? "," : "", name, value_json);
+    list->written = true;
+    list->rows++;
+}
+
+/* A setting changed where it stands: the whole row is the target and the switch says which way it is. */
+static void switch_row(row_list_t *list, const char *name, bool on, const char *verb)
+{
+    put(list->writer, "%s{\"name\":\"%s\",\"on\":%d,\"verb\":\"%s\"}", list->written ? "," : "", name, on ? 1 : 0, verb);
+    list->written = true;
+    list->rows++;
+}
+
+/* An entry of the top level: its icon, its name and what it stands at now; a `whole` one spans the page. */
+static void tile(row_list_t *list, const char *icon, const char *name, const char *value, const char *verb, bool whole)
+{
+    char value_json[6 * 64 + 8];
+    lumilang_json_escape(value_json, sizeof value_json, value ? value : "");
+    put(list->writer, "%s{\"icon\":\"%s\",\"name\":\"%s\",\"value\":\"%s\",\"verb\":\"%s\"%s}",
+        list->written ? "," : "", icon, name, value_json, verb, whole ? ",\"whole\":1" : "");
+    list->written = true;
+    list->rows++;
+}
+
+/* The page's bottom room: the bar as navbar_apply() told LumiLang, in document pixels, and whether the edge pill is up. */
 static void put_bar(state_writer_t *writer)
 {
     put_number(writer, "bar", LUMILANG_UNPX(lumilang_screen().bar_inset));
@@ -132,7 +238,7 @@ static const char *light_text(void)
 #endif
 }
 
-/* @req PWR-3. The check-in intervals the sheet offers; the server may set others and the field then marks none. */
+/* @req PWR-3. The check-in intervals a page offers; the server may set others and the field then marks none. */
 static const struct {
     const char *label;
     uint32_t seconds;
@@ -164,40 +270,44 @@ static void say_elapsed(char *out, size_t room, int64_t seconds, const char *suf
     }
 }
 
-/* Network, clock and its source. panel_time_clock(), not panel_time_now(): `01 Jan 1970 00:04` is the diagnostic. Read
- * once at open, no timer (UI-13): reopening the sheet is the refresh. */
-static void put_network_and_time(state_writer_t *writer)
+/* The network this panel is on, named as a person would name it. */
+static void network_text(char *out, size_t room)
 {
     char ssid[33] = "";
     bool up = panel_wifi_is_connected();
     if (up) panel_wifi_ssid(ssid, sizeof ssid);
-    put_text(writer, "network", up ? ssid : panel_wifi_have_creds() ? "not connected" : "no network set up");
+    snprintf(out, room, "%s", up ? ssid : panel_wifi_have_creds() ? "Not connected" : "No network set up");
+}
 
+/* The clock, read once when the page opens and not on a timer (UI-13): opening it again is the refresh. */
+static void clock_text(char *out, size_t room)
+{
     time_t now = panel_time_clock();
     struct tm calendar;
     localtime_r(&now, &calendar);
-    char when[32];
-    strftime(when, sizeof when, "%d %b %Y   %H:%M", &calendar);
-    put_text(writer, "time", when);
-
-    /* Three states, three sentences: no route out and a clock never asked for have different owners. Synced names its source. */
-    char uptime[16], sntp[40];
-    say_elapsed(uptime, sizeof uptime, esp_timer_get_time() / 1000000, "");
-    panel_time_state_t clock = panel_time_state();
-    static const char *const sources[] = {"set", "NTP", "server"};   /* HA-40: which clock set it, by panel_time_source_t */
-    _Static_assert(PANEL_TIME_FROM_SERVER == sizeof sources / sizeof *sources - 1, "one name per source");
-    if (clock == PANEL_TIME_SYNCED) snprintf(sntp, sizeof sntp, "%s, up %s", sources[panel_time_source()], uptime);
-    else snprintf(sntp, sizeof sntp, clock == PANEL_TIME_WAITING ? "no answer in %s" : "nothing asked, up %s", uptime);
-    put_text(writer, "sntp", sntp);
+    strftime(out, room, "%d %b %Y   %H:%M", &calendar);
 }
 
-/* @req OTA-3. The Updates from row: the stored source, "server decides" while a server manages the panel (OTA-24). */
+/* Where the clock came from and how long the panel has been up, one line for the service page. */
+static void clock_source_text(char *out, size_t room)
+{
+    char uptime[16];
+    say_elapsed(uptime, sizeof uptime, esp_timer_get_time() / 1000000, "");
+    panel_time_state_t clock = panel_time_state();
+    static const char *const sources[] = { "Set by hand", "NTP", "The server" };   /* HA-40: by panel_time_source_t */
+    _Static_assert(PANEL_TIME_FROM_SERVER == sizeof sources / sizeof *sources - 1, "one name per source");
+    if (clock == PANEL_TIME_SYNCED) snprintf(out, room, "%s", sources[panel_time_source()]);
+    else snprintf(out, room, "%s", clock == PANEL_TIME_WAITING ? "No answer yet" : "Never asked");
+}
+
+/* @req OTA-3. The stored source of updates, "The server decides" while a server manages the panel (OTA-24). */
 static const char *source_label(void)
 {
     if (panel_ota_source() != UPDATE_SOURCE_SITE) return panel_ota_source_name();
-    return panel_ota_managed() ? "server decides" : "lumilang.ai";
+    return panel_ota_managed() ? "The server decides" : "lumilang.ai";
 }
 
+<<<<<<< ours
 /* @req OTA-3. The update row: when the panel last asked, and under it how that ended. */
 static void put_update(state_writer_t *writer)
 {
@@ -219,81 +329,59 @@ static void put_image(state_writer_t *writer)
 {
     put_update(writer);
     put_text(writer, "source", source_label());
+=======
+/* When the panel last looked for an update, as the Updates page says it. */
+static void checked_text(char *out, size_t room)
+{
+    int64_t since = panel_ota_seconds_since_check();
+    if (panel_ota_in_progress()) snprintf(out, room, "Looking for an update now.");
+    else if (since < 0) snprintf(out, room, "This panel has not looked for an update yet.");
+    else {
+        char elapsed[24];
+        say_elapsed(elapsed, sizeof elapsed, since, "");
+        snprintf(out, room, "Last looked %s ago.", elapsed);
+    }
+}
+>>>>>>> theirs
 
+/* This image's version, with a note while a hand build is held (OTA-5). */
+static void version_text(char *out, size_t room)
+{
     const esp_app_desc_t *description = esp_app_get_description();
-    char version[48];
-    snprintf(version, sizeof version, "%s%s", description && description->version[0] ? description->version : "?", panel_ota_held() ? " held" : "");
-    put_text(writer, "image", version);
-    put_text(writer, "set", g_plug_set_id);
+    snprintf(out, room, "%s%s", description && description->version[0] ? description->version : "?",
+             panel_ota_held() ? " (held)" : "");
+}
 
+/* The store's address without its scheme, cut in the middle where it is long, since host and channel sit at the two ends. */
+static void store_text(char *out, size_t room)
+{
     const char *origin = panel_store_origin();
     origin += !strncmp(origin, "https://", 8) ? 8 : !strncmp(origin, "http://", 7) ? 7 : 0;
-    char store[64];
-    snprintf(store, sizeof store, "%s", origin);
-    if (strlen(store) > 30) {
-        memmove(store + 14, "...", 3);
-        memmove(store + 17, origin + strlen(origin) - 13, 14);
+    snprintf(out, room, "%s", origin);
+    if (strlen(out) > 30) {
+        memmove(out + 14, "...", 3);
+        memmove(out + 17, origin + strlen(origin) - 13, 14);
     }
-    put_text(writer, "store", store);
-    const char *link = ctrl_link_state();   /* printable ASCII already (cap_control_link_set()) */
-    if (link) put_text(writer, "control", link);
 }
 
 #if PANEL_UPDATE_CHANNEL
-enum { ASK_NONE, ASK_DEVELOPMENT, ASK_UNPIN };
-static int s_channel_asking;        /* which confirm is showing */
-static const char *s_channel_say = "";   /* why the last switch did not happen, a literal; cleared when the sheet closes */
-
-/* @req OTA-18. Firmware channel row, the last switch's note and the Development confirm, whose words are what the owner agrees to. */
-static void put_channel(state_writer_t *writer)
+/* @req OTA-18. The channel this image follows, in the words the Updates page uses. */
+static const char *channel_label(void)
 {
     const char *channel = panel_ota_channel();
-    put_text(writer, "channel", panel_ota_held() ? "hand build - held" : panel_ota_in_progress() ? "checking..."
-             : !strcmp(channel, "stable") ? "Production" : !strcmp(channel, "dev") ? "Development" : channel);
-    const char *say = s_channel_say[0] ? s_channel_say : panel_ota_rolled_back()[0] ? "last try failed" : "";
-    if (say[0]) put_text(writer, "note", say);
-    if (s_channel_asking == ASK_DEVELOPMENT) put_number(writer, "ask", 1);
-    if (s_channel_asking == ASK_UNPIN) {   /* the pinned address after the store's origin, its last 30 characters */
-        char pinned[128];
-        panel_store_channel(pinned, sizeof pinned);
-        size_t origin = strlen(panel_store_origin());
-        const char *tail = !strncmp(pinned, panel_store_origin(), origin) ? pinned + origin : pinned;
-        put_text(writer, "pin", strlen(tail) > 30 ? tail + strlen(tail) - 30 : tail);
-    }
+    return panel_ota_held() ? "A hand build, held" : panel_ota_in_progress() ? "Checking..."
+           : !strcmp(channel, "stable") ? "Production" : !strcmp(channel, "dev") ? "Development" : channel;
 }
 
-/* @req OTA-18. The ask and the note sit at the sheet's top: where one opens, closes or speaks, the sheet starts there. */
-static void show_channel(bool asked)
-{
-    if (asked || s_channel_asking || s_channel_say[0]) lumilang_layer_close(LAYER);   /* a load over a layer that is up keeps its scroll */
-    ui_settings_show();
-}
-
-/* @req OTA-18. A tap on the row, a confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is said at the top. */
-static bool channel_event(const char *verb)
-{
-    bool asked = s_channel_asking != ASK_NONE;
-    s_channel_say = "";
-    if (!strcmp(verb, VERB_CHANNEL)) {
-        const char *channel = panel_ota_channel();
-        s_channel_asking = !strcmp(channel, "stable") ? ASK_DEVELOPMENT : !strcmp(channel, "pinned") && !panel_ota_held() ? ASK_UNPIN : ASK_NONE;
-        if (!s_channel_asking) s_channel_say = panel_ota_channel_ask("stable");
-    } else if (!strcmp(verb, VERB_CHANNEL_GO)) {
-        s_channel_asking = ASK_NONE;
-        s_channel_say = panel_ota_channel_ask("dev");
-    } else if (!strcmp(verb, VERB_CHANNEL_UNPIN)) {
-        s_channel_asking = ASK_NONE;
-        s_channel_say = panel_ota_unpin();
-    } else if (!strcmp(verb, VERB_CHANNEL_CANCEL)) {
-        s_channel_asking = ASK_NONE;
-    } else {
-        return false;
-    }
-    if (!s_channel_say) s_channel_say = "";
-    show_channel(asked);
-    return true;
-}
+enum { ASK_NONE, ASK_DEVELOPMENT, ASK_UNPIN, ASK_RESTART, ASK_FORGET };
+static int s_asking;                     /* which question the ask page is showing */
+static const char *s_channel_say = "";   /* why the last switch did not happen, a literal; cleared when a page opens */
+#else
+enum { ASK_NONE, ASK_RESTART, ASK_FORGET };
+static int s_asking;
 #endif
+
+/* ----------------------------------------------------------------------------------------- what each page says -- */
 
 /* @req UI-194. The look, and on colour glass the mode, the schedule's times while scheduled and the sun's while by the sun. */
 static void put_theme(state_writer_t *writer)
@@ -304,61 +392,308 @@ static void put_theme(state_writer_t *writer)
     if (panel_display_is_epd()) return;
     put_text(writer, "theme_mode", theme_mode_name(choice->mode));
     if (choice->mode == THEME_BY_SCHEDULE)
-        put(writer, ",\"dark_from\":\"" THEME_CLOCK_FORMAT "\",\"light_from\":\"" THEME_CLOCK_FORMAT "\"", THEME_CLOCK(choice->dark_from),
-            THEME_CLOCK(choice->light_from));
+        put(writer, ",\"dark_from\":\"" THEME_CLOCK_FORMAT "\",\"light_from\":\"" THEME_CLOCK_FORMAT "\"",
+            THEME_CLOCK(choice->dark_from), THEME_CLOCK(choice->light_from));
     else if (choice->mode == THEME_BY_SUN && server->sunrise == THEME_NO_MINUTE)
-        put_text(writer, "sun", "no times from the server yet");
+        put_text(writer, "sun", "The server has sent no sun times yet.");
     else if (choice->mode == THEME_BY_SUN)
-        put(writer, ",\"sun\":\"" THEME_CLOCK_FORMAT " to " THEME_CLOCK_FORMAT "\"", THEME_CLOCK(server->sunrise), THEME_CLOCK(server->sunset));
+        put(writer, ",\"sun\":\"" THEME_CLOCK_FORMAT " to " THEME_CLOCK_FORMAT "\"",
+            THEME_CLOCK(server->sunrise), THEME_CLOCK(server->sunset));
 }
 
-/* The rows a board has and their values: an absent key hides its row. */
-static void put_rows(state_writer_t *writer)
+/* What the Display, Navigation and Language tiles say this panel stands at, in the words their own pages use. */
+static const char *mode_title(void)
 {
-    put_text(writer, "navigation", navbar_mode_name(navbar_mode()));
-    put_bar(writer);
-    put_text(writer, "fps", fps_overlay_enabled() ? "on" : "off");   /* @req UI-33 */
+    static const char *const TITLES[] = { "Server", "Light", "Dark", "Sun", "Times" };
+    _Static_assert(THEME_BY_SCHEDULE == sizeof TITLES / sizeof *TITLES - 1, "one title per theme mode");
+    return TITLES[plug_view_theme_choice()->mode];
+}
+
+static const char *nav_title(void)
+{
+    static const char *const TITLES[] = { [NAV_GESTURE] = "Gestures", [NAV_BUTTONS] = "Bar", [NAV_EDGE] = "Button" };
+    return TITLES[navbar_mode()];
+}
+
+static const char *language_title(void)
+{
+    static const struct { const char *tag, *title; } NAMES[] = {
+        { "en", "English" }, { "de", "Deutsch" }, { "fr", "Francais" }, { "it", "Italiano" }, { "es", "Espanol" } };
+    char tag[8];
+    panel_pref_language_load(tag, sizeof tag);
+    for (size_t index = 0; index < sizeof NAMES / sizeof NAMES[0]; index++)
+        if (!strcmp(NAMES[index].tag, tag)) return NAMES[index].title;
+    return tag[0] ? "English" : "English";
+}
+
+/* The brightness slider, where the board has one to show. @req UI-120 */
+static void put_level(state_writer_t *writer)
+{
+    if (panel_backlight_dims()) put_number(writer, "level", panel_backlight_level());
+}
+
+/* The top level: brightness first, then the six entries, each saying what it stands at. Wi-Fi and Display span the page:
+ * on a glass drawn mirrored a tap lands at its mirror image, and Display is the way to the fix. @req WEB-106 */
+static void page_top(state_writer_t *writer)
+{
+    put_level(writer);
+    char network[40], version[48];
+    network_text(network, sizeof network);
+    version_text(version, sizeof version);
+    version[strcspn(version, "+")] = 0;   /* the build's own part is on the page: a tile has no room for it */
+    row_list_t list = list_open(writer, "tiles");
+    tile(&list, ICON_WIFI, "Wi-Fi", network, VERB_WIFI, true);   /* the Wi-Fi screen is its own, not a page of this layer */
+    tile(&list, ICON_DISPLAY, "Display", mode_title(), VERB_PAGE "display", true);
+    tile(&list, ICON_NAV, "Navigation", nav_title(), VERB_PAGE "navigation", false);
+    tile(&list, ICON_LANG, "Language", language_title(), VERB_PAGE "language", false);
+#if PANEL_UPDATE_CHANNEL
+    tile(&list, ICON_UPDATE, "Updates", channel_label(), VERB_PAGE "updates", false);
+#else
+    tile(&list, ICON_UPDATE, "Updates", source_label(), VERB_PAGE "updates", false);
+#endif
+    tile(&list, ICON_ABOUT, "About", version, VERB_PAGE "about", false);
+    list_close(&list);
+}
+
+/* Everything about the glass: brightness, light or dark, the look, the turn, and the way to the installer's pages. */
+static void page_display(state_writer_t *writer)
+{
+    put_level(writer);
     put_theme(writer);
     board_io_orientation_t turn;
-    if (panel_orient_live_capable() && panel_orient_state(&turn)) put(writer, ",\"rotation\":\"%d\"", turn.degrees);   /* @req UI-115 @req UI-18 */
-    if (display_test_available(panel_display_is_epd())) put_number(writer, "display_test", 1);   /* @req UI-118 */
-    if (display_options_available()) put_number(writer, "display_options", 1);   /* @req UI-119 */
-    if (panel_touch_test_available()) put_number(writer, "touch_test", 1);   /* @req HW-191 */
-    if (ui_server_available()) put_number(writer, "join", 1);   /* @req PROV-2 */
-    if (ui_server_forgettable()) put_number(writer, ui_server_forget_asking() ? "forget_ask" : "forget", 1);   /* @req SEC-36 */
+    if (panel_orient_live_capable() && panel_orient_state(&turn))
+        put(writer, ",\"rotation\":\"%d\"", turn.degrees);   /* @req UI-115 @req UI-18 */
     if (panel_display_is_epd()) {   /* @req PWR-3: only a panel that can sleep, an e-paper one */
         put_text(writer, "sleep", power_text(true));
         put_text(writer, "checkin", power_text(false));
     }
-    if (panel_backlight_dims()) put_number(writer, "level", panel_backlight_level());   /* @req UI-120 */
+    row_list_t list = list_open(writer, "rows");
 #if !PANEL_SIM
-    else put_number(writer, "switch", 1);
+    if (!panel_backlight_dims()) row_write(&list, "Backlight", light_text(), "", VERB_LIGHT, 0);
 #endif
-    put_text(writer, "light", light_text());
+    if (display_test_available(panel_display_is_epd()) || display_options_available() || panel_touch_test_available())
+        row_write(&list, "Screen setup and tests", "", SIGN_CHEVRON, VERB_PAGE "screen", 0);
+    list_close(&list);
+}
+
+/* How a person goes back and home, with a sentence saying what the chosen way does. */
+static void page_navigation(state_writer_t *writer)
+{
+    static const char *const SAYS[] = {
+        [NAV_GESTURE] = "Swipe in from an edge: left or right goes back, bottom goes home, top opens settings.",
+        [NAV_BUTTONS] = "A bar along the bottom carries back, home and settings.",
+        [NAV_EDGE] = "One button at the bottom edge: a tap goes home, a hold shows back and settings.",
+    };
+    put_text(writer, "navigation", navbar_mode_name(navbar_mode()));
+    put_text(writer, "note", SAYS[navbar_mode()]);
+}
+
+/* @req UI-106. Which letters the panel's own keyboard types; the panel's own words follow in a later change. */
+static void page_language(state_writer_t *writer)
+{
+    char tag[8];
+    panel_pref_language_load(tag, sizeof tag);
+    put_text(writer, "language", tag);
+    put_text(writer, "note", "The keyboard types the letters of this language. The panel's own words are English.");
+}
+
+/* @req OTA-3 @req OTA-18. What this image is, when it last looked, and where its updates come from. */
+static void page_updates(state_writer_t *writer)
+{
+    char version[48], checked[48];
+    version_text(version, sizeof version);
+    checked_text(checked, sizeof checked);
+    row_list_t facts = list_open(writer, "facts");
+    fact(&facts, "Version", version);
+    fact(&facts, "App set", g_plug_set_id);
+    list_close(&facts);
+    /* What a channel switch answered outranks the last check: it is the newer news, and one note is drawn. */
+    const char *note = checked;
+    if (panel_ota_rolled_back()[0]) note = "The last try failed, so the earlier firmware is back.";   /* @req OTA-18 */
 #if PANEL_UPDATE_CHANNEL
-    put_channel(writer);
+    if (s_channel_say[0]) note = s_channel_say;
+#endif
+    put_text(writer, "note", note);
+    put_text(writer, "go", "Check for updates");
+    put_text(writer, "go_verb", VERB_OTA);
+    row_list_t list = list_open(writer, "rows");
+    row_write(&list, "Updates from", source_label(), SIGN_CHEVRON, VERB_SOURCE, 0);
+#if PANEL_UPDATE_CHANNEL
+    row_write(&list, "Update channel", channel_label(), SIGN_CHEVRON, VERB_CHANNEL, 0);
+#endif
+    list_close(&list);
+}
+
+/* What this panel is: the facts a person or a support call needs, then the way to the service page and to Restart. */
+static void page_about(state_writer_t *writer)
+{
+    char network[40], version[48], clock[32], uptime[16];
+    network_text(network, sizeof network);
+    version_text(version, sizeof version);
+    clock_text(clock, sizeof clock);
+    say_elapsed(uptime, sizeof uptime, esp_timer_get_time() / 1000000, "");
+    char identity[33] = "";
+    if (cap_ident_id && cap_ident_id(identity) != ESP_OK) identity[0] = '\0';
+    row_list_t facts = list_open(writer, "facts");
+    if (identity[0]) fact(&facts, "Panel ID", identity);
+    fact(&facts, "Firmware", version);
+    fact(&facts, "App set", g_plug_set_id);
+    fact(&facts, "Wi-Fi", network);
+    const char *link = ctrl_link_state();   /* printable ASCII already (cap_control_link_set()) */
+    fact(&facts, "Server", link ? link : "No server");
+    fact(&facts, "Time", clock);
+    fact(&facts, "Running for", uptime);
+    list_close(&facts);
+    row_list_t list = list_open(writer, "rows");
+    if (ui_server_available()) row_write(&list, "Join a server", "", SIGN_CHEVRON, "sys.server", 0);   /* @req PROV-2 */
+    if (ui_server_forgettable()) row_write(&list, "Forget this server", "", SIGN_CHEVRON, "sys.server.forget", 0);   /* @req SEC-36 */
+    row_write(&list, "Service and diagnostics", "", SIGN_CHEVRON, VERB_PAGE "service", 0);
+    list_close(&list);
+    put_text(writer, "restart", "Restart the panel");
+}
+
+/* What support asks for and a normal user never opens. */
+static void page_service(state_writer_t *writer)
+{
+    char source[32], store[64];
+    clock_source_text(source, sizeof source);
+    store_text(store, sizeof store);
+    row_list_t facts = list_open(writer, "facts");
+    fact(&facts, "Time from", source);
+    fact(&facts, "App store", store);
+    list_close(&facts);
+    row_list_t list = list_open(writer, "switches");
+    switch_row(&list, "Frame rate chart", fps_overlay_enabled(), VERB_FPS);   /* @req UI-33 */
+    list_close(&list);
+}
+
+/* The installer's pages, kept one level below Display, each change still confirmed on the glass. */
+static void page_screen(state_writer_t *writer)
+{
+    put_text(writer, "note", "Every change here is confirmed on the glass before it is kept.");
+    row_list_t list = list_open(writer, "rows");
+    if (display_test_available(panel_display_is_epd()))
+        row_write(&list, "Display test", "", SIGN_CHEVRON, "sys.dtest", 0);   /* @req UI-118 */
+    if (panel_touch_test_available())
+        row_write(&list, "Touch test", "", SIGN_CHEVRON, "sys.touchtest", 0);   /* @req HW-191 */
+    if (display_options_available())
+        row_write(&list, "Picture and touch options", "", SIGN_CHEVRON, "sys.display", 0);   /* @req UI-119 */
+    list_close(&list);
+}
+
+/* A question that another tap cannot undo: its own page, the action last and outlined in `danger`. @req OTA-18 */
+static void page_ask(state_writer_t *writer)
+{
+    put_text(writer, "no", "Cancel");
+    put_text(writer, "no_verb", s_asking == ASK_FORGET ? "sys.server.forget_cancel"
+                                : s_asking == ASK_RESTART ? VERB_BACK : VERB_CHANNEL_CANCEL);
+    if (s_asking == ASK_FORGET) {   /* @req SEC-36 */
+        put_text(writer, "title", "Server");
+        put_text(writer, "question", "Forget this server?");
+        put_text(writer, "why", "The login is erased and the panel restarts, ready to join a server again.");
+        put_text(writer, "yes", "Forget this server");
+        put_text(writer, "yes_verb", "sys.server.forget_go");
+        return;
+    }
+    if (s_asking == ASK_RESTART) {
+        put_text(writer, "title", "Restart");
+        put_text(writer, "question", "Restart this panel?");
+        put_text(writer, "why", "The screen goes dark for about half a minute. Nothing you have set is lost.");
+        put_text(writer, "yes", "Restart the panel");
+        put_text(writer, "yes_verb", VERB_RESTART);
+        return;
+    }
+#if PANEL_UPDATE_CHANNEL
+    if (s_asking == ASK_UNPIN) {
+        char pinned[128];
+        panel_store_channel(pinned, sizeof pinned);
+        size_t origin = strlen(panel_store_origin());
+        const char *tail = !strncmp(pinned, panel_store_origin(), origin) ? pinned + origin : pinned;
+        put_text(writer, "title", "Update channel");
+        put_text(writer, "question", "Return to Production firmware?");
+        char why[200];
+        snprintf(why, sizeof why, "This panel follows %s. Production firmware replaces it at the next update.",
+                 strlen(tail) > 30 ? tail + strlen(tail) - 30 : tail);
+        put_text(writer, "why", why);
+        put_text(writer, "yes", "Return to Production");
+        put_text(writer, "yes_verb", VERB_CHANNEL_UNPIN);
+        return;
+    }
+    put_text(writer, "title", "Update channel");
+    put_text(writer, "question", "Switch to Development firmware?");
+    put_text(writer, "why", "Development firmware is unreviewed and can restart this panel. The developer's server can "
+                            "update it and reads its log, which names your Wi-Fi network. A failed start returns the "
+                            "previous firmware; an older one needs USB.");
+    put_text(writer, "yes", "Switch to Development");
+    put_text(writer, "yes_verb", VERB_CHANNEL_GO);
 #endif
 }
 
-/* Every value the sheet shows, as one state; NULL with no memory for it. */
-static char *sheet_state(void)
+/* Every value the page shows, as one state; NULL with no memory for it. */
+/* A page is patched over the one before it, not built again, and a merge patch only ever sets what it names: a key
+   the new page leaves out would keep the old page's value. So every key the document can read is written, with null
+   where this page has none - the merge patch's way of removing one - and an empty list where it holds no rows. */
+static const char *const PAGE_KEYS[] = {
+    "title", "back", "question", "why", "no", "no_verb", "yes", "yes_verb", "restart", "note", "go", "go_verb",
+    "level", "navigation", "language", "theme_mode", "look", "rotation", "sleep", "checkin", "sun", "dark_from",
+    "light_from",
+};
+static const char *const PAGE_LIST_KEYS[] = { "facts", "rows", "switches", "tiles" };
+
+static bool holds_key(const state_writer_t *writer, const char *key)
 {
+<<<<<<< ours
     enum { STATE_ROOM = 1296 };   /* every value at its longest, the SSID escaped */
+=======
+    char token[24];
+    snprintf(token, sizeof token, "\"%s\":", key);
+    return strstr(writer->text, token) != NULL;
+}
+
+static void fill_absent_keys(state_writer_t *writer)
+{
+    for (unsigned key = 0; key < sizeof PAGE_KEYS / sizeof PAGE_KEYS[0]; key++)
+        if (!holds_key(writer, PAGE_KEYS[key])) put_text(writer, PAGE_KEYS[key], NULL);
+    for (unsigned key = 0; key < sizeof PAGE_LIST_KEYS / sizeof PAGE_LIST_KEYS[0]; key++)
+        if (!holds_key(writer, PAGE_LIST_KEYS[key]))
+            put(writer, "%s\"%s\":[],\"%s_n\":0", writer->used > 1 ? "," : "", PAGE_LIST_KEYS[key],
+                PAGE_LIST_KEYS[key]);
+}
+
+static char *page_state(page_t page)
+{
+    enum { STATE_ROOM = 2048 };   /* the longest page (About) at its longest values, each escaped, and a null for every key it leaves out */
+>>>>>>> theirs
     state_writer_t writer = { .text = malloc(STATE_ROOM), .room = STATE_ROOM };
     if (!writer.text) return NULL;
     put(&writer, "{");
-    put_network_and_time(&writer);
-    put_rows(&writer);
-    put_image(&writer);
+    put_bar(&writer);
+    if (page != PAGE_ASK) put_text(&writer, "title", PAGE[page].title);   /* a question writes its own */
+    if (page != PAGE_TOP) put_number(&writer, "back", 1);   /* the header shows Back instead of Home and Close */
+    switch (page) {
+    case PAGE_TOP:        page_top(&writer); break;
+    case PAGE_DISPLAY:    page_display(&writer); break;
+    case PAGE_NAVIGATION: page_navigation(&writer); break;
+    case PAGE_LANGUAGE:   page_language(&writer); break;
+    case PAGE_UPDATES:    page_updates(&writer); break;
+    case PAGE_ABOUT:      page_about(&writer); break;
+    case PAGE_SERVICE:    page_service(&writer); break;
+    case PAGE_SCREEN:     page_screen(&writer); break;
+    case PAGE_ASK:        page_ask(&writer); break;
+    case PAGE_COUNT:      break;
+    }
+    fill_absent_keys(&writer);
     put(&writer, "}");
+    if (writer.full) ESP_LOGE(TAG, "the %s page's values did not fit %u bytes of state and were cut",
+                              PAGE[page].document, (unsigned) STATE_ROOM);
     return writer.text;
 }
 
-/* The one key a pick moved, and the bar and pill a navigation pick may have moved; LUMILANG_ERR_INVALID_STATE means no sheet
+/* The one key a pick moved, and the bar and pill a navigation pick may have moved; LUMILANG_ERR_INVALID_STATE means no page
  * is up any more. */
 static void patch_text(const char *key, const char *value)
 {
-    char text[64];
+    char text[96];
     state_writer_t writer = { .text = text, .room = sizeof text };
     put(&writer, "{");
     put_text(&writer, key, value);
@@ -367,9 +702,61 @@ static void patch_text(const char *key, const char *value)
     if (lumilang_layer_patch(LAYER, text) == LUMILANG_ERR_INVALID_STATE) s_up = false;
 }
 
+/* ------------------------------------------------------------------------------------------------- the router -- */
+
+/* Page `page` into the layer; over the same page still up, its scroll stays. A refused load leaves no layer up, so the
+ * app stays on the glass (DEV-9). */
+static void load_page(page_t page)
+{
+    char *state = page_state(page);
+    lumilang_report_t report;
+    lumilang_err_t result = state ? builtin_layer_load_named(LAYER, PAGE[page].document, state, &report) : LUMILANG_ERR_NO_MEM;
+    free(state);
+    s_up = result == LUMILANG_OK;
+    s_page = page;
+    if (!s_up) {
+        ESP_LOGE(TAG, "the %s page did not render (%s)", PAGE[page].document, esp_err_to_name(result));
+        return;
+    }
+    printf("@@SETTINGS {\"open\":true,\"page\":\"%s\"}\n", PAGE[page].verb_tail);
+    fflush(stdout);
+}
+
+static void show_page(page_t page)
+{
+    lumilang_layer_close(LAYER);   /* a new page starts at its top */
+    load_page(page);
+}
+
+/* A value changed on the page it stands on: the tree stays and only the state is written again. A theme needs load_page(). */
+static void reload_page(void)
+{
+    if (!s_up) return;
+    char *state = page_state(s_page);
+    if (!state) return;
+    lumilang_err_t result = lumilang_layer_patch(LAYER, state);
+    free(state);
+    if (result != LUMILANG_OK)
+        ESP_LOGE(TAG, "the %s page kept its old values (%s)", PAGE[s_page].verb_tail, esp_err_to_name(result));
+}
+
+static void go_to(page_t page)
+{
+    if (s_stacked < PAGE_STACK_DEPTH) s_stack[s_stacked++] = s_page;
+    show_page(page);
+}
+
+bool ui_settings_back(void)
+{
+    if (!s_up || !s_stacked) return false;
+    if (s_asking == ASK_FORGET) ui_server_forget_drop();   /* @req SEC-36: leaving the question is its Cancel */
+    s_asking = ASK_NONE;
+    show_page(s_stack[--s_stacked]);
+    return true;
+}
+
 bool ui_settings_visible(void)
 {
-    /* @lv-obj-del SH1 ui_settings_visible.arm: lv_obj_has_flag -> s_up */
     return s_up;
 }
 
@@ -390,35 +777,32 @@ void ui_settings_took_back(void)
 
 void ui_settings_hide(void)
 {
+    if (s_asking == ASK_FORGET) ui_server_forget_drop();
+    s_asking = ASK_NONE;
 #if PANEL_UPDATE_CHANNEL
-    s_channel_asking = ASK_NONE;
     s_channel_say = "";
 #endif
-    /* @lv-obj-del SH1 uncover_app,drop_sheet: lv_obj_remove_flag lv_obj_remove_event_cb lv_obj_add_flag lv_obj_delete_async -> lumilang_layer_close */
     lumilang_layer_close(LAYER);
     s_up = false;
+    s_page = PAGE_TOP;
+    s_stacked = 0;
 }
 
 void ui_settings_show(void)
 {
-    char *state = sheet_state();
-    lumilang_report_t report;
-    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer_load */
-    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_set_style_border_width lv_obj_set_style_radius lv_obj_move_foreground -> builtin_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_get_child_count lv_obj_get_child lv_obj_has_flag lv_obj_add_flag lv_obj_add_event_cb -> builtin_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_area_is_visible lv_obj_refr lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_mark_layout_as_dirty*3 -> builtin_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_get_parent lv_obj_invalidate lv_obj_is_layout_positioned -> builtin_layer_load */
-    lumilang_err_t result = state ? builtin_layer_load(LAYER, state, &report) : LUMILANG_ERR_NO_MEM;
-    free(state);
-    s_up = result == LUMILANG_OK;
-    if (!s_up) {
-        /* DEV-9: a refused load leaves no layer up, so the app stays on the glass. */
-        ESP_LOGE(TAG, "the settings sheet did not render (%s)", esp_err_to_name(result));
+    if (ui_server_forget_asking() && s_asking != ASK_FORGET) {   /* @req SEC-36: ui_server.c asked, so the question shows */
+        s_asking = ASK_FORGET;
+        go_to(PAGE_ASK);
         return;
     }
-    printf("@@SETTINGS {\"open\":true}\n");
-    fflush(stdout);
+    if (!ui_server_forget_asking() && s_asking == ASK_FORGET) {
+        s_asking = ASK_NONE;
+        if (ui_settings_back()) return;
+    }
+    show_page(s_up ? s_page : PAGE_TOP);
 }
+
+/* ------------------------------------------------------------------------------------------------- the picks -- */
 
 static int s_pick = -1;   /* the turn the field asked for, taken on the next LVGL pass; -1 when it was no number */
 
@@ -449,7 +833,7 @@ static void apply_theme_pick(void *unused)
 {
     (void) unused;
     if (!panel_theme_pick(&s_theme_pick)) ESP_LOGE(TAG, "theme choice not stored");   /* a refused pick is the stored choice: no write */
-    if (s_up) ui_settings_show();
+    if (s_up) load_page(s_page);
 }
 
 /* @req UI-194. A pick of a theme field; a time that is not HH:MM changes nothing and the field shows the stored one again. */
@@ -495,9 +879,32 @@ static bool power_pick(const char *verb, const char *pick)
     return true;
 }
 
+/* @req UI-106. A pick of the keyboard's language: stored, and the keyboard types it from the next field on. */
+static bool language_pick(const char *verb, const char *pick)
+{
+    if (strcmp(verb, VERB_LANGUAGE) || !pick) return false;
+    if (panel_pref_language_store(pick) != ESP_OK) ESP_LOGE(TAG, "the keyboard language was not stored");
+    lumilang_set_keyboard_language(pick);
+    patch_text("language", pick);
+    return true;
+}
+
+/* @req UI-109. A pick of the navigation field: applied and stored at once; a round panel refuses the bar and lands on
+ * the edge button, so the page says what was applied and its sentence follows. */
+static bool navigation_pick(const char *verb, const char *pick)
+{
+    if (strcmp(verb, VERB_NAVIGATION) || !pick) return false;
+    navbar_apply(navbar_mode_from(pick), !strcmp(lumilang_screen().shape, "round"));
+    panel_pref_nav_store(navbar_mode_name(navbar_mode()));
+    plug_refresh(NULL);   /* the bar inset is read at the app's next load */
+    reload_page();
+    return true;
+}
+
 bool ui_settings_text(const char *verb, const char *pick)
 {
-    if (verb && (power_pick(verb, pick) || theme_pick(verb, pick))) {
+    if (verb && (power_pick(verb, pick) || theme_pick(verb, pick) || language_pick(verb, pick) ||
+                 navigation_pick(verb, pick))) {
         return true;
     }
     if (!verb || strcmp(verb, SETTINGS_VERB_ROTATE)) {
@@ -506,11 +913,11 @@ bool ui_settings_text(const char *verb, const char *pick)
     char *end = NULL;
     long degrees = pick ? strtol(pick, &end, 10) : 0;
     s_pick = end && end != pick && !*end ? (int) degrees : -1;
-    lv_async_call(apply_pick, NULL);   /* the field is still inside its own event, and a turn loads the sheet again */
+    lv_async_call(apply_pick, NULL);   /* the field is still inside its own event, and a turn loads the page again */
     return true;
 }
 
-/* @req UI-120. The slider's level, kept at once; the sheet shows no other value of it. */
+/* @req UI-120. The slider's level, kept at once; no page shows another value of it. */
 bool ui_settings_value(const char *verb, double value)
 {
     if (!verb || strcmp(verb, SETTINGS_VERB_BRIGHTNESS)) {
@@ -521,92 +928,150 @@ bool ui_settings_value(const char *verb, double value)
     return true;
 }
 
-/* A turn changes the glass, so the sheet is loaded again for it rather than patched. */
+/* A turn changes the glass, so the page is loaded again for it rather than patched. */
 void ui_settings_turned(void)
 {
-    if (ui_settings_visible()) {
-        ui_settings_show();
-    }
+    if (s_up) load_page(s_page);
     display_options_turned();   /* @req UI-119 */
 }
 
-/* The verb dispatch itself, plus whether the app underneath needs telling: only VERB_NAVIGATION sets `*refresh_app`
- * (a rotation tells the app in panel_rotation.c), so ui_settings_event() calls plug_refresh(NULL) in one place. */
-static bool dispatch_verb(const char *verb, bool *refresh_app)
+/* ----------------------------------------------------------------------------------------------- the dispatch -- */
+
+/* `sys.page.<name>`: the page that verb names, or PAGE_COUNT when it names none. */
+static page_t page_named(const char *verb)
 {
-    if (!verb) {
+    if (strncmp(verb, VERB_PAGE, strlen(VERB_PAGE))) return PAGE_COUNT;
+    const char *tail = verb + strlen(VERB_PAGE);
+    for (int page = 0; page < PAGE_COUNT; page++)
+        if (!strcmp(PAGE[page].verb_tail, tail)) return (page_t) page;
+    return PAGE_COUNT;
+}
+
+#if PANEL_UPDATE_CHANNEL
+/* @req OTA-18. A tap on the channel row, a confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is
+ * said on the Updates page the question came from. */
+static bool channel_event(const char *verb)
+{
+    s_channel_say = "";
+    if (!strcmp(verb, VERB_CHANNEL)) {
+        const char *channel = panel_ota_channel();
+        s_asking = !strcmp(channel, "stable") ? ASK_DEVELOPMENT
+                   : !strcmp(channel, "pinned") && !panel_ota_held() ? ASK_UNPIN : ASK_NONE;
+        if (!s_asking) {
+            /* NULL is no refusal: the switch started, and the page says only what a refusal answered. */
+            const char *refused = panel_ota_channel_ask("stable");
+            s_channel_say = refused ? refused : "";
+            reload_page();
+        } else {
+            go_to(PAGE_ASK);
+        }
+    } else if (!strcmp(verb, VERB_CHANNEL_GO) || !strcmp(verb, VERB_CHANNEL_UNPIN)) {
+        bool unpin = !strcmp(verb, VERB_CHANNEL_UNPIN);
+        s_asking = ASK_NONE;
+        const char *answer = unpin ? panel_ota_unpin() : panel_ota_channel_ask("dev");
+        s_channel_say = answer ? answer : "";
+        ui_settings_back();
+    } else if (!strcmp(verb, VERB_CHANNEL_CANCEL)) {
+        s_asking = ASK_NONE;
+        ui_settings_back();
+    } else {
         return false;
+    }
+    return true;
+}
+#endif
+
+/* The verb dispatch itself. */
+/* The verbs that take the glass somewhere else: a page, the way out, Wi-Fi's own screen, a restart's question. */
+static bool dispatch_route(const char *verb)
+{
+    page_t page = page_named(verb);
+    if (page != PAGE_COUNT) {
+        go_to(page);
+        return true;
+    }
+    if (!strcmp(verb, VERB_BACK)) {
+        if (!ui_settings_back()) ui_settings_hide();
+        return true;
     }
     if (!strcmp(verb, VERB_CLOSE)) {
         ui_settings_hide();
         return true;
     }
     if (!strcmp(verb, VERB_WIFI)) {
-        /* The provisioning screen loads a screen of its own, so the sheet comes off first. */
+        /* The provisioning screen loads a screen of its own, so the page comes off first. */
         ui_settings_hide();
         ui_wifi_show();
         return true;
     }
+    if (!strcmp(verb, VERB_ASK_RESTART)) {
+        s_asking = ASK_RESTART;
+        go_to(PAGE_ASK);
+        return true;
+    }
+    return false;
+}
+
+/* The verbs that change something and leave the page up, patched to what was stored. */
+static bool dispatch_setting(const char *verb)
+{
     if (!strcmp(verb, VERB_LIGHT)) {
 #if PANEL_SIM
         ESP_LOGI(TAG, "no backlight on the bench");
 #else
         s_light = !s_light;
         panel_display_backlight(s_light);
-        patch_text("light", light_text());
+        reload_page();
 #endif
         return true;
     }
     if (!strcmp(verb, VERB_OTA)) {
+<<<<<<< ours
         /* One OTA path, asked from this sheet; ui_settings_service() keeps the row at what it is doing. */
         ESP_LOGI(TAG, "checking for an update from the settings sheet");
+=======
+        /* One OTA path, asked from the Updates page. Not patched: a check only just started has
+         * not finished, and the page's line is read at the next open. */
+        ESP_LOGI(TAG, "checking for an update from the Updates page");
+>>>>>>> theirs
         panel_ota_start(NULL);
         return true;
     }
     if (!strcmp(verb, VERB_SOURCE)) {
         panel_ota_source_set((update_source_t) ((panel_ota_source() + 1) % UPDATE_SOURCE_COUNT));
-        patch_text("source", source_label());
-        return true;
-    }
-    if (!strcmp(verb, VERB_NAVIGATION)) {
-        /* gesture -> buttons -> edge -> gesture, applied and stored at once; a round panel refuses buttons and lands on
-         * edge, so the row says what was applied. The bar inset is read at the app's next load, hence the refresh. */
-        static const nav_mode_t next[] = { NAV_BUTTONS, NAV_EDGE, NAV_GESTURE };
-        nav_mode_t mode = next[navbar_mode()];
-        navbar_apply(mode, !strcmp(lumilang_screen().shape, "round"));
-        panel_pref_nav_store(navbar_mode_name(navbar_mode()));
-        *refresh_app = true;
-        patch_text("navigation", navbar_mode_name(navbar_mode()));
+        reload_page();
         return true;
     }
     if (!strcmp(verb, VERB_FPS)) {
         bool on = !fps_overlay_enabled();
         fps_overlay_set_enabled(on);
         panel_pref_fps_store(on);
-        patch_text("fps", on ? "on" : "off");
+        reload_page();
         return true;
     }
-#if PANEL_UPDATE_CHANNEL
-    if (channel_event(verb)) return true;
-#endif
     if (!strcmp(verb, VERB_RESTART)) {
-        ESP_LOGW(TAG, "restarting from the settings sheet");
+        ESP_LOGW(TAG, "restarting from the Restart question");
         panel_restart_planned();
         return true;
     }
+#if PANEL_UPDATE_CHANNEL
+    return channel_event(verb);
+#else
     return false;
+#endif
+}
+
+static bool dispatch_verb(const char *verb)
+{
+    return verb && (dispatch_route(verb) || dispatch_setting(verb));
 }
 
 bool ui_settings_event(const char *verb)
 {
-    bool refresh_app = false;
-    bool handled = dispatch_verb(verb, &refresh_app);
-    if (refresh_app) {
-        plug_refresh(NULL);
-    }
-    return handled;
+    return dispatch_verb(verb);
 }
 
+<<<<<<< ours
 /* The open sheet follows a check: `checking...` while it runs, then how it ended. @req OTA-3 */
 static void follow_check(void)
 {
@@ -627,6 +1092,9 @@ static void follow_check(void)
 }
 
 /* @req OTA-18. A switch ends on the OTA task; the open sheet is rebuilt with how it ended, once per switch. */
+=======
+/* @req OTA-18. A switch ends on the OTA task; an open Updates page is rebuilt with how it ended, once per switch. */
+>>>>>>> theirs
 void ui_settings_service(void)
 {
     follow_check();
@@ -635,8 +1103,9 @@ void ui_settings_service(void)
     bool ended = seen != panel_ota_channel_serial();
     seen = panel_ota_channel_serial();
     if (ended && ui_settings_visible()) {
-        s_channel_say = panel_ota_channel_note();
-        show_channel(false);
+        const char *note = panel_ota_channel_note();
+        s_channel_say = note ? note : "";   /* the page reads it as a string, and no note is "" */
+        if (s_asking == ASK_DEVELOPMENT || s_asking == ASK_UNPIN) ui_settings_back(); else reload_page();
     }
 #endif
 }

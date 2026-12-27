@@ -94,18 +94,22 @@ def layer_failures(sources):
     inset = float(macro(sources["navbar.h"], "NAVBAR_TARGET_MM")) + 2 * float(macro(sources["navbar.h"], "NAVBAR_PAD_MM"))
     if (node(navigation, "id", "nav_bar") or {}).get("height") != f"{inset:g}mm":
         yield f"sys_nav: the bar is not navbar.h's inset of {inset:g}mm"
-    settings = json.loads((MAIN / "screens" / "sys_settings.lumi.json").read_text(encoding="utf-8"))
-    looks = [option["value"] for option in (node(settings, "id", "set_look") or {}).get("options", [])]
+    display = json.loads((MAIN / "screens" / "sys_display.lumi.json").read_text(encoding="utf-8"))
+    looks = [option["value"] for option in (node(display, "id", "set_look") or {}).get("options", [])]
     directions = list(json.loads((MAIN.parent.parent / "lumilang" / "theme.json").read_text(encoding="utf-8"))["directions"])
     if looks != directions:   # @req UI-194
-        yield f"sys_settings: the Theme field offers {looks}, not theme.json's directions {directions}"
-    modes = [option["value"] for option in (node(settings, "id", "set_mode") or {}).get("options", [])]
+        yield f"sys_display: the Theme field offers {looks}, not theme.json's directions {directions}"
+    modes = [option["value"] for option in (node(display, "id", "set_mode") or {}).get("options", [])]
     names = re.search(r"MODE_NAMES\[\] = \{([^}]*)\}", sources["theme_choice.c"])
     if not names or modes != re.findall(r'"(\w+)"', names.group(1)):
+<<<<<<< ours
         yield f"sys_settings: the Light or dark field offers {modes}, not theme_choice.c's MODE_NAMES"
     asked = [child.get("id") for child in (node(settings, "id", "set_forget_ask") or {}).get("children", [])]
     if asked != ["set_forgetc", "set_forget_no", "set_forget_go"]:   # @req SEC-36: the question opens where its row was tapped
         yield f"sys_settings: the forget question holds {asked}; a double tap on its row must meet Cancel, not the button that forgets"
+=======
+        yield f"sys_display: the Light or dark field offers {modes}, not theme_choice.c's MODE_NAMES"
+>>>>>>> theirs
     console = json.loads((MAIN / "screens" / "sys_console.lumi.json").read_text(encoding="utf-8"))
     if (node(console, "id", "sys_lines") or {}).get("max-lines") != int(macro(sources["net_console.c"], "LINES")):
         yield "sys_console: the strip's max-lines is not net_console.c's LINES"

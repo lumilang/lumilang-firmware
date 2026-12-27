@@ -37,18 +37,27 @@ steps:
     dy: 150
     expect:
       open: launcher
-      resident: [set_source, set_channel]
+      resident: [set_tile_4]
+
+  - name: the-updates-entry
+    do: scroll_to
+    target: set_tile_4
+
+  - name: into-updates
+    do: tap
+    target: set_tile_4
+    after_ms: 800
 
   - name: reach-the-channel
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Development}
+      text: {set_rowv_1: Development}
 
   - name: choose-production
     # The one fetch of this run before the end: Production's dry fetch.
     do: tap
-    target: set_channel
+    target: set_row_1
     serves: {stable: same}
     after_ms: 3000
     expect:
@@ -57,50 +66,50 @@ steps:
 
   - name: reach-the-source
     do: scroll_to
-    target: set_source
+    target: set_row_0
     expect:
-      text: {set_sourcev: lumilang.ai}
+      text: {set_rowv_0: lumilang.ai}
 
   - name: from-the-server
     do: tap
-    target: set_source
+    target: set_row_0
     expect:
       dispatched: [sys.source]
-      text: {set_sourcev: server}
+      text: {set_rowv_0: server}
 
   - name: reach-the-channel-on-server
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Production}
+      text: {set_rowv_1: Production}
 
   - name: a-switch-asks
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
-      resident: [set_channel_go]
+      resident: [ask_yes]
 
   - name: reach-the-confirm
     do: scroll_to
-    target: set_channel_go
+    target: ask_yes
     expect:
-      present: [set_channel_go]
+      present: [ask_yes]
 
   - name: the-server-decides-the-firmware
     # Refused with the reason; the channel stays for when lumilang.ai returns.
     do: tap
-    target: set_channel_go
+    target: ask_yes
     expect:
       dispatched: [sys.channel_dev]
-      present: [set_channeln]
-      text: {set_channeln: updates come from this panel's server}
+      present: [set_note]
+      text: {set_note: updates come from this panel's server}
       channel: stable
 
   - name: back-to-the-source
     do: scroll_to
-    target: set_source
+    target: set_row_0
     expect:
-      text: {set_sourcev: server}
+      text: {set_rowv_0: server}
 
   - name: an-hour-from-the-server
     do: wait
@@ -111,22 +120,22 @@ steps:
   - name: wake-the-glass
     # An hour alone dimmed the panel: the first touch wakes it and presses nothing.
     do: tap
-    target: set_source
+    target: set_row_0
     expect:
       dispatched: []
 
   - name: reach-the-source-again
     do: scroll_to
-    target: set_source
+    target: set_row_0
     expect:
-      text: {set_sourcev: server}
+      text: {set_rowv_0: server}
 
   - name: off
     do: tap
-    target: set_source
+    target: set_row_0
     expect:
       dispatched: [sys.source]
-      text: {set_sourcev: "off"}
+      text: {set_rowv_0: "off"}
 
   - name: an-hour-off
     do: wait
@@ -136,23 +145,23 @@ steps:
 
   - name: wake-the-glass-again
     do: tap
-    target: set_source
+    target: set_row_0
     expect:
       dispatched: []
 
   - name: reach-the-source-once-more
     do: scroll_to
-    target: set_source
+    target: set_row_0
     expect:
-      text: {set_sourcev: "off"}
+      text: {set_rowv_0: "off"}
 
   - name: back-to-lumilang
     # The channel chosen before is still the one followed.
     do: tap
-    target: set_source
+    target: set_row_0
     expect:
       dispatched: [sys.source]
-      text: {set_sourcev: lumilang.ai}
+      text: {set_rowv_0: lumilang.ai}
       channel: stable
 
   - name: lumilang-asks-at-once

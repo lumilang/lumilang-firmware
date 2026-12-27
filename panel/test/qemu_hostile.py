@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402  - the emulator's own console helpers
+from settings_pages import TILE, row, switch  # noqa: E402
 
 CORPUS = ROOT / "panel" / "test" / "hostile_corpus"
 fails = []
@@ -88,7 +89,10 @@ def settings_still_work(a):
     espsim.send(f"SWIPE {w // 2} 1 {w // 2} {h * 3 // 4} 300")   # down from the top edge: the settings sheet
     espsim.wait_for(r"@@TAPEND|@@SWIPE|settings", off, 10.0)
     off = espsim.log_size()
-    subprocess.run(["espsim", "click", "set_fps"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for step in (TILE["about"], "Service and diagnostics", "Frame rate chart"):
+        nodes = json.loads(subprocess.run(["espsim", "tree", "--json"], capture_output=True, text=True, check=True).stdout)
+        subprocess.run(["espsim", "click", row(nodes, step) or switch(nodes, step) or step], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
     said = console_since(off, r'@@VERB \{"v":"sys.fps"\}|@@VERBDROP', 10.0)
     check('"sys.fps"' in said and "@@VERBDROP" not in said, "the settings sheet's own row still reaches its handler")
 

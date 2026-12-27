@@ -49,16 +49,23 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, set_nav]
-      absent: [set_light]
-      resident: [set_bright]
+      present: [set_tile_0, set_tile_2]
+
+  - name: reach-display
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
 
   - name: reveal-the-slider
     do: scroll_to
     target: set_bright
     expect:
       present: [set_bright]
-      absent: [set_light]
+      text: {disp_rowk_0: Screen setup and tests}
       dispatched: []
 
   - name: tap-the-slider-in-its-middle
@@ -68,5 +75,5 @@ steps:
     expect:
       hit: set_bright
       dispatched: [sys.brightness]
-      light_level: 50
-      light_drive: 558
+      light_level: 49
+      light_drive: 549

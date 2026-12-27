@@ -145,15 +145,15 @@ steps:
     do: key
     target: act
     expect:
-      # the sheet is built on the top layer and takes focus to its first row
-      hit: set_close
-      present: [set_close]
+      # the page is built on the top layer and takes focus to the first key of its header
+      hit: sys_settings_home
+      present: [sys_settings_close]
       dispatched: [sys.settings]
   - name: setting-2
     do: key
     target: step
     expect:
-      hit: set_home
+      hit: sys_settings_close
   - name: close
     do: key
     target: act
@@ -161,7 +161,7 @@ steps:
     expect:
       # the sheet's nodes leave the group as it is deleted; focus goes back to the button that opened it
       hit: nav_settings
-      absent: [set_close]
+      absent: [sys_settings_close]
       open: launcher
   - name: off
     do: wait

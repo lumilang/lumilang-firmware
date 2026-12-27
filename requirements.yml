@@ -4667,6 +4667,7 @@ requirements:
     depends_on: [UI-11, UI-61, UI-3, PLG-35]
     text: requirements/UI-194.md
 
+<<<<<<< ours
   - id: UI-210
     title: A panel shows its boot screen from its first lit frame until it has a screen to show
     status: gap
@@ -4674,6 +4675,15 @@ requirements:
     projects: [panel, plugins]
     depends_on: [UI-10, FMT-31, PLG-30]
     text: requirements/UI-210.md
+=======
+  - id: UI-211
+    title: Settings opens on six entries, each setting one level below, and the way out never scrolls away
+    status: next
+    kind: capability
+    projects: [panel, lumilang]
+    depends_on: [UI-3, UI-5, UI-11, UI-194]
+    text: requirements/UI-211.md
+>>>>>>> theirs
 
   - id: UI-212
     title: Every state of pairing a panel with its server is a screen that says what happens and what to do next

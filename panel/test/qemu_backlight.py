@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402
+from settings_pages import TILE  # noqa: E402
 
 # A tinylab's espsim is a shell function, which a subprocess cannot call.
 ESPSIM = ["espsim"] if shutil.which("espsim") else [sys.executable, str(ROOT / "panel" / "tools" / "espsim.py")]
@@ -56,13 +57,16 @@ def boot():
 
 
 def open_sheet():
-    """Drags down from the top edge; {widget name: text} once the sheet's light line is in the tree."""
+    """Drags down from the top edge and opens Display; {widget name: text} once its theme field is in the tree."""
     width, height = espsim.panel_size()
+    offset = espsim.log_size()
     run_espsim("drag", str(width // 2), "1", str(width // 2), str(height * 3 // 4))
+    espsim.wait_for(r'@@SETTINGS \{"open":true', offset, 10)
+    run_espsim("click", TILE["display"])
     deadline = time.time() + 10
     while True:
         shown = {node.get("name"): node.get("text") for node in json.loads(run_espsim("tree", "--json"))}
-        if "set_lightv" in shown or time.time() > deadline:
+        if "set_mode" in shown or time.time() > deadline:
             return shown
         time.sleep(0.5)
 
@@ -83,8 +87,7 @@ def boot_into_sheet(dims):
 
 def without_dimming():
     booted, shown = boot_into_sheet(False)
-    check("set_bright" not in shown and "set_light" not in shown and shown.get("set_lightv") == "none on this board",
-          f"no dimming: no slider, no switch, and the sheet says the bench has no light ({shown.get('set_lightv')!r})")
+    check("set_mode" in shown and "set_bright" not in shown and "Backlight" not in shown.values(), "no dimming: Display opens with no slider and no switch")
     check(booted == [], f"no dimming: no level reached the backlight at boot ({booted})")
 
 
@@ -97,7 +100,7 @@ def level_after(*arguments):
 
 def with_dimming():
     booted, shown = boot_into_sheet(True)
-    check("set_bright" in shown and "set_light" not in shown, "dims: the slider and no switch row")
+    check("set_bright" in shown and "Backlight" not in shown.values(), "dims: the slider and no switch row")
     check(booted[-1:] == [100], f"dims: the level is 100 before anything is touched ({booted})")
     after = level_after("click", "set_bright")
     check(after and 35 <= after[-1] <= 65, f"dims: a tap at the slider's middle sets a middle level ({after})")
@@ -105,7 +108,8 @@ def with_dimming():
     moved = level_after("tap", str(slider["x"] + slider["w"] // 4), str(slider["y"] + slider["h"] // 2))
     check(moved and after and moved[-1] < after[-1], f"dims: a tap at its first quarter lowers the level ({moved})")
     offset = espsim.log_size()
-    subprocess.run([*ESPSIM, "click", "set_restart"], capture_output=True)   # the panel is gone before the tap's release
+    for step in ("sys_display_back", TILE["about"], "set_restart", "ask_yes"):   # the panel is gone before the last tap's release
+        subprocess.run([*ESPSIM, "click", step], capture_output=True)
     again = levels((espsim.wait_for(r"@@READY", offset, 90.0) or "").split("@@READY")[0])
     check(moved and again[-1:] == moved[-1:], f"dims: a restart from the sheet comes back at the last level ({again})")
 

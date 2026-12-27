@@ -119,8 +119,8 @@ static void the_settings_sheet_and_the_pill_keep_their_own_state(void)
     tap_record("write");
     builtin_layer_load("sys_settings", "{\"bar\":0,\"pill\":0,\"navigation\":\"gesture\"}", &report);
     settle();
-    snprintf(got, sizeof got, "set_sheet %d px high, set_home %d", (int) height_of("set_sheet"), (int) height_of("set_home"));
-    expect("an app's `bar` leaves the settings sheet its rows and Home", height_of("set_sheet") > 100 && height_of("set_home") > 20);
+    snprintf(got, sizeof got, "sys_settings_body %d px high, sys_settings_home %d", (int) height_of("sys_settings_body"), (int) height_of("sys_settings_home"));
+    expect("an app's `bar` leaves the settings sheet its rows and Home", height_of("sys_settings_body") > 100 && height_of("sys_settings_home") > 20);
     lumilang_layer_close("sys_settings");
 
     builtin_layer_load("sys_nav", "{\"bar\":0,\"pill\":1,\"hint\":0}", &report);

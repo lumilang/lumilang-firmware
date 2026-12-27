@@ -37,5 +37,20 @@ steps:
     y: 2
     dy: 150
     expect:
+      present: [set_tile_1]
+
+  - name: reach-display
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
+
+  - name: the-slider
+    do: scroll_to
+    target: set_bright
+    expect:
       present: [set_bright]
-      absent: [set_light]
+      text: {disp_rowk_0: Screen setup and tests}

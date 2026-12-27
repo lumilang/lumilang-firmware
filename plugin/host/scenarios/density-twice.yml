@@ -30,15 +30,33 @@ steps:
     y: 3
     dy: 400
     expect:
-      present: [set_dtest, set_rot]
+      present: [set_tile_1]
+
+  - name: reach-display
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
 
   - name: reveal-the-test-row
     do: scroll_to
-    target: set_dtest
+    target: disp_row_1
+
+  - name: open-screen-setup
+    do: tap
+    target: disp_row_1
+    after_ms: 500
+
+  - name: reveal-the-test
+    do: scroll_to
+    target: set_row_0
 
   - name: open-the-test
     do: tap
-    target: set_dtest
+    target: set_row_0
     expect:
       present: [display_test]
 
@@ -56,7 +74,16 @@ steps:
     y: 3
     dy: 400
     expect:
-      present: [set_rot]
+      present: [set_tile_1]
+
+  - name: reach-display-again
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display-again
+    do: tap
+    target: set_tile_1
+    after_ms: 500
 
   - name: reveal-the-rotation
     do: scroll_to

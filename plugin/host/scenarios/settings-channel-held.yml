@@ -39,23 +39,32 @@ steps:
     dy: 200
     expect:
       open: launcher
-      resident: [set_channel]
+      resident: [set_tile_4]
+
+  - name: reach-updates
+    do: scroll_to
+    target: set_tile_4
+
+  - name: open-updates
+    do: tap
+    target: set_tile_4
+    after_ms: 500
 
   - name: the-row-says-held
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      present: [set_channel]
-      text: {set_channelv: hand build - held}
+      present: [set_row_1]
+      text: {set_rowv_1: "A hand build, held"}
 
   - name: a-tap-only-explains
     do: tap
-    target: set_channel
+    target: set_row_1
     serves: {stable: same}
     after_ms: 3000
     expect:
       dispatched: [sys.channel]
-      absent: [set_channelc]
-      text: {set_channeln: hand build - held}
+      absent: [ask_why]
+      text: {set_note: hand build - held}
       channel: ""
       ota: {fetches: 0, installs: 0, restarts: 0}

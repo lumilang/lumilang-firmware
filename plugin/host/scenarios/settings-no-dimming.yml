@@ -31,33 +31,42 @@ images:
     boots: true
 
 steps:
-  - name: open-the-sheet
+  - name: pull-the-sheet-down
     do: drag
     x: 160
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, set_nav]
+      present: [set_tile_0, set_tile_2]
       absent: [set_bright]
-      resident: [set_light]
+
+  - name: the-display-entry
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
 
   - name: reveal-the-row
     do: scroll_to
-    target: set_light
+    target: disp_row_0
     expect:
-      present: [set_light]
+      present: [disp_row_0]
       absent: [set_bright]
       text:
-        set_lightv: "on, no dimming"
+        disp_rowk_0: Backlight
+        disp_rowv_0: "on, no dimming"
       dispatched: []
       light_level: 0
       announces_brightness: false
 
   - name: switch-it-off
     do: tap
-    target: set_light
+    target: disp_row_0
     expect:
-      hit: set_light
+      hit: disp_row_0
       dispatched: [sys.light]
       text:
-        set_lightv: "off, no dimming"
+        disp_rowv_0: "off, no dimming"

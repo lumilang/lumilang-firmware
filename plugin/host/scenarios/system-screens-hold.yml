@@ -45,10 +45,10 @@ steps:
     y: 2
     dy: 200
     expect:
-      present: [set_wifi]
+      present: [set_tile_0]
   - name: wifi
     do: tap
-    target: set_wifi
+    target: set_tile_0
     expect:
       present: [picker_skip]
   - name: held

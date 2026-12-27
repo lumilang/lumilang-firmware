@@ -467,7 +467,7 @@ static bool core_screen_back(void)
         return true;
     }
     if (ui_settings_visible()) {
-        ui_settings_hide();
+        if (!ui_settings_back()) ui_settings_hide();   /* back walks the settings pages before it closes them */
         return true;
     }
     if (ui_settings_handed_off()) {

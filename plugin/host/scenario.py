@@ -118,7 +118,7 @@ def _flow(text, lineno):
     body = text[1:-1].strip()
     if not body:
         return [] if text[0] == "[" else {}
-    parts = [p.strip() for p in body.split(",")]
+    parts = [p.strip() for p in _flow_parts(body)]
     for p in parts:
         if any(c in p for c in "[]{}"):
             raise Refused(f"line {lineno}: nested flow collections are not part "
@@ -133,6 +133,22 @@ def _flow(text, lineno):
         k, v = p.split(":", 1)
         out[k.strip()] = _scalar(v, lineno)
     return out
+
+
+def _flow_parts(body):
+    """A flow collection's entries: a comma inside quotes belongs to its value, not between two entries."""
+    parts, start, quote = [], 0, ""
+    for index, letter in enumerate(body):
+        if quote:
+            if letter == quote:
+                quote = ""
+        elif letter in "\"'":
+            quote = letter
+        elif letter == ",":
+            parts.append(body[start:index])
+            start = index + 1
+    parts.append(body[start:])
+    return parts
 
 
 def _value(text, lineno):
@@ -247,7 +263,7 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes", "flushes_at_least",
                 "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level", "announces_brightness", "light_drive",
-                "document_room", "above_bar", "channel", "unmoved"}
+                "document_room", "above_bar", "channel", "unmoved", "grounds"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state", "serves"}
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
@@ -451,6 +467,8 @@ def paper(step, want):
         bad.append(f"the theme: expected {want['theme']!r}, got {theme!r}")
     if "bg" in want and step["bg"] != want["bg"]:
         bad.append(f"the bg token: expected {want['bg']!r}, got {step['bg']!r}")
+    worn = {widget["name"]: widget.get("bg") for widget in step["widgets"]}   # @req UI-194: named widgets stand on the theme's own ground
+    bad += [f"{name} is on {worn.get(name)!r}, not on the theme's ground {step['bg']!r}" for name in want.get("grounds") or [] if worn.get(name) != step["bg"]]
     return bad
 
 

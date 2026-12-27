@@ -88,7 +88,7 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, set_nav, set_close]
+      present: [set_tile_0, set_tile_2, sys_settings_close]
       resident: [calc_readout, keq]
       # Records live in the board's PSRAM, not the pool.
       document_room: dlc35010r
@@ -96,10 +96,10 @@ steps:
   - name: close-sheet
     # Closed is deleted: nothing of the sheet outlives it.
     do: tap
-    target: set_close
+    target: sys_settings_close
     expect:
       open: calculator
-      absent: [set_close]
+      absent: [sys_settings_close]
       present: [calc_readout, keq]
 
   - name: sum-again
@@ -149,13 +149,25 @@ steps:
     y: 2
     dy: 150
     expect:
-      present: [set_wifi, set_nav, set_close]
+      present: [set_tile_0, set_tile_2, sys_settings_close]
       resident: [status, search]
       document_room: dlc35010r
 
-  - name: sheet-end
-    # The sheet's rows scroll in what the bar drawn over it leaves: Restart, the last, comes whole above it (UI-22).
+  - name: about
+    # Restart lives on About now, the page the last of the six entries opens.
     do: scroll_to
-    target: set_restart
+    target: set_tile_5
+
+  - name: open-about
+    do: tap
+    target: set_tile_5
+    after_ms: 500
+    expect:
+      present: [set_restart]
+
+  - name: sheet-end
+    # A page scrolls in what the bar drawn over it leaves: at its end Restart, the last row, is whole above it (UI-22).
+    do: scroll_to
+    target: sys_settings_bar
     expect:
       above_bar: [set_restart]

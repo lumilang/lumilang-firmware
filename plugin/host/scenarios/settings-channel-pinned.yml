@@ -53,118 +53,128 @@ steps:
     y: 2
     dy: 150
     expect:
-      resident: [set_channel]
+      resident: [set_tile_4]
+
+  - name: reach-updates
+    do: scroll_to
+    target: set_tile_4
+
+  - name: open-updates
+    do: tap
+    target: set_tile_4
+    after_ms: 500
 
   - name: the-row-says-pinned
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: pinned}
-      absent: [set_unpinc]
+      text: {set_rowv_1: pinned}
+      absent: [ask_why]
 
   - name: the-tap-asks-first
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
       dispatched: [sys.channel]
-      resident: [set_unpinc, set_unpinb, set_unpin_go, set_unpin_no]
-      absent: [set_channelc]
+      resident: [ask_q, ask_why, ask_yes, ask_no]
       text:
-        set_unpinc: This panel follows the pinned address sets/abc123/firmware.json. It will stop and return to the update channel, Production by default.
-        set_unpinb: The plugin set it was pinned for may be replaced by the channel's set at the next update.
+        ask_q: Return to Production firmware?
       follows: sets/abc123/firmware.json
 
   - name: reach-the-buttons
     do: scroll_to
-    target: set_unpin_no
+    target: ask_no
     expect:
-      present: [set_unpin_go, set_unpin_no]
+      present: [ask_yes, ask_no]
 
   - name: cancel-keeps-the-pin
     do: tap
-    target: set_unpin_no
+    target: ask_no
     expect:
       dispatched: [sys.channel_cancel]
-      absent: [set_unpinc, set_unpin_go]
+      absent: [ask_why, ask_yes]
       follows: sets/abc123/firmware.json
       channel: ""
       ota: {fetches: 0, installs: 0, restarts: 0}
 
   - name: ask-for-a-production-with-nothing
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: pinned}
+      text: {set_rowv_1: pinned}
 
   - name: ask-for-a-production-with-nothing-tap
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
       dispatched: [sys.channel]
-      resident: [set_unpin_go]
+      resident: [ask_yes]
 
   - name: reach-the-confirm-first
     do: scroll_to
-    target: set_unpin_go
+    target: ask_yes
     expect:
-      present: [set_unpin_go]
+      present: [ask_yes]
 
   - name: production-with-nothing-keeps-the-pin
     # Production's manifest names another application: nothing to land on, so the pin stays and the row says why.
     do: tap
-    target: set_unpin_go
+    target: ask_yes
     serves: {stable: other-app}
     after_ms: 3000
     expect:
       dispatched: [sys.channel_unpin]
-      absent: [set_unpinc]
-      text: {set_channeln: nothing published for this panel}
+      absent: [ask_why]
+      text: {set_note: nothing published for this panel}
       follows: sets/abc123/firmware.json
       channel: ""
       ota: {installs: 0, restarts: 0}
 
   - name: ask-again
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: pinned}
+      text: {set_rowv_1: pinned}
 
   - name: ask-again-tap
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
       dispatched: [sys.channel]
-      resident: [set_unpin_go]
+      resident: [ask_yes]
 
   - name: reach-the-confirm
     do: scroll_to
-    target: set_unpin_go
+    target: ask_yes
     expect:
-      present: [set_unpin_go]
+      present: [ask_yes]
 
   - name: confirm-returns-to-production
     do: tap
-    target: set_unpin_go
+    target: ask_yes
     serves: {stable: same}
     after_ms: 3000
     expect:
       dispatched: [sys.channel_unpin]
-      absent: [set_unpinc, set_channeln]
+      absent: [ask_why]
       follows: ""
       channel: stable
       ota: {installs: 0, restarts: 0}
 
   - name: the-row-says-production
     do: scroll_to
-    target: set_channel
+    target: set_row_1
     expect:
-      text: {set_channelv: Production}
+      text: {set_rowv_1: Production}
 
   - name: development-still-asks
     do: tap
-    target: set_channel
+    target: set_row_1
     expect:
       dispatched: [sys.channel]
-      resident: [set_channel_go, set_channel_no]
-      absent: [set_unpinc]
+      resident: [ask_yes, ask_no]
+      text:
+        ask_q: Switch to Development firmware?
+        # the tree dump ends a text after 191 characters
+        ask_why: "Development firmware is unreviewed and can restart this panel. The developer's server can update it and reads its log, which names your Wi-Fi network. A failed start returns the previous firm"
       channel: stable

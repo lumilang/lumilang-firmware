@@ -24,6 +24,7 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402  - the emulator's own console helpers
+from settings_pages import TILE, fact  # noqa: E402
 
 NVS_OFF, NVS_LEN = espsim.NVS_OFF, espsim.NVS_LEN
 # Whole lines: a pattern that matches mid-line reads the answer before it has all arrived.
@@ -54,11 +55,14 @@ def reboot_into(pattern, timeout):
 
 
 def link_on_glass():
-    """The settings sheet's `control` row: the one the owner reads."""
+    """What About this panel says of the server: the line the owner reads."""
+    offset = espsim.log_size()
     sim("drag", "160", "1", "160", "200")
+    espsim.wait_for(r'@@SETTINGS \{"open":true', offset, 10)
+    sim("click", TILE["about"])
     tree = json.loads(subprocess.run(["espsim", "tree", "--json"], check=True,
                                      capture_output=True, text=True).stdout)
-    return next((w["text"] for w in tree if w.get("name") == "set_link"), None)
+    return fact(tree, "Server")
 
 
 def nvs_wifi():

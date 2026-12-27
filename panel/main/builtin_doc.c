@@ -38,13 +38,19 @@ char *builtin_doc(const char *name)
     return NULL;
 }
 
-lumilang_err_t builtin_layer_load(const char *name, const char *state_json, lumilang_report_t *report)
+lumilang_err_t builtin_layer_load_named(const char *layer, const char *document, const char *state_json,
+                                        lumilang_report_t *report)
 {
     for (size_t row = 0; row < sizeof PLAIN / sizeof PLAIN[0]; row++) {
-        if (!strcmp(PLAIN[row].name, name)) return lumilang_layer_load(name, PLAIN[row].text, state_json, report);
+        if (!strcmp(PLAIN[row].name, document)) return lumilang_layer_load(layer, PLAIN[row].text, state_json, report);
     }
-    char *text = builtin_doc(name);
-    lumilang_err_t result = text ? lumilang_layer_load(name, text, state_json, report) : LUMILANG_ERR_NO_MEM;
+    char *text = builtin_doc(document);
+    lumilang_err_t result = text ? lumilang_layer_load(layer, text, state_json, report) : LUMILANG_ERR_NO_MEM;
     free(text);   /* lumilang reads a document's text only while it parses it */
     return result;
+}
+
+lumilang_err_t builtin_layer_load(const char *name, const char *state_json, lumilang_report_t *report)
+{
+    return builtin_layer_load_named(name, name, state_json, report);
 }

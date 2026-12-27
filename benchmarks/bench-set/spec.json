@@ -796,7 +796,7 @@
   "panel/main/screens/sys_gesture.lumi.json": {},
   "panel/main/screens/sys_nav.lumi.json": {},
   "panel/main/screens/sys_settings.lumi.json": {
-   "sweep": "set_sheet=0:-1:24"
+   "sweep": "sys_settings_body=0:-1:24"
   },
   "panel/main/screens/wifi_password.lumi.json": {}
  },

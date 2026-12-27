@@ -43,20 +43,39 @@ steps:
     y: 3
     dy: 140
     expect:
-      present: [set_dtest]
+      present: [set_tile_1]
       # The launcher is the esp32c3-4mb image's own app, and that board has no PSRAM.
       document_room: esp32-2424s012
 
+  - name: reveal-the-display-tile
+    do: scroll_to
+    target: set_tile_1
+
+  - name: open-display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
+    expect:
+      present: [disp_rows]
+
+  # Backlight, then Screen setup and tests: this board's backlight has no dimming of its own.
   - name: reveal-the-row
     do: scroll_to
-    target: set_dtest
+    target: disp_row_1
+
+  - name: open-screen-setup
+    do: tap
+    target: disp_row_1
+    after_ms: 500
+    expect:
+      present: [set_row_0]
 
   - name: open-the-test
     do: tap
-    target: set_dtest
+    target: set_row_0
     expect:
       present: [display_test]
-      absent: [set_dtest]
+      absent: [set_row_0]
       document_room: esp32-2424s012
 
   - name: the-test-is-up

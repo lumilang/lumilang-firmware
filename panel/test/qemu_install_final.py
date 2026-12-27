@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qemu_install_confirm as base  # noqa: E402  - the QEMU console harness, the first-flash image and the NVS seeding
 from mqtt_recorder import Recorder  # noqa: E402
 from qemu_python import Panel  # noqa: E402
+from settings_pages import TILE  # noqa: E402
 
 first, espsim, check, seeded, ROOT = base.first, base.espsim, base.check, base.seeded, base.ROOT
 PROBE, OTA_0, OTA_1 = base.PROBE, base.OTA_0, base.OTA_1
@@ -185,21 +186,22 @@ def handover_cycle(work):
 
 
 def sheet_restart(board):
-    """The settings sheet's Restart, the way a person reaches it: down from the top edge, scroll to the row, tap its centre."""
+    """Restart the way a person reaches it: Settings down from the top edge, About this panel, Restart, and its question."""
     width, height = espsim.panel_size()
     board.send(f"SWIPE {width // 2} 1 {width // 2} {height * 3 // 4} 300")
-    deadline = time.monotonic() + 30
-    row = None
-    while time.monotonic() < deadline and not row:
-        board.drain(1)
-        row = next((widget for widget in board.widgets() if widget.get("name") == "set_restart"), None)
-    if not row:
-        return False
-    board.send("SCROLLTO set_restart")
-    board.wait(r"@@SCROLLTO \{", 10)
-    row = next((widget for widget in board.widgets() if widget.get("name") == "set_restart"), row)
-    board.send(f"TAP {row['cx']} {row['cy']}")
-    return board.wait(r"restarting from the settings sheet", 30) is not None
+    deadline = time.monotonic() + 60
+    for step in (TILE["about"], "set_restart", "ask_yes"):
+        target = None
+        while time.monotonic() < deadline and not target:
+            board.drain(1)
+            target = next((widget for widget in board.widgets() if widget.get("name") == step), None)
+        if not target:
+            return False
+        board.send(f"SCROLLTO {step}")
+        board.wait(r"@@SCROLLTO \{", 10)
+        target = next((widget for widget in board.widgets() if widget.get("name") == step), target)
+        board.send(f"TAP {target['cx']} {target['cy']}")
+    return board.wait(r"restarting from the Restart question", 30) is not None
 
 
 def handover_restart(work):

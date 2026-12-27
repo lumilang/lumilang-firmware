@@ -1,0 +1,162 @@
+# Every Settings page reached by tap, the way out always on the glass, and the question that stands between a tap
+# and a restart. The six entries, one setting a level below each, and the installer's pages two.
+# @req UI-211
+# @req UI-5
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-pages.yml \
+#         --out /tmp/settings-pages
+#
+# Round glass draws no header keys: there is no room beside the title, so the system's stroke is the way back there.
+
+scenario: settings-pages
+title: Settings walked page by page at 480x480 rect
+
+panel:
+  size: 480x480
+  shape: rect
+  dpi: 170
+  nav: gesture
+  dimmable: true
+
+time:
+  tick: 33
+  settle: 3000
+  watchdog: 120
+
+wifi:
+  creds: true
+  join: true
+
+images:
+  - name: ship
+    set: [launcher, plugin-manager]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: top
+    do: drag
+    x: 240
+    y: 2
+    dy: 288
+    expect:
+      present: [set_tile_0, set_tile_5, sys_settings_close, sys_settings_home]
+
+  - name: reach-display
+    do: scroll_to
+    target: set_tile_1
+
+  - name: display
+    do: tap
+    target: set_tile_1
+    after_ms: 500
+    expect:
+      present: [set_mode, set_rot]
+      absent: [set_tile_0]
+
+  - name: reach-screen-setup
+    do: scroll_to
+    target: disp_row_0
+
+  - name: screen-setup
+    do: tap
+    target: disp_row_0
+    after_ms: 500
+    expect:
+      present: [set_rows, sys_settings_back]
+
+  - name: back-to-display
+    do: tap
+    target: sys_settings_back
+    after_ms: 500
+    expect:
+      present: [set_mode]
+
+  - name: back-to-top
+    do: tap
+    target: sys_display_back
+    after_ms: 500
+    expect:
+      present: [set_tile_0, sys_settings_close, sys_settings_home]
+
+  - name: reach-about
+    do: scroll_to
+    target: set_tile_5
+
+  - name: about
+    do: tap
+    target: set_tile_5
+    after_ms: 500
+    expect:
+      present: [set_facts, set_rows]
+
+  - name: reach-service
+    do: scroll_to
+    target: set_row_0
+
+  - name: service
+    do: tap
+    target: set_row_0
+    after_ms: 500
+    expect:
+      present: [set_switches]
+
+  - name: back-to-about
+    do: tap
+    target: sys_settings_back
+    after_ms: 500
+    expect:
+      present: [set_restart]
+
+  - name: reach-restart
+    do: scroll_to
+    target: set_restart
+
+  - name: restart-question
+    do: tap
+    target: set_restart
+    after_ms: 500
+    expect:
+      present: [ask_yes, ask_no]
+
+  - name: reach-cancel
+    do: scroll_to
+    target: ask_no
+
+  - name: cancel
+    do: tap
+    target: ask_no
+    after_ms: 500
+    expect:
+      present: [set_restart]
+      absent: [ask_yes]
+
+  - name: leave-about
+    do: tap
+    target: sys_settings_back
+    after_ms: 500
+
+  - name: reach-updates
+    do: scroll_to
+    target: set_tile_4
+
+  - name: updates
+    do: tap
+    target: set_tile_4
+    after_ms: 500
+    expect:
+      present: [set_go, set_rows]
+
+  - name: close
+    do: tap
+    target: sys_settings_back
+    after_ms: 500
+
+  - name: close-settings
+    do: tap
+    target: sys_settings_close
+    after_ms: 500
+    expect:
+      absent: [set_tile_0]
+
