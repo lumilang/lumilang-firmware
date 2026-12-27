@@ -5,6 +5,7 @@
     python3 tools/test_release_key_scope.py --help    this text
 
 A build with no dev key stops too: the guard that opens each step signing with it is run here, with and without a key.
+Without the release key the publishing job skips every later step in the development repository and fails in any other. @req CI-66
 
 It reads the workflow files; the environment's branch rule and where the secret is stored are repository settings.
 """
@@ -23,6 +24,10 @@ KEY = "OTA_SIGNING_KEY"
 HOLDER = ("build.yml", "pages")
 ENVIRONMENT = "release"
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
+DEVELOPMENT = "lumilang/lumilang-firmware-next"
+KEY_STEP = "release_key"
+KEY_PRESENT = "${{ secrets.OTA_SIGNING_KEY != '' }}"
+MAY_FAIL = ("libpub", "examplespub")    # publishes beside the page, which is out already
 SECRETS_CONTEXT = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z_]\w*)|\s*\[\s*'([A-Za-z_]\w*)'\s*\])?", re.IGNORECASE)
 
 
@@ -131,18 +136,89 @@ def unsigned_problems(workflow):
                 yield f"step {step['name']!r}: key {'set' if key else 'missing'}, fork {fork}: it {'stops' if builds else 'goes on unsigned'}"
 
 
+def waits_for(condition, known):
+    """Whether a step's condition needs the key's presence, or the result of a step in `known`, which does."""
+    terms = top_level_terms(condition)
+    return f"steps.{KEY_STEP}.outputs.present == 'true'" in terms or any(
+        re.fullmatch(rf"steps\.{name}\.(outputs\.\w+ == 'true'|outcome == 'success')", term) for name in known for term in terms)
+
+
+def key_step_problems(step):
+    """Where the key step's script does other than: go on with the key, warn without it in development, fail without it elsewhere."""
+    for present, repository, passes in (("true", DEVELOPMENT, True), ("true", "lumilang/other", True), ("false", DEVELOPMENT, True),
+                                        ("false", "lumilang/other", False)):
+        ran = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
+                             env={"PRESENT": present, "GITHUB_REPOSITORY": repository, "GITHUB_OUTPUT": "/dev/stdout",
+                                  "GITHUB_STEP_SUMMARY": "/dev/null", "PATH": "/usr/bin:/bin"})
+        if (ran.returncode == 0) != passes or f"present={present}" not in ran.stdout or ("::warning" in ran.stdout) != (present == "false" and passes):
+            yield f"key {present}, {repository}: exit {ran.returncode}, {ran.stdout!r}"
+
+
+def later_step_problems(steps):
+    """The steps that may fail unseen, run after a failed step, or, after the key step, run without the key."""
+    skipped = set()   # steps that run only with the key; not the key step itself, which succeeds without it too
+    for number, step in enumerate(steps):
+        name, condition = step.get("name") or step.get("uses") or step.get("run"), str(step.get("if", ""))
+        if "continue-on-error" in step and step.get("id") not in MAY_FAIL:
+            yield f"step {name!r} may fail unseen"
+        if re.search(r"\b(always|cancelled|failure|success)\s*\(", condition):
+            yield f"step {name!r} can run after a failed step"
+        if number > 1 and not waits_for(condition, skipped):
+            yield f"step {name!r} runs without the release key"
+        elif number > 1:
+            skipped.add(step.get("id"))
+
+
+def keyless_problems(job):
+    """What the publishing job could do without the release key or after a failed step, and where a missing key would not fail it."""
+    steps = job["steps"]
+    if "needs.probe.result" not in str(steps[0]) or "if" in steps[0] or steps[1].get("id") != KEY_STEP:
+        yield f"the publishing job does not open with the needed jobs' results and then the step `{KEY_STEP}`"
+        return
+    if steps[1].get("env") != {"PRESENT": KEY_PRESENT} or "if" in steps[1]:
+        yield f"step `{KEY_STEP}` does not always ask whether {KEY} is there"
+    if "continue-on-error" in job:
+        yield "the publishing job may go on after an error"
+    yield from key_step_problems(steps[1])
+    yield from later_step_problems(steps)
+
+
+def keyless_ways_around(job):
+    """(name, publishing job changed that way): each must be refused by keyless_problems."""
+    def changed(change):
+        copied = copy.deepcopy(job)
+        change({step.get("id") or step.get("name") or step.get("uses"): step for step in copied["steps"]}, copied)
+        return copied
+    for value in ("true", "${{ secrets.OTA_SIGNING_KEY == '' }}", "${{ secrets.OTA_DEV_SIGNING_KEY != '' }}"):
+        yield f"the key's presence is {value}", changed(lambda steps, _, value=value: steps[KEY_STEP].update(env={"PRESENT": value}))
+    yield "the key step is skipped", changed(lambda steps, _: steps[KEY_STEP].update({"if": "false"}))
+    yield "the key step may fail", changed(lambda steps, _: steps[KEY_STEP].update({"continue-on-error": True}))
+    yield "signing may fail", changed(lambda steps, _: steps["Sign the release copies"].update({"continue-on-error": True}))
+    yield "the job may fail", changed(lambda _, whole: whole.update({"continue-on-error": True}))
+    for function in ("always()", "!cancelled()"):
+        yield f"publishing under {function}", changed(
+            lambda steps, _, function=function: steps["publish"].update({"if": f"{function} && {steps['publish']['if']}"}))
+    yield "publishing without a condition", changed(lambda steps, _: steps["publish"].pop("if"))
+    yield "publishing on another ground too", changed(lambda steps, _: steps["publish"].update({"if": f"{steps['publish']['if']} || true"}))
+    yield "publishing once the key step succeeded", changed(
+        lambda steps, _: steps["publish"].update({"if": f"steps.{KEY_STEP}.outcome == 'success'"}))
+    yield "the needed jobs' results are skipped", changed(lambda _, whole: whole["steps"][0].update({"if": "false"}))
+    yield "a step before the key step", changed(lambda _, whole: whole["steps"].insert(1, {"run": "true"}))
+
+
 def main():
     if "--help" in sys.argv[1:]:
         print(__doc__)
         return 0
     workflows = {path.name: ci_workflow.parse(path.read_text())
                  for path in sorted((ROOT / ".github/workflows").glob("*.y*ml"))}
-    found = [*problems(workflows), *unsigned_problems(workflows["build.yml"])]
+    found = [*problems(workflows), *unsigned_problems(workflows["build.yml"]), *keyless_problems(workflows["build.yml"]["jobs"]["pages"])]
     for problem in found:
         print(f"FAIL: {problem}")
     if found:
         return 1
     passed = [name for name, changed in ways_around(workflows) if not problems(changed)]
+    passed += [name for name, changed in keyless_ways_around(workflows["build.yml"]["jobs"]["pages"]) if not list(keyless_problems(changed))]
     for name in passed:
         print(f"FAIL: not caught: {name}")
     print(f"release key scope: {len(workflows)} workflows, {'FAIL' if passed else 'ok'}")
