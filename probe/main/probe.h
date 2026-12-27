@@ -425,6 +425,8 @@ typedef struct {
 int probe_touch_reach_pixels(void);
 /* The flips the picture took: the touch test reads taps through them. */
 board_io_flip_t probe_picture_flip(void);
+/* The touch-only flips the staged map states, applied over the picture's in the touch test. */
+board_io_flip_t probe_touch_flips(void);
 /* The four corner marks tapped on the display's SPI bus through the XPT2046 that answers at rest: NULL when it ran, else the
  * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fitted`: the four taps made a fit. */
 const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted);

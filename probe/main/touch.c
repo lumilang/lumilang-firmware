@@ -160,18 +160,21 @@ static bool flips_fit(board_io_flip_t picture, board_io_flip_t delta, const prob
 /* @req HW-107. The one of the eight touch-only flips that explains every tap, hits and misses; none or two or more explain nothing. */
 static void orientation_found(const probe_hit_t hits[MARK_COUNT])
 {
-    board_io_flip_t picture = probe_picture_flip();
+    board_io_flip_t picture = probe_picture_flip(), known = probe_touch_flips();
+    board_io_flip_t read = {picture.swap_xy != known.swap_xy, picture.mirror_x != known.mirror_x, picture.mirror_y != known.mirror_y};
     int width = probe_panel_width(), height = probe_panel_height(), fits = 0;
     unsigned fitted = 0;
     for (unsigned bits = 0; bits < 8; bits++) {
         board_io_flip_t delta = {bits & 1, bits & 2, bits & 4};
-        if (flips_fit(picture, delta, hits, width, height)) {
+        if (flips_fit(read, delta, hits, width, height)) {
             fits++;
             fitted = bits;
         }
     }
     s_corrected.found = fits == 1 && fitted != 0;
-    s_corrected.flips = (board_io_flip_t) {fitted & 1, fitted & 2, fitted & 4};
+    /* what is reported replaces the line's touch keys: the ones it stated, turned by what the taps still called for */
+    s_corrected.flips = (board_io_flip_t) {known.swap_xy != !!(fitted & 1), known.mirror_x != !!(fitted & 2),
+                                           known.mirror_y != !!(fitted & 4)};
 }
 
 /* Each mark in turn, until a tap lands within its reach or MARK_WAIT_MS run out, on the part just opened; the part and the screen are closed on the way out. */
