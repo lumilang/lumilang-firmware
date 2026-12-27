@@ -1333,6 +1333,13 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-10-15
+  - step: validate/ci_when, ci_par and ci_stop are shown able to fail
+    catches: the path gate or the side-by-side runner passing a change they should refuse, or the OS job's early stop sparing a step it must stop or stopping one it must spare
+    evidence: "#1579 introduced both"
+    cost_s: 5
+    tier: gate
+    owner: code-style engineer
+    reviewed: 2026-10-04
   - step: "validate/lumilangcheck's rules hold, and every shipped document passes them"
     catches: a lumilangcheck rule that no longer fires on the document written for it, or a shipped document, fixture or plugin screen it refuses
     evidence: "none yet, review by 2027-01-07"

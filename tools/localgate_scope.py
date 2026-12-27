@@ -110,7 +110,8 @@ OS_READS = json.loads((Path(__file__).with_name("os-e2e-reads.json")).read_text(
 OS_EVERY = tuple(sorted(set().union(*OS_READS.values())))
 # @req CI-37 - the docs editor downloads the simulator this shard assembles, so what starts that job starts the steps that build it.
 DOCS_EDITOR_LIST = ".github/docs-editor-reads.txt"
-DOCS_EDITOR_READS = tuple(line.partition("#")[0].strip() for line in (Path(__file__).parent.parent / DOCS_EDITOR_LIST).read_text().splitlines()
+_DOCS_EDITOR = Path(__file__).parent.parent / DOCS_EDITOR_LIST   # absent where the docs editor job is not part of the repository
+DOCS_EDITOR_READS = tuple(line.partition("#")[0].strip() for line in (_DOCS_EDITOR.read_text().splitlines() if _DOCS_EDITOR.exists() else [])
                           if line.partition("#")[0].strip()) + (DOCS_EDITOR_LIST,)
 SIMULATOR_STEPS = SHARED + ("The renderer, built and rendered where a pointer is four bytes", "The browser simulator is assembled from the built module")
 

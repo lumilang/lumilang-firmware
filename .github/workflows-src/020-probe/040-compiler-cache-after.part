@@ -1,7 +1,7 @@
       # @req DEV-14 - the probe links no broker client; this proves it before the upload.
       - name: No broker, credential, dev host or push receiver in the probe
         id: nobroker
-        timeout-minutes: 25
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true'
         uses: ./.github/actions/no-broker
         with: {args: "check probe/build"}

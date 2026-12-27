@@ -407,7 +407,7 @@ jobs:
       # @req DEV-14 - the probe links no broker client; this proves it before the upload.
       - name: No broker, credential, dev host or push receiver in the probe
         id: nobroker
-        timeout-minutes: 25
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true'
         uses: ./.github/actions/no-broker
         with: {args: "check probe/build"}
@@ -3114,6 +3114,21 @@ jobs:
         run: |
           python3 tools/ci_shard.py --step 'validate/The pre-push gate grades the merge CI builds' --check || exit 0
           python3 tools/test_graded_commit.py
+      # @req CI-12 - the helpers that gate a step by path and run steps side by side.
+      - name: ci_when, ci_par and ci_stop are shown able to fail
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/ci_when, ci_par and ci_stop are shown able to fail' --check || exit 0
+          python3 tools/ci_par.py selftest
+          python3 tools/ci_stop.py selftest
+          python3 tools/ci_workflow.py selftest
+          python3 tools/ci_workflow.py checkouts
+          python3 tools/planted_alone.py selftest
+          python3 tools/planted_alone.py check
+          python3 tools/ci_shard.py selftest
+          python3 tools/test_ci_when.py
+          python3 tools/test_ci_runner_faults.py   # @req CI-51
       # A hazard marker is a distinct tag from `@req`, read by its own
       # scanner (reusing reqtrace.py's SCAN_DIRS/scannable/load_register
       # rather than re-deriving them) - checked here rather than folded
