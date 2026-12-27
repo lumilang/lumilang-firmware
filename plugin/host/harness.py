@@ -898,7 +898,7 @@ HOST_ONLY_DEFS = {
 # A component's sources the host cannot build, added beside its CMakeLists.txt's SRCS (target_sources() there): their
 # double instead. mqtt-link's LAN browse opens a real socket and its MAC needs the PSA library (test_lan_join.py runs
 # both for real: the browse against a loopback responder, the MAC against the shared vectors).
-HOST_ONLY_SOURCES = {"mqtt-link": [HOST / "fakes" / "fake_join.c"]}
+HOST_ONLY_SOURCES = {"mqtt-link": [HOST / "fakes" / "fake_join.c"], "mcp-link": [HOST / "fakes" / "fake_mcp_frame.c"]}
 
 
 # `broker=False` (a scenario image's `broker: none`) leaves HOST_ONLY_DEFS out: no server, as on a release image (PROV-2).

@@ -703,6 +703,8 @@ def generate(res, setdir, tgt):
     lines += owner_release(res["components"])
     lines.append(f'const char g_plug_set_id[] = "{set_id(res, tgt)}";')
     lines.append(f'const char g_plug_set_canon[] = "{canonical(res, tgt)}";')
+    own = [p["id"] for p in plugs if p["kind"] == "library" or p.get("home") or p.get("system")]
+    lines.append(f'const char g_plug_own[] = "{" ".join(own)}";')
     _write_if_changed(comp / "plugin_set.c", "\n".join(lines) + "\n")
 
     requires = " ".join(["plug"] + sorted(res["components"]))
@@ -1696,6 +1698,10 @@ REACH = {
                 "host: the channel already exists and this is a handler on it."),
     "keep":    ("none",
                 "A key/value namespace in flash, derived from the plugin's id. "
+                "Storage, not a socket."),
+    # @req SEC-29
+    "account": ("none",
+                "A few blobs in flash that keep the panel in a person's account. "
                 "Storage, not a socket."),
     # @req PLG-109 @req PLG-110
     "ble":     ("lan",
@@ -3050,8 +3056,8 @@ BROKER_ADDRESS = re.compile(rb"mqtts?://(?:[^\0/@%\s]+@)?[0-9A-Za-z\[]")
 
 
 def refuse_if_emulator_dials_a_broker(image, environment):
-    """An emulator image names no broker unless PANEL_SIM_BROKER=1 asked for it. @req DEV-13"""
-    if environment.get("PANEL_SIM") is None or environment.get("PANEL_SIM_BROKER") == "1":
+    """An emulator image names no broker unless PANEL_SIM_BROKER asked for it. @req DEV-13"""
+    if environment.get("PANEL_SIM") is None or environment.get("PANEL_SIM_BROKER") in ("1", "mcp"):
         return
     if BROKER_ADDRESS.search(image.read_bytes()):   # the address stays unprinted: a build log is read by others
         raise Refused(f"{image.name} is an emulator image and carries a broker address, so a run with a network would "

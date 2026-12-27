@@ -1,0 +1,64 @@
+{
+  "lumilang": 1,
+  "id": "mcp.app",
+  "classes": {
+    "title": { "font": "title", "color": "fg", "width": "fill", "text-align": "center", "max-lines": 2,
+               "when": { "round": { "font": "label", "width": "24mm" } } },
+    "text": { "font": "body", "color": "muted", "width": "fill", "text-align": "center", "max-lines": 5,
+              "when": { "compact": { "font": "label", "max-lines": 6 } } },
+    "text_round": { "when": { "round": { "font": "caption", "width": "23mm", "max-lines": 5 } } },
+    "code": { "width": "23mm", "height": "7mm", "when": { "compact": { "width": "16.1mm", "height": "4.9mm" } } },
+    "code_round": { "when": { "round": { "width": "15mm", "height": "4.6mm" } } },
+    "ink": { "stroke-color": "fg", "stroke-width": "0.9mm", "when": { "compact": { "stroke-width": "0.6mm" } } },
+    "key": { "width": "fill", "height": "9mm", "border-radius": "2mm", "font": "body",
+             "background-color": "surface-3", "color": "fg",
+             "while": [ { "state": "pressed", "background-color": "accent-container" } ],
+             "when": { "compact": { "height": "7.5mm", "font": "label" } } },
+    "key_round": { "when": { "round": { "height": "7mm", "font": "caption" } } },
+    "row": { "width": "fill", "height": "9mm", "padding": "2mm", "gap": "2mm", "align": "center", "background-color": "surface-2",
+             "border-radius": "2mm", "font": "body", "color": "fg",
+             "while": [ { "state": "pressed", "background-color": "surface-3" } ],
+             "when": { "compact": { "height": "7.5mm", "font": "label" } } },
+    "row_round": { "when": { "round": { "padding": "1.5mm", "font": "caption", "height": "7mm" } } },
+    "page": { "padding": "3mm", "gap": "2mm", "when": { "compact": { "padding": "2mm", "gap": "1.4mm" } } },
+    "page_round": { "when": { "round": { "padding": "2mm", "gap": "1mm" } } },
+    "value": { "color": "muted" },
+    "on": { "color": "accent" }
+  },
+  "root": {
+    "type": "col", "width": "fill", "height": "fill", "align": "center", "class": [ "page", "page_round" ],
+    "children": [
+      { "type": "col", "id": "mcp_body", "width": "fill", "grow": 1, "align": "center", "justify": "center", "gap": "2mm",
+        "when": { "compact": { "gap": "1mm" }, "round": { "gap": "0.6mm" } },
+        "children": [
+          { "type": "label", "id": "mcp_title", "text": "{title}", "class": "title", "when": { "round": { "hidden": "{has(short)}" } } },
+          { "type": "label", "id": "mcp_title_short", "text": "{short}", "class": "title", "hidden": true, "when": { "round": { "hidden": "{!has(short)}" } } },
+          { "type": "row", "id": "mcp_code", "hidden": "{!has(code)}", "gap": "3mm", "justify": "center", "align": "center",
+            "when": { "round": { "type": "col", "gap": "0.5mm" } },
+            "children": [
+              { "type": "shapes", "id": "mcp_code_a", "class": [ "code", "code_round" ], "children": [] },
+              { "type": "shapes", "id": "mcp_code_b", "class": [ "code", "code_round" ], "children": [] }
+            ] },
+          { "type": "label", "id": "mcp_text", "text": "{text}", "class": [ "text", "text_round" ], "hidden": "{!has(text)}" },
+          { "type": "col", "id": "mcp_list", "width": "fill", "when": { "round": { "width": "24mm" } }, "grow": 1, "scroll": "y", "hidden": "{!has(listed)}", "children": [
+            { "type": "col", "id": "mcp_rows", "width": "fill", "gap": "1.4mm",
+              "each": { "$": "rows", "limit": 8 },
+              "children": [
+                { "type": "row", "id": "mcp_row", "class": [ "row", "row_round" ], "on": { "tap": { "emit": { "$": ".verb" } } },
+                  "children": [
+                    { "type": "label", "text": "{.name}", "width": "0mm", "grow": 1, "max-lines": 1 },
+                    { "type": "label", "text": "{.value}", "class": [ "value", "{.on == 1 ? 'on' : ''}" ], "max-lines": 1 }
+                  ] }
+              ] }
+          ] }
+        ] },
+      { "type": "row", "id": "mcp_keys", "width": "fill", "gap": "2mm", "justify": "center", "hidden": "{!has(first)}",
+        "when": { "round": { "width": "21mm", "gap": "1mm", "margin-bottom": "2.4mm" } },
+        "children": [
+          { "type": "button", "id": "mcp_first", "class": [ "key", "key_round" ], "text": "{first}", "on": { "tap": { "emit": { "$": "first_verb" } } } },
+          { "type": "button", "id": "mcp_second", "class": [ "key", "key_round" ], "text": "{second}", "hidden": "{!has(second)}",
+            "on": { "tap": { "emit": { "$": "second_verb" } } } }
+        ] }
+    ]
+  }
+}

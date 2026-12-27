@@ -29,6 +29,7 @@
               python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_lumilang_dev3.py' \
                 'python3 panel/test/test_shell_layers.py' \
+                'python3 panel/test/test_ctrl_guest.py' \
                 'python3 panel/test/test_system_screens.py' \
                 'python3 panel/test/test_confirm_pattern.py' \
                 'python3 panel/test/test_surface_reproducers.py'

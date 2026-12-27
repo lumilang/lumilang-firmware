@@ -56,6 +56,17 @@
  * tests the network instead of the recogniser. */
 esp_err_t ctrl_init(void);
 
+#if PANEL_HAND_PRESS
+/* A key went down: a press by hand, as no verb reaches the keys. UI task. @req SEC-29 */
+void ctrl_hand_key(void);
+
+/* One line of an AI agent (ctrl_guest.h): its own screen alone, and no agent control as DEV-41 counts it. Any task. @req SEC-29 */
+void ctrl_feed_guest(const char *line);
+/* Whether the pointer's last sample was a guest's; whether its press is the last one made, or ended a moment ago. UI task. */
+bool ctrl_guest_pointer(void);
+bool ctrl_guest_press(void);
+#endif
+
 /* One line, from whatever collected the bytes. Runs the verb on the caller's
  * task, so the caller's stack is the one the verb uses. */
 void ctrl_feed(const char *line);

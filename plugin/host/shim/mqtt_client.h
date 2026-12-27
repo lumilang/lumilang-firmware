@@ -97,7 +97,7 @@ typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 /* @mirrors espressif/mqtt mqtt_client.h: esp_mqtt_client_config_t. Only the
  * branches mqtt_link.c sets: broker.address.uri, broker.verification.
  * {certificate,crt_bundle_attach,common_name}, credentials.{username,client_id,authentication.password},
- * session.{last_will,keepalive,disable_clean_session}, network.{timeout_ms,reconnect_timeout_ms}, task.stack_size, buffer.{size,out_size}. */
+ * session.{last_will,keepalive,disable_clean_session}, network.{timeout_ms,reconnect_timeout_ms,disable_auto_reconnect}, task.{priority,stack_size}, buffer.{size,out_size}. */
 typedef struct esp_mqtt_client_config_t {
     struct {
         struct {
@@ -134,8 +134,10 @@ typedef struct esp_mqtt_client_config_t {
     struct {
         int timeout_ms;
         int reconnect_timeout_ms;   /* 0: esp-mqtt's 10 s */
+        bool disable_auto_reconnect;
     } network;
     struct {
+        int priority;
         int stack_size;
     } task;
     /* Real esp-mqtt names these `size` and `out_size` and mallocs one

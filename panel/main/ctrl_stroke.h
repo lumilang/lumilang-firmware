@@ -17,6 +17,17 @@ typedef struct { bool pressed; int x, y; } stroke_pt_t;
 /* x1,y1,ms,hold_ms are SWIPE's; ms is clamped to 40..65535, hold_ms to 0..65535. */
 bool stroke_push(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold_ms, bool quiet);
 
+#if PANEL_HAND_PRESS
+/* What is pushed next is an AI agent's (ctrl_guest.h), or no longer; whatever a guest's stroke touches becomes one. @req SEC-29 */
+bool stroke_push_guest(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold_ms);
+/* Whether one waits or plays. */
+bool stroke_guest_waits(void);
+/* Whether the last read was one's. */
+bool stroke_guest_read(void);
+/* None waits or plays any more; true when one was held down, whose press the caller cancels. */
+bool stroke_drop_guest(void);
+#endif
+
 /* One LVGL input read. true: a stroke owns the pointer and *out is what LVGL
  * reads; false: pass the hardware through. */
 bool stroke_read(uint32_t now_ms, stroke_pt_t hw, stroke_pt_t *out);

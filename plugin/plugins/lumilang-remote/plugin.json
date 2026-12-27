@@ -4,6 +4,7 @@
   "version": "0.9.0",
   "title": "Remote screen",
   "kind": "app",
+  "system": true,
   "component": "lumilang_remote",
   "symbol": "lumilang_remote_api",
   "summary": "Renders a server application's LumiLang document full-screen, takes live document replaces, state patches and named state sources over the broker, and sends every emit back.",

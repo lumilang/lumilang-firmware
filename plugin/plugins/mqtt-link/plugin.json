@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
@@ -127,6 +127,21 @@
         "cap_mqtt_join_asked",
         "cap_mqtt_forgettable",
         "cap_mqtt_forget"
+      ]
+    },
+    {
+      "cap": "pair",
+      "version": "1.0.0",
+      "header": "cap_pair.h",
+      "exposes": [
+        "pair_answer",
+        "pair_open",
+        "join_mac",
+        "join_sha256",
+        "join_same",
+        "join_key_import",
+        "join_wipe",
+        "tls_records_fit"
       ]
     }
   ],

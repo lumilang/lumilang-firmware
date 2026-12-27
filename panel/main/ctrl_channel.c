@@ -30,6 +30,7 @@
 
 #include "app.h"
 #include "board.h"
+#include "ctrl_guest.h"
 #include "ctrl_stroke.h"
 #include "esp_err.h"
 #include "lumilang.h"
@@ -202,6 +203,66 @@ static portMUX_TYPE s_stroke_lock = portMUX_INITIALIZER_UNLOCKED;
 void stroke_lock(void)   { portENTER_CRITICAL(&s_stroke_lock); }
 void stroke_unlock(void) { portEXIT_CRITICAL(&s_stroke_lock); }
 
+#if PANEL_HAND_PRESS
+/* Who made the last press, on the UI task. A stroke that a verb injected taints the whole press it touches. @req SEC-29 */
+static struct {
+    bool down, by_hand, any, guest;
+    uint32_t since, last;
+} s_press;
+
+static void press_note(bool down, bool injected, uint32_t now)
+{
+    if (down && !s_press.down) {
+        s_press.since = now;
+        s_press.by_hand = s_press.any = true;
+        s_press.guest = false;
+    }
+    if (injected) s_press.by_hand = false;
+    if (injected && stroke_guest_read()) s_press.guest = true;
+    if (down || s_press.down) s_press.last = now;
+    s_press.down = down;
+}
+
+/* Long enough for what a click sets off, a held key's last repeat included. */
+#define GUEST_PRESS_ECHO_MS 1000
+
+bool ctrl_guest_press(void)
+{
+    return s_press.guest && (s_press.down || lv_tick_elaps(s_press.last) < GUEST_PRESS_ECHO_MS);
+}
+
+/* What this read takes for the hand's touch. A hand on the glass ends every stroke of a guest, and so does a sheet that opened under one: no agent
+ * keeps the panel from the person in front of it. */
+static bool guest_yields(bool hand)
+{
+    if (!stroke_guest_waits() || (!hand && ctrl_guest_may()) || !stroke_drop_guest()) {
+        return hand;
+    }
+    lumilang_input_cancel();
+    return false;   /* one released read, so that the hand's press is a new one */
+}
+
+static bool s_pointer_guest;
+
+bool ctrl_guest_pointer(void)
+{
+    return s_pointer_guest;
+}
+
+void ctrl_hand_key(void)
+{
+    s_press.since = lv_tick_get();
+    s_press.by_hand = s_press.any = true;
+    s_press.guest = false;
+}
+
+bool ctrl_hand_press(uint32_t *age_ms)
+{
+    *age_ms = lv_tick_elaps(s_press.since);
+    return s_press.any && s_press.by_hand;
+}
+#endif
+
 static void ctrl_read_cb(lumilang_sample_t *sample)
 {
     stroke_pt_t hw = { sample->down, sample->x, sample->y };
@@ -213,11 +274,19 @@ static void ctrl_read_cb(lumilang_sample_t *sample)
         ESP_LOGW(TAG, "touch controller has reported a press for %u s at (%d,%d): stuck?",
                  secs, hw.x, hw.y);
     }
-    if (stroke_read(now, hw, &out)) {
+#if PANEL_HAND_PRESS
+    sample->down = hw.pressed = guest_yields(hw.pressed);
+#endif
+    bool injected = stroke_read(now, hw, &out);
+    if (injected) {
         sample->x = out.x;
         sample->y = out.y;
         sample->down = out.pressed;
     }
+#if PANEL_HAND_PRESS
+    s_pointer_guest = injected && stroke_guest_read();
+    press_note(sample->down, injected, now);
+#endif
 }
 
 static volatile bool s_tree_requested;
@@ -299,6 +368,32 @@ static portMUX_TYPE s_deferred_lock = portMUX_INITIALIZER_UNLOCKED;
  * quietness. */
 static bool s_deferred_quiet;
 
+#if PANEL_HAND_PRESS
+/* An AI agent's line (ctrl_guest.h), on the task that feeds it; and that one waits among the deferred, which then all keep to
+ * its rule until none is left: two feeders share these flags, and a guest's TREE must not run as a broker's. @req SEC-29 */
+static __thread bool s_guest;
+static bool s_deferred_guest;
+#endif
+
+/* Whether deferred verb `flag` waits, taken; false too, answered, for a guest's whose screen is not in front now. UI task. */
+static bool deferred_take(volatile bool *flag)
+{
+    portENTER_CRITICAL(&s_deferred_lock);
+    bool due = *flag;
+    *flag = false;
+#if PANEL_HAND_PRESS
+    bool guest = s_deferred_guest;
+#endif
+    portEXIT_CRITICAL(&s_deferred_lock);
+#if PANEL_HAND_PRESS
+    if (due && guest && !ctrl_guest_may()) {
+        printf("@@ERR no_screen\n");
+        return false;
+    }
+#endif
+    return due;
+}
+
 static void say(bool quiet, const char *fmt, ...)
 {
     if (quiet) {
@@ -317,7 +412,6 @@ static void say(bool quiet, const char *fmt, ...)
 /* SCROLL and SCROLLTO by the node's id: LumiLang works out the distance. @req LAB-1 @req LAB-13 */
 static void run_scroll(void)
 {
-    s_scroll_pending = false;
     lv_area_t box, seen;
     /* @lv-obj-del CC1 run_scroll.arm: lv_obj_get_child_count lv_obj_get_child lv_obj_scroll_to_y -> lumilang_node_reveal */
     /* @lv-obj-del CC1 run_scroll.arm: lv_obj_scroll_to_view_recursive*2 lv_obj_update_layout lv_obj_get_coords lv_obj_area_is_visible*2 -> lumilang_node_reveal */
@@ -458,8 +552,13 @@ static void run_plug_rm(void)
  * broker's output should not have to look up which. */
 static void run_plug_op(void)
 {
+    portENTER_CRITICAL(&s_deferred_lock);
     int op = s_plug_op;
     s_plug_op = CTRL_PLUG_NONE;
+#if PANEL_HAND_PRESS
+    bool guest = s_deferred_guest;
+#endif
+    portEXIT_CRITICAL(&s_deferred_lock);
 
     const plug_entry_t *e = plug_find(s_plug_id);
     if (!e) {
@@ -468,7 +567,19 @@ static void run_plug_op(void)
         return;
     }
 
+#if PANEL_HAND_PRESS
+    if (guest && !ctrl_guest_plugin(e, op == CTRL_PLUG_START)) {
+        printf("@@ERR %s is not an agent's to %s\n", e->id, op == CTRL_PLUG_START ? "start" : "stop");
+        fflush(stdout);
+        return;
+    }
+#endif
     esp_err_t err = (op == CTRL_PLUG_START) ? plug_start(e) : plug_stop(e);
+#if PANEL_HAND_PRESS
+    if (guest && err == ESP_OK) {
+        ctrl_guest_ran(e, op == CTRL_PLUG_START);
+    }
+#endif
     if (err == ESP_ERR_NOT_ALLOWED) {
         printf("@@ERR %s is where this set falls back to: stopping it would "
                "leave the panel with no screen to return to\n", e->id);
@@ -650,33 +761,13 @@ static const struct {
     { &s_wake_requested,   run_wake   },
 };
 
-void ctrl_service(void)
+/* The verbs that waited for the UI task, answered where each command came from. */
+static void deferred_run(void)
 {
-    /* Here rather than in whoever wrote the line, because this is the LVGL
-     * task and a plugin's code is not. Nothing that draws may be called from
-     * there.
-     *
-     * Outside every guard, which is a fix that came free with the move: the
-     * console strip NET-3 requires was serviced only from the PANEL_SIM branch
-     * of this function, so on a board the one window onto what a remote
-     * operator is doing never advanced. */
-    net_console_service();
-    LUMILANG_FRAME_STAMP(LUMILANG_FRAME_SERVICE, 0, NULL);
-
-    sim_control_service();
-
-    announce_stroke();
-
-    log_health_if_due();
-
-    if (!deferred_work_pending()) {
-        return;
-    }
-
-    /* Answer where the command came from: borrowing the feeding task's sink for
-     * the length of the deferred work is how a TREE reaches the driver that
-     * asked for one. Given back unconditionally, so a sink that outlives its
-     * transport cannot capture the LVGL task. */
+    /* Borrowing the feeding task's sink for the length of the deferred work is
+     * how a TREE reaches the driver that asked for one. Given back
+     * unconditionally, so a sink that outlives its transport cannot capture
+     * the LVGL task. */
     char tag[CTRL_TAG_MAX];
     portENTER_CRITICAL(&s_deferred_lock);
     uint32_t generation = s_deferred_generation;
@@ -689,17 +780,15 @@ void ctrl_service(void)
         run_plug_op();
     }
 
-    if (s_next_app) {
-        s_next_app = false;
+    if (deferred_take(&s_next_app)) {
         app_show_next();
     }
 
-    if (s_scroll_pending) {
+    if (deferred_take(&s_scroll_pending)) {
         run_scroll();
     }
 
-    if (s_tree_requested) {
-        s_tree_requested = false;
+    if (deferred_take(&s_tree_requested)) {
 #if LUMILANG_TREE_DUMP
         lumilang_dump_tree();
 #else
@@ -710,8 +799,7 @@ void ctrl_service(void)
     /* INFO/HEALTH/MEM/WAKE: armed by deferred_verb() below, answered here on the
      * LVGL task. @req CI-11 */
     for (size_t row = 0; row < sizeof(ANSWERS) / sizeof(ANSWERS[0]); row++) {
-        if (*ANSWERS[row].flag) {
-            *ANSWERS[row].flag = false;
+        if (deferred_take(ANSWERS[row].flag)) {
             ANSWERS[row].run();
         }
     }
@@ -733,7 +821,37 @@ void ctrl_service(void)
         s_deferred_sink = NULL;
         s_deferred_tag[0] = '\0';
     }
+#if PANEL_HAND_PRESS
+    s_deferred_guest &= deferred_work_pending();
+#endif
     portEXIT_CRITICAL(&s_deferred_lock);
+}
+
+void ctrl_service(void)
+{
+    /* Here rather than in whoever wrote the line, because this is the LVGL
+     * task and a plugin's code is not. Nothing that draws may be called from
+     * there.
+     *
+     * Outside every guard, which is a fix that came free with the move: the
+     * console strip NET-3 requires was serviced only from the PANEL_SIM branch
+     * of this function, so on a board the one window onto what a remote
+     * operator is doing never advanced. */
+    net_console_service();
+    LUMILANG_FRAME_STAMP(LUMILANG_FRAME_SERVICE, 0, NULL);
+
+    sim_control_service();
+
+    announce_stroke();
+
+    log_health_if_due();
+
+    if (deferred_work_pending()) {
+        deferred_run();
+    }
+#if PANEL_HAND_PRESS
+    ctrl_guest_service();   /* after the verbs, so that one still waiting when the access ends is ended too */
+#endif
 }
 
 /* ---------------------------------------------------------------- health
@@ -1479,24 +1597,27 @@ static void health_log_cb(void *arg)
 /* Hand this line's tag and reply sink to the LVGL task, so a verb that runs
  * there answers where the command came from.
  *
- * Call this BEFORE arming the flag the verb is waiting on, never after. The
- * LVGL task is already running: it polls those flags every pass, so a flag
- * armed first can be picked up in the window before the sink is published, and
- * the verb then answers a console nobody is reading. Measured, on a broker -
- * a PLUGSTOP whose reply publish preempted the feeding task lost its
- * @@PLUGSTATE and its @@DONE about a third of the time, while the same verb
- * over a console was always right, because a console is where the answer was
- * going anyway. Every verb below arms last for this reason. @req LAB-13 */
-static void defer(void)
+ * The flag the verb waits on is armed in the same section as the sink and whose line it was: the LVGL task polls the flags every
+ * pass, and one armed first is answered to a console nobody reads (a PLUGSTOP over a broker, about a third of the time). @req LAB-13 */
+static void defer(volatile bool *flag, int plug_op)
 {
     FILE *sink = cap_control_sink();
+    bool quiet = s_quiet;
     portENTER_CRITICAL(&s_deferred_lock);
     s_deferred_sink = sink;
     memcpy(s_deferred_tag, s_tag, sizeof(s_deferred_tag));
     s_deferred_generation++;
+    s_deferred_quiet = quiet;
+#if PANEL_HAND_PRESS
+    s_deferred_guest |= s_guest;
+#endif
+    if (flag) {
+        *flag = true;
+    } else {
+        s_plug_op = plug_op;
+    }
     portEXIT_CRITICAL(&s_deferred_lock);
     s_tag[0] = '\0';    /* the bracket closes in ctrl_service(), not here */
-    s_deferred_quiet = s_quiet;
 }
 
 /* The verbs that take no argument and are answered on the UI task; no word may be a prefix of another. TREE replies
@@ -1525,8 +1646,7 @@ static bool deferred_verb(const char *line)
     for (size_t i = 0; i < sizeof(DEFERRED_VERBS) / sizeof(DEFERRED_VERBS[0]); i++) {
         if (strncmp(line, DEFERRED_VERBS[i].word, DEFERRED_VERBS[i].n)) continue;
         if (DEFERRED_VERBS[i].ok) reply("%s", DEFERRED_VERBS[i].ok);
-        defer();
-        *DEFERRED_VERBS[i].flag = true;   /* armed last: see defer() */
+        defer(DEFERRED_VERBS[i].flag, CTRL_PLUG_NONE);
         return true;
     }
     return false;
@@ -1948,8 +2068,7 @@ static void rotate_verb(const char *arguments)
     for (char *rest = NULL, *word = strtok_r(words, " ", &rest); word; word = strtok_r(NULL, " ", &rest)) {
         rotate_word(word);
     }
-    defer();
-    s_orient_pending = true;   /* armed last: see defer() */
+    defer(&s_orient_pending, CTRL_PLUG_NONE);
 }
 
 /* @req HW-70. MADCTL <hex byte>: the glass test of whether a controller obeys register 0x36. */
@@ -1962,8 +2081,7 @@ static void madctl_verb(const char *arguments)
         return;
     }
     s_madctl = (int) value;
-    defer();
-    s_orient_pending = true;
+    defer(&s_orient_pending, CTRL_PLUG_NONE);
 }
 
 /* The hold on the OTA watch, moved at runtime. @req OTA-5. Here rather than in panel_setup.c's console, because this is
@@ -2015,7 +2133,12 @@ static void follow_verb(const char *arg)
 static void inject(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold)
 {
     static const char *const names[] = { "TAP", "DOWN", "MOVE", "UP", "SWIPE" };
-    if (!stroke_push(k, x, y, x1, y1, ms, hold, s_quiet)) {
+#if PANEL_HAND_PRESS
+    bool queued = s_guest ? stroke_push_guest(k, x, y, x1, y1, ms, hold) : stroke_push(k, x, y, x1, y1, ms, hold, s_quiet);
+#else
+    bool queued = stroke_push(k, x, y, x1, y1, ms, hold, s_quiet);
+#endif
+    if (!queued) {
         printf("@@ERR stroke queue full\n");
     } else if (k == STROKE_UP) {
         reply("@@OK UP\n");
@@ -2148,6 +2271,36 @@ static const char *refused_verb(const char *line)
     return !strncmp(line, "FRAME", 5) ? "FRAME" : !strncmp(line, "BAND", 4) ? "BAND" : "";
 }
 
+/* The line, once it is known whose it is; "" when it was answered here. An agent's is no agent control of the kind DEV-41 recovers from:
+ * a person uses this panel, and it is never restarted because an agent went quiet. @req DEV-41 @req SEC-29 */
+static const char *line_admit(const char *line)
+{
+#if PANEL_HAND_PRESS
+    bool debug = !strncmp(line, "DEBUG ", 6);
+    if (s_guest) {
+        ctrl_guest_word_t word = ctrl_guest_word(line);
+        if (word == CTRL_GUEST_SCREEN && !ctrl_guest_open()) {
+            printf("@@ERR no_screen\n");
+            return "";
+        }
+        if (word == CTRL_GUEST_UNKNOWN) {
+            if (!cap_control_dispatch(line)) {
+                printf("@@ERR unknown command\n");
+            }
+            return "";
+        }
+    }
+    if (debug) {
+        ctrl_guest_log(s_guest);
+    }
+    if (s_guest) {
+        return line;
+    }
+#endif
+    panel_agent_control_note(line);
+    return line;
+}
+
 /* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
  * was PING/@@PONG until it collided with a composed plugin's own real
  * "PING <ip>" verb and shadowed it permanently. @req LAB-16 */
@@ -2173,11 +2326,10 @@ static void handle_line(char *line)
         line++;
     }
 
-    panel_agent_control_note(line);   /* @req DEV-41 */
-
     if (s_tag[0]) {
         printf("@@BEGIN %s\n", s_tag);
     }
+    line = (char *) line_admit(line);
 
     if (strncmp(line, "ALIVE", 5) == 0) {
         answer_alive();
@@ -2198,13 +2350,11 @@ static void handle_line(char *line)
         /* Before SCROLL, because the one is a prefix of the other. */
         s_scroll_px = LUMILANG_INTO_VIEW;
         reply("@@OK SCROLLTO %s\n", s_scroll_id);
-        defer();
-        s_scroll_pending = true;        /* armed last: see defer() */
+        defer(&s_scroll_pending, CTRL_PLUG_NONE);
     } else if (sscanf(line, "SCROLL %63s %d", s_scroll_id, &x) == 2) {
         s_scroll_px = x;
         reply("@@OK SCROLL %s %d\n", s_scroll_id, x);
-        defer();
-        s_scroll_pending = true;        /* armed last: see defer() */
+        defer(&s_scroll_pending, CTRL_PLUG_NONE);
     } else if (strncmp(line, "PLUGLIST", 8) == 0) {
         /* Before the three that take an argument, and none of them is a prefix
          * of another. A composed set may claim its own verb prefix, and the
@@ -2213,12 +2363,10 @@ static void handle_line(char *line)
         run_plug_list();
     } else if (sscanf(line, "PLUGSTART %47s", s_plug_id) == 1) {
         reply("@@OK PLUGSTART %s\n", s_plug_id);
-        defer();
-        s_plug_op = CTRL_PLUG_START;    /* armed last: see defer() */
+        defer(NULL, CTRL_PLUG_START);
     } else if (sscanf(line, "PLUGSTOP %47s", s_plug_id) == 1) {
         reply("@@OK PLUGSTOP %s\n", s_plug_id);
-        defer();
-        s_plug_op = CTRL_PLUG_STOP;     /* armed last: see defer() */
+        defer(NULL, CTRL_PLUG_STOP);
     } else if (sscanf(line, "PLUGRM %47s", s_plug_id) == 1) {
         run_plug_rm();
     } else if (strncmp(line, "DEBUG ", 6) == 0) {
@@ -2293,6 +2441,15 @@ void ctrl_feed(const char *line)
      * is a task with a modest stack. */
     handle_line((char *) line);
 }
+
+#if PANEL_HAND_PRESS
+void ctrl_feed_guest(const char *line)
+{
+    s_guest = true;
+    ctrl_feed(line);
+    s_guest = false;
+}
+#endif
 
 /* The name cap_control calls. Its header declares this weak and answers
  * "@@ERR this image has no control channel to feed" when nothing defines it;

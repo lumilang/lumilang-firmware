@@ -12,6 +12,7 @@
 #include "lvgl.h"
 
 #include "board.h"
+#include "ctrl_channel.h"
 #include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"
@@ -60,6 +61,9 @@ static void act(int k, gkey_event_t e)
         power_key_activity();   /* @req PWR-1 */
         power_key_answer(is_wake_key);   /* @req PWR-7 */
         s_k.eaten[k] = is_wake_key || !panel_idle_key();   /* the press that woke the panel does nothing */
+#if PANEL_HAND_PRESS
+        ctrl_hand_key();   /* @req SEC-29 */
+#endif
     }
     if (e != GKEY_NONE) lumilang_focus_hold(e == GKEY_DOWN);
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);

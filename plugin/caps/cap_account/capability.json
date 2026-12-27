@@ -1,0 +1,15 @@
+{
+  "capability": 1,
+  "name": "account",
+  "version": "1.0.0",
+  "component": "cap_account",
+  "header": "cap_account.h",
+  "summary": "The few blobs that keep a panel in a person's account - its key for that connection, the certificate and what was agreed - in an NVS namespace of their own.",
+  "requires": [],
+  "exposes": [
+    "cap_account_read",
+    "cap_account_write",
+    "cap_account_erase"
+  ],
+  "note": "Not `keep`: a key and a certificate are over its 512-byte quota and 256-character values, and another plugin must not be able to ask for them. It owns NVS namespace `account` and only mcp-link requires it (SEC-29)."
+}

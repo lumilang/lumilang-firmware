@@ -656,10 +656,14 @@ dependencies:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
     why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
+<<<<<<< ours
   submodule https://github.com/lumilang/lumilang-boards.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-boards.git
     why: the board files and the reference catalogue the panel headers, the probe's I2C ranking and the install page are generated from (private)
+=======
+    covers: [import mcppanel]
+>>>>>>> theirs
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git
@@ -742,6 +746,8 @@ dependencies:
   python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
   python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}
   python pymicro-features: {source: "https://pypi.org/project/pymicro-features", license: Apache-2.0}
+  python cryptography: {source: "https://pypi.org/project/cryptography", license: Apache-2.0 OR BSD-3-Clause}
+  python paho-mqtt: {source: "https://pypi.org/project/paho-mqtt", license: EPL-2.0 OR BSD-3-Clause, covers: [import paho]}
   python impacket: {source: "https://pypi.org/project/impacket", license: LicenseRef-Apache-1.1-modified}
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
   python anthropic: {source: "https://pypi.org/project/anthropic", license: Apache-2.0}

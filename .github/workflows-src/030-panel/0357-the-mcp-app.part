@@ -1,0 +1,9 @@
+      # The MCP app: its exchange, signatures and permissions against the contract's vectors and the IDF tree's PSA crypto, and whose press answers. @req SEC-29
+      - name: An AI agent reaches the panel only as a person allowed on the glass
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/An AI agent reaches the panel only as a person allowed on the glass" \
+            plugin/plugins/mcp- plugin/plugins/mqtt-link plugin/test/test_mcp plugin/test/mcp_ plugin/test/hand_press panel/main/ctrl_ lumilang-interfaces \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_mcp_link.py; python3 plugin/test/test_mcp_app.py'

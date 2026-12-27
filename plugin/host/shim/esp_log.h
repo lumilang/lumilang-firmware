@@ -19,6 +19,7 @@ typedef enum {
  * a plugin's INFO chatter buries the one line that says a check failed. */
 extern esp_log_level_t host_log_level;
 void esp_log_level_set(const char *tag, esp_log_level_t level);
+esp_log_level_t esp_log_get_default_level(void);
 
 #define HOST_LOG_AT(lvl, letter, tag, fmt, ...)                            \
     do {                                                                   \

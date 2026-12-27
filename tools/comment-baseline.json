@@ -426,12 +426,15 @@
    "lines": 12,
    "words": 149
   },
+<<<<<<< ours
   "panel/main/ctrl_channel.c::3562835160": {
    "file": "panel/main/ctrl_channel.c",
    "line": 1479,
    "lines": 11,
    "words": 143
   },
+=======
+>>>>>>> theirs
   "panel/main/ctrl_channel.c::4be5cfd9d8": {
    "file": "panel/main/ctrl_channel.c",
    "line": 107,

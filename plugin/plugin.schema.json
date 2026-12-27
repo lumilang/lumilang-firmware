@@ -83,6 +83,9 @@
     "home": {"type": "boolean",
              "description": "This app is the home screen. At most one per set."},
 
+    "system": {"type": "boolean",
+               "description": "This app is a part of the panel itself, which an AI agent neither starts nor stops (SEC-29). A library and the home screen always are."},
+
     "shape": {"enum": ["rect", "round", "any"]},
 
     "handles": {"type": "array", "items": {"type": "string", "pattern": "^sys\\."},

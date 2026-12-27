@@ -17,6 +17,9 @@
 
 typedef struct {
     uint8_t kind, quiet;
+#if PANEL_HAND_PRESS
+    bool guest;
+#endif
     int16_t x, y, x1, y1;
     uint16_t ms, hold;
 } op_t;
@@ -55,17 +58,29 @@ void stroke_reset(void)
     s_latched = s_note_due = false;
 }
 
-bool stroke_push(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold_ms, bool quiet)
+/* A stroke one of a guest's touched is a guest's. */
+#if PANEL_HAND_PRESS
+#define TAINT(stroke, by) ((stroke).guest |= (by).guest)
+#else
+#define TAINT(stroke, by) ((void) 0)
+#endif
+
+static op_t op_of(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold_ms, bool quiet)
 {
-    op_t op = { .kind = (uint8_t) k, .quiet = quiet, .x = (int16_t) x, .y = (int16_t) y,
-                .x1 = (int16_t) x1, .y1 = (int16_t) y1,
-                .ms = (uint16_t) (ms < SWIPE_MIN_MS ? SWIPE_MIN_MS : ms > 65535 ? 65535 : ms),
-                .hold = (uint16_t) (hold_ms < 0 ? 0 : hold_ms > 65535 ? 65535 : hold_ms) };
+    return (op_t) { .kind = (uint8_t) k, .quiet = quiet, .x = (int16_t) x, .y = (int16_t) y,
+                    .x1 = (int16_t) x1, .y1 = (int16_t) y1,
+                    .ms = (uint16_t) (ms < SWIPE_MIN_MS ? SWIPE_MIN_MS : ms > 65535 ? 65535 : ms),
+                    .hold = (uint16_t) (hold_ms < 0 ? 0 : hold_ms > 65535 ? 65535 : hold_ms) };
+}
+
+static bool push(op_t op)
+{
     stroke_lock();
     /* The VNC bridge sends a MOVE per 20 ms; they must not fill the queue. */
-    bool merge = k == STROKE_MOVE && s_qn && s_q[s_qn - 1].kind == STROKE_MOVE;
+    bool merge = op.kind == STROKE_MOVE && s_qn && s_q[s_qn - 1].kind == STROKE_MOVE;
     bool ok = merge || s_qn < Q_DEPTH;
     if (merge) {
+        TAINT(op, s_q[s_qn - 1]);
         s_q[s_qn - 1] = op;
     } else if (ok) {
         s_q[s_qn++] = op;
@@ -73,6 +88,56 @@ bool stroke_push(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold
     stroke_unlock();
     return ok;
 }
+
+bool stroke_push(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold_ms, bool quiet)
+{
+    return push(op_of(k, x, y, x1, y1, ms, hold_ms, quiet));
+}
+
+#if PANEL_HAND_PRESS
+static bool s_read_guest;
+
+bool stroke_push_guest(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold_ms)
+{
+    op_t op = op_of(k, x, y, x1, y1, ms, hold_ms, false);
+    op.guest = true;
+    return push(op);
+}
+
+bool stroke_guest_waits(void)
+{
+    stroke_lock();
+    bool any = s_cur.phase != PH_NONE && s_cur.op.guest;
+    for (unsigned at = 0; at < s_qn; at++) {
+        any |= s_q[at].guest;
+    }
+    stroke_unlock();
+    return any;
+}
+
+bool stroke_guest_read(void)
+{
+    return s_read_guest;
+}
+
+bool stroke_drop_guest(void)
+{
+    stroke_lock();
+    unsigned kept = 0;
+    for (unsigned at = 0; at < s_qn; at++) {
+        if (!s_q[at].guest) {
+            s_q[kept++] = s_q[at];
+        }
+    }
+    s_qn = kept;
+    bool playing = s_cur.phase != PH_NONE && s_cur.op.guest;
+    if (playing) {
+        s_cur.phase = PH_NONE;
+    }
+    stroke_unlock();
+    return playing && s_last.pressed;
+}
+#endif
 
 static void pop(void)
 {
@@ -133,9 +198,11 @@ static bool finished(uint32_t now)
         s_cur.x = s_q[0].x;
         s_cur.y = s_q[0].y;
         s_cur.t_act = now;
+        TAINT(s_cur.op, s_q[0]);
         pop();
     }
     if (s_qn) {
+        TAINT(s_cur.op, s_q[0]);
         if (s_q[0].kind == STROKE_UP) {
             pop();
         }
@@ -186,6 +253,9 @@ bool stroke_read(uint32_t now, stroke_pt_t hw, stroke_pt_t *out)
 {
     stroke_lock();
     bool owned = read_locked(now, hw, out);
+#if PANEL_HAND_PRESS
+    s_read_guest = owned && s_cur.op.guest;
+#endif
     stroke_unlock();
     return owned;
 }

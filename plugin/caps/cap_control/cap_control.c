@@ -859,3 +859,48 @@ void cap_control_critical_exit(void)
 {
     portEXIT_CRITICAL(&s_critical_mux);
 }
+
+/* Weak like ctrl_input(): a core that cannot tell says nobody pressed. @req SEC-29 */
+__attribute__((weak)) bool ctrl_hand_press(uint32_t *age_ms)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    *age_ms = 0;
+    return false;
+}
+
+bool cap_control_hand_press(uint32_t *age_ms)
+{
+    return ctrl_hand_press(age_ms);
+}
+
+/* A core that knows no guest takes no line of one. @req SEC-29 */
+__attribute__((weak)) void ctrl_feed_guest(const char *line)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    (void) line;
+    printf("@@ERR no_screen\n");
+    fflush(stdout);
+}
+
+__attribute__((weak)) void ctrl_guest_screen(bool up)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    (void) up;
+}
+
+__attribute__((weak)) void ctrl_guest_end(unsigned started)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    (void) started;
+}
+
+void cap_control_feed_guest(const char *line)
+{
+    ctrl_feed_guest(line);
+}
+
+void cap_control_guest_screen(bool up)
+{
+    ctrl_guest_screen(up);
+}
+
+void cap_control_guest_end(unsigned started)
+{
+    ctrl_guest_end(started);
+}

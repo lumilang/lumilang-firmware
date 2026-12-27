@@ -967,6 +967,15 @@ jobs:
         if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         shell: bash
         run: python3 -I tools/journeys/chipnames.py pinned
+      # The MCP app: its exchange, signatures and permissions against the contract's vectors and the IDF tree's PSA crypto, and whose press answers. @req SEC-29
+      - name: An AI agent reaches the panel only as a person allowed on the glass
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/An AI agent reaches the panel only as a person allowed on the glass" \
+            plugin/plugins/mcp- plugin/plugins/mqtt-link plugin/test/test_mcp plugin/test/mcp_ plugin/test/hand_press panel/main/ctrl_ lumilang-interfaces \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_mcp_link.py; python3 plugin/test/test_mcp_app.py'
 
       # @req CI-58 - the signer the publishing job runs on main, judged here by espsecure with throwaway keys.
       - name: The publishing job's signer puts espsecure's block on the release copies
@@ -4009,6 +4018,7 @@ jobs:
               python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_lumilang_dev3.py' \
                 'python3 panel/test/test_shell_layers.py' \
+                'python3 panel/test/test_ctrl_guest.py' \
                 'python3 panel/test/test_system_screens.py' \
                 'python3 panel/test/test_confirm_pattern.py' \
                 'python3 panel/test/test_surface_reproducers.py'
