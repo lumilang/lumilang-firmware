@@ -79,7 +79,8 @@ def complete_site(root):
         write(root, f"{tree}/install-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
     write(root, "install/pick-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
     write(root, f"{HIDDEN}/firmware/panel-ota-esp32s3.bin", image())
-    write(root, sitecheck.OTA, json.dumps({"url": "panel-ota-esp32s3.bin"}))
+    write(root, sitecheck.OTA, json.dumps({"url": "panel-ota-esp32s3.bin", "target": "esp32s3", "chips": {
+        "esp32p4": {"url": "panel-ota-esp32s3.bin"}, "esp32p4-rev3": {"url": "panel-ota-esp32s3.bin"}}}))
     write(root, "index.html", "<html></html>")
     write(root, "robots.txt", "User-agent: *\n")
     install_page = page("pick-board.json").replace("</html>", '<script type="module" src="board-import/src/index.js"></script>'
@@ -141,6 +142,8 @@ BREAKS = {
     "a module a script imports": (remove(f"{HIDDEN}/board-import/src/parse.js"), "board-import/src/parse.js is missing"),
     "a stylesheet": (remove(f"{HIDDEN}/docs/assets/site.css"), "docs/assets/site.css is missing"),
     "the OTA image": (remove(f"{HIDDEN}/firmware/panel-ota-esp32s3.bin"), "panel-ota-esp32s3.bin is missing"),
+    "a revision class's update": (rewrite(sitecheck.OTA, '"esp32p4-rev3"', '"esp32p4-rev9"'), "offers no update for esp32p4-rev3"),
+    "the first chip's update": (rewrite(sitecheck.OTA, '"target": "esp32s3"', '"target": "esp32"'), "offers no update for esp32s3"),
     "a board page": (remove("boards/board/index.html"), "boards/board/index.html is missing"),
     "a board the index does not link": (rewrite("boards/index.html", 'href="board/"', 'href="#"'), "does not link board"),
     "a script tag naming another origin": (adds("boards/board/index.html", f'<script type="module" src="{FOREIGN}"></script>'), FOREIGN_NAMED),

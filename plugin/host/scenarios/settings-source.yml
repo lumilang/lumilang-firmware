@@ -4,6 +4,8 @@
 #
 # The Updates from row: lumilang.ai, server, off in turn. Only lumilang.ai asks the firmware site unattended, and
 # coming back to it follows the channel chosen before. Fetch counts run from boot; nothing answers here.
+# Then the open sheet says how a check ended. "no firmware for this chip here" needs a chip, which this tier has not:
+# panel/test/test_ota_receive.c says it.
 
 scenario: settings-source
 title: Only updates from lumilang.ai ask the firmware site, and returning keeps the chosen channel
@@ -158,3 +160,52 @@ steps:
     ms: 60000
     expect:
       ota: {fetches: 2, installs: 0}
+
+  - name: nothing-answers
+    # Only the other channel's page answers.
+    do: tap
+    target: set_ota
+    serves: {dev: same}
+    after_ms: 3000
+    expect:
+      dispatched: [sys.ota_check]
+      text:
+        set_otan: "could not reach the update page, tried again later"
+
+  - name: reach-the-source-below-the-note
+    # The note's line pushed the row down, under the sheet's Home button.
+    do: scroll_to
+    target: set_source
+    expect:
+      text: {set_sourcev: lumilang.ai}
+
+  - name: with-updates-off-nothing-is-tried-again
+    # The open page takes the promise back as the source changes.
+    do: tap
+    target: set_source
+    expect:
+      dispatched: [sys.source]
+      text: {set_sourcev: server}
+
+  - name: on-to-off
+    do: tap
+    target: set_source
+    expect:
+      text: {set_sourcev: "off", set_otan: could not reach the update page}
+
+  - name: nothing-for-this-panel
+    # With updates off a person's check still asks.
+    do: tap
+    target: set_ota
+    serves: {stable: other-app}
+    after_ms: 3000
+    expect:
+      text: {set_otan: nothing published for this panel}
+
+  - name: up-to-date
+    do: tap
+    target: set_ota
+    serves: {stable: same}
+    after_ms: 3000
+    expect:
+      text: {set_otan: already up to date}

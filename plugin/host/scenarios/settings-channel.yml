@@ -48,6 +48,30 @@ steps:
       text: {set_channelv: Development}
       channel: ""
 
+  - name: production-does-not-answer
+    do: tap
+    target: set_channel
+    serves: {dev: same}
+    after_ms: 3000
+    expect:
+      dispatched: [sys.channel]
+      text: {set_channeln: could not reach the update page}
+      channel: ""
+
+  - name: which-is-no-check-that-failed
+    # The followed channel was not asked, so the update row says nothing and promises no second try.
+    do: scroll_to
+    target: set_ota
+    expect:
+      text: {set_otav: never}
+      absent: [set_otan]
+
+  - name: back-to-the-row
+    do: scroll_to
+    target: set_channel
+    expect:
+      present: [set_channel]
+
   - name: production-finds-nothing
     # One tap, no confirm: the safe direction. Its manifest names another application, so nothing is stored.
     do: tap

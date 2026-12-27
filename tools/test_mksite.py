@@ -1076,6 +1076,18 @@ def test_the_install_site_offers_every_published_image():
         for name in published_targets:
             (firmware / f"first-{name}").mkdir(parents=True)
         check("every published target's first flash is enough", mksite.missing_first_flashes(firmware) == [])
+        entry = {"version": "1", "url": "x.bin"}
+        feed = {**entry, "target": "esp32s3", "chips": {"esp32p4": entry, "esp32p4-rev3": entry}}
+        (firmware / "firmware.json").write_text(json.dumps(feed) + "\nsig 00\n")
+        mksite.refuse_missing_updates(firmware)   # raises when an entry is missing
+        del feed["chips"]["esp32p4-rev3"]
+        (firmware / "firmware.json").write_text(json.dumps(feed))
+        try:
+            mksite.refuse_missing_updates(firmware)
+            said = ""
+        except SystemExit as refusal:
+            said = str(refusal)
+        check("a feed without a published class's update is refused by name", "no update for esp32p4-rev3:" in said, said)
     workflow = (ROOT / ".github" / "workflows" / "release-image.yml").read_text()
     images = json.loads(re.search(r"image: (\[[^\]]*\])", workflow).group(1))
     chips = json.loads(re.search(r"chip: (\[[^\]]*\])", workflow).group(1))

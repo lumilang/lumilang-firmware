@@ -167,7 +167,7 @@ def switch(work, keys):
         print("d. a switch whose manifest gives nothing installable leaves the channel where it was", flush=True)
         asked = Origin.gets.get(stable, 0)
         follow_stable(board, "dark")
-        stays_on_development(board, "dark", "could not reach the update page")
+        stays_on_development(board, "dark", "the update page gave no usable answer")
         check(Origin.gets.get(stable, 0) == asked + 1, "dark: the stable manifest was asked once")
         Origin.manifests[stable] = (*foreign_stable, foreign_digest)
         follow_stable(board, "key B only")

@@ -6,7 +6,7 @@
 
 Checked: every page; a board page for every board the install page lists (boards/index.json, WEB-38) and its internal links; every manifest the pages name parses, and each part it names exists with a plausible size at
 the offset its flasher_args.json gives; a probe image per chip the probe job builds and a panel image per target;
-firmware.json's images; every script, stylesheet, link and module import a page names resolves (external ones by
+firmware.json's images, and an entry for every published target that updates itself; every script, stylesheet, link and module import a page names resolves (external ones by
 HTTP); no page or script loads a script from another origin; only the one install page installs boards. It reads files by name, so a published site is checked
 the same way as a local tree, except that a local one has every page and script of the tree read for that.
 
@@ -315,6 +315,7 @@ def check_ota(site, problems):
         problems.append(f"{OTA} is missing")
         return
     manifest = json.loads(body.split(b"\nsig ")[0])   # the JSON before mksite's signature line
+    problems += [f"{OTA} offers no update for {target}" for target in mksite.missing_updates(manifest)]
     entries = [manifest, *manifest.get("chips", {}).values()]
     urls = {entry.get("url") for entry in entries}
     urls |= {image.get("url") for entry in entries for image in entry.get("images", [])}

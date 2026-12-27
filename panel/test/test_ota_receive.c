@@ -2,11 +2,17 @@
  *
  * panel_ota.c driven through a failed transfer and the boot that follows it. The first boot runs in a child process, so
  * the second starts with every static fresh and only the RTC record carried over, as a software restart leaves it.
+ * And what panel_ota_outcome() tells the settings sheet after each way a check can end.
  */
 #include <stdarg.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+/* The one panel_ota.c asks, not its weak stand-in: whether this flash has the 4 MB chain-load table. */
+#include "../main/panel.h"
+#define panel_chain_table(...) chain_table_##__VA_ARGS__()
+static bool s_chain_table;
+static bool chain_table_(void) { return s_chain_table; }
 #include "../main/panel_ota.c"
 
 #define STORE_URL DEFAULT_MANIFEST
@@ -28,6 +34,13 @@ static int s_store_requests, s_server_requests, s_installs, s_restarts, s_report
 static bool s_transfer_breaks, s_server_gone;
 static int s_server_misses;   /* this many of the server's next requests fail */
 static const char *s_version;
+/* What the store answers in the outcome cases; as it starts, a later version this panel may install. */
+static struct {
+    const char *version;
+    int status;
+    bool dark, other_chip, other_table, too_old;
+} s_store = {.version = "3.0", .status = 200};
+static esp_http_client_config_t s_asked;
 
 esp_log_level_t host_log_level;
 static const esp_app_desc_t RUNNING = {.version = "1.0"};
@@ -40,6 +53,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
 {
     snprintf(s_client.url, sizeof s_client.url, "%s", config->url);
     s_client.read = false;
+    s_asked = *config;
     if (!strcmp(config->url, STORE_URL)) s_store_requests++;
     if (!strcmp(config->url, SERVER_URL)) s_server_requests++;
     return &s_client;
@@ -48,7 +62,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length)
 {
     (void) write_length;
-    if (strcmp(client->url, SERVER_URL)) return ESP_OK;
+    if (strcmp(client->url, SERVER_URL)) return s_store.dark ? ESP_FAIL : ESP_OK;
     if (s_server_misses) {
         s_server_misses--;
         return ESP_FAIL;
@@ -56,20 +70,25 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length
     return s_server_gone ? ESP_FAIL : ESP_OK;
 }
 
-int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client) { (void) client; return 0; }
-int esp_http_client_get_status_code(esp_http_client_handle_t client) { (void) client; return 200; }
+int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
+{
+    esp_http_client_event_t event = {.event_id = HTTP_EVENT_ON_HEADER, .header_key = "ETag", .header_value = "\"a\"", .user_data = s_asked.user_data};
+    if (!strcmp(client->url, STORE_URL) && s_asked.event_handler) s_asked.event_handler(&event);
+    return 0;
+}
+int esp_http_client_get_status_code(esp_http_client_handle_t client) { return strcmp(client->url, STORE_URL) ? 200 : s_store.status; }
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value)
 {
     (void) client, (void) key, (void) value;
     return ESP_OK;
 }
 
-/* The body is the version alone: the server publishes s_version, the store always a later one. */
+/* The body is the version alone: the server publishes s_version, the store its own. */
 int esp_http_client_read(esp_http_client_handle_t client, char *buffer, int length)
 {
     if (client->read) return 0;
     client->read = true;
-    return snprintf(buffer, (size_t) length, "%s", strcmp(client->url, STORE_URL) ? s_version : "3.0");
+    return snprintf(buffer, (size_t) length, "%s", strcmp(client->url, STORE_URL) ? s_version : s_store.version);
 }
 
 esp_err_t esp_http_client_close(esp_http_client_handle_t client) { (void) client; return ESP_OK; }
@@ -81,7 +100,7 @@ ota_manifest_t *ota_manifest_read(const char *body, size_t length, const char *c
     static char version[32];
     (void) length, (void) chip;
     snprintf(version, sizeof version, "%s", body);
-    manifest = (ota_manifest_t) {.offered = true, .version = version, .url = "panel.bin"};
+    manifest = (ota_manifest_t) {.offered = !s_store.other_chip, .version = version, .url = "panel.bin"};
     return &manifest;
 }
 
@@ -98,8 +117,9 @@ esp_err_t esp_https_ota_perform(esp_https_ota_handle_t handle) { (void) handle; 
 bool esp_https_ota_is_complete_data_received(esp_https_ota_handle_t handle) { (void) handle; return !s_transfer_breaks; }
 esp_err_t esp_https_ota_get_img_desc(esp_https_ota_handle_t handle, esp_app_desc_t *described)
 {
-    (void) handle, (void) described;
-    return ESP_FAIL;
+    (void) handle;
+    memset(described, 0, sizeof *described);
+    return s_store.too_old ? ESP_OK : ESP_FAIL;
 }
 esp_err_t esp_https_ota_finish(esp_https_ota_handle_t handle) { (void) handle; s_installs++; return ESP_OK; }
 esp_err_t esp_https_ota_abort(esp_https_ota_handle_t handle) { (void) handle; return ESP_OK; }
@@ -207,13 +227,13 @@ void ota_screen_progress(int percent) { (void) percent; s_reports++; }   /* each
 bool ota_screen_store_clears(const char *version, bool asked) { (void) version, (void) asked; return false; }
 
 bool store_app_ok(const char *published, const char *mine) { (void) published, (void) mine; return true; }
-bool store_build_number_ok(uint32_t offered, uint32_t running, uint32_t floor) { (void) offered, (void) running, (void) floor; return true; }
+bool store_build_number_ok(uint32_t offered, uint32_t running, uint32_t floor) { (void) offered, (void) running, (void) floor; return !s_store.too_old; }
 const char *store_pick_url(const char *key, int count, const char *const *digests, const char *const *urls, const char *fallback)
 {
     (void) key, (void) count, (void) digests, (void) urls;
     return fallback;
 }
-bool store_table_ok(const char *table, const char *target, const char *mine) { (void) table, (void) target, (void) mine; return true; }
+bool store_table_ok(const char *table, const char *target, const char *mine) { (void) table, (void) target, (void) mine; return !s_store.other_table; }
 bool store_url_dev_build(const char *version) { (void) version; return false; }
 bool store_url_host(const char *url, char *host, size_t size) { (void) url; snprintf(host, size, "store"); return true; }
 bool store_version_older(const char *offered, const char *running) { (void) offered, (void) running; return false; }
@@ -348,6 +368,76 @@ static void store_retried(void)
     ok(s_store_requests && s_installs == 1, "a store update is fetched from the store again and installed");
 }
 
+/* @req OTA-3. What the settings sheet says once a check has ended, and whether it says the panel asks again. */
+static void says(const char *words, bool again, const char *what)
+{
+    bool said_again = !again;
+    const char *said = panel_ota_outcome(&said_again);
+    bool right = !strcmp(said, words) && said_again == again;
+    ok(right, what);
+    if (!right) printf("      it says '%s'%s\n", said, said_again ? ", tried again later" : "");
+}
+
+static void person_checks(void)
+{
+    panel_ota_start(NULL);
+    run_jobs();
+}
+
+static void outcomes(void)
+{
+    s_store.version = "1.0";
+    panel_ota_watch_start();
+    run_jobs();
+    says("", false, "before the first check nothing is said");
+    person_checks();
+    says("already up to date", false, "the running version is up to date");
+    s_store.other_chip = true;
+    person_checks();
+    says("no firmware for this chip here", false, "a feed without this chip says so to a person");
+    settle(1);
+    says("no firmware for this chip here", false, "and after an unattended check");
+    s_store.dark = true;
+    settle(1);
+    says("could not reach the update page", true, "a page that does not answer is asked again");
+    panel_ota_source_set(UPDATE_SOURCE_OFF);
+    says("could not reach the update page", false, "but not with updates off");
+    s_source = UPDATE_SOURCE_SITE;
+    s_forget_etag = s_check_now = false;
+    s_store.dark = false, s_store.status = 304;
+    settle(1);
+    says("no firmware for this chip here", false, "an unchanged feed says its verdict again");
+    s_store.status = 500;
+    person_checks();
+    says("the update page gave no usable answer", true, "an error page is no usable answer");
+    s_store.status = 200, s_store.other_chip = false, s_store.other_table = true;
+    person_checks();
+    says("needs one update over USB first", false, "another flash layout needs USB");
+    s_chain_table = true;
+    person_checks();
+    says("nothing published for this panel", false, "a 4 MB panel on its own layout is not sent to USB");
+    s_chain_table = false;
+    s_store.other_table = false, s_store.version = "3.0";
+    s_hold = 1;   /* a hand build's own hold, which still asks; FOLLOW HOLD does not ask */
+    settle(1);
+    says("held - not installing", false, "a held image says so");
+    s_store.dark = true;
+    person_checks();
+    says("could not reach the update page", true, "a hand build asks again");
+    panel_ota_hold(true);
+    says("could not reach the update page", false, "a panel told to hold does not");
+    panel_ota_hold(false);
+    s_store.dark = false;
+    s_store.too_old = true;
+    settle(1);
+    says("built before the newest image this panel ran", false, "an older build is refused with its reason");
+    settle(1);
+    says("built before the newest image this panel ran", false, "and the next check, which skips it, keeps the reason");
+    s_store.too_old = false, s_store.version = "4.0", s_transfer_breaks = true;
+    settle(1);
+    says("download did not finish - nothing was changed", true, "a broken download is tried again");
+}
+
 int main(void)
 {
     scenario(server_update_breaks, server_retried, "a broken server update restarts the panel");
@@ -356,6 +446,7 @@ int main(void)
     scenario(offer_without_the_word_breaks, server_gone, "a broken offer restarts the panel");
     scenario(managed_push_breaks, push_waits, "a broken push restarts the panel");
     scenario(store_update_breaks, store_retried, "a broken store update restarts the panel");
+    outcomes();   /* last, in this process: every case above ran in a child, so the statics are still fresh */
     printf("test_ota_receive: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

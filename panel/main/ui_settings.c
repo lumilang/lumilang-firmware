@@ -198,16 +198,26 @@ static const char *source_label(void)
     return panel_ota_managed() ? "server decides" : "lumilang.ai";
 }
 
-/* The update check and what this image is. `held` beside the version while the watch holds it (OTA-5); the store's
- * origin without its scheme, cut in the middle where it is long, since host and channel sit at the two ends. */
-static void put_image(state_writer_t *writer)
+/* @req OTA-3. The update row: when the panel last asked, and under it how that ended. */
+static void put_update(state_writer_t *writer)
 {
-    char checked[24];
+    char checked[24], ended[96];
+    bool again = false;
     int64_t since = panel_ota_seconds_since_check();
-    if (panel_ota_in_progress()) snprintf(checked, sizeof checked, "checking...");
+    const char *words = panel_ota_outcome(&again);
+    if (panel_ota_in_progress()) snprintf(checked, sizeof checked, "checking..."), words = "";
     else if (since < 0) snprintf(checked, sizeof checked, "never");
     else say_elapsed(checked, sizeof checked, since, " ago");
     put_text(writer, "update", checked);
+    snprintf(ended, sizeof ended, "%s%s", words, again ? ", tried again later" : "");
+    put_text(writer, "update_note", ended);
+}
+
+/* What this image is. `held` beside the version while the watch holds it (OTA-5); the store's
+ * origin without its scheme, cut in the middle where it is long, since host and channel sit at the two ends. */
+static void put_image(state_writer_t *writer)
+{
+    put_update(writer);
     put_text(writer, "source", source_label());
 
     const esp_app_desc_t *description = esp_app_get_description();
@@ -333,7 +343,7 @@ static void put_rows(state_writer_t *writer)
 /* Every value the sheet shows, as one state; NULL with no memory for it. */
 static char *sheet_state(void)
 {
-    enum { STATE_ROOM = 1184 };   /* every value at its longest, the SSID escaped */
+    enum { STATE_ROOM = 1296 };   /* every value at its longest, the SSID escaped */
     state_writer_t writer = { .text = malloc(STATE_ROOM), .room = STATE_ROOM };
     if (!writer.text) return NULL;
     put(&writer, "{");
@@ -548,8 +558,7 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         return true;
     }
     if (!strcmp(verb, VERB_OTA)) {
-        /* One OTA path, asked from this sheet. Not patched: a check only just started has
-         * not finished, and the row's `checking...` is read at the next open. */
+        /* One OTA path, asked from this sheet; ui_settings_service() keeps the row at what it is doing. */
         ESP_LOGI(TAG, "checking for an update from the settings sheet");
         panel_ota_start(NULL);
         return true;
@@ -598,9 +607,29 @@ bool ui_settings_event(const char *verb)
     return handled;
 }
 
+/* The open sheet follows a check: `checking...` while it runs, then how it ended. @req OTA-3 */
+static void follow_check(void)
+{
+    static const char *shown;
+    static bool was_busy, was_again;
+    bool again = false, busy = panel_ota_in_progress();
+    const char *words = busy ? "" : panel_ota_outcome(&again);   /* a download's percents move nothing here */
+    if (!s_up || (words == shown && busy == was_busy && again == was_again)) return;
+    shown = words;
+    was_busy = busy;
+    was_again = again;
+    char text[192];
+    state_writer_t writer = { .text = text, .room = sizeof text };
+    put(&writer, "{");
+    put_update(&writer);
+    put(&writer, "}");
+    lumilang_layer_patch(LAYER, text);
+}
+
 /* @req OTA-18. A switch ends on the OTA task; the open sheet is rebuilt with how it ended, once per switch. */
 void ui_settings_service(void)
 {
+    follow_check();
 #if PANEL_UPDATE_CHANNEL
     static uint32_t seen;
     bool ended = seen != panel_ota_channel_serial();

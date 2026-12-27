@@ -171,8 +171,28 @@ static const char *s_channel_note = "";      /* what the last switch came to; al
 static volatile uint32_t s_channel_serial;   /* moves when the note or the channel does, so an open sheet redraws */
 #endif
 
+/* How the last check ended, for the settings sheet: always a literal, "" before the first; `s_again` when the cause can
+ * pass by itself, so the next hourly check may well succeed. @req OTA-3 */
+static const char *s_outcome = "";
+static bool s_again;
+static const char UNREACHED[] = "could not reach the update page";
+static const char *s_why = UNREACHED;   /* why the last manifest gave no image: UNREACHED until it is asked */
+
+static void outcome(const char *words, bool again)
+{
+    s_outcome = words;
+    s_again = again;
+}
+
+const char *panel_ota_outcome(bool *again)
+{
+    *again = s_again && panel_ota_source() == UPDATE_SOURCE_SITE && !s_managed && !s_hold_asked;   /* else no check comes by itself */
+    return s_outcome;
+}
+
 static void report(int pct, const char *state)
 {
+    outcome(state, false);
     ESP_LOGI(TAG, "%s (%d%%)", state, pct);
     s_progress++;
     if (!power_sleeper()) ota_screen_progress(pct);   /* @req PWR-5: a sleeper draws no percent frames */
@@ -184,6 +204,7 @@ static void report(int pct, const char *state)
 /* The version last refused, so the watch does not download it again at every check; kept in NVS, because a sleeper
  * boots at every wake and RAM would forget it. @req OTA-4 */
 static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
+static const char *s_refused_why = "an earlier try failed, waiting for a newer version";   /* until refuse() says it this boot */
 static char s_rolled_back[sizeof(s_refused)];
 enum { ROLLBACK_UNSAID, ROLLBACK_DEADLINE, ROLLBACK_CRASH_LOOP };   /* ota/rbwhy: the index into ROLLBACK_REASONS */
 static const char *const ROLLBACK_REASONS[] = {"", "not confirmed in time", "crash loop"};
@@ -295,6 +316,7 @@ static const char *refuse(const char *version, const char *why)
 {
     strlcpy(s_refused, version, sizeof(s_refused));
     refusal_save(version);
+    s_refused_why = why;
     ESP_LOGW(TAG, "%s refused: %s - the running image and boot slot are untouched",
              version, why);
     report(0, why);
@@ -679,6 +701,7 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
      * manifest that names no application is accepted: that is
      * every manifest published before this field existed. */
     const esp_app_desc_t *me = esp_app_get_description();
+    s_why = "nothing published for this panel";
     if (manifest->app && !store_app_ok(manifest->app, me ? me->project_name : NULL)) {
         ESP_LOGW(TAG, "%s publishes '%s' and this device runs "
                       "'%s' - not installing it. Following a "
@@ -689,9 +712,11 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
         /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
         ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_OTA_TARGET ? PANEL_OTA_TARGET : "?",
                  manifest->target ? manifest->target : "?");
+        s_why = "no firmware for this chip here";
     } else if (!store_table_ok(manifest->table, manifest->target, running_table())) {
         /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
         ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
+        if (!running_table()) s_why = "needs one update over USB first";   /* a chain board is on its own table: USB writes the same one */
     } else if (manifest->version && manifest->url) {
         const char *pick = store_pick_url(panel_ota_key(), manifest->image_count, manifest->digests, manifest->urls,
                                           manifest->url);
@@ -799,6 +824,7 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
     manifest_t verdict = MANIFEST_FAILED;
     enum { MANIFEST_MAX = 2048 };   /* tools/mksite.py MANIFEST_SIGNED_BYTES: the JSON and its signature line */
     if (esp_http_client_open(c, 0) == ESP_OK) {
+        s_why = "the update page gave no usable answer";
         esp_http_client_fetch_headers(c);
         int status = esp_http_client_get_status_code(c);
         ota_reply_t reply = ota_rhythm_reply(status, condition != NULL);
@@ -859,6 +885,7 @@ __attribute__((weak)) void panel_loader_verb(const char *args, const char *self,
 static const char *stopped(const char *why)
 {
     report(0, why);
+    s_again = true;
     return why;
 }
 
@@ -866,8 +893,7 @@ static const char *stopped(const char *why)
 /* The transfer itself failed, which the apps' RAM can cause: said, then once more with no app started. @req OTA-23 */
 static const char *transfer_failed(const char *version, const char *why)
 {
-    report(0, why);
-    receive_restart(version, why, s_offered);
+    receive_restart(version, stopped(why), s_offered);
     return why;
 }
 #else
@@ -1002,6 +1028,7 @@ static __attribute__((noinline)) manifest_t fetch_followed(const char *condition
 {
     char followed[256];
     free(s_offered);
+    s_why = UNREACHED;
     char *offer = s_offered = s_offer;
     bool answered = s_origin_answered;   /* a server's origin is not the one this panel follows: it proves nothing to probation */
     s_offer = NULL;
@@ -1032,6 +1059,7 @@ static __attribute__((noinline)) manifest_t channel_switch(char *version, size_t
     bool answered = s_origin_answered;   /* an origin this panel does not follow yet proves nothing to probation */
     manifest_t got = MANIFEST_FAILED;
     s_channel_ask = -1;
+    s_why = UNREACHED;
     free(s_offered);
     s_offered = NULL;
     report(0, "checking");
@@ -1050,7 +1078,7 @@ static __attribute__((noinline)) manifest_t channel_switch(char *version, size_t
         ESP_LOGW(TAG, "now following the %s channel", store_channel_name(channel));
     } else {
         s_origin_answered = answered;
-        s_channel_note = got == MANIFEST_NOTHING ? "nothing published for this panel" : "could not reach the update page";
+        s_channel_note = s_why;
         ESP_LOGW(TAG, "not switching to the %s channel: %s", store_channel_name(channel), s_channel_note);
     }
     s_channel_serial++;
@@ -1063,6 +1091,8 @@ static __attribute__((noinline)) void manual_check(void)
 {
     char version[48] = "", bin[320];
     manifest_t got;
+    bool switching = false, again = s_again;
+    const char *last = s_outcome;
     if (from_server() && !s_offer) {   /* @req OTA-24 @req OTA-3 */
         report(0, FROM_SERVER);
         panel_ota_release();
@@ -1070,6 +1100,7 @@ static __attribute__((noinline)) void manual_check(void)
     }
 #if PANEL_UPDATE_CHANNEL
     if (s_channel_ask >= 0) {
+        switching = true;
         got = channel_switch(version, sizeof(version), bin, sizeof(bin));
     } else
 #endif
@@ -1078,9 +1109,12 @@ static __attribute__((noinline)) void manual_check(void)
         got = fetch_followed(NULL, NULL, version, sizeof(version), bin, sizeof(bin));
     }
     if (got != MANIFEST_FOUND) {
-        report(0, got == MANIFEST_NOTHING ? "nothing published for this panel" : "could not reach the update page");
+        report(0, s_why);
+        s_again = got == MANIFEST_FAILED;
+        if (switching) outcome(last, again);   /* the followed channel was not asked: the channel's own note says why @req OTA-18 */
     } else if (!strcmp(version, panel_ota_running_version())) {
         report(100, "already up to date");
+        if (switching) outcome("", false);   /* the row under it names the channel now; the check before was the other one's */
     } else if (holding(version)) {
         report(100, "held - not installing");
     } else {
@@ -1101,12 +1135,14 @@ static bool off_unfinished(void)
     return panel_ota_source() == UPDATE_SOURCE_OFF && (panel_ota_unconfirmed() || panel_ota_receive_only());
 }
 
-/* Does an unattended pass install `version`? Never one already running, refused or held; with updates off only the one a
- * person's Check asked for. @req OTA-3 */
-static bool installs(const char *version)
+/* Why an unattended pass leaves `version` alone, NULL when it installs it: never one already running, refused or held; with
+ * updates off only the one a person's Check asked for. @req OTA-3 */
+static const char *left_alone(const char *version)
 {
-    return strcmp(version, panel_ota_running_version()) && strcmp(version, s_refused)
-           && (panel_ota_source() == UPDATE_SOURCE_SITE || receives(version)) && !holding(version);
+    if (!strcmp(version, panel_ota_running_version())) return "already up to date";
+    if (!strcmp(version, s_refused)) return s_refused_why;
+    if (panel_ota_source() != UPDATE_SOURCE_SITE && !receives(version)) return "";
+    return holding(version) ? "held - not installing" : NULL;
 }
 
 /* One unattended pass. Its own frame, so a manual check run from the wait below does not stack on these buffers. */
@@ -1128,16 +1164,22 @@ static __attribute__((noinline)) ota_check_t watch_pass(ota_rhythm_t *rhythm)
         if (rhythm->failures == 0) {
             ESP_LOGW(TAG, "update page unreachable - will keep trying quietly, less often each time");
         }
+        outcome(s_why, true);
         panel_ota_release();
         return OTA_CHECK_FAILED;
     }
     if (rhythm->failures) {
         ESP_LOGI(TAG, "update page reachable again after %u attempts", (unsigned) rhythm->failures);
     }
-    bool install_now = got == MANIFEST_FOUND && installs(version);
-    if (!install_now && got != MANIFEST_UNCHANGED) {
-        ota_rhythm_remember(rhythm, etag);   /* only a nothing-to-install verdict may be repeated by a 304 */
-    } else if (install_now) {
+    const char *left = got == MANIFEST_FOUND ? left_alone(version) : s_why;
+    if (left) {
+        static const char *said = "";   /* what the remembered ETag's manifest came to: a 304 says it again */
+        if (got != MANIFEST_UNCHANGED) {
+            ota_rhythm_remember(rhythm, etag);   /* only a nothing-to-install verdict may be repeated by a 304 */
+            said = left;
+        }
+        outcome(said, false);
+    } else {
         ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
                       "installing it", version, panel_ota_running_version());
         report(0, "updating");
@@ -1292,6 +1334,7 @@ void panel_ota_start(panel_ota_cb_t progress)
      * costs nothing, then the claim, which has to be given back on every path
      * that does not reach a check. */
     if (!panel_wifi_is_connected()) {
+        outcome("no network yet", true);
         if (progress) {
             progress(0, "no network yet");
         }
