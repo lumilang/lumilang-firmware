@@ -1086,6 +1086,21 @@ def test_the_install_site_offers_every_published_image():
     check("and its install page asks for every image, with no page per board", "--every-image --no-board-pages" in workflow)
 
 
+def test_a_release_waits_for_the_whole_green_build():
+    """CI-60: tools/release_publish.py's own checks pass, release-image.yml publishes nothing, and build.yml lets no push rest on an unproved commit."""
+    workflow, build = ((ROOT / ".github" / "workflows" / name).read_text() for name in ("release-image.yml", "build.yml"))
+    tried = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "release_publish.py"), "selftest"], capture_output=True, text=True)
+    check("a release waits for the whole green build of its commit", tried.returncode == 0, (tried.stdout + tried.stderr)[-800:])
+    check("and release-image.yml publishes none itself", "/releases" not in workflow and "contents: write" not in workflow)
+    base = build.find('elif ! python3 -I tools/release_publish.py built "$published"; then')
+    check("a push on main builds less only from a published commit whose build was green", 0 < base < build.find('--published-sha "$published"'))
+    before = [line for line in build.splitlines() if "github.event.before" in line and "CLASSIFIED_FROM" not in line and " BASE_SHA:" not in line]
+    check("and no check counts from the push before it, which may be red", not before and "|| (github.event_name != 'push' && github.sha) || '' }}" in build, before)
+    check("every image takes the run's one build number", workflow.count("date -u +%s") == 1 and "PLUG_BUILD_NUMBER: ${{ needs.number.outputs.minutes }}" in workflow)
+    names = re.search(r'JOURNEYS_JOB, JOURNEYS_STEP = "([^"]+)", "([^"]+)"', (ROOT / "tools" / "release_publish.py").read_text()).groups()
+    check("the journeys job and step it reads are build.yml's", f'name: "{names[0]}"' in build and f"- name: {names[1]}\n" in build, names)
+
+
 def part_paths(hidden, board_id):
     """Every part path the manifest of a board would write; none when it has no manifest."""
     manifest = hidden / f"install-{board_id}.json"
@@ -1675,7 +1690,7 @@ def main():
     share = tempfile.TemporaryDirectory()   # the tree-only half of each mksite.py run, made once (derived_cache.shared, CI-42)
     os.environ.setdefault("TREE_SHARE", share.name)
     os.environ.pop(mksite.SIGNING_KEY_VARIABLE, None)   # a lab's own key would sign every fixture; the tests that sign bring a throwaway one
-    for test in (test_the_install_site_offers_every_published_image, test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
+    for test in (test_the_install_site_offers_every_published_image, test_a_release_waits_for_the_whole_green_build, test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_an_unturned_glass_shown_turned_sends_its_shown_rotation,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
