@@ -1308,8 +1308,10 @@ bool probe_mark_corner(int corner, uint16_t colour)
     if (!sq) {
         return false;
     }
+    /* The square is drawn as the fills are (strip_swap()): the colour correction the screen test found holds for every later test. */
+    uint16_t pixel = s_swap_bytes && s_up->bus == BUS_SPI ? __builtin_bswap16(colour) : colour;
     for (int i = 0; i < S * S; i++) {
-        sq[i] = colour;
+        sq[i] = pixel;
     }
     int x = (corner == 1 || corner == 3) ? s_up->width - S : 0;
     int y = (corner >= 2) ? s_up->height - S : 0;

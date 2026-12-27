@@ -178,6 +178,7 @@ static void orientation_found(const probe_hit_t hits[MARK_COUNT])
 static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
 {
     s_reach_pixels = probe_touch_reach_pixels();
+    probe_hit_t first[MARK_COUNT] = {0};   /* each mark's first tap: aimed at the square, before the person hunted for a spot that answers */
     for (int mark = 0; mark < MARK_COUNT; mark++) {
         probe_fill(0x0000);
         probe_mark_corner(mark, 0x07E0);
@@ -189,12 +190,19 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
             int x = -1, y = -1;
             silent = left <= 0 || !probe_touch_wait(&x, &y, left);
             landed = !silent && judge_tap(mark, x, y, misses, &hits[mark]);
+            if (!silent && misses == 0) {
+                first[mark] = hits[mark];
+            }
         }
         if (silent && !hits[mark].tapped) {
             break;   /* nobody is tapping: the rest would only wait */
         }
     }
-    orientation_found(hits);
+    /* A mirrored touch passes every square once the person finds the mirrored spot, so the first taps are asked first. */
+    orientation_found(first);
+    if (!s_corrected.found) {
+        orientation_found(hits);
+    }
     probe_fill(0x0000);
     probe_touch_close();
     return NULL;
