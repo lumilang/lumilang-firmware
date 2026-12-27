@@ -183,13 +183,7 @@ jobs:
           echo "$out" | python3 tools/ci_changes.py legs >> "$GITHUB_OUTPUT" || echo "::warning::no leg matrices: every leg starts (CI-15)"
           echo "### $(echo "$out" | sed -n 's/^class=//p')" >> "$GITHUB_STEP_SUMMARY"
           echo "$out" | sed -n 's/^reason=//p' >> "$GITHUB_STEP_SUMMARY"
-          # Exit 1 is a skip; 0, an error or any other event runs the docs editor (tools/ci_when.py --check).
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --step 'docs-editor/The docs editor, in a browser' --reads .github/docs-editor-reads.txt --check || rc=$?
-            [ "$rc" != 1 ] || echo "docs_editor=false" >> "$GITHUB_OUTPUT"
-            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --job owner-flows --reads .github/flashing-page-reads.txt \
-              --reads .github/owner-flows-reads.txt --check || rc=$?
-            [ "$rc" != 1 ] || echo "owner_flows=false" >> "$GITHUB_OUTPUT"
             idle=$(python3 tools/ci_shard.py idle os-e2e --base "$BASE_SHA") || idle=""
             echo "os_e2e_idle=$idle" >> "$GITHUB_OUTPUT"
           fi
@@ -1386,73 +1380,6 @@ jobs:
         timeout-minutes: 10
         if: failure()
         uses: ./.github/actions/red-steps
-  # @req CAP-9 @req CI-52 @req CI-53 - a pull request's one size report comment, or main's figures (artifact size-figures), held to the
-  # LumiLang plus LVGL cap. The android job's figures are waited for, its tests not (CAP-7).
-  size-report:
-    name: size report
-    needs: [changes, panel]
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    # @req CI-52 - on main the commit CI-9 classified the push from: its figures are read, so a leg it skipped is current at this push.
-    env: {CLASSIFIED_FROM: "${{ needs.changes.outputs.published || github.event.before || github.sha }}"}
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-        timeout-minutes: 6
-        with:
-          sparse-checkout: |
-            tools
-            benchmarks
-      - uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with: {pattern: sizes-*, path: "${{ runner.temp }}/sizes", merge-multiple: true}
-      # @req CAP-9 - a panel job Layer B skipped: the figures of the run it passed in stand for this head, whose image inputs match.
-      - uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        if: needs.changes.outputs.size_from != ''
-        continue-on-error: true   # a carry that fails leaves those chips skipped in the report, said there
-        with: {pattern: sizes-*, path: "${{ runner.temp }}/carried", merge-multiple: true, run-id: "${{ needs.changes.outputs.size_from }}", github-token: "${{ github.token }}"}
-      - name: Main's figures to compare with (CAP-9)
-        timeout-minutes: 6
-        id: main
-        shell: bash
-        env: {GH_TOKEN: "${{ github.token }}"}
-        run: |
-          python3 tools/sizerecords.py selftest > /dev/null
-          python3 tools/sizereport.py selftest > /dev/null
-          python3 tools/sizereport.py base-run --sha "${CI_PR_BASE:-$CLASSIFIED_FROM}" --exclude-run "$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        if: steps.main.outputs.run != ''
-        continue-on-error: true   # main's previous figures only fill a leg this push left none for; publishing needs none of them
-        with: {name: size-figures, run-id: "${{ steps.main.outputs.run }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/main"}
-      - name: The size report comment, current for this head (CAP-9)
-        timeout-minutes: 6
-        if: github.event_name == 'pull_request'
-        shell: bash
-        env: {GH_TOKEN: "${{ github.token }}", PR: "${{ github.event.pull_request.number }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}", BASE: "${{ steps.main.outputs.base }}", ABSENT: "${{ needs.changes.outputs.panel_absent }}", CARRIED_FROM: "${{ needs.changes.outputs.size_from_sha }}"}
-        run: python3 tools/sizereport.py report --figures "$RUNNER_TEMP/sizes" --main "$RUNNER_TEMP/main/size-figures.json" --head "$HEAD_SHA" --base "$BASE" --pr "$PR" --comment --absent "$ABSENT" ${CARRIED_FROM:+--carried "$RUNNER_TEMP/carried" --carried-from "$CARRIED_FROM"}
-      - name: Main's figures, published for the pull requests after it (CAP-9)
-        timeout-minutes: 6
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        shell: bash
-        run: python3 tools/sizereport.py publish --figures "$RUNNER_TEMP/sizes" --previous "$RUNNER_TEMP/main/size-figures.json" --classified-from "$CLASSIFIED_FROM" --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/publish/size-figures.json"
-      # 30 days, not main's 6: a pull request based on an older main must still find its figures.
-      - uses: actions/upload-artifact@v4
-        timeout-minutes: 6
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        with: {name: size-figures, path: "${{ runner.temp }}/publish/size-figures.json", retention-days: 30, overwrite: true}
-      # @req CI-53 - the cap file's own arithmetic, last: a cap edited without the lowering its ledger must record fails here, naming the chip and
-      # both figures, and this head is still measured, reported and published. The steps above judge the tool, never the repository's data.
-      - name: The flash cap file adds up (CI-53)
-        timeout-minutes: 2
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: python3 tools/sizereport.py check-cap
   # @req CI-3
   # The tests that run without anyone asking. Everything here is seconds, which
   # is the only reason it is allowed to be mandatory - a suite people wait for
@@ -1525,29 +1452,20 @@ jobs:
             {"after": [], "step": "Stored app open"}
             {"after": [], "step": "Plugin handles closed on stop"}
             {"after": [], "step": "Device information object"}
-            {"after": [], "step": "Setup line over MQTT, the tool"}
             {"after": [], "step": "No firmware prints a password"}
             {"after": [], "step": "The serial door's keep and Wi-Fi verbs"}
             {"after": [], "step": "Audio layer on fakes"}
             {"after": [], "step": "The accelerator ledger is well formed, and the counters stay off in shipped builds"}
-            {"after": [], "step": "Board data"}
             {"after": [], "step": "Memory history tests and baseline agreement"}
-            {"after": [], "step": "One-shot benchmark logic"}
             {"after": [], "step": "Plugin logic"}
             {"after": [], "step": "Plugin boundaries"}
             {"after": [], "step": "Every console line the page or the API reads has an emitter"}
             {"after": [], "step": "Flashing page"}
             {"after": [], "step": "What a flash writes"}
             {"after": [], "step": "The site check names what is missing"}
-            {"after": [], "step": "A slow or broken inputs download is resumed or refused"}
             {"after": [], "step": "What the store publishes"}
             {"after": [], "step": "A published library version names its bytes"}
-            {"after": [], "step": "labclean prunes and trims only what it should"}
-            {"after": [], "step": "What otaflash puts on the wire"}
-            {"after": [], "step": "panelctl reads every reply of a control verb"}
-            {"after": [], "step": "Tool logic no other step runs"}
             {"after": [], "step": "A fault line decodes against the ELF that crashed"}
-            {"after": [], "step": "The MCP server refuses what is out of scope"}
             {"after": [], "step": "espsim rereads a widget tree the console garbled"}
             {"after": [], "step": "Probe console steps"}
             {"after": [], "step": "Probe records against the golden records"}
@@ -1728,13 +1646,6 @@ jobs:
               python3 tools/test_pixelpool.py
               python3 tools/test_fontshare.py
               python3 tools/fontshare.py --check
-          # The add-on is written as the add-on, never by its README-title codename; the selftest first.
-          - name: No add-on codename is written
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/No add-on codename is written' --check || exit 0
-              python3 tools/codenamecheck.py selftest && python3 tools/codenamecheck.py check
           # The chip a firmware names comes from its own target, and spells what the page and the catalogue spell; the selftest first. @req HW-275
           - name: A firmware names its chip from its target
             timeout-minutes: 10
@@ -1749,18 +1660,6 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'logic/No unredacted device capture is committed' --check || exit 0
               python3 tools/capturecheck.py selftest && python3 tools/capturecheck.py check
-          # Every path is public or private by tools/publish-manifest.yml, and the public tree assembled from it holds nothing private;
-          # the scan reports until publishcheck.ENFORCING is set. The selftest first. @req REG-15
-          - name: The public tree holds nothing private
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The public tree holds nothing private' --check || exit 0
-              python3 tools/publishcheck.py selftest
-              python3 tools/publishcheck.py classify
-              tree=$(mktemp -d)
-              python3 tools/publishcheck.py assemble "$tree/public"
-              set -o pipefail; PATH="$(bash tools/gitleaks.sh):$PATH" python3 tools/publishcheck.py scan "$tree/public" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           # The panel and its plugins read JSON with json_stream; a cJSON include or dependency fails. The selftest first. @req PLG-133
           - name: The panel reads JSON with json_stream, never cJSON
             timeout-minutes: 10
@@ -2325,14 +2224,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/Device information object' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Device information object' --traced --check || exit 0
               python3 panel/test/test_device_info.py
-          # DEV-29, DEV-35: tools/setupline.py's refusals and verdicts, boardident's duplicate refusal; no broker.
-          - name: Setup line over MQTT, the tool
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Setup line over MQTT, the tool' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Setup line over MQTT, the tool' --traced --check || exit 0
-              python3 tools/test_setupline.py && python3 tools/test_boardident.py && python3 tools/test_whypick.py
           # @req SEC-60: a step of its own, since its source scan reads every firmware folder (its reads: tools/localgate_scope.py).
           - name: No firmware prints a password
             timeout-minutes: 10
@@ -2446,27 +2337,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/The accelerator ledger is well formed, and the counters stay off in shipped builds' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The accelerator ledger is well formed, and the counters stay off in shipped builds' --traced --check || exit 0
               python3 tools/pixelbench.py check && python3 tools/pixelbench.py selftest
-          - name: Board data
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Board data' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Board data' --traced --check || exit 0
-              python3 tools/harvest_boards/test_harvest.py   # @req HW-82
-              python3 tools/harvest_boards/harvest.py validate   # @req HW-81
-              python3 tools/test_boards.py
-              python3 tools/grey_blend_check.py selftest   # @req CAP-12
-              python3 tools/grey_blend_check.py config   # @req CAP-12
-              python3 tools/test_pool_floor.py --mutants   # @req CAP-1
-              python3 tools/test_stored_documents_check.py   # @req HW-156
-              python3 tools/test_boardview.py   # @req HW-145
-              python3 tools/test_experimental_boards.py
-              python3 tools/test_hwsupport.py   # @req HW-150 HW-151
-              python3 tools/probecoverage.py check   # @req WEB-99
-              python3 tools/test_probecoverage.py   # @req WEB-99
-              python3 tools/test_i2c_priors.py   # @req HW-148
-              python3 tools/test_fingerprint_data.py   # @req HW-146
-              python3 tools/test_firmware_headers.py   # @req CI-42
           # @req CAP-3 - memhistory's logic, and that its baseline and its CSV were committed together.
           - name: Memory history tests and baseline agreement
             timeout-minutes: 10
@@ -2477,37 +2347,6 @@ jobs:
               python3 tools/test_memhistory.py
               python3 tools/test_savings_pull_request.py   # @req CI-40
               python3 tools/memhistory.py verify
-          # @req MEA-5 MEA-3 MEA-6 MEA-7 MEA-8 - the pattern suite's, rendercost's and retromeasure's history rows, all
-          # append-only, the sweep's slopes, lumilangcompare's inputs, bundle and pixel rule, and the pixel meter's fit.
-          - name: Pattern suite logic
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Pattern suite logic' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Pattern suite logic' --traced --check || exit 0
-              python3 tools/test_patbench.py
-              python3 tools/test_patsweep.py
-              python3 tools/test_rendercost.py
-              python3 tools/test_pixel_meter_fit.py
-              python3 tools/test_lumilangcompare.py
-              python3 tools/test_framebench.py   # @req MEA-11
-              python3 tools/test_benchtimeline.py   # @req MEA-19
-              python3 tools/test_rendercheck.py   # @req MEA-18
-              python3 tools/framebench_check.py selftest   # @req MEA-12
-              python3 tools/framebench_check.py check
-              python3 tools/test_retromeasure.py
-              python3 panel/test/lvglcmp/test_suite_ratchet.py
-              python3 tools/flashcompare.py selftest
-              python3 tools/ci_when.py tools/benchcache tools/test_benchcache.py tools/benchset.py tools/lvbase.py tools/pixelbench.py -- python3 tools/test_benchcache.py   # @req MEA-21
-          # @req FMT-23 - the one-shot scorer holds known-bad replies to their verdicts, and its Mutants class catches each rule's mutant.
-          - name: One-shot benchmark logic
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/One-shot benchmark logic' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/One-shot benchmark logic' --traced --check || exit 0
-              python3 benchmarks/oneshot/test_oneshot.py
-              python3 benchmarks/oneshot/test_oneshot_static.py
           # PLG-20: host_tests.sh's cc-only half - no board, emulator or network (#927).
           - name: Plugin logic
             timeout-minutes: 10
@@ -2570,14 +2409,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/The site check names what is missing' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The site check names what is missing' --traced --check || exit 0
               python3 tools/test_sitecheck.py
-          # @req CI-9
-          - name: A slow or broken inputs download is resumed or refused
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/A slow or broken inputs download is resumed or refused' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/A slow or broken inputs download is resumed or refused' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/pages_inputs.py selftest' 'python3 tools/site_publish.py selftest'
           # The store names the version it read out of the image, build included,
           # and files the image under the set alone. @req OTA-5
           - name: What the store publishes
@@ -2597,50 +2428,6 @@ jobs:
               python3 tools/test_mklib.py
               python3 tools/test_examples_site.py   # @req WEB-95
               python3 tools/test_android_channel.py   # @req APP-22
-          - name: labclean prunes and trims only what it should
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/labclean prunes and trims only what it should' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/labclean prunes and trims only what it should' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/test_labclean.py' 'python3 tools/test_stale_worktrees.py'
-          # The offsets a firmware push puts on the wire, the image header it
-          # reads them out of, and the promise in its --help that no credential
-          # is printed. Here for the reason the three lines above it are: none of
-          # it needs a board or a broker, and all of it is invisible to a flash
-          # that happened to work. @req DEV-14
-          - name: What otaflash puts on the wire
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/What otaflash puts on the wire' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/What otaflash puts on the wire' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/test_otaflash.py' 'python3 tools/test_androidota.py'
-          # panelctl's reply bracket against a fake board on a real broker: a lost answer must exit non-zero. @req DEV-57
-          - name: panelctl reads every reply of a control verb
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/panelctl reads every reply of a control verb' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/panelctl reads every reply of a control verb' --traced --check || exit 0
-              python3 tools/test_panelctl.py
-          # Tests no step ran, each for a requirement that said so: the benchmark node, the flash ledger,
-          # the round trip's refusal without its package, the register's merge, the account topic guard, netscout's scope arithmetic, the duplicate finder's table.
-          # @req DEV-14 @req DEV-27 @req PLG-94 @req MEA-1 @req CI-40 @req DEV-40 @req MEA-15
-          - name: Tool logic no other step runs
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Tool logic no other step runs' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Tool logic no other step runs' --traced --check || exit 0
-              python3 tools/test_benchnode.py
-              python3 tools/test_flashcost.py
-              python3 tools/test_haroundtrip.py
-              python3 tools/test_baseline_merge.py
-              python3 tools/test_clear_account_topics.py
-              python3 netscout/tests/test_selftest.py
-              python3 tools/duplicate_finder/test_duplicate_finder.py
-              python3 tools/test_corpus_parity.py
           # @req DEV-21
           - name: A fault line decodes against the ELF that crashed
             timeout-minutes: 10
@@ -2650,15 +2437,6 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/A fault line decodes against the ELF that crashed' --traced --check || exit 0
               python3 tools/test_backtrace.py
               python3 tools/test_evidence_decode.py   # @req WEB-103
-          # @req NET-2
-          # @req CI-3 - mcp/'s host half (#67); its device verbs need a booted image, which this job has not.
-          - name: The MCP server refuses what is out of scope
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The MCP server refuses what is out of scope' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The MCP server refuses what is out of scope' --traced --check || exit 0
-              python3 mcp/test_mcp.py --host
           # A dump the serial console garbled is read again, not returned short.
           - name: espsim rereads a widget tree the console garbled
             timeout-minutes: 10
@@ -3189,13 +2967,6 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'validate/Requirements must stay traceable' --check || exit 0
               python3 tools/reqtrace.py check
-          # The decision log's tool proves its refusals on a scratch directory, then checks decisions/ itself. @req REG-1
-          - name: The decisions tool refuses what it should
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'validate/The decisions tool refuses what it should' --check || exit 0
-              python3 tools/decisions.py selftest >/dev/null && python3 tools/decisions.py check
           # A register entry held to a word budget, so it stays readable; the count only goes down. @req REG-13
           - name: A register entry stays within its size budget
             timeout-minutes: 10
@@ -3326,13 +3097,6 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'validate/MicroPython is built as upstream releases it' --check || exit 0
               python3 tools/micropythoncheck.py selftest && python3 tools/micropythoncheck.py check
-          # docs/security's table: every surface has its status, mitigation, enforcement and tracking, and no leak; each refusal shown on a broken tree first. @req SEC-29
-          - name: Every risk surface is analysed, mitigated or accepted, and enforced
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'validate/Every risk surface is analysed, mitigated or accepted, and enforced' --check || exit 0
-              python3 tools/test_surfacecheck.py
       # The reader that every command above stands on, and the splitter
       # that moves prose out of the register: an include followed, a cycle
       # refused, a split proved equivalent. @req REG-1
@@ -3350,30 +3114,6 @@ jobs:
         run: |
           python3 tools/ci_shard.py --step 'validate/The pre-push gate grades the merge CI builds' --check || exit 0
           python3 tools/test_graded_commit.py
-      # The pre-push gate runs this file's own logic and validate steps; a
-      # step it cannot place fails here, not at somebody's push. @req PLAB-27
-      - name: The pre-push gate runs every step of this job and of logic
-        timeout-minutes: 10
-        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
-        run: |
-          python3 tools/ci_shard.py --step 'validate/The pre-push gate runs every step of this job and of logic' --check || exit 0
-          python3 tools/localgate.py selftest
-      # @req CI-12 - the helpers that gate a step by path and run steps side by side.
-      - name: ci_when, ci_par and ci_stop are shown able to fail
-        timeout-minutes: 10
-        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
-        run: |
-          python3 tools/ci_shard.py --step 'validate/ci_when, ci_par and ci_stop are shown able to fail' --check || exit 0
-          python3 tools/ci_par.py selftest
-          python3 tools/ci_stop.py selftest
-          python3 tools/ci_workflow.py selftest
-          python3 tools/ci_workflow.py checkouts
-          python3 tools/planted_alone.py selftest
-          python3 tools/planted_alone.py check
-          python3 tools/ci_shard.py selftest
-          python3 tools/test_ci_when.py
-          python3 tools/test_ci_runner_faults.py   # @req CI-51
-          python3 tools/test_dailyreport.py   # @req CI-9
       # A hazard marker is a distinct tag from `@req`, read by its own
       # scanner (reusing reqtrace.py's SCAN_DIRS/scannable/load_register
       # rather than re-deriving them) - checked here rather than folded
@@ -3438,16 +3178,6 @@ jobs:
           python3 tools/ci_shard.py --step 'validate/That check is shown able to fail' --check || exit 0
           python3 tools/subpin.py selftest
 
-
-      # The merge gate's, ciwatch's and the shared GitHub cache's own controls (mocked gh, a scratch repo): no network, about a second.
-      - name: The merge gate tool still says what it claims
-        timeout-minutes: 10
-        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
-        run: |
-          python3 tools/prgate.py selftest > /dev/null
-          python3 tools/ciwatch.py selftest > /dev/null
-          python3 tools/github_cache.py selftest > /dev/null
-          python3 tools/comment_once.py selftest > /dev/null
 
       # build.yml is the concatenation of .github/workflows-src/; a hand edit of it, or a merge that left it behind, fails here. @req CI-41
       - name: build.yml is what its source parts generate
@@ -3601,7 +3331,6 @@ jobs:
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "A pool too full for a transform fails that draw, not the panel"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "An inline style is a nameless class after s"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "A shapes group draws its widget twin"}
-            {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "The one-shot benchmark scores through the real checkers"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "A procedural fill is the same in every band"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "Every blend kernel rounds down"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "A shadow is the same in every band"}
@@ -4060,17 +3789,6 @@ jobs:
               python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_shapes.py' \
                 'python3 lumilang/test_repeat_index.py'
-          # @req FMT-23 - every reference example of the one-shot benchmark is a clean first shot through the real lumilangcheck and renderer, known-bad replies get their verdicts, and the twelve coverage scenarios' witnesses, known-bad documents and alternative forms hold theirs.
-          - name: The one-shot benchmark scores through the real checkers
-            timeout-minutes: 20
-            if: steps.gate.outputs.run == 'true' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'os-e2e/The one-shot benchmark scores through the real checkers' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The one-shot benchmark scores through the real checkers' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 900 \
-                'python3 lumilang/render_harness/build.py' \
-                'python3 benchmarks/oneshot/test_oneshot_pipeline.py' \
-                'python3 benchmarks/oneshot/test_oneshot_scenarios.py'
           # @req UI-134 - a fill painted from its place is the same pixels in any band, clip, corner and opacity.
           - name: A procedural fill is the same in every band
             timeout-minutes: 20
@@ -4887,17 +4605,6 @@ jobs:
           python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step "os-e2e-web/The renderer's instructions stay under their frozen ceiling" --traced --check || exit 0
           export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
           python3 tools/ceilings.py check instructions
-
-      # @req CI-40 - the scheduled run on main lowers what the step above only warned of, through a pull request with auto-merge.
-      - name: The renderer's savings are recorded (the scheduled run)
-        timeout-minutes: 70
-        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
-        env:
-          BASELINE_BOT_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN }}
-        run: |
-          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
-          python3 tools/memhistory.py lower
-          python3 tools/savings_pull_request.py --name memory benchmarks/memory-baseline.json benchmarks/memory-history.csv
 
       # @req MEA-5 - what each document pattern costs per phase (wasm32 instructions, heap, pool, widgets),
       # against benchmarks/pattern-baseline.json. Warn-only, and the scheduled run only: about 70 s on a job

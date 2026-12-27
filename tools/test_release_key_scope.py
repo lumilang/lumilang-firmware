@@ -184,7 +184,7 @@ def keyless_problems(job):
         yield f"the publishing job does not open with the needed jobs' results and then the step `{KEY_STEP}`"
         return
     if steps[1].get("env") != {"PRESENT": KEY_PRESENT} or "if" in steps[1]:
-        yield f"step `{KEY_STEP}` does not always ask whether {KEY} is there"
+        yield f"step `{KEY_STEP}` does not always ask whether OTA_SIGNING_KEY is there"
     if "continue-on-error" in job:
         yield "the publishing job may go on after an error"
     yield from key_step_problems(steps[1])

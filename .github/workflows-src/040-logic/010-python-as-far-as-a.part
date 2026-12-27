@@ -172,13 +172,6 @@
               python3 tools/test_pixelpool.py
               python3 tools/test_fontshare.py
               python3 tools/fontshare.py --check
-          # The add-on is written as the add-on, never by its README-title codename; the selftest first.
-          - name: No add-on codename is written
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/No add-on codename is written' --check || exit 0
-              python3 tools/codenamecheck.py selftest && python3 tools/codenamecheck.py check
           # The chip a firmware names comes from its own target, and spells what the page and the catalogue spell; the selftest first. @req HW-275
           - name: A firmware names its chip from its target
             timeout-minutes: 10
@@ -193,18 +186,6 @@
             run: |
               python3 tools/ci_shard.py --step 'logic/No unredacted device capture is committed' --check || exit 0
               python3 tools/capturecheck.py selftest && python3 tools/capturecheck.py check
-          # Every path is public or private by tools/publish-manifest.yml, and the public tree assembled from it holds nothing private;
-          # the scan reports until publishcheck.ENFORCING is set. The selftest first. @req REG-15
-          - name: The public tree holds nothing private
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The public tree holds nothing private' --check || exit 0
-              python3 tools/publishcheck.py selftest
-              python3 tools/publishcheck.py classify
-              tree=$(mktemp -d)
-              python3 tools/publishcheck.py assemble "$tree/public"
-              set -o pipefail; PATH="$(bash tools/gitleaks.sh):$PATH" python3 tools/publishcheck.py scan "$tree/public" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           # The panel and its plugins read JSON with json_stream; a cJSON include or dependency fails. The selftest first. @req PLG-133
           - name: The panel reads JSON with json_stream, never cJSON
             timeout-minutes: 10

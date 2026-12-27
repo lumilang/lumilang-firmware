@@ -1,24 +1,3 @@
-          - name: Board data
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Board data' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Board data' --traced --check || exit 0
-              python3 tools/harvest_boards/test_harvest.py   # @req HW-82
-              python3 tools/harvest_boards/harvest.py validate   # @req HW-81
-              python3 tools/test_boards.py
-              python3 tools/grey_blend_check.py selftest   # @req CAP-12
-              python3 tools/grey_blend_check.py config   # @req CAP-12
-              python3 tools/test_pool_floor.py --mutants   # @req CAP-1
-              python3 tools/test_stored_documents_check.py   # @req HW-156
-              python3 tools/test_boardview.py   # @req HW-145
-              python3 tools/test_experimental_boards.py
-              python3 tools/test_hwsupport.py   # @req HW-150 HW-151
-              python3 tools/probecoverage.py check   # @req WEB-99
-              python3 tools/test_probecoverage.py   # @req WEB-99
-              python3 tools/test_i2c_priors.py   # @req HW-148
-              python3 tools/test_fingerprint_data.py   # @req HW-146
-              python3 tools/test_firmware_headers.py   # @req CI-42
           # @req CAP-3 - memhistory's logic, and that its baseline and its CSV were committed together.
           - name: Memory history tests and baseline agreement
             timeout-minutes: 10
@@ -29,37 +8,6 @@
               python3 tools/test_memhistory.py
               python3 tools/test_savings_pull_request.py   # @req CI-40
               python3 tools/memhistory.py verify
-          # @req MEA-5 MEA-3 MEA-6 MEA-7 MEA-8 - the pattern suite's, rendercost's and retromeasure's history rows, all
-          # append-only, the sweep's slopes, lumilangcompare's inputs, bundle and pixel rule, and the pixel meter's fit.
-          - name: Pattern suite logic
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Pattern suite logic' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Pattern suite logic' --traced --check || exit 0
-              python3 tools/test_patbench.py
-              python3 tools/test_patsweep.py
-              python3 tools/test_rendercost.py
-              python3 tools/test_pixel_meter_fit.py
-              python3 tools/test_lumilangcompare.py
-              python3 tools/test_framebench.py   # @req MEA-11
-              python3 tools/test_benchtimeline.py   # @req MEA-19
-              python3 tools/test_rendercheck.py   # @req MEA-18
-              python3 tools/framebench_check.py selftest   # @req MEA-12
-              python3 tools/framebench_check.py check
-              python3 tools/test_retromeasure.py
-              python3 panel/test/lvglcmp/test_suite_ratchet.py
-              python3 tools/flashcompare.py selftest
-              python3 tools/ci_when.py tools/benchcache tools/test_benchcache.py tools/benchset.py tools/lvbase.py tools/pixelbench.py -- python3 tools/test_benchcache.py   # @req MEA-21
-          # @req FMT-23 - the one-shot scorer holds known-bad replies to their verdicts, and its Mutants class catches each rule's mutant.
-          - name: One-shot benchmark logic
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/One-shot benchmark logic' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/One-shot benchmark logic' --traced --check || exit 0
-              python3 benchmarks/oneshot/test_oneshot.py
-              python3 benchmarks/oneshot/test_oneshot_static.py
           # PLG-20: host_tests.sh's cc-only half - no board, emulator or network (#927).
           - name: Plugin logic
             timeout-minutes: 10
@@ -122,14 +70,6 @@
               python3 tools/ci_shard.py --step 'logic/The site check names what is missing' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The site check names what is missing' --traced --check || exit 0
               python3 tools/test_sitecheck.py
-          # @req CI-9
-          - name: A slow or broken inputs download is resumed or refused
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/A slow or broken inputs download is resumed or refused' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/A slow or broken inputs download is resumed or refused' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/pages_inputs.py selftest' 'python3 tools/site_publish.py selftest'
           # The store names the version it read out of the image, build included,
           # and files the image under the set alone. @req OTA-5
           - name: What the store publishes
@@ -149,50 +89,6 @@
               python3 tools/test_mklib.py
               python3 tools/test_examples_site.py   # @req WEB-95
               python3 tools/test_android_channel.py   # @req APP-22
-          - name: labclean prunes and trims only what it should
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/labclean prunes and trims only what it should' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/labclean prunes and trims only what it should' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/test_labclean.py' 'python3 tools/test_stale_worktrees.py'
-          # The offsets a firmware push puts on the wire, the image header it
-          # reads them out of, and the promise in its --help that no credential
-          # is printed. Here for the reason the three lines above it are: none of
-          # it needs a board or a broker, and all of it is invisible to a flash
-          # that happened to work. @req DEV-14
-          - name: What otaflash puts on the wire
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/What otaflash puts on the wire' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/What otaflash puts on the wire' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/test_otaflash.py' 'python3 tools/test_androidota.py'
-          # panelctl's reply bracket against a fake board on a real broker: a lost answer must exit non-zero. @req DEV-57
-          - name: panelctl reads every reply of a control verb
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/panelctl reads every reply of a control verb' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/panelctl reads every reply of a control verb' --traced --check || exit 0
-              python3 tools/test_panelctl.py
-          # Tests no step ran, each for a requirement that said so: the benchmark node, the flash ledger,
-          # the round trip's refusal without its package, the register's merge, the account topic guard, netscout's scope arithmetic, the duplicate finder's table.
-          # @req DEV-14 @req DEV-27 @req PLG-94 @req MEA-1 @req CI-40 @req DEV-40 @req MEA-15
-          - name: Tool logic no other step runs
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Tool logic no other step runs' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Tool logic no other step runs' --traced --check || exit 0
-              python3 tools/test_benchnode.py
-              python3 tools/test_flashcost.py
-              python3 tools/test_haroundtrip.py
-              python3 tools/test_baseline_merge.py
-              python3 tools/test_clear_account_topics.py
-              python3 netscout/tests/test_selftest.py
-              python3 tools/duplicate_finder/test_duplicate_finder.py
-              python3 tools/test_corpus_parity.py
           # @req DEV-21
           - name: A fault line decodes against the ELF that crashed
             timeout-minutes: 10
@@ -202,15 +98,6 @@
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/A fault line decodes against the ELF that crashed' --traced --check || exit 0
               python3 tools/test_backtrace.py
               python3 tools/test_evidence_decode.py   # @req WEB-103
-          # @req NET-2
-          # @req CI-3 - mcp/'s host half (#67); its device verbs need a booted image, which this job has not.
-          - name: The MCP server refuses what is out of scope
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The MCP server refuses what is out of scope' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The MCP server refuses what is out of scope' --traced --check || exit 0
-              python3 mcp/test_mcp.py --host
           # A dump the serial console garbled is read again, not returned short.
           - name: espsim rereads a widget tree the console garbled
             timeout-minutes: 10

@@ -592,10 +592,10 @@ dependencies:
     why: board facts harvested from third-party repositories at the commits recorded there, never their code
     ships: false
   asset test framebuffers and flash images:
-    files: [benchmarks/lvglcmp-native/*.fb.gz, tools/testdata/*.bin]
+    files: [tools/testdata/*.bin]
     license: LicenseRef-LumiLang
     source: https://github.com/OWNER/lumilang/tree/main/tools/testdata
-    why: reference frames of the LVGL comparison and flash images the tool tests read
+    why: flash images the tool tests read
     ships: false
 
 # --- pins: url+commit or url+sha256 in the file that states licence, source and why (REG-7, tools/fetchdep.py) ------
@@ -704,22 +704,6 @@ dependencies:
   "npm @lezer/highlight": {source: "https://www.npmjs.com/package/@lezer/highlight", license: MIT, ships: true}
   npm preact: {source: "https://www.npmjs.com/package/preact", license: MIT, ships: true}
   "npm @mdx-js/rollup": {source: "https://www.npmjs.com/package/@mdx-js/rollup", license: MIT}
-  npm vite:
-    source: "https://www.npmjs.com/package/vite"
-    license: MIT
-    advisories:
-      GHSA-p4f5-76q4-ffq7: &vite_not_exposed {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "it runs only for builds and a local dev server, and nothing exposes it to a network"}
-      GHSA-rq7h-c2jc-7f22: *vite_not_exposed
-      GHSA-fx2h-pf6j-xcff: {verdict: fixed, version: "6.4.3", checked: 2026-11-30,
-        reason: "6.4.3 is the release that patches it"}
-      GHSA-9jrq-w75r-8gcw: {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "needs a custom server that hands request URLs to transformIndexHtml; docs/ has none"}
-      GHSA-587h-7wmj-h5pm: &vite_windows_only {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "affects Windows only; its builds and dev server run on Linux, in labs and CI"}
-      GHSA-698v-4r3x-3vcv: *vite_windows_only
-      GHSA-r825-w8mm-5pxw: {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "affects vite users under WSL only; its builds and dev server run on Linux, in labs and CI"}
   npm playwright-core: {source: "https://www.npmjs.com/package/playwright-core", license: Apache-2.0}
   npm jscpd: {source: "https://www.npmjs.com/package/jscpd", license: MIT}
   npm puppeteer-core: {source: "https://www.npmjs.com/package/puppeteer-core", license: Apache-2.0}
@@ -756,14 +740,11 @@ dependencies:
   action contributor-assistant/github-action: {source: "https://github.com/contributor-assistant/github-action", license: Apache-2.0}
 
 # --- container images: the licence of the program each is there for, not of its base packages ----------------------
-  image docker/dockerfile: {source: "https://github.com/moby/buildkit", license: Apache-2.0}
-  image ubuntu: {source: "https://hub.docker.com/_/ubuntu", license: LicenseRef-Ubuntu}
 
 # --- downloads and web assets --------------------------------------------------------------------------------------
   download github.com/espressif/qemu: {source: "https://github.com/espressif/qemu", license: GPL-2.0-only, why: "tools/psramtrace.py builds it with plugins to trace cache use", ships: false}
   download github.com/DaveGamble/cJSON: {source: "https://github.com/DaveGamble/cJSON", license: MIT, why: cloned for the host builds}
   download github.com/lvgl/lvgl: {source: "https://github.com/lvgl/lvgl", license: MIT, why: cloned for the host and fuzz builds}
-  download storage.googleapis.com/chrome-for-testing-public: {source: "https://github.com/GoogleChromeLabs/chrome-for-testing", license: BSD-3-Clause, why: headless Chrome for page tests}
   download fonts.googleapis.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the flashing page's fonts, ships: true}
   download fonts.googleapis.com/css2: {source: "https://github.com/google/fonts", license: OFL-1.1, why: Archivo and IBM Plex on the flashing page, ships: true}
   download fonts.gstatic.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the font files those style sheets name, ships: true}
@@ -785,9 +766,4 @@ groups:
     source: https://packages.debian.org and https://packages.ubuntu.com
     why: build, CI and lab packages from the distribution's archive, unpinned; nothing a user runs
     names: [
-      bison, ca-certificates, ccache, clang-tidy, cmake, cppcheck, file, flex, fontconfig, fonts-dejavu-core,
-      g++-multilib, git, gperf, libasound2t64, libatk-bridge2.0-0t64, libatk1.0-0t64, libatspi2.0-0t64,
-      libcurl4-openssl-dev, libdbus-1-3, libexpat1, libgbm1, libgcrypt20-dev, libglib2.0-0t64, libglib2.0-dev,
-      libnspr4, libnss3, libpixman-1-dev, libslirp-dev, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1,
-      libxext6, libxfixes3, libxkbcommon0, libxrandr2, ninja-build, pkg-config, python3, python3-pip, python3-venv,
-      wget, xz-utils, zlib1g-dev]
+      bison, ccache, clang-tidy, cppcheck, flex, g++-multilib, gperf, libcurl4-openssl-dev, libgcrypt20-dev, libglib2.0-dev, libpixman-1-dev, libslirp-dev, pkg-config, python3-venv, zlib1g-dev]

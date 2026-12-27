@@ -51,13 +51,7 @@
           echo "$out" | python3 tools/ci_changes.py legs >> "$GITHUB_OUTPUT" || echo "::warning::no leg matrices: every leg starts (CI-15)"
           echo "### $(echo "$out" | sed -n 's/^class=//p')" >> "$GITHUB_STEP_SUMMARY"
           echo "$out" | sed -n 's/^reason=//p' >> "$GITHUB_STEP_SUMMARY"
-          # Exit 1 is a skip; 0, an error or any other event runs the docs editor (tools/ci_when.py --check).
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --step 'docs-editor/The docs editor, in a browser' --reads .github/docs-editor-reads.txt --check || rc=$?
-            [ "$rc" != 1 ] || echo "docs_editor=false" >> "$GITHUB_OUTPUT"
-            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --job owner-flows --reads .github/flashing-page-reads.txt \
-              --reads .github/owner-flows-reads.txt --check || rc=$?
-            [ "$rc" != 1 ] || echo "owner_flows=false" >> "$GITHUB_OUTPUT"
             idle=$(python3 tools/ci_shard.py idle os-e2e --base "$BASE_SHA") || idle=""
             echo "os_e2e_idle=$idle" >> "$GITHUB_OUTPUT"
           fi

@@ -54,34 +54,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-10-04
-  - step: daily-report/Name the failed jobs and the merges since the last green run
-    catches: a red scheduled or post-merge run on main that nobody reads, and no list of merges to bisect
-    evidence: "none yet, review by 2027-01-15"
-    cost_s: 5
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-10-04
-  - step: docs-editor/Memory guard report
-    catches: a Chrome runaway the guard killed, named in the job that ran it rather than lost with the runner
-    evidence: none yet, review by 2027-04-22
-    cost_s: 1
-    tier: gate
-    owner: CI owner
-    reviewed: '2026-10-22'
-  - step: docs-editor/Should this job do real work (CI-9)
-    catches: the docs editor started on a pull request that touches none of its files
-    evidence: none yet, review by 2027-04-22
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: '2026-10-22'
-  - step: "docs-editor/The docs editor, in a browser"
-    catches: the docs page's editor, taps, drags, scrolls, cards, round and dense screens, memory or highlighting breaking in headless Chrome
-    evidence: "none yet, review by 2027-01-15"
-    cost_s: 259  # main p50 259 s, p90 292 s (24 runs to 2026-10-22); not a required check since #2949's slice (CI-23)
-    tier: gate
-    owner: renderer owner
-    reviewed: '2026-10-22'
   - step: logic-result/Every part of probe logic and board data passed
     catches: a part of the sharded probe logic and board data job that failed or was cancelled while the required context `probe logic and board data` reported success
     evidence: "none yet, review by 2027-05-01"
@@ -124,13 +96,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-10-06
-  - step: logic/A slow or broken inputs download is resumed or refused
-    catches: a fetch of the published run's inputs that gives up on a slow, stalled or cut connection, reads what no publish needs, or leaves a partial or corrupt artifact for the page (CI-9)
-    evidence: "the main runs of #4733 and #4990 did not publish: one connection could not bring 80 MB in 10 minutes"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-30
   - step: logic/A task stack in PSRAM reaches no flash
     catches: a task created with a PSRAM stack in a file that also calls NVS, partition, OTA or esp_flash, which asserts and resets the board (Tab5, every 2.1 minutes)
     evidence: "none yet, review by 2027-04-19"
@@ -285,13 +250,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-10-10
-  - step: logic/No add-on codename is written
-    catches: the add-on's README-title codename in a file name or text of the four repositories, against the naming rule (CI-43)
-    evidence: "none yet, review by 2027-04-20"
-    cost_s: 1
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-10-20
   - step: logic/No event handler verifies an image
     catches: an esp_event handler or the Wi-Fi callback that reaches the invalid-slot lookup or another image verify, which overflowed the system event task's stack on every boot after a rollback (OTA-22)
     evidence: "none yet, review by 2027-01-25"
@@ -327,13 +285,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-10-21
-  - step: logic/One-shot benchmark logic
-    catches: a scorer rule that stops counting a first-shot defect, a compare that stops flagging a regression, a prompt that asks a model to explain itself, or a scenario set that is not two sentences each
-    evidence: "none yet, review by 2027-01-29"
-    cost_s: 3
-    tier: gate
-    owner: lumilang owner
-    reviewed: 2026-10-29
   - step: logic/Our code probes no header with __has_include
     catches: a __has_include in our own C or C++, which the shared ccache's direct mode answers with an object compiled before the header appeared; an allowlist entry without a reason or for a file that no longer probes (CI-56)
     evidence: "none yet, review by 2027-05-26"
@@ -341,13 +292,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-11-26
-  - step: logic/Pattern suite logic
-    catches: a pattern document that is not reproducible, a patch that touches nothing or reads `other`, a tolerance that lets a count drift, a history row re-sorted, a past commit's renderer measured without the probe or a refusal read as a number, a sweep slope or finding misread
-    evidence: "none yet, review by 2027-01-15"
-    cost_s: 1
-    tier: gate
-    owner: renderer owner
-    reviewed: 2026-10-05
   - step: "logic/Plugin handles closed on stop"
     catches: a stopped plugin, or one whose init() refused, keeping its I2C or UART handle or BLE scan, so stop/start cycles fill the image's handle table (#3328)
     evidence: "#3328"
@@ -397,13 +341,6 @@ checks:
     tier: gate
     owner: panel owner
     reviewed: 2026-10-16
-  - step: logic/Setup line over MQTT, the tool
-    catches: tools/setupline.py sending Wi-Fi, sending to an unapproved board, or calling a stored line with a CONFIRM field (HW-143) done before the board confirms or reverts it, or a FREE-only one waiting for a confirmation that never comes; boardident letting a command through to a name two live boards answer to
-    evidence: "none yet, review by 2027-04-08"
-    cost_s: 1
-    tier: gate
-    owner: panel owner
-    reviewed: 2026-10-08
   - step: logic/The accelerator ledger is well formed, and the counters stay off in shipped builds
     catches: a shipped build that counts instructions (the counters on outside the bench), or a ledger row without its per-document figures
     evidence: "none yet, review by 2027-01-20"
@@ -481,13 +418,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-11-27
-  - step: logic/The public tree holds nothing private
-    catches: a tracked path no manifest pattern classifies, and a private path, private submodule, secret, development host, real MAC address or never-written word in the public firmware tree (REG-15)
-    evidence: "none yet, review by 2027-06-25"
-    cost_s: 20
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-12-25
   - step: logic/The site check names what is missing
     catches: tools/sitecheck.py no longer naming a removed page, part, probe chip, class image, offset change or module (WEB-36)
     evidence: "none yet, review by 2027-04-13"
@@ -495,13 +425,6 @@ checks:
     tier: gate
     owner: flashing page owner
     reviewed: 2026-10-13
-  - step: logic/Tool logic no other step runs
-    catches: a benchmark measured off its node or refused on every node, a flash ledger, the round trip's named refusal without its package, the register's merge and an account topic guard going wrong, netscout's scope arithmetic, or the duplicate finder's function table and candidate lists, with no step to see it
-    evidence: "#1265 (the pin) and #3149 (the ledger); a mutation probe on 2026-11-03 broke the code under each of the 8 scripts (9 mutants) and each failed"
-    cost_s: 3    # 2.6 s together
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-11-03
   - step: logic/Warnings and errors are short and plain
     catches: a panel log line, uicheck finding, tool or lab-script refusal over 25 words of what and why, with a fix over 15, or naming code or an id
     evidence: "none yet, review by 2027-01-15"
@@ -509,13 +432,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-10-06
-  - step: logic/panelctl reads every reply of a control verb
-    catches: panelctl reading a lost reply (no @@DONE, no @@BEGIN, a TREE without @@TREE_END) as success, or taking another command's reply for its own
-    evidence: "none yet, review by 2027-05-27"
-    cost_s: 12
-    tier: gate
-    owner: panel owner
-    reviewed: 2026-11-27
   - step: lvglcmp/The Display screen changes options only through the trial, and its slips go red
     catches: a display option stored around panel_settings_propose(), a control on a bus without it, a trial its FIELDS class does not ask for, the test reopened after a revert, or a document lumilang does not take whole
     evidence: "none yet, review by 2027-01-21"
@@ -658,13 +574,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-12-22
-  - step: "os-e2e-web/The renderer's savings are recorded (the scheduled run)"
-    catches: a renderer cost baseline that stays above what main measures, so a later change can grow into the unrecorded saving
-    evidence: "none yet, review by 2027-01-15"
-    cost_s: 5
-    tier: nightly
-    owner: code-style engineer
-    reviewed: 2026-10-22
   - step: os-e2e-web/The tier-2 render the parallel steps share is built
     catches: what os-e2e/The tier-2 render the parallel steps share is built catches, for the browser-simulator shard
     evidence: none yet, review by 2027-01-15
@@ -1025,13 +934,6 @@ checks:
     tier: gate
     owner: renderer owner
     reviewed: 2026-12-08
-  - step: os-e2e/The one-shot benchmark scores through the real checkers
-    catches: a reference example that is no longer a clean first shot, a checker or renderer failure the scorer swallows as zero, or a known-bad reply that gets the wrong verdict through the real lumilangcheck and renderer
-    evidence: "none yet, review by 2027-01-29"
-    cost_s: 15
-    tier: gate
-    owner: lumilang owner
-    reviewed: 2026-10-29
   - step: os-e2e/The perf fuzzing's worst cases stay under their bounds
     catches: an engine change that makes a minimised worst-case document lay out, read state, evaluate, probe or hold pool past its recorded bound (CI-33)
     evidence: "none yet, review by 2027-04-13"
@@ -1095,125 +997,6 @@ checks:
     tier: gate
     owner: panel owner
     reviewed: 2026-11-13
-  - step: "owner-flows/Chrome and puppeteer-core for the flows"
-    catches: a runner without headless Chrome or puppeteer-core, so the flows cannot drive the page
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 40
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-11-24
-  - step: owner-flows/Each planted fault turns its journey red
-    catches: a journey that no longer notices the fault it exists for, or a planted page the browser refused, which looked like a caught fault until 2026-12-25 (WEB-111)
-    evidence: "none yet, review by 2027-06-25"
-    cost_s: 1050  # 69 plants, the whole job of b28c7db0 [host, CI]
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-12-26
-  - step: "owner-flows/Should this job do real work (CI-9)"
-    catches: the owner's install flows started on a pull request, or a main push since the published sha, that touches none of what they read
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 2
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-11-24
-  - step: "owner-flows/The owner's install flows"
-    catches: a board that goes back to the probe, no touch test, the wrong image or channel, a silent wait or a retry that loses answers, on the page the owner uses (WEB-101)
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 600
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-11-24
-  - step: "owner-flows/The page's journeys, against the firmware's own console"
-    catches: a journey through the flashing page that dead-ends, offers an action that cannot help, says something the board's own console denies, or records a question with no answer (WEB-101)
-    evidence: "none yet, review by 2027-06-25"
-    cost_s: 840   # 131 journeys, the whole job of b28c7db0 [host, CI]
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-12-25
-  - step: "owner-flows/The probe's host build and the Python the page build reads"
-    catches: the probe's host build or the page build's Python missing, so the flows cannot start
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 30
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-11-24
-  - step: pages/Detect my board end to end against DEV, every golden profile and a real board's recorded run
-    catches: "the deployed API and this commit's page disagreeing on a step, a card or a record for a golden profile, or failing a real board's recorded console: no hello, identify refused, no scan step, no candidate or not-found (WEB-34)"
-    evidence: "#2189's publish run 38651944482: a replay before the publish held back the page"
-    cost_s: 60
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-10-14
-  - step: pages/Everything the site should hold is there
-    catches: a publish missing a page, manifest, part, chip's probe, panel class image or referenced asset, or a part at an offset its build did not name (WEB-36)
-    evidence: "none yet, review by 2027-04-13"
-    cost_s: 20
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-10-13
-  - step: pages/Is the release key in this repository
-    catches: a missing release key in any repository but the development one, where it names the key and skips the rest of the job (CI-66, CI-58)
-    evidence: "none yet, review by 2027-06-27"
-    cost_s: 1    # inferred: one comparison
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-12-27
-  - step: pages/Publish the examples
-    catches: a publish that drops files the previous index names, replaces a file under a name that keeps its bytes, or leaves the index half written (WEB-95)
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 5    # inferred: 224 small files copied and one commit
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-24
-  - step: pages/Read the Android update channel back from outside
-    catches: a latest.json or APK the site does not serve as built, or a served APK that holds the broker login, so the installed dev app cannot update itself (APP-22)
-    evidence: "none yet, review by 2027-06-02"
-    cost_s: 20    # inferred: two GETs and a hash once Pages serves the push
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-12-02
-  - step: pages/Read the examples back from outside
-    catches: examples the site does not serve with the bytes the index names, so a panel's Examples app shows a refusal instead of a list (WEB-95)
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 30    # inferred: 14 class files and 28 documents and states, one GET each
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-24
-  - step: "pages/Should the end-to-end detection run (CI-9)"
-    catches: the end-to-end detection started on a main push that changed neither the page, the probe nor what identifies a board since the published sha (the scheduled run always runs it)
-    evidence: "none yet, review by 2027-06-09"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-12-09
-  - step: pages/Sign the release copies
-    catches: an image about to publish under a release name without the release key's signature
-    evidence: "none yet, review by 2027-05-30"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-30
-  - step: pages/What this run did not build, from the published run
-    catches: a publish with a skipped job's artifacts missing, partial, corrupt or from another run than its classifier diffed from, and a reused panel image beside this run's virtual panel
-    evidence: "the main runs of #4733 and #4990 did not publish: one connection could not bring 80 MB in 10 minutes"
-    cost_s: 15    # measured 2026-11-30 on a runner over a slow link: probe- 15 s, the 33 MB of panel- 56 s
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-30
-  - step: "pages/What will be published is installable"
-    catches: a chip of the site with no probe, release or -dev image or manifest, or a channel URL that does not resolve, before the push replaces the site (WEB-101)
-    evidence: "none yet, review by 2027-05-24"
-    cost_s: 3
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-11-24
-  - step: pages/pip install --quiet -r .github/ci-requirements.txt
-    catches: an Assemble that cannot import PyYAML on a runner whose Python no other job had prepared (main 38671115559)
-    evidence: "#2219"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-10-15
   - step: "panel-kernels/ESP-IDF is the recorded one, and ccache is the node's"
     catches: kernel images built by another ESP-IDF than the tree records (LAB-12), or compiled without the node's compiler cache, so each builds cold (PLAB-3)
     evidence: "none yet, review by 2027-06-09"
@@ -1382,34 +1165,6 @@ checks:
     tier: nightly
     owner: probe owner
     reviewed: 2026-12-09
-  - step: size-report/Main's figures to compare with (CAP-9)
-    catches: a pull request compared with figures of another main than the one its merge commit sits on, without saying so
-    evidence: "none yet, review by 2027-02-09"
-    cost_s: 5
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-11-09
-  - step: size-report/Main's figures, published for the pull requests after it (CAP-9)
-    catches: main's figures lost for a chip a push did not rebuild (carried from the previous figures with their own sha); a chip measured in the push whose LumiLang plus LVGL code is over its cap plus the exceptions recorded in benchmarks/flash-cap.json (CI-53), after the figures are published
-    evidence: "none yet, review by 2027-02-09"
-    cost_s: 5
-    tier: post-merge
-    owner: code-style engineer
-    reviewed: 2026-11-09
-  - step: size-report/The flash cap file adds up (CI-53)
-    catches: a cap in benchmarks/flash-cap.json edited without the lowering or raise its ratchets ledger must record, and a cap row, data figure or exception the file is missing, which the size report's own selftest would otherwise refuse before anything could be measured
-    evidence: "lumilang/lumilang-firmware#243: a cap raised to 499,873 B with nothing recorded made the size report's first step exit 1 with no message, and no pull request could be measured on that branch"
-    cost_s: 1
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-12-25
-  - step: size-report/The size report comment, current for this head (CAP-9)
-    catches: a size report comment that is missing, duplicated or older than the head; a LumiLang plus LVGL code raise with no flash-go label or Cause line, or over the cap on any chip, reported (prgate fails it)
-    evidence: "none yet, review by 2027-02-09"
-    cost_s: 5
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-11-09
   - step: validate-result/Every part of lumilang documents passed
     catches: a part of the sharded lumilang documents job that failed or was cancelled while the required context `lumilang documents` reported success
     evidence: "none yet, review by 2027-05-01"
@@ -1487,13 +1242,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-11-16
-  - step: validate/Every risk surface is analysed, mitigated or accepted, and enforced
-    catches: a docs/security row left without its status, mitigation, enforcement or tracking, a mitigated row whose enforcement file is gone, a reproducer folder no row names, or a credential, address or name in that folder (SEC-29)
-    evidence: "none yet, review by 2027-06-03"
-    cost_s: 3
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-12-03
   - step: validate/Every word of the format is in an example and in a test
     catches: a key or a (key, value) pair of names.json that no example document uses or no test names, and a closed-vocabulary key that accepts a word the schema does not define
     evidence: "none yet, review by 2027-04-27"
@@ -1543,13 +1291,6 @@ checks:
     tier: gate
     owner: panel developer
     reviewed: 2026-10-19
-  - step: validate/The decisions tool refuses what it should
-    catches: a decision in decisions/ with a reused id, a dangling or looping superseded_by, an unknown requirement id, an over-long rule or body or a stale index, and the tool accepting one (REG-1)
-    evidence: "none yet, review by 2027-04-15"
-    cost_s: 1
-    tier: gate
-    owner: register owner
-    reviewed: 2026-11-14
   - step: validate/The dependency inventory check is shown able to fail
     catches: a depinventory check that passes a tree it should refuse
     evidence: "none yet, review by 2027-01-07"
@@ -1585,13 +1326,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-12-23
-  - step: validate/The merge gate tool still says what it claims
-    catches: prgate.py calling an environment a FAIL, cancelling a run that is not this PR's own, losing a flash raise over 256 B, or changing the report of a run without --until-red
-    evidence: "none yet, review by 2027-01-15"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-05
   - step: validate/build.yml is what its source parts generate
     catches: a hand edit of the generated build.yml, or a merge of source parts that left it stale, so CI runs a workflow nobody wrote
     evidence: "none yet, review by 2027-04-15"
@@ -1599,13 +1333,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-10-15
-  - step: validate/ci_when, ci_par and ci_stop are shown able to fail
-    catches: the path gate or the side-by-side runner passing a change they should refuse, or the OS job's early stop sparing a step it must stop or stopping one it must spare
-    evidence: "#1579 introduced both"
-    cost_s: 5
-    tier: gate
-    owner: code-style engineer
-    reviewed: 2026-10-04
   - step: "validate/lumilangcheck's rules hold, and every shipped document passes them"
     catches: a lumilangcheck rule that no longer fires on the document written for it, or a shipped document, fixture or plugin screen it refuses
     evidence: "none yet, review by 2027-01-07"

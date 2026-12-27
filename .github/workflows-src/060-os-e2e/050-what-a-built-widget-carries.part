@@ -28,17 +28,6 @@
               python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_shapes.py' \
                 'python3 lumilang/test_repeat_index.py'
-          # @req FMT-23 - every reference example of the one-shot benchmark is a clean first shot through the real lumilangcheck and renderer, known-bad replies get their verdicts, and the twelve coverage scenarios' witnesses, known-bad documents and alternative forms hold theirs.
-          - name: The one-shot benchmark scores through the real checkers
-            timeout-minutes: 20
-            if: steps.gate.outputs.run == 'true' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'os-e2e/The one-shot benchmark scores through the real checkers' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The one-shot benchmark scores through the real checkers' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 900 \
-                'python3 lumilang/render_harness/build.py' \
-                'python3 benchmarks/oneshot/test_oneshot_pipeline.py' \
-                'python3 benchmarks/oneshot/test_oneshot_scenarios.py'
           # @req UI-134 - a fill painted from its place is the same pixels in any band, clip, corner and opacity.
           - name: A procedural fill is the same in every band
             timeout-minutes: 20

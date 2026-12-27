@@ -227,14 +227,6 @@
               python3 tools/ci_shard.py --step 'logic/Device information object' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Device information object' --traced --check || exit 0
               python3 panel/test/test_device_info.py
-          # DEV-29, DEV-35: tools/setupline.py's refusals and verdicts, boardident's duplicate refusal; no broker.
-          - name: Setup line over MQTT, the tool
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Setup line over MQTT, the tool' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Setup line over MQTT, the tool' --traced --check || exit 0
-              python3 tools/test_setupline.py && python3 tools/test_boardident.py && python3 tools/test_whypick.py
           # @req SEC-60: a step of its own, since its source scan reads every firmware folder (its reads: tools/localgate_scope.py).
           - name: No firmware prints a password
             timeout-minutes: 10

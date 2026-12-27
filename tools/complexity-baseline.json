@@ -4,11 +4,11 @@
    24,
    72
   ],
-  ".claude/skills/plugin/redact.py::check_one": [
+  "tools/redact.py::check_one": [
    66,
    137
   ],
-  ".claude/skills/plugin/redact.py::cmd_apply": [
+  "tools/redact.py::cmd_apply": [
    19,
    55
   ],

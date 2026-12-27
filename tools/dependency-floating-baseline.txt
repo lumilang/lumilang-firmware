@@ -39,8 +39,6 @@ idf-component espressif/esp_wifi_remote: range
 idf-component espressif/mqtt: range
 idf-component waveshare/esp_lcd_st7735: range
 idf-component waveshare/esp_lcd_touch_cst328: range
-image docker/dockerfile: tag
-image ubuntu: tag
 python jsonschema: range
 python pyyaml: range
 python pyyaml: unpinned

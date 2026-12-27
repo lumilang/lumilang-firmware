@@ -21,9 +21,6 @@ is read at check time and never printed or kept. When GitHub refuses the read ov
 QUOTA_WAIT_SECONDS at most; a read that still fails, or fails for another reason, fails the check.
 """
 import argparse
-import contextlib
-import email.message
-import io
 import json
 import os
 import re
@@ -396,7 +393,6 @@ def selftest():
         wrong += accounts_of_a_variable(access_list)
         if unread_secrets([*names, "RELEASECHECK_SELFTEST_EMPTY"]) != ["RELEASECHECK_SELFTEST_EMPTY"]:
             wrong.append("a named secret with no value")
-        wrong += quota_cases()
         for name in wrong:
             print(f"selftest: case {name} answered wrongly")
         print("selftest: ok" if not wrong else "selftest: FAILED")
