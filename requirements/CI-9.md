@@ -18,7 +18,7 @@ skipped must still report success, or branch protection deadlocks.
 ## accepts
 
 - a change touching only paths a gated job does not read does not run that job: `tools/copy-baseline.txt`, a `tools/` script no gated job calls starts none of them
-- a change a gated job can read still runs it: probe/ starts `probe` alone; panel/, lumilang/ or plugin/ starts `panel`, `os-e2e`, `lvglcmp` and `android` but not `probe`; android/ starts `android` alone; docs/ starts `os-e2e` alone; `tools/idfcheck.py` and the manifests it scans start `probe` and `panel`; a component change builds each image whose `plugc.py` set links it, no other
+- a change a gated job can read still runs it: probe/ starts `probe` alone; panel/, lumilang/ or plugin/ start `panel`, `os-e2e` and `lvglcmp`; docs/ starts `os-e2e` alone; a pull request builds the esp32s3 probe and panel image, plus a chip a changed file names (`one_target`); other runs build every image
 - a path no job's row lists - a new top-level directory or file - runs every gated job, and so does a diff that cannot be computed, including a file moved out of a build tree, and a change to the classifier itself
 - a later push to a pull request skips a job only when it passed with real work on an earlier commit of the branch and neither side has changed a path it reads since; any doubt (an unprovable base, a merge of main, a rebase, an unreadable run, an API failure) runs it
 - a later push whose commits since the last green head on the same base are docs, register or tests alone runs only what they reach, the panel job aside; a panel job skipped by the rule above names its run (`size_from`), whose figures the size report carries for the head

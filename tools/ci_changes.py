@@ -116,7 +116,10 @@ ALL = frozenset(JOBS)
 NONE = frozenset()
 # on a pull request a matrix leg no ruleset requires starts no runner when its CI-9 gate would skip it; the
 # changes job writes the matrices (legs), and build.yml falls back to every leg when that output is missing.
-PROBE_TARGETS, PROBE_REQUIRED = ("esp32", "esp32s3", "esp32c3", "esp32p4"), ("esp32", "esp32s3")
+PROBE_TARGETS, PROBE_REQUIRED = ("esp32", "esp32s3", "esp32c3", "esp32p4"), ("esp32s3",)
+# @req CI-9 - a pull request builds one panel image and one probe, both esp32s3; another chip's leg joins only when the diff touches
+# a file that names that chip (CHIP_ONLY). A push to main, the merge queue, the nightly run and a dispatch build every leg.
+PROBE_CHIP_FLAG = {"esp32": "build_esp32_4mb", "esp32c3": "build_esp32c3_4mb", "esp32p4": "build_p4"}
 PANEL_LEGS = ({"images": "esp32s3", "park": "panel", "sets": "esp32s3"},
               {"images": "esp32p4", "park": "panel-p4", "sets": "esp32p4 esp32p4-rev3"},
               {"images": "esp32c3-4mb", "park": "panel-c3-4mb", "sets": "esp32c3-4mb"},
@@ -1092,6 +1095,11 @@ def _classify_range(args):
              % (args.base, args.head))
         return dict.fromkeys(OUTPUTS, True), ci_classes.full("the diff could not be computed"), 2
     _say("%s; %s" % (scope["class"], " ".join("%s=%s" % (job, out["run_" + job]) for job in JOBS)))
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        try:
+            out = one_target(out, build_paths(args.base, args.head))
+        except DiffError as exc:
+            _say("every chip leg builds: %s" % exc)
     pr = os.environ.get("CI_PR_NUMBER", "")
     if pr.isdigit() and os.environ.get("CI_PR_BRANCH"):
         out, scope = earlier_heads(out, scope, args, int(pr))
@@ -1339,6 +1347,20 @@ def check_both_abis(root=None):
             for path in arm_branches_unlisted(sources, listed_paths(BOTH_ABIS, root))]
 
 
+CHIP_ONLY = {"build_p4": ("*esp32p4*",), "build_esp32c3_4mb": ("*esp32c3*",),
+             "build_esp32s3_4mb": ("*esp32s3-4mb*", "*esp32s3-quad*"),
+             "build_esp32_4mb": ("*esp32-4mb*", "*sdkconfig.defaults.esp32", "*xpt2046*")}
+
+
+def one_target(out, paths):
+    """`out` with each chip leg's flag kept only when a path names that chip (a P4 board file counts for the P4): a pull request's
+    builds. The shared code every leg links is built once, on esp32s3; the merge queue builds the rest before main takes it."""
+    def names(flag):
+        return any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in CHIP_ONLY[flag]) or (
+            flag == "build_p4" and any(board_states(path, chip=DSI_CHIP) for path in paths))
+    return {**out, **{flag: out[flag] and names(flag) for flag in CHIP_ONLY}}
+
+
 def legs(flags, event):
     """(probe matrix, panel matrix, the panel sets left out) for this run. Off a pull request every leg; on one the
     required legs and each other leg whose gate can run. Errs towards a leg: one too many only costs a gate-only pod."""
@@ -1347,7 +1369,7 @@ def legs(flags, event):
     if event != "pull_request":
         return {"target": list(PROBE_TARGETS)}, {"include": list(PANEL_LEGS)}, ""
     probe = [target for target in PROBE_TARGETS if target in PROBE_REQUIRED
-             or on("run_probe") and (target != "esp32p4" or on("build_p4"))]
+             or on("run_probe") and target in PROBE_CHIP_FLAG and on(PROBE_CHIP_FLAG[target])]
     panel = [leg for leg in PANEL_LEGS if leg["images"] in PANEL_REQUIRED
              or on("run_panel") and any(on(flag) for name, flag in LEG_FLAGS.items() if name in leg["sets"])]
     absent = " ".join(leg["sets"] for leg in PANEL_LEGS if leg not in panel)
@@ -2117,8 +2139,14 @@ def _selftest_legs(check):
     probe, panel, absent = legs({"run_probe": "true", "run_panel": "true", "build_p4": "false", "build_esp32c3_4mb": "false",
                                  "build_esp32s3_4mb": "false", "build_esp32_4mb": "false"}, "pull_request")
     check("a pull request that builds no other chip starts only the required legs",
-          probe["target"] == list(PROBE_TARGETS[:3]) and [leg["images"] for leg in panel["include"]] == ["esp32s3"]
+          probe["target"] == ["esp32s3"] and [leg["images"] for leg in panel["include"]] == ["esp32s3"]
           and absent == "esp32p4 esp32p4-rev3 esp32c3-4mb esp32s3-4mb esp32s3-4mb-quad esp32-4mb")
+    check("a pull request builds the esp32c3 probe and panel leg only when a file names the chip, and a P4 board file adds the P4",
+          one_target(dict.fromkeys(CHIP_ONLY, True), ["lumilang/engine/lumilang.c"]) == dict.fromkeys(CHIP_ONLY, False)
+          and one_target(dict.fromkeys(CHIP_ONLY, True), ["panel/sdkconfig.esp32c3-4mb"]) == {**dict.fromkeys(CHIP_ONLY, False), "build_esp32c3_4mb": True}
+          and one_target(dict.fromkeys(CHIP_ONLY, False), ["panel/sdkconfig.esp32c3-4mb"]) == dict.fromkeys(CHIP_ONLY, False)
+          and legs({"run_probe": "true", "run_panel": "true", "build_p4": "false", "build_esp32c3_4mb": "true", "build_esp32s3_4mb": "false",
+                    "build_esp32_4mb": "false"}, "pull_request")[0]["target"] == ["esp32s3", "esp32c3"])
     check("a push starts every leg", legs({"run_probe": "false", "run_panel": "false"}, "push")[1]["include"] == list(PANEL_LEGS))
 
     def without_esp32p4(flags, event):
