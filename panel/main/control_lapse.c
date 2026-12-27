@@ -18,6 +18,9 @@ static const char CONTROL_WORDS[] = "TAP DOWN MOVE UP SWIPE NEXTAPP SCROLL SCROL
 /* Verbs that change nothing only when bare, then with any argument; a verb that starts changing state must leave. */
 #define BARE_READ_WORDS "FOLLOW ROTATE CHAIN EPDVARIANT POWER PPADEV "
 static const char READ_WORDS[] = BARE_READ_WORDS "ALIVE INFO HEALTH MEM TREE PLUGLIST HEAPTASKS";
+/* Verbs whose whole effect is on the glass in front of the person (the light comes on, the picture turns), with any
+ * argument: a home server sends them, and a line left over the app would say nothing the glass does not. */
+static const char SHOWN_WORDS[] = "WAKE ROTATE";
 
 /* True when the line's first `length` bytes are one of the space-separated `words`. */
 static bool word_in(const char *line, size_t length, const char *words)
@@ -58,7 +61,8 @@ bool cap_control_reads_only(const char *line)
     }
     line += line[0] == '!';
     size_t length = strcspn(line, " ");
-    return word_in(line, length, READ_WORDS + (line[length] ? sizeof BARE_READ_WORDS - 1 : 0));
+    return word_in(line, length, READ_WORDS + (line[length] ? sizeof BARE_READ_WORDS - 1 : 0)) ||
+           word_in(line, length, SHOWN_WORDS);
 }
 
 bool control_lapse_due(const control_lapse_t *lapse, uint32_t now_ms, uint32_t limit_ms)

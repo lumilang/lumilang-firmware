@@ -18,6 +18,7 @@ void control_lapse_see(control_lapse_t *lapse, const char *line, uint32_t now_ms
  * on another task after the caller read its clock) is not due; so `limit_ms` must stay below 2^31 ms. */
 bool control_lapse_due(const control_lapse_t *lapse, uint32_t now_ms, uint32_t limit_ms);
 
-/* True when a transport's line (#tag and ! allowed) only reads the panel, so it owes the console strip no line; the
+/* True when a transport's line (#tag and ! allowed) only reads the panel, or only shows on its glass (WAKE, ROTATE),
+ * so it owes the console strip no line; the
  * definition cap_control's weak one stands in for. @req NET-3 */
 bool cap_control_reads_only(const char *line);

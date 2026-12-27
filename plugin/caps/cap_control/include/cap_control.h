@@ -171,7 +171,8 @@ const char *cap_control_fingerprint(void);
  * that - so this is a plugin's way to write to it, not to own it. */
 void cap_control_note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
-/* True when a control line only reads the panel (the core's verb list), so a transport notes it nowhere; false
+/* True when a control line only reads the panel or only shows on its glass (the core's verb list), so a transport
+ * notes it nowhere; false
  * without the core, so every line is still noted. @req NET-3 */
 bool cap_control_reads_only(const char *line);
 
