@@ -35,6 +35,44 @@ async function toGlass(page, answer) {
 }
 const unknownBoard = reply => { const base = fpSession.service({candidates: [], steps: []}); return async (url, init) => { const answer = await base(url, init); if (url.endsWith('/candidates')) Object.assign(answer.body, reply); return answer; }; };
 
+// @req WEB-30 @req WEB-102 - the choice is offered on both cards that send something, and each says what it sends.
+async function bothCards({check, scenario}) {
+  await scenario('the board card names the report sent before the install, the detection card has the box, and both boxes are one choice (WEB-30, WEB-102)', async function oneChoice() {
+    for (const [language, sends, stopped, label] of [['en-US', 'Sends a technical report first', 'Sends no technical report', 'Don\u2019t share my results'], ['de-DE', 'Schickt vorher einen technischen Bericht', 'Schickt keinen technischen Bericht', 'Meine Ergebnisse nicht teilen']]) {
+      const page = await fpSession({fp: BOARD, page: {builds: BUILDS, lang: language}}), box = page.$('shareReport').textContent, board = page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === 'esp32-4848s040c');
+      board.click();
+      check(page.$('installSends').textContent.includes(sends), language + ': the board card says it: ' + page.$('installSends').textContent);
+      check(/before the page writes to it|bevor die Seite darauf schreibt/.test(box), language + ': and beside the box, that a tick stops it: ' + box);
+      page.click('detectOpen');
+      check(page.$('detectShareText').textContent === label && !page.$('detectShareOff').checked, language + ': an unticked box on the detection card');
+      const shares = page.$('detectNote').textContent;
+      page.$('detectShareOff').checked = true;
+      page.$('detectShareOff').fire('change');
+      check(page.$('shareOff').checked === true && page.$('detectNote').textContent !== shares, language + ': ticked there, the board card\u2019s box is ticked and the note follows');
+      board.click();
+      check(page.$('installSends').textContent.includes(stopped), language + ': and the board card says nothing is sent: ' + page.$('installSends').textContent);
+      choose(page, false);
+      check(page.$('detectShareOff').checked === false && page.$('installSends').textContent.includes(sends), language + ': unticked on the board card, both are');
+    }
+  });
+  await scenario('ticks the browser restores on Back, with no change event, are the state of both boxes and of what the cards say (WEB-30)', async function restoredTicks() {
+    const page = await fpSession({fp: BOARD, page: {builds: BUILDS}}), restore = (board, detect) => { page.$('shareOff').checked = board; page.$('detectShareOff').checked = detect; page.win.fire('pageshow'); };
+    page.click('detectOpen');
+    const shares = page.$('detectNote').textContent;
+    restore(true, true);
+    check(page.$('detectShareOff').checked && page.$('detectNote').textContent !== shares, 'both ticked: the note says so: ' + page.$('detectNote').textContent);
+    restore(false, true);
+    check(!page.$('detectShareOff').checked && page.$('detectNote').textContent === shares, 'a tick moved to the detection box alone does not stand there uncounted');
+  });
+  await scenario('a box ticked on the detection card counts for the detection it starts (WEB-119, WEB-102)', async function tickedThere() {
+    const tickThere = page => { page.click('detectOpen'); page.$('detectShareOff').checked = true; page.$('detectShareOff').fire('change'); };
+    const page = await fpSession(optedOut({before: tickThere}));
+    check(posts(page, '/v1/setups').length === 1 && shared(page).length === 0, 'nothing is sent as shared: ' + shared(page));
+    const loose = await fpSession(optedOut({before: tickThere, page: {builds: BUILDS, mutate: [["$('shareOff').checked = $('detectShareOff').checked; ", '']]}}));
+    check(shared(loose).length > 0, 'mutation: a box that is not passed on shares');
+  });
+}
+
 async function keptOnPurpose({check, scenario}) {
   await scenario('what a person sends on purpose is not deleted with the search: a support request, and a contribution (WEB-119, WEB-70)', async function purpose() {
     const asking = await fpSession(optedOut({agree: false, svc: unknownBoard({not_recognised: true})}));
@@ -195,6 +233,7 @@ async function everyEnd({check, scenario}) {
 }
 
 module.exports = async function optOutScenarios({check, scenario}) {
+  await bothCards({check, scenario});
   await keptOnPurpose({check, scenario});
   await everyEnd({check, scenario});
   await whenTicked({check, scenario});

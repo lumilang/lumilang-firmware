@@ -209,7 +209,7 @@ async function runScenarios({check, scenario}) {
 
   await scenario('the safety card holds the bullets and Start detection; on every later card the CSS hides them, and on the safety card the run’s body (WEB-58)', async function safetyHidden() {
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
-    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice,#detectChannel),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
+    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#detectShare,#probeWarn,#detectMore,#fpChoice,#detectChannel),#cards:not([data-run]) #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
     const {shots} = await detectionRun();
     check(count(shots[0].html.probeWarn, '<li') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
           'three bullets, Start detection in the primary slot, the session form behind the link: ' + shots[0].html.slotLink);
@@ -264,8 +264,8 @@ async function runScenarios({check, scenario}) {
 // The detect card before and after the press, in one language: what it must show, hide and demote (WEB-76). Empty when all holds.
 const DETECT_MUTANTS = [
   ['Start detection not in the primary slot', "byId('slotPrimary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';", "byId('slotSecondary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';"],
-  ['the note missing', "$('detectNote').textContent = FP.say('probe.note') + ' ' + FP.say(shareOff() ? 'probe.sends.unshared' : 'probe.sends');", "$('detectNote').textContent = '';"],
-  ['what detection sends unsaid', "FP.say('probe.note') + ' ' + FP.say(shareOff() ? 'probe.sends.unshared' : 'probe.sends');", "FP.say('probe.note');"],
+  ['the note missing', "$('detectNote').textContent = FP.say('probe.note') + ' ' + FP.say(off ? 'probe.sends.unshared' : 'probe.sends');", "$('detectNote').textContent = '';"],
+  ['what detection sends unsaid', "FP.say('probe.note') + ' ' + FP.say(off ? 'probe.sends.unshared' : 'probe.sends');", "FP.say('probe.note');"],
   ['the safety strip removed', "['probe.warn.usb', 'probe.warn.external', 'probe.warn.mains'].map(", '[].map('],
   ['still shown after the press', 'byId(id).hidden = !!started;', 'byId(id).hidden = false;'],
   ['Tell us about the board a primary', "button('detectTell', 'detect.tell', 'btn ghost')", "button('detectTell', 'detect.tell', 'btn')"],
@@ -284,10 +284,10 @@ async function detectCardProblems(language, mutate) {
   expect(!page.$('slotSecondary').innerHTML && page.$('slotLink').innerHTML.includes('class="btn ghost" id="detectTell"') && html.includes('class="link" id="cardBack"'), 'Tell us about the board is the secondary button, Back the link');
   page.click('fpIdentify');
   await page.clock.advance(300);
-  expect(!['detectNote', 'probeWarn', 'detectMore'].some(shown), 'after the press the note, the strip and the disclosure are gone');
+  expect(!['detectNote', 'detectShare', 'probeWarn', 'detectMore'].some(shown), 'after the press the note, the box, the strip and the disclosure are gone');
   page.click('cardBack');
   await openDetect(page);
-  expect(['detectNote', 'probeWarn', 'detectMore'].every(shown), 'back at the card they return');
+  expect(['detectNote', 'detectShare', 'probeWarn', 'detectMore'].every(shown), 'back at the card they return');
   return problems;
 }
 

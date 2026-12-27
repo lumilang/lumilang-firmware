@@ -576,6 +576,28 @@ scenario('by default a test that timed out is reported too: the page asks the pa
   check(page.sim.sent.includes('screen ack ' + FAILED_REPORT.report.id), 'and acknowledged');
 });
 
+// @req WEB-25 - the panel prints its fingerprint once a boot, also for a board nobody detected.
+scenario('a board picked from the list keeps its connection when the panel prints its fingerprint, on every way the glass can end', async function pickedRecord() {
+  const run = async (verdict, mutate) => {
+    const page = await pickedAndStored({mutate}), open = page.port.open.bind(page.port);
+    let reopened = 0;
+    page.port.open = async (...given) => { reopened++; return open(...given); };
+    page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
+    await page.clock.advance(50);
+    page.sim.say(PANEL_RECORD);
+    await page.clock.advance(12000);
+    const waiting = page.$('fpConfirm').textContent.includes('Touch each square');
+    page.sim.say(Object.assign({t: 'confirm', input: 'touch'}, verdict));
+    await page.clock.advance(3000);
+    return {reopened, waiting, said: page.$('fpConfirm').textContent, card: page.cardSeen().body};
+  };
+  const kept = await run({state: 'kept'});
+  check(kept.reopened === 0 && kept.waiting, 'the squares stay up and the port stays open: ' + JSON.stringify([kept.reopened, kept.waiting]));
+  check(kept.said.includes('Kept: the screen confirmed this setup.') && kept.card.includes('Wi-Fi'), 'then the card says it was kept and asks for the Wi-Fi: ' + kept.said + ' | ' + kept.card.slice(0, 160));
+  const broken = await run({state: 'kept'}, [['sectionsMissing: [], confirm: null,', 'confirm: null,']]);
+  check(broken.reopened > 0, 'mutation: without the list the page loses the board: ' + broken.reopened);
+});
+
 scenario('opted out before the test: neither a kept nor a timed-out test is posted', async function report4() {
   for (const verdict of [{state: 'kept', input: 'touch'}, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left']}]) {
     const page = await pickedAndStored({shareOff: true});
@@ -1978,6 +2000,13 @@ scenario('after a combined first flash the card says Use this board and the pres
   const run = await usedBeside();
   const hint = run.page.$('installHint').textContent;
   check(run.page.$('installGo').textContent === 'Use this board' && hint.includes('not written again') && !/Replaces everything/.test(hint), 'the button and its line: ' + run.page.$('installGo').textContent + ' | ' + hint);
+  const said = () => run.page.$('updateHint').textContent + ' | ' + run.page.$('installSends').textContent;
+  check(said() === 'Keeps its settings. Sends a technical report first. | ', 'only the update sends a report there, and its line says so (WEB-102): ' + said());
+  run.page.$('shareOff').checked = true;
+  run.page.$('shareOff').fire('change');
+  check(said() === 'Keeps its settings. Sends no technical report. | ', 'and follows a tick made there: ' + said());
+  run.page.$('shareOff').checked = false;
+  run.page.$('shareOff').fire('change');
   check(usedBesideHolds(run), 'one write; boot panel then the settings line, in that order: ' + run.writes + ' ' + run.ordered + ' ' + JSON.stringify(run.door));
   check(!run.page.sim.sent.some(line => /ssid=|pass=/.test(line)), 'and no credential goes out before the glass has spoken (WEB-57)');
   await confirmOnGlass(run.page, undefined, 'wait');

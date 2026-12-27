@@ -150,7 +150,7 @@ function makeFingerprint(env) {
   const F = {active: false, raw: null, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
-             confirm: null, skipNext: false, posted: new Set(), attempt: null, passedLine: null, running: false};
+             sectionsMissing: [], confirm: null, skipNext: false, posted: new Set(), attempt: null, passedLine: null, running: false};
   const Q = makeFpQueue({idb: env.idb, rand: env.rand});
   // A MAC is identity (the fingerprint never tracks): the probe's `board` and the panel's lines print one, so the log loses it.
   const MAC_SHAPED = new RegExp('\\b[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\\1){4}[0-9a-f]{2}\\b', 'gi');
@@ -1812,7 +1812,7 @@ function drawStartSlot(byId, environment, tx, running, serviceUp) {
   const startShown = () => byId('slotPrimary').innerHTML.includes('id="fpIdentify"'), hadStart = startShown();
   byId('slotPrimary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';
   const started = (environment.holding && environment.holding()) || running || busyNow(environment);
-  for (const id of ['detectNote', 'probeWarn', 'detectMore']) if (byId(id)) byId(id).hidden = !!started;
+  for (const id of ['detectNote', 'detectShare', 'probeWarn', 'detectMore']) if (byId(id)) byId(id).hidden = !!started;
   const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   if (startShown() && !hadStart && !running && !typing) byId('fpIdentify').focus();   // a late answer never takes focus from a field being typed in
 }
