@@ -28,8 +28,9 @@
     # @req CI-9 - probe/ reads nothing in lumilang/, panel/ or plugin/. The bucket decision is the gate step, not a job-level
     # `if:` (that reports `skipped` and deadlocked the ruleset, #384); `!cancelled()` keeps a failed `changes` from skipping this job.
     # Starts beside logic/validate: its result is its own, and theirs stays red on their own contexts. @req CI-37
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     strategy:
       fail-fast: false
       # One image per silicon family, not per board. esp-web-tools reads the

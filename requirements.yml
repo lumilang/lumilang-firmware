@@ -751,6 +751,7 @@ requirements:
         consistent, and is also why nothing could check it. Writing SEC-1
         properly is the other half of resolving this, and it belongs to SEC-1
         rather than here.
+    text: requirements/DEV-12.md
 
   - id: DEV-13
     title: The image the fleet follows dials the fleet broker, and CI is what puts the credential in it
@@ -913,6 +914,7 @@ requirements:
     kind: constraint
     projects: [panel, plugins]
     depends_on: [DEV-35, SEC-10]
+    text: requirements/DEV-39.md
 
   - id: DEV-41
     title: A panel restarts itself when an agent that took control of it has not controlled it for five minutes
@@ -1291,6 +1293,7 @@ requirements:
       with pwr=43:1 (a tester's serial log and observation). The first run showed nothing, with no error, until the display cable
       was turned (it was inserted inverted): BUSY_N never went low and the cap never ran. Not known: whether the run needed
       pwr=43:1 or the id table's hold alone; the GDEY075T7 OTP revision; the NM-EPD-420's SSD1683 (no glass).
+    text: requirements/HW-23.md
 
   - id: HW-24
     title: A panel whose controller needs an init is not tried as though it had none
@@ -4309,7 +4312,7 @@ requirements:
 
   - id: SEC-33
     title: The flashing and install pages write a board one line at a time, and refuse an outside setup line that holds a network
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-33, WEB-16, HW-149]
@@ -4317,7 +4320,7 @@ requirements:
 
   - id: SEC-34
     title: The flashing and install pages run only scripts the site itself serves, third-party ones pinned by hash
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [REG-7, WEB-1, SEC-30]
@@ -4606,7 +4609,7 @@ requirements:
 
   - id: WEB-2
     title: The page renders the probe's questions as controls
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [CI-2, HW-3]
@@ -4630,7 +4633,7 @@ requirements:
 
   - id: WEB-5
     title: The flashing page survives losing the port, without a reload
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-2, HW-3]
@@ -4758,7 +4761,7 @@ requirements:
 
   - id: WEB-32
     title: "The install page takes a guess, a shop link or title and board photos as setup evidence, and shows a QR code to add photos from a phone"
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-31, SRV-38, SRV-39]
@@ -4766,7 +4769,7 @@ requirements:
 
   - id: WEB-35
     title: The flashing page starts at the board list, and detection is a helper one click away when the board is not listed
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-34, WEB-33, WEB-24, WEB-26]
@@ -4782,7 +4785,7 @@ requirements:
 
   - id: WEB-37
     title: "The install and bring-up pages offer Get help when setup ends and in My setups: publication consent, photos opted in one by one, and a ready-to-paste Home Assistant community post"
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-32, SRV-42]
@@ -4790,7 +4793,7 @@ requirements:
 
   - id: WEB-38
     title: "Every catalogue board has a public, indexed board page: what it is, its status and confirmations, how to install it, known issues and its sources, never a setup line or pin"
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-1, WEB-29, WEB-36, SRV-34]
@@ -4810,7 +4813,7 @@ requirements:
 
   - id: WEB-41
     title: Every gate on the probe, page and fleet API chain is shown to fail on a mistake that happened there
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-34, HW-34]
@@ -4826,7 +4829,7 @@ requirements:
 
   - id: WEB-43
     title: "The end-to-end identify runs can meet an owner who answers the probe's questions truthfully from a ground-truth board file"
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-34, WEB-41]
@@ -4898,7 +4901,7 @@ requirements:
 
   - id: WEB-52
     title: "An ask step is rendered from its question key in the page's own words, and the service's or the AI's text fills only a slot"
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-34, WEB-48]
@@ -5034,7 +5037,7 @@ requirements:
 
   - id: WEB-70
     title: The not-recognised end card offers a support request for the board that asks for the person's words and three labelled pictures, shows exactly what goes before it is sent, and the page shows the request's status on a later visit
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [SRV-70, WEB-37]
@@ -5106,7 +5109,7 @@ requirements:
 
   - id: WEB-81
     title: The probing card shows that the probe is working, and names the board test once
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-35, WEB-69]
@@ -5114,7 +5117,7 @@ requirements:
 
   - id: WEB-82
     title: Every state of the install page shows one step, one callout, at most two buttons, and no action the state cannot perform
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-35, WEB-58, WEB-69]
@@ -5168,7 +5171,7 @@ requirements:
 
   - id: WEB-92
     title: The flashing page embeds only the board names and makers it shows, and no fingerprint sample or board attribute
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-25, WEB-34, SRV-113]
@@ -5214,7 +5217,7 @@ requirements:
 
   - id: WEB-97
     title: A failed fast flash from the page never repeats at the fast speed
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-39]
@@ -5224,7 +5227,7 @@ requirements:
 
   - id: WEB-98
     title: A board the person picks keeps the setup session the page already holds, so a retry never opens another
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-24, WEB-34, SRV-38]
@@ -5252,7 +5255,7 @@ requirements:
 
   - id: WEB-101
     title: The owner's install flows run on the real page against a board whose firmware decides, and the decisive step is never handed in
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-34, WEB-39, WEB-99, OTA-2, OTA-11, OTA-19, HW-73]

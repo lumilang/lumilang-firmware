@@ -117,7 +117,7 @@ ok(eq(span(sx, "/root/style/border-radius"), [idx(styleXml, "2mm"), idx(styleXml
 ok(eq(span(sx, "/root/style/border-radius", "key"), [idx(styleXml, "border-radius"), idx(styleXml, "border-radius") + 13]), "... and its name to its key");
 ok(eq(span(sx, "/root/style/when/wide/height", "key"), [idx(styleXml, "height: 9mm"), idx(styleXml, "height: 9mm") + 6]), "a dotted declaration's last part is its key");
 ok(jsonToXml(sx.json).includes(`style="background-color: surface-3; border-radius: 2mm; text: 'a;b'; when.wide.height: 9mm"`), "jsonToXml writes a style object as declarations");
-// @req UI-54 - a state body is nested like `when`: dotted, in a class's attributes and inside style="...".
+// A state body is nested like `when`: dotted, in a class's attributes and inside style="...". @req UI-54
 const stateXml = '<lumilang version="1" id="s">\n  <classes>\n    <class name="key" background-color="surface-2" states.pressed.background-color="surface-3" states.disabled.background-opacity="40"/>\n  </classes>\n  <row class="key" style="states.checked.color: on-accent"/>\n</lumilang>';
 const stateJson = xmlToJson(stateXml).json;
 ok(canon(stateJson.classes.key.states) === canon({ pressed: { "background-color": "surface-3" }, disabled: { "background-opacity": 40 } })

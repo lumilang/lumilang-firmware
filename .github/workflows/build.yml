@@ -191,6 +191,54 @@ jobs:
             echo "::warning::tools/ci_changes.py could not compute a clean diff (exit $code) - every check runs, the documented fails-closed default (CI-9)."
           fi
 
+  # @req CI-9 - the first red job cancels the whole run, on a pull request and on main: a red run is red either way, and every
+  # build still going after it is spent for nothing. A scheduled or manual run runs every job to the end, so all its reds show.
+  # Only this job may cancel (actions: write); it checks out nothing and runs no code from the tree. A fork's pull request gets a
+  # read-only token: the cancel is refused, this says so, and the run goes on as before.
+  stop:
+    name: the run stops at its first red job
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions: {actions: write, contents: read}
+    steps:
+      - name: Cancel the run when a job ends red (CI-9)
+        timeout-minutes: 145
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
+          SELF: the run stops at its first red job
+        run: |
+          set -uo pipefail
+          while :; do
+            if ! rows=$(gh api "$JOBS" --jq '.jobs[] | select(.name != env.SELF) | "\(.status) \(.conclusion // "-") \(.name)"'); then
+              echo "::warning::the run's jobs could not be read; this run is not stopped early"
+              exit 0
+            fi
+            red=$(printf '%s\n' "$rows" | awk '$1 == "completed" && ($2 == "failure" || $2 == "timed_out")' | head -1)
+            if [ -n "$red" ]; then
+              echo "first red job: ${red#completed * }"
+              if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" > /dev/null; then
+                echo "::error::cancelled the run: ${red#completed * } ended red first (CI-9)"
+                exit 1
+              fi
+              echo "::notice::this token cannot cancel the run (a fork's pull request has a read-only one); it runs on"
+              exit 0
+            fi
+            # A job that needs another is listed only once that one ends: the run is over when every listed job has ended on
+            # three polls in a row with no new one listed.
+            count=$(printf '%s\n' "$rows" | grep -c .)
+            if printf '%s\n' "$rows" | grep -qv '^completed '; then
+              idle=0
+            elif [ "$count" = "${last:-}" ]; then
+              idle=$((${idle:-0} + 1))
+              if [ "$idle" -ge 3 ]; then echo "every job ended, none red"; exit 0; fi
+            else
+              idle=1
+            fi
+            last=$count
+            sleep 30
+          done
   probe:
     name: probe (${{ matrix.target }})
     # "work happens in the lab, and CI runs the lab". the lab cluster
@@ -221,8 +269,9 @@ jobs:
     # @req CI-9 - probe/ reads nothing in lumilang/, panel/ or plugin/. The bucket decision is the gate step, not a job-level
     # `if:` (that reports `skipped` and deadlocked the ruleset, #384); `!cancelled()` keeps a failed `changes` from skipping this job.
     # Starts beside logic/validate: its result is its own, and theirs stays red on their own contexts. @req CI-37
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     strategy:
       fail-fast: false
       # One image per silicon family, not per board. esp-web-tools reads the
@@ -466,8 +515,9 @@ jobs:
       contents: read
       pull-requests: read
       actions: read
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     env:
       IDF_CCACHE_ENABLE: "1"
       IMAGES: ${{ matrix.images }}
@@ -1261,11 +1311,11 @@ jobs:
       image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
       volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
     timeout-minutes: 50
-    needs: [changes]
+    needs: [changes, logic, validate]   # @req CI-9 - after the cheap checks, as the builds
     # @req CI-9 - when the panel builds; on a pull
     # request only when it touches a path a step's ci_when list names or edits this job (`run_panel_kernels`, tools/ci_changes.py
     # kernel_reach); its first red required step on a pull request stops the other jobs, and theirs stops it (tools/ci_stop.py).
-    if: ${{ !cancelled() && needs.changes.outputs.run_panel_kernels != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.run_panel_kernels != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     permissions:
       contents: read
       actions: read
@@ -3150,8 +3200,9 @@ jobs:
     # @req CI-9 - runs when the diff touches a path it reads (`run_os_e2e`, ci_changes.py TABLE).
     # Starts beside logic/validate, not after them (2026-10-05); tools/ci_stop.py stops it if either fails.
     # `!cancelled()`: without it a failed `changes` would skip this job.
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     permissions: {contents: read, actions: read}
     # Linked only where tools/lumilangdump is: render-debug.wasm here, never what publishes. @req WEB-22
     env: {CI_SHARD: '${{ matrix.shard }}/5'}
@@ -3737,7 +3788,7 @@ jobs:
               python3 tools/ci_shard.py --step 'os-e2e/A scale draws the same in every band' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A scale draws the same in every band' --traced --check || exit 0
               python3 lumilang/test_scale.py
-          # @req UI-54 @req UI-66 - a class's state looks draw in list order; a release eases back.
+          # A class's state looks draw in list order; a release eases back. @req UI-54 @req UI-66
           # @req UI-19 - in every state, a node's text label paints no box over its border and ring.
           # @req UI-101 - a 1-bit ring shows on a black fill too, inside the box.
           # @req UI-100 - an arc in edit mode steps, ends, commits once and cancels.
@@ -4364,8 +4415,9 @@ jobs:
     name: "the OS, booted on a host: the browser simulator"
     runs-on: ubuntu-24.04
     timeout-minutes: 70
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     permissions: {contents: read, actions: read, issues: read}   # issues: CI-44 fails on a closed issue's known failure
     # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
     defaults:

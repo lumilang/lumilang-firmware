@@ -1102,6 +1102,13 @@ checks:
     tier: nightly
     owner: probe owner
     reviewed: 2026-12-09
+  - step: stop/Cancel the run when a job ends red (CI-9)
+    catches: builds and QEMU runs that go on after a run is already red (CI-9)
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 5
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
   - step: validate-result/Every part of lumilang documents passed
     catches: a part of the sharded lumilang documents job that failed or was cancelled while the required context `lumilang documents` reported success
     evidence: "none yet, review by 2027-05-01"

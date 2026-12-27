@@ -44,7 +44,7 @@ skipped must still report success, or branch protection deadlocks.
 - an artifact only its own run reads expires after one day, one a person or a later run reads after three (pages-inputs, main's screens, `sizes-*`), `size-figures` after 30; an unread upload never fails its job; `ci_stop.py check` fails an upload without `retention-days` or `overwrite`
 - python3 tools/ci_changes.py selftest proves the bucketing, including the fails-closed default and Layer B's refusals, before a pass from it is trusted
 - a required check this entry decides not to run for a PR (probe, panel app, lvglcmp ratchet, the OS booted on a host) still reports `success`, not `skipped`: the bucket decision is a step inside the job, not the job's own `if:`, so a correct skip never blocks main's ruleset (issue #384)
-- probe and panel need only `changes` and start beside logic and validate (2026-10-14, CI-37); their result is their own build's, and a logic or validate failure is red on that job's own context alone
+- builds and QEMU jobs start after `logic` and `validate` pass; the first red job cancels the run (job `stop`, alone with `actions: write`; a fork's token cannot, so it runs on); scheduled and manual runs run all (2026-12-27)
 - a pull request runs the docs editor (WEB-12) only when it touches docs/, tools/websim/, tools/ci_par.py, the lumilang-mcp pointer, the root npm manifests, lumilang/examples/watch-launcher/ or build.yml, and says so when it does not; every push to main and the scheduled run run it
 - on a pull request the first red step of a job a required check reads stops every other heavy job within about 30 s plus the running step's kill; each reports `failure` with the reason and parks its build trees, the red job runs on, and lv-obj-records-poc is never stopped (`python3 tools/ci_stop.py selftest`)
 - a step in the post-merge tier names `github.event_name != 'pull_request'` in its `if:`, so it runs on every push to main and the scheduled run and never on a pull request; it joined by the three criteria above, with the run counts in its pull request
@@ -55,7 +55,7 @@ skipped must still report success, or branch protection deadlocks.
 
 Decided 2026-10-04: classes by change type, one scheduled run a day checks
 everything. 2026-10-05: os-e2e stopped waiting for logic and validate. 2026-10-14: probe and panel stopped
-waiting too (CI-37), and the post-merge tier was added; a step moves there
+waiting too (CI-37; all builds wait again since 2026-12-27), and the post-merge tier was added; a step moves there
 only when it caught no real failure over the window, another step guards the
 same behaviour, and nothing ships before it. A post-merge red is never
 reverted automatically. 2026-09-29: the Actions storage quota was hit (11.7

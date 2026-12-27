@@ -24,8 +24,9 @@
       contents: read
       pull-requests: read
       actions: read
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     env:
       IDF_CCACHE_ENABLE: "1"
       IMAGES: ${{ matrix.images }}

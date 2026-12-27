@@ -10,11 +10,11 @@
       image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
       volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
     timeout-minutes: 50
-    needs: [changes]
+    needs: [changes, logic, validate]   # @req CI-9 - after the cheap checks, as the builds
     # @req CI-9 - when the panel builds; on a pull
     # request only when it touches a path a step's ci_when list names or edits this job (`run_panel_kernels`, tools/ci_changes.py
     # kernel_reach); its first red required step on a pull request stops the other jobs, and theirs stops it (tools/ci_stop.py).
-    if: ${{ !cancelled() && needs.changes.outputs.run_panel_kernels != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.run_panel_kernels != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
     permissions:
       contents: read
       actions: read

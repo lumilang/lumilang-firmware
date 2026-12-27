@@ -88,7 +88,7 @@
               python3 tools/ci_shard.py --step 'os-e2e/A scale draws the same in every band' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A scale draws the same in every band' --traced --check || exit 0
               python3 lumilang/test_scale.py
-          # @req UI-54 @req UI-66 - a class's state looks draw in list order; a release eases back.
+          # A class's state looks draw in list order; a release eases back. @req UI-54 @req UI-66
           # @req UI-19 - in every state, a node's text label paints no box over its border and ring.
           # @req UI-101 - a 1-bit ring shows on a black fill too, inside the box.
           # @req UI-100 - an arc in edit mode steps, ends, commits once and cancels.
