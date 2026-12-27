@@ -1,10 +1,4 @@
 # References nothing pins to bytes today (tools/depinventory.py check). Pin a new one exactly; a line added here needs its reason in the pull request.
-action actions/cache: tag
-action actions/checkout: tag
-action actions/download-artifact: tag
-action actions/setup-node: tag
-action actions/setup-python: tag
-action actions/upload-artifact: tag
 idf-component atanisoft/esp_lcd_ili9488: range
 idf-component atanisoft/esp_lcd_touch_xpt2046: range
 idf-component esphome/esp-micro-speech-features: range

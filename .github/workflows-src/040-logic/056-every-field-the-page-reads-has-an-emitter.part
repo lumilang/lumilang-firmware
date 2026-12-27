@@ -6,4 +6,5 @@
             if: needs.changes.outputs.g_lint != 'false' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'logic/Every field the page reads off a board line has an emitter' --check || exit 0
-              python3 tools/journeys.py selftest && python3 tools/journeys.py fields
+              # The journeys runner's own selftests need the install flows' rig, which lives with the installer.
+              python3 -I tools/journeys/wirefields.py selftest && python3 -I tools/journeys/chipnames.py selftest && python3 tools/journeys.py fields
