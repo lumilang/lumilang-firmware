@@ -18,7 +18,7 @@
       ] },
       { "type": "line", "class": "tick", "width": 20, "height": 20, "rotate": 30, "points": [[0, 50], [100, 50]] },
       { "type": "box", "width": 60, "height": 60, "on": { "drag-end": "heat.setpoint" },
-        "drag": { "angle": { "set": "sp", "min": 16, "max": 30, "step": 0.5, "min-angle": 135, "max-angle": 45 } } },
+        "drag": { "angle": { "set": "sp", "gesture": "circle", "min": 16, "max": 30, "step": 0.5, "min-angle": 135, "max-angle": 45 } } },
       { "type": "box", "width": "12mm", "height": "3mm", "on": { "drag-end": "vol.set" },
         "drag": { "slop": "1mm", "mode": "relative", "x": { "set": "v", "min": 0, "max": 1, "travel": "40mm" } } }
     ]

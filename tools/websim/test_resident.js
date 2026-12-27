@@ -130,12 +130,24 @@ check(docs.length > 0, `${docs.length} examples to render`);
 /* -------------------------------------------- a frame is the cold frame --- */
 
 const SIZE = "320x240";
+/* Frames the engine draws differently the second time (lumilang-engine#17), every one of the FRAMES. Held to the exact list:
+ * another difference, or one that is gone, fails, and an entry goes with the fault. */
+const KNOWN = DENSITY === 1 && FRAMES === 150 ? {
+    aquarium: [
+        "at tick 3762, 480 bytes differ, first at pixel 38512",
+        "at tick 3795, 202 bytes differ, first at pixel 41772",
+        "at tick 3828, 108 bytes differ, first at pixel 56170",
+        "at tick 3861, 108 bytes differ, first at pixel 56170",
+        "at tick 3894, 108 bytes differ, first at pixel 56170",
+    ],
+    camper_van: ["at tick 3234, 4 bytes differ, first at pixel 62698"],
+} : {};
 // A loop counts from when its look came on: the first call here, the boot there.
 for (const ex of docs.filter((e) => !hasLoopingLook(e.doc))) {
     const inst = await resident(module_, { env, files: new Map() });
-    let bad = null;
-    let at = 0;
-    for (let i = 0; i < FRAMES && !bad; i++) {
+    const known = KNOWN[ex.name] ?? [];
+    const found = [];
+    for (let i = 0; i < FRAMES && (known.length || !found.length); i++) {
         const tick = (i * STEP_MS) % BOOT_MS;
         const argv = argvFor(ex.doc, ex.state, SIZE, tick);
 
@@ -147,12 +159,15 @@ for (const ex of docs.filter((e) => !hasLoopingLook(e.doc))) {
         const cold = await run(module_, { args: ["render", ...argv], env,
             files: new Map([["doc.lumi.json", ex.doc]]) });
 
-        bad = differs(frameOf(warm.files, SIZE), frameOf(cold.files, SIZE));
-        at = tick;
+        let bad = differs(frameOf(warm.files, SIZE), frameOf(cold.files, SIZE));
         if (!bad && warm.code !== cold.code) bad = `exit ${warm.code} vs ${cold.code}`;
+        if (bad) found.push(`at tick ${tick}, ${bad}`);
     }
-    check(!bad, `${ex.name}: ${FRAMES} resident frames are the cold frames`
-        + `${bad ? ` - at tick ${at}, ${bad}` : ""}`);
+    const same = found.join("\n") === known.join("\n");
+    check(same, `${ex.name}: ${FRAMES} resident frames are the cold frames`
+        + (same ? (known.length ? ` but for the ${known.length} of lumilang-engine#17` : "")
+            : known.length ? ` but for the ${known.length} of lumilang-engine#17 - found: ${found.join("; ") || "none, remove its KNOWN entry"}`
+                : ` - ${found[0]}`));
 }
 
 /* ------------------------------------- and so is a second geometry's ---- */

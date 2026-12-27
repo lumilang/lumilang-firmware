@@ -183,7 +183,7 @@ async function narrowFader() {
 
 async function knob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
-    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
+    drag: { angle: { gesture: "circle", set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
     children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] },
       { type: "box", id: "dot", width: 8, height: 8, at: { radius: 42, angle: "{135 + (sp - 16) / 14 * 270}" } }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
@@ -221,7 +221,7 @@ async function knob() {
 /* A padded knob (the thermostat's shape): a finger circling on the box's rim, outside the content box's circle, still turns it by the angle alone. */
 async function knobPadded() {
   const k = { type: "box", id: "sp", width: 200, height: 200, padding: 20,
-    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.01, "min-angle": 135, "max-angle": 45 } },
+    drag: { angle: { gesture: "circle", set: "sp", min: 16, max: 30, step: 0.01, "min-angle": 135, "max-angle": 45 } },
     children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 16 });
@@ -238,7 +238,7 @@ async function knobPadded() {
 /* A knob whose padding leaves no content box on either axis maps over its whole box. */
 async function knobEmptyBox() {
   const k = { type: "box", id: "sp", width: 60, height: 60, padding: 35,
-    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } },
+    drag: { angle: { gesture: "circle", set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } },
     children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
@@ -254,7 +254,7 @@ async function knobEmptyBox() {
 /* A small knob with a 2 mm grab pad (audio_mixer's): a finger circling on the pad's edge turns it its way and turns back when it reverses; the height never fights it. */
 async function knobGrabPad() {
   const k = { type: "box", id: "k", width: "12mm", height: "12mm", padding: 0,
-    drag: { mode: "relative", zone: { pad: "2mm", ring: { inner: "3.5mm" } }, angle: { set: "v", min: -12, max: 12, step: 0.01, "min-angle": 120, "max-angle": 60 } },
+    drag: { mode: "relative", zone: { pad: "2mm", ring: { inner: "3.5mm" } }, angle: { gesture: "circle", set: "v", min: -12, max: 12, step: 0.01, "min-angle": 120, "max-angle": 60 } },
     on: { "drag-end": "v.set" }, children: [{ type: "label", id: "t", text: "{v}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ v: 0 });
@@ -300,7 +300,7 @@ async function exampleKnob() {
 async function relKnob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
     drag: { mode: "relative", zone: { ring: { inner: "3.5mm" } },
-      angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
+      angle: { gesture: "circle", set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
     children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
@@ -319,12 +319,12 @@ async function relKnob() {
   check(txt[5] === "24.5" && seen[6].fev.length === 1 && seen[6].fev[0].value === 24.5, `then it moves by the turn alone (${txt[5]}, ${JSON.stringify(seen[6].fev)})`);
 }
 
-/* A finger leaves a relative knob and the touch stays its own: beside it, height moves it, either side (#1268). */
+/* A finger leaves a knob and the touch stays its own: beside it, height still moves it, either side (#1268). */
 async function knobBeside() {
   for (const side of [-1, 1]) {
     const name = side < 0 ? "left" : "right";
     const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
-      drag: { mode: "relative", angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
+      drag: { angle: { set: "sp", travel: 180, min: 16, max: 30, step: 0.5 } }, on: { "drag-end": "heat.setpoint" },
       children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
     const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
     p.setState({ sp: 20 });
@@ -332,8 +332,7 @@ async function knobBeside() {
     const cx = Math.round(b.x + b.w / 2), cy = Math.round(b.y + b.h / 2), R = b.w / 2;
     const val = (f) => Number(f.w.sp_txt.text);
     const at = (dx, dy, down = 1) => `${Math.round(cx + side * dx)},${cy + dy},${down}`;
-    p.frame(50, at(40, 0));
-    p.frame(50, at(100, 0));
+    for (const [dx, dy] of [[40, 0], [40, -20], [40, 0], [100, 0]]) p.frame(50, at(dx, dy));   // up first: a sideways start is the parent's scroll
     const out = p.frame(50, at(1.9 * R, 0));
     check(val(out) === 20, `${name}: leaving the knob sideways moves nothing (${out.w.sp_txt.text})`);
     const rise = [];
@@ -430,7 +429,7 @@ async function shapedDump() {
 async function ring() {
   const apps = ["a", "b", "c", "d"];
   const r = { type: "box", id: "ring", width: 200, height: 200, padding: 0,
-    drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true, "min-angle": 0, "max-angle": 360 } },
+    drag: { mode: "relative", angle: { gesture: "circle", set: "spin", min: 0, max: 360, step: 90, cyclic: true, "min-angle": 0, "max-angle": 360 } },
     children: [{ type: "repeat", count: 4, binding: { verb: { $: "verbs" } }, children: [
       { type: "box", id: "app", width: 30, height: 30, style: { "background-color": "accent" },
         on: { tap: { emit: { $: "verb" } } }, at: { radius: 40, angle: "{i * 90 + spin}" } }] }] };

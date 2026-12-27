@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Every drag part and every arc or slider with an `on` in lumilang/examples, swept to both ends through render.wasm on
- * five boards and the docs page's geometry: lumilang/INTERACTION.md's D, R and A invariants, each control's strokes from
+ * five boards and the docs page's geometry: lumilang/INTERACTION.md's D, R and A invariants, a knob's reach among them, each control's strokes from
  * its own range, step, direction, mode, travel and angle range. A failure is a (document, control, board, invariant)
  * tuple; interaction-known.json holds today's with their issues, and the run fails on a tuple it does not hold and on
  * one it holds that now passes. @req CI-44
@@ -147,6 +147,10 @@ function partOf(name, part, drag, dpi) {
   if ([min, max, step].some(Number.isNaN)) return "range read from state";
   if (typeof part.set !== "string") return "no set key";
   if (part.cyclic === true) return "cyclic: no end";
+  if (name === "angle" && part.gesture !== "circle" && !isObject(drag.radius)) {   // a knob: up raises whatever else it states, by its travel (V1, V2, V4)
+    const knobTravel = lengthPixels(part.travel ?? "40mm", dpi);
+    return knobTravel === null ? "travel not a length" : { axis: "y", knob: true, key: part.set, min, max, step, reverse: true, relative: true, travel: knobTravel };
+  }
   const reverse = ["to-left", "to-top", "counter-clockwise", "inward"].includes(part.direction);
   const minAngle = numberOr(part["min-angle"], 0), maxAngle = numberOr(part["max-angle"], part["min-angle"] ?? 0);
   if (Number.isNaN(minAngle) || Number.isNaN(maxAngle)) return "angle range read from state";
@@ -202,7 +206,7 @@ function partsFor(control, dpi) {
     if (!isObject(node.drag[name])) continue;
     const part = partOf(name, node.drag[name], node.drag, dpi);
     if (typeof part === "string") skipped.push(part);
-    else parts.push({ ...part, verbEnd, verbLive, relative: node.drag.mode === "relative" });
+    else parts.push({ relative: node.drag.mode === "relative", ...part, verbEnd, verbLive });
   }
   return { parts, skipped };
 }
@@ -267,6 +271,48 @@ function linearStrokes(part, box, board, script) {
   if (!leave) return "no room on the glass to leave the track";
   strokes.at(-1).push(leave);
   return strokes;
+}
+
+/* Where a finger can take a knob: the child a hit-shaped knob takes its press through, else the first of its centre and
+ * the spots nearer its sides that no control drawn over it covers; its centre when every one is covered. */
+function knobPress(box) {
+  if (box.grips?.[0]) return box.grips[0];
+  const { x1, y1, x2, y2 } = box.clip, at = (across, down) => [x1 + (x2 - x1) * across, y1 + (y2 - y1) * down];
+  const covered = ([x, y]) => box.above.some(({ order, clip, owners }) => order > box.order && !owners.includes(box) && x >= clip.x1 && x <= clip.x2 && y >= clip.y1 && y <= clip.y2);
+  const spots = [[0.5, 0.5], [0.12, 0.5], [0.88, 0.5], [0.04, 0.5], [0.96, 0.5], [0.5, 0.96], [0.5, 0.04]].map(([across, down]) => at(across, down));
+  return spots.find((spot) => !covered(spot)) ?? spots[0];
+}
+
+/* One vertical stroke of a knob from where a finger can take it to the
+ * glass's edge: up toward the max. `script.offTrack` leaves the line sideways at the end. A reason string with no room. */
+function knobStroke(box, board, script) {
+  const [pressX, pressY] = knobPress(box);
+  const [glassFirst, glassLast] = glassSpan(board, false, pressX);
+  const target = script.end === "max" ? glassFirst : glassLast;
+  if (Math.abs(target - pressY) < millimetresToPixels(4, board.dpi)) return "no room on the glass for a stroke";
+  const press = [Math.round(pressX), Math.round(pressY)];
+  const stroke = [press, ...between(press, [pressX, target], script.speed === "fast" ? FAST_MOVES : SLOW_MOVES).map(([x, y]) => [Math.round(x), Math.round(y)])];
+  if (script.offTrack) {
+    const aside = millimetresToPixels(5, board.dpi), leave = [pressX + aside, pressX - aside].map((x) => [Math.round(x), Math.round(target)]).find((spot) => glassHas(board, spot));
+    if (leave) stroke.push(leave);
+  }
+  return stroke;
+}
+
+/* A knob's script: strokes from where the control is after each, until they cover its travel and a quarter; a reason
+ * string when they cannot. A turned part may carry its own grip, so each stroke looks for it again. */
+function runKnob(session, board, control, part, script) {
+  const reports = [];
+  script.strokes = [];
+  for (let covered = 0; covered < part.travel * 1.25;) {
+    const now = placed(session.tree(true), board).get(control.id);
+    const stroke = typeof now === "object" ? knobStroke(now, board, script) : `moved out of reach: ${now}`;
+    if (typeof stroke === "string") return stroke;
+    if (script.strokes.push(stroke) > 12) return "its travel takes more than 12 strokes of the glass";
+    reports.push(...(runScript(session, script, [stroke], now.clip) ?? []));
+    covered += Math.max(...stroke.map(([, y]) => Math.abs(y - stroke[0][1])));
+  }
+  return reports;
 }
 
 /* An angle part's or an arc's stroke turning toward `end`, on its ring or `outside` it: from just inside the other
@@ -353,6 +399,10 @@ function scriptsFor(part, box, board) {
 
 /* A script's strokes on the control where it is now: a drag moves grips, and a value may move the layout. */
 function strokesFor(part, box, board, script) {
+  if (part.knob) {
+    const stroke = knobStroke(box, board, script);
+    return typeof stroke === "string" ? stroke : [stroke];
+  }
   const rotary = part.axis === "angle" || part.axis === "arc";
   return rotary ? rotaryStrokes(part, box, board, script.end, script.speed, script.offTrack) : linearStrokes(part, box, board, script);
 }
@@ -380,7 +430,7 @@ async function boardSession(module, resident, docText, stateText, board) {
 /* Where each named widget is, the part of it its ancestors leave visible (LVGL hits nothing outside a parent) and
  * the centres of its clickable descendants; a skip reason for one that cannot be pressed in this state. */
 function placed(rows, board) {
-  const where = new Map(), stack = [];
+  const where = new Map(), stack = [], pressed = [];
   for (const row of rows) {
     stack.length = row.depth;
     const parent = stack.at(-1);
@@ -392,6 +442,7 @@ function placed(rows, board) {
     const owners = parent ? [...parent.owners] : [];
     stack[row.depth] = { clip, hidden, disabled, scrolls, owners };
     const inClip = row.cx >= clip.x1 && row.cx <= clip.x2 && row.cy >= clip.y1 && row.cy <= clip.y2;
+    if ((row.clickable || row.drag) && !hidden) pressed.push({ order: rows.indexOf(row), clip, owners });
     if (row.clickable && inClip && glassHas(board, [row.cx, row.cy])) for (const owner of owners) owner.grips.push([row.cx, row.cy]);
     if (!row.name) continue;
     const offGlass = row.x < 0 || row.y < 0 || row.x + row.w > board.w || row.y + row.h > board.h;
@@ -399,7 +450,7 @@ function placed(rows, board) {
       : !(row.w > 0 && row.h > 0) ? "laid out empty on this board"
       : !glassHas(board, [row.cx, row.cy]) ? (scrolls ? "scrolled out of view in the first state" : CENTRE_OFF_GLASS)
       : offGlass && scrolls ? "partly scrolled out in the first state" : null;
-    const entry = reason ?? { x: row.x, y: row.y, w: row.w, h: row.h, clip, grips: [] };
+    const entry = reason ?? { order: rows.indexOf(row), above: pressed, x: row.x, y: row.y, w: row.w, h: row.h, clip, grips: [] };
     if (!reason) stack[row.depth].owners.push(entry);
     where.set(row.name, entry);
   }
@@ -476,6 +527,12 @@ function judge(part, outcomes) {
 function runPart(session, board, control, part, scripts, skip) {
   const outcomes = [];
   for (const script of scripts) {
+    if (part.knob) {
+      const reports = runKnob(session, board, control, part, script);
+      if (typeof reports === "string") skip(`a knob's sweep left out: ${reports}`);
+      else outcomes.push({ script, reports });
+      continue;
+    }
     const now = placed(session.tree(true), board).get(control.id);
     script.strokes = typeof now === "object" ? strokesFor(part, now, board, script) : `moved out of reach: ${now}`;
     if (typeof script.strokes === "string") skip(`a sweep left out after the one before it moved the control: ${script.strokes}`);
@@ -524,7 +581,7 @@ async function sweepDocument(job, module, tools) {
         const outcomes = runPart(session, board, control, part, scripts, skip);
         result.scripts += outcomes.length;
         if (job.verbose) for (const { script, reports } of outcomes)
-          result.list.push(`${named} ${boardName} box ${JSON.stringify(box)} ${script.name} ${JSON.stringify(script.strokes)}: ${JSON.stringify((reports ?? []).map((r) => [r.verb, r.from, r.value]))}`);
+          result.list.push(`${named} ${boardName} box ${JSON.stringify([box.x, box.y, box.w, box.h])} ${script.name} ${JSON.stringify(script.strokes)}: ${JSON.stringify((reports ?? []).map((r) => [r.verb, r.from, r.value]))}`);
         for (const [invariant, detail] of judge(part, outcomes)) fail(named, boardName, invariant, detail);
       }
     }

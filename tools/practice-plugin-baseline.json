@@ -1,0 +1,59 @@
+{
+ "_": "The plugin documents' known best-practice findings; added to the engine's baseline (FMT-20). Lower or raise an entry by hand, with its issue.",
+ "documents": {
+  "plugin/plugins/calculator/calculator.lumi.json": {
+   "lumilangcheck:stable-text": {
+    "count": 1,
+    "issue": 3217
+   }
+  },
+  "plugin/plugins/clock-faces/classical.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/greenglow.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/halo.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/neonsweep.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/orbit.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/recede.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/flappy/flappy.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/sonos-remote/sonos.lumi.json": {
+   "lumilangcheck:stable-text": {
+    "count": 1,
+    "issue": 3217
+   }
+  }
+ }
+}

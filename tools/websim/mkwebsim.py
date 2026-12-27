@@ -62,6 +62,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -366,10 +367,11 @@ def main():
                   "publishing without it", file=sys.stderr)
 
     docs = documents()
-    for d in docs:
-        text = wasmsim.libdoc.resolved_text(ROOT / d["id"])
-        (out / "docs" / d["file"]).write_text(text)
-        d["bytes"] = len(text.encode())
+    with tempfile.TemporaryDirectory() as scratch:
+        for d in docs:
+            text = wasmsim.sent_path(ROOT / d["id"], scratch).read_text()
+            (out / "docs" / d["file"]).write_text(text)
+            d["bytes"] = len(text.encode())
 
     geos = geometries()
     # The documents the wasm32 build refuses (WORD_SIZE_VERDICTS) and the page each refuses; test_websim holds them to that.

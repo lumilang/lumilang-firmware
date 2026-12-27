@@ -64,9 +64,16 @@ POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lan
                   "lumilang-ha": ("reg",),
                   "lumilang-interfaces": ("reg", "ids")}  # the shared register and the register tools
 # A tooling path that only one check reads, or one more check reads.
-TOOLING_ONLY = ((GUIDE, ("host", "npm")), ("tools/keyword-baseline.json", ("doc",)), ("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
+TOOLING_ONLY = (
+    (GUIDE, ("host", "npm")),
+    ("tools/keyword-baseline.json", ("doc",)),
+    ("tools/practice-plugin-baseline.json", ("doc",)),
+    ("tools/*-baseline.json", ("lint",)),
+    ("tools/copy-baseline.txt", ("lint",)),
+)
 TOOLING_PLUS = (
     (("tools/reqidcheck.py", "tools/github_api.py", "tools/github_cache.py"), ("ids",)),   # the CI tools read GitHub through github_api
+    (("tools/practice_ratchet.py",), ("doc",)),   # FMT-20: it judges the examples and the plugin documents
     (("tools/keywordcheck.py",), ("doc",)),   # FMT-22: it reads the examples and the lumilang-tools schema
     (("tools/kindkeys.py",), ("schema",)),   # test_lumilang.py reads its PENDING keys
     (("tools/test_board_import.py", "tools/boardgen.py", "tools/boardnvs.py"), ("npm",)),   # HW-41: imports by package name

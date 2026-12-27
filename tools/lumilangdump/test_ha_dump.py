@@ -13,8 +13,8 @@ settled (1000 ms) and mid-motion (250 ms). A node may not be `clip`, `off`
 `glyph_gap`, nor draw through a layer past lumilangcheck's `layer_bytes`
 (#1173); every render finishes within 30 s (a hang is a finding); and on
 every board, the rounds included (look.md 11), each tap target - an emit, a
-set, a nav or a drag - is the finger's for 7 mm (TOUCH.md 1): lumilang grows a
-smaller one's grab to 7 mm, so a grown grab may not share another target's.
+set, a nav or a drag - is the finger's for 6.5 mm (TOUCH.md 1): lumilang grows a
+smaller one's grab to 6.5 mm, so a grown grab may not share another target's.
 A layer and a grab control prove each judgement can see what it judges.
 Prints the counts per board and judgement, and every finding with --list.
 @req UI-65 @req UI-66
@@ -41,7 +41,7 @@ BOARDS = (("320x240", 167, "rect"), ("480x320", 165, "rect"), ("800x480", 133, "
           ("240x240", 188, "round"), ("466x466", 461, "round"))
 JUDGEMENTS = ("clip", "off", "starved", "glyph_gap")
 TICKS = (1000, 250)
-GRAB_MM = 7.0
+GRAB_MM = 6.5
 # lumilangcheck's motion.json: the most a look's layer may take of the 96 KB pool beside a page's widgets
 LAYER_BYTES = json.loads((ROOT / "lumilang-tools/packages/lumilangcheck/motion.json").read_text())["while"]["budget"]["colour"]["layer_bytes"]
 RENDER_S = 30   # one render's limit: a render past it is a finding (a hang), not a stalled run
@@ -108,7 +108,7 @@ def overlaps(a, b):
 
 
 def grab_findings(nodes, floor):
-    """A target under 7 mm is grown to it (zone.pad), but only a grab no other target's grab shares is the finger's."""
+    """A target under 6.5 mm is grown to it (zone.pad), but only a grab no other target's grab shares is the finger's."""
     targets = [n for n in nodes if tappable(n) and n.get("grab")]
     found = []
     for n in targets:
@@ -137,7 +137,7 @@ def judge(nodes, board):
 def controls_seen(exe, tmp):
     """The controls: an 18 mm box held scaled reads a layer past the budget (a whole tile's no longer does: the pool
     guard draws it untransformed, #1174), and 3 mm targets packed in a row
-    - each grown to 7 mm into its neighbours' - a shared grab."""
+    - each grown to 6.5 mm into its neighbours' - a shared grab."""
     tiny = lambda i: {"type": "box", "id": f"tiny{i}", "width": "3mm", "height": "3mm", "on": {"tap": {"set": {"x": i}}},
                       "style": {"background-color": "surface-2"}}
     doc = tmp / "control.lumi.json"

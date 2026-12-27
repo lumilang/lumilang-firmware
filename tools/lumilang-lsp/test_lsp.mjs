@@ -416,10 +416,10 @@ ok(/at most 1000 ms/.test(follow) && /`follow` role/.test(follow) && svgIn(follo
 const knob = await hoverAt('"angle": { "set"');
 ok(knob.includes("writes `sp`") && knob.includes("135° to 45°") && knob.includes("50% → 23"), `hover on a drag part: its key, gesture range and values (${knob})`);
 const zoneDflt = await hoverAt('"drag"', 1, 0);
-ok(zoneDflt.includes("slop 2mm (default)") && zoneDflt.includes("shorter side 7mm (default)") && zoneDflt.includes("dead zone: max(3mm, 25% of the outer radius)"),
+ok(zoneDflt.includes("slop 2mm (default)") && zoneDflt.includes("shorter side 6.5mm (default)") && zoneDflt.includes("dead zone: max(3mm, 25% of the outer radius)"),
   `hover on a drag: its default slop, grab area and dead zone (${zoneDflt})`);
 const zoneSet = await hoverAt('"drag"', 1, 1);
-ok(zoneSet.includes("slop 1mm") && zoneSet.includes("plus 2.0mm (default") && !zoneSet.includes("dead zone"),
+ok(zoneSet.includes("slop 1mm") && zoneSet.includes("plus 1.8mm (default") && !zoneSet.includes("dead zone"),
   `hover on a drag: a stated slop, and the pad a 3 mm box gets (${zoneSet})`);
 const travel = await hoverAt('"x": { "set"');
 ok(travel.includes("over 40mm of finger travel"), `hover on a relative part: its travel (${travel})`);
