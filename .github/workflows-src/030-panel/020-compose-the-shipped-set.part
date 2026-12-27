@@ -72,6 +72,7 @@
           BUILD_ESP32_4MB: ${{ contains(matrix.sets, 'esp32-4mb') && (needs.changes.outputs.build_esp32_4mb != 'false' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) }}
           # @req HW-274 - each class leg's experimental images: on every publishing push, and on a pull request that changes what sets them apart.
           BUILD_EXPERIMENTAL: ${{ needs.changes.outputs.build_experimental == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false') }}
+          RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
         run: |
           set -e
           # A lab or a person builds unsigned with plugc.py itself; what CI builds may publish, so here a missing key stops it. @req CI-58
@@ -95,6 +96,9 @@
           # composed without this variable is `.dev`, and a `.dev` image
           # holds against the store instead of being replaced by it.
           export PLUG_BUILD="${GITHUB_SHA::7}"
+          # @req CI-60 @req OTA-18 - a release has no update-channel switch and leaves out the apps of a store nothing serves yet.
+          [ "$RELEASE" != true ] || export PANEL_UPDATE_CHANNEL=0
+          apps() { local p; for p in "$@"; do [[ "$RELEASE" == true && " plugin-manager example-browser " == *" $p "* ]] || printf '%s ' "$p"; done; }
           # @req OTA-2 - the build number into the signed app description, which a panel refuses below its own: the minutes since
           # 1970, one number for every leg, so no renamed workflow or new repository starts below an image already out. plugc
           # refuses to sign one not above the newest image the published manifest names.
@@ -106,11 +110,11 @@
           export PLUG_BUILD_FLOOR="${origin}firmware/firmware.json"
           if [ "$IMAGES" = esp32s3 ]; then
             # The budget first: a set that does not fit fails with the figure before the compile is spent.
-            python3 plugin/plugc.py --target esp32s3 budget $PANEL_SET
+            python3 plugin/plugc.py --target esp32s3 budget $(apps $PANEL_SET)
             # Every ship object also writes its call graph (<obj>.ci, -fcallgraph-info=su) for the stack bound below; it goes
             # through ccache from 4.10 on, which restores the .ci (panel/CMakeLists.txt). Code generation is unchanged. @req UI-90
             # No CCACHE_BASEDIR: it hands the compiler relative paths, which moves __FILE__ strings and so this image's flash.
-            CCACHE_BASEDIR= PANEL_STACK_GRAPH=1 python3 plugin/plugc.py --target esp32s3 build $PANEL_SET --name ship
+            CCACHE_BASEDIR= PANEL_STACK_GRAPH=1 python3 plugin/plugc.py --target esp32s3 build $(apps $PANEL_SET) --name ship
             echo esp32s3 >> "$RUNNER_TEMP/built-images"   # @req CAP-7 - what the budget step measures
             exit 0
           fi
@@ -125,7 +129,7 @@
             rm -rf "$p4_images" && mkdir -p "$p4_images"
             p4_image() {   # target, then the sdkconfig lines the image must carry
               local target="$1"
-              python3 plugin/plugc.py --target "$target" build $p4_set --name ship
+              python3 plugin/plugc.py --target "$target" build $(apps $p4_set) --name ship
               echo "$1" >> "$RUNNER_TEMP/built-images"
               . "$IDF_PATH/export.sh" >/dev/null
               cd "panel/sets/$1/ship/build"
@@ -156,7 +160,7 @@
           }
           # @req HW-54 - a 4 MB class image: one per silicon family, published as panel-<class> and offered to every board file of that chip and flash size; no OTA image (firmware.json is the S3's).
           class_image() {   # class, chip, then the sdkconfig lines the image must carry
-            python3 plugin/plugc.py --target "$1" build launcher lumilang-remote mqtt-link example-browser local-edit --name ship
+            python3 plugin/plugc.py --target "$1" build $(apps launcher lumilang-remote mqtt-link example-browser local-edit) --name ship
             echo "$1" >> "$RUNNER_TEMP/built-images"
             . "$IDF_PATH/export.sh" >/dev/null
             cd "panel/sets/$1/ship/build"
@@ -192,7 +196,7 @@
               ! grep -q 'lumilangdump\.c\.obj' panel.map || { echo "::error::the esp32c3 4 MB image links lumilangdump"; exit 1; } )
             chain_loader esp32c3 esp32c3-4mb
             if [ "$BUILD_EXPERIMENTAL" = true ]; then
-              ( exp_image esp32c3-4mb esp32c3 esp32c3-4mb launcher lumilang-remote mqtt-link example-browser local-edit )
+              ( exp_image esp32c3-4mb esp32c3 esp32c3-4mb $(apps launcher lumilang-remote mqtt-link example-browser local-edit) )
               chain_loader esp32c3 esp32c3-4mb esp32c3-4mb-exp
             fi
           fi
@@ -202,7 +206,7 @@
             ( class_image esp32s3-4mb-quad esp32s3 CONFIG_SPIRAM_MODE_QUAD=y '# CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set' )
             chain_loader esp32s3 esp32s3-4mb-quad
             if [ "$BUILD_EXPERIMENTAL" = true ]; then
-              ( exp_image esp32s3-4mb esp32s3 esp32s3-4mb launcher lumilang-remote mqtt-link example-browser local-edit )
+              ( exp_image esp32s3-4mb esp32s3 esp32s3-4mb $(apps launcher lumilang-remote mqtt-link example-browser local-edit) )
               chain_loader esp32s3 esp32s3-4mb esp32s3-4mb-exp
             fi
           fi
@@ -211,9 +215,9 @@
               grep -q 'panel_xpt2046\.c\.obj' panel.map || { echo "::error::the esp32 4 MB image carries no XPT2046 driver"; exit 1; } )
             chain_loader esp32 esp32-4mb
             if [ "$BUILD_EXPERIMENTAL" = true ]; then
-              ( exp_image esp32-4mb esp32 esp32-4mb launcher lumilang-remote mqtt-link example-browser local-edit )
+              ( exp_image esp32-4mb esp32 esp32-4mb $(apps launcher lumilang-remote mqtt-link example-browser local-edit) )
               chain_loader esp32 esp32-4mb esp32-4mb-exp
-              ( exp_image esp32s3 esp32s3 esp32-4mb $PANEL_SET )   # the 16 MB image's experimental twin, on the leg that ends first
+              ( exp_image esp32s3 esp32s3 esp32-4mb $(apps $PANEL_SET) )   # the 16 MB image's experimental twin, on the leg that ends first
             fi
           fi
           python3 tools/shipcheck.py check panel/sets/*/ship/build   # @req UI-118
