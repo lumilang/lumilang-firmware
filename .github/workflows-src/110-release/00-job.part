@@ -1,11 +1,13 @@
   # @req CI-60 - a release is built once, by this run, from main: its images as built, the parts the first flash makes
   # from them, and SHA256SUMS, each with a build-provenance attestation that names this workflow, commit and ref. Only
   # this job may mint an OIDC token, write attestations and create a release; it runs no code a pull request wrote.
-  # The installer downloads the release, runs `gh attestation verify` on every file, and only then signs.
+  # The installer downloads the release, verifies the provenance of SHA256SUMS and every file's hash, and only then signs.
   release:
     name: release with build provenance
-    needs: [probe, panel, logic-result, validate-result, os-e2e-result]
+    needs: [ci, probe, panel]
+    # `ci` is green only when every job is, and a status function keeps a job it lets be skipped from skipping this one.
     if: >-
+      !cancelled() && needs.ci.result == 'success' && needs.probe.result == 'success' && needs.panel.result == 'success' &&
       github.event_name == 'workflow_dispatch' && inputs.release && inputs.base == '' &&
       github.ref == 'refs/heads/main' && github.repository == 'lumilang/lumilang-firmware'
     runs-on: ubuntu-24.04
