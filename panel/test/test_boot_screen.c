@@ -1,5 +1,6 @@
-/* @req PROV-1
- * The first screen of a boot: only a missing configuration or stored credentials differ.
+/* @req PROV-1 @req UI-210
+ * The first screen of a boot: only a missing configuration or stored credentials differ; and when the boot screen
+ * gives way to the panel's own screen, and which starts show it at all.
  *
  *     cc -Wall -Wextra -Werror -o test_boot_screen test_boot_screen.c ../main/boot_screen.c -I../main && ./test_boot_screen
  */
@@ -17,8 +18,34 @@ static void expect(bool configured, bool credentials, boot_screen_t want, const 
     }
 }
 
+static void on_start(power_wake_t wake, bool want, const char *what)
+{
+    if (boot_screen_on_start(wake) != want) {
+        fails++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
+static void holds(bool expected, uint32_t shown_ms, bool up, uint32_t up_ms, bool want, const char *what)
+{
+    if (boot_screen_holds(expected, shown_ms, up, up_ms) != want) {
+        fails++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
 int main(void)
 {
+    on_start(POWER_WAKE_FIRST, true, "a cold start (power on, a reset, an update) shows the boot screen");
+    on_start(POWER_WAKE_TIMER, false, "a timer wake from deep sleep keeps the last image");
+    on_start(POWER_WAKE_KEY, false, "a button wake from deep sleep keeps the last image");
+    holds(false, 0, false, 0, false, "no network to wait for gives way at once");
+    holds(true, 0, false, 0, true, "a join holds it at first");
+    holds(true, BOOT_JOIN_LIMIT_MS - 1, false, 0, true, "a join holds it up to its limit");
+    holds(true, BOOT_JOIN_LIMIT_MS, false, 0, false, "a join past its limit gives way");
+    holds(true, 40000, true, 0, true, "a network just up holds it, however long the join took");
+    holds(true, 40000, true, BOOT_SERVER_LIMIT_MS - 1, true, "no server yet holds it up to the second limit");
+    holds(true, 40000, true, BOOT_SERVER_LIMIT_MS, false, "no server past the second limit gives way");
     expect(false, false, BOOT_NEEDS_CONFIG, "no configuration waits for a setup line");
     expect(false, true, BOOT_NEEDS_CONFIG, "credentials do not stand in for a configuration");
     expect(true, true, BOOT_CONNECT, "credentials connect");

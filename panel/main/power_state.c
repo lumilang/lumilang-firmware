@@ -106,6 +106,11 @@ bool power_gate_press(power_gate_t *gate, bool wake_key)
     return !wake_key && gate_open(gate);
 }
 
+bool power_wake_keeps_glass(power_wake_t wake, bool screen_up)
+{
+    return wake != POWER_WAKE_FIRST && !screen_up;
+}
+
 uint32_t power_clamp_interval(power_mode_t mode, uint32_t seconds)
 {
     uint32_t floor_seconds = mode == POWER_MODE_LIGHT ? POWER_INTERVAL_LIGHT_MIN_SECONDS : POWER_INTERVAL_DEEP_MIN_SECONDS;

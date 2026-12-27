@@ -103,7 +103,7 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: os --size WxH [--shape rect|round] [--app ID] [--png PATH]\n"
-        "          [--screen wifi] [--ap SSID[:RSSI[:open]]]\n"
+        "          [--screen boot|wifi] [--ap SSID[:RSSI[:open]]]\n"
         "          [--max-nodes N]\n"
         "          [--version V] [--project NAME] [--settle MS] [--no-tree]\n"
         "          [--fresh] [--no-creds] [--ssid S] [--join|--no-join]\n"
@@ -152,6 +152,15 @@ static void host_os_apply_rotate(bool rotate)
     /* A second of settling, the same way the boot settle loop above does,
      * so anything that ticks on its own gets the chance too. */
     pump_ms(1000);
+}
+
+/* One of the panel's own screens up by its name; false for a name that is none. */
+static bool screen_show(const char *screen)
+{
+    if (!strcmp(screen, "boot")) ui_boot_show();   /* @req UI-210 */
+    else if (!strcmp(screen, "wifi")) ui_wifi_show();
+    else return false;
+    return true;
 }
 
 int main(int argc, char **argv)
@@ -356,10 +365,8 @@ int main(int argc, char **argv)
      * what they ask for from there. Rendering it before plug_home() would
      * photograph a screen the next call was about to delete. */
     if (screen) {
-        if (!strcmp(screen, "wifi")) {
-            ui_wifi_show();
-        } else {
-            fprintf(stderr, "no screen '%s': wifi\n", screen);
+        if (!screen_show(screen)) {
+            fprintf(stderr, "no screen '%s': boot or wifi\n", screen);
             return 3;
         }
         /* Long enough for the screens that ask the radio something - the

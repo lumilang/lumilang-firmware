@@ -10,10 +10,13 @@
 #include <stdint.h>
 
 #include "panel.h"
+#include "power_state.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
 /* Early in app_main, once NVS and the configuration are readable: why the panel woke, its record and its config. */
 void power_boot(const panel_config_t *config);
+/* How power_boot() classed this start: a timer or key wake from deep sleep, or anything else (POWER_WAKE_FIRST). */
+power_wake_t power_boot_wake(void);
 /* Once per pass of the LVGL task. Sleeps (does not return) when the leases allow and the work is done. */
 void power_service(bool network_ready);
 /* The press that woke the panel from sleep is the first one seen at boot and does nothing (UI-13). */
@@ -63,6 +66,7 @@ void core_rev_note(uint32_t revision, uint64_t document, uint64_t state);
 void core_rev_skip(void);
 #else
 static inline void power_boot(const panel_config_t *config) { (void) config; }
+static inline power_wake_t power_boot_wake(void) { return POWER_WAKE_FIRST; }
 static inline void power_service(bool network_ready) { (void) network_ready; }
 static inline bool power_wake_key_consumed(void) { return false; }
 static inline void power_link_event(int event) { (void) event; }

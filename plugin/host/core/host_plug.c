@@ -269,6 +269,21 @@ static char *parsed_text(void)
     return t;
 }
 
+static char *host_builtin(const char *name);
+
+/* The text a view stands for when it is not the text itself: a tree read as it arrived, or the boot screen's file. */
+static char *view_text(const char *doc)
+{
+    if (doc == plug_view_doc) return parsed_text();
+    return doc == plug_view_boot ? host_builtin("boot") : NULL;   /* @req UI-210 */
+}
+
+/* Whether `doc` put something up: text, or a stand-in whose text `parsed` holds. */
+static bool view_drawn(const char *doc, const char *parsed)
+{
+    return parsed || (doc && doc != plug_view_keep && doc != plug_view_doc && doc != plug_view_boot);
+}
+
 static void record_render(const plug_entry_t *app, const char *state_json)
 {
     record_state(app, state_json);
@@ -283,8 +298,8 @@ static void record_render(const plug_entry_t *app, const char *state_json)
         return;
     }
     const char *doc = (app && app->api->view) ? app->api->view() : NULL;
-    char *parsed = doc == plug_view_doc ? parsed_text() : NULL;
-    if (doc && doc != plug_view_keep && (doc != plug_view_doc || parsed) && !refused) {
+    char *parsed = view_text(doc);
+    if (view_drawn(doc, parsed) && !refused) {
         s_glass_app = app;
         s_seen_at = (s_seen_at + 1) % SEEN_KEPT;
         free(s_seen_ring[s_seen_at]);
@@ -315,8 +330,9 @@ static char *host_builtin(const char *name)
     char path[512];
     snprintf(path, sizeof path, "%s/%s.lumi.json", HOST_SCREENS_DIR, name);
     FILE *file = fopen(path, "rb");
-    char *text = file ? malloc(16384) : NULL;
-    size_t got = text ? fread(text, 1, 16383, file) : 0;
+    long size = file && !fseek(file, 0, SEEK_END) ? ftell(file) : -1;
+    char *text = size >= 0 && !fseek(file, 0, SEEK_SET) ? malloc((size_t) size + 1) : NULL;
+    size_t got = text ? fread(text, 1, (size_t) size, file) : 0;
     if (file) fclose(file);
     if (text) text[got] = '\0';
     return text;

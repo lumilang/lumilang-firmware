@@ -750,6 +750,10 @@ bool plug_theme(plug_doc_t *msg, char *report, size_t n)
 }
 
 const char plug_view_keep[] = "";
+const char plug_view_boot[] = "";   /* @req UI-210 */
+static bool s_boot_ended;
+void plug_boot_end(void) { s_boot_ended = true; }
+bool plug_boot_ended(void) { return s_boot_ended; }
 static plug_glass_fn s_glass;
 
 void plug_set_glass(plug_glass_fn fn)

@@ -335,6 +335,7 @@ static void draw(const plug_entry_t *app, const char *state_json)
     if (!app || !app->api->view) return;
     lumilang_report_t rep = { 0 };
     const char *doc = app->api->view();
+    if (doc == plug_view_boot) return;   /* @req UI-210: the panel's boot screen stays, and this tier has none */
     esp_err_t err = doc == plug_view_keep ? lumilang_patch_view(state_json, &rep)
                                           : lumilang_render_view(doc, state_json, &rep);
     report_draw(err, &rep);

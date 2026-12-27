@@ -2,7 +2,7 @@
 """The panel's own screen documents (panel/main/screens) as screenpack packs them: each entry, and each plain text C
 reads (the navigation bar's), reads back as its file minified, every `sys.` verb a document emits is a string
 panel/main defines, and the board-settings check's document says what confirm_pattern.c measures for it, the
-navigation bar's height navbar.h's inset and the console's line count net_console.c's. No C literal in panel/main
+navigation bar's height navbar.h's inset, the console's line count net_console.c's and the boot screen reads what ui_boot.c writes. No C literal in panel/main
 holds a document but the fallbacks below.
 
     python3 panel/test/test_builtin_docs.py          run
@@ -111,11 +111,39 @@ def layer_failures(sources):
         yield "sys_console: the strip's max-lines is not net_console.c's LINES"
 
 
+def boot_failures(sources):
+    """The boot screen against the state ui_boot.c writes: each key it writes, the document reads. @req UI-210"""
+    written = re.search(r'snprintf\(state, room, "((?:[^"\\]|\\.)*)"', sources["ui_boot.c"])
+    keys = re.findall(r'\\"(\w+)\\":', written.group(1)) if written else []
+    if sorted(keys) != ["start", "status", "still", "version"]:
+        yield f"boot: ui_boot.c writes {keys}, not status, version, still and start"
+    document = json.loads((MAIN / "screens" / "boot.lumi.json").read_text(encoding="utf-8"))
+    tap = document["root"].get("on", {}).get("tap")
+    handled = re.search(r'#define SETTINGS_VERB "([^"]+)"', sources["ui_boot.c"])
+    if not handled or tap != handled.group(1):
+        yield f"boot: a tap anywhere emits {tap!r}, not the verb ui_boot.c opens settings for"
+    read = set()
+    for value in strings(document):
+        for expression in re.findall(r"\{([^{}]*)\}", value):
+            read.update(re.findall(r"(?<![\w.'])[a-z_]\w*", expression))
+    yield from (f"boot: the document reads no {key}, which ui_boot.c writes" for key in keys if key not in read)
+
+
+def strings(value):
+    """Every string in a document, keys left out."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from strings(item)
+
+
 def failures():
     sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
     yield from entry_failures(sources)
     yield from confirm_failures(sources)
     yield from layer_failures(sources)
+    yield from boot_failures(sources)
     for name, source in sources.items():
         for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
             if literal not in FALLBACKS:

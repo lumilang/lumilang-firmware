@@ -1,4 +1,4 @@
-/* @req PROV-1 */
+/* @req PROV-1 @req UI-210 */
 #include "boot_screen.h"
 
 boot_screen_t boot_screen_choose(bool configured, bool have_credentials)
@@ -7,4 +7,15 @@ boot_screen_t boot_screen_choose(bool configured, bool have_credentials)
         return BOOT_NEEDS_CONFIG;
     }
     return have_credentials ? BOOT_CONNECT : BOOT_OWN_SCREEN;
+}
+
+bool boot_screen_holds(bool network_expected, uint32_t shown_ms, bool network_up, uint32_t network_up_ms)
+{
+    if (!network_expected) return false;
+    return network_up ? network_up_ms < BOOT_SERVER_LIMIT_MS : shown_ms < BOOT_JOIN_LIMIT_MS;
+}
+
+bool boot_screen_on_start(power_wake_t wake)
+{
+    return wake == POWER_WAKE_FIRST;
 }

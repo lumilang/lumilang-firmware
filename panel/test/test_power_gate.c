@@ -46,6 +46,14 @@ static void startup_lease(void)
        "a hold outlives the work, then ends at its length");
 }
 
+static void kept_glass(void)
+{
+    ok(!power_wake_keeps_glass(POWER_WAKE_FIRST, false), "a cold start draws whatever it has");
+    ok(power_wake_keeps_glass(POWER_WAKE_TIMER, false), "a timer wake with no screen loaded keeps the image");
+    ok(power_wake_keeps_glass(POWER_WAKE_KEY, false), "a button wake with no screen loaded keeps the image, past the gate's deadline too");
+    ok(!power_wake_keeps_glass(POWER_WAKE_TIMER, true) && !power_wake_keeps_glass(POWER_WAKE_KEY, true), "a loaded screen is drawn");
+}
+
 static void wake_that_never_settles(void)
 {
     uint32_t start = 0xFFFFFF00u;
@@ -114,6 +122,7 @@ static void keys_and_the_gate(void)
 int main(void)
 {
     startup_lease();
+    kept_glass();
     wake_that_never_settles();
     timer_wake_gate();
     person_and_first_wake_gate();

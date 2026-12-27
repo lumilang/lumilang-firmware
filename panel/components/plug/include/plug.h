@@ -344,6 +344,11 @@ void plug_set_patch(plug_patch_fn fn);
 /* view()'s answer when its document is unchanged and plug_view_on_glass()
  * says the renderer still holds it: the core patches the state instead. */
 extern const char plug_view_keep[];
+/* view()'s answer while the app has nothing to show yet: the panel's boot screen stays up. @req UI-210 */
+extern const char plug_view_boot[];
+/* The boot screen has given way for this boot: from here on view() answers with a view of its own. @req UI-210 */
+void plug_boot_end(void);
+bool plug_boot_ended(void);
 /* Whether the renderer still holds the active app's last rendered document. */
 bool plug_view_on_glass(void);
 typedef bool (*plug_glass_fn)(const plug_entry_t *app);

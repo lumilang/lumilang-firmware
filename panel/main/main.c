@@ -100,6 +100,12 @@ __attribute__((weak)) esp_err_t cap_tcp_up(void);   /* namecheck: ok the capabil
  * store that points it at a different set.
  */
 
+/* A verb of one of the panel's own screens, taken by the screen it belongs to. */
+static bool own_screen_event(const char *verb)
+{
+    return ui_settings_event(verb) || ui_boot_event(verb) || ui_wifi_event(verb) || ui_server_verb(verb, NULL);
+}
+
 /* LumiLang reports an emit; the core hands it to whichever plugin owns the
  * screen. The renderer stays ignorant of plugins and the plugin stays ignorant
  * of the renderer, which is the only reason either can be tested alone. */
@@ -217,7 +223,7 @@ static void on_emit(const char *verb, const char *from)
          * before it is acted on; then the display test's and the sheet's own
          * verbs; then the three navigation verbs, which go where the gestures go. */
         if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || panel_touch_test_event(verb) ||
-            ui_settings_event(verb) || ui_wifi_event(verb) || ui_server_verb(verb, NULL) || panel_gesture_verb(verb)) {
+            own_screen_event(verb) || panel_gesture_verb(verb)) {
             return;
         }
 #if PANEL_HOST_VERBS
@@ -294,7 +300,7 @@ static bool s_last_plug_render_ok = true;
  * own complexity budget rather than lvgl_task()'s already-high one. */
 static bool nothing_drawn_yet(void)
 {
-    return !lumilang_doc_id() && !s_last_plug_render_ok;
+    return (!lumilang_doc_id() || ui_boot_up()) && !s_last_plug_render_ok;
 }
 
 /* What a render or a patch made of the view, for plug_render_result(). */
@@ -382,6 +388,14 @@ static void render(const plug_entry_t *app, const char *state_json)
         return;
     }
     lumilang_report_t rep = { 0 };
+    if (doc == plug_view_boot) {
+        esp_err_t shown = ui_boot_show();   /* @req UI-210 */
+        if (!plug_boot_ended()) {
+            render_result(app, shown, &rep);
+            return;
+        }
+        doc = app->api->view();   /* the boot screen gave way in this very call: the app shows its own view */
+    }
     esp_err_t err = admitted(doc) ? lumilang_render_view(doc, state_json, &rep) : ESP_ERR_NOT_ALLOWED;
     if (err == ESP_OK) {
         s_glass_app = app;
@@ -511,6 +525,19 @@ static __attribute__((noinline)) void bench_first_screen(void)
         first_screen_open();
         notice_if_nothing_drawn();
     }
+}
+#endif
+
+#if !PANEL_SIM
+/* The boot screen lit until the app's view replaces it, or the view that says there is no app. The light comes on after
+ * a first screen, so never over LVGL's unthemed default. @req UI-210 */
+static void board_first_screen(void)
+{
+    ui_boot_show();
+    if (ui_boot_up()) panel_display_backlight(true);
+    if (!first_screen_open()) panel_home();
+    notice_if_nothing_drawn();
+    panel_display_backlight(true);
 }
 #endif
 
@@ -663,6 +690,7 @@ static void lvgl_task(void *arg)
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
     apply_boot_prefs();
 
+    ui_boot_show();   /* @req UI-210 */
     bench_first_screen();
 
     /* On once there is something on the glass. An image with no set still
@@ -701,10 +729,7 @@ static void lvgl_task(void *arg)
     /* Stored credentials or not, the panel opens on its home app: the picker is for Settings to ask for. @req PROV-1 @req UI-213 */
     ESP_LOGI(TAG, "first screen: %s", boot_screen_choose(true, panel_wifi_have_creds()) == BOOT_CONNECT
                                           ? "home app, connecting" : "home app, offline");
-    first_screen_open();
-    notice_if_nothing_drawn();
-    /* After the first screen, so the light never comes on over LVGL's unthemed default. */
-    panel_display_backlight(true);
+    board_first_screen();
 
     panel_gesture_enable(true);
 #endif
@@ -739,6 +764,7 @@ static void lvgl_task(void *arg)
         panel_globals_service();
         ota_screen_service();
         ui_server_service();
+        ui_boot_service();
         power_service(s_net_up || !panel_wifi_have_creds());   /* @req PWR-1: does not return when it sleeps */
 #if PANEL_SIM
         /* 10 ms: a synthesised 120 ms tap must outlive two LVGL input reads; touch boards are already <=10 (UI-3). */

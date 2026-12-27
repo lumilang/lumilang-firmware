@@ -24,6 +24,7 @@
 #include "sdkconfig.h"
 
 #include "ctrl_channel.h"
+#include "lumilang.h"
 #include "power_battery.h"
 #include "power_charge.h"
 #include "panel_globals.h"
@@ -319,6 +320,7 @@ void power_key_activity(void)
 void power_key_answer(bool wake_key)
 {
     if (power_gate_press(&s_gate, wake_key)) s_release = true;
+    if (!wake_key && power_wake_keeps_glass(s_wake, lumilang_doc_id() || ui_settings_visible())) ui_boot_end();   /* a person asks: not a dead glass */
 }
 
 bool power_join_hint(uint8_t access_point[6], uint8_t *channel)
@@ -395,8 +397,8 @@ bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool
         return false;
     }
     if (!s_active) return true;
-    *gathering = s_gate.closed;
-    if (s_gate.closed || s_glass_kept) return false;
+    *gathering = s_gate.closed || power_wake_keeps_glass(s_wake, lumilang_doc_id() || ui_settings_visible());
+    if (*gathering || s_glass_kept) return false;
     *hash = power_frame_hash(frame, bytes);
     bool wanted = power_refresh_choose(&s_record, *hash, false) != POWER_REFRESH_NONE;
     power_draws_begin(&s_draws, *hash, wake_ms(), wanted ? draw_kind() : POWER_REFRESH_NONE);
@@ -410,6 +412,11 @@ void power_frame_drawn(uint32_t hash)
     power_draws_end(&s_draws, wake_ms());
     power_record_drawn(&s_record, draw_kind(), hash);
     s_drawn = true;
+}
+
+power_wake_t power_boot_wake(void)
+{
+    return s_wake;
 }
 
 int core_sleep_kind(void)

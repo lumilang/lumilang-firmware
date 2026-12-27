@@ -855,6 +855,16 @@ static void ask_again(void)
     }
 }
 
+/* Until the first other view this boot, joining the network or reaching the server keeps the panel's boot screen:
+ * nothing there for a person to act on. Live, since the first view comes before a tick. @req UI-210 */
+static bool booting(void)
+{
+    static bool shown_other;
+    cap_mqtt_state_t link = cap_mqtt_state(NULL);
+    shown_other = shown_other || plug_boot_ended() || s_doc || (link != CAP_MQTT_JOINING && link != CAP_MQTT_REACHING);   /* s_doc: it came before the link dropped */
+    return !shown_other;
+}
+
 static const char *view(void)
 {
     take_mail();
@@ -867,6 +877,7 @@ static const char *view(void)
         }
         ask_again();
     }
+    if (booting()) return plug_view_boot;
     if (!s_doc) return s_demo ? demo_view : wait_view;
     /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
     (void) doc_id(s_doc, s_next_id, sizeof(s_next_id));   /* took_doc refused one that does not fit */

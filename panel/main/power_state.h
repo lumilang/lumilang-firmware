@@ -80,6 +80,8 @@ void power_gate_begin(power_gate_t *gate, bool sleeper, power_wake_t wake, bool 
 bool power_gate_step(power_gate_t *gate, bool retained, uint32_t now_ms);
 /* A key went down: it opens the gate at once unless it is the press that woke the panel. True only at the moment it opens. */
 bool power_gate_press(power_gate_t *gate, bool wake_key);
+/* A wake from deep sleep with no screen loaded yet: the blank frame behind an open gate would wipe the kept image. @req UI-210 */
+bool power_wake_keeps_glass(power_wake_t wake, bool screen_up);
 
 uint32_t power_clamp_interval(power_mode_t mode, uint32_t seconds);
 uint32_t power_clamp_every(uint32_t wakes);

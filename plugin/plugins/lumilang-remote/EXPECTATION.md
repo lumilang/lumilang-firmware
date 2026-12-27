@@ -24,6 +24,9 @@ title and the line alone: no icon and no id there.
 | refused | `alert-circle` | Home Assistant refused this panel, or for its certificate: The connection is not trusted | the reason, then how to pair again or reinstall |
 | failed | `alert-circle` | Can't reach Home Assistant | the error, then restart |
 
+From a cold start the panel's boot screen (UI-210) stands in for "Joining Wi-Fi…" and "Connecting to Home Assistant…"
+until it gives way: 15 s without a network, 15 s with one and no answer, or a tap. This page shows from then on.
+
 Nothing on it is a target, except on the two `up` rows: there a "Try the
 demo" key opens a local demo (PLG-106) - a thermostat, a light, an energy
 flow and the panel's clock - under a banner reading "Demo" and the status
