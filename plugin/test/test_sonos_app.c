@@ -70,6 +70,15 @@ static bool frames_until(const char *key, const char *value, bool differs, uint3
     return false;
 }
 
+/* The app writes its keys one by one in no fixed order: the first room is up once each key the Python half judges has left its start value. */
+static bool first_room_shown(void)
+{
+    static const char *const START[][2] = {{"status", "\"Suche …\""}, {"track", "\"Suche Lautsprecher\""}, {"artist", "\"\""}, {"album", "\"\""}, {"vol", "0"}};
+    for (size_t index = 0; index < sizeof START / sizeof START[0]; index++)
+        if (!frames_until(START[index][0], START[index][1], true, 8000)) return false;
+    return true;
+}
+
 /* The step's keys for the Python half, then its "go". */
 static void step(const char *name, bool held)
 {
@@ -168,7 +177,7 @@ int main(int argc, char **argv)
     held_now(&start);
     if (argc != 2 || !app_started(argv[1])) return 3;
 
-    step("found", frames_until("ok", "1", false, 8000) && frames_until("n", "2", false, 8000) && frames_until("status", "\"Suche …\"", true, 8000));
+    step("found", frames_until("ok", "1", false, 8000) && frames_until("n", "2", false, 8000) && first_room_shown());
     char was[CAP_PYTHON_LITERAL_MAX + 1];
     snprintf(was, sizeof was, "%s", literal("play"));
     tap("play", "play", !strcmp(was, "1") ? "0" : "1");
@@ -180,7 +189,7 @@ int main(int argc, char **argv)
     step("volume", frames_until("vol", "40", false, 4000));
     tap("room", "sel", "2");
     step("room", frames_until("vol", "23", false, 4000) && frames_until("switching", "0", false, 4000));   /* Testzimmer's own */
-    bool offline = frames_until("ok", "0", false, 8000) && cap_python_running();
+    bool offline = frames_until("ok", "0", false, 8000) && frames_until("status", "\"Offline\"", false, 8000) && cap_python_running();
     tap("next", NULL, NULL);   /* no speaker answers: the app prints that the tap was refused */
     step("offline", offline);
     step("back", frames_until("ok", "1", false, 20000) && cap_python_running());
