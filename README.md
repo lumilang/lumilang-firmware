@@ -15,8 +15,8 @@
 
 <p align="center">
   <a href="https://lumilang.ai/gallery/#controls"><img src="https://raw.githubusercontent.com/lumilang/.github/main/profile/images/screens/controls-day.webp" width="32%" alt="A living room's controls: the ceiling light, a floor lamp, blinds, a fan, a television and two scenes"></a>
-  <a href="https://lumilang.ai/gallery/#aquarium"><img src="https://raw.githubusercontent.com/lumilang/.github/main/profile/images/screens/aquarium.webp" width="32%" alt="An aquarium with five orange fish at 24.6 degrees, with oxygen and pH beside them"></a>
-  <a href="https://lumilang.ai/gallery/#camper"><img src="https://raw.githubusercontent.com/lumilang/.github/main/profile/images/screens/camper.webp" width="32%" alt="A camper van cut open by a lake, with its battery, its water and its warmth"></a>
+  <a href="https://lumilang.ai/gallery/#washer"><img src="https://raw.githubusercontent.com/lumilang/.github/main/profile/images/screens/washer.webp" width="32%" alt="A washing machine in the dark theme, ready to start a cotton wash"></a>
+  <a href="https://lumilang.ai/gallery/#espresso"><img src="https://raw.githubusercontent.com/lumilang/.github/main/profile/images/screens/espresso.webp" width="32%" alt="An espresso machine cut open, its boiler at 93 degrees"></a>
 </p>
 
 <p align="center"><sub>Real renders by the LumiLang engine. Tap one to try it in your browser.</sub></p>
