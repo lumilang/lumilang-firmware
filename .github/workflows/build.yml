@@ -39,8 +39,8 @@ env:
   PANEL_STORE_ORIGIN: ${{ vars.PANEL_STORE_ORIGIN || 'https://lumilang.ai/store/' }}
   PANEL_FIRMWARE_ORIGIN: ${{ vars.PANEL_FIRMWARE_ORIGIN || 'https://lumilang.ai/install/' }}
   PANEL_SET: launcher plugin-manager calculator clock-faces mqtt-link lumilang-remote example-browser local-edit
-  # @req CI-12 - what this run changes: a PR's base, a dispatch's `base` input, else this commit on a scheduled run (it changes nothing, so it samples the examples like a pull request). Empty on a push, or unreadable: every check runs in full, as the push before may be red (CI-60).
-  CI_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || (github.event_name != 'push' && github.sha) || '' }}
+  # @req CI-12 - what this run changes: a PR's base, a dispatch's `base` input, else this commit on a scheduled run (it changes nothing, so it samples the examples like a pull request). Empty on a push, a merge queue run, a dispatch without `base`, or unreadable: every check runs in full, as the push before may be red (CI-60), and the queue and a dispatch run what the push after them runs.
+  CI_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || (github.event_name == 'schedule' && github.sha) || '' }}
   # @req CI-9 - a pull request's base, empty on a push or a scheduled run: `tools/ci_when.py --base "$CI_PR_BASE"` skips a step on a pull request only.
   # base.sha lags the main the merge commit was built on once main moves; ci_when.merged_onto corrects it, a raw diff from either carries main's changes too.
   CI_PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -4765,6 +4765,7 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             pull_request) python3 tools/commitrule.py title || rc=1; python3 tools/commitrule.py commits || rc=1 ;;
             push) [ "$GITHUB_REF" != refs/heads/main ] || python3 tools/commitrule.py push || rc=1 ;;
+            merge_group) python3 tools/commitrule.py queue || rc=1 ;;
           esac
           exit $rc
       - name: Both shards of the OS job passed

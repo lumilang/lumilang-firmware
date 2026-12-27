@@ -12,5 +12,6 @@
           case "$GITHUB_EVENT_NAME" in
             pull_request) python3 tools/commitrule.py title || rc=1; python3 tools/commitrule.py commits || rc=1 ;;
             push) [ "$GITHUB_REF" != refs/heads/main ] || python3 tools/commitrule.py push || rc=1 ;;
+            merge_group) python3 tools/commitrule.py queue || rc=1 ;;
           esac
           exit $rc
