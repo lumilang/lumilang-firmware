@@ -414,8 +414,10 @@ function makeSerial(clock, sim, port, opts) {
   // `chooser.refuse`: the name of the error the port chooser throws (NotFoundError: dismissed or empty; SecurityError: blocked).
   const chooser = {refuse: null, calls: 0};
   const permissions = opts.permission ? {query: async () => ({state: opts.permission})} : undefined;
-  const navigator = opts.noSerial ? {language: opts.lang, clipboard} : {
+  // `userAgent`: a phone's (lumilang-web src/lib/phone.js names the same); absent, the page sees a desktop Chrome.
+  const navigator = opts.noSerial ? {language: opts.lang, clipboard, userAgent: opts.userAgent} : {
     language: opts.lang,
+    userAgent: opts.userAgent,
     clipboard,
     permissions,
     wakeLock: opts.wakeLock,   // @req WEB-113 - absent where a browser has none

@@ -952,6 +952,22 @@ for (const [id, browser, title] of [['browser-without-a-cable', 'no serial', 'Th
   });
 }
 
+journey({
+  id: 'phone-is-turned-away',
+  title: 'The page is opened on a phone',
+  owner: 'opens the page on a phone, whose Chrome may name Web Serial',
+  seen: 'the page says phones and tablets are not supported and a computer with Chrome or Edge is needed; it gives no advice to switch browsers and nothing to copy',
+  world: {browser: 'phone'},
+  ends: {page: ['page.phone.head'], holds: async here => {
+    const offered = await here.rig.page.evaluate(() => ({copy: !!document.getElementById('copyAddress'), text: document.getElementById('banner').textContent}));
+    return offered.copy || /open this page|öffne diese Seite|This browser|Dieser Browser/.test(offered.text) ? `the phone is offered the address or told to switch browsers: "${offered.text}"` : '';
+  }},
+  walk: async here => {
+    await here.rig.open();
+    if (!(await here.rig.page.waitForFunction(() => /Phones and tablets|Handys und Tablets/.test((document.getElementById('banner') || {}).textContent || ''), {timeout: 15000}).then(() => true, () => false))) throw new Fail('the page does not say that phones are not supported');
+  },
+});
+
 // The panel's own check, on the card that stands while it waits for the taps.
 const openMore = async here => {
   if (!(await here.rig.waitFor('#fpNothing', 60000))) throw new Fail('the page shows no card for the panel\u2019s own check');

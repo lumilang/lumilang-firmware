@@ -5,15 +5,15 @@
    "{page.title}": "always",
    "link English -> ?lang=en": "always",
    "link Deutsch -> ?lang=de": "always",
+   "{page.browser.head} {page.browser.firefox} {page.browser.switch}": "always",
+   "button copyAddress: {page.browser.copy}": "always",
+   "button cardBack: {cards.back}": "always",
+   "{page.browser.copied}": "always",
    "The 11 board files (0 still to be identified)": "sometimes",
    "field pickFilter [search]: \"\"": "sometimes",
    "field chipFilter [select-one]: \"\"": "sometimes",
    "field sizeFilter [select-one]: \"\"": "sometimes",
-   "button touchChip: {page.facts.touch}": "sometimes",
-   "{page.browser.head} {page.browser.firefox}": "always",
-   "button copyAddress: {page.browser.copy}": "always",
-   "button cardBack: {cards.back}": "always",
-   "{page.browser.copied}": "always"
+   "button touchChip: {page.facts.touch}": "sometimes"
   },
   "en": {
    "{page.mine}": "sometimes",

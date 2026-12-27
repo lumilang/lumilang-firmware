@@ -102,7 +102,7 @@ module.exports = async function stringScenarios({check, scenario}) {
 
   await scenario('in German, the card for a browser without Web Serial and the fleet table hold no English sentence (WEB-49)', async function germanCards() {
     const page = await loadSettled({probe: {mode: 'silent'}, noSerial: true, lang: 'de'}), banner = page.$('banner').innerHTML;   // namecheck: ok the harness's option name
-    check(banner.includes('Diese Seite braucht Chrome oder Edge') && banner.includes('Adresse dieser Seite kopieren') && !/This page|Copy this/.test(banner), banner);
+    check(banner.includes('Die Installation funktioniert in Chrome und Edge') && banner.includes('Bitte öffne diese Seite in Chrome oder Edge') && banner.includes('Adresse dieser Seite kopieren') && !/Installing works|Please open|Copy this/.test(banner), banner);
     check(page.$('fleetBody').innerHTML.includes('Noch nichts.') && !/Nothing yet/.test(page.$('fleetBody').innerHTML), page.$('fleetBody').innerHTML);
   });
 };

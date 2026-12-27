@@ -1476,8 +1476,12 @@
   "Firefox erreicht den USB-Port, kann das Schreiben auf das Board aber noch nicht starten."
  ],
  "page.browser.head": [
-  "This page needs Chrome or Edge on a computer.",
-  "Diese Seite braucht Chrome oder Edge auf einem Computer."
+  "Installing works in Chrome and Edge on a computer.",
+  "Die Installation funktioniert in Chrome und Edge auf einem Computer."
+ ],
+ "page.browser.switch": [
+  "Please open this page in Chrome or Edge.",
+  "Bitte öffne diese Seite in Chrome oder Edge."
  ],
  "page.browser.text": [
   "This browser cannot talk to a USB port.",
@@ -1782,6 +1786,14 @@
  "page.panel.waiting": [
   "Waiting for your panel to start",
   "Warte, bis dein Panel startet"
+ ],
+ "page.phone.head": [
+  "Phones and tablets are not supported.",
+  "Handys und Tablets werden nicht unterstützt."
+ ],
+ "page.phone.text": [
+  "Installing needs a computer with Chrome or Edge and a USB cable to the board.",
+  "Zum Installieren brauchst du einen Computer mit Chrome oder Edge und ein USB-Kabel zum Board."
  ],
  "page.plug.done": [
   "I plugged it in",

@@ -5,7 +5,7 @@
    "{page.title}": "always",
    "link English -> ?lang=en": "always",
    "link Deutsch -> ?lang=de": "always",
-   "{page.browser.head} {page.browser.text}": "always",
+   "{page.browser.head} {page.browser.text} {page.browser.switch}": "always",
    "button copyAddress: {page.browser.copy}": "always",
    "button cardBack: {cards.back}": "always",
    "{page.browser.copied}": "always"

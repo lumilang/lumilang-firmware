@@ -144,6 +144,8 @@ async function world({listedWith = '', work, touch = true, chip = 'ESP32-S3', bo
   await rig.page.evaluateOnNewDocument(WATCHING);
   if (language) await rig.page.evaluateOnNewDocument(said => Object.defineProperty(navigator, 'language', {get: () => said}), language);
   if (browser === 'firefox') await rig.page.setUserAgent('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0');
+  // Android's Chrome: it may name Web Serial, and the page still turns it away as a phone.
+  if (browser === 'phone') await rig.page.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36');
   if (browser === 'no serial') await rig.page.evaluateOnNewDocument(() => { delete navigator.serial; delete Navigator.prototype.serial; });
   if (width) await rig.page.setViewport({width, height: 800});
   const {Owner} = require('../owner_flows/owner');

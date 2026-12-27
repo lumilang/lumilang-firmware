@@ -17,7 +17,7 @@
 'use strict';
 
 const {CLAIMS, SUCCESS, KEPT, REVERTED} = require('./claims');
-const DONE_HERE = [...SUCCESS, 'confirm.skipped', 'contrib.sent', 'page.browser.copied'];   // after the last, the way on is another browser
+const DONE_HERE = [...SUCCESS, 'confirm.skipped', 'contrib.sent', 'page.browser.copied', 'page.phone.head'];   // after the last two, the way on is another browser or a computer
 const {find, says, quoted} = require('./texts');
 const {recordFaults, evidenceOf} = require('./record');
 
