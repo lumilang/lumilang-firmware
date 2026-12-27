@@ -1,0 +1,8 @@
+{ "lumilang": 1, "id": "w_stairs",
+  "classes": { "step": { "height": "4mm", "background-color": "surface-2", "while": [ { "state": "checked", "background-color": "accent", "duration": 0 } ] } },
+  "root": { "type": "col", "width": "fill", "height": "fill", "align": "start", "gap": 0, "background-color": "bg",
+    "children": [
+      { "type": "box", "class": "step", "checked": "{on}", "width": "8mm" },
+      { "type": "box", "class": "step", "checked": "{on}", "width": "16mm" },
+      { "type": "row", "width": "fill", "height": "4mm", "justify": "end", "children": [ { "type": "box", "class": "step", "checked": "{on}", "width": "16mm" } ] },
+      { "type": "box", "class": "step", "checked": "{on}", "width": "12mm" } ] } }

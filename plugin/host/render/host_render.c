@@ -85,6 +85,11 @@ static int s_fb;   /* --fb: an RGBA panel */
 
 /* --fb's dirty rectangle: the union of what was flushed since lumilang_frame() cleared it. @req HA-1 */
 static lv_area_t s_dirty = { 0, 0, -1, -1 };
+#ifdef __WASMSIM__
+static void ctx_flushed(const lv_area_t *area, int32_t x2);
+#else
+#define ctx_flushed(area, x2) ((void) 0)
+#endif
 
 /* The panel as RGB (--png, --raw) or as RGBA, a canvas ImageData's own layout (--fb). */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
@@ -99,6 +104,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
     int32_t x2 = LV_MIN(area->x2, s_w - 1);   /* an I1 area ends on a whole byte */
     s_dirty.x2 = none ? x2 : LV_MAX(s_dirty.x2, x2);
     s_dirty.y2 = none ? area->y2 : LV_MAX(s_dirty.y2, area->y2);
+    ctx_flushed(area, x2);
     lv_display_flush_ready(disp);
 }
 
@@ -2266,6 +2272,45 @@ static g_ctx_t *g_ctx;
 static int g_ctx_cur, g_ctx_cap;
 static uint8_t *g_fb, *g_band[2];
 static size_t g_fb_cap, g_band_cap;
+static bool g_by_areas;   /* the host copies lumilang_fb_areas(), so what lies between them may be another context's */
+static int32_t *g_area;
+static int g_areas, g_area_cap;
+
+/* What was flushed since lumilang_frame() began, {x, y, w, h} each; the bands of one area are one. @req WEB-23 */
+static void ctx_flushed(const lv_area_t *area, int32_t x2)
+{
+    if (!g_by_areas) return;
+    int32_t w = x2 - area->x1 + 1, h = area->y2 - area->y1 + 1;
+    int32_t *last = g_areas ? &g_area[4 * (g_areas - 1)] : NULL;
+    if (last && last[0] == area->x1 && last[2] == w && last[1] + last[3] == area->y1) {
+        last[3] += h;
+        return;
+    }
+    if (g_areas == g_area_cap) {
+        int cap = g_area_cap ? 2 * g_area_cap : 32;
+        int32_t *n = realloc(g_area, (size_t) cap * 4 * sizeof(*n));
+        if (!n) abort();   /* an area the host never hears of is a wrong picture */
+        g_area = n;
+        g_area_cap = cap;
+    }
+    int32_t *a = &g_area[4 * g_areas++];
+    a[0] = area->x1; a[1] = area->y1; a[2] = w; a[3] = h;
+}
+
+/* The areas the last frame drew; how many is lumilang_fb_area_count(). The first call, before any frame, turns them on:
+ * from then on only they hold the frame, not lumilang_fb_dirty()'s rectangle around them. */
+__attribute__((export_name("lumilang_fb_areas")))
+int32_t *lumilang_fb_areas(void)
+{
+    g_by_areas = true;
+    return g_area;
+}
+
+__attribute__((export_name("lumilang_fb_area_count")))
+int lumilang_fb_area_count(void)
+{
+    return g_areas;
+}
 
 static int g_grow(uint8_t **p, size_t *cap, size_t need)
 {
@@ -2309,12 +2354,12 @@ static int ctx_on(void)
     return g_ctx != NULL;
 }
 
-/* g_fb and the bands hold other contexts' pixels, which a frame of several areas, or of a second flush, leaves in its dirty rectangle: it draws the screen. */
+/* For a host that copies the dirty rectangle: g_fb and the bands hold other contexts' pixels, which a frame of several areas, or of a second flush, leaves in its dirty rectangle: it draws the screen. */
 static void ctx_one_area(lv_event_t *e)
 {
     lv_display_t *d = lv_event_get_target(e);
     lv_area_t *a = lv_event_get_invalidated_area(e);
-    if (d->rendering_in_progress || (!d->inv_p && s_dirty.x1 > s_dirty.x2)) return;
+    if (g_by_areas || d->rendering_in_progress || (!d->inv_p && s_dirty.x1 > s_dirty.x2)) return;
     *a = (lv_area_t) { 0, 0, lv_display_get_horizontal_resolution(d) - 1, lv_display_get_vertical_resolution(d) - 1 };
 }
 
@@ -2325,9 +2370,17 @@ static void ctx_display(lv_display_t *d)
 
 static void ctx_frame(int resume)
 {
+    g_areas = 0;
     if (!g_ctx) return;
     if (!resume) ctx_pool();   /* lv_mem_monitor() walks every block: not on a resumed frame */
     if (s_disp) ctx_surfaces((size_t) s_w * s_h * (s_fb ? 4 : 3), 0);
+}
+
+/* The next frame draws all of the current context's screen: its canvas lost its picture. */
+__attribute__((export_name("lumilang_ctx_redraw")))
+void lumilang_ctx_redraw(void)
+{
+    if (s_disp) lv_inv_area(s_disp, &(lv_area_t) { 0, 0, s_w - 1, s_h - 1 });
 }
 
 /* Make context `id` current, creating it empty on first use: 1 new, 0 switched, <0 refused. */

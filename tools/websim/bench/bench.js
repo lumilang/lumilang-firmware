@@ -92,7 +92,7 @@ try {
             }
         };
     } else if (ARCH === "B") {
-        // B: one instance, a context per widget (B1 with &noctx: no render.ctx.json, so shared in turn, cold)
+        // B: one instance, a context per widget (B1 with &noctx: a module without contexts, so shared in turn, cold)
         const url = q.has("noctx") ? new URL("../render-noctx.wasm", import.meta.url).href : WASM;
         const painted = new Set();
         let lastFrame = performance.now();
@@ -122,7 +122,7 @@ try {
         const { LumiLangRuntime } = await import("../lumilang-widget.js");
         const rt = LumiLangRuntime.get(url, ENV);
         R.wasm_bytes = rt.inst?.exports.memory.buffer.byteLength ?? 0;
-        R.contexts = rt.next - 1;
+        R.contexts = rt.contexts ? rt.contexts.next - 1 : 0;
         const gauges = els.filter((_, i) => specs[i].kind === "gauge").slice(0, ANIM);
         // one resumed frame per gauge, as A draws them: the runtime's own queue is not timed here
         animate = (f) => { for (const g of gauges) { g.state = `{"v":${(f * 3) % 100}}`; rt.queue.delete(g); rt.draw(g); } };

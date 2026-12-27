@@ -15,15 +15,15 @@ const opt = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 
 const flag = (k) => process.argv.includes(`--${k}`);
 const ARCHS = opt("arch", "A,B,C").split(","), NS = opt("n", "0,1,10,50,100,200,500").split(",").map(Number);
 const CPU = Number(opt("cpu", 1)), HEAP = opt("js-heap-mb", null), [VW, VH] = opt("viewport", "1280x900").split("x").map(Number);
-const SIM = resolve(opt("sim", join(ROOT, "build", "sim")));   // mkwebsim's output: render.wasm, render.ctx.json
+const SIM = resolve(opt("sim", join(ROOT, "build", "sim")));   // mkwebsim's output: render.wasm
 if (!existsSync(join(SIM, "render.wasm"))) {
     console.error(`bench: no ${SIM}/render.wasm\n  python3 tools/websim/mkwebsim.py --no-build tools/websim/build/sim`);
     process.exit(2);
 }
-// &noctx draws through the same module under a name with no render.ctx.json beside it
+// &noctx draws through the same module with its section lumilang.contexts under another name, so contexts.js finds none
+const NOCTX = "/render-noctx.wasm", unnamed = (module) => { module.write("-", module.lastIndexOf("lumilang.contexts")); return module; };
 const LR = resolve(ROOT, "..", "..", "lumilang", "examples", "living_room");
-const ALIAS = { "/render.wasm": join(SIM, "render.wasm"), "/render.ctx.json": join(SIM, "render.ctx.json"),
-    "/render-noctx.wasm": join(SIM, "render.wasm"),
+const ALIAS = { "/render.wasm": join(SIM, "render.wasm"), [NOCTX]: join(SIM, "render.wasm"),
     "/bench/docs/living_room.lumi.json": join(LR, "living_room.lumi.json"),
     "/bench/docs/living_room.state.json": join(LR, "living_room.state.json") };
 
@@ -35,7 +35,7 @@ const server = createServer((req, res) => {
     // cross-origin isolated, so measureUserAgentSpecificMemory() answers
     res.writeHead(200, { "content-type": TYPES[extname(p)] || "application/octet-stream",
         "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" });
-    res.end(readFileSync(p));
+    res.end(path === NOCTX ? unnamed(readFileSync(p)) : readFileSync(p));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}/bench/${opt("page", "index.html")}`;

@@ -23,9 +23,14 @@ else - no server, no worker on the other end, no npm. It contains:
                    project ships is ever anything but 16) - docs/'s own
                    colour-depth comparison toggle, never the module any
                    fidelity claim above rests on. `--no-ref32` skips it.
+                   Each published module but the metered and the debug one carries the
+                   statics a context of it owns as its section lumilang.contexts,
+                   which contexts.js reads: no other module's table can meet it.
+    contexts.js    many live documents in one instance: the one place that switches
+                   between them (WEB-23).
     wasi.js        the fifteen WASI calls that module imports, implemented
                    against a Map of Uint8Arrays. See its header.
-    render.ctx.json  the statics a context of render.wasm owns (WEB-23).
+    render.ctx.json  render.wasm's lumilang.contexts as a file of its own, for a page that still reads that.
     lumilang-widget.js  <lumilang-widget>: any number of documents on a page through
                    one instance of render.wasm; widget.html shows a few.
     sim.js         the page: pick a document, pick a panel, run the module,
@@ -177,6 +182,19 @@ def build_meter(dest):
     return len(data)
 
 
+def with_contexts(module, table):
+    """MODULE's bytes with TABLE, its build's ctx.json, as the custom section contexts.js reads. @req WEB-23"""
+    def leb(n):
+        out = bytearray()
+        while n > 0x7f:
+            out.append(n & 0x7f | 0x80)
+            n >>= 7
+        return bytes(out) + bytes([n])
+    name = b"lumilang.contexts"
+    body = leb(len(name)) + name + json.dumps(json.loads(table)["blocks"], separators=(",", ":")).encode()
+    return module + b"\0" + leb(len(body)) + body
+
+
 def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=False, frame_list=False):
     """The real module, or - with `depth` - the full-colour-depth reference
     twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
@@ -198,9 +216,14 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=Fals
     if strip.exists():
         with wasmsim.SLOTS:
             subprocess.run([str(strip), "-o", str(out), str(src)], check=True)
-        return out
-    print("no llvm-strip here; publishing the unstripped module", file=sys.stderr)
-    return src
+    else:
+        print("no llvm-strip here; publishing the unstripped module", file=sys.stderr)
+        shutil.copy2(src, out)
+    # Last, because stripping drops custom sections and keeps the data segment where the map put it.
+    table = wasmsim.BUILD / f"render{suffix}.ctx.json"
+    if table.exists():
+        out.write_bytes(with_contexts(out.read_bytes(), table.read_text()))
+    return out
 
 
 # What the virtual panel ships, and what render.wasm links besides the theme's fonts.
@@ -340,7 +363,6 @@ def main():
         built = {name: pool.submit(build_wasm, rebuild=True, **flags) for name, flags in variants.items()}
     shutil.copy2(built["py"].result(), out / "render.wasm")
     import wasmsim
-    # Stripping keeps the data segment where the map put it, so the unstripped module's table holds. @req WEB-23
     shutil.copy2(wasmsim.BUILD / "render-py.ctx.json", out / "render.ctx.json")
     # Not in BUNDLE. A failure stops the publish. @req WEB-20
     two_x_bytes = place_two_x(built.get("2x"), out)
@@ -350,7 +372,7 @@ def main():
     debug = out.parent / f"{out.name}-debug"
     debug.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built["debug"].result(), debug / "render-debug.wasm")
-    for name in ("index.html", "sim.js", "theme_ui.js", "wasi.js", "lumilang-widget.js", "widget.html"):
+    for name in ("index.html", "sim.js", "theme_ui.js", "wasi.js", "contexts.js", "lumilang-widget.js", "widget.html"):
         shutil.copy2(HERE / name, out / name)
     (out / "lumilang-theme").mkdir(exist_ok=True)
     for name in ("theme.js", "data.js"):   # @lumilang/theme, as a page imports it: no npm (UI-46)

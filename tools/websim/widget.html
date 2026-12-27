@@ -16,14 +16,14 @@ import "./lumilang-widget.js";
 
 const button = { lumilang: 1, id: "button", root: { type: "col", width: "fill", height: "fill", padding: "1mm", justify: "center",
   children: [{ type: "button", id: "go", width: "fill", height: "fill", on: { tap: "toggle" },
-    text: { expr: "on == 1", then: "On", else: "Off" } }] } };
+    text: "{on == 1 ? 'On' : 'Off'}" }] } };
 const tile = (name) => ({ lumilang: 1, id: "tile", root: { type: "col", width: "fill", height: "fill", padding: "2mm", gap: "1mm",
-  style: { background-color: "surface-1", border-radius: "2mm" },
+  style: { "background-color": "surface-1", "border-radius": "2mm" },
   children: [{ type: "label", id: "name", style: { font: "label", color: "muted" }, text: name },
     { type: "label", id: "val", style: { font: "title", color: "accent" }, text: { $: "t", min: 0, max: 40, step: 0.1 } }] } });
 const gauge = { lumilang: 1, id: "gauge", root: { type: "box", width: "fill", height: "fill", padding: "1mm",
   children: [{ type: "arc", id: "ring", width: "fill", height: "fill", value: { $: "v", min: 0, max: 100 },
-    style: { arc-width: "2mm", arc-color: "accent", track-color: "surface-3", from: 135, to: 45, arc-knob: false } }] } };
+    style: { "arc-width": "2mm", "arc-color": "accent", "track-color": "surface-3", from: 135, to: 45, "arc-knob": false } }] } };
 
 const grid = document.getElementById("grid"), log = document.getElementById("log");
 const all = [];
