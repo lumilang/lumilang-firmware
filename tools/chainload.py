@@ -119,7 +119,8 @@ def cmd_build(a):
     frags = ["sdkconfig.defaults"] + (["sdkconfig.qemu"] if a.qemu else []) \
         + ([str(ROOT / "panel" / "sdkconfig.signed")] if key else [])
     app = out / "chainload.bin"
-    app.unlink(missing_ok=True)   # signing appends: a loader an earlier call signed here would carry two signature blocks
+    for stale in (app, out / ".bin_timestamp"):   # signing appends, and only a missing stamp makes IDF write the bin again
+        stale.unlink(missing_ok=True)
     idf(f'idf.py -C "{LOADER}" -B "{out}" -DSDKCONFIG="{out}/sdkconfig" -DIDF_TARGET={a.chip} '
         f'-DSDKCONFIG_DEFAULTS="{";".join(frags)}" build', env)
     if key:
