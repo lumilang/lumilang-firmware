@@ -105,6 +105,7 @@ static const struct { int sda, scl; } I2C_CANDIDATES[] = {
     {31, 32},   /* M5Stack Tab5 - PI4IOE5V6408 x2, then GT911 or ST7123 touch (HW-90) */
     {47, 48},   /* Waveshare ESP32-S3-Touch-LCD-4B (Smart 86 Box) - TCA9554, GT911 */
     /* Common on other cheap panels. */
+    {6, 7},     /* Elecrow CrowPanel 1.28" rotary - CST816D; flash pins on a classic ESP32, refused there */
     {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */
 };
