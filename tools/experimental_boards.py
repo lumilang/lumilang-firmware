@@ -697,7 +697,7 @@ def flash_of(entry):
 
 
 def size_of(entry):
-    """(width, height, citation) of the active area the catalogue states, or None. @req HW-11 @req HW-82"""
+    """(width, height, citation) of the active area the catalogue states, or None."""  # @req HW-11 @req HW-82
     panel = entry.get("panel") or {}
     if not all(isinstance(panel.get(key), (int, float)) for key in ("width_mm", "height_mm")):
         return None

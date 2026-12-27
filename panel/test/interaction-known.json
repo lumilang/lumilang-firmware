@@ -1,1654 +1,1654 @@
 {
  "aquarium-de#glass:x@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:x@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:x@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:x@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:x@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:x@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:y@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:y@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:y@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:y@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:y@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#glass:y@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium-de#t_light@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium-de#t_light@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium-de#t_light@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium-de#t_light@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium-de#t_light@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium-de#t_light@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium-de#t_light@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23"
  },
  "aquarium-de#t_light@round240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23"
  },
  "aquarium-de#t_pump@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached nothing, want 0"
  },
  "aquarium-de#t_pump@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached nothing, want 0"
  },
  "aquarium-de#t_pump@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached nothing, want 0"
  },
  "aquarium-de#t_pump@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached nothing, want 0"
  },
  "aquarium-de#t_pump@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached nothing, want 0"
  },
  "aquarium-de#t_pump@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached nothing, want 0"
  },
  "aquarium#glass:x@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:x@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:x@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:x@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:x@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:x@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:y@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:y@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:y@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:y@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:y@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#glass:y@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "aquarium#t_light@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium#t_light@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium#t_light@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium#t_light@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23; the press also reached tx, ty"
  },
  "aquarium#t_light@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 23"
  },
  "aquarium#t_light@round240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 23"
  },
  "aquarium#t_pump@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached nothing, want 0"
  },
  "aquarium#t_pump@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached nothing, want 0"
  },
  "aquarium#t_pump@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached nothing, want 0"
  },
  "aquarium#t_pump@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached nothing, want 0"
  },
  "arc-native-vs-repeat#native@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "its ring leaves the glass on this board"
  },
  "arc-native-vs-repeat#native@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "arc-native-vs-repeat#turn@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "its ring leaves the glass on this board"
  },
  "arc-native-vs-repeat#turn@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-climate#nmb_num@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-climate#nmb_num@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-climate#nmb_num@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-cover#hca_cap@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-glass-cover#hca_cap@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-glass-cover#hca_cap@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-cover#hcb_cap@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-glass-cover#hcb_cap@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-cover#hcb_cap@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-home-800#gc_num@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-home-800#gl_ct@rect320x240:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 3, want 0"
  },
  "ha_concepts-glass-home-800#gl_ct@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "ha_concepts-glass-home-800#gv_cap@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-home-800#gv_cap@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpa_br@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpa_br@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpa_br@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpb_br@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpb_br@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpb_br@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpc_br@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpc_br@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpc_br@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-capsule#cpc_br@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_br@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_br@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_br@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_br@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_ct@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_ct@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_ct@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twa_ct@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_br@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_br@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_br@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_br@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_ct@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_ct@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_ct@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twb_ct@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_br@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_br@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_br@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_br@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_ct@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_ct@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_ct@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-light-twin#twc_ct@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npa_vol@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npa_vol@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npa_vol@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npb_vol@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npb_vol@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npb_vol@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-glass-nowplaying#npb_vol@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dla_dial@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dla_dial@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dla_dial@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dlb_dial@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dlb_dial@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dlb_dial@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-climate-dial#dlb_dial@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#sha_sh@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#sha_sh@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shb_sh@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shb_sh@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shb_sh@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shc_sh@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shc_sh@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shc_sh@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shc_sh@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shd_sh@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shd_sh@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shd_sh@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-cover#shd_sh@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-home-800#md_dial@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "its ring leaves the glass on this board"
  },
  "ha_concepts-material-home-800#md_dial@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "ha_concepts-material-home-800#mp_vol@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-home-800#mp_vol@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-light-level#lva_lv@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lva_lv@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvb_lv@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvb_lv@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvb_lv@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvc_lv@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvc_lv@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvc_lv@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-level#lvc_lv@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-tone#lta_lv@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-tone#lta_lv@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-tone#ltb_lv@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-tone#ltb_lv@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-tone#ltb_lv@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-light-tone#ltb_lv@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#pla_vol@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#pla_vol@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#pla_vol@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#pla_vol@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#pla_vol@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#pla_vol@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plb_vol@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#plb_vol@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plb_vol@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plb_vol@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#plb_vol@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plb_vol@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plc_vol@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#plc_vol@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plc_vol@rect480x320:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plc_vol@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#plc_vol@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_concepts-material-media#plc_vol@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "ha_controls-de#blind.slider@docs:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls-de#blind.slider@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "ha_controls-de#ceiling.slider@docs:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls-de#ceiling.slider@rect480x320:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls-de#floor.slider@docs:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls-de#floor.slider@rect480x320:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls#blind.slider@docs:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls#blind.slider@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "ha_controls#ceiling.slider@docs:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls#ceiling.slider@rect480x320:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls#floor.slider@docs:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_controls#floor.slider@rect480x320:D2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_widgets_light#desk.slider@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "ha_widgets_light#desk.slider@round240:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "kitchen_garden-de#beans@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#beans@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#beans@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#beans@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#beans@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#beans@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#berries@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#berries@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#berries@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#berries@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#berries@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#berries@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#cloud@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@round466:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#cloud@round466:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden-de#greenhouse@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 100; the press also reached beans_to"
  },
  "kitchen_garden-de#greenhouse@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "kitchen_garden-de#greenhouse@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "kitchen_garden-de#lettuce@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#lettuce@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#lettuce@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#lettuce@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#lettuce@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#lettuce@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#tomatoes@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#tomatoes@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#tomatoes@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#tomatoes@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#tomatoes@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden-de#tomatoes@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#beans@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#beans@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#beans@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#beans@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#beans@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#beans@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#berries@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#berries@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#berries@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#berries@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#berries@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#berries@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#cloud@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@round466:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 1"
  },
  "kitchen_garden#cloud@round466:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 1"
  },
  "kitchen_garden#greenhouse@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 100; the press also reached beans_to"
  },
  "kitchen_garden#greenhouse@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "kitchen_garden#greenhouse@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "kitchen_garden#lettuce@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#lettuce@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#lettuce@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#lettuce@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#lettuce@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#lettuce@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#tomatoes@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#tomatoes@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#tomatoes@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#tomatoes@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#tomatoes@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "kitchen_garden#tomatoes@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "an end lies off the glass on this board"
  },
  "lever_espresso#cup0:y@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup0:y@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 100; the press also reached aside, p1"
  },
  "lever_espresso#cup2:y@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached 100, want 0; the press also reached aside"
  },
  "lever_espresso#cup2:y@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached 100, want 0; the press also reached aside"
  },
  "lever_espresso#cup2:y@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached 100, want 0; the press also reached aside"
  },
  "lever_espresso#cup2:y@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached 100, want 0; the press also reached aside"
  },
  "lever_espresso#cup2:y@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@round240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@round466:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 100; the press also reached aside"
  },
  "lever_espresso#cup2:y@round466:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 100; the press also reached aside"
  },
  "metal-light#vol_knob@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "metal-light#vol_knob@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "metal#vol_knob@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "metal#vol_knob@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "mixer#ch1@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "mixer#ch1@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "mixer#eq_low@round240:R1": {
-  "issue": 67,
+  "issue": 64,
   "detail": "slow toward max: reached nothing, want 12; the press also reached fader"
  },
  "mixer#eq_low@round466:R1": {
-  "issue": 67,
+  "issue": 64,
   "detail": "slow toward max: reached nothing, want 12; the press also reached fader"
  },
  "pages_sheet#ch1@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "pages_sheet#ch1@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "parking_tennis#bay@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "parking_tennis#bay@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "centred off the glass on this board"
  },
  "stove-de#bread_shutter@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@round240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove-de#bread_shutter@round466:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove-de#meat_grip@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove-de#meat_grip@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove-de#meat_grip@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove-de#meat_grip@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove-de#meat_grip@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove-de#meat_grip@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove-de#meat_grip@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3; the press also reached pasta_x, sauce_x"
  },
  "stove-de#meat_handle@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove-de#meat_handle@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove-de#meat_handle@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove-de#meat_handle@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove-de#meat_handle@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove-de#meat_handle@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove-de#meat_handle@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove-de#pasta_grip@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 3"
  },
  "stove-de#pasta_grip@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 3"
  },
  "stove-de#pasta_grip@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 3"
  },
  "stove-de#pasta_grip@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 3"
  },
  "stove-de#pasta_grip@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove-de#sauce_grip@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min missed by 2"
  },
  "stove-de#sauce_grip@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove-de#sauce_grip@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove-de#sauce_grip@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min never committed"
  },
  "stove-de#sauce_grip@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove-de#sauce_grip@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove-de#sauce_grip@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached 2, want 0"
  },
  "stove-de#sauce_handle@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min missed by 2"
  },
  "stove-de#sauce_handle@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove-de#sauce_handle@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove-de#sauce_handle@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min missed by 2"
  },
  "stove-de#sauce_handle@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove-de#sauce_handle@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove-de#sauce_handle@rect800x480:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 3"
  },
  "stove-de#sauce_handle@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3; the press also reached meat_x"
  },
  "stove-de#sauce_handle@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached 2, want 0"
  },
  "stove#bread_shutter@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@rect320x240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@rect320x240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@round240:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@round240:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached nothing, want 20"
  },
  "stove#bread_shutter@round466:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached nothing, want 20"
  },
  "stove#meat_grip@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove#meat_grip@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove#meat_grip@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove#meat_grip@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove#meat_grip@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove#meat_grip@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove#meat_grip@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3; the press also reached pasta_x, sauce_x"
  },
  "stove#meat_handle@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove#meat_handle@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove#meat_handle@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove#meat_handle@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 1"
  },
  "stove#meat_handle@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove#meat_handle@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 1, want 3"
  },
  "stove#meat_handle@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove#pasta_grip@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 3"
  },
  "stove#pasta_grip@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 3"
  },
  "stove#pasta_grip@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 0, want 3"
  },
  "stove#pasta_grip@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 0, want 3"
  },
  "stove#pasta_grip@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
  "stove#sauce_grip@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min missed by 2"
  },
  "stove#sauce_grip@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove#sauce_grip@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove#sauce_grip@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min never committed"
  },
  "stove#sauce_grip@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove#sauce_grip@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove#sauce_grip@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward min: reached 2, want 0"
  },
  "stove#sauce_handle@docs:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min missed by 2"
  },
  "stove#sauce_handle@docs:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove#sauce_handle@docs:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove#sauce_handle@rect480x320:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 1, min missed by 2"
  },
  "stove#sauce_handle@rect480x320:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 2, want 3"
  },
  "stove#sauce_handle@rect480x320:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward max: reached 2, want 3"
  },
  "stove#sauce_handle@rect800x480:D5": {
-  "issue": 114,
+  "issue": 65,
   "detail": "max missed by 2, min missed by 3"
  },
  "stove#sauce_handle@rect800x480:R1": {
-  "issue": 114,
+  "issue": 65,
   "detail": "slow toward max: reached 1, want 3; the press also reached meat_x"
  },
  "stove#sauce_handle@rect800x480:R2": {
-  "issue": 114,
+  "issue": 65,
   "detail": "off the track toward min: reached 2, want 0"
  },
  "thermostat_glass#hand:x@docs:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "no report from lean in 4 scripts"
  },
  "thermostat_glass#hand:x@rect320x240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "no report from lean in 4 scripts"
  },
  "thermostat_glass#hand:x@rect480x320:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "no report from lean in 4 scripts"
  },
  "thermostat_glass#hand:x@rect800x480:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "no report from lean in 4 scripts"
  },
  "thermostat_glass#hand:x@round240:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "no report from lean in 4 scripts"
  },
  "thermostat_glass#hand:x@round466:D7": {
-  "issue": 114,
+  "issue": 65,
   "detail": "no report from lean in 4 scripts"
  },
  "torture_home_full#ol.desk.slider@rect800x480:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "touch_arbitration#blind@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "touch_arbitration#blind@rect320x240:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "touch_arbitration#blind@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "touch_arbitration#blind@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "touch_arbitration#blind@round240:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "touch_arbitration#blind@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "touch_arbitration#hdrag@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "widget_drag_surfaces#level@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "a tap on the max end's last pixel: reached nothing, want 100"
  },
  "widget_drag_surfaces#level@rect320x240:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "a tap on the max end's last pixel: reached nothing, want 100"
  },
  "widget_drag_surfaces#level@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "a tap on the max end's last pixel: reached nothing, want 100"
  },
  "widget_drag_surfaces#level@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "a tap on the max end's last pixel: reached nothing, want 100"
  },
  "widget_drag_surfaces#level@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "widget_drag_surfaces#level@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "widget_drag_surfaces#position:x@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.8764, want 100; the press also reached pad_y"
  },
  "widget_drag_surfaces#position:x@rect320x240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "widget_drag_surfaces#position:x@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.9796, want 100; the press also reached pad_y"
  },
  "widget_drag_surfaces#position:x@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.7342, want 100; the press also reached pad_y"
  },
  "widget_drag_surfaces#position:x@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "widget_drag_surfaces#position:x@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "widget_drag_surfaces#position:y@docs:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.8764, want 100; the press also reached pad_x"
  },
  "widget_drag_surfaces#position:y@rect320x240:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.9899, want 100; the press also reached pad_x"
  },
  "widget_drag_surfaces#position:y@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.9796, want 100; the press also reached pad_x"
  },
  "widget_drag_surfaces#position:y@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "toward max, stopping on the last pixel: reached 98.7342, want 100; the press also reached pad_x"
  },
  "widget_drag_surfaces#position:y@round240:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "widget_drag_surfaces#position:y@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "centred off the glass on this board"
  },
  "widget_drag_surfaces#warmth@round466:D7": {
-  "issue": 67,
+  "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
  "window-blinds#tilt@rect480x320:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "a tap on the max end's last pixel: reached nothing, want 90"
  },
  "window-blinds#tilt@rect800x480:D2": {
-  "issue": 66,
+  "issue": 63,
   "detail": "a tap on the max end's last pixel: reached nothing, want 90"
  }
 }

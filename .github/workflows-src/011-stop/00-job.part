@@ -1,0 +1,48 @@
+  # @req CI-9 - the first red job cancels the whole run, on a pull request and on main: a red run is red either way, and every
+  # build still going after it is spent for nothing. A scheduled or manual run runs every job to the end, so all its reds show.
+  # Only this job may cancel (actions: write); it checks out nothing and runs no code from the tree. A fork's pull request gets a
+  # read-only token: the cancel is refused, this says so, and the run goes on as before.
+  stop:
+    name: the run stops at its first red job
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions: {actions: write, contents: read}
+    steps:
+      - name: Cancel the run when a job ends red (CI-9)
+        timeout-minutes: 145
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
+          SELF: the run stops at its first red job
+        run: |
+          set -uo pipefail
+          while :; do
+            if ! rows=$(gh api "$JOBS" --jq '.jobs[] | select(.name != env.SELF) | "\(.status) \(.conclusion // "-") \(.name)"'); then
+              echo "::warning::the run's jobs could not be read; this run is not stopped early"
+              exit 0
+            fi
+            red=$(printf '%s\n' "$rows" | awk '$1 == "completed" && ($2 == "failure" || $2 == "timed_out")' | head -1)
+            if [ -n "$red" ]; then
+              echo "first red job: ${red#completed * }"
+              if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" > /dev/null; then
+                echo "::error::cancelled the run: ${red#completed * } ended red first (CI-9)"
+                exit 1
+              fi
+              echo "::notice::this token cannot cancel the run (a fork's pull request has a read-only one); it runs on"
+              exit 0
+            fi
+            # A job that needs another is listed only once that one ends: the run is over when every listed job has ended on
+            # three polls in a row with no new one listed.
+            count=$(printf '%s\n' "$rows" | grep -c .)
+            if printf '%s\n' "$rows" | grep -qv '^completed '; then
+              idle=0
+            elif [ "$count" = "${last:-}" ]; then
+              idle=$((${idle:-0} + 1))
+              if [ "$idle" -ge 3 ]; then echo "every job ended, none red"; exit 0; fi
+            else
+              idle=1
+            fi
+            last=$count
+            sleep 30
+          done

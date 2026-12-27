@@ -3,6 +3,8 @@
         if: ${{ always() }}
         run: |
           for result in "${{ needs['os-e2e'].result }}" "${{ needs['os-e2e-web'].result }}"; do
-            [ "$result" = success ] || { echo "::error::a shard of the OS job reported $result"; exit 1; }
+            # a pull request its diff cannot reach skips the shards (CI-9): skipped is their result then, not a failure
+            [ "$result" = success ] || { [ "$result" = skipped ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; } \
+              || { echo "::error::a shard of the OS job reported $result"; exit 1; }
           done
 

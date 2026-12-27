@@ -4,6 +4,9 @@
 
     python3 components/board_audio/test/test_board_audio.py          run every check
     python3 components/board_audio/test/test_board_audio.py record   rewrite golden/*.trace from the code
+    python3 components/board_audio/test/test_board_audio.py --without-reference   no catalogue rows and no mutants, several of which
+                                                                       only those rows catch: the catalogue lives in lumilang-boards,
+                                                                       whose CI runs every check against a pinned firmware
 
 test_board_audio.c: the board rows and their tolerant id lookup, the `a...=` line grammar, the tone, the chime, the TDM pick, the 48 to 16 kHz step.
 test_board_audio_core.c: board_audio.c over a recorded I2C bus, a fake I2S port and a fake amplifier; the ES8388, ES8311 and ES7210 drivers are esp_codec_dev
@@ -32,6 +35,7 @@ import fetchdep  # noqa: E402
 GOLDEN = HERE / "golden"
 SCENARIOS = ("tab5", "es8311", "es8311_es7210")
 REFERENCE = ROOT / "boards/reference/boards"
+WITHOUT_REFERENCE = "--without-reference" in sys.argv[1:]
 SOURCES = ["test/test_board_audio.c", "test/test_board_audio_core.c", "board_audio_config.c", "board_audio_samples.c", "board_audio_privacy.c", "board_audio.c"]
 CODEC_SOURCES = ["esp_codec_dev.c", "esp_codec_dev_vol.c", "esp_codec_dev_if.c", "audio_codec_sw_vol.c", "device/es8388/es8388.c", "device/es8311/es8311.c", "device/es7210/es7210.c"]
 SANITIZER_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
@@ -235,6 +239,8 @@ def row_problems(board, keys):
 def reference_row_problems(program):
     """Every row but the Tab5's is a catalogue board's, and agrees with the audio, expander and I2C facts the catalogue states for it."""
     problems = []
+    if WITHOUT_REFERENCE:
+        return problems
     for line in run([str(program), "rows"]).stdout.splitlines():
         board, _, text = line.partition(" ")
         keys = dict(word.split("=", 1) for word in text.split())
@@ -313,8 +319,10 @@ def main():
         if sys.argv[1:] == ["record"]:
             record(work, library)
             return 0
-        failures = findings(work, library) + check_board_file(work, library) + check_privacy() + check_interrupts() + check_default_images() + check_mutants(work, library)
-    print("\n".join(failures) if failures else f"ok ({len(MUTANTS)} mutants caught)")
+        mutants = [] if WITHOUT_REFERENCE else check_mutants(work, library)
+        failures = findings(work, library) + check_board_file(work, library) + check_privacy() + check_interrupts() + check_default_images() + mutants
+    caught = "no mutants: run without the catalogue" if WITHOUT_REFERENCE else f"{len(MUTANTS)} mutants caught"
+    print("\n".join(failures) if failures else f"ok ({caught})")
     return 1 if failures else 0
 
 

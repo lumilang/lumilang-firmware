@@ -10,7 +10,7 @@
             echo "::notice::CI-9: this PR touches nothing on the wasm path (tools/os-e2e-reads.json) or nothing os-e2e reads, so this shard's real work is skipped; main runs it - it still reports success (issue #384)."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}

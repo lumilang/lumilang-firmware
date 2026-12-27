@@ -36,7 +36,7 @@ Proven by tier 2026-09-03. Host: the version parses three ways
 carry the build. OS tier: `hand-build-holds.yml` follows a channel, fetches
 twice and installs nothing. Emulator: a PLUG_BUILD image boots as
 `0.1.1+39c7a163.4dfa0c7` with `held:false`, and one without boots as `.dev`,
-holding. esp32s3: `mksite.py --inspect` reads set and build back from the
+holding. esp32s3: `imagefacts.py --inspect` reads set and build back from the
 linked image. Not seen on a board: a real image declined over the wire is
 the booting tier. 2026-09-09 (display-fleet#54): a test in `tools/test_store.py`
 composes the same set with two PLUG_BUILD values and asserts two versions and

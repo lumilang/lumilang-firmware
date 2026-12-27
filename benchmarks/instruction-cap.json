@@ -5,38 +5,38 @@
  "set": {
   "file": "benchmarks/ceiling-set.json",
   "tier": "baseline",
-  "id": "ed76349f6546"
+  "id": "82701179dbfd"
  },
- "frozen_at": "8a2c2c4bd72e764468efae33adfeb1a741f35a7c",
- "frozen_on": "2026-11-20",
- "reason": "the ruling of 2026-11-20: every ceiling is main's level plus 0.5 % room, and all metrics are expected to improve",
+ "frozen_at": "70623ee391dd782be1ccaa6ea425399f38a5f647",
+ "frozen_on": "2026-12-27",
+ "reason": "re-frozen on the thirteen example documents after the room fixture left the public tree (the owner's go, 2026-12-27); figures from CI run 52129899781 [wasm32, GitHub-hosted]",
  "not_capped": {},
- "note": "a cap is floor(level x 1.005); only the owner changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. A changed set is frozen once again, never read as a regression",
+ "note": "a cap is floor(level x 1.005); only the owner's written yes changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. A changed set is frozen once again, never read as a regression",
  "rows": {
   "parse": {
    "unit": "wasm32 instructions",
-   "main": 98041370,
-   "cap": 98531576
+   "main": 85577528,
+   "cap": 86005415
   },
   "build": {
    "unit": "wasm32 instructions",
-   "main": 142335826,
-   "cap": 143047505
+   "main": 126683546,
+   "cap": 127316963
   },
   "draw": {
    "unit": "wasm32 instructions",
-   "main": 158191475,
-   "cap": 158982432
+   "main": 111327021,
+   "cap": 111883656
   },
   "patch": {
    "unit": "wasm32 instructions",
-   "main": 10216843,
-   "cap": 10267927
+   "main": 7245653,
+   "cap": 7281881
   },
   "settle": {
    "unit": "wasm32 instructions",
-   "main": 222214480,
-   "cap": 223325552
+   "main": 198238236,
+   "cap": 199229427
   }
  },
  "exceptions": []

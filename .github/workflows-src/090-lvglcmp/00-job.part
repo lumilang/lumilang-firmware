@@ -48,5 +48,6 @@
     # the "Should this job do real work" step, as on probe (#384). on a pull request it starts only once probe logic
     # and board data and lumilang documents passed; a push, the schedule and dispatch run it whatever they report.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_lvglcmp != 'false') }}
     steps:
