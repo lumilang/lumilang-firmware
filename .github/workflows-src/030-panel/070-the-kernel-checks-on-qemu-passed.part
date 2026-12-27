@@ -13,4 +13,6 @@
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           python3 tools/ci_stop.py await "panel kernels on QEMU: frames"
-          python3 tools/ci_stop.py await "panel kernels on QEMU: costs"
+          if [ "${{ github.event_name }}" != pull_request ] || [ "${{ needs.changes.outputs.run_kernel_costs }}" != false ]; then
+            python3 tools/ci_stop.py await "panel kernels on QEMU: costs"
+          fi

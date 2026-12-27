@@ -5,7 +5,8 @@
     timeout-minutes: 70
     # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_os_e2e_web != 'false') }}
     permissions: {contents: read, actions: read, issues: read}   # issues: CI-44 fails on a closed issue's known failure
     # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
     defaults:

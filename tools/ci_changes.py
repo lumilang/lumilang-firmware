@@ -133,7 +133,7 @@ LEG_FLAGS = {"esp32p4": "build_p4", "esp32c3-4mb": "build_esp32c3_4mb", "esp32s3
 FIRMWARE = frozenset({"panel", "os_e2e", "lvglcmp"})
 SUBMODULE_READERS = FIRMWARE | {"probe"}   # the jobs that run .github/actions/submodules
 OUTPUTS = tuple("run_" + job for job in JOBS) + ("upload_probe", "upload_firmware", "build_p4", "build_epd", "build_esp32c3_4mb", "build_esp32s3_4mb", "build_esp32_4mb",
-                                                 "build_experimental", WEB_FLAG, KERNELS_FLAG)
+                                                 "build_experimental", WEB_FLAG, KERNELS_FLAG, "run_kernel_costs")
 # @req CAP-7 @req CAP-8 @req CAP-9 @req CAP-14 - a baseline edited is checked against every image it names, so each one builds.
 BUDGET_PATHS = ("benchmarks/image-budget.json", "tools/imagebudget.py", "benchmarks/lvgl-usage.json", "tools/lvglcensus.py",
                 "benchmarks/lumilang-usage.json", "tools/lumilangcensus.py", "benchmarks/firmware-usage.json", "tools/firmwarecensus.py",
@@ -551,13 +551,16 @@ def _ci_when_paths(run):
 
 
 @functools.lru_cache(maxsize=None)
-def panel_step_paths(repository=None, of=PANEL_JOBS):
-    """Every path a step of the jobs `of` (the panel jobs) names to tools/ci_when.py, as a tuple; None when build.yml cannot be read."""
+def panel_step_paths(repository=None, of=PANEL_JOBS, part=None):
+    """Every path a step of the jobs `of` (the panel jobs) names to tools/ci_when.py, as a tuple; None when build.yml cannot be read.
+    With `part`, only the steps whose `if:` names `matrix.part == '<part>'`."""
     try:
         jobs = ci_workflow.load(repository or str(Path(__file__).resolve().parent.parent)).get("jobs") or {}
         found = []
         for job in of:
             for step in ci_workflow.steps(jobs[job]):
+                if part and "matrix.part == '%s'" % part not in str(step.get("if", "")):
+                    continue
                 named = _ci_when_paths(step.get("run", ""))
                 if named is None:
                     return None
@@ -578,6 +581,15 @@ def kernel_reach(paths, edited_jobs, step_paths):
         return "build.yml edits %s" % ("the workflow outside its jobs" if edited_jobs is None else KERNELS_JOB)
     touched = next((path for path in paths if path.startswith(step_paths)), None)
     return "%s is a path one of its steps reads" % touched if touched else ""
+
+
+def kernel_costs(flag, everything, edit, pull_request):
+    """Whether panel-kernels' `costs` part (the QEMU cost ratchets) starts: on a pull request only when the diff reaches its own steps'
+    paths or build.yml edits the job; on every other run whenever the job runs. @req CI-9"""
+    if not (pull_request and flag):
+        return flag
+    edited = edit[2] if edit is not None else None if WORKFLOW in everything else frozenset()
+    return bool(kernel_reach(everything, edited, panel_step_paths(of=(KERNELS_JOB,), part="costs")))
 
 
 def narrow_kernels(flag, everything, edit, pull_request):
@@ -672,7 +684,8 @@ def image_flags(out, paths, everything, base, head, repository=None):
 
 def buckets_for(paths):
     run = jobs_for(paths)
-    return {**{"run_" + job: run[job] for job in JOBS}, **uploads(paths), WEB_FLAG: run["os_e2e"], KERNELS_FLAG: run["panel"]}
+    return {**{"run_" + job: run[job] for job in JOBS}, **uploads(paths), WEB_FLAG: run["os_e2e"], KERNELS_FLAG: run["panel"],
+            COSTS_FLAG: run["panel"]}
 
 
 def wasm_path(repository=None):
@@ -1037,6 +1050,7 @@ def classify_diff(base, head, repository=None, narrow_workflow=False):
     out[KERNELS_FLAG] = out["run_panel"]
     out = narrow_lumilang(out, paths, narrow_workflow, edit)
     out[KERNELS_FLAG] = narrow_kernels(out[KERNELS_FLAG], everything, edit, narrow_workflow)
+    out[COSTS_FLAG] = kernel_costs(out[KERNELS_FLAG], everything, edit, narrow_workflow)
     out[WEB_FLAG] = out["run_os_e2e"]
     out.update(image_flags(out, paths, everything, base, head, repository))
     if narrow_workflow and out["run_os_e2e"]:
@@ -1105,6 +1119,7 @@ def _classify_range(args):
         out, scope = earlier_heads(out, scope, args, int(pr))
     out[WEB_FLAG] = out[WEB_FLAG] and out["run_os_e2e"]
     out[KERNELS_FLAG] = out[KERNELS_FLAG] and out["run_panel"]
+    out[COSTS_FLAG] = out[COSTS_FLAG] and out[KERNELS_FLAG]
     return out, scope, 0
 
 
@@ -1294,7 +1309,7 @@ def _wiring_job(gated, job, who):
     out = []
     flags = set(re.findall(r"needs\.changes\.outputs\.(run_\w+)", json.dumps(job)))
     # The esp32s3 leg awaits panel-kernels whenever that runs, so the panel job reads its flag too (CI-23).
-    want = {OWN_FLAGS.get(who, "run_" + gated)} | ({KERNELS_FLAG} if who == JOB_ID["panel"] else set())
+    want = {OWN_FLAGS.get(who, "run_" + gated)} | ({KERNELS_FLAG, COSTS_FLAG} if who == JOB_ID["panel"] else set())
     if flags != want:
         out.append("%s reads %s, expected only %s" % (who, sorted(flags) or "no flag", sorted(want)))
     if "changes" not in (job.get("needs") or []):
@@ -1347,6 +1362,7 @@ def check_both_abis(root=None):
             for path in arm_branches_unlisted(sources, listed_paths(BOTH_ABIS, root))]
 
 
+KERNEL_PARTS, COSTS_FLAG = ("frames", "costs"), "run_kernel_costs"
 CHIP_ONLY = {"build_p4": ("*esp32p4*",), "build_esp32c3_4mb": ("*esp32c3*",),
              "build_esp32s3_4mb": ("*esp32s3-4mb*", "*esp32s3-quad*"),
              "build_esp32_4mb": ("*esp32-4mb*", "*sdkconfig.defaults.esp32", "*xpt2046*")}
@@ -1377,10 +1393,12 @@ def legs(flags, event):
 
 
 def print_legs(_args):
-    """The bucket step's key=value lines on stdin -> probe_matrix, panel_matrix and panel_absent for $GITHUB_OUTPUT."""
+    """The bucket step's key=value lines on stdin -> probe_matrix, panel_matrix, panel_absent and kernel_matrix for $GITHUB_OUTPUT."""
     flags = dict(line.split("=", 1) for line in sys.stdin.read().splitlines() if "=" in line)
-    probe, panel, absent = legs(flags, os.environ.get("GITHUB_EVENT_NAME", ""))
-    print("probe_matrix=%s\npanel_matrix=%s\npanel_absent=%s" % (json.dumps(probe), json.dumps(panel), absent))
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    probe, panel, absent = legs(flags, event)
+    kernels = {"part": [part for part in KERNEL_PARTS if part != "costs" or event != "pull_request" or flags.get(COSTS_FLAG, "true") != "false"]}
+    print("probe_matrix=%s\npanel_matrix=%s\npanel_absent=%s\nkernel_matrix=%s" % (json.dumps(probe), json.dumps(panel), absent, json.dumps(kernels)))
     return 0
 
 
@@ -1479,7 +1497,7 @@ def _commit(repo, files, message, on=None):
 
 def _want(run=(), uploads_=()):
     return {**{"run_" + job: job in run for job in JOBS}, **{key: key in uploads_ for key in OUTPUTS[len(JOBS):]},
-            WEB_FLAG: "os_e2e" in run, KERNELS_FLAG: "panel" in run}
+            WEB_FLAG: "os_e2e" in run, KERNELS_FLAG: "panel" in run, COSTS_FLAG: "panel" in run}
 
 
 _FW = ("panel", "os_e2e", "lvglcmp")

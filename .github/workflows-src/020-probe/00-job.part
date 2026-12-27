@@ -30,7 +30,8 @@
     # Starts beside logic/validate: its result is its own, and theirs stays red on their own contexts. @req CI-37
     # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_probe != 'false') }}
     strategy:
       fail-fast: false
       # One image per silicon family, not per board. esp-web-tools reads the
