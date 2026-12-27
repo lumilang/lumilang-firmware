@@ -25,16 +25,6 @@
       "file": "tools/mkstore.py",
       "snippet": "r = subprocess.run([\"git\", \"-C\", str(ROOT), \"rev-parse\", \"--short\", \"HEAD\"],"
     },
-    "tools/prgate.py::py-run-status::3d0148ff60": {
-      "detector": "py-run-status",
-      "file": "tools/prgate.py",
-      "snippet": "local = subprocess.run([\"git\", \"-C\", root, \"rev-parse\", \"HEAD\"],"
-    },
-    "tools/prgate.py::py-run-status::e4c868cb1c": {
-      "detector": "py-run-status",
-      "file": "tools/prgate.py",
-      "snippet": "root = subprocess.run([\"git\", \"rev-parse\", \"--show-toplevel\"],"
-    },
     "tools/treecheck.py::py-run-status::7c8ee3abe7": {
       "detector": "py-run-status",
       "file": "tools/treecheck.py",
