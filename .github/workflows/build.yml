@@ -1467,6 +1467,7 @@ jobs:
             {"after": [], "step": "A published library version names its bytes"}
             {"after": [], "step": "A fault line decodes against the ELF that crashed"}
             {"after": [], "step": "espsim rereads a widget tree the console garbled"}
+            {"after": [], "step": "What otaflash puts on the wire"}
             {"after": [], "step": "Probe console steps"}
             {"after": [], "step": "Probe records against the golden records"}
             {"after": [], "step": "Display driver call streams"}
@@ -2445,6 +2446,18 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/espsim rereads a widget tree the console garbled' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/espsim rereads a widget tree the console garbled' --traced --check || exit 0
               python3 panel/test/test_espsim_tree.py
+          # The offsets a firmware push puts on the wire, the image header it
+          # reads them out of, and the promise in its --help that no credential
+          # is printed. Here for the reason the three lines above it are: none of
+          # it needs a board or a broker, and all of it is invisible to a flash
+          # that happened to work. @req DEV-14
+          - name: What otaflash puts on the wire
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/What otaflash puts on the wire' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/What otaflash puts on the wire' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 300 'python3 tools/test_otaflash.py' 'python3 tools/test_androidota.py'
           # @req CI-12 - what ran one after another once this block was done runs in it: each writes its own temp directories, or `probe/test/host/build`,
           # where tools/ci_shard.py holds the two steps that make into it to two different parts, and the site's and the packages' `npm ci` stay in their own folders.
           # The probe's console commands (the steps the setup service orders) against a simulated board: the real

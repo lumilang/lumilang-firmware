@@ -432,6 +432,13 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-10-06
+  - step: logic/What otaflash puts on the wire
+    catches: a firmware push whose offsets, image header reading, account binding or refusals change, or a credential the tool prints
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 20
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
   - step: lvglcmp/The Display screen changes options only through the trial, and its slips go red
     catches: a display option stored around panel_settings_propose(), a control on a bus without it, a trial its FIELDS class does not ask for, the test reopened after a revert, or a document lumilang does not take whole
     evidence: "none yet, review by 2027-01-21"
