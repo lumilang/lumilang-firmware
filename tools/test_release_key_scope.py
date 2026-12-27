@@ -83,8 +83,7 @@ def job_problems(file_name, job_id, job):
 def holder_problems(job):
     where = f"{HOLDER[0]} job {HOLDER[1]}"
     if job is None:
-        yield f"{where} does not exist"
-        return
+        return   # this repository publishes no release (its pages job is left out): no job may read the key, which problems() holds
     if environment_name(job) != ENVIRONMENT:
         yield f"{where} does not name the environment `{ENVIRONMENT}`"
     if MAIN_ONLY not in top_level_terms(str(job.get("if", ""))):
@@ -117,6 +116,8 @@ def ways_around(workflows):
         lambda _, every: every.update({"other.yml": {"jobs": {"a": {"env": {"K": "${{ secrets['ota_signing_key'] }}"}}}}}))
     yield "a job passes every secret as JSON", changed(lambda jobs, _: jobs["panel"].update(env={"S": "${{ toJSON(secrets) }}"}))
     yield "a called workflow inherits the secrets", changed(lambda jobs, _: jobs.update(called={"uses": "./x.yml", "secrets": "inherit"}))
+    if "pages" not in workflows["build.yml"]["jobs"]:
+        return
     yield "the publishing job leaves the environment", changed(lambda jobs, _: jobs["pages"].pop("environment", None))
     yield "the publishing job may run off main", changed(
         lambda jobs, _: jobs["pages"].update({"if": "${{ github.ref == 'refs/heads/main' || github.event_name == 'push' }}"}))
@@ -124,6 +125,16 @@ def ways_around(workflows):
 
 
 MADE = "openssl genrsa"
+
+
+def pages_problems(pages):
+    """keyless_problems of the publishing job; none where this repository has no publishing job."""
+    return list(keyless_problems(pages)) if pages else []
+
+
+def pages_not_caught(pages):
+    """The ways around the publishing job's key step that keyless_problems misses; none without that job."""
+    return [name for name, changed in keyless_ways_around(pages) if not list(keyless_problems(changed))] if pages else []
 
 
 def unsigned_problems(workflow):
@@ -184,7 +195,7 @@ def keyless_problems(job):
         yield f"the publishing job does not open with the needed jobs' results and then the step `{KEY_STEP}`"
         return
     if steps[1].get("env") != {"PRESENT": KEY_PRESENT} or "if" in steps[1]:
-        yield f"step `{KEY_STEP}` does not always ask whether {KEY} is there"
+        yield f"step `{KEY_STEP}` does not always ask whether OTA_SIGNING_KEY is there"
     if "continue-on-error" in job:
         yield "the publishing job may go on after an error"
     yield from key_step_problems(steps[1])
@@ -220,13 +231,14 @@ def main():
         return 0
     workflows = {path.name: ci_workflow.parse(path.read_text())
                  for path in sorted((ROOT / ".github/workflows").glob("*.y*ml"))}
-    found = [*problems(workflows), *unsigned_problems(workflows["build.yml"]), *keyless_problems(workflows["build.yml"]["jobs"]["pages"])]
+    pages = workflows["build.yml"]["jobs"].get("pages")   # absent where no release is published from this repository
+    found = [*problems(workflows), *unsigned_problems(workflows["build.yml"]), *pages_problems(pages)]
     for problem in found:
         print(f"FAIL: {problem}")
     if found:
         return 1
     passed = [name for name, changed in ways_around(workflows) if not problems(changed)]
-    passed += [name for name, changed in keyless_ways_around(workflows["build.yml"]["jobs"]["pages"]) if not list(keyless_problems(changed))]
+    passed += pages_not_caught(pages)
     for name in passed:
         print(f"FAIL: not caught: {name}")
     unsigned = copy.deepcopy(workflows["build.yml"])

@@ -7,11 +7,7 @@ on:
   issue_comment:
     types: [created]
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  statuses: write
+permissions: {}
 
 jobs:
   cla:
@@ -24,6 +20,7 @@ jobs:
         contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions: {actions: write, contents: write, pull-requests: write, statuses: write}   # the signature branch and the PR's status
     steps:
       - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:

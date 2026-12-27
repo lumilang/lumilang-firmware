@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """imagefacts - what a built image is: its parts and partition table, its version and plugin set read out of the
-binary, its signature, and the update feed firmware.json. Moved unchanged out of mksite.py (R56); it imports
+binary, its signature, and the update feed firmware.json. Moved unchanged out of mksite.py; it imports
 boardsite, firstflash and ota_signature, never mksite."""
 import hashlib
 import json
@@ -550,7 +550,7 @@ def refuse_over_budget(facts, target):
 
 
 def cmd_inspect(argv):
-    """`mksite.py --inspect <app.bin> [map] [--target esp32s3]`
+    """`imagefacts.py --inspect <app.bin> [map] [--target esp32s3]`
 
     What is in this image, and does it fit? The same code the page assembly
     runs, aimed at one file, so a build job can refuse an empty or oversized
@@ -562,7 +562,7 @@ def cmd_inspect(argv):
         target = argv[i + 1]
         argv = argv[:i] + argv[i + 2:]
     if not argv:
-        raise SystemExit("usage: mksite.py --inspect <app.bin> [panel.map] "
+        raise SystemExit("usage: imagefacts.py --inspect <app.bin> [panel.map] "
                          "[--target <board>]")
     facts = image_facts(argv[0], argv[1] if len(argv) > 1 else None)
     for field_name in ("image", "project", "version", "number", "set_id", "build",
@@ -592,3 +592,9 @@ def image_build(path):
         if len(blob) >= desc + APP_ELF_SHA_OFFSET + 8 and blob[start] == IMAGE_MAGIC and struct.unpack_from("<I", blob, desc)[0] == APP_DESC_MAGIC:
             return blob[desc + APP_ELF_SHA_OFFSET:desc + APP_ELF_SHA_OFFSET + 8].hex()
     return None
+
+
+if __name__ == "__main__":   # imagefacts.py --inspect APP.BIN [MAP] [--target T]: what a built image carries, and whether it fits
+    if sys.argv[1:2] != ["--inspect"]:
+        sys.exit(__doc__ or "imagefacts.py --inspect APP.BIN [MAP] [--target T]")
+    sys.exit(cmd_inspect(sys.argv[2:]))

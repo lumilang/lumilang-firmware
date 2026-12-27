@@ -24,7 +24,7 @@ Both are asked here with stand-in images, in a second, with no toolchain:
 
     python3 tools/test_store.py
 
-The image is the smallest thing mksite.py's reader accepts (tools/test_mksite.py
+The image is the smallest thing the image readers accept (tools/imagefixtures.py
 owns that fixture), and the set is the first one plugin/store/store.json
 offers that resolves, hashed by the composer itself - so the id under test is
 the id CI would compute, not one written down here.
@@ -55,8 +55,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "plugin"))
 import plugc  # noqa: E402
 import mkstore  # noqa: E402
-import mksite  # noqa: E402
-from test_mksite import app_image  # noqa: E402
+from imagefixtures import SITE_SLUG, app_image, signed, throwaway_key  # noqa: E402
 
 failures = []
 
@@ -137,7 +136,6 @@ def test_the_channel_names_what_the_image_says():
 def test_a_dev_board_gets_the_dev_image():
     """OTA-2: the channel names one image per key; the release one stays `url`."""
     sys.path.insert(0, str(ROOT / "tools"))
-    from test_mksite import signed, throwaway_key
     name, sid = first_resolvable_set()
     app = app_image(f"{plugc.base_version()}+{sid}.4dfa0c7")
     with tempfile.TemporaryDirectory() as scratch:
@@ -438,13 +436,13 @@ def test_the_page_follow_address_is_served_and_accepted():
 
 def test_the_development_channel_is_the_default_manifest():
     """OTA-18: the one fixed development manifest the channel option adds is the address panel_ota.c already follows by
-    default, which sits under the firmware site mksite publishes; three copies of one address, compared."""
+    default, which sits under the firmware site the installer publishes; three copies of one address, compared."""
     header = (ROOT / "panel" / "main" / "store_url.h").read_text()
     site = (header.split("#else", 2)[2].split("PANEL_FW_ORIGIN", 1)[1].split('"')[1]
             if "PANEL_FW_ORIGIN" in header else "")
     ota = (ROOT / "panel" / "main" / "panel_ota.c").read_text()
     check("the development manifest is the firmware site's firmware.json", '#define PANEL_DEV_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"' in header)
-    check("under the slug mksite publishes it at", site.endswith(f"/{mksite.SLUG}/"), site)
+    check("under the slug the firmware site is published at", site.endswith(f"/{SITE_SLUG}/"), site)
     check("and panel_ota.c's default is that address", '#define DEFAULT_MANIFEST PANEL_FW_ORIGIN "firmware/firmware.json"' in ota)
 
 

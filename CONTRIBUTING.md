@@ -22,6 +22,19 @@ issue to arrange it.
 - `git config core.hooksPath .githooks` runs the fast checks before a push; CI
   (`build`) runs the rest, and `main` takes only a pull request whose required
   checks pass.
+- A squash merge takes the pull request title alone, but GitHub adds a
+  `Co-authored-by` line for every commit author other than the merging account,
+  and the commit rule (CI-46) refuses that. Commit with the address GitHub
+  credits the merge to: `git config user.email` set to the same address as the
+  merge commit your account makes on `main` (`git log -1 --format=%ae origin/main`
+  after one of your merges).
+
+## Flash size until the size report is back
+
+The size report job (CAP-9), and with it the flash cap check (CI-53), is left out of this repository's CI for now: it
+reads the merge gate's private tool. The maintainer approved this on 2026-12-27. Until it is back, a change that adds
+or changes firmware code merges only with a lab size measurement in its findings comment: flash per chip, base and
+head sha, against the cap in benchmarks/flash-cap.json.
 
 ## Agents
 

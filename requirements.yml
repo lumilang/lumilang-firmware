@@ -16,12 +16,10 @@ meta:
 
 projects:
   probe:
-    is: board identification firmware, and the browser flashing page it feeds.
-        The flasher belongs to the probe rather than being a project of its
-        own - it exists to get the probe onto a board and to render what the
-        probe asked.
-    code: probe/, boards/, components/board_io/, tools/boardgen.py, tools/mksite.py, tools/boardsite.py, tools/imagefacts.py,
-          tools/test_boards.py, tools/test_page.js, tools/pageharness.js
+    is: board identification firmware. The browser flashing page it feeds lives in lumilang-installer, which reads
+        the probe through its pinned firmware.
+    code: probe/, boards/, components/board_io/, tools/boardgen.py, tools/boardsite.py, tools/imagefacts.py,
+          tools/test_boards.py
     ships: yes - the probe is firmware flashed onto a board, and the page it
            feeds is served to whoever is bringing that board up. The tools/
            files named above generate those two things and are not themselves
@@ -96,36 +94,11 @@ projects:
 
 trees:
 
-  .agents:
-    classification: supports
-    project: esp32-lab, plugin-lab
-    why: Codex discovers the shared .claude/skills definitions through this
-         relative link. It is agent tooling, not an image or served product.
-
-  .claude:
-    classification: supports
-    project: esp32-lab, plugin-lab
-    why: skills and agent definitions - the procedure the code is built by
-         rather than documentation about it, which is why tools/reqtrace.py
-         scans .claude/skills for @req markers at all. Nothing here is
-         compiled into an image or served to anyone.
-
-  .codex:
-    classification: supports
-    project: esp32-lab, plugin-lab
-    why: adapters that direct Codex subagents to the canonical role
-         definitions in .claude/agents. Nothing here reaches an image.
-
   .github:
     classification: supports
     project: none
     why: the workflows that build and test everything else. CI is what
          decides an image is fit to ship; it is not in the image.
-
-  licenses:
-    classification: ships
-    project: probe
-    why: the licence texts of third-party code an image carries, beside NOTICE.
 
   .githooks:
     classification: supports
@@ -148,6 +121,13 @@ trees:
          measurement rather than a description of one. A number is not
          firmware.
 
+  docs:
+    classification: supports
+    project: none
+    why: architecture/calling-capabilities.md, the capability reference whose
+         Python examples plugin/test/test_cap_python_dev.py runs as written
+         (PLG-109, PLG-110). Prose; nothing here reaches an image.
+
   boards:
     classification: ships
     project: probe
@@ -169,24 +149,6 @@ trees:
     why: ESP-IDF components both firmwares link. board_io/ is the display and touch bring-up - buses, which
          driver a controller names, touch, I2C buses, the probe's ID tables - that panel/ and probe/ each add to
          EXTRA_COMPONENT_DIRS (HW-64).
-
-  decisions:
-    classification: supports
-    project: none
-    why: the decision log, one DEC-<n>.md per decision and a generated
-         INDEX.md of the live rules, read and checked by
-         tools/decisions.py (REG-1).
-
-  docs:
-    classification: supports
-    project: lumilang
-    why: the interactive documentation site for the LumiLang format - every
-         worked example in lumilang/examples/ drawn in a browser by the panel's
-         own renderer, imported as wasm rather than reimplemented (WEB-7).
-         It is published to gh-pages beside the flashing tool and the
-         simulator, under the same unlisted slug WEB-1 describes, and it is
-         on no board and in no image. Documentation about the product, not
-         the product - the same line tools/ sits on.
 
   lumilang:
     classification: ships
@@ -212,12 +174,6 @@ trees:
       the server, which has no code yet - the undecided part is not the
       format.
 
-  specs:
-    classification: supports
-    project: none
-    why: the opt-in submodule holding the third-party board documents (display-fleet-display-specs, private, LFS).
-         Never fetched by a default checkout, lab or CI run (PLAB-40); nothing here reaches an image.
-
   lumilang-tools:
     classification: ships
     project: lumilang
@@ -233,22 +189,6 @@ trees:
          lumilang/lumilang-engine; the panel links it through the `lumilang`
          link to its lumilang/ directory, and reqtrace scans it there.
 
-  private-devtools:
-    classification: neither
-    project: lumilang
-    why: the lab-only debug modules (touch surfaces, frame timing), pinned as a submodule from
-         lumilang/private-devtools so CI's touch-surface test and the internal renderer link them;
-         never in a shipped image (WEB-22, MEA-12).
-    retire: keep
-
-  lumilang-fleet-api:
-    classification: neither
-    project: server
-    why: the fleet API, pinned as a submodule from lumilang/private-server so the
-         identify chain, linecheck and the chain mutants run the page against it;
-         never built into an image from here.
-    retire: keep
-
   mcp:
     classification: supports
     project: netscout
@@ -256,14 +196,6 @@ trees:
          runs on somebody's machine beside the panel, never on it, and
          plugin/plugins/mqtt-link/plugin.json names mcp/test_mqtt_link.py as
          its test.
-
-  netscout:
-    classification: supports
-    project: netscout
-    why: host-side network tooling. plugin/plugins/net-scan/plugin.json names
-         netscout/netscout/scope.py and audit.py under
-         `provenance.derived_from` - the shipped plugin's C was ported from
-         them, so the copy that ships is the plugin's and not this one.
 
   panel:
     classification: ships
@@ -280,13 +212,6 @@ trees:
          the plugins, the capabilities and the generated table reach a board.
          plugin/host/ and plugin/test/ do not ship, but they are the harness
          for what does and they live inside the product's own tree.
-
-  plugin-labs:
-    classification: supports
-    project: plugin-lab
-    why: the container a plugin is written and tested in.
-         The lab images build from it. The
-         plugin ships; the room it was written in does not.
 
   loader:
     classification: ships
@@ -306,24 +231,6 @@ trees:
     project: none
     why: the register's per-requirement prose, one file per entry, read by
          tools/reqtrace.py (REG-1). This file's other half.
-
-  research:
-    classification: supports
-    project: none
-    why: the notes the register's citations resolve against.
-         requirements/CAP-1.md cites
-         research/lumilang-render-double-tree-fix.md,
-         research/lvgl-nonwidget-audit.md,
-         research/lumilang-algorithm-test-suite.md and
-         research/ram-budget-remainder.md among others;
-         requirements/DEV-13.md cites research/sdkconfig-staleness.md and
-         research/mqtt-memory-fit.md; benchmarks/nvs-wear-esp32.yml cites
-         research/storage-proposal.md, and
-         benchmarks/wasm-closure-esp32c3.yml cites
-         research/no-wasm-tight-ram.md. It is the evidence a citation
-         resolves against; nothing here is compiled into an image or served
-         to anyone. Distinct from `~/research/`, which is outside the
-         repository.
 
   tools:
     classification: supports
@@ -1195,7 +1102,7 @@ requirements:
 
   - id: FMT-23
     title: How well a model writes LumiLang from two sentences and the guide alone is measured by a repeatable one-shot benchmark
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: constraint
     projects: [lumilang]
     depends_on: [FMT-20]
@@ -1729,7 +1636,7 @@ requirements:
 
   - id: HW-81
     title: A pin a corpus note names with its role is also in a structured field
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: constraint
     projects: [probe, panel]
     depends_on: [HW-82]
@@ -1986,7 +1893,7 @@ requirements:
 
   - id: HW-115
     title: A board fact set by hand is never changed by a harvest; a source that states it differently is recorded beside it
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: constraint
     projects: [probe, panel]
     depends_on: [HW-82]
@@ -2106,7 +2013,7 @@ requirements:
 
   - id: HW-140
     title: Each e-paper board's facts are cited to the vendor's page or repository, dated, and a value another source states differently is recorded
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [probe, panel]
     depends_on: [HW-82, HW-119]
@@ -2847,7 +2754,7 @@ requirements:
 
   - id: MEA-6
     title: A past commit's renderer is measured with today's definition of every metric
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [MEA-1, MEA-3, CAP-3]
@@ -4412,7 +4319,7 @@ requirements:
 
   - id: SEC-33
     title: The flashing and install pages write a board one line at a time, and refuse an outside setup line that holds a network
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-33, WEB-16, HW-149]
@@ -4420,7 +4327,7 @@ requirements:
 
   - id: SEC-34
     title: The flashing and install pages run only scripts the site itself serves, third-party ones pinned by hash
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [REG-7, WEB-1, SEC-30]
@@ -4532,7 +4439,7 @@ requirements:
 
   - id: UI-34
     title: The panel's p95 frame time has a stated, checkable floor
-    status: gap
+    status: obsolete   # its code left this repository with the split
     kind: budget
     projects: [panel]
     depends_on: [CAP-3, MEA-1]
@@ -4709,7 +4616,7 @@ requirements:
 
   - id: WEB-2
     title: The page renders the probe's questions as controls
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [CI-2, HW-3]
@@ -4733,7 +4640,7 @@ requirements:
 
   - id: WEB-5
     title: The flashing page survives losing the port, without a reload
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-2, HW-3]
@@ -4749,7 +4656,7 @@ requirements:
 
   - id: WEB-9
     title: A reader can tap the rendered picture, the way they would touch a real device
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [WEB-8]
@@ -4765,7 +4672,7 @@ requirements:
 
   - id: WEB-11
     title: The docs site lets a reader drag a point and read it as [x, y] and {radius, angle}, turn a polygon with rotate, and fan a repeat into a sunburst
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [WEB-7, UI-50, UI-51, UI-54, UI-55, UI-56, UI-57]
@@ -4781,7 +4688,7 @@ requirements:
 
   - id: WEB-21
     title: A docs page keeps live renderer instances to the screens in view plus three, recycled as the reader scrolls and navigates, and a failed instantiate can be retried
-    status: done
+    status: obsolete   # its code left this repository with the split
     kind: capability
     projects: [lumilang]
     depends_on: [WEB-8, WEB-20]
@@ -4861,7 +4768,7 @@ requirements:
 
   - id: WEB-32
     title: "The install page takes a guess, a shop link or title and board photos as setup evidence, and shows a QR code to add photos from a phone"
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-31, SRV-38, SRV-39]
@@ -4869,7 +4776,7 @@ requirements:
 
   - id: WEB-35
     title: The flashing page starts at the board list, and detection is a helper one click away when the board is not listed
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-34, WEB-33, WEB-24, WEB-26]
@@ -4885,7 +4792,7 @@ requirements:
 
   - id: WEB-37
     title: "The install and bring-up pages offer Get help when setup ends and in My setups: publication consent, photos opted in one by one, and a ready-to-paste Home Assistant community post"
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-32, SRV-42]
@@ -4893,7 +4800,7 @@ requirements:
 
   - id: WEB-38
     title: "Every catalogue board has a public, indexed board page: what it is, its status and confirmations, how to install it, known issues and its sources, never a setup line or pin"
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-1, WEB-29, WEB-36, SRV-34]
@@ -4913,7 +4820,7 @@ requirements:
 
   - id: WEB-41
     title: Every gate on the probe, page and fleet API chain is shown to fail on a mistake that happened there
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-34, HW-34]
@@ -4929,7 +4836,7 @@ requirements:
 
   - id: WEB-43
     title: "The end-to-end identify runs can meet an owner who answers the probe's questions truthfully from a ground-truth board file"
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-34, WEB-41]
@@ -5001,7 +4908,7 @@ requirements:
 
   - id: WEB-52
     title: "An ask step is rendered from its question key in the page's own words, and the service's or the AI's text fills only a slot"
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-34, WEB-48]
@@ -5137,7 +5044,7 @@ requirements:
 
   - id: WEB-70
     title: The not-recognised end card offers a support request for the board that asks for the person's words and three labelled pictures, shows exactly what goes before it is sent, and the page shows the request's status on a later visit
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [SRV-70, WEB-37]
@@ -5209,7 +5116,7 @@ requirements:
 
   - id: WEB-81
     title: The probing card shows that the probe is working, and names the board test once
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-35, WEB-69]
@@ -5217,7 +5124,7 @@ requirements:
 
   - id: WEB-82
     title: Every state of the install page shows one step, one callout, at most two buttons, and no action the state cannot perform
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-35, WEB-58, WEB-69]
@@ -5271,7 +5178,7 @@ requirements:
 
   - id: WEB-92
     title: The flashing page embeds only the board names and makers it shows, and no fingerprint sample or board attribute
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-25, WEB-34, SRV-113]
@@ -5317,7 +5224,7 @@ requirements:
 
   - id: WEB-97
     title: A failed fast flash from the page never repeats at the fast speed
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-39]
@@ -5327,7 +5234,7 @@ requirements:
 
   - id: WEB-98
     title: A board the person picks keeps the setup session the page already holds, so a retry never opens another
-    status: done
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: capability
     projects: [probe]
     depends_on: [WEB-24, WEB-34, SRV-38]
@@ -5355,7 +5262,7 @@ requirements:
 
   - id: WEB-101
     title: The owner's install flows run on the real page against a board whose firmware decides, and the decisive step is never handed in
-    status: gap
+    status: obsolete   # here: its code moved to lumilang-installer with the install page
     kind: constraint
     projects: [probe]
     depends_on: [WEB-34, WEB-39, WEB-99, OTA-2, OTA-11, OTA-19, HW-73]

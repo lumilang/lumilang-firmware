@@ -78,7 +78,7 @@
           python3 "$GITHUB_WORKSPACE/tools/shipcheck.py" check "$GITHUB_WORKSPACE"/panel/sets/*/ship/build
           ls -l panel-esp32s3*.bin panel-ota-esp32s3*.bin
           for f in panel-ota-esp32s3*.bin; do
-            python3 "$GITHUB_WORKSPACE/tools/mksite.py" --inspect "$f" > "$f.facts"
+            python3 "$GITHUB_WORKSPACE/tools/imagefacts.py" --inspect "$f" > "$f.facts"
             echo "$f: $(grep "^signed by" "$f.facts")"
           done
           cd "$GITHUB_WORKSPACE"
@@ -94,7 +94,7 @@
           # So: read the set identifier and the plugin count back out of the
           # linked image, and fail if the set is empty. Everything printed
           # here comes from the binary itself.
-          python3 tools/mksite.py --inspect \
+          python3 tools/imagefacts.py --inspect \
             panel/sets/esp32s3/ship/build/panel-ota-esp32s3.bin \
             panel/sets/esp32s3/ship/build/panel-esp32s3.map \
             --target esp32s3

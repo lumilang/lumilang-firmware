@@ -15,7 +15,7 @@
 
       # @req CI-12 - the two build trees are parked beside the workspace between jobs on this runner
       # (the probe jobs' clean checkout would delete them in place); only a finished job parks them.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
       # setup_fields.json, which the derived firmware headers are written from (CI-42).

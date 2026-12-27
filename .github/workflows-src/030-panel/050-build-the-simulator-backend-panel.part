@@ -54,7 +54,7 @@
         run: |
           ccache --show-log-stats -v || ccache -s || true
           du -sh "$CCACHE_DIR" 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: steps.gate.outputs.ship == 'true' && github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false' && !cancelled() && steps.nobroker.outcome != 'failure'
         with:
@@ -68,7 +68,7 @@
           retention-days: 1
           overwrite: true
       # @req HW-29 @req WEB-4 @req HW-208 - both P4 images' parts, for the page; main only, as the S3's.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32p4') && github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false' && !cancelled() && steps.nobroker.outcome != 'failure'
         with:
@@ -83,29 +83,29 @@
           retention-days: 1
           overwrite: true
       # @req HW-54 - the 4 MB class images: parts for the page on main, the merged image on a PR.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32c3-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32c3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32c3-4mb, path: panel/sets/esp32c3-4mb/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32s3-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32s3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32s3-4mb, path: panel/sets/esp32s3-4mb/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32s3-4mb-quad') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32s3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32s3-4mb-quad, path: panel/sets/esp32s3-4mb-quad/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32-4mb, path: panel/sets/esp32-4mb/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
       # @req CI-9 - a PR's images, for a reviewer to flash by serial (merged) or
       # tools/otaflash.py --image (ota); flash-parts and the map are pages' (main).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: >
           steps.nobroker.outcome != 'failure' && !cancelled() && steps.gate.outputs.ship == 'true' &&

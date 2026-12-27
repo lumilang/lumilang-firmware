@@ -20,7 +20,7 @@
     # image has no node.
     runs-on: ubuntu-24.04
     container:
-      image: ${{ (needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request')) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
+      image: ${{ (needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (github.event_name != 'pull_request' || matrix.target == 'esp32s3' || matrix.target == 'esp32p4' && needs.changes.outputs.build_p4 != 'false' || matrix.target == 'esp32c3' && needs.changes.outputs.build_esp32c3_4mb != 'false' || matrix.target == 'esp32' && needs.changes.outputs.build_esp32_4mb != 'false')) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
       volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
     defaults: {run: {shell: bash}}
     timeout-minutes: 20
@@ -28,8 +28,10 @@
     # @req CI-9 - probe/ reads nothing in lumilang/, panel/ or plugin/. The bucket decision is the gate step, not a job-level
     # `if:` (that reports `skipped` and deadlocked the ruleset, #384); `!cancelled()` keeps a failed `changes` from skipping this job.
     # Starts beside logic/validate: its result is its own, and theirs stays red on their own contexts. @req CI-37
-    needs: [changes]
-    if: ${{ !cancelled() }}
+    # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
+    needs: [changes, logic, validate]
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_probe != 'false') }}
     strategy:
       fail-fast: false
       # One image per silicon family, not per board. esp-web-tools reads the
