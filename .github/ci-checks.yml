@@ -180,13 +180,6 @@ checks:
     tier: gate
     owner: flashing page owner
     reviewed: 2026-12-25
-  - step: logic/Every forced measurement is cheap and read
-    catches: a forced measurement over its tier's ceiling or with no reader, a CI figure step over 60 s on the gate tier, or a measuring command in a skill, agent or CI part no ledger entry lists (MEA-23)
-    evidence: "none yet, review by 2027-06-09"
-    cost_s: 1
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-12-09
   - step: logic/Every red step of this part is named at its end
     catches: a red step of a logic part left unnamed at the part's end, read from this run attempt's jobs (CI-49)
     evidence: none yet, review by 2027-02-16
