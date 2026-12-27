@@ -772,7 +772,7 @@
   "page.mine": "Meine Einrichtungen",
   "page.language": "Sprache",
   "page.language.later": "Beende erst diesen Schritt; beim Sprachwechsel lädt die Seite neu.",
-  "share.off": "Bei der Einrichtung des Bildschirms werden funktionierende Konfigurationen geteilt, damit andere davon profitieren können. Mit diesem Haken erkläre ich, dass ich nicht durch das automatische Teilen meiner Bildschirmkonfiguration helfen möchte (persönliche Daten sind nicht dabei).",
+  "share.off": "Nach dem Bildschirmtest werden deine Einstellungen geteilt, ob sie funktioniert haben oder nicht, damit andere mit demselben Board davon profitieren. Setze den Haken, wenn du deine nicht teilen möchtest. WLAN, Broker-Zugang, MAC- und IP-Adresse sind nie dabei.",
   "page.imported.note": "Nur die Pinbelegung wird verwendet; ob sie stimmt, zeigt die Bildschirmprüfung nach der Installation.",
   "page.imported": "Importierte Konfiguration",
   "page.facts.twin": "wird installiert als {board}",

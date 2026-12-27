@@ -772,7 +772,7 @@
   "page.mine": "My setups",
   "page.language": "Language",
   "page.language.later": "Finish this step first; changing the language reloads the page.",
-  "share.off": "During screen setup working configurations are shared so other can benefit from them, by checking this box I declare that I do not want to assist by automatically sharing my screen configuration (no personal data is attached)",
+  "share.off": "After the screen test your settings are shared, whether they worked or not, so that others with the same board can benefit. Tick this box if you don’t want to share yours. They never contain your Wi-Fi, broker login, MAC or IP address.",
   "page.imported.note": "Only its pin mapping is used; the screen check after the install tells.",
   "page.imported": "Imported configuration",
   "page.facts.twin": "installs as {board}",
