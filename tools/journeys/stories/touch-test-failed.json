@@ -168,12 +168,12 @@
    "button fpAnswer9 disabled: {ask.draw.colour.other}": "sometimes",
    "button fpAnswer10 disabled: {ask.unknown}": "sometimes",
    "{flash.help.flash}": "sometimes",
-   "{page.testing}": "sometimes"
+   "{page.testing}": "sometimes",
+   "{wifi.board.none}": "sometimes"
   },
   "en": {
    "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch": "always",
-   "3.5″ · 480×320 · ESP32-S3 · touch": "always",
-   "{wifi.board.none}": "sometimes"
+   "3.5″ · 480×320 · ESP32-S3 · touch": "always"
   },
   "de": {
    "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch": "always",

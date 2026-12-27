@@ -158,7 +158,8 @@
    "{page.asking.where}": "sometimes",
    "{list.empty query=}": "sometimes",
    "button detectEmpty: {detect.open}": "sometimes",
-   "{flash.help.connect}": "sometimes"
+   "{flash.help.connect}": "sometimes",
+   "{wifi.board.none}": "sometimes"
   },
   "en": {
    "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch": "always",
@@ -173,7 +174,8 @@
    "hint pickFilter: Search: name, chip or size": "sometimes",
    "button roundChip: Round": "sometimes",
    "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch": "always",
-   "3.5″ · 480×320 · ESP32-S3 · Touch": "always"
+   "3.5″ · 480×320 · ESP32-S3 · Touch": "always",
+   "{page.testing}": "sometimes"
   }
  },
  "last": {

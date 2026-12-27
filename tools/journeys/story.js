@@ -154,7 +154,7 @@ async function storyOf(here, language) {
     sent: boards.flatMap(board => board.sentLines.map(sentLine).filter(line => !REPEATED.test(line))),
     repeated: [...new Set(boards.flatMap(board => board.sentLines.map(sentLine).filter(line => REPEATED.test(line))))].sort(),
     written: boards.flatMap(board => board.written.map(part => writtenAs(part, published, board.chip.toLowerCase().replace('-', '')))),
-    loader: finished(rig.loaderCalls),
+    loader: [...rig.loaderCalls],   // a copy: the check of the last screen presses its button after this
     left: boards.map(board => ({runs: board.appRun, boots: board.boots, settings: board.settingsKept && board.settingsKept()})),
     asked: [...new Set(rig.asked.filter(worthNaming).flatMap(requestLines))].sort(),
     counts: countsIn(page.lines.map(one => one.line), language),
@@ -172,8 +172,6 @@ const LISTS = [['sent', 'the page sent the board'], ['written', 'the page wrote 
 // What a slower machine adds and nobody notices: the page puts a question that changes nothing on the board a second time.
 const asksAgain = line => /^(id|screen|hello)$/.test(line);
 const ONLY_LATE = {record: asksAgain, repeated: asksAgain, asked: line => / probe: /.test(line) && known().asked.has(line)};
-// The page reads a board's chip on its own; whether a journey ends just before or after that read opened the port says nothing.
-const finished = calls => (calls[calls.length - 1] === 'main 115200' ? calls.slice(0, -1) : calls);
 const SETS = [['record', 'the record under Details'], ['asked', 'the page\'s requests'], ['repeated', 'the lines it repeats']];
 const text = value => (typeof value === 'string' ? value : JSON.stringify(value));
 
