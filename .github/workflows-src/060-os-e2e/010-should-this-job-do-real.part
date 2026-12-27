@@ -16,7 +16,7 @@
 
       # @req CI-12 - the host tier's object trees are parked beside the workspace between jobs on this runner.
       # blob:none, as validate: a cold pod's full clone took 121-123 s here; the steps read history only as names and one build.yml.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}

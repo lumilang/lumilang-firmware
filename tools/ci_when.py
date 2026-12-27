@@ -40,7 +40,7 @@ from pathlib import Path
 
 WORKFLOW = ".github/workflows/build.yml"
 PERFORMANCE_LABEL = "run-perf-gates"
-FULL_RUN_EVENTS = ("push", "schedule", "workflow_dispatch")   # a performance gate runs on every one of these
+FULL_RUN_EVENTS = ("push", "merge_group", "schedule", "workflow_dispatch")   # a performance gate runs on every one of these
 
 
 def merged_onto(base):

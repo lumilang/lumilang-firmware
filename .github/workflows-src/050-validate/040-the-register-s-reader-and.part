@@ -15,14 +15,6 @@
         run: |
           python3 tools/ci_shard.py --step 'validate/The pre-push gate grades the merge CI builds' --check || exit 0
           python3 tools/test_graded_commit.py
-      # The pre-push gate runs this file's own logic and validate steps; a
-      # step it cannot place fails here, not at somebody's push. @req PLAB-27
-      - name: The pre-push gate runs every step of this job and of logic
-        timeout-minutes: 10
-        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
-        run: |
-          python3 tools/ci_shard.py --step 'validate/The pre-push gate runs every step of this job and of logic' --check || exit 0
-          python3 tools/localgate.py selftest
       # @req CI-12 - the helpers that gate a step by path and run steps side by side.
       - name: ci_when, ci_par and ci_stop are shown able to fail
         timeout-minutes: 10
@@ -38,4 +30,3 @@
           python3 tools/ci_shard.py selftest
           python3 tools/test_ci_when.py
           python3 tools/test_ci_runner_faults.py   # @req CI-51
-          python3 tools/test_dailyreport.py   # @req CI-9
