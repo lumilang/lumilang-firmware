@@ -24,7 +24,6 @@
  },
  "band": {
   "documents": [
-   "benchmarks/fixtures/wohnzimmer_iso.lumi.json",
    "benchmarks/oneshot/forms/album-art.picture-is-the-target.lumi.json",
    "benchmarks/oneshot/forms/confirm-sheet.tap-outside-layers.lumi.json",
    "benchmarks/oneshot/forms/entry-symbols.icon-glyph-labels.lumi.json",

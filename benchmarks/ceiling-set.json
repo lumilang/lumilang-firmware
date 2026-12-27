@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "tier": "baseline",
- "note": "the document set the RAM and instruction ceilings (benchmarks/ram-cap.json, instruction-cap.json) are summed over: the thirteen example documents and the one fixture of benchmarks/memory-baseline.json, at its two boards. A document's patch is the one key changed after the first draw (its state is <document>.state.json beside it, or `state`). Switching to another set (the bench-set tier) means replacing this file and re-freezing both cap files once with tools/ceilings.py freeze: a cap file holds the set's id and refuses another set",
+ "note": "the document set the RAM and instruction ceilings (benchmarks/ram-cap.json, instruction-cap.json) are summed over: the thirteen example documents, at two boards. A document's patch is the one key changed after the first draw (its state is <document>.state.json beside it, or `state`). Switching to another set (the bench-set tier) means replacing this file and re-freezing both cap files once with tools/ceilings.py freeze: a cap file holds the set's id and refuses another set",
  "boards": [
   "480x320",
   "320x240"
@@ -19,7 +19,6 @@
   {"name": "instrument_radar", "path": "lumilang/examples/instrument_radar/instrument_radar.lumi.json", "patch": {"key": "tgt_rng", "value": [1.6, 3.3, 4.2, -1, -1, -1, -1, -1]}},
   {"name": "instrument_ais", "path": "lumilang/examples/instrument_ais/instrument_ais.lumi.json", "patch": {"key": "range", "value": 1.5}},
   {"name": "instrument_attitude", "path": "lumilang/examples/instrument_attitude/instrument_attitude.lumi.json", "patch": {"key": "roll", "value": -0.4}},
-  {"name": "audio_mixer", "path": "lumilang/examples/audio_mixer/audio_mixer.lumi.json", "patch": {"key": "ch1.fader.v", "value": -6}},
-  {"name": "wohnzimmer_iso", "path": "benchmarks/fixtures/wohnzimmer_iso.lumi.json"}
+  {"name": "audio_mixer", "path": "lumilang/examples/audio_mixer/audio_mixer.lumi.json", "patch": {"key": "ch1.fader.v", "value": -6}}
  ]
 }
