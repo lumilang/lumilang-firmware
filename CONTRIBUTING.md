@@ -22,6 +22,12 @@ issue to arrange it.
 - `git config core.hooksPath .githooks` runs the fast checks before a push; CI
   (`build`) runs the rest, and `main` takes only a pull request whose required
   checks pass.
+- A squash merge takes the pull request title alone, but GitHub adds a
+  `Co-authored-by` line for every commit author other than the merging account,
+  and the commit rule (CI-46) refuses that. Commit with the address GitHub
+  credits the merge to: `git config user.email` set to the same address as the
+  merge commit your account makes on `main` (`git log -1 --format=%ae origin/main`
+  after one of your merges).
 
 ## Flash size until the size report is back
 
