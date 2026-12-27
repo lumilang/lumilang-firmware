@@ -17,6 +17,13 @@ on:
         description: 'Base commit: the run checks only what a PR from it would reach; empty runs everything'
         required: false
         default: ''
+      # @req CI-60 - a release: a full run of main (empty base) whose images, once every check is green, become a GitHub
+      # release with build provenance. Nothing here signs: the installer verifies the provenance and signs.
+      release:
+        description: 'Publish this full run of main as a release (unsigned images, SHA256SUMS, provenance)'
+        type: boolean
+        required: false
+        default: false
   # @req CI-9 - the full run: every check group, every example. Fires on the default branch only.
   schedule:
     - cron: '37 2 * * *'
@@ -5051,3 +5058,38 @@ jobs:
         timeout-minutes: 10
         if: steps.reads.outputs.run == 'true'
         run: python3 tools/chain_mutants.py run --set slow --without-service
+  # @req CI-60 - a release is built once, by this run, from main: its images as built, the parts the first flash makes
+  # from them, and SHA256SUMS, each with a build-provenance attestation that names this workflow, commit and ref. Only
+  # this job may mint an OIDC token, write attestations and create a release; it runs no code a pull request wrote.
+  # The installer downloads the release, runs `gh attestation verify` on every file, and only then signs.
+  release:
+    name: release with build provenance
+    needs: [probe, panel, logic-result, validate-result, os-e2e-result]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.release && inputs.base == '' &&
+      github.ref == 'refs/heads/main' && github.repository == 'lumilang/lumilang-firmware'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: write, id-token: write, attestations: write}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        timeout-minutes: 10
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        timeout-minutes: 10
+        with: {pattern: "{panel,probe}-*", path: release-artifacts}
+      - name: Lay out the release and its SHA256SUMS
+        timeout-minutes: 10
+        run: python3 tools/release_parts.py release-artifacts release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        timeout-minutes: 10
+        with: {subject-path: "release/**/*"}
+      - name: The GitHub release (immutable once published)
+        timeout-minutes: 10
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          set -euo pipefail
+          tag="firmware-$(date -u +%Y%m%d)-${GITHUB_SHA::12}"
+          (cd release && tar -cf ../release.tar .)
+          gh release create "$tag" release.tar release/SHA256SUMS --target "$GITHUB_SHA" --title "$tag" \
+            --notes "Unsigned firmware images built by run $GITHUB_RUN_ID of build.yml from $GITHUB_SHA. Verify a file: gh attestation verify FILE --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/build.yml --source-ref refs/heads/main"

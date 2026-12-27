@@ -1158,6 +1158,27 @@ checks:
     tier: nightly
     owner: probe owner
     reviewed: 2026-12-09
+  - step: release/Lay out the release and its SHA256SUMS
+    catches: a release missing a panel or probe image, a first-flash part that differs between flash sizes, or a file SHA256SUMS does not list
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 10
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
+  - step: release/The GitHub release (immutable once published)
+    catches: a release that is not tied to the commit its images were built from
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 10
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
+  - step: release/actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+    catches: a released file without a provenance attestation naming this workflow, commit and ref
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 20
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
   - step: validate-result/Every part of lumilang documents passed
     catches: a part of the sharded lumilang documents job that failed or was cancelled while the required context `lumilang documents` reported success
     evidence: "none yet, review by 2027-05-01"

@@ -17,6 +17,13 @@ on:
         description: 'Base commit: the run checks only what a PR from it would reach; empty runs everything'
         required: false
         default: ''
+      # @req CI-60 - a release: a full run of main (empty base) whose images, once every check is green, become a GitHub
+      # release with build provenance. Nothing here signs: the installer verifies the provenance and signs.
+      release:
+        description: 'Publish this full run of main as a release (unsigned images, SHA256SUMS, provenance)'
+        type: boolean
+        required: false
+        default: false
   # @req CI-9 - the full run: every check group, every example. Fires on the default branch only.
   schedule:
     - cron: '37 2 * * *'

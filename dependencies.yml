@@ -691,6 +691,7 @@ dependencies:
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
 
 # --- GitHub Actions ------------------------------------------------------------------------------------------------
+  action actions/attest-build-provenance: {source: "https://github.com/actions/attest-build-provenance", license: MIT}
   action actions/cache: {source: "https://github.com/actions/cache", license: MIT}
   action actions/checkout: {source: "https://github.com/actions/checkout", license: MIT}
   action actions/download-artifact: {source: "https://github.com/actions/download-artifact", license: MIT}
