@@ -44,8 +44,7 @@ RECORDS_LANE = ("The records build the records drivers share is compiled once", 
                 "A document reads the global state it declares, and nothing else moves it",
                 "A shapes group is one widget and repaints per child")   # one lumilang_cc cache per job
 PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
-          "logic": {"The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
-                    "Probe records against the golden records": 1, "Probe console steps": 2}}   # the make lane in two parts; the site's upload reads docs/dist
+          "logic": {"Probe records against the golden records": 1, "Probe console steps": 2}}   # the make lane in two parts
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
 EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies",
                         "The host tests compile through ccache when the runner has the volume (CI-12)", "The host tests' ccache hits (CI-12)",

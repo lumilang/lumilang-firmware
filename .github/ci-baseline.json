@@ -30,7 +30,6 @@
   "logic/The LumiLang formatter",
   "logic/The LumiLang language server",
   "logic/The announced LumiLang caps are the compiled ones",
-  "logic/The lumilang-tools packages pack, and each command runs from its tarball via npx",
   "logic/The serial door's keep and Wi-Fi verbs",
   "logic/Touch instrument maths",
   "logic/What the store publishes",

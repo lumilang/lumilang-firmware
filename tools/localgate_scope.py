@@ -51,10 +51,6 @@ CORPUS = ("lumilang/examples/", "lumilang/lib/")
 # group -> (reads, ignored paths, [(job, step)])
 GROUPS = {
     "the LumiLang npm packages": (LUMILANG, (), [("logic", "Component libraries resolve, and each refusal fires")]),
-    "the lumilang-tools packages": (NODE, (), [
-        ("logic", "The lumilang-tools packages pack, and each command runs from its tarball via npx")]),
-    "the LumiLang documentation site": (NODE + CORPUS + ("docs/", "lumilang/theme.json", "tools/websim/"), (), [
-        ("logic", "The LumiLang documentation site")]),
     "the LumiLang language server": (NODE + CORPUS + ("tools/lumilang-lsp/", "lumilang/theme.py", "lumilang/theme.json"),
                                   NOT_CORPUS, [("logic", "The LumiLang language server")]),
     "the LumiLang XML form": (NODE + CORPUS + ("tools/lumilang-xml/", "tools/lumilang-lsp/fixtures/", "lumilang/fixtures/",
