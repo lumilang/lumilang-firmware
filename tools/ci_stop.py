@@ -21,7 +21,7 @@ workflow or composite action can a test fail and leave its step green: a test be
 the script's last, one whose `||` neither exits nor records it, a pipe stage without pipefail, a background one, one in an
 `sh -c` without -e or a ci_par member, and one handed a program's output by `$( )` (`dropped`). A job that calls npm or npx, itself or in a shell script it runs, has an
 earlier actions/setup-node step, as the runners' PATH holds no npm (`npm_findings`). Every actions/upload-artifact step of any
-workflow or composite action names its `retention-days` (`upload_findings`, CI-9). @req CI-49
+workflow or composite action names its `retention-days` and overwrites (`upload_findings`, CI-9). @req CI-49
 """
 import contextlib
 import datetime
@@ -364,10 +364,13 @@ def drop_findings(label, workflow):
 
 
 def upload_findings(label, workflow):
-    """One finding per actions/upload-artifact step without `retention-days`: the repository's default keeps it for months."""
-    return [f"{label}{job_id}/{ci_workflow.step_key(step)}: an upload-artifact step without `retention-days`"
-            for job_id, job in (workflow.get("jobs") or {}).items() for step in ci_workflow.steps(job)
-            if str(step.get("uses", "")).startswith("actions/upload-artifact@") and "retention-days" not in (step.get("with") or {})]
+    """One finding per actions/upload-artifact step without `retention-days` (the repository's default keeps it for months) or without
+    `overwrite: true`: a rerun then leaves two packages of one name, and a download takes the higher id, which can be the older one."""
+    uploads = [(job_id, step) for job_id, job in (workflow.get("jobs") or {}).items() for step in ci_workflow.steps(job)
+               if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
+    needed = {"`retention-days`": lambda given: "retention-days" in given, "`overwrite: true`": lambda given: given.get("overwrite") is True}
+    return [f"{label}{job_id}/{ci_workflow.step_key(step)}: an upload-artifact step without {name}"
+            for job_id, step in uploads for name, held in needed.items() if not held(step.get("with") or {})]
 
 
 def other_workflows(root=ci_workflow.ROOT):
@@ -528,14 +531,17 @@ def selftest():
 
 
 def selftest_upload(check):
-    """An upload without `retention-days` is named, in a `parallel:` block too; one with it, and a download, pass."""
-    upload = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x", "retention-days": 1}}
-    bare = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x"}}
+    """An upload without `retention-days` or `overwrite: true` is named, in a `parallel:` block too; one with both, and a download, pass."""
+    upload = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x", "retention-days": 1, "overwrite": True}}
+    bare = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x", "overwrite": True}}
+    doubled = {"uses": "actions/upload-artifact@v4", "with": {"name": "x", "path": "x", "retention-days": 1}}
     flow = lambda *steps: {"jobs": {"logic": {"steps": list(steps)}}}   # namecheck: ok a one-line fixture builder
     check("an upload with its retention and a download pass", not upload_findings("", flow(upload, {"uses": "actions/download-artifact@v4"})))
     check("an upload without its retention is named, alone and inside a parallel block",
           upload_findings("w.yml: ", flow(upload, bare)) == ["w.yml: logic/actions/upload-artifact@v4: an upload-artifact step without `retention-days`"]
           and len(upload_findings("", flow({"parallel": [bare]}))) == 1)
+    check("an upload that leaves a rerun's older package beside its own is named",
+          upload_findings("", flow(upload, doubled)) == ["logic/actions/upload-artifact@v4: an upload-artifact step without `overwrite: true`"])
 
 
 def selftest_guard(check):
