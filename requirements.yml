@@ -96,36 +96,11 @@ projects:
 
 trees:
 
-  .agents:
-    classification: supports
-    project: esp32-lab, plugin-lab
-    why: Codex discovers the shared .claude/skills definitions through this
-         relative link. It is agent tooling, not an image or served product.
-
-  .claude:
-    classification: supports
-    project: esp32-lab, plugin-lab
-    why: skills and agent definitions - the procedure the code is built by
-         rather than documentation about it, which is why tools/reqtrace.py
-         scans .claude/skills for @req markers at all. Nothing here is
-         compiled into an image or served to anyone.
-
-  .codex:
-    classification: supports
-    project: esp32-lab, plugin-lab
-    why: adapters that direct Codex subagents to the canonical role
-         definitions in .claude/agents. Nothing here reaches an image.
-
   .github:
     classification: supports
     project: none
     why: the workflows that build and test everything else. CI is what
          decides an image is fit to ship; it is not in the image.
-
-  licenses:
-    classification: ships
-    project: probe
-    why: the licence texts of third-party code an image carries, beside NOTICE.
 
   .githooks:
     classification: supports
@@ -170,24 +145,6 @@ trees:
          driver a controller names, touch, I2C buses, the probe's ID tables - that panel/ and probe/ each add to
          EXTRA_COMPONENT_DIRS (HW-64).
 
-  decisions:
-    classification: supports
-    project: none
-    why: the decision log, one DEC-<n>.md per decision and a generated
-         INDEX.md of the live rules, read and checked by
-         tools/decisions.py (REG-1).
-
-  docs:
-    classification: supports
-    project: lumilang
-    why: the interactive documentation site for the LumiLang format - every
-         worked example in lumilang/examples/ drawn in a browser by the panel's
-         own renderer, imported as wasm rather than reimplemented (WEB-7).
-         It is published to gh-pages beside the flashing tool and the
-         simulator, under the same unlisted slug WEB-1 describes, and it is
-         on no board and in no image. Documentation about the product, not
-         the product - the same line tools/ sits on.
-
   lumilang:
     classification: ships
     project: lumilang
@@ -212,12 +169,6 @@ trees:
       the server, which has no code yet - the undecided part is not the
       format.
 
-  specs:
-    classification: supports
-    project: none
-    why: the opt-in submodule holding the third-party board documents (display-fleet-display-specs, private, LFS).
-         Never fetched by a default checkout, lab or CI run (PLAB-40); nothing here reaches an image.
-
   lumilang-tools:
     classification: ships
     project: lumilang
@@ -233,22 +184,6 @@ trees:
          lumilang/lumilang-engine; the panel links it through the `lumilang`
          link to its lumilang/ directory, and reqtrace scans it there.
 
-  private-devtools:
-    classification: neither
-    project: lumilang
-    why: the lab-only debug modules (touch surfaces, frame timing), pinned as a submodule from
-         lumilang/private-devtools so CI's touch-surface test and the internal renderer link them;
-         never in a shipped image (WEB-22, MEA-12).
-    retire: keep
-
-  lumilang-fleet-api:
-    classification: neither
-    project: server
-    why: the fleet API, pinned as a submodule from lumilang/private-server so the
-         identify chain, linecheck and the chain mutants run the page against it;
-         never built into an image from here.
-    retire: keep
-
   mcp:
     classification: supports
     project: netscout
@@ -256,14 +191,6 @@ trees:
          runs on somebody's machine beside the panel, never on it, and
          plugin/plugins/mqtt-link/plugin.json names mcp/test_mqtt_link.py as
          its test.
-
-  netscout:
-    classification: supports
-    project: netscout
-    why: host-side network tooling. plugin/plugins/net-scan/plugin.json names
-         netscout/netscout/scope.py and audit.py under
-         `provenance.derived_from` - the shipped plugin's C was ported from
-         them, so the copy that ships is the plugin's and not this one.
 
   panel:
     classification: ships
@@ -280,13 +207,6 @@ trees:
          the plugins, the capabilities and the generated table reach a board.
          plugin/host/ and plugin/test/ do not ship, but they are the harness
          for what does and they live inside the product's own tree.
-
-  plugin-labs:
-    classification: supports
-    project: plugin-lab
-    why: the container a plugin is written and tested in.
-         The lab images build from it. The
-         plugin ships; the room it was written in does not.
 
   loader:
     classification: ships
@@ -306,24 +226,6 @@ trees:
     project: none
     why: the register's per-requirement prose, one file per entry, read by
          tools/reqtrace.py (REG-1). This file's other half.
-
-  research:
-    classification: supports
-    project: none
-    why: the notes the register's citations resolve against.
-         requirements/CAP-1.md cites
-         research/lumilang-render-double-tree-fix.md,
-         research/lvgl-nonwidget-audit.md,
-         research/lumilang-algorithm-test-suite.md and
-         research/ram-budget-remainder.md among others;
-         requirements/DEV-13.md cites research/sdkconfig-staleness.md and
-         research/mqtt-memory-fit.md; benchmarks/nvs-wear-esp32.yml cites
-         research/storage-proposal.md, and
-         benchmarks/wasm-closure-esp32c3.yml cites
-         research/no-wasm-tight-ram.md. It is the evidence a citation
-         resolves against; nothing here is compiled into an image or served
-         to anyone. Distinct from `~/research/`, which is outside the
-         repository.
 
   tools:
     classification: supports

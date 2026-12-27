@@ -1,7 +1,7 @@
 """A recording MQTT 3.1.1 broker for tests: it accepts every client and keeps what each one dials, subscribes and publishes.
 
     rec = Recorder(); rec.start(); ...dial rec.port...; rec.clients, rec.topics(); rec.stop()
-    python3 panel/test/mqtt_recorder.py selftest      # one client of tools/otaflash.py's, host only
+    python3 panel/test/mqtt_recorder.py selftest      # a minimal client of its own, host only
 
 No authentication, no retained store, no forwarding between clients: it is the far end of a panel that must be watched,
 never a broker (mqtt_router.py's Router is one, through the published/subscribed/closed hooks).
@@ -202,12 +202,43 @@ def strays(recorder, panel_id):
     return found
 
 
+class _Client:
+    """The least MQTT 3.1.1 client the selftest needs: connect, one subscription, publishes at QoS 0 and 1."""
+
+    def __init__(self, port, user, password, client_id):
+        import socket
+        self.sock = socket.create_connection(("127.0.0.1", port), 5)
+        text = lambda value: len(value.encode()).to_bytes(2, "big") + value.encode()
+        self.send(0x10, text("MQTT") + bytes([4, 0xC2]) + (60).to_bytes(2, "big") + text(client_id) + text(user) + text(password))
+        self.sock.recv(4)   # CONNACK
+        self.text, self.packet_id = text, 0
+
+    def send(self, kind, body):
+        length, encoded = len(body), b""
+        while True:
+            byte, length = length % 128, length // 128
+            encoded += bytes([byte | (0x80 if length else 0)])
+            if not length:
+                break
+        self.sock.sendall(bytes([kind]) + encoded + body)
+
+    def subscribe(self, topic):
+        self.packet_id += 1
+        self.send(0x82, self.packet_id.to_bytes(2, "big") + self.text(topic) + b"\x00")
+
+    def publish(self, topic, payload, qos=0):
+        self.packet_id += 1
+        self.send(0x30 | (qos << 1), self.text(topic) + (self.packet_id.to_bytes(2, "big") if qos else b"") + payload)
+
+    def close(self):
+        self.send(0xE0, b"")
+        self.sock.close()
+
+
 def selftest():
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tools"))
-    import otaflash
     recorder = Recorder()
     recorder.start()
-    connection = otaflash.Conn("127.0.0.1", recorder.port, "admin", "x", "abc")
+    connection = _Client(recorder.port, "admin", "x", "abc")
     connection.subscribe("disp/abc/dn/ctrl")
     connection.publish("disp/abc/up/log", b"hello", qos=1)
     connection.publish("disp/admin/up/log", b"stray", qos=0)

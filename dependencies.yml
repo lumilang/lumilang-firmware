@@ -417,7 +417,6 @@ dependencies:
 
 # --- toolchain ---------------------------------------------------
   toolchain esp-idf:
-    covers: [download github.com/espressif/esp-idf]
     license: Apache-2.0
     source: https://github.com/espressif/esp-idf
     why: the SDK, its CMake build and the xtensa/riscv32 GCC it pins (tools/tools.json)
@@ -656,57 +655,20 @@ dependencies:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
     why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
-  submodule https://github.com/lumilang/lumilang-boards.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/lumilang-boards.git
-    why: the board files and the reference catalogue the panel headers, the probe's I2C ranking and the install page are generated from (private)
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git
     why: the schema, language server and board packages
     covers: [import board_fingerprint, import board_rank, import board_setup]
-  submodule https://github.com/lumilang/private-devtools.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/private-devtools.git
-    why: the debug modules (touch surfaces, framebench) lab builds and tools/private_checks.sh compile in; never in a release image
-  download github.com/lumilang/private-requirements:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/private-requirements.git
-    why: tools/private_checks.sh compares this register with the private one; no workflow of this repository fetches it
-  submodule https://github.com/lumilang/private-server.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/private-server.git
-    why: the fleet API tools/private_checks.sh runs the identify chain and the chain mutants against; never built into an image
-  submodule https://github.com/lumilang/private-specs.git:
-    license: LicenseRef-third-party-documents
-    source: https://github.com/lumilang/private-specs.git
-    why: board documents, fetched one board at a time and never published
 
 # --- npm: direct dependencies; a lockfile entry covers what its lockfile resolves ----------------------------------
-  npm-lockfile docs/package-lock.json:
-    {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
-     why: the docs site and the document editor}
   npm-lockfile package-lock.json:
     {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
      why: what the linked lumilang-tools packages depend on}
   npm-lockfile tools/package-lock.json:
     {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
      why: the duplicate code check}
-  "npm @codemirror/autocomplete": {source: "https://www.npmjs.com/package/@codemirror/autocomplete", license: MIT, ships: true}
-  "npm @codemirror/commands": {source: "https://www.npmjs.com/package/@codemirror/commands", license: MIT, ships: true}
-  "npm @codemirror/lang-json": {source: "https://www.npmjs.com/package/@codemirror/lang-json", license: MIT, ships: true}
-  "npm @codemirror/lang-xml": {source: "https://www.npmjs.com/package/@codemirror/lang-xml", license: MIT, ships: true}
-  "npm @codemirror/language": {source: "https://www.npmjs.com/package/@codemirror/language", license: MIT, ships: true}
-  "npm @codemirror/lint": {source: "https://www.npmjs.com/package/@codemirror/lint", license: MIT, ships: true}
-  "npm @codemirror/lsp-client": {source: "https://www.npmjs.com/package/@codemirror/lsp-client", license: MIT, ships: true}
-  "npm @codemirror/state": {source: "https://www.npmjs.com/package/@codemirror/state", license: MIT, ships: true}
-  "npm @codemirror/view": {source: "https://www.npmjs.com/package/@codemirror/view", license: MIT, ships: true}
-  "npm @lezer/highlight": {source: "https://www.npmjs.com/package/@lezer/highlight", license: MIT, ships: true}
-  npm preact: {source: "https://www.npmjs.com/package/preact", license: MIT, ships: true}
-  "npm @mdx-js/rollup": {source: "https://www.npmjs.com/package/@mdx-js/rollup", license: MIT}
-  npm playwright-core: {source: "https://www.npmjs.com/package/playwright-core", license: Apache-2.0}
   npm jscpd: {source: "https://www.npmjs.com/package/jscpd", license: MIT}
-  npm puppeteer-core: {source: "https://www.npmjs.com/package/puppeteer-core", license: Apache-2.0}
 
 # --- python --------------------------------------------------------------------------------------------------------
   python pyyaml: {source: "https://pypi.org/project/PyYAML", license: MIT, covers: [import yaml]}
@@ -726,9 +688,7 @@ dependencies:
   python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
   python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}
   python pymicro-features: {source: "https://pypi.org/project/pymicro-features", license: Apache-2.0}
-  python impacket: {source: "https://pypi.org/project/impacket", license: LicenseRef-Apache-1.1-modified}
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
-  python anthropic: {source: "https://pypi.org/project/anthropic", license: Apache-2.0}
 
 # --- GitHub Actions ------------------------------------------------------------------------------------------------
   action actions/cache: {source: "https://github.com/actions/cache", license: MIT}

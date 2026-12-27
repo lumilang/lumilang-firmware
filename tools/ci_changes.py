@@ -312,6 +312,7 @@ TABLE = (
     ("tools/lumilangmin.py", {"panel", "lvglcmp"}),   # LumiLang-minimal's figures for the size report (MEA-22)
     ("tools/android_sizes.py", NONE),   # the APK's figures for the size report (CAP-7)
     ("tools/sizereport.py", {"panel"}),   # the size report job compares the legs' and the APK's figures, so a change to it builds them (CAP-9, CAP-7)
+    ("tools/redact.py", {"panel", "lvglcmp", "os_e2e"}),   # the Sonos fixture these jobs replay names it as its redactor
     ("tools/sizeadvisory.py", {"panel", "lvglcmp"}),   # the size steps run their checks through it (CAP-9)
     ("tools/mathhelpers.py", {"panel"}), ("tools/math-helpers.json", {"panel"}),   # the helper step reads both (FMT-30)
     ("tools/record_from_ci.py", {"panel"}), ("tools/fixtures/ci-baseline-log.txt", {"panel"}),   # the baseline step runs its selftest on the fixture (CAP-9)
