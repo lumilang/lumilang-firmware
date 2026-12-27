@@ -5,7 +5,7 @@
     python3 tools/ci_when.py [--performance] [--base SHA] --step JOB/NAME --traced --check     a script's first line
     ... --step JOB/NAME --kept DIR [--kept DIR]...     a step that builds into a tree a runner keeps between jobs
 
-PATH is a prefix. $CI_BASE_SHA is the base when --base is absent; with neither (a push, a lab), an
+PATH is a prefix; one through a link into a submodule (lumilang/examples/) also reads that submodule's pin. $CI_BASE_SHA is the base when --base is absent; with neither (a push, a lab), an
 unreadable diff, a changed PATH, or an edit of the build.yml step JOB/NAME (a `parallel:` member too),
 COMMAND runs and its exit status is this one's. Otherwise it prints that it did not run, and why, and
 exits 0. A build.yml edit that leaves no step JOB/NAME exits 2: a renamed step would hide its own edits.
@@ -57,6 +57,13 @@ def merged_onto(base):
         return base
     parents = re.findall(r"^parent ([0-9a-f]{40})$", commit.stdout.partition("\n\n")[0], re.M)
     return parents[0] if base and base == event_base and parents[1:] == [head] else base
+
+
+def pointers(paths):
+    """The submodules whose files `paths` name through a tracked link at the root (`lumilang` -> lumilang-engine/lumilang):
+    git shows a moved pin as the submodule's own path, never as a path under the link. @req CI-12 CI-61"""
+    links = {path.partition("/")[0] for path in paths} - {""}
+    return sorted({os.readlink(link).partition("/")[0] for link in links if os.path.islink(link)})
 
 
 def step_named(workflow, job, name):
@@ -166,6 +173,7 @@ def reads_of(step, paths, traced):
     import localgate_scope
     job, _, name = step.partition("/")
     _, reads, ignore = localgate_scope.STEPS[job, name]
+    reads = [*reads, *pointers(reads)]
     hit = localgate_scope.touches
     return lambda path: any(hit(path, read) for read in reads) and not any(hit(path, skip) for skip in ignore)
 
@@ -232,6 +240,7 @@ def gate_reason(options, check):
         return ""
     listed = (line.partition("#")[0].strip() for read in options.reads for line in Path(read).read_text().splitlines())
     paths = options.paths + [path for path in listed if path] + options.reads
+    paths += pointers(paths)
     try:
         return skip_reason(merged_onto(options.base), paths, options.step, options.traced, options.kept, options.job)
     except SystemExit:

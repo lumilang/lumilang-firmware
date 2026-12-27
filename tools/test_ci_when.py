@@ -152,6 +152,38 @@ def reads_cases():
                lambda status, out: status == 0)
 
 
+def pin_cases():
+    """A PATH through a link into a submodule: a moved pin runs the step and drops a kept pass; another path does neither."""
+    with tempfile.TemporaryDirectory(prefix="ci-when-pin-") as scratch:
+        git_in(scratch, "init", "-q")
+        Path(scratch, "lumilang").symlink_to("lumilang-engine/lumilang")
+        commit_file(scratch, "elsewhere", "1")
+
+        def pin(digit):
+            git_in(scratch, "update-index", "--add", "--cacheinfo", f"160000,{digit * 40},lumilang-engine")
+            git_in(scratch, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "pin")
+            return git_in(scratch, "rev-parse", "HEAD")
+
+        first = pin("1")
+        yield ("pin: nothing moved: skips", run(first, ["lumilang/examples/"], directory=scratch), lambda status, out: out.startswith("skipped:"))
+        pin("2")
+        yield ("pin: the engine's pin moved: a step that reads the engine through the link runs",
+               run(first, ["lumilang/examples/"], directory=scratch), lambda status, out: out.strip() == "ran")
+        yield ("pin: the engine's pin moved: a step that reads nothing of it skips",
+               run(first, ["elsewhere"], directory=scratch), lambda status, out: out.startswith("skipped:"))
+        read = "import os, sys; sys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2]); import ci_verdict; " \
+               "print(ci_verdict.predicate('a/s', {'paths': ['lumilang/examples/']})('lumilang-engine'))"
+        shown = subprocess.run([sys.executable, "-c", read, str(TOOL.parent), scratch], capture_output=True, text=True)
+        yield ("pin: a kept pass's inputs hold the pin", (shown.returncode, shown.stdout), lambda status, out: out.strip() == "True")
+        read = "import os, sys; sys.path.insert(0, sys.argv[1]); import ci_verdict, ci_when, localgate_scope; os.chdir(sys.argv[2]); " \
+               "steps = [key for key, (_, reads, _) in localgate_scope.STEPS.items() if any(read.startswith('lumilang/') for read in reads)]; " \
+               "print(len(steps) > 50, all(ci_verdict.predicate('/'.join(key), {'traced': True})('lumilang-engine') and " \
+               "ci_when.reads_of('/'.join(key), [], True)('lumilang-engine') for key in steps))"
+        shown = subprocess.run([sys.executable, "-c", read, str(TOOL.parent), scratch], capture_output=True, text=True)
+        yield ("pin: the kept pass and the kept tree of every traced step that reads the engine hold the pin",
+               (shown.returncode, shown.stdout), lambda status, out: out.strip() == "True True")
+
+
 def kept_cases():
     """--kept: a tree a runner kept from another branch's job is rebuilt although the diff leaves the step's reads alone."""
     with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
@@ -432,6 +464,7 @@ if parent and changed:
     cases.append(("a changed path: runs", run(parent[0], [changed[0]]), lambda rc, out: out.strip() == "ran"))
 cases += list(step_cases())
 cases += list(merge_cases())
+cases += list(pin_cases())
 cases += list(kept_cases())
 cases += list(reads_cases())
 cases += list(performance_cases(head))

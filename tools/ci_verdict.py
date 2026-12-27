@@ -329,17 +329,18 @@ def matcher(reads, prefix=False):
 
 def predicate(step, specification):
     """Whether a path is one the step reads, as ci_when decides it: its traced reads or its PATH prefixes, --reads lists too."""
+    import ci_when
     if specification.get("traced"):
         import localgate_scope
         job, _, name = step.partition("/")
         _, reads, ignore = localgate_scope.STEPS[job, name]
-        hit, skip = matcher(reads), matcher(ignore)
+        hit, skip = matcher([*reads, *ci_when.pointers(reads)]), matcher(ignore)
         return lambda path: hit.fullmatch(path) is not None and skip.fullmatch(path) is None
     paths = list(specification.get("paths", []))
     for listing in specification.get("reads", []):
         paths.append(listing)
         paths += [line.partition("#")[0].strip() for line in Path(listing).read_text().splitlines() if line.partition("#")[0].strip()]
-    hit = matcher(paths, prefix=True)
+    hit = matcher(paths + ci_when.pointers(paths), prefix=True)
     return lambda path: hit.fullmatch(path) is not None
 
 
