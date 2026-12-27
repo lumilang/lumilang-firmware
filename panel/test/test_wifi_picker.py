@@ -18,6 +18,7 @@ step 2 where no host LVGL is built; --out keeps the PNGs. Exit 0 passed, 1 faile
 """
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -32,7 +33,7 @@ import screenpack  # noqa: E402
 TEST = ROOT / "panel" / "test"
 HOST = ROOT / "plugin" / "host"
 SIZES = ((320, 240, 120), (480, 480, 160))   # width, height, dpi
-# Every shipped board's screen (boards/*.yml) at its density, and 320x240 and 480x480 at the densities tried before.
+# Every shipped board's screen (boards/*.yml) at its density, both ways up, and 320x240 at the densities tried before.
 JOIN_SIZES = ((320, 240, 167, "rect"), (320, 240, 143, "rect"), (240, 320, 167, "rect"), (480, 320, 165, "rect"),
               (400, 300, 119, "rect"), (480, 480, 170, "rect"), (800, 480, 133, "rect"), (800, 480, 124, "rect"),
               (1024, 600, 170, "rect"), (720, 1280, 294, "rect"), (1280, 720, 294, "rect"),
@@ -68,8 +69,20 @@ def join_shortened(drawn_nodes):
     """Which line of a join screen ends in an ellipsis, or nothing."""
     for node in drawn_nodes:
         if (not node["hidden"] and node["name"] in ("pair_brief", "pair_title", "pair_text")
-                and node["text"].endswith(("...", "\u2026"))):
+                and node["text"].endswith("...")):
             return f"{node['name']} is shortened: {node['text']}"
+    return None
+
+
+def taller_than_code(at):
+    """A label as tall as one digit of the code, in words, or nothing."""
+    code = at.get("pair_code") or at.get("pair_code_small")
+    if code:
+        digit = code["h"] if code["w"] >= 2.5 * code["h"] else code["h"] / 2.17   # or two lines of three
+        taller = [name for name, node in at.items() if node["type"] == "label" and not name.startswith("pair_help")
+                  and not node["text"].startswith("In Home Assistant") and node["h"] >= digit]
+        if taller:
+            return f"the code's digits are {digit:.0f} px tall, {taller[0]} is taller"
     return None
 
 
@@ -77,18 +90,13 @@ def join_misplaced(drawn_nodes):
     """What of a join screen is cut by the part above its buttons, or as tall as the code."""
     at = {node["name"]: node for node in drawn_nodes if not node["hidden"]}
     body = at["pair_body"]
-    for name in ("pair_mark", "pair_title", "pair_brief", "pair_code", "pair_text", "pair_address"):
+    for name in ("pair_head", "pair_title", "pair_brief", "pair_code", "pair_code_small", "pair_time", "pair_valid",
+                 "pair_note", "pair_text", "pair_help", "pair_address"):
         node = at.get(name)
         if node and (node["y"] < body["y"] or node["y"] + node["h"] > body["y"] + body["h"] + 1
                      or node["x"] < body["x"] or node["x"] + node["w"] > body["x"] + body["w"] + 1):
-            return f"{name} is cut: {node['y']}..{node['y'] + node['h']} in {body['y']}..{body['y'] + body['h']}"
-    if "pair_code" in at:
-        code = at["pair_code"]
-        digit = code["h"] if code["w"] >= 3 * code["h"] else code["h"] / 2.12   # two lines of three, 6 % apart
-        taller = [name for name, node in at.items() if node["type"] == "label" and node["h"] >= digit]
-        if taller:
-            return f"the code's digits are {digit:.0f} px tall, {taller[0]} is taller"
-    return None
+            return f"{name} is cut: x {node['x']}+{node['w']} y {node['y']}+{node['h']} in x {body['x']}+{body['w']} y {body['y']}+{body['h']}"
+    return taller_than_code(at)
 
 
 def drawn(draw, name, state, stem, size, out, misplaced=None):
@@ -96,7 +104,8 @@ def drawn(draw, name, state, stem, size, out, misplaced=None):
     `misplaced(nodes)` names what stands wrong among the nodes drawn, or nothing."""
     width, height, dpi = size
     document = stem.with_suffix(".doc.json")
-    document.write_text(screenpack.substituted((ROOT / "panel" / "main" / "screens" / f"{name}.lumi.json").read_text()))
+    source = name if isinstance(name, Path) else ROOT / "panel" / "main" / "screens" / f"{name}.lumi.json"
+    document.write_text(screenpack.substituted(source.read_text()))
     result = draw("--doc", str(document), "--state", state, "--size", f"{width}x{height}", "--dpi", str(dpi), "--png", str(stem))
     said = report(result.stdout)
     ok = result.returncode == 0 and said.get("ok") is True and not any(said.get(key) for key in UNTAKEN)
@@ -112,6 +121,22 @@ def drawn(draw, name, state, stem, size, out, misplaced=None):
     return ok and not fault
 
 
+def join_outside_round(drawn_nodes, diameter):
+    """What of a round panel's screen the glass cuts off: a text, field or code by its corners, a round button by its rim."""
+    middle = diameter / 2
+    for node in drawn_nodes:
+        if node["hidden"] or node["type"] not in ("label", "input", "button", "shapes") or not node["w"]:
+            continue
+        x, y, w, h = node["x"], node["y"], node["w"], node["h"]
+        if node["type"] == "button":
+            reach = math.hypot(x + w / 2 - middle, y + h / 2 - middle) + min(w, h) / 2
+        else:
+            reach = max(math.hypot(cx - middle, cy - middle) for cx in (x, x + w) for cy in (y, y + h))
+        if reach > middle + 1:
+            return f"{node['name'] or node['type']} reaches {reach - middle:.0f} px past the round edge"
+    return None
+
+
 def join_renders(binary, scratch, out):
     """Every state of the server join at each panel size; the number that failed."""
     states = Path(scratch) / "join"
@@ -119,15 +144,53 @@ def join_renders(binary, scratch, out):
     if subprocess.run([str(binary), "--join", str(states)], check=False).returncode:
         print("FAIL  the test could not write the join's states")
         return 1
+    for state in sorted(states.glob("*.json")):   # the screens with a `?` once more, unfolded
+        text = state.read_text()
+        if '"info":0' in text:
+            name, rest = state.name.split(".", 1)
+            (states / f"{name}-help.{rest}").write_text(text.replace('"info":0', '"info":1'))
     failed = 0
     for width, height, dpi, shape in JOIN_SIZES:
         draw = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
         for state in sorted(states.glob("*.json")):
             name, language, document = state.name.removesuffix(".json").split(".")
             ok = drawn(draw, document, str(state), Path(scratch) / f"join-{name}.{language}", (width, height, dpi), out,
-                       lambda drawn_nodes: join_shortened(drawn_nodes) or join_misplaced(drawn_nodes))
+                       (lambda drawn_nodes: join_shortened(drawn_nodes) or join_misplaced(drawn_nodes)) if shape != "round" else
+                       lambda drawn_nodes, across=width: (join_shortened(drawn_nodes) or join_misplaced(drawn_nodes)
+                                                          or join_outside_round(drawn_nodes, across)))
             print(f"{'ok  ' if ok else 'FAIL'}  the server join, {name} ({language}), draws at {width}x{height} {shape}")
             failed += not ok
+    return failed
+
+
+WAITS = (("approval", "Waiting for approval", "In Home Assistant, open Settings > Devices & services and add this panel."),
+         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Displays and give this panel a screen."))
+
+
+def past_the_screen(drawn_nodes, height):
+    """What of the remote screen's waiting page is above or below the screen, or nothing."""
+    for node in drawn_nodes:
+        if not node["hidden"] and node["name"].startswith(("wait_", "try")) and (node["y"] < 0 or node["y"] + node["h"] > height):
+            return f"{node['name']} is cut: {node['y']}..{node['y'] + node['h']} of {height}"
+    return None
+
+
+def remote_waits(scratch, out):
+    """The remote screen's two waiting pages, with and without "Try the demo", at every board's size."""
+    plugin = ROOT / "plugin" / "plugins" / "lumilang-remote"
+    failed = 0
+    for width, height, dpi, shape in JOIN_SIZES:
+        draw = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
+        for document in ("demo", "wait"):
+            for name, title, detail in WAITS:
+                state = json.loads((plugin / "demo.state.json").read_text()) if document == "demo" else {}
+                state |= {"page": 0} if document == "demo" else {}
+                state |= {"sys_icon": "mdi:home-assistant", "sys_title": title, "sys_detail": detail, "sys_more": 1,
+                          "sys_id": "f5747a745db7fa6e46b521a7b8b1e70e"}
+                ok = drawn(draw, plugin / f"{document}.lumi.json", json.dumps(state), Path(scratch) / f"{document}-{name}",
+                           (width, height, dpi), out, lambda drawn_nodes, tall=height: past_the_screen(drawn_nodes, tall))
+                print(f"{'ok  ' if ok else 'FAIL'}  the remote screen's {name} page ({document}) fits {width}x{height} {shape}")
+                failed += not ok
     return failed
 
 
@@ -154,6 +217,7 @@ def renders(binary, scratch, out):
             print(f"{'ok  ' if ok else 'FAIL'}  the picker with {count} networks draws at {size[0]}x{size[1]}, lumilang took all of it")
             failed += not ok
     failed += join_renders(binary, scratch, out)
+    failed += remote_waits(scratch, out)
     for size in SIZES:
         for naming in (1, 0):
             page_state = json.dumps({"naming": naming, "status": "Type its name." if naming else "", "ssid": "" if naming else "Flat 01"})

@@ -21,7 +21,7 @@
 
 static const char *TAG = "ui.server";
 
-#define STATE_MAX 768               /* the longest words, a 47-byte name and two buttons */
+#define STATE_MAX 1280              /* the longest words, the three steps, a 47-byte name and two keys */
 #define CLOSES_AFTER_MS 4000        /* the paired and the Not now screen, read and done with */
 /* The screen's verbs are the runtime's, so the core names them and hands the capability its steps (cap_mqtt.h). */
 #define VERB_SERVER "sys.server"
@@ -42,7 +42,12 @@ __attribute__((weak)) bool cap_mqtt_join_step(const char *step, const char *text
 __attribute__((weak)) void cap_mqtt_join_watch(void (*changed)(void));
 __attribute__((weak)) bool cap_mqtt_forgettable(void);
 __attribute__((weak)) bool cap_mqtt_forget(void);
+<<<<<<< ours
 __attribute__((weak)) bool cap_mqtt_join_asked(void);
+=======
+/* An e-paper panel draws no countdown and no motion: a frame a second for ten minutes. */
+__attribute__((weak)) bool panel_display_is_epd(void);
+>>>>>>> theirs
 /* The panel's language setting, such as `de`; an image without the setting speaks English. */
 __attribute__((weak)) const char *plug_language(void);
 
@@ -53,76 +58,97 @@ typedef struct {
     words_t word;
     const char *icon;   /* what a round panel's button shows instead */
     const char *verb;
+    bool quiet;         /* not what the person is here for: drawn as the second key */
 } button_t;
 
-static const button_t NOT_NOW = {{"Not now", "Nicht jetzt"}, "\uf00d", VERB_SKIP};
-static const button_t BY_HAND = {{"Set up by hand", "Selbst einrichten"}, "\uf11c", VERB_HAND};
-static const button_t NEW_CODE = {{"New code", "Neuer Code"}, "\uf021", VERB_AGAIN};
-static const button_t TRY_AGAIN = {{"Try again", "Erneut versuchen"}, "\uf021", VERB_AGAIN};
-static const button_t BACK = {{"Back", "Zurück"}, "\uf053", VERB_BACK};
-static const button_t DONE = {{"Done", "Fertig"}, "\uf00c", VERB_LEAVE};
-static const button_t LATER_OK = {{"OK", "OK"}, "\uf00c", VERB_LEAVE};
+static const button_t NOT_NOW = {{"Not now", "Später"}, "\uf00d", VERB_SKIP, true};
+static const button_t BY_HAND = {{"Type the address", "Adresse eingeben"}, "\uf11c", VERB_HAND, true};
+static const button_t NEW_CODE = {{"New code", "Neuer Code"}, "\uf021", VERB_AGAIN, false};
+static const button_t TRY_AGAIN = {{"Try again", "Wiederholen"}, "\uf021", VERB_AGAIN, false};
+static const button_t BACK = {{"Back", "Zurück"}, "\uf053", VERB_BACK, true};
+static const button_t DONE = {{"Done", "Fertig"}, "\uf00c", VERB_LEAVE, false};
+static const button_t LATER_OK = {{"OK", "OK"}, "\uf00c", VERB_LEAVE, false};
+
+/* The drawing in pair.lumi.json: a small light and the house it looks for. */
+enum { FAR, SEARCHING, AT_DOOR, SENT_BACK, HOME, NO_HOUSE, KEPT_AWAY };
 
 typedef struct {
-    const char *mark;   /* home, ok, alert or "" */
-    bool busy;          /* the ring turns: the panel goes on by itself */
-    bool quiet;         /* the first button is not what the person is here for */
-    words_t title, text;   /* a `%s` in `text` is the server's name */
+    uint8_t scene;
+    const char *mark;        /* before the title: ok, warn, bad or none */
+    words_t title, text;     /* a `%s` in `text` is the server's name */
+    words_t brief;           /* a round panel's one line in place of title and text */
     const button_t *go, *skip;
 } screen_t;
 
-/* A round panel's one line in place of title and text, while it shows a code. */
-static const words_t BRIEFS[] = {
-    {"Enter it in Home Assistant", "Gib ihn in Home Assistant ein"},
-    {"Wrong. Enter it again", "Falsch. Gib ihn noch mal ein"},
-    {"Enter this new one", "Gib diesen neuen ein"}};
-_Static_assert(CAP_MQTT_JOIN_WRONG_CODE == CAP_MQTT_JOIN_CODE + 1 && CAP_MQTT_JOIN_NEW_CODE == CAP_MQTT_JOIN_CODE + 2,
-               "BRIEFS follows the phases that show a code");
-
 static const screen_t SCREENS[CAP_MQTT_JOIN_PHASES] = {
-    [CAP_MQTT_JOIN_LOOKING] = {"home", true, false, {"The panel is looking", "Home Assistant wird gesucht"},
-        {"It searches your network for Home Assistant.", "Das dauert ein paar Sekunden."}, NULL, &NOT_NOW},
-    [CAP_MQTT_JOIN_NO_NETWORK] = {"alert", true, false, {"The panel has no Wi-Fi", "Das Panel hat kein WLAN"},
-        {"Pairing goes on once the Wi-Fi is back.", "Das Koppeln geht weiter, sobald das WLAN wieder da ist."}, NULL, &NOT_NOW},
-    [CAP_MQTT_JOIN_NOTHING] = {"alert", false, false, {"The panel found nothing", "Das Panel findet nichts"},
-        {"Is Home Assistant on the same network? The panel keeps looking.",
-         "Ist Home Assistant im selben Netzwerk? Das Panel sucht weiter."}, &BY_HAND, &NOT_NOW},
-    [CAP_MQTT_JOIN_OUTDATED] = {"alert", false, false, {"Home Assistant needs an update", "Home Assistant braucht ein Update"},
-        {"Update LumiLang in Home Assistant. The panel keeps looking.", "Aktualisiere LumiLang in Home Assistant. Das Panel sucht weiter."},
-        &BY_HAND, &NOT_NOW},
-    [CAP_MQTT_JOIN_CONNECTING] = {"home", true, false, {"The panel is connecting", "Das Panel verbindet sich"},
-        {"It is contacting %s.", "Es meldet sich bei %s."}, NULL, &NOT_NOW},
-    [CAP_MQTT_JOIN_UNREACHABLE] = {"alert", false, false, {"The panel gets no answer", "Das Panel bekommt keine Antwort"},
-        {"Is %s running? The panel keeps trying.", "Läuft %s? Das Panel versucht es weiter."}, &BY_HAND, &NOT_NOW},
-    [CAP_MQTT_JOIN_CODE] = {"", false, true, {"Pairing code", "Kopplungscode"},
-        {"In Home Assistant, open LumiLang, choose Panels and enter this code.",
-         "Öffne LumiLang in Home Assistant, wähle Panels und gib diesen Code ein."},
-        &BY_HAND, &NOT_NOW},
-    [CAP_MQTT_JOIN_WRONG_CODE] = {"", false, true, {"Wrong code", "Falscher Code"},
-        {"Compare it with this one and enter it again.", "Vergleiche ihn mit diesem und gib ihn noch einmal ein."},
-        &BY_HAND, &NOT_NOW},
-    [CAP_MQTT_JOIN_NEW_CODE] = {"", false, true, {"New code", "Neuer Code"},
-        {"Enter this one in Home Assistant.", "Gib diesen in Home Assistant ein."},
-        &BY_HAND, &NOT_NOW},
-    [CAP_MQTT_JOIN_LOST] = {"home", true, true, {"The panel lost contact", "Das Panel hat keinen Kontakt"},
+    [CAP_MQTT_JOIN_LOOKING] = {SEARCHING, NULL,
+        {"Looking for Home Assistant …", "Home Assistant wird gesucht …"},
+        {"This takes a few seconds.", "Das dauert ein paar Sekunden."},
+        {"Looking for Home Assistant …", "Home Assistant wird gesucht …"}, NULL, &NOT_NOW},
+    [CAP_MQTT_JOIN_NO_NETWORK] = {FAR, "warn",
+        {"The Wi-Fi is out of reach", "Das WLAN ist nicht erreichbar"},
+        {"Pairing goes on once the Wi-Fi is back.", "Das Koppeln geht weiter, sobald das WLAN wieder da ist."},
+        {"The Wi-Fi is out of reach", "Das WLAN ist nicht erreichbar"}, NULL, &NOT_NOW},
+    [CAP_MQTT_JOIN_NOTHING] = {NO_HOUSE, "warn",
+        {"No Home Assistant found", "Kein Home Assistant gefunden"},
+        {"Is the LumiLang integration installed?", "Ist die LumiLang-Integration installiert?"},
+        {"No Home Assistant found", "Kein Home Assistant gefunden"}, &BY_HAND, &NOT_NOW},
+    [CAP_MQTT_JOIN_OUTDATED] = {KEPT_AWAY, "warn",
+        {"Home Assistant needs an update", "Home Assistant braucht ein Update"},
+        {"Update LumiLang there. The panel keeps looking.", "Aktualisiere dort LumiLang. Das Panel sucht weiter."},
+        {"Update LumiLang in Home Assistant", "Aktualisiere LumiLang in Home Assistant"}, &BY_HAND, &NOT_NOW},
+    [CAP_MQTT_JOIN_CONNECTING] = {AT_DOOR, NULL,
+        {"Connecting …", "Verbindung wird hergestellt …"}, {"It is contacting %s.", "Es meldet sich bei %s."},
+        {"Connecting …", "Verbinde …"}, NULL, &NOT_NOW},
+    [CAP_MQTT_JOIN_UNREACHABLE] = {KEPT_AWAY, "warn",
+        {"Home Assistant does not answer", "Home Assistant antwortet nicht"},
+        {"Is %s running? The panel keeps trying.", "Läuft %s? Das Panel versucht es weiter."},
+        {"Home Assistant does not answer", "Home Assistant antwortet nicht"}, &BY_HAND, &NOT_NOW},
+    [CAP_MQTT_JOIN_CODE] = {AT_DOOR, NULL,
+        {"Type this code in Home Assistant", "Code in Home Assistant eingeben"}, {"", ""}, {"", ""}, NULL, &NOT_NOW},
+    [CAP_MQTT_JOIN_WRONG_CODE] = {SENT_BACK, "bad",
+        {"That code didn't match", "Der Code stimmt nicht"}, {"", ""},
+        {"Wrong code", "Falscher Code"}, NULL, &NOT_NOW},
+    [CAP_MQTT_JOIN_NEW_CODE] = {AT_DOOR, NULL,
+        {"New code", "Neuer Code"}, {"", ""}, {"New code", "Neuer Code"}, NULL, &NOT_NOW},
+    [CAP_MQTT_JOIN_LOST] = {SENT_BACK, "warn",
+        {"The panel lost contact", "Das Panel hat keinen Kontakt"},
         {"Is %s running? The code comes back once it answers.", "Läuft %s? Der Code erscheint wieder, sobald es antwortet."},
-        &TRY_AGAIN, &NOT_NOW},
-    [CAP_MQTT_JOIN_JOINED] = {"ok", false, false, {"The panel is paired", "Das Panel ist gekoppelt"},
-        {"The first screen appears in a moment.", "Gleich erscheint der erste Bildschirm."}, &DONE, NULL},
-    [CAP_MQTT_JOIN_EXPIRED] = {"alert", false, false, {"The code has expired", "Der Code ist abgelaufen"},
-        {"A code is valid for ten minutes.", "Ein Code gilt zehn Minuten."}, &NEW_CODE, &NOT_NOW},
-    [CAP_MQTT_JOIN_REFUSED] = {"alert", false, false, {"Pairing was not finished", "Es hat nicht geklappt"},
-        {"This panel was not added. Try again with a new code.",
-         "Das Panel wurde nicht hinzugefügt. Versuche es mit einem neuen Code."}, &NEW_CODE, &NOT_NOW},
-    [CAP_MQTT_JOIN_TYPING] = {"", false, false, {"Set up by hand", "Selbst einrichten"},
-        {"Type the address of Home Assistant. Enter on the keyboard connects.",
-         "Tippe die Adresse von Home Assistant ein. Enter auf der Tastatur verbindet."}, NULL, &BACK},
-    [CAP_MQTT_JOIN_MISTYPED] = {"", false, false, {"That is no address", "Das ist keine Adresse"},
-        {"Type it like 192.168.1.20. Enter on the keyboard connects.",
-         "Tippe sie wie 192.168.1.20 ein. Enter auf der Tastatur verbindet."}, NULL, &BACK},
+        {"The panel lost contact", "Das Panel hat keinen Kontakt"}, &TRY_AGAIN, &NOT_NOW},
+    [CAP_MQTT_JOIN_JOINED] = {HOME, "ok",
+        {"The panel is paired", "Das Panel ist gekoppelt"},
+        {"Your first screen appears soon.", "Dein erster Bildschirm erscheint gleich."},
+        {"Paired", "Gekoppelt"}, &DONE, NULL},
+    [CAP_MQTT_JOIN_EXPIRED] = {SENT_BACK, "warn",
+        {"The code has expired", "Der Code ist abgelaufen"},
+        {"A code is valid for ten minutes.", "Ein Code gilt zehn Minuten."},
+        {"The code has expired", "Der Code ist abgelaufen"}, &NEW_CODE, &NOT_NOW},
+    [CAP_MQTT_JOIN_REFUSED] = {SENT_BACK, "bad",
+        {"The panel was not added", "Das Panel wurde nicht hinzugefügt"},
+        {"Start again with a new code.", "Beginne mit einem neuen Code von vorn."},
+        {"The panel was not added", "Das Panel wurde nicht hinzugefügt"}, &NEW_CODE, &NOT_NOW},
+    [CAP_MQTT_JOIN_TYPING] = {NO_HOUSE, NULL,
+        {"Home Assistant address", "Adresse von Home Assistant"}, {"", ""},
+        {"Type the address", "Adresse eingeben"}, NULL, &BACK},
+    [CAP_MQTT_JOIN_MISTYPED] = {NO_HOUSE, "bad",
+        {"That is not an address", "Das ist keine Adresse"}, {"", ""},
+        {"Not an address", "Keine Adresse"}, NULL, &BACK},
 };
-static const screen_t LATER = {"home", false, false, {"You can pair later", "Du kannst später koppeln"},
-    {"You will find it in Settings.", "Du findest es in den Einstellungen."}, &LATER_OK, NULL};
+static const screen_t LATER = {FAR, NULL, {"You can pair later", "Du kannst später koppeln"},
+    {"Any time, in Settings.", "Jederzeit in den Einstellungen."},
+    {"Pair later in Settings", "Später in den Einstellungen"}, &LATER_OK, NULL};
+
+/* What the code screens add: the time left (%u:%02u is minutes and seconds) and what `?` unfolds. */
+static const words_t VALID = {"Valid for %u:%02u min", "Noch %u:%02u min gültig"};
+static const words_t VALID_STILL = {"Valid for 10 minutes", "10 Minuten gültig"};   /* e-paper */
+_Static_assert(CAP_MQTT_JOIN_CODE_S == 600, "VALID_STILL says ten minutes");
+static const words_t HELP[] = {
+    {"Open Home Assistant.", "Home Assistant öffnen."},
+    {"Go to Settings, then Devices & services.", "Einstellungen, dann Geräte & Dienste."},
+    {"Pick the new panel and type the code.", "Neues Panel wählen, Code eingeben."}};
+static const words_t HELP_BRIEF = {"In Home Assistant, add the new panel and type the code.",
+                                   "In Home Assistant neues Panel hinzufügen, Code eingeben."};
+static const words_t HELP_CLOSE = {"Back", "Zurück"};
 
 static uint64_t s_shown;
 static bool s_forget_asking;   /* Settings shows the forget confirm instead of its row */
@@ -130,10 +156,14 @@ static bool s_forget_asking;   /* Settings shows the forget confirm instead of i
 static bool s_later;          /* Not now was tapped: its last screen is up */
 static uint32_t s_drawn;      /* the state on the glass, hashed: a redraw would empty a half-typed address */
 static int64_t s_closes_us;   /* when a screen that is read and done with goes; 0: none is up */
+static int64_t s_beat_us;     /* when the glass moves on by a second; 0: what it shows stands still */
+static uint16_t s_beat;       /* counts while the light moves */
 
 typedef struct {
     char *text;
     size_t used;
+    size_t room;
+    size_t stable;   /* up to what moves by itself, which alone redraws nothing */
     bool full;
 } state_t;
 
@@ -141,9 +171,9 @@ __attribute__((format(printf, 2, 3))) static void put(state_t *state, const char
 {
     va_list arguments;
     va_start(arguments, format);
-    int written = vsnprintf(state->text + state->used, STATE_MAX - state->used, format, arguments);
+    int written = vsnprintf(state->text + state->used, state->room - state->used, format, arguments);
     va_end(arguments);
-    state->full |= written < 0 || (size_t) written >= STATE_MAX - state->used;
+    state->full |= written < 0 || (size_t) written >= state->room - state->used;
     state->used += state->full ? 0 : (size_t) written;
 }
 
@@ -161,6 +191,64 @@ static void put_button(state_t *state, const char *key, const button_t *button)
     }
 }
 
+static bool epd(void)
+{
+    return panel_display_is_epd && panel_display_is_epd();
+}
+
+/* What changes each second with no news from the join: the time left and the light. A wrong or new code says its time in
+ * the round panel's one line. */
+static void put_moving(state_t *state, const cap_mqtt_join_t *join)
+{
+    unsigned left = join->seconds_left;
+    if (left) {
+        put(state, ",\"valid\":\"");
+        put(state, epd() ? VALID_STILL[language()] : VALID[language()], left / 60, left % 60);
+        put(state, "\"");
+        const char *said = SCREENS[join->phase].brief[language()];
+        if (!epd()) {
+            put(state, ",\"left\":%u", left * 100 / CAP_MQTT_JOIN_CODE_S);
+        }
+        if (said[0] && !epd()) {
+            put(state, ",\"brief\":\"%s · %u:%02u\"", said, left / 60, left % 60);
+        }
+    }
+    put(state, ",\"beat\":%u", s_beat);
+}
+
+static bool typed(cap_mqtt_join_phase_t phase)
+{
+    return phase == CAP_MQTT_JOIN_TYPING || phase == CAP_MQTT_JOIN_MISTYPED;
+}
+
+/* The light moves while the panel looks, or waits at the door; it stands while someone types, and on e-paper. */
+static bool moves(const screen_t *screen, const cap_mqtt_join_t *join)
+{
+    return !epd() && !s_later && !typed(join->phase) && (screen->scene == SEARCHING || screen->scene == AT_DOOR || screen->scene == NO_HOUSE);
+}
+
+/* The code and what `?` unfolds; the document draws all six digits, leading zeros too. */
+static void put_code(state_t *state, const char *code)
+{
+    put(state, ",\"code\":%lu", strtoul(code, NULL, 10));
+    put(state, ",\"info\":0,\"help1\":\"%s\",\"help2\":\"%s\",\"help3\":\"%s\",\"help_brief\":\"%s\",\"help_close\":\"%s\"",
+        HELP[0][language()], HELP[1][language()], HELP[2][language()], HELP_BRIEF[language()], HELP_CLOSE[language()]);
+}
+
+/* The drawing, the mark and the words; a `%s` in a text is the server's name. */
+static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_join_t *join, bool typing)
+{
+    const char *text = screen->text[language()], *gap = strstr(text, "%s");
+    put(state, "{\"scene\":%d,\"typing\":%d,\"title\":\"%s\"", screen->scene, typing, screen->title[language()]);
+    if (screen->mark) {
+        put(state, ",\"mark\":\"%s\"", screen->mark);
+    }
+    if (text[0]) {
+        put(state, ",\"text\":\"%.*s%s%s\"", gap ? (int) (gap - text) : (int) strlen(text), text,
+            !gap ? "" : join->server[0] ? join->server : "Home Assistant", gap ? gap + 2 : "");
+    }
+}
+
 /* The screen's state. @req SEC-36: the code goes nowhere else. */
 static bool state_write(state_t *state)
 {
@@ -169,20 +257,22 @@ static bool state_write(state_t *state)
         return false;
     }
     const screen_t *screen = s_later ? &LATER : &SCREENS[join.phase];
-    const char *text = screen->text[language()], *gap = strstr(text, "%s");
-    size_t digits = join.phase - CAP_MQTT_JOIN_CODE;
-    const char *brief = !s_later && digits < sizeof BRIEFS / sizeof BRIEFS[0] ? BRIEFS[digits][language()] : "";
-    put(state, "{\"mark\":\"%s\",\"busy\":%d,\"quiet\":%d,\"typing\":%d,\"brief\":\"%s\",\"title\":\"%s\"", screen->mark,
-        screen->busy, screen->quiet, join.phase == CAP_MQTT_JOIN_TYPING || join.phase == CAP_MQTT_JOIN_MISTYPED,
-        brief, screen->title[language()]);
-    put(state, ",\"text\":\"%.*s%s%s\"", gap ? (int) (gap - text) : (int) strlen(text), text,
-        !gap ? "" : join.server[0] ? join.server : "Home Assistant", gap ? gap + 2 : "");
+    put_words(state, screen, &join, !s_later && typed(join.phase));
     if (join.code[0]) {
-        put(state, ",\"code\":%lu", strtoul(join.code, NULL, 10));   /* the document draws all six digits, leading zeros too */
+        put_code(state, join.code);
     }
     put_button(state, "go", screen->go);
     put_button(state, "skip", screen->skip);
+    put(state, ",\"weight\":\"%s\"", screen->go && screen->go->quiet ? "side" : "main");
+    state->stable = state->used;
+    if (!join.code[0] && screen->brief[language()][0]) {
+        put(state, ",\"brief\":\"%s\"", screen->brief[language()]);
+    }
+    if (join.code[0] || moves(screen, &join)) {
+        put_moving(state, &join);
+    }
     put(state, "}");
+    s_beat_us = moves(screen, &join) ? esp_timer_get_time() + 1000000 : 0;
     return !state->full;
 }
 
@@ -217,13 +307,16 @@ static uint32_t text_hash(const char *text)
 
 static void draw(void)
 {
-    state_t state = {.text = malloc(STATE_MAX)};
+    state_t state = {.text = malloc(STATE_MAX), .room = STATE_MAX};
     if (!state.text || !state_write(&state)) {
         ESP_LOGE(TAG, "the server screen has no state - leaving what is on the glass");
         free(state.text);
         return;
     }
+    char rest = state.text[state.stable];
+    state.text[state.stable] = '\0';
     uint32_t hash = text_hash(state.text);
+    state.text[state.stable] = rest;
     if (up() && hash == s_drawn) {
         free(state.text);
         return;
@@ -241,6 +334,25 @@ static void draw(void)
     }
     free(doc);
     free(state.text);
+}
+
+/* Once a second: the time left and the light, patched alone, so the motion runs on and what was unfolded stays. */
+static void move_on(void)
+{
+    cap_mqtt_join_t join = {0};
+    if (!s_beat_us || esp_timer_get_time() < s_beat_us || !up() || !cap_mqtt_join_read(&join)) {
+        return;
+    }
+    s_beat_us += 1000000;
+    s_beat++;
+    char text[160];
+    state_t patch = {.text = text, .room = sizeof text};
+    put(&patch, "{\"scene\":%d", SCREENS[join.phase].scene);   /* first, for the comma the rest starts with */
+    put_moving(&patch, &join);
+    put(&patch, "}");
+    lumilang_report_t report;
+    lumilang_patch(text, &report);
+    s_shown = lumilang_doc_id();
 }
 
 /* The join's watcher: a change redraws the screen while it is up. */
@@ -317,10 +429,14 @@ static void offer_once(void)
 void ui_server_service(void)
 {
     offer_once();
+<<<<<<< ours
     /* The remote screen's Pair, taken here and not inside its tap; left waiting while an update holds the glass. */
     if (!lumilang_unloaded() && cap_mqtt_join_asked && cap_mqtt_join_asked()) {
         show();
     }
+=======
+    move_on();
+>>>>>>> theirs
     if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
         return;
     }
