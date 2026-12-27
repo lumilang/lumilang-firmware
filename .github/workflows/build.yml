@@ -3674,13 +3674,13 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A state change, a repeat and a text field behave as written on the records build' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state change, a repeat and a text field behave as written on the records build' --traced --check || exit 0
-              # the tests below: @req UI-106 @req DEV-3 @req NET-3 @req UI-33 @req UI-51 @req HW-73 @req SEC-28 @req SEC-29 @req SEC-32
+              # the tests below: @req UI-106 @req DEV-3 @req NET-3 @req UI-33 @req UI-51 @req HW-73 @req SEC-28 @req SEC-32
               python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_lumilang_dev3.py' \
                 'python3 panel/test/test_shell_layers.py' \
                 'python3 panel/test/test_system_screens.py' \
-                'python3 panel/test/test_confirm_pattern.py' \
-                'python3 panel/test/test_surface_reproducers.py'
+                'python3 panel/test/test_confirm_pattern.py'
+              # SEC-29's surface reproducers run in the private register's CI against a pinned commit of this tree: findings are recorded in private first.
           # @req LAB-13 @req LAB-1 - SCROLL and SCROLLTO cut out of ctrl_channel.c: an offset held to the content, a row brought into view, an unknown id refused.
           - name: The control channel scrolls a records document to an offset or a row
             timeout-minutes: 20
