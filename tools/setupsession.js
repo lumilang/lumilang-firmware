@@ -247,8 +247,13 @@ function makeSetupSession(env) {
   }
 
   // --- the support request (SRV-70): its state is kept beside the key, so My setups shows it on a later visit -------------------
-  async function requestSupport(entry, email) {
-    const answer = await call('POST', at(entry) + '/support-request', email ? {email} : {}, entry.key);
+  // `report`: {description, log, pictures: {slot: Blob}} as the person saw it in the check before sending.
+  async function requestSupport(entry, report) {
+    const form = new env.FormData();
+    form.append('description', report.description);
+    if (report.log) form.append('log', report.log);
+    for (const [slot, picture] of Object.entries(report.pictures || {})) form.append(slot, picture, slot + '.jpg');
+    const answer = await call('POST', at(entry) + '/support-request', form, entry.key);
     if (answer && answer.request) store.update(entry.id, {request: answer.request});
     return answer;
   }
@@ -357,32 +362,95 @@ function setupForms(env, ss) {
   return {renderEvidence, renderMine, retryDeletes, checkRequests: asking.checkRequests, askSupport: asking.askSupport, offerHelp: helping.offerHelp, showHelp: helping.showHelp};
 }
 
-// The support request (WEB-70): an optional address under one information line, no consent box; its state on a later visit.
+// The support request (WEB-70, owner request R66): the person's own words first, then three labelled pictures (front and back of the board,
+// the error), then a check that shows exactly what goes, log included, before Send. No name or address field; no consent box.
+const REQUEST_SLOTS = ['front', 'back', 'error'], WORDS_MIN = 10, WORDS_MAX = 4000, LOG_SENT_MAX = 1048576, PICTURE_SIDE = 1600;
+// A picture as it will be sent: drawn on a canvas (which drops every metadata block, GPS included) as a JPEG of at most 1600 px; null when
+// this browser cannot read it.
+async function shrinkPicture(file, environment) {
+  try {
+    if (!environment.bitmap || !file || !String(file.type).startsWith('image/')) return null;
+    const bitmap = await environment.bitmap(file, {imageOrientation: 'from-image'}), scale = Math.min(1, PICTURE_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = environment.makeCanvas();
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (bitmap.close) bitmap.close();
+    return await new Promise(resolve => canvas.toBlob(blob => resolve(blob || null), 'image/jpeg', 0.82));
+  } catch (unreadable) { return null; }
+}
 function setupRequest(environment, session, renderMine) {
-  const $ = environment.$, t = session.t, S = session.state;
-  const tx = (key, params) => environment.esc(t(key, params));
+  const $ = environment.$, t = session.t, S = session.state, esc = environment.esc;
+  const tx = (key, params) => esc(t(key, params));
   const serial = serialLog(environment, t);
-  const saidOf = (answer, email) => {
+  const saidOf = answer => {
     const refused = answer && answer.rejected;
-    if (answer && answer.request) return t(email ? 'ss.request.sent.email' : 'ss.request.sent');
-    if (refused === 400 || refused === 409) return t(refused === 400 ? 'ss.request.bad' : 'ss.request.exists');
+    if (answer && answer.request) return t('ss.request.sent');
+    if (refused === 400 || refused === 409 || refused === 422) return t(refused === 409 ? 'ss.request.exists' : 'ss.request.bad');
     return refused ? t('ss.refused', {status: refused}) : S.said;
   };
   // For the probed session when the flow has one, else this tab's, else a new one.
   function askSupport(probed) {
     const box = $('ssHelp');
     if (!box) return;
+    const pictures = {}, urls = {};
+    const forgetUrl = slot => { if (urls[slot] && environment.objectUrl) environment.objectUrl.revoke(urls[slot]); delete urls[slot]; };
     box.hidden = false;
-    box.innerHTML = requestFormHtml(tx) + serial.html(tx);
-    serial.show();
-    $('ssRequestSend').onclick = async () => {
-      const email = String($('ssRequestEmail').value || '').trim();
-      $('ssRequestSend').disabled = true;
-      const entry = (probed && probed.key ? probed : null) || await session.open();
-      const answer = entry && await session.requestSupport(entry, email);
-      $('ssRequestSaid').textContent = saidOf(answer, email);
-      $('ssRequestSend').disabled = !!(answer && answer.request);
-      renderMine();
+    box.innerHTML = requestFormHtml(tx);
+    const words = () => String($('ssRequestWords').value || '').trim();
+    // Its last LOG_SENT_MAX characters, from the start of a line.
+    const logText = () => { const text = serial.text(); if (text.length <= LOG_SENT_MAX) return text; const tail = text.slice(text.length - LOG_SENT_MAX); return tail.slice(tail.indexOf('\n') + 1); };
+    // Whatever changes after the check makes the check stale: it is hidden and Send goes with it.
+    const stale = () => { if ($('ssRequestReview') && !$('ssRequestReview').hidden) { $('ssRequestReview').hidden = true; $('ssRequestSaid').textContent = t('ss.request.recheck'); } };
+    async function take(slot, file) {
+      const picture = await shrinkPicture(file, environment);
+      if (!$('ssRequestPicSaid' + slot)) return;   // the form was closed meanwhile
+      $('ssRequestPicSaid' + slot).textContent = picture ? t('ss.request.picture.ready') : t('ss.request.picture.unreadable');
+      if (!picture) return;
+      pictures[slot] = picture;
+      forgetUrl(slot);
+      if (environment.objectUrl) urls[slot] = environment.objectUrl.make(picture);
+      drawPicture(slot);
+      stale();
+    }
+    function drawPicture(slot) {
+      $('ssRequestPicShow' + slot).innerHTML = pictures[slot] ? (urls[slot] ? '<img alt="' + tx('ss.request.slot.' + slot) + '" src="' + esc(urls[slot]) + '" style="max-width:160px;max-height:120px">' : '') +
+        ' <button class="mini" id="ssRequestPicDrop' + slot + '">' + tx('ss.request.picture.remove') + '</button>' : '';
+      if ($('ssRequestPicDrop' + slot)) $('ssRequestPicDrop' + slot).onclick = () => { delete pictures[slot]; forgetUrl(slot); $('ssRequestPicSaid' + slot).textContent = ''; drawPicture(slot); stale(); };
+    }
+    for (const slot of REQUEST_SLOTS) {
+      const input = $('ssRequestPic' + slot), place = $('ssRequestSlot' + slot);
+      input.onchange = () => { const file = (input.files || [])[0]; input.value = ''; if (file) take(slot, file); };
+      place.ondragover = event => event.preventDefault();
+      place.ondrop = event => { event.preventDefault(); const file = ((event.dataTransfer || {}).files || [])[0]; if (file) take(slot, file); };
+    }
+    $('ssRequestWords').oninput = stale;
+    // A pasted screenshot goes to the error's place, else the first empty one. One handler on the form itself, gone with it.
+    $('ssRequestForm').onpaste = event => {
+      const item = Array.from((event.clipboardData || {}).items || []).find(entry => entry.kind === 'file' && String(entry.type).startsWith('image/'));
+      if (!item) return;
+      event.preventDefault();
+      take(pictures.error ? REQUEST_SLOTS.find(slot => !pictures[slot]) || 'error' : 'error', item.getAsFile());
+    };
+    $('ssRequestCheck').onclick = () => {
+      if (words().length < WORDS_MIN) { $('ssRequestSaid').textContent = t('ss.request.words.short', {n: WORDS_MIN}); $('ssRequestWords').focus(); return; }
+      // What the check shows is what Send sends: taken once, here.
+      const checked = {description: words(), log: logText(), pictures: Object.fromEntries(REQUEST_SLOTS.filter(slot => pictures[slot]).map(slot => [slot, pictures[slot]]))};
+      $('ssRequestReview').hidden = false;
+      $('ssRequestReview').innerHTML = reviewHtml(tx, esc, checked.description, Object.keys(checked.pictures).map(slot => ({slot, url: urls[slot]})), checked.log);
+      $('ssRequestSaid').textContent = '';
+      $('ssRequestSend').onclick = async () => {
+        $('ssRequestSend').disabled = true;
+        const entry = (probed && probed.key ? probed : null) || await session.open();
+        const answer = entry && await session.requestSupport(entry, checked);
+        $('ssRequestSaid').textContent = saidOf(answer);
+        $('ssRequestSend').disabled = !!(answer && answer.request);
+        renderMine();
+      };
+      $('ssRequestChange').onclick = () => { $('ssRequestReview').hidden = true; $('ssRequestWords').focus(); };
     };
   }
   // Asked once when the page opens.
@@ -411,10 +479,26 @@ function requestStateHtml(request, tx, escapeHtml) {
   return ' <span class="badge" data-request="' + state + '">' + tx('ss.request.' + state) + '</span>';
 }
 function requestFormHtml(tx) {
-  return '<h3>' + tx('ss.request.title') + '</h3><p>' + tx('ss.request.intro') + '</p>' +
-    '<label for="ssRequestEmail">' + tx('ss.request.email') + '</label><input id="ssRequestEmail" type="email" autocomplete="email" maxlength="254">' +
-    '<p class="hint" id="ssRequestPrivacy">' + tx('ss.request.privacy') + '</p>' +
-    '<p><button class="mini" id="ssRequestSend">' + tx('ss.request.send') + '</button> <span class="hint" id="ssRequestSaid" role="status"></span></p>';
+  const slot = name => '<div class="ssslot" id="ssRequestSlot' + name + '"><label for="ssRequestPic' + name + '"><b>' + tx('ss.request.slot.' + name) + '</b></label>' +
+    '<p class="hint">' + tx('ss.request.slot.' + name + '.hint') + '</p><input id="ssRequestPic' + name + '" type="file" accept="image/*">' +
+    '<span class="hint" id="ssRequestPicSaid' + name + '" role="status"></span><div id="ssRequestPicShow' + name + '"></div></div>';
+  return '<div id="ssRequestForm"><h3>' + tx('ss.request.title') + '</h3><p>' + tx('ss.request.intro') + '</p>' +
+    '<label for="ssRequestWords"><b>' + tx('ss.request.words') + '</b></label>' +
+    '<textarea id="ssRequestWords" rows="6" maxlength="' + WORDS_MAX + '" style="width:100%" placeholder="' + tx('ss.request.words.ph') + '"></textarea>' +
+    '<p class="hint" id="ssRequestPrivacy">' + tx('ss.request.private') + '</p>' +
+    '<p><b>' + tx('ss.request.pictures') + '</b></p><p class="hint">' + tx('ss.request.pictures.hint') + '</p>' + REQUEST_SLOTS.map(slot).join('') +
+    '<p><button class="mini" id="ssRequestCheck">' + tx('ss.request.check') + '</button> <span class="hint" id="ssRequestSaid" role="status"></span></p>' +
+    '<div id="ssRequestReview" hidden></div></div>';
+}
+// What goes, exactly: the words as text, the pictures as they will be sent, the log as it will be sent.
+function reviewHtml(tx, escapeHtml, words, pictures, log) {
+  return '<h4>' + tx('ss.request.review') + '</h4><p class="hint">' + tx('ss.request.review.note') + '</p>' +
+    '<p><b>' + tx('ss.request.words') + '</b></p><pre id="ssRequestReviewWords" style="white-space:pre-wrap;font:inherit">' + escapeHtml(words) + '</pre>' +
+    '<p><b>' + tx('ss.request.pictures') + '</b> ' + (pictures.length ? '' : tx('ss.request.review.nopictures')) + '</p>' +
+    pictures.map(picture => '<figure style="display:inline-block;margin:0 12px 8px 0"><figcaption>' + tx('ss.request.slot.' + picture.slot) + '</figcaption>' +
+      (picture.url ? '<img alt="" src="' + escapeHtml(picture.url) + '" style="max-width:200px;max-height:150px">' : '') + '</figure>').join('') +
+    '<p><b>' + tx('ss.request.review.log', {n: log.length}) + '</b></p><textarea id="ssRequestReviewLog" rows="8" readonly spellcheck="false" style="width:100%">' + escapeHtml(log) + '</textarea>' +
+    '<p><button class="mini" id="ssRequestSend">' + tx('ss.request.send') + '</button> <button class="mini" id="ssRequestChange">' + tx('ss.request.change') + '</button></p>';
 }
 function helpFormHtml(tx, escapeHtml, photos, consent, said) {
   return '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.intro') + '</p>' +
@@ -465,7 +549,8 @@ function serialLog(environment, t) {
     };
     $('ssLogSave').onclick = () => environment.save('lumilang-serial-log.txt', area.value + '\n');
   }
-  return {held, show, html: tx => (held() ? serialLogHtml(tx) : '')};
+  const text = () => (held() ? log.text(environment.typedSecrets ? environment.typedSecrets() : [], environment.logHead ? environment.logHead() : '') : '');
+  return {held, show, text, html: tx => (held() ? serialLogHtml(tx) : '')};
 }
 // Get help (WEB-37): offered when setup ends and from My setups; nothing is published before the consent box is ticked.
 function setupHelp(environment, session, renderMine) {

@@ -2668,12 +2668,16 @@
   "Support-Anfrage beantwortet"
  ],
  "session.ss.request.bad": [
-  "That e-mail address does not look right.",
-  "Diese E-Mail-Adresse sieht nicht richtig aus."
+  "The request was refused as incomplete. Check the text and the pictures, then send it again.",
+  "Die Anfrage wurde als unvollständig abgelehnt. Prüf den Text und die Bilder und sende sie noch einmal."
  ],
- "session.ss.request.email": [
-  "E-mail (optional): where we answer you",
-  "E-Mail (optional): wohin wir dir antworten"
+ "session.ss.request.change": [
+  "Change",
+  "Ändern"
+ ],
+ "session.ss.request.check": [
+  "Check what will be sent",
+  "Prüfen, was gesendet wird"
  ],
  "session.ss.request.exists": [
   "This setup already has a support request.",
@@ -2684,28 +2688,88 @@
   "Einrichten"
  ],
  "session.ss.request.intro": [
-  "The request carries what this setup recorded: your answers, the photos you allowed, the board's fingerprint and what the AI found. A maintainer reads it.",
-  "Die Anfrage enthält, was diese Einrichtung aufgezeichnet hat: deine Antworten, die erlaubten Fotos, den Fingerabdruck des Boards und den Befund der KI. Ein Maintainer liest sie."
+  "Tell us in your own words what happened. A maintainer reads it together with what this setup recorded (your answers, the board's fingerprint, the photos you allowed) and the log of this visit.",
+  "Beschreib in eigenen Worten, was passiert ist. Ein Maintainer liest es zusammen mit dem, was diese Einrichtung aufgezeichnet hat (deine Antworten, den Fingerabdruck des Boards, die erlaubten Fotos), und dem Protokoll dieses Besuchs."
  ],
  "session.ss.request.open": [
   "support requested",
   "Support angefragt"
  ],
- "session.ss.request.privacy": [
-  "We use the address only to answer this request by hand, and delete it once we have answered, or after 12 months at the latest.",
-  "Wir nutzen die Adresse nur, um diese Anfrage von Hand zu beantworten, und löschen sie nach der Antwort, spätestens nach 12 Monaten."
+ "session.ss.request.picture.ready": [
+  "Added.",
+  "Hinzugefügt."
+ ],
+ "session.ss.request.picture.remove": [
+  "Remove",
+  "Entfernen"
+ ],
+ "session.ss.request.picture.unreadable": [
+  "This picture cannot be read here. Save it as JPEG or PNG and try again.",
+  "Dieses Bild kann hier nicht gelesen werden. Speichere es als JPEG oder PNG und versuch es noch einmal."
+ ],
+ "session.ss.request.pictures": [
+  "Pictures (optional, but they help a lot)",
+  "Bilder (freiwillig, aber sie helfen sehr)"
+ ],
+ "session.ss.request.pictures.hint": [
+  "Choose a file, drop it on a place, or paste a screenshot. Pictures must not show people, documents, passwords or your home.",
+  "Wähle eine Datei, zieh sie auf einen Platz oder füge einen Screenshot ein. Bilder dürfen keine Personen, Dokumente, Passwörter oder deine Wohnung zeigen."
+ ],
+ "session.ss.request.private": [
+  "Do not write passwords, Wi-Fi passwords or anything private. Only the LumiLang team reads this request; it is kept with this setup for 12 months, and you can delete it under My setups.",
+  "Schreib keine Passwörter, WLAN-Passwörter oder etwas Privates. Nur das LumiLang-Team liest diese Anfrage; sie bleibt 12 Monate bei dieser Einrichtung, und du kannst sie unter Meine Einrichtungen löschen."
+ ],
+ "session.ss.request.recheck": [
+  "Something changed after the check. Check again before sending.",
+  "Nach der Prüfung hat sich etwas geändert. Prüf noch einmal, bevor du sendest."
+ ],
+ "session.ss.request.review": [
+  "This is exactly what will be sent",
+  "Genau das wird gesendet"
+ ],
+ "session.ss.request.review.log": [
+  "The log of this visit ({n} characters; passwords, logins, codes and server addresses are replaced)",
+  "Das Protokoll dieses Besuchs ({n} Zeichen; Passwörter, Zugangsdaten, Codes und Serveradressen sind ersetzt)"
+ ],
+ "session.ss.request.review.nopictures": [
+  "no pictures",
+  "keine Bilder"
+ ],
+ "session.ss.request.review.note": [
+  "Nothing has been sent yet. Read it once: if you see a password or something private, press Change and take it out.",
+  "Noch ist nichts gesendet. Lies es einmal durch: Wenn du ein Passwort oder etwas Privates siehst, drück Ändern und nimm es heraus."
  ],
  "session.ss.request.send": [
   "Send the request",
   "Anfrage senden"
  ],
  "session.ss.request.sent": [
-  "Request recorded. Its state shows under My setups when you come back.",
-  "Anfrage gespeichert. Ihr Stand steht unter Meine Einrichtungen, wenn du wiederkommst."
+  "Request sent. Its state shows under My setups when you come back.",
+  "Anfrage gesendet. Ihr Stand steht unter Meine Einrichtungen, wenn du wiederkommst."
  ],
- "session.ss.request.sent.email": [
-  "Request recorded. We answer by e-mail; its state also shows under My setups.",
-  "Anfrage gespeichert. Wir antworten per E-Mail; der Stand steht auch unter Meine Einrichtungen."
+ "session.ss.request.slot.back": [
+  "Back of the board",
+  "Rückseite des Boards"
+ ],
+ "session.ss.request.slot.back.hint": [
+  "The back shows the chips and the printing; it helps us tell similar boards apart. Close enough to read the print.",
+  "Die Rückseite zeigt die Chips und die Beschriftung; damit können wir ähnliche Boards unterscheiden. Nah genug, dass man die Schrift lesen kann."
+ ],
+ "session.ss.request.slot.error": [
+  "The error",
+  "Der Fehler"
+ ],
+ "session.ss.request.slot.error.hint": [
+  "What you see when it goes wrong: a photo of the panel's screen, or a screenshot of this page.",
+  "Was du siehst, wenn es schiefgeht: ein Foto vom Bildschirm des Panels oder ein Screenshot dieser Seite."
+ ],
+ "session.ss.request.slot.front": [
+  "Front of the board",
+  "Vorderseite des Boards"
+ ],
+ "session.ss.request.slot.front.hint": [
+  "The whole board from the front, screen included.",
+  "Das ganze Board von vorn, mit dem Bildschirm."
  ],
  "session.ss.request.supported": [
   "now supported: {name}",
@@ -2714,6 +2778,18 @@
  "session.ss.request.title": [
   "Ask for support for this board",
   "Support für dieses Board anfragen"
+ ],
+ "session.ss.request.words": [
+  "What did you do, and what went wrong?",
+  "Was hast du gemacht, und was ist schiefgegangen?"
+ ],
+ "session.ss.request.words.ph": [
+  "For example: which board it is, what you clicked or did, what you expected, and what happened instead (an error message, a black screen, a step that never ends).",
+  "Zum Beispiel: welches Board es ist, was du geklickt oder getan hast, was du erwartet hast und was stattdessen passiert ist (eine Fehlermeldung, ein schwarzer Bildschirm, ein Schritt, der nie endet)."
+ ],
+ "session.ss.request.words.short": [
+  "Please write a few words about what happened (at least {n} characters).",
+  "Bitte schreib ein paar Worte dazu, was passiert ist (mindestens {n} Zeichen)."
  ],
  "session.ss.send": [
   "Add to this setup",

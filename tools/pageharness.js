@@ -153,11 +153,17 @@ function markupInside(html, id) {
   return '';
 }
 
+// A canvas, as far as the support request's pictures draw on one (R66): what it encodes is a JPEG blob of its size.
+class Canvas {
+  getContext() { return {fillRect() {}, drawImage() {}}; }
+  toBlob(done, type) { done(new globalThis.Blob([Buffer.from('jpeg ' + this.width + 'x' + this.height)], {type})); }
+}
 function makeDom(clock) {
   const byId = new Map();
   const forget = element => { for (const child of element.children) forget(child); if (element.id && byId.get(element.id) === element) byId.delete(element.id); };
-  class El {
+  class El extends Canvas {
     constructor(tag, doc) {
+      super();
       this.tagName = (tag || 'div').toUpperCase();
       this.doc = doc;
       this.children = [];
@@ -1158,7 +1164,7 @@ function loadPage(opts = {}) {
   const selection = {isCollapsed: true, anchorNode: null, selectAllChildren(node) { selection.isCollapsed = false; selection.anchorNode = node; }};
   document.getSelection = () => selection;
   const winListeners = {};
-  const win = {FLEET: DATA, addEventListener: (event, listener) => { (winListeners[event] = winListeners[event] || []).push(listener); }, fire: event => (winListeners[event] || []).forEach(listener => listener({})), getSelection: () => selection, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(state, title, url) { win.url = url; location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; }},
+  const win = {FLEET: DATA, createImageBitmap: async file => (String(file.name).includes('broken') ? Promise.reject(new Error('decode')) : {width: 4000, height: 3000, close() {}}), addEventListener: (event, listener) => { (winListeners[event] = winListeners[event] || []).push(listener); }, fire: event => (winListeners[event] || []).forEach(listener => listener({})), getSelection: () => selection, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(state, title, url) { win.url = url; location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; }},
                sessionStorage: {getItem: k => (session.has(k) ? session.get(k) : null),
                                 setItem: (k, v) => session.set(k, String(v)), removeItem: k => session.delete(k)}};
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
@@ -1362,11 +1368,11 @@ const ROUTES = [
   ['POST', path => path === '/v1/screen-reports', options => (options.refuse ? {status: 422, body: {code: 'screen-report-invalid'}}
     : {status: 201, body: {experimental: true}})],
   // The support request (SRV-70): an address without an @ is refused; a later visit reads `options.requests[<session id>]`.
-  ['POST', path => supportPath(path, '/support-request'), (options, init) => {
-    const email = JSON.parse(init.body || '{}').email;
-    return email !== undefined && !/^[^@\s]+@[^@\s]+$/.test(email) ? {status: 400, body: {code: 'setup-request-invalid'}}
-      : {status: 201, body: {experimental: true, request: {created: '2026-10-16T10:00:00Z', answered: null, email: !!email, supported: null}}};
-  }],
+  // The support request (SRV-70, R66): multipart words (10 characters at least), log and pictures; a later visit reads `options.requests[<session id>]`.
+  ['POST', path => supportPath(path, '/support-request'), (options, init) => (init.body instanceof FormData && String(init.body.get('description') || '').trim().length >= 10
+    ? {status: 201, body: {experimental: true, request: {created: '2026-10-16T10:00:00Z', answered: null, email: false, supported: null, described: true,
+      images: ['front', 'back', 'error', 'other'].filter(slot => init.body.get(slot))}}}
+    : {status: 422, body: {code: 'setup-request-invalid'}})],
   ['GET', path => supportPath(path, '/support-request'), (options, init, path) => ({status: 200,
     body: {experimental: true, request: (options.requests || {})[path.split('/')[3]] || null}})],
   ['GET', path => supportPath(path, '/support'), (options, init, path) => ({status: 200, body: {experimental: true, consent: SUPPORT.consent, forum: SUPPORT.forum,

@@ -77,7 +77,8 @@ async function keptOnPurpose({check, scenario}) {
   await scenario('what a person sends on purpose is not deleted with the search: a support request, and a contribution (WEB-119, WEB-70)', async function purpose() {
     const asking = await fpSession(optedOut({agree: false, svc: unknownBoard({not_recognised: true})}));
     asking.click('fpAskSupport');
-    asking.$('ssRequestEmail').value = 'person@example.org';
+    asking.$('ssRequestWords').value = 'TEST-R66 the board stays dark after the install.';
+    asking.$('ssRequestCheck').onclick();
     await asking.$('ssRequestSend').onclick();
     await asking.clock.advance(200);
     const later = await fpSession(seeded(asking.store));

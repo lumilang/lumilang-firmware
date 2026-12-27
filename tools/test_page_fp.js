@@ -2031,42 +2031,72 @@ scenario('with the AI still running the card waits on the session, then asks onc
 });
 
 // @req WEB-70
-scenario('not_recognised offers a support request in its primary slot, Get help beside it: an optional address under one privacy line, no consent box, sent with the key (WEB-70)', async function notRecognisedSupport() {
+scenario('not_recognised offers a support request in its primary slot, Get help beside it: words first, three labelled pictures, no address and no consent box; nothing goes before the check and Send (WEB-70, R66)', async function notRecognisedSupport() {
   const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED)});
   check(page.$('slotPrimary').innerHTML.includes('id="fpAskSupport"') && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the request in the primary slot, Get help beside it: ' + page.$('slotPrimary').innerHTML);
   page.click('fpAskSupport');
   await page.clock.advance(50);
   const form = page.$('ssHelp').innerHTML, asked = () => sent(page).filter(request => request.method === 'POST' && request.url.endsWith('/support-request'));
-  check(!page.$('ssHelp').hidden && form.includes('id="ssRequestEmail"') && form.includes('delete it once we have answered, or after 12 months') && !form.includes('checkbox'),
-        'the field and its privacy line, no consent box: ' + form);
-  check(!asked().length, 'nothing is sent before the press');
-  page.$('ssRequestEmail').value = 'not an address';
-  page.$('ssRequestSend').onclick();
+  check(!page.$('ssHelp').hidden && form.indexOf('id="ssRequestWords"') >= 0 && form.indexOf('id="ssRequestWords"') < form.indexOf('id="ssRequestPicfront"') && !form.includes('type="email"') && !form.includes('checkbox'),
+        'the words come first, then the pictures; no address field, no consent box: ' + form.slice(0, 400));
+  check(['Front of the board', 'Back of the board', 'The error'].every(label => form.includes(label)) && form.includes('tell similar boards apart') && form.includes('Do not write passwords'),
+        'three labelled places, the back says why it helps, the warning against passwords and private things');
+  page.$('ssRequestWords').value = 'short';
+  page.$('ssRequestCheck').onclick();
+  check(/at least 10 characters/.test(page.$('ssRequestSaid').textContent) && page.$('ssRequestReview').hidden, 'too few words: asked for more, no check shown');
+  page.$('ssRequestWords').value = 'TEST-R66 I flashed it and the screen stays black.';
+  page.$('ssRequestPicback').files = [new File([Buffer.from('raw')], 'back.jpg', {type: 'image/jpeg'})];
+  page.$('ssRequestPicback').onchange();
+  page.$('ssRequestPicerror').files = [new File([Buffer.from('raw')], 'broken.heic', {type: 'image/heic'})];
+  page.$('ssRequestPicerror').onchange();
   await page.clock.advance(50);
-  check(/does not look right/.test(page.$('ssRequestSaid').textContent) && !page.$('ssRequestSend').disabled, 'a malformed address is refused: ' + page.$('ssRequestSaid').textContent);
-  page.$('ssRequestEmail').value = 'person@example.org';
+  check(/Added/.test(page.$('ssRequestPicSaidback').textContent) && /cannot be read/.test(page.$('ssRequestPicSaiderror').textContent), 'a readable picture is added, an unreadable one says so');
+  page.$('ssRequestCheck').onclick();
+  const review = page.$('ssRequestReview').innerHTML;
+  check(!page.$('ssRequestReview').hidden && review.includes('TEST-R66 I flashed it') && review.includes('Back of the board') && !review.includes('The error</figcaption>') && review.includes('id="ssRequestReviewLog"'),
+        'the check shows the words, the one picture with its label and the log: ' + review.slice(0, 400));
+  check(!asked().length, 'nothing is sent before Send');
+  page.$('ssRequestWords').value = 'TEST-R66 changed after the check, never shown.';
+  page.$('ssRequestWords').oninput();
+  check(page.$('ssRequestReview').hidden && /Check again/.test(page.$('ssRequestSaid').textContent), 'an edit after the check hides it and asks for a new one');
+  page.$('ssRequestWords').value = 'TEST-R66 I flashed it and the screen stays black.';
+  page.$('ssRequestCheck').onclick();
   page.$('ssRequestSend').onclick();
   await page.clock.advance(50);
   const request = asked().at(-1) || {};
-  const probed = sent(page).find(sentRequest => sentRequest.url === API + '/v1/identify');
-  check(asked().length === 2 && JSON.parse(request.body).email === 'person@example.org' && request.url === API + '/v1/setups/s1/support-request' && request.headers.authorization === 'Bearer k1',
-        'sent with the address for the probed session, by its key: ' + request.url + (probed ? '' : ' (no identify seen)'));
+  const body = request.body;
+  check(asked().length === 1 && request.url === API + '/v1/setups/s1/support-request' && request.headers.authorization === 'Bearer k1' && body instanceof FormData,
+        'sent once, as multipart, for the probed session by its key: ' + request.url);
+  check(body.get('description') === 'TEST-R66 I flashed it and the screen stays black.' && body.get('back') && body.get('back').type === 'image/jpeg' && !body.get('error') && !body.get('front') && !body.get('email'),
+        'the words and the back picture as shown, nothing else');
+  const escaped = text => String(text).replace(/[&<>"']/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[character]);
+  check(body.get('log') && review.includes('id="ssRequestReviewLog" rows="8" readonly spellcheck="false" style="width:100%">' + escaped(body.get('log')) + '</textarea>'), 'the log sent is the log shown, whole');
   check(!sent(page).some(sentRequest => sentRequest.method === 'POST' && sentRequest.url === API + '/v1/setups'), 'no second, empty session is opened');
-  check(/We answer by e-mail/.test(page.$('ssRequestSaid').textContent) && page.$('ssMine').innerHTML.includes('data-request="open"'), 'said, and My setups shows it: ' + page.$('ssMine').innerHTML.slice(-300));
+  check(/Request sent/.test(page.$('ssRequestSaid').textContent) && page.$('ssMine').innerHTML.includes('data-request="open"'), 'said, and My setups shows it: ' + page.$('ssMine').innerHTML.slice(-300));
   page.click('fpAskHelp');
   await page.clock.advance(50);
   check(sent(page).some(sentRequest => sentRequest.method === 'GET' && sentRequest.url === API + '/v1/setups/s1/support') && page.$('ssHelp').innerHTML.includes('id="ssHelpConsent"'),
         'Get help opens the forum post form for the same probed session');
 });
 
-scenario('a support request without an address says its state shows here on the next visit (WEB-70)', async function notRecognisedSupportBare() {
+scenario('a support request never carries the Wi-Fi password typed on this page, in the log it shows or sends (WEB-70, WEB-37, R66)', async function supportRequestNoPassword() {
   const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED)});
+  if (page.sim && page.sim.say) for (const line of ['I (512) panel_wifi: joining Maple Lane Net', 'SSID=Maple Lane Net PASSWORD=correct-horse-7']) page.sim.say(line);
+  await page.clock.advance(50);
   page.click('fpAskSupport');
   await page.clock.advance(50);
+  page.$('ssRequestWords').value = 'TEST-R66 words long enough to send.';
+  page.$('ssRequestCheck').onclick();
+  const shown = page.$('ssRequestReview').innerHTML;
   page.$('ssRequestSend').onclick();
   await page.clock.advance(50);
   const request = sent(page).find(sentRequest => sentRequest.method === 'POST' && sentRequest.url.endsWith('/support-request'));
-  check(request && request.body === '{}' && /shows under My setups when you come back/.test(page.$('ssRequestSaid').textContent), page.$('ssRequestSaid').textContent);
+  check(request && request.body instanceof FormData && /shows under My setups when you come back/.test(page.$('ssRequestSaid').textContent), page.$('ssRequestSaid').textContent);
+  const log = String(request.body.get('log') || '');
+  check(log.includes('Maple Lane Net') && log.includes('PASSWORD=<password-1>') && !log.includes('correct-horse') && !shown.includes('correct-horse'),
+        'the board\'s password line is in the log shown and sent, its value replaced: ' + log.slice(-300));
+  check(!sent(page).some(sentRequest => (sentRequest.body instanceof FormData ? [...sentRequest.body.values()].map(String).join(' ') : String(sentRequest.body || '')).includes('correct-horse')),
+        'no request of the visit carries the password');
 });
 
 scenario('not_recognised in German is German throughout', async function notRecognisedGerman() {
