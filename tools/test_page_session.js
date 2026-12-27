@@ -93,10 +93,10 @@ async function boardMarkScenarios({check, scenario}) {
   await scenario('a board whose driver we have not run says so on its card, in English and German (HW-274)', async function untriedDriver() {
     const pick = BOARDS_FIXTURE.boards.find(card => card.id === 'dlc35010r');
     for (const lang of ['en', 'de']) {
-      const facts = {drivers: ['SSD1677'], comparedWith: 3, lookFor: {en: 'the seam', de: 'die Naht'}, unlikely: {en: '', de: ''}};
+      const facts = {drivers: ['SSD1677'], comparedWith: 3, lookFor: {en: 'the seam', de: 'die Naht'}, unlikely: {en: 'It will hardly work.', de: 'Das klappt kaum.'}};
       const loaded = await opened({lang, search: '?board=' + pick.id, mutate: [['(D.untried || {})[b.id]', '(' + JSON.stringify({[pick.id]: facts}) + ')[b.id]']]});
       const notice = loaded.$('boardNote').innerHTML, more = loaded.$('boardMore').textContent;
-      check(UNTRIED_WORDS[lang].test(notice) && notice.includes('3'), lang + ': the callout: ' + notice);
+      check(UNTRIED_WORDS[lang].test(notice) && notice.includes('3') && notice.includes(facts.unlikely[lang]), lang + ': the callout: ' + notice);
       check(more.includes('SSD1677') && more.includes(facts.lookFor[lang]), lang + ': the driver and what to look for: ' + more);
     }
     const built = await opened(WITH_EXPERIMENTAL), untried = built.win.FLEET.untried;

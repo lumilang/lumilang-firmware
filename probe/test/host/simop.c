@@ -10,6 +10,7 @@
 #include "probe.h"
 #include "sim.h"
 #include "simop.h"
+#include "board_io_letter.h"
 
 op_cfg_t op_cfg;
 op_log_t op_log;
@@ -298,11 +299,32 @@ static const char *corner_seen(const char *id, const scene_t *scene)
     return "none";
 }
 
+/* @req WEB-111. How the white F stands on the glass, found by comparing the pixels with each way it can stand. */
+static const char *letter_seen(const scene_t *scene)
+{
+    static const struct { const char *name; bool across, down; } STANDS[] = {
+        {"ok", false, false}, {"mirror_x", true, false}, {"mirror_y", false, true}, {"upside_down", true, true}};
+    int width = scene->glass_w, height = scene->glass_h;
+    if (!scene->lit || scene->kind != G_PICTURE) return "none";
+    for (size_t stand = 0; stand < sizeof STANDS / sizeof STANDS[0]; stand++) {
+        bool same = true;
+        for (int y = 2; same && y < height; y += 5) {
+            for (int x = 2; same && x < width; x += 5) {
+                bool white = !strcmp(op_hue_name(world_glass_rgb(scene, x, y)), "white");
+                same = white == board_io_letter_covers(width, height, STANDS[stand].across ? width - 1 - x : x, STANDS[stand].down ? height - 1 - y : y);
+            }
+        }
+        if (same) return STANDS[stand].name;
+    }
+    return "unknown";
+}
+
 /* @req HW-92. What a person says about a `draw` picture, from the glass. */
 static const char *draw_answer(const char *id, const scene_t *scene)
 {
     if (!strncmp(id, "draw.corner", 11)) return corner_seen(id, scene);
     if (!strcmp(id, "draw.blue") || !strcmp(id, "draw.red") || !strcmp(id, "draw.green") || !strcmp(id, "draw.white")) return fill_seen(scene);
+    if (!strcmp(id, "draw.letter")) return letter_seen(scene);
     if (!scene->lit) return "dark";
     if (!strcmp(id, "draw.stripes")) return scene->kind == G_PICTURE ? "ok" : "garbled";
     if (!strcmp(id, "draw.stripes.at")) return "unknown";
@@ -478,6 +500,13 @@ const char *op_answer(const char *id, const char *q, const scene_t *s,
     const char *h = honest(id, q, s, (const probe_option_t *) opts, n);
     s_prev_lit = s->lit;
     return h ? h : "(none of the options)";
+}
+
+/* @req WEB-111. The hardware's side of an answer somebody else gave: a finger down, a consent recorded. */
+void op_answered(const char *id, const char *value)
+{
+    world_set_touching(touch_question(id) && !strcmp(value, "ready"));
+    world_consent(id, value);
 }
 
 void op_set_prev_lit(bool lit) { s_prev_lit = lit; }

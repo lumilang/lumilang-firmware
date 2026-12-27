@@ -256,6 +256,7 @@ bool world_ctrl_init_now(void);    /* coverage.c: the controller holds an init *
 /* ---- the operator (simop.c) ------------------------------------------------ */
 int  sim_op_ask(const char *id, const char *question, int ui,
                 const void *opts, size_t n, int timeout_ms);
+extern bool (*sim_typed_line)(char *out, size_t size, uint32_t wait_ms);   /* @req WEB-111: set, a blocked question reads the attached host and no operator answers */
 bool sim_op_line(char *out, size_t n);
 bool sim_op_stale_line(char *out, size_t n);
 void sim_op_sink(const char *line);

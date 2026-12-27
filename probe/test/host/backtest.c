@@ -5,11 +5,13 @@
  *   backtest serve TRUTH                    one console line per stdin line, each record on stdout as printed (WEB-34)
  * @req HW-79 @req HW-34 @req WEB-34 */
 #define _GNU_SOURCE
+#include <poll.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "lcd_trace.h"
 #include "panel_map.h"
@@ -171,25 +173,98 @@ static void dispatch_until_reset(const char *command)
     s_reset_target = NULL;
 }
 
-/* A record the page reads, on stdout the moment the probe prints it; the operator still sees it. */
+/* One JSON string field of a record, up to its closing quote; empty when absent. */
+static void record_field(const char *record, const char *key, char *out, size_t size)
+{
+    char opening[24];
+    snprintf(opening, sizeof opening, "\"%s\":\"", key);
+    const char *at = strstr(record, opening);
+    at = at ? at + strlen(opening) : "";
+    snprintf(out, size, "%.*s", (int) strcspn(at, "\""), at);
+}
+
+/* @req WEB-111. A record on stdout as the probe prints it. At an open question what the glass shows goes to stderr, for the person
+ * at the desk and never for the page; the answer comes back over stdin like any other line. */
 static void serve_sink(const char *line)
 {
+    char id[64], question[256], value[64];
     sim_op_sink(line);
     printf("%s\n", line);
+    record_field(line, "id", id, sizeof id);
+    if (!strncmp(line, "{\"t\":\"ask\"", 10) && strstr(line, "\"opts\":[")) {
+        record_field(line, "q", question, sizeof question);
+        scene_t scene = world_look(2000);
+        fprintf(stderr, "@@SEEN %s %s\n", id, op_answer(id, question, &scene, NULL, 0));
+    } else if (!strncmp(line, "{\"t\":\"answer\"", 13)) {
+        record_field(line, "value", value, sizeof value);
+        op_answered(id, value);
+        fprintf(stderr, "@@CLOSED %s\n", id);
+    }
 }
 
 #define CONSOLE_LINE_KEPT 95   /* console.c's PROBE_LINE_MAX less its terminator: the reader drops the rest of a line */
+#define TYPED_POLL_MS 20
+
+static char s_typed[8192];
+static size_t s_typed_used;
+static bool s_typed_ended;
+
+/* The first whole line typed so far, cut and trimmed as console.c's feed_byte does. */
+static bool typed_already(char *out, size_t size)
+{
+    char *newline = memchr(s_typed, '\n', s_typed_used);
+    if (!newline) {
+        return false;
+    }
+    size_t taken = (size_t) (newline - s_typed), kept = strcspn(s_typed, "\r\n");
+    kept = kept > CONSOLE_LINE_KEPT ? CONSOLE_LINE_KEPT : kept;
+    while (kept && s_typed[kept - 1] == ' ') {
+        kept--;
+    }
+    snprintf(out, size, "%.*s", (int) kept, s_typed);
+    s_typed_used -= taken + 1;
+    memmove(s_typed, newline + 1, s_typed_used);
+    return true;
+}
+
+/* Reads what the host sent within `milliseconds`; the board's clock moves with the wall's, so a question times out when it would. */
+static void typed_wait(int milliseconds)
+{
+    struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
+    if (poll(&input, 1, milliseconds) > 0) {
+        ssize_t count = read(STDIN_FILENO, s_typed + s_typed_used, sizeof s_typed - s_typed_used);
+        s_typed_ended = count <= 0;
+        s_typed_used += count > 0 ? (size_t) count : 0;
+    } else if (milliseconds) {
+        sim_advance_us((uint64_t) milliseconds * 1000u);
+    }
+}
+
+static bool typed_line(char *out, size_t size, uint32_t wait_ms)
+{
+    uint64_t deadline = sim_now_us() + (uint64_t) wait_ms * 1000u;
+    typed_wait(0);
+    while (!typed_already(out, size)) {
+        if (s_typed_ended && wait_ms != portMAX_DELAY && sim_now_us() < deadline) {
+            sim_advance_us(deadline - sim_now_us());   /* nobody left to answer: the question runs out */
+        }
+        if (s_typed_ended || sim_now_us() >= deadline) {
+            return false;
+        }
+        typed_wait(TYPED_POLL_MS);
+    }
+    return true;
+}
 
 static int serve(void)
 {
-    char *line = NULL;
-    size_t capacity = 0;
-    while (getline(&line, &capacity, stdin) >= 0) {
-        line[strcspn(line, "\r\n")] = '\0';
-        line[strnlen(line, CONSOLE_LINE_KEPT)] = '\0';
+    char line[CONSOLE_LINE_KEPT + 1];
+    probe_emit_set(serve_sink);
+    probe_ask_set(NULL);   /* the firmware's own asker */
+    sim_typed_line = typed_line;
+    while (typed_line(line, sizeof line, portMAX_DELAY)) {
         dispatch_until_reset(line);
     }
-    free(line);
     return 0;
 }
 
@@ -304,7 +379,7 @@ int main(int argc, char **argv)
     if (mode != RUN_CONSOLE && mode != RUN_TRACE && !built_for(&truth)) {
         return 2;
     }
-    setup(&truth, mode == RUN_SERVE ? serve_sink : sim_op_sink);
+    setup(&truth, sim_op_sink);
     if (mode == RUN_TRACE) {
         return trace(argc, argv);
     }

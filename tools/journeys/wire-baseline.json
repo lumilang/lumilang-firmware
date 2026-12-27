@@ -1,0 +1,30 @@
+{
+  "why": "Fields the page reads, or a stand-in prints, that no firmware prints. A ratchet: this list only shrinks.",
+  "known": [
+    "tools/mksite.py driving.down read",
+    "tools/mksite.py driving.driven read",
+    "tools/mksite.py driving.ohms read",
+    "tools/mksite.py driving.ua read",
+    "tools/mksite.py driving.up read",
+    "tools/pageharness.js ask.l printed by a stand-in",
+    "tools/pageharness.js ask.v printed by a stand-in",
+    "tools/pageharness.js board.mac printed by a stand-in",
+    "tools/pageharness.js chip.the default printed by a stand-in",
+    "tools/pageharness.js i2cscan.acked_only printed by a stand-in",
+    "tools/pageharness.js i2cscan.confirmed printed by a stand-in",
+    "tools/pageharness.js outcome.the default printed by a stand-in",
+    "tools/pageharness.js panel.mac printed by a stand-in",
+    "tools/pageharness.js state.cmd printed by a stand-in",
+    "tools/pageharness.js touch.hit printed by a stand-in",
+    "tools/pageharness.js touch.raw_x printed by a stand-in",
+    "tools/pageharness.js touch.raw_y printed by a stand-in",
+    "tools/pageharness.js touch.x printed by a stand-in",
+    "tools/pageharness.js touch.y printed by a stand-in",
+    "tools/pageharness.js value.the default printed by a stand-in",
+    "tools/panelsim.js boardId.the default printed by a stand-in",
+    "tools/panelsim.js cfg.the default printed by a stand-in",
+    "tools/panelsim.js chip.the default printed by a stand-in",
+    "tools/panelsim.js input.the default printed by a stand-in",
+    "tools/panelsim.js needcfg.the period printed by a stand-in"
+  ]
+}

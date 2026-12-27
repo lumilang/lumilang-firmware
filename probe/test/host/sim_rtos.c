@@ -165,6 +165,8 @@ QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t item)
     return &s_q;
 }
 
+bool (*sim_typed_line)(char *out, size_t size, uint32_t wait_ms);
+
 BaseType_t xQueueReceive(QueueHandle_t q, void *out, TickType_t wait)
 {
     (void) q;
@@ -173,6 +175,9 @@ BaseType_t xQueueReceive(QueueHandle_t q, void *out, TickType_t wait)
         for (;;) {
             vTaskDelay(3600u * 1000u);
         }
+    }
+    if (sim_typed_line) {
+        return sim_typed_line((char *) out, 96, wait) ? pdTRUE : pdFALSE;
     }
     if (wait == 0) {
         return sim_op_stale_line((char *) out, 96) ? pdTRUE : pdFALSE;

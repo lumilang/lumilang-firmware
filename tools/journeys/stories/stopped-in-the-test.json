@@ -1,0 +1,301 @@
+{
+ "shown": {
+  "both": {
+   "0": "always",
+   "title: {page.tab}": "always",
+   "{page.title}": "always",
+   "link English -> ?lang=en": "always",
+   "link Deutsch -> ?lang=de": "always",
+   "{cards.select}": "always",
+   "{page.mine}": "always",
+   "{page.fleet.head}": "always",
+   "The 11 board files (0 still to be identified)": "always",
+   "{page.needs}": "always",
+   "field pickFilter [search]: \"\"": "always",
+   "hint pickFilter: {page.search}": "always",
+   "field chipFilter [select-one]: \"\"": "always",
+   "choice chipFilter: {page.chip.filter}": "always",
+   "choice chipFilter: ESP32-S3": "always",
+   "field sizeFilter [select-one]: \"\"": "always",
+   "choice sizeFilter: {page.size.filter}": "always",
+   "choice sizeFilter: {page.size.under}": "always",
+   "choice sizeFilter: 3–4″": "always",
+   "choice sizeFilter: 4–5″": "always",
+   "choice sizeFilter: 5–7″": "always",
+   "choice sizeFilter: {page.size.over}": "always",
+   "button roundChip: {consent.shape.round}": "always",
+   "button touchChip: {page.facts.touch}": "always",
+   "button detectOpen: {detect.open}": "always",
+   "Elecrow CrowPanel ESP32 Terminal 3.5\"": "always",
+   "{channel.label}": "always",
+   "{channel.note}": "always",
+   "{flash.update.hint}": "always",
+   "{flash.install.hint}": "always",
+   "{flash.front}": "always",
+   "{share.report}": "always",
+   "{card.more}": "always",
+   "button chanProd chosen: {channel.production}": "always",
+   "button chanDev: {channel.dev}": "always",
+   "button updateGo: {flash.update.button}": "always",
+   "button installGo: {flash.install.button}": "always",
+   "button cardBack: {cards.back}": "always",
+   "{status.preparing}": "sometimes",
+   "{busy.preparing.note}": "sometimes",
+   "{cards.details}": "always",
+   "{flash.confirm chip=ESP32-S3 flash={flash.size mb=16}}": "always",
+   "{flash.settings.erased}": "always",
+   "{flash.foreign}": "always",
+   "{flash.backup.offer mb=16 minutes=31}": "always",
+   "{test.first}": "always",
+   "{status.waiting}": "always",
+   "button flashBackup: {flash.backup}": "always",
+   "button flashUse: {flash.use}": "always",
+   "button flashNot: {flash.not}": "always",
+   "{status.writing}": "always",
+   "<n>%": "always",
+   "{flash.erasing seconds=<n>}": "sometimes",
+   "{busy.writing.note}": "always",
+   "{flash.writing part=<n> parts=8 done=<n> all=<n> unit=MB speed=<n>}": "sometimes",
+   "{flash.verifying seconds=<n>}": "sometimes",
+   "{page.asking.where}": "sometimes",
+   "title: ● {status.title} · {page.tab}": "always",
+   "{cards.test}": "always",
+   "{test.head}": "always",
+   "button testTry: {consent.try}": "always",
+   "button testSkip: {test.skip}": "always",
+   "button cardBack: {cards.stop}": "always",
+   "{cards.probing}": "sometimes",
+   "{loop.step.draw}": "sometimes",
+   "{wait.left seconds=<n>}": "sometimes",
+   "{busy.probing.note}": "sometimes",
+   "{cards.look}": "always",
+   "{ask.draw.stripes}": "always",
+   "R": "always",
+   "G": "always",
+   "B": "always",
+   "tile black [rgb(10, 10, 10)]": "always",
+   "button fpAnswer0: {ask.draw.stripes.ok}": "always",
+   "button fpAnswer1: {ask.draw.stripes.garbled}": "always",
+   "button fpAnswer2: {ask.draw.stripes.dark}": "always",
+   "button fpAnswer3: {ask.draw.stripes.again}": "always",
+   "button fpAnswer4: {ask.unknown}": "always",
+   "{flash.reach}": "sometimes",
+   "{flash.help.flash}": "sometimes",
+   "button progStop: {flash.layout.cancel}": "sometimes",
+   "{page.port.back}": "sometimes",
+   "{page.port.choose} {page.port.choose.hint}": "sometimes",
+   "button updateGo disabled: {flash.update.button}": "sometimes",
+   "button installGo disabled: {flash.install.button}": "sometimes",
+   "{page.testing}": "sometimes",
+   "{flash.help.connect}": "sometimes"
+  },
+  "en": {
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch": "always",
+   "3.5″ · 480×320 · ESP32-S3 · touch": "always",
+   "{list.empty query=}": "sometimes",
+   "button detectEmpty: {detect.open}": "sometimes"
+  },
+  "de": {
+   "title: Install the panel software · LumiLang": "sometimes",
+   "Install the panel software": "sometimes",
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch": "always",
+   "3.5″ · 480×320 · ESP32-S3 · Touch": "always",
+   "My setups": "sometimes",
+   "Boards you have set up": "sometimes",
+   "hint pickFilter: Search: name, chip or size": "sometimes",
+   "button roundChip: Round": "sometimes"
+  }
+ },
+ "last": {
+  "en": [
+   [
+    "The 11 board files (0 still to be identified)",
+    "button  chosen: Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch",
+    "button detectOpen: {detect.open}",
+    "button roundChip: {consent.shape.round}",
+    "button touchChip: {page.facts.touch}",
+    "choice chipFilter: ESP32-S3",
+    "choice chipFilter: {page.chip.filter}",
+    "choice sizeFilter: 3–4″",
+    "choice sizeFilter: 4–5″",
+    "choice sizeFilter: 5–7″",
+    "choice sizeFilter: {page.size.filter}",
+    "choice sizeFilter: {page.size.over}",
+    "choice sizeFilter: {page.size.under}",
+    "field chipFilter [select-one]: \"\"",
+    "field pickFilter [search]: \"\"",
+    "field sizeFilter [select-one]: \"\"",
+    "hint pickFilter: {page.search}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: {page.tab}",
+    "{cards.select}",
+    "{page.fleet.head}",
+    "{page.mine}",
+    "{page.needs}",
+    "{page.title}"
+   ]
+  ],
+  "de": [
+   [
+    "The 11 board files (0 still to be identified)",
+    "button  chosen: Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch",
+    "button detectOpen: {detect.open}",
+    "button roundChip: {consent.shape.round}",
+    "button touchChip: {page.facts.touch}",
+    "choice chipFilter: ESP32-S3",
+    "choice chipFilter: {page.chip.filter}",
+    "choice sizeFilter: 3–4″",
+    "choice sizeFilter: 4–5″",
+    "choice sizeFilter: 5–7″",
+    "choice sizeFilter: {page.size.filter}",
+    "choice sizeFilter: {page.size.over}",
+    "choice sizeFilter: {page.size.under}",
+    "field chipFilter [select-one]: \"\"",
+    "field pickFilter [search]: \"\"",
+    "field sizeFilter [select-one]: \"\"",
+    "hint pickFilter: {page.search}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: {page.tab}",
+    "{cards.select}",
+    "{page.fleet.head}",
+    "{page.mine}",
+    "{page.needs}",
+    "{page.title}"
+   ]
+  ]
+ },
+ "sent": [
+  [
+   "lamp map clear",
+   "lamp map id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38",
+   "draw stripes hold=60000"
+  ]
+ ],
+ "written": [
+  [
+   "0x0 panel-esp32s3/bootloader/bootloader.bin",
+   "0x8000 panel-esp32s3/partition_table/partition-table.bin",
+   "0xf000 first-esp32s3/otadata.bin",
+   "0x20000 panel-esp32s3/panel.bin",
+   "0x320000 first-esp32s3/probe.bin",
+   "0x9000 blank, 24576 B",
+   "0x11000 blank, 4096 B",
+   "0x620000 blank, 1048576 B"
+  ]
+ ],
+ "loader": [
+  [
+   "main 115200",
+   "id",
+   "read 0x8000 3072",
+   "write 0x0",
+   "write 0x8000",
+   "write 0xf000",
+   "write 0x20000",
+   "write 0x320000",
+   "write 0x9000",
+   "write 0x11000",
+   "write 0x620000",
+   "after",
+   "release"
+  ]
+ ],
+ "left": [
+  [
+   {
+    "runs": "probe",
+    "boots": 2,
+    "settings": null
+   }
+  ]
+ ],
+ "kept": [
+  {
+   "local": [
+    "LumiLang:board-index"
+   ],
+   "session": [
+    "LumiLang:port-sig"
+   ]
+  }
+ ],
+ "record": {
+  "both": {
+   "{cards.details}": "always",
+   "LumiLang flashing page: details report": "always",
+   "page local, panel none, channel production": "always",
+   "manifests: first-manifest.json, probe-manifest.json, install-dlc35010r.json": "always",
+   "chip ESP32-S3, mac ending <clock>": "always",
+   "evidence partly saved. Read: nothing. Not read: no boot log; partition table is not one": "always",
+   "i2c scans:": "always",
+   "none": "always",
+   "ranked candidates:": "always",
+   "named: none": "always",
+   "asked and answered:": "always",
+   "draw.stripes: Three ramps, R, G and B, each from black under the 0 to full red, green and blue. What do you see? = not answered in this log": "always",
+   "touch and screen:": "always"
+  },
+  "en": {
+   "ESP32-S3, 16 MB of flash: {flash.first.combined}": "always"
+  },
+  "de": {
+   "ESP32-S3, 16 MB Flash: {flash.first.combined}": "always"
+  }
+ },
+ "asked": {
+  "both": {
+   "GET /v1/boards?fields=index": "always",
+   "GET /v1/health": "always",
+   "GET board-fingerprint/setup_fields.json": "always",
+   "GET firmware/first-esp32s3/otadata.bin": "always",
+   "GET firmware/first-esp32s3/probe.bin": "always",
+   "GET firmware/panel-esp32s3/bootloader/bootloader.bin": "always",
+   "GET firmware/panel-esp32s3/panel.bin": "always",
+   "GET firmware/panel-esp32s3/partition_table/partition-table.bin": "always",
+   "GET first-manifest.json": "always",
+   "GET index.html": "always",
+   "GET install-dlc35010r.json": "always",
+   "GET probe-manifest.json": "always",
+   "POST /v1/boards/dlc35010r/setup {\"client\":{\"kind\":\"page\"}}": "always",
+   "POST /v1/evidence-reports {\"schema\":\"evidence/2\",\"id\":\"<id>\",\"client\":{\"version\":\"local\"},\"chip\":\"ESP32-S3\",\"serial\":null,\"flash\":{\"slots\":[],\"table\":{\"why\":\"not a partition table\"}},\"read_seconds\":<n>}": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "repeated": {
+  "both": {
+   "!sync": "always",
+   "hello": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "counts": {
+  "<n>%": [
+   100,
+   100
+  ],
+  "{flash.erasing seconds=<n>}": [
+   0,
+   0
+  ],
+  "{flash.verifying seconds=<n>}": [
+   0,
+   0
+  ],
+  "{wait.left seconds=<n>}": [
+   30,
+   90
+  ]
+ },
+ "unreadable": [],
+ "pressed": [
+  "[data-pick=\"dlc35010r\"]",
+  "cardBack",
+  "flashUse",
+  "installGo",
+  "testTry"
+ ]
+}

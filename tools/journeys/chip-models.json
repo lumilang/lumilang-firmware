@@ -1,0 +1,20 @@
+{
+  "why": "The chip models the pinned ESP-IDF names, so this check runs where there is no ESP-IDF. `chipnames.py pinned`, in a job that has one, keeps this file the header's.",
+  "from": "/opt/esp/idf/components/esp_hw_support/include/esp_chip_info.h",
+  "models": {
+    "CHIP_ESP32": 1,
+    "CHIP_ESP32S2": 2,
+    "CHIP_ESP32S3": 9,
+    "CHIP_ESP32C3": 5,
+    "CHIP_ESP32C2": 12,
+    "CHIP_ESP32C6": 13,
+    "CHIP_ESP32H2": 16,
+    "CHIP_ESP32P4": 18,
+    "CHIP_ESP32C61": 20,
+    "CHIP_ESP32C5": 23,
+    "CHIP_ESP32H21": 25,
+    "CHIP_ESP32H4": 28,
+    "CHIP_ESP32S31": 32,
+    "CHIP_POSIX_LINUX": 999
+  }
+}

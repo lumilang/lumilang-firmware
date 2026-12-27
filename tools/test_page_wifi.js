@@ -87,6 +87,7 @@ async function stepScenarios({check, scenario}) {
     page.click('wifiSkip');
     await page.clock.advance(50);
     check(wifiLines(page).length === 0 && checkEnded(page), 'and keeping them sends nothing');
+    check(/already had Wi-Fi settings/.test(page.cardSeen().body) && !/Without Wi-Fi/.test(page.cardSeen().body), 'and the card left on screen still says that the board has them: ' + page.cardSeen().body.slice(0, 200));
   });
 
 };

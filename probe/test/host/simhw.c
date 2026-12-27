@@ -601,12 +601,14 @@ struct spi_device_s {   // namecheck: ok the IDF's own struct tag, declared in i
 };
 
 static int s_mark_x, s_mark_y;
+static bool s_mark_green;   /* the page says "tap the green square": a finger finds no square of another colour, in either byte order */
 
 static void note_square(int x0, int y0, int x1, int y1, uint16_t colour)
 {
     if (x1 - x0 == 48 && y1 - y0 == 48 && colour) {
         s_mark_x = x0 + 24;
         s_mark_y = y0 + 24;
+        s_mark_green = colour == 0x07E0 || colour == 0xE007;
     }
 }
 
@@ -626,6 +628,8 @@ esp_err_t spi_bus_add_device(spi_host_device_t host, const spi_device_interface_
 
 esp_err_t spi_bus_remove_device(spi_device_handle_t device) { free(device); return ESP_OK; }
 
+static bool spi_finger_down(int samples) { return (samples / 20) % 2 == 1 && samples > 20 && s_mark_green; }
+
 esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
 {
     static int samples;
@@ -633,7 +637,7 @@ esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *tra
     if (command == 0xB0) {
         samples++;
     }
-    bool pressed = (samples / 20) % 2 == 1 && samples > 20;
+    bool pressed = spi_finger_down(samples);
     bool fixed = getenv("SIM_XPT_FIXED") != NULL;
     int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
     int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
@@ -1667,7 +1671,7 @@ esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
     if (getenv("SIM_TOUCH_MARK")) {   /* @req HW-107: a finger on the last square drawn, 3 reads on, 3 off */
         x = s_mark_x;
         y = s_mark_y;
-        t->pressed = (++reads / 3) % 2 == 1;
+        t->pressed = (++reads / 3) % 2 == 1 && s_mark_green;
         finger_point(reads / 6, &x, &y);
         wired_point(&x, &y);
     } else {

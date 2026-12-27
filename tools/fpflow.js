@@ -99,6 +99,16 @@ function repeated(loop, sent, env) {
   if (probe.length > REQUEST_LINES) env.log('[' + (probe.length - REQUEST_LINES) + ' older probe lines are no longer sent]');
   return {probe: probe.slice(-REQUEST_LINES), attempts: sent.attempts.length || !standing ? told.attempts.concat(sent.attempts) : []};
 }
+// A panel from before HW-73 never asks for its check: the proof follows after 25 s, and the page counts the last 15 of them down.
+const CHECK_COMES_MS = 10000, CHECK_LEFT_MS = 15000;
+function awaitCheck(env, run, never) {
+  const waits = next => () => { if (run.confirm && run.confirm.state === 'waiting') next(); };
+  run.confirmTimer = env.setTimeout(waits(() => {
+    if (env.timeLeft) env.timeLeft(CHECK_LEFT_MS / 1000);
+    run.confirmTimer = env.setTimeout(waits(never), CHECK_LEFT_MS);
+  }), CHECK_COMES_MS);
+}
+function checkCame(env, run) { env.clearTimeout(run.confirmTimer); if (env.timeLeft) env.timeLeft(0); }
 // @req WEB-115 - the verdict of one install's glass: left standing, the next board was never asked and stood as confirmed.
 function forgetVerdict(env, run) {
   env.clearTimeout(run.confirmTimer);
@@ -766,14 +776,14 @@ function makeFingerprint(env) {
     if (F.proof || (F.confirm && F.confirm.state !== 'reverted')) return;   // a reverted install may be tried again
     if (!(options && options.trial)) { proofStep(); return; }
     F.confirm = {state: 'waiting', reached: []};
-    F.confirmTimer = env.setTimeout(() => { if (F.confirm.state === 'waiting') glassSaid(null); }, 25000);   // a panel from before HW-73 never asks: the proof follows
+    awaitCheck(env, F, () => glassSaid(null));
     renderConfirm();
   }
   function onConfirm(message) {
-    const confirm = F.confirm || (F.confirm = {state: 'waiting', reached: []});
+    const confirm = checkOf(F, message);
     if (message.state === 'asking') {
       Object.assign(confirm, {state: 'asking', input: message.input, paper: message.paper === true, until: confirmDeadline(message.seconds, now()), reached: [], msg: null});
-      env.clearTimeout(F.confirmTimer);
+      checkCame(env, F);
       if (F.skipNext) { F.skipNext = false; env.send('screen skip'); }   // "Install anyway": the owner chose to keep it unchecked
       countdown();
     } else if (message.state === 'reached' && !confirm.reached.includes(message.corner)) confirm.reached.push(String(message.corner));
@@ -797,7 +807,7 @@ function makeFingerprint(env) {
   const orient = makeOrient({flow: F, environment: env, $, tx, translate: t, loop, redraw: () => renderConfirm(), failed: text => screenFailed(text)});   // @req WEB-91
   // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
   async function glassSaid(message) {
-    env.clearTimeout(F.confirmTimer); env.stoppable(false);
+    checkCame(env, F); env.stoppable(false);
     F.confirm.state = message ? message.state : 'none';
     F.confirm.method = message ? METHOD[message.input] || null : 'unverifiable';
     F.confirm.touched = !!message && message.state === 'kept' && message.input === 'touch';
@@ -860,7 +870,7 @@ function makeFingerprint(env) {
   function skipProof() {
     F.t.flash1 = F.t.screen0 = now();
     F.outcome = {confirmed: confirmed()};
-    F.proof = {url: null};
+    F.proof = {url: null}; if (env.enter) env.enter('check');   // the card that says so, after the Wi-Fi step hid it
     screenDone('skipped');
   }
 
@@ -869,7 +879,7 @@ function makeFingerprint(env) {
     $('fpHelp').open = true;   // @req WEB-82 the panel is showing the code: its answer is not behind a fold
     if (F.proof.old) {
       $('fpProof').innerHTML = '<p><strong>' + tx('proof.old') + '</strong></p><p><button class="btn" id="fpLooks">' +
-        tx('proof.looks') + '</button></p>' + failButtons();
+        tx('proof.looks') + '</button></p>' + moreOptions(tx('card.more'), failButtons());
       $('fpLooks').onclick = () => screenDone('looks');
       wireFail();
       return;
@@ -937,7 +947,7 @@ function makeFingerprint(env) {
     if (!identifying() || !F.session || !B()) return;
     const ids = F.outcome && F.outcome.confirmed.board ? [F.outcome.confirmed.board] : [];
     for (const board of loop.seen) if (!ids.includes(board)) ids.push(board);
-    const s = B().suggestLabels(ids, F.lib);
+    const s = B().suggestLabels(ids, F.lib || {});   // no list was read where only the test's repair opened the session
     const box = $('fpContribute');
     box.hidden = false;
     box.innerHTML = '<p><strong>' + tx('contrib.head') + '</strong></p>' +
@@ -1161,7 +1171,7 @@ function makeFingerprint(env) {
     if (sessions().some(held => !held.del && temporary(held))) deleteRecords('unshared').then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onOpen: G.opened, onLine: line => { loopLine(line, G.line(line)); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, glassKept: () => !!F.confirm && F.confirm.state === 'kept', detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onOpen: G.opened, onLine: line => { loopLine(line, G.line(line)); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back
@@ -1322,6 +1332,12 @@ const confirmSecondsLeft = (until, at) => (until === null ? null : Math.max(0, M
 // The cable checklist after a failed e-paper trial: a loose ribbon gives no error.
 const paperCheck = (confirm, translate) => (confirm.paper ? ' ' + translate('confirm.paper.check') : '');
 const typedInput = confirm => ['digits', 'keys'].includes(confirm.input);
+// The check the message belongs to; a panel that asks after a verdict was installed again, and that check has an end of its own.
+function checkOf(flow, message) {
+  if (message.state === 'asking' && flow.confirm && ['kept', 'reverted'].includes(flow.confirm.state)) flow.confirm = flow.proof = null;
+  if (!flow.confirm) flow.confirm = {state: 'waiting', reached: []};
+  return flow.confirm;
+}
 // @req HW-134
 // Drawn again only when its shape changes: a redraw on every tick replaced the code field and dropped what was typed and the focus.
 function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds, orient, again}) {
@@ -2857,7 +2873,7 @@ async function romSession(flasher, choose, baud, slower) {
 // A chosen board: its own panel image beside the probe, or the refusal that stops before anything is erased (no image that fits; a second write that could not carry NVS).
 function boardFirst(flasher, chip, flash, psram, combinedFor, revision) {
   const own = boardBuild(flasher.board.classes || flasher.board.builds, chip, flash.mb, psram, (flasher.board.builds || [])[0], revision);
-  if (!own) return {build: null, why: flasher.say('flash.toosmall', {mb: flash.mb})};
+  if (!own) return {build: null, why: noImageFits(flasher, flasher.board.classes || flasher.board.builds, chip, flash, psram, revision)};
   const combined = combinedFor(panelDirectory(own));
   if (!combined && (!own.nvs || own.nvs.refused)) return {build: null, why: (own.nvs && own.nvs.refused) || flasher.say('flash.nonvs')};
   return {combined};
@@ -2892,6 +2908,11 @@ function boardBuild(classes, chip, mb, psram, stated, revision) {
     (!wanted.length || !modes(build).length || wanted.some(mode => modes(build).includes(mode))));
   return fits.sort((smaller, larger) => larger.flashMb - smaller.flashMb || !!smaller.class - !!larger.class)[0] || null;
 }
+// Why no image is for this board: its flash is too small for every one, or its chip holds another kind of memory than they are built for.
+function noImageFits(flasher, classes, chip, flash, psram, revision) {
+  const kind = psram && (classes || []).some(build => build.chipFamily === chip && build.flashMb && build.flashMb <= flash.mb && revisionFits(build, revision));
+  return kind ? flasher.say('flash.wrongram', {mode: psram}) : flasher.say('flash.toosmall', {mb: flash.mb});
+}
 // The owner named this board: its chip was read and its flash holds the image class the board file states (the question is skipped, WEB-39).
 const classMatches = (flash, stated) => ({matched: !!(flash.mb && stated && stated.flashMb && flash.mb >= stated.flashMb), needMb: stated && stated.flashMb});
 async function boardFlash(flasher) {
@@ -2900,7 +2921,7 @@ async function boardFlash(flasher) {
     if (flasher.sameBoard && !flasher.sameBoard()) return {build: null, otherBoard: true};   // @req WEB-115 - the test that let this write skip the pictures was another board's
     const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0], revision)
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip && revisionFits(candidate, revision)) || null;
-    if (!build) return {build, ...((flasher.classes || flasher.builds || []).some(candidate => candidate.chipFamily === chip) && flash.mb ? {why: flasher.say('flash.toosmall', {mb: flash.mb})} : {})};   // a chip the panel is built for, no image that fits its flash
+    if (!build) return {build, ...((flasher.classes || flasher.builds || []).some(candidate => candidate.chipFamily === chip) && flash.mb ? {why: noImageFits(flasher, flasher.classes || flasher.builds, chip, flash, psram, revision)} : {})};   // a chip the panel is built for, no image that fits its flash
     const named = flasher.want ? classMatches(flash, (flasher.builds || [])[0]) : {};
     if (!flasher.nvs) return {build, update: true, ...named};
     if (!build.nvs || build.nvs.refused) return {build: null, why: (build.nvs && build.nvs.refused) || flasher.say('flash.nonvs')};

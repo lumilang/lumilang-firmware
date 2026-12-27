@@ -15,7 +15,7 @@ const PICTURES = ['ok', 'blue', 'white', 'red', 'green', 'tl'];
 const CORNER_HELLO = Object.assign({}, HELLO, {letter: false});
 const WORDS = {
   en: {unread: 'The page could not read this board\'s address. Send the settings only if this is the board you tested.', other: 'That was another board. Nothing was written. Choose it from the list, or detect it.',
-    unplugged: 'The board was unplugged, and the page cannot tell whether this is the same one. Choose it from the list, or detect it.', on: 'The settings are on the board.', lost: 'The board on this port has no settings in this browser. Choose it from the list, or detect it.', wait: 'The panel restarts into the new setup and then asks you to confirm it on its screen.'},
+    unplugged: 'The board was unplugged, and the page cannot tell whether this is the same one. Choose it from the list, or detect it.', on: 'The settings are on the board.', lost: 'The board on this port has no settings in this browser. Choose it from the list, or detect it.', wait: 'The panel restarts, then asks you to confirm the setup on its screen.'},
   de: {unread: 'Die Seite konnte die Adresse dieses Boards nicht lesen. Sende die Einstellungen nur, wenn es das getestete Board ist.', other: 'Das war ein anderes Board. Es wurde nichts geschrieben. Wähle es aus der Liste oder erkenne es.',
     unplugged: 'Das Board wurde abgezogen, und die Seite kann nicht erkennen, ob es dasselbe ist. Wähle es aus der Liste oder erkenne es.', lost: 'Das Board an diesem Port hat in diesem Browser keine Einstellungen. Wähle es aus der Liste oder erkenne es.'},
 };

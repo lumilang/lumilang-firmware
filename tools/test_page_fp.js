@@ -96,7 +96,7 @@ const proofSent = page => page.sim.sent.some(line => line.indexOf('proof ') === 
 
 scenario('after the install the page says what the glass asks, counts down, and the proof waits for the verdict (HW-73)', async function confirm1() {
   const page = await pickedAndStored();
-  check(page.$('fpConfirm').innerHTML.includes('asks you to confirm it') && !proofSent(page), 'waiting for the glass, no proof yet');
+  check(page.$('fpConfirm').innerHTML.includes('asks you to confirm the setup') && !proofSent(page), 'waiting for the glass, no proof yet');
   page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
   await page.clock.advance(50);
   const words = () => page.$('fpConfirm').textContent.replace(/\s+/g, ' ').trim();
@@ -317,6 +317,20 @@ scenario('the code field keeps what is typed and its focus while the countdown t
   check(page.sim.sent.includes('screen confirm 42'), 'and Check sends the two digits: ' + page.sim.sent.slice(-1));
   const mutant = await typeCodeSlowly(await pickedAndStored({mutate: [["if (box.dataset.shape !== shape || !$('fpConfirmHead')) {", 'if (true) {']]}));
   check(mutant.value !== '42', 'mutation: a card redrawn on every tick is caught');
+});
+
+scenario('a board installed again in the same tab is asked again, in a card drawn anew', async function secondCheck() {
+  const asks = async mutate => {
+    const page = await pickedAndStored({mutate});
+    for (const state of ['asking', 'kept', 'asking']) {
+      page.sim.say({t: 'confirm', state, input: 'digits', seconds: 30, target_px: 0});
+      await page.clock.advance(50);
+    }
+    return page.$('fpConfirm').innerHTML;
+  };
+  check((await asks()).includes('id="fpConfirmDigits"'), 'the second check has its field');
+  const stale = await asks([['if (box.dataset.shape !== shape || !$(\'fpConfirmHead\')) {', 'if (box.dataset.shape !== shape) {']]).catch(error => String(error));
+  check(!stale.includes('id="fpConfirmDigits"'), 'mutation: the notice of the first check left in the box is caught: ' + stale.slice(0, 120));
 });
 
 // @req HW-106. A fake glass behind the console: asks with `input`, judges the code typed, answers skip and restore as panel_confirm.c does.
@@ -1364,7 +1378,9 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
     P.click('fpNo');   // the import form is on the card for a board not found
     await P.clock.advance(500);
     P.$('fpImpText').value = PASTED;
+    P.$('fpFmt').value = 'esphome';
     P.click('fpImpGo');
+    check(seen && seen.format === 'esphome', 'the importer is told the format that was chosen');
     check(P.$('fpImpOut').innerHTML.includes('Imported GC9A01 240×240'), 'the importer’s board is read: ' + P.$('fpImpOut').innerHTML.slice(0, 120));
     P.click('fpImpUse');
     await P.clock.advance(10);
@@ -1380,6 +1396,24 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
   check(line.includes('ctrl=GC9A01 bus=spi w=240 h=240') && line.includes('sig=6,5,-1,7,4,8,9') && line.includes('tsda=11 tscl=12'),
         'the imported pins and touch are what the panel is sent: ' + line);
   check(['kitchen', SSID, PASS].every(v => !bodies(P).includes(v)), 'and the pasted text never leaves');
+});
+
+scenario('an imported RGB board keeps each of its porches where the panel reads it', async function importedPorches() {
+  const rgb = JSON.parse(JSON.stringify(IMPORTED));
+  Object.assign(rgb.board.panel, {interface: 'rgb', controller: 'ST7262', backlight_active: 'low', width: 800, height: 480, timing: {pclk_hz: 16000000, hsync_pulse: 4, hsync_back: 43, hsync_front: 8, vsync_pulse: 5, vsync_back: 12, vsync_front: 9},
+    pins: {de: 41, vsync: 40, hsync: 39, pclk: 0, data_width: 16, data: [15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45]}});
+  const {P} = await outcomeAfter(async P => {
+    P.click('fpNo');
+    await P.clock.advance(500);
+    P.$('fpImpText').value = PASTED;
+    P.$('fpFmt').value = 'esphome';
+    P.click('fpImpGo');
+    P.click('fpImpUse');
+    await P.clock.advance(10);
+  }, {page: {modules: {BoardImport: {FORMATS: {esphome: {}}, importBoard: () => rgb}}}});
+  const line = P.sim.sent.find(sent => sent.indexOf('setup ') === 0) || '';
+  check(/\brgb=16000000,4,43,8,5,12,9,/.test(line), 'the panel is sent the imported timing: ' + line);
+  check(/\bbl_low=1\b/.test(line), 'and that its backlight is lit by a low pin: ' + line);
 });
 
 // @req WEB-34 - a probe record with a section that never came: the import reads the pasted board but offers no install.
@@ -1520,6 +1554,31 @@ scenario('a slow hello opens the gate when it comes, and the gate closed is said
   await quiet.ready;
   await quiet.clock.advance(60);
   check(!quiet.step().includes('did not answer') && sent(quiet).length === 0, 'no request, no claim that the service did not answer');
+});
+
+scenario('the reset is tried again on request, and the local network notice is put away by its button', async function smallButtons() {
+  const page = await detectPage({probe: {mode: 'silent'}, port: {autoReset: false}});
+  await page.install('probe', {installerReset: false});
+  await page.clock.advance(20000);
+  const before = page.port.signals.length;
+  page.click('tryReset');
+  await page.clock.advance(20000);
+  const left = page.$('banner').innerHTML;
+  check(page.port.signals.length > before && left.includes('id="didReset"') && !left.includes('id="tryReset"'), 'the board is pulsed, then only the press of RESET is left: ' + left.slice(0, 200));
+  const asking = await loadSettled({probe: {mode: 'silent'}, boards: {state: {delay: 3000}}, permission: 'prompt'});
+  for (const id of ['boardCard', 'detectPanel']) asking.$(id).hidden = true;
+  await asking.clock.advance(1600);
+  asking.click('networkGo');
+  check(asking.$('banner').hidden === true, 'the notice is gone');
+});
+
+scenario('"The picture is wrong" opens the card that turns it', async function mirrorCard() {
+  const page = await detected({identify: true});
+  await fpAccept(page);
+  await fpFinish(page, null);
+  page.click('fpMirror');
+  await page.clock.advance(50);
+  check(!page.$('fpProof').innerHTML.includes('id="fpMirror"') && page.$('fpProof').innerHTML.includes('id="fpOrient'), 'the turning card stands in place of the question: ' + page.$('fpProof').innerHTML.slice(0, 200));
 });
 
 scenario('a board that says hello is queued before anything is sent, with its fwk and build and a client-made id and key', async function gate2() {

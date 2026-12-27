@@ -524,7 +524,7 @@ const NARROW_GRID = () => document.head.insertAdjacentHTML('beforeend', '<style>
 async function typingCheck(browser, redraw) {
   const source = generatePage(undefined, 'index.html', null, {DF_SETUP_API: API}).replace('FP.init();', 'window.fingerprintFlow = FP; FP.init();');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'page-typing-')), 'index.html');
-  fs.writeFileSync(file, redraw ? source.replace('if (box.dataset.shape !== shape) {', 'if (true) {') : source);
+  fs.writeFileSync(file, redraw ? source.replace('if (box.dataset.shape !== shape || !$(\'fpConfirmHead\')) {', 'if (true) {') : source);
   const page = await openPage(browser, file, 400, 'dark', 'no-preference');
   await page.evaluate(() => {
     document.querySelector('#boardList [data-pick]').click();

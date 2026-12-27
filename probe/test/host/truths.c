@@ -263,6 +263,17 @@ bool truth_fingerprint_profile(const char *id, truth_t *truth)
         truth_i2c_case("i2c_gt911", truth);
         truth->bl_pin = 38;
         add_role(truth, 2, PR_LED);
+    } else if (!strcmp(id, "desk_st7789_s3")) {   /* @req WEB-111: the glass tools/owner_flows/desk.js's setup line describes */
+        static const int SIGNALS[8] = {10, 11, 12, 46, 4, 5, 38, -1};
+        truth_i2c_case("i2c_gt911", truth);
+        truth->bus = BUS_SPI;
+        truth->controller = "ST7789";
+        truth->w = 320;
+        truth->h = 240;
+        memcpy(truth->sig, SIGNALS, sizeof SIGNALS);
+        truth->bl_pin = 38;
+        truth->diag_mm = 61;
+        truth->has_touch = true;
     } else if (!strcmp(id, "fp_expander_s3")) {
         truth_expander_case("exp_tca9554", truth);
     } else {

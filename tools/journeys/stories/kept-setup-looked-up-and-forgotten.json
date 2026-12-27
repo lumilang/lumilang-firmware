@@ -1,0 +1,278 @@
+{
+ "shown": {
+  "both": {
+   "title: {page.tab}": "always",
+   "{page.title}": "always",
+   "link English -> ?lang=en": "always",
+   "link Deutsch -> ?lang=de": "always",
+   "{resume.head}": "always",
+   "{resume.text what={cards.test}}": "always",
+   "button resumeGo: {resume.go}": "always",
+   "button resumeOver: {resume.over}": "always",
+   "button cardBack: {cards.back}": "always",
+   "{cards.select}": "always",
+   "{page.mine}": "always",
+   "{page.fleet.head}": "always",
+   "The 11 board files (0 still to be identified)": "always",
+   "{page.needs}": "always",
+   "{page.fleet.kept}": "always",
+   "7c:df:a1:<clock>": "always",
+   "dlc35010r": "always",
+   "ILI9488": "always",
+   "480×320": "always",
+   "{page.fleet.advice}": "always",
+   "field pickFilter [search]: \"\"": "always",
+   "hint pickFilter: {page.search}": "always",
+   "field chipFilter [select-one]: \"\"": "always",
+   "choice chipFilter: {page.chip.filter}": "always",
+   "choice chipFilter: ESP32-S3": "always",
+   "field sizeFilter [select-one]: \"\"": "always",
+   "choice sizeFilter: {page.size.filter}": "always",
+   "choice sizeFilter: {page.size.under}": "always",
+   "choice sizeFilter: 3–4″": "always",
+   "choice sizeFilter: 4–5″": "always",
+   "choice sizeFilter: 5–7″": "always",
+   "choice sizeFilter: {page.size.over}": "always",
+   "button roundChip: {consent.shape.round}": "always",
+   "button touchChip: {page.facts.touch}": "always",
+   "button detectOpen: {detect.open}": "always",
+   "button : {contrib.send}": "always",
+   "button : {page.fleet.copy}": "always",
+   "button : {page.fleet.forget}": "always",
+   "button expBtn: {page.fleet.export}": "always",
+   "button impBtn: {page.fleet.import}": "always",
+   "{page.copied board=dlc35010r}": "always",
+   "{page.export count=1}": "always",
+   "field io [textarea]: \"{\\n  \\\"exported\\\": \\\"<moment>\\\",\\n  \\\"boards\\\": [\\n    {\\n      \\\"preset\\\": true,\\n      \\\"presetLine\\\": \\\"id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect\\\",\\n      \\\"mac\\\": \\\"7c:df:a1:<clock>\\\",\\n      \\\"chip\\\": \\\"ESP32-S3\\\",\\n      \\\"name\\\": \\\"Elecrow CrowPanel ESP32 Terminal 3.5\\\\\\\"\\\",\\n      \\\"status\\\": \\\"ready\\\",\\n      \\\"board_id\\\": \\\"dlc35010r\\\",\\n      \\\"controller\\\": \\\"ILI9488\\\",\\n      \\\"bus\\\": \\\"i80\\\",\\n      \\\"width\\\": 480,\\n      \\\"height\\\": 320,\\n      \\\"borrowed\\\": false,\\n      \\\"probed_at\\\": null,\\n      \\\"manifest\\\": \\\"install-dlc35010r.json\\\",\\n      \\\"devManifest\\\": \\\"install-dlc35010r-dev.json\\\",\\n      \\\"config\\\": {\\n        \\\"id\\\": \\\"dlc35010r\\\",\\n        \\\"controller\\\": \\\"ILI9488\\\",\\n        \\\"bus\\\": \\\"i80\\\",\\n        \\\"width\\\": 480,\\n        \\\"height\\\": 320,\\n        \\\"pins\\\": {},\\n        \\\"panel\\\": {},\\n        \\\"rgb\\\": null,\\n        \\\"touch\\\": null\\n      }\\n    }\\n  ]\\n}\"": "always",
+   "hint io: {page.fleet.paste}": "always",
+   "field io [textarea]: \"{\\\"boards\\\":[{\\\"preset\\\":true,\\\"presetLine\\\":\\\"id=a-second-board ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect\\\",\\\"mac\\\":\\\"7c:df:a1:<clock>\\\",\\\"chip\\\":\\\"ESP32-S3\\\",\\\"name\\\":\\\"Elecrow CrowPanel ESP32 Terminal 3.5\\\\\\\"\\\",\\\"status\\\":\\\"ready\\\",\\\"board_id\\\":\\\"a-second-board\\\",\\\"controller\\\":\\\"ILI9488\\\",\\\"bus\\\":\\\"i80\\\",\\\"width\\\":480,\\\"height\\\":320,\\\"borrowed\\\":false,\\\"probed_at\\\":null,\\\"manifest\\\":\\\"install-dlc35010r.json\\\",\\\"devManifest\\\":\\\"install-dlc35010r-dev.json\\\",\\\"config\\\":{\\\"id\\\":\\\"a-second-board\\\",\\\"controller\\\":\\\"ILI9488\\\",\\\"bus\\\":\\\"i80\\\",\\\"width\\\":480,\\\"height\\\":320,\\\"pins\\\":{},\\\"panel\\\":{},\\\"rgb\\\":null,\\\"touch\\\":null}}]}\"": "always",
+   "a-second-board": "always",
+   "{page.import.done count=1}": "always",
+   "{page.copied board=a-second-board}": "always",
+   "{page.copy.fallback}": "always",
+   "field io [textarea]: \"setup mac=7c:df:a1:<clock> id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect\"": "always",
+   "{page.fleet.empty}": "always"
+  },
+  "en": {
+   "{page.fleet.mac}": "always",
+   "{page.fleet.board}": "always",
+   "{page.fleet.panel}": "always",
+   "{page.fleet.probed}": "always",
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch": "always"
+  },
+  "de": {
+   "title: Install the panel software · LumiLang": "sometimes",
+   "Install the panel software": "sometimes",
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch": "always",
+   "My setups": "sometimes",
+   "Boards you have set up": "sometimes",
+   "hint pickFilter: Search: name, chip or size": "sometimes",
+   "button roundChip: Round": "sometimes"
+  }
+ },
+ "last": {
+  "en": [
+   [
+    "The 11 board files (0 still to be identified)",
+    "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch",
+    "button detectOpen: {detect.open}",
+    "button expBtn: {page.fleet.export}",
+    "button impBtn: {page.fleet.import}",
+    "button roundChip: {consent.shape.round}",
+    "button touchChip: {page.facts.touch}",
+    "choice chipFilter: ESP32-S3",
+    "choice chipFilter: {page.chip.filter}",
+    "choice sizeFilter: 3–4″",
+    "choice sizeFilter: 4–5″",
+    "choice sizeFilter: 5–7″",
+    "choice sizeFilter: {page.size.filter}",
+    "choice sizeFilter: {page.size.over}",
+    "choice sizeFilter: {page.size.under}",
+    "field chipFilter [select-one]: \"\"",
+    "field io [textarea]: \"{\\n  \\\"exported\\\": \\\"<moment>\\\",\\n  \\\"boards\\\": [\\n    {\\n      \\\"preset\\\": true,\\n      \\\"presetLine\\\": \\\"id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect\\\",\\n      \\\"mac\\\": \\\"7c:df:a1:<clock>\\\",\\n      \\\"chip\\\": \\\"ESP32-S3\\\",\\n      \\\"name\\\": \\\"Elecrow CrowPanel ESP32 Terminal 3.5\\\\\\\"\\\",\\n      \\\"status\\\": \\\"ready\\\",\\n      \\\"board_id\\\": \\\"dlc35010r\\\",\\n      \\\"controller\\\": \\\"ILI9488\\\",\\n      \\\"bus\\\": \\\"i80\\\",\\n      \\\"width\\\": 480,\\n      \\\"height\\\": 320,\\n      \\\"borrowed\\\": false,\\n      \\\"probed_at\\\": null,\\n      \\\"manifest\\\": \\\"install-dlc35010r.json\\\",\\n      \\\"devManifest\\\": \\\"install-dlc35010r-dev.json\\\",\\n      \\\"config\\\": {\\n        \\\"id\\\": \\\"dlc35010r\\\",\\n        \\\"controller\\\": \\\"ILI9488\\\",\\n        \\\"bus\\\": \\\"i80\\\",\\n        \\\"width\\\": 480,\\n        \\\"height\\\": 320,\\n        \\\"pins\\\": {},\\n        \\\"panel\\\": {},\\n        \\\"rgb\\\": null,\\n        \\\"touch\\\": null\\n      }\\n    }\\n  ]\\n}\"",
+    "field pickFilter [search]: \"\"",
+    "field sizeFilter [select-one]: \"\"",
+    "hint io: {page.fleet.paste}",
+    "hint pickFilter: {page.search}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: {page.tab}",
+    "{cards.select}",
+    "{page.fleet.advice}",
+    "{page.fleet.empty}",
+    "{page.fleet.head}",
+    "{page.fleet.kept}",
+    "{page.import.done count=1}",
+    "{page.mine}",
+    "{page.needs}",
+    "{page.title}"
+   ]
+  ],
+  "de": [
+   [
+    "The 11 board files (0 still to be identified)",
+    "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch",
+    "button detectOpen: {detect.open}",
+    "button expBtn: {page.fleet.export}",
+    "button impBtn: {page.fleet.import}",
+    "button roundChip: {consent.shape.round}",
+    "button touchChip: {page.facts.touch}",
+    "choice chipFilter: ESP32-S3",
+    "choice chipFilter: {page.chip.filter}",
+    "choice sizeFilter: 3–4″",
+    "choice sizeFilter: 4–5″",
+    "choice sizeFilter: 5–7″",
+    "choice sizeFilter: {page.size.filter}",
+    "choice sizeFilter: {page.size.over}",
+    "choice sizeFilter: {page.size.under}",
+    "field chipFilter [select-one]: \"\"",
+    "field io [textarea]: \"{\\n  \\\"exported\\\": \\\"<moment>\\\",\\n  \\\"boards\\\": [\\n    {\\n      \\\"preset\\\": true,\\n      \\\"presetLine\\\": \\\"id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect\\\",\\n      \\\"mac\\\": \\\"7c:df:a1:<clock>\\\",\\n      \\\"chip\\\": \\\"ESP32-S3\\\",\\n      \\\"name\\\": \\\"Elecrow CrowPanel ESP32 Terminal 3.5\\\\\\\"\\\",\\n      \\\"status\\\": \\\"ready\\\",\\n      \\\"board_id\\\": \\\"dlc35010r\\\",\\n      \\\"controller\\\": \\\"ILI9488\\\",\\n      \\\"bus\\\": \\\"i80\\\",\\n      \\\"width\\\": 480,\\n      \\\"height\\\": 320,\\n      \\\"borrowed\\\": false,\\n      \\\"probed_at\\\": null,\\n      \\\"manifest\\\": \\\"install-dlc35010r.json\\\",\\n      \\\"devManifest\\\": \\\"install-dlc35010r-dev.json\\\",\\n      \\\"config\\\": {\\n        \\\"id\\\": \\\"dlc35010r\\\",\\n        \\\"controller\\\": \\\"ILI9488\\\",\\n        \\\"bus\\\": \\\"i80\\\",\\n        \\\"width\\\": 480,\\n        \\\"height\\\": 320,\\n        \\\"pins\\\": {},\\n        \\\"panel\\\": {},\\n        \\\"rgb\\\": null,\\n        \\\"touch\\\": null\\n      }\\n    }\\n  ]\\n}\"",
+    "field pickFilter [search]: \"\"",
+    "field sizeFilter [select-one]: \"\"",
+    "hint io: {page.fleet.paste}",
+    "hint pickFilter: {page.search}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: {page.tab}",
+    "{cards.select}",
+    "{page.fleet.advice}",
+    "{page.fleet.empty}",
+    "{page.fleet.head}",
+    "{page.fleet.kept}",
+    "{page.import.done count=1}",
+    "{page.mine}",
+    "{page.needs}",
+    "{page.title}"
+   ]
+  ]
+ },
+ "sent": [
+  [
+   "lamp map clear",
+   "lamp map id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38",
+   "draw stripes hold=60000",
+   "@n ok",
+   "draw blue hold=60000",
+   "@n blue",
+   "draw white hold=60000",
+   "@n white",
+   "draw red hold=60000",
+   "@n red",
+   "draw green hold=60000",
+   "@n green",
+   "draw letter hold=60000",
+   "@n ok",
+   "lamp map clear",
+   "lamp map id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38",
+   "touch i2c sda=8 scl=9 ctrl=GT911",
+   "boot panel",
+   "setup len=131 mac=7c:df:a1:00:00:01 id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect",
+   "wifi scan"
+  ]
+ ],
+ "written": [
+  [
+   "0x0 panel-esp32s3/bootloader/bootloader.bin",
+   "0x8000 panel-esp32s3/partition_table/partition-table.bin",
+   "0xf000 first-esp32s3/otadata.bin",
+   "0x20000 panel-esp32s3/panel.bin",
+   "0x320000 first-esp32s3/probe.bin",
+   "0x9000 blank, 24576 B",
+   "0x11000 blank, 4096 B",
+   "0x620000 blank, 1048576 B"
+  ]
+ ],
+ "loader": [
+  [
+   "main 115200",
+   "id",
+   "read 0x8000 3072",
+   "write 0x0",
+   "write 0x8000",
+   "write 0xf000",
+   "write 0x20000",
+   "write 0x320000",
+   "write 0x9000",
+   "write 0x11000",
+   "write 0x620000",
+   "after",
+   "release"
+  ]
+ ],
+ "left": [
+  [
+   {
+    "runs": "panel",
+    "boots": 3,
+    "settings": "setup id=dlc35010r ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=10,11,12,46,4,5,38 tsda=8 tscl=9 tctrl=GT911 shape=rect"
+   }
+  ]
+ ],
+ "kept": [
+  {
+   "local": [
+    "LumiLang:board-index",
+    "LumiLang:index"
+   ],
+   "session": [
+    "LumiLang:port-sig"
+   ]
+  }
+ ],
+ "record": {
+  "both": {},
+  "en": {},
+  "de": {}
+ },
+ "asked": {
+  "both": {
+   "GET /v1/boards?fields=index": "always",
+   "GET /v1/health": "always",
+   "GET board-fingerprint/setup_fields.json": "always",
+   "GET firmware/first-esp32s3/otadata.bin": "always",
+   "GET firmware/first-esp32s3/probe.bin": "always",
+   "GET firmware/panel-esp32s3/bootloader/bootloader.bin": "always",
+   "GET firmware/panel-esp32s3/panel.bin": "always",
+   "GET firmware/panel-esp32s3/partition_table/partition-table.bin": "always",
+   "GET first-manifest.json": "always",
+   "GET index.html": "always",
+   "GET install-dlc35010r.json": "always",
+   "GET probe-manifest.json": "always",
+   "POST /v1/boards/dlc35010r/setup {\"client\":{\"kind\":\"page\"}}": "always",
+   "POST /v1/evidence-reports {\"schema\":\"evidence/2\",\"id\":\"<id>\",\"client\":{\"version\":\"local\"},\"chip\":\"ESP32-S3\",\"serial\":null,\"flash\":{\"slots\":[],\"table\":{\"why\":\"not a partition table\"}},\"read_seconds\":<n>}": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "repeated": {
+  "both": {
+   "!sync": "always",
+   "hello": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "counts": {},
+ "unreadable": [],
+ "pressed": [
+  "[data-copy=\"7c:df:a1:00:00:01\"]",
+  "[data-copy=\"7c:df:a1:00:00:02\"]",
+  "[data-forget=\"7c:df:a1:00:00:01\"]",
+  "[data-forget=\"7c:df:a1:00:00:02\"]",
+  "[data-pick=\"dlc35010r\"]",
+  "[id^=\"fpAnswer\"][data-value=\"blue\"]",
+  "[id^=\"fpAnswer\"][data-value=\"green\"]",
+  "[id^=\"fpAnswer\"][data-value=\"ok\"]",
+  "[id^=\"fpAnswer\"][data-value=\"red\"]",
+  "[id^=\"fpAnswer\"][data-value=\"white\"]",
+  "cardBack",
+  "expBtn",
+  "flashUse",
+  "fleetBox > summary",
+  "impBtn",
+  "installGo",
+  "resumeOver",
+  "testTry",
+  "touchTry"
+ ]
+}

@@ -1,0 +1,292 @@
+{
+ "shown": {
+  "both": {
+   "title: {page.tab}": "always",
+   "{page.title}": "always",
+   "link English -> ?lang=en": "always",
+   "link Deutsch -> ?lang=de": "always",
+   "{cards.select}": "always",
+   "{page.mine}": "always",
+   "{page.fleet.head}": "always",
+   "The 11 board files (0 still to be identified)": "always",
+   "{page.needs}": "always",
+   "field pickFilter [search]: \"\"": "always",
+   "hint pickFilter: {page.search}": "always",
+   "field chipFilter [select-one]: \"\"": "always",
+   "choice chipFilter: {page.chip.filter}": "always",
+   "choice chipFilter: ESP32-S3": "always",
+   "field sizeFilter [select-one]: \"\"": "always",
+   "choice sizeFilter: {page.size.filter}": "always",
+   "choice sizeFilter: {page.size.under}": "always",
+   "choice sizeFilter: 3–4″": "always",
+   "choice sizeFilter: 4–5″": "always",
+   "choice sizeFilter: 5–7″": "always",
+   "choice sizeFilter: {page.size.over}": "always",
+   "button roundChip: {consent.shape.round}": "always",
+   "button touchChip: {page.facts.touch}": "always",
+   "button detectOpen: {detect.open}": "always",
+   "{detect.head}": "always",
+   "{probe.note} {probe.sends}": "always",
+   "{share.off.short}": "always",
+   "{probe.warn.head}": "always",
+   "{probe.warn.usb}": "always",
+   "{probe.warn.external}": "always",
+   "{probe.warn.mains}": "always",
+   "{channel.label}": "always",
+   "{channel.production}": "always",
+   "{channel.dev}": "always",
+   "{channel.note}": "always",
+   "{choice.link}": "always",
+   "tone plain: {probe.warn.head}": "always",
+   "field detectShareOff [checkbox]: off": "always",
+   "field detectProd [radio]: on": "always",
+   "field detectDev [radio]: off": "always",
+   "button fpIdentify: {choice.identify}": "always",
+   "button detectTell: {detect.tell}": "always",
+   "button cardBack: {cards.back}": "always",
+   "{choice.started}": "always",
+   "button fpIdentify disabled: {choice.identify}": "always",
+   "{status.preparing}": "sometimes",
+   "{page.looking}": "sometimes",
+   "{busy.preparing.note}": "sometimes",
+   "{cards.details}": "always",
+   "{busy.preparing}": "sometimes",
+   "{flash.reach}": "sometimes",
+   "{wait.left seconds=<n>}": "sometimes",
+   "button progStop: {flash.layout.cancel}": "sometimes",
+   "{flash.help.flash}": "sometimes",
+   "{flash.confirm chip=ESP32-S3 flash={flash.size mb=16}}": "always",
+   "{flash.settings.kept}": "always",
+   "{flash.foreign}": "always",
+   "{flash.backup.offer mb=16 minutes=31}": "always",
+   "{probe.card.none}": "always",
+   "{status.waiting}": "always",
+   "button flashBackup: {flash.backup}": "always",
+   "button flashUse: {flash.use}": "always",
+   "button flashNot: {flash.not}": "always",
+   "{status.writing}": "always",
+   "<n>%": "sometimes",
+   "{flash.erasing seconds=<n>}": "sometimes",
+   "{busy.writing.note}": "always",
+   "{busy.writing}": "always",
+   "{flash.writing part=<n> parts=5 done=<n> all=<n> unit=KB speed=<n>}": "sometimes",
+   "{flash.verifying seconds=<n>}": "sometimes",
+   "{cards.probing}": "sometimes",
+   "{status.reading}": "sometimes",
+   "{busy.probing.note}": "sometimes",
+   "button cardBack: {cards.stop}": "always",
+   "{read.now}": "sometimes",
+   "{status.read}": "sometimes",
+   "{loop.asking}": "sometimes",
+   "button fpDelete: {delete}": "always",
+   "title: ● {status.title} · {page.tab}": "always",
+   "{loop.candidate name=Elecrow CrowPanel ESP32 Terminal 3.5\"}": "always",
+   "{consent.blink}": "always",
+   "button fpTry: {consent.act.find}": "always",
+   "button fpNotThis: {consent.no}": "always",
+   "{deleted}": "always",
+   "{page.port.choose} {page.port.choose.hint}": "sometimes",
+   "{page.asking.where}": "sometimes",
+   "{choice.running} {choice.running.next}": "sometimes",
+   "{page.port.back}": "sometimes",
+   "{read.decay}": "sometimes"
+  },
+  "en": {
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch": "always",
+   "{flash.help.connect}": "sometimes",
+   "3.5 inch, rectangular, ILI9488": "always"
+  },
+  "de": {
+   "title: Install the panel software · LumiLang": "sometimes",
+   "Install the panel software": "sometimes",
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch": "always",
+   "3.5 Zoll, rechteckig, ILI9488": "always"
+  }
+ },
+ "last": {
+  "en": [
+   [
+    "3.5 inch, rectangular, ILI9488",
+    "button cardBack: {cards.stop}",
+    "button fpNotThis: {consent.no}",
+    "button fpTry: {consent.act.find}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: ● {status.title} · {page.tab}",
+    "{cards.details}",
+    "{consent.blink}",
+    "{deleted}",
+    "{loop.candidate name=Elecrow CrowPanel ESP32 Terminal 3.5\"}",
+    "{page.title}",
+    "{status.waiting}"
+   ]
+  ],
+  "de": [
+   [
+    "3.5 Zoll, rechteckig, ILI9488",
+    "button cardBack: {cards.stop}",
+    "button fpNotThis: {consent.no}",
+    "button fpTry: {consent.act.find}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: ● {status.title} · {page.tab}",
+    "{cards.details}",
+    "{consent.blink}",
+    "{deleted}",
+    "{loop.candidate name=Elecrow CrowPanel ESP32 Terminal 3.5\"}",
+    "{page.title}",
+    "{status.waiting}"
+   ]
+  ]
+ },
+ "sent": [
+  [
+   "fingerprint silicon",
+   "fingerprint pins",
+   "fingerprint decay",
+   "fingerprint i2c"
+  ]
+ ],
+ "written": [
+  [
+   "0x0 panel-esp32s3/bootloader/bootloader.bin",
+   "0x8000 panel-esp32s3/partition_table/partition-table.bin",
+   "0xf000 first-esp32s3/otadata.bin",
+   "0x20000 panel-esp32s3/panel.bin",
+   "0x320000 first-esp32s3/probe.bin"
+  ]
+ ],
+ "loader": [
+  [
+   "main 115200",
+   "id",
+   "read 0x8000 3072",
+   "write 0x0",
+   "write 0x8000",
+   "write 0xf000",
+   "write 0x20000",
+   "write 0x320000",
+   "after",
+   "release"
+  ]
+ ],
+ "left": [
+  [
+   {
+    "runs": "probe",
+    "boots": 2,
+    "settings": null
+   }
+  ]
+ ],
+ "kept": [
+  {
+   "local": [
+    "LumiLang:board-index",
+    "df.identify"
+   ],
+   "session": [
+    "LumiLang:port-sig",
+    "df.flow"
+   ]
+  }
+ ],
+ "record": {
+  "both": {
+   "{cards.details}": "always",
+   "LumiLang flashing page: details report": "always",
+   "page local, panel none, channel production": "always",
+   "manifests: first-manifest.json, probe-manifest.json": "always",
+   "chip ESP32-S3, mac ending <clock>": "always",
+   "evidence partly saved. Read: nothing. Not read: no boot log; partition table is not one": "always",
+   "i2c scans:": "always",
+   "sda 38 scl 39: ok, seen nothing": "always",
+   "sda 7 scl 8: ok, seen nothing": "always",
+   "sda 18 scl 17: ok, seen nothing": "always",
+   "sda 47 scl 48: ok, seen nothing": "always",
+   "sda 17 scl 18: ok, seen nothing": "always",
+   "sda 15 scl 16: ok, seen nothing": "always",
+   "sda 13 scl 14: ok, seen nothing": "always",
+   "sda 8 scl 9: ok, seen 0x5D (9110)": "always",
+   "ranked candidates:": "always",
+   "1. dlc35010r (verified, after lamp)": "always",
+   "named: none": "always",
+   "asked and answered:": "always",
+   "none": "always",
+   "touch and screen:": "always"
+  },
+  "en": {
+   "ESP32-S3, 16 MB of flash: {flash.first.combined}": "always"
+  },
+  "de": {
+   "ESP32-S3, 16 MB Flash: {flash.first.combined}": "always"
+  }
+ },
+ "asked": {
+  "both": {
+   "DELETE /v1/identify/s1": "always",
+   "GET /v1/boards?fields=index": "always",
+   "GET /v1/health": "always",
+   "GET board-fingerprint/setup_fields.json": "always",
+   "GET firmware/first-esp32s3/otadata.bin": "always",
+   "GET firmware/first-esp32s3/probe.bin": "always",
+   "GET firmware/panel-esp32s3/bootloader/bootloader.bin": "always",
+   "GET firmware/panel-esp32s3/panel.bin": "always",
+   "GET firmware/panel-esp32s3/partition_table/partition-table.bin": "always",
+   "GET first-manifest.json": "always",
+   "GET index.html": "always",
+   "GET probe-manifest.json": "always",
+   "POST /v1/evidence-reports {\"schema\":\"evidence/2\",\"id\":\"<id>\",\"client\":{\"version\":\"local\"},\"chip\":\"ESP32-S3\",\"serial\":null,\"flash\":{\"slots\":[],\"table\":{\"why\":\"not a partition table\"}},\"read_seconds\":<n>}": "always",
+   "POST /v1/identify {\"record\":{\"t\":\"fp\",\"v\":4,\"src\":\"probe\",\"fw\":\"host\",\"chip\":\"ESP32-S3\",\"rev\":2,\"cores\":2,\"cpu_mhz\":160,\"pkg\":0,\"blk\":104,\"strap\":8,\"rst\":1,\"flash\":{\"mb\":16,\"mfr\":\"ef\",\"dev\":\"4018\"},\"psram\":{\"mb\":8,\"mode\":\"oct\",\"vid\":\"0d\",\"src\":\"efuse\"},\"con\":{\"u0\":false,\"usj\":false},\"usb\":{\"vid\":12346,\"pid\":4097},\"pins\":\"0=F10 1=F10:3139,128,1633~0 2=F10:3139,128,1633~0 3=F10:3139,128,1633~0 4=A10:2669,12,1340~0 5=H11:3100,3100,3100~0 6=F10:3139,128,1633~0 7=F10:3139,128,1633~0 8=H11:3100,3000,3050~0 9=H11:3100,3000,3050~0 10=A10:2669,12,1340~0 11=A10:2669,12,1340~0 12=A10:2669,12,1340~0 13=F10:3139,128,1633~0 14=F10:3139,128,1633~0 15=F10:3139,128,1633~0 16=F10:3139,128,1633~0 17=F10:3139,128,1633~0 18=F10:3139,128,1633~0 19=R-- 20=R-- 21=F10 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=F10 39=F10 40=F10 41=F10 42=F10 43=R-- 44=R-- 45=F10 46=L00 47=F10 48=F10\",\"adc\":{\"path\":1,\"scheme\":[\"curve_fitting\",null],\"atten\":12,\"settle_us\":500,\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":1,\"up\":3139,\"dn\":128,\"both\":1633}},\"temp_dc\":243,\"decay\":{\"sweep\":\"quick\",\"cap_us\":1000,\"pull_cap_us\":1000,\"watch_us\":0,\"trials\":1,\"order\":\"up\",\"method\":\"reg\",\"input\":\"dedic\",\"polls\":64,\"poll_cyc\":150,\"floor_cyc\":58,\"pins\":\"0=u58d58a0b0i0 1=u73d76a0b0i1 2=u88d96a0b0i1 3=u103d103a0b0i0 4=u158d167a0b0i1 6=u73d73a0b0i0 7=u88d92a0b0i1 10=u98d103a0b0i1 11=u113d125a0b0i1 12=u128d128a0b0i0 13=u103d108a0b0i1 14=u118d131a0b0i1 15=u58d58a0b0i0 16=u73d76a0b0i1 17=u88d96a0b0i1 18=u103d103a0b0i0 21=u73d73a0b0i0 38=u1448d916f15a0b0i0 39=u118d118a0b0i0 40=u58d60a0b0i1 41=u73d79a0b0i1 42=u88d88a0b0i0 45=u58d58a0b0i0 47=u88d96a0b0i1 48=u103d103a0b0i0\"},\"race\":{\"n\":8,\"pins\":[0,1,2,3,4,6,7,10,11,12,13,14,15,16,17,18,21,38,39,40,41,42,45,47,48],\"rise\":[[8,[0,15,40,45],[1,6,16,21,41],[2,7,17,42,47],[10],[3,13,18,48],[11,14,39],[12],[4],[38]]],\"fall\":[[8,[0,15,40,45],[1,6,16,21,41],[2,7,17,42,47],[10],[3,13,18,48],[11,14,39],[12],[4],[38]]]},\"i2c\":[{\"sda\":8,\"scl\":9,\"a\":[\"5d\"],\"id\":{\"5d\":\"9110\"}},{\"sda\":38,\"scl\":39,\"a\":[],\"id\":{}},{\"sda\":7,\"scl\":8,\"a\":[],\"id\":{}},{\"sda\":18,\"scl\":17,\"a\":[],\"id\":{}},{\"sda\":47,\"scl\":48,\"a\":[],\"id\":{}},{\"sda\":17,\"scl\":18,\"a\":[],\"id\":{}},{\"sda\":15,\"scl\":16,\"a\":[],\"id\":{}},{\"sda\":13,\"scl\":14,\"a\":[],\"id\":{}}],\"fwk\":\"probe\",\"build\":\"0123456789abcdef\"},\"answers\":{},\"asked\":[],\"client\":{\"kind\":\"page\",\"version\":\"local\"},\"record_origin\":\"board\",\"client_id\":<n>,\"session_key\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"fp\",\"v\":4,\"src\":\"probe\",\"fw\":\"host\",\"chip\":\"ESP32-S3\",\"rev\":2,\"cores\":2,\"cpu_mhz\":160,\"pkg\":0,\"blk\":104,\"strap\":8,\"rst\":1,\"flash\":{\"mb\":16,\"mfr\":\"ef\",\"dev\":\"4018\"},\"psram\":{\"mb\":8,\"mode\":\"oct\",\"vid\":\"0d\",\"src\":\"efuse\"},\"con\":{\"u0\":false,\"usj\":false},\"pins\":\"0=F10 1=F10:3139,128,1633~0 2=F10:3139,128,1633~0 3=F10:3139,128,1633~0 4=A10:2669,12,1340~0 5=H11:3100,3100,3100~0 6=F10:3139,128,1633~0 7=F10:3139,128,1633~0 8=H11:3100,3000,3050~0 9=H11:3100,3000,3050~0 10=A10:2669,12,1340~0 11=A10:2669,12,1340~0 12=A10:2669,12,1340~0 13=F10:3139,128,1633~0 14=F10:3139,128,1633~0 15=F10:3139,128,1633~0 16=F10:3139,128,1633~0 17=F10:3139,128,1633~0 18=F10:3139,128,1633~0 19=R-- 20=R-- 21=F10 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=F10 39=F10 40=F10 41=F10 42=F10 43=R-- 44=R-- 45=F10 46=L00 47=F10 48=F10\",\"adc\":{\"path\":1,\"scheme\":[\"curve_fitting\",null],\"atten\":12,\"settle_us\":500,\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":1,\"up\":3139,\"dn\":128,\"both\":1633}},\"temp_dc\":243,\"decay\":{\"sweep\":\"quick\",\"cap_us\":1000,\"pull_cap_us\":1000,\"watch_us\":0,\"trials\":1,\"order\":\"up\",\"method\":\"reg\",\"input\":\"dedic\",\"polls\":64,\"poll_cyc\":150,\"floor_cyc\":58,\"pins\":\"0=u58d58a0b0i0 1=u73d76a0b0i1 2=u88d96a0b0i1 3=u103d103a0b0i0 4=u158d167a0b0i1 6=u73d73a0b0i0 7=u88d92a0b0i1 10=u98d103a0b0i1 11=u113d125a0b0i1 12=u128d128a0b0i0 13=u103d108a0b0i1 14=u118d131a0b0i1 15=u58d58a0b0i0 16=u73d76a0b0i1 17=u88d96a0b0i1 18=u103d103a0b0i0 21=u73d73a0b0i0 38=u1448d916f15a0b0i0 39=u118d118a0b0i0 40=u58d60a0b0i1 41=u73d79a0b0i1 42=u88d88a0b0i0 45=u58d58a0b0i0 47=u88d96a0b0i1 48=u103d103a0b0i0\"},\"race\":{\"n\":8,\"pins\":[0,1,2,3,4,6,7,10,11,12,13,14,15,16,17,18,21,38,39,40,41,42,45,47,48],\"rise\":[[8,[0,15,40,45],[1,6,16,21,41],[2,7,17,42,47],[10],[3,13,18,48],[11,14,39],[12],[4],[38]]],\"fall\":[[8,[0,15,40,45],[1,6,16,21,41],[2,7,17,42,47],[10],[3,13,18,48],[11,14,39],[12],[4],[38]]]},\"i2c\":[{\"sda\":8,\"scl\":9,\"a\":[\"5d\"],\"id\":{\"5d\":\"9110\"}},{\"sda\":38,\"scl\":39,\"a\":[],\"id\":{}},{\"sda\":7,\"scl\":8,\"a\":[],\"id\":{}},{\"sda\":18,\"scl\":17,\"a\":[],\"id\":{}},{\"sda\":47,\"scl\":48,\"a\":[],\"id\":{}},{\"sda\":17,\"scl\":18,\"a\":[],\"id\":{}},{\"sda\":15,\"scl\":16,\"a\":[],\"id\":{}},{\"sda\":13,\"scl\":14,\"a\":[],\"id\":{}}]}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"fp\",\"v\":4,\"src\":\"probe\",\"fw\":\"host\",\"chip\":\"ESP32-S3\",\"rev\":2,\"cores\":2,\"cpu_mhz\":160,\"pkg\":0,\"blk\":104,\"strap\":8,\"rst\":1,\"flash\":{\"mb\":16,\"mfr\":\"ef\",\"dev\":\"4018\"},\"psram\":{\"mb\":8,\"mode\":\"oct\",\"vid\":\"0d\",\"src\":\"efuse\"},\"con\":{\"u0\":false,\"usj\":false},\"pins\":\"0=F10 1=F10:3139,128,1633~0 2=F10:3139,128,1633~0 3=F10:3139,128,1633~0 4=A10:2669,12,1340~0 5=H11:3100,3100,3100~0 6=F10:3139,128,1633~0 7=F10:3139,128,1633~0 8=H11:3100,3000,3050~0 9=H11:3100,3000,3050~0 10=A10:2669,12,1340~0 11=A10:2669,12,1340~0 12=A10:2669,12,1340~0 13=F10:3139,128,1633~0 14=F10:3139,128,1633~0 15=F10:3139,128,1633~0 16=F10:3139,128,1633~0 17=F10:3139,128,1633~0 18=F10:3139,128,1633~0 19=R-- 20=R-- 21=F10 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=F10 39=F10 40=F10 41=F10 42=F10 43=R-- 44=R-- 45=F10 46=L00 47=F10 48=F10\",\"adc\":{\"path\":1,\"scheme\":[\"curve_fitting\",null],\"atten\":12,\"settle_us\":500,\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":1,\"up\":3139,\"dn\":128,\"both\":1633}},\"temp_dc\":243,\"decay\":{\"sweep\":\"quick\",\"cap_us\":1000,\"pull_cap_us\":1000,\"watch_us\":0,\"trials\":1,\"order\":\"up\",\"method\":\"reg\",\"input\":\"dedic\",\"polls\":64,\"poll_cyc\":150,\"floor_cyc\":58,\"pins\":\"0=u58d58a0b0i0 1=u73d76a0b0i1 2=u88d96a0b0i1 3=u103d103a0b0i0 4=u158d167a0b0i1 6=u73d73a0b0i0 7=u88d92a0b0i1 10=u98d103a0b0i1 11=u113d125a0b0i1 12=u128d128a0b0i0 13=u103d108a0b0i1 14=u118d131a0b0i1 15=u58d58a0b0i0 16=u73d76a0b0i1 17=u88d96a0b0i1 18=u103d103a0b0i0 21=u73d73a0b0i0 38=u1448d916f15a0b0i0 39=u118d118a0b0i0 40=u58d60a0b0i1 41=u73d79a0b0i1 42=u88d88a0b0i0 45=u58d58a0b0i0 47=u88d96a0b0i1 48=u103d103a0b0i0\"},\"race\":{\"n\":8,\"pins\":[0,1,2,3,4,6,7,10,11,12,13,14,15,16,17,18,21,38,39,40,41,42,45,47,48],\"rise\":[[8,[0,15,40,45],[1,6,16,21,41],[2,7,17,42,47],[10],[3,13,18,48],[11,14,39],[12],[4],[38]]],\"fall\":[[8,[0,15,40,45],[1,6,16,21,41],[2,7,17,42,47],[10],[3,13,18,48],[11,14,39],[12],[4],[38]]]}}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"fp\",\"v\":4,\"src\":\"probe\",\"fw\":\"host\",\"chip\":\"ESP32-S3\",\"rev\":2,\"cores\":2,\"cpu_mhz\":160,\"pkg\":0,\"blk\":104,\"strap\":8,\"rst\":1,\"flash\":{\"mb\":16,\"mfr\":\"ef\",\"dev\":\"4018\"},\"psram\":{\"mb\":8,\"mode\":\"oct\",\"vid\":\"0d\",\"src\":\"efuse\"},\"con\":{\"u0\":false,\"usj\":false},\"pins\":\"0=F10 1=F10:3139,128,1633~0 2=F10:3139,128,1633~0 3=F10:3139,128,1633~0 4=A10:2669,12,1340~0 5=H11:3100,3100,3100~0 6=F10:3139,128,1633~0 7=F10:3139,128,1633~0 8=H11:3100,3000,3050~0 9=H11:3100,3000,3050~0 10=A10:2669,12,1340~0 11=A10:2669,12,1340~0 12=A10:2669,12,1340~0 13=F10:3139,128,1633~0 14=F10:3139,128,1633~0 15=F10:3139,128,1633~0 16=F10:3139,128,1633~0 17=F10:3139,128,1633~0 18=F10:3139,128,1633~0 19=R-- 20=R-- 21=F10 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=F10 39=F10 40=F10 41=F10 42=F10 43=R-- 44=R-- 45=F10 46=L00 47=F10 48=F10\",\"adc\":{\"path\":1,\"scheme\":[\"curve_fitting\",null],\"atten\":12,\"settle_us\":500,\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":1,\"up\":3139,\"dn\":128,\"both\":1633}}}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"fp\",\"v\":4,\"src\":\"probe\",\"fw\":\"host\",\"chip\":\"ESP32-S3\",\"rev\":2,\"cores\":2,\"cpu_mhz\":160,\"pkg\":0,\"blk\":104,\"strap\":8,\"rst\":1,\"flash\":{\"mb\":16,\"mfr\":\"ef\",\"dev\":\"4018\"},\"psram\":{\"mb\":8,\"mode\":\"oct\",\"vid\":\"0d\",\"src\":\"efuse\"},\"con\":{\"u0\":false,\"usj\":false}}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"hello\",\"fwk\":\"probe\",\"fw\":\"host\",\"build\":\"0123456789abcdef\",\"draws\":[\"spi\",\"i80\",\"rgb\",\"qspi\"],\"letter\":true}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":13,\"scl\":14,\"outcome\":\"ok\",\"sda_mv\":3139,\"scl_mv\":3139,\"sda_rise_us\":0,\"scl_rise_us\":0,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":15,\"scl\":16,\"outcome\":\"ok\",\"sda_mv\":3139,\"scl_mv\":3139,\"sda_rise_us\":0,\"scl_rise_us\":0,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":17,\"scl\":18,\"outcome\":\"ok\",\"sda_mv\":3139,\"scl_mv\":3139,\"sda_rise_us\":0,\"scl_rise_us\":0,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":18,\"scl\":17,\"outcome\":\"ok\",\"sda_mv\":3139,\"scl_mv\":3139,\"sda_rise_us\":0,\"scl_rise_us\":0,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":38,\"scl\":39,\"outcome\":\"ok\",\"sda_mv\":-1,\"scl_mv\":-1,\"sda_rise_us\":0,\"scl_rise_us\":0,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":47,\"scl\":48,\"outcome\":\"ok\",\"sda_mv\":-1,\"scl_mv\":-1,\"sda_rise_us\":0,\"scl_rise_us\":0,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":7,\"scl\":8,\"outcome\":\"ok\",\"sda_mv\":3139,\"scl_mv\":3100,\"sda_rise_us\":0,\"scl_rise_us\":2,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{},\"acked_only\":[],\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates probe: {\"t\":\"i2cscan\",\"sda\":8,\"scl\":9,\"outcome\":\"ok\",\"sda_mv\":3100,\"scl_mv\":3100,\"sda_rise_us\":2,\"scl_rise_us\":2,\"recovered\":false,\"half_us\":50,\"hz\":10000,\"confirmed\":{\"0x5D\":\"9110\"},\"acked_only\":[],\"id_read\":{\"0x5D\":\"ok\"},\"ms\":<n>}": "always",
+   "POST /v1/setups/s1/candidates {\"client\":{\"kind\":\"page\",\"version\":\"local\",\"lines\":\"probe\"},\"panel\":{\"caps\":[\"step_ask\",\"step_touch\",\"step_touch_issue\",\"step_display_id\"]},\"share\":true,\"stay\":true}": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "repeated": {
+  "both": {
+   "!sync": "always",
+   "hello": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "counts": {
+  "{wait.left seconds=<n>}": [
+   15,
+   30
+  ],
+  "<n>%": [
+   100,
+   100
+  ],
+  "{flash.erasing seconds=<n>}": [
+   0,
+   0
+  ],
+  "{flash.verifying seconds=<n>}": [
+   0,
+   0
+  ]
+ },
+ "unreadable": [],
+ "pressed": [
+  "detectOpen",
+  "flashUse",
+  "fpDelete",
+  "fpIdentify"
+ ]
+}

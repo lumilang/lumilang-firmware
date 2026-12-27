@@ -246,6 +246,8 @@ function staticPolicy(truthBoard, options = {}) {
     return {do: 'consent', yes: !refuse};
   };
   const answer = view => {
+    if (!view.question) return null;   // the page shows a question the glass has no picture for yet
+    if (view.question.seen) return {do: 'answer', value: view.question.seen};
     const key = view.question.id + view.stepId;
     if (options.noAnswer) return {do: 'wait', ms: 60000};
     if (options.answerDelay && delayed !== key) { delayed = key; return {do: 'wait', ms: options.answerDelay}; }

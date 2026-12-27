@@ -186,7 +186,7 @@ async function afterTheCheck({check, scenario}) {
       check(wrong.length === 0, lang + ' ' + (verdict ? 'failed' : 'kept') + ' ' + (state.cfg || 'empty') + ': ' + wrong.join('; '));
     }
     check((await next(failed, {}, {mutate: IGNORES})).length > 0, 'mutation: after a failed check a page that does not look again is caught');
-    check((await next(undefined, {cfg: 'stored', id: 'other-panel'}, {mutate: [["if (S.boardLeft && S.kept && !S.wifiAsks) unknownBoard();", ''], ['(S.settled || S.pending || FP.glassAsks() || S.wifiAsks)', '(S.pending && !S.settled)']]})).length > 0, 'mutation: nor is a finished board taken for the next one');
+    check((await next(undefined, {cfg: 'stored', id: 'other-panel'}, {mutate: [["if (S.boardLeft && S.kept && !S.wifiAsks) unknownBoard();", ''], ['(S.settled || S.pending || FP.glassAsks() || S.wifiAsks)', '(S.pending && !S.settled)'], ['!S.wifiAsks && FP.glassKept()', 'false']]})).length > 0, 'mutation: nor is a finished board taken for the next one');
   });
   await scenario('a panel that asks again right after its check failed is drawn its question (WEB-37)', async function asksAgain() {
     const drawn = async mutate => {

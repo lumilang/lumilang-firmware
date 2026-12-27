@@ -2,7 +2,8 @@
 """linecheck — every console line type the page or the fleet API reads has a firmware that prints it, and every source the panel reports is one the API stores.
 
 A reader without an emitter waits for a line no board sends: `touch_bus` was read at four API sites for days and never
-printed. This lists every type read as `.t === "x"` (and its Python and SQL forms) in the page (tools/fpflow.js), the
+printed. This lists every type read as `.t === "x"` (and its Python and SQL forms) in the page (tools/fpflow.js and tools/mksite.py, which
+holds the install flow's own switch), the
 board-fingerprint package (lumilang-tools), the tid tally (tools/tidtally.py) and lumilang-fleet-api's boards and setups, and every `"t":"x"` a firmware source
 prints (probe/, panel/main/, components/) or the page makes itself (`{t: 'sent'}` in tools/fpflow.js).
 
@@ -32,7 +33,7 @@ def readers(root):
     for need in (package, api):
         if not need.is_dir():
             raise SystemExit(f"linecheck: {need.relative_to(root)} is not checked out, so its readers cannot be read")
-    files = [root / "tools" / "fpflow.js", root / "tools" / "tidtally.py", *sorted(package.glob("*.js")), *sorted((package / "python").glob("board_*.py")),
+    files = [root / "tools" / "fpflow.js", root / "tools" / "mksite.py", root / "tools" / "tidtally.py", *sorted(package.glob("*.js")), *sorted((package / "python").glob("board_*.py")),
              *sorted((api / "boards").rglob("*.ts")), *sorted((api / "setups").rglob("*.ts"))]
     found = {}
     for path in files:
@@ -100,6 +101,7 @@ def selftest():
         for relative, text in {
             "tools/tidtally.py": 'if body.get("t") != "tid":\n    pass\n',
             "tools/fpflow.js": "if (line.t === 'hello') go(); loop.lines.push({t: 'sent'});\n" + "".join(f"if (l.t === 'r{index}') x();\n" for index in range(5)),
+            "tools/mksite.py": "if (message.t === 'hello') onHello(message);\n",
             "lumilang-tools/packages/board-fingerprint/rank.js": 'if (l.t === "touch_bus") inv.touch_bus = l;\nif (typeof o.t === "string") ok();\n',
             "lumilang-fleet-api/src/boards/routes.ts": "select body from setups.trace where body->>'t' = 'i2cscan'\n",
             "panel/main/trial.c": 'panel_settings_propose(config, s_say ? "mqtt" : "serial", false);\ntrial_start("restore", false);\npanel_orient_confirm("settings");\n'

@@ -90,11 +90,14 @@ module.exports = async function stringScenarios({check, scenario}) {
     check(sources.every(text => !text.includes('card.p4')), 'a reference to the removed key card.p4 remains');
   });
 
-  await scenario('the sentences added for the press have a German text of their own (WEB-49)', async function germanDiffers() {
+  await scenario('every sentence of the page has a German text of its own (WEB-49)', async function germanDiffers() {
     const read = language => JSON.parse(fs.readFileSync(path.join(tools, 'i18n', 'fingerprint.' + language + '.json'), 'utf8'));
     const en = read('en'), de = read('de');
-    const same = Object.keys(en).filter(key => /^(page|flash\.nonvs)/.test(key) && en[key] === de[key] && en[key].includes(' '));
-    check(same.length === 0, 'a page.* key whose German is the English text: ' + same);
+    const words = text => (text.replace(/\{[^}]*\}/g, '').match(/[A-Za-z]{2,}/g) || []).length;
+    const same = Object.keys(en).filter(key => en[key] === de[key] && words(en[key]) > 1);
+    check(same.length === 0, 'a key whose German is the English text: ' + same);
+    const ENGLISH = /\b(the|this|and|with|your|will|does|not)\b/i, half = Object.keys(de).filter(key => (de[key].replace(/\{[^}]*\}/g, '').match(new RegExp(ENGLISH, 'gi')) || []).length > 1);
+    check(half.length === 0, 'a German text with English sentences in it: ' + half);
   });
 
   await scenario('in German, the card for a browser without Web Serial and the fleet table hold no English sentence (WEB-49)', async function germanCards() {

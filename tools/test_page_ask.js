@@ -244,6 +244,15 @@ async function photoScenarios({check, scenario}) {
     check(!posts(skipped, '/evidence').some(request => typeof request.body !== 'string') && sentLines(skipped).some(line => line.t === 'asked' && line.id === 'ask.photo') && skipped.sim.sent.some(line => line.startsWith('i2cscan ')), 'skip: nothing uploaded, asked line, the loop goes on');
   });
 
+  await scenario('a photo taken off the list again is not sent', async function photoDropped() {
+    const page = await askPage([photoStep(), SCAN]);
+    page.$('fpAskFile').files = [file('back.jpg'), file('chip.jpg')];
+    await page.$('fpAskFile').onchange();
+    const listed = page.step().includes('back.jpg') && page.step().includes('chip.jpg');
+    page.click('fpAskDrop0');
+    check(listed && !page.step().includes('back.jpg') && page.step().includes('chip.jpg'), 'only the other photo is left: ' + plain(page).join(' | '));
+  });
+
   await scenario('a photo the service refuses keeps the card and says so', async function photoRefused() {
     const base = fpSession.service({candidates: [STRONG], steps: [photoStep(), SCAN]});
     const page = await askPage([], {svc: (url, init) => (url.endsWith('/evidence') && init.method === 'POST' ? {status: 422, body: {code: 'setup-photos-full'}} : base(url, init))});

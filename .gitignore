@@ -210,3 +210,6 @@ probe/main/i2c_ranked.h
 
 # tools/rendercheck.py writes the pictures of a band that differs here
 /reports/
+
+# a core dropped by the probe host harness, mutation builds included: it would be staged by a careless `git add`
+core.[0-9]*

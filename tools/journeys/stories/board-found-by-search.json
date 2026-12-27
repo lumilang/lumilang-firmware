@@ -1,0 +1,184 @@
+{
+ "shown": {
+  "both": {
+   "title: {page.tab}": "always",
+   "{page.title}": "always",
+   "{cards.select}": "always",
+   "{page.mine}": "always",
+   "{page.fleet.head}": "always",
+   "The 11 board files (0 still to be identified)": "always",
+   "link English -> ?lang=en": "always",
+   "link Deutsch -> ?lang=de": "always",
+   "{page.needs}": "always",
+   "{list.untested}": "always",
+   "field pickFilter [search]: \"\"": "always",
+   "hint pickFilter: {page.search}": "always",
+   "field chipFilter [select-one]: \"\"": "always",
+   "choice chipFilter: {page.chip.filter}": "always",
+   "choice chipFilter: ESP32-S3": "always",
+   "field sizeFilter [select-one]: \"\"": "always",
+   "choice sizeFilter: {page.size.filter}": "always",
+   "choice sizeFilter: {page.size.under}": "always",
+   "choice sizeFilter: 3–4″": "always",
+   "choice sizeFilter: 4–5″": "always",
+   "choice sizeFilter: 5–7″": "always",
+   "choice sizeFilter: {page.size.over}": "always",
+   "button roundChip: {consent.shape.round}": "always",
+   "button touchChip: {page.facts.touch}": "always",
+   "button detectOpen: {detect.open}": "always",
+   "{list.empty query=zzz}": "always",
+   "field pickFilter [search]: \"zzz\"": "always",
+   "button detectEmpty: {detect.open}": "always",
+   "{detect.head}": "always",
+   "{probe.note} {probe.sends}": "always",
+   "{share.off.short}": "always",
+   "{probe.warn.head}": "always",
+   "{probe.warn.usb}": "always",
+   "{probe.warn.external}": "always",
+   "{probe.warn.mains}": "always",
+   "{channel.label}": "always",
+   "{channel.production}": "always",
+   "{channel.dev}": "always",
+   "{channel.note}": "always",
+   "{choice.link}": "always",
+   "tone plain: {probe.warn.head}": "always",
+   "field detectShareOff [checkbox]: off": "always",
+   "field detectProd [radio]: on": "always",
+   "field detectDev [radio]: off": "always",
+   "button fpIdentify: {choice.identify}": "always",
+   "button detectTell: {detect.tell}": "always",
+   "button cardBack: {cards.back}": "always",
+   "field pickFilter [search]: \"espressif es\"": "sometimes",
+   "{list.empty query=}": "always",
+   "button roundChip chosen: {consent.shape.round}": "always",
+   "button touchChip chosen: {page.facts.touch}": "always",
+   "field sizeFilter [select-one]: \"3-4\"": "always",
+   "Elecrow CrowPanel ESP32 Terminal 3.5\"": "always",
+   "{list.empty query=z}": "sometimes",
+   "{list.empty query=zz}": "sometimes"
+  },
+  "en": {
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · touch": "always",
+   "button : Espressif ESP32-S3-BOX-Lite UNTESTED 240×320 · ESP32-S3": "always"
+  },
+  "de": {
+   "title: Install the panel software · LumiLang": "sometimes",
+   "Install the panel software": "sometimes",
+   "button : Elecrow CrowPanel ESP32 Terminal 3.5\" 3.5″ · 480×320 · ESP32-S3 · Touch": "always",
+   "button : Espressif ESP32-S3-BOX-Lite UNGETESTET 240×320 · ESP32-S3": "always"
+  }
+ },
+ "last": {
+  "en": [
+   [
+    "3.5″ · 480×320 · ESP32-S3 · touch",
+    "Elecrow CrowPanel ESP32 Terminal 3.5\"",
+    "button cardBack: {cards.back}",
+    "button chanDev: {channel.dev}",
+    "button chanProd chosen: {channel.production}",
+    "button installGo: {flash.install.button}",
+    "button updateGo: {flash.update.button}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: {page.tab}",
+    "{card.more}",
+    "{channel.label}",
+    "{channel.note}",
+    "{flash.front}",
+    "{flash.install.hint}",
+    "{flash.update.hint}",
+    "{page.title}",
+    "{share.report}"
+   ]
+  ],
+  "de": [
+   [
+    "3.5″ · 480×320 · ESP32-S3 · Touch",
+    "Elecrow CrowPanel ESP32 Terminal 3.5\"",
+    "button cardBack: {cards.back}",
+    "button chanDev: {channel.dev}",
+    "button chanProd chosen: {channel.production}",
+    "button installGo: {flash.install.button}",
+    "button updateGo: {flash.update.button}",
+    "link Deutsch -> ?lang=de",
+    "link English -> ?lang=en",
+    "title: {page.tab}",
+    "{card.more}",
+    "{channel.label}",
+    "{channel.note}",
+    "{flash.front}",
+    "{flash.install.hint}",
+    "{flash.update.hint}",
+    "{page.title}",
+    "{share.report}"
+   ]
+  ]
+ },
+ "sent": [
+  []
+ ],
+ "written": [
+  []
+ ],
+ "loader": [
+  [],
+  [
+   "main 115200"
+  ]
+ ],
+ "left": [
+  [
+   {
+    "runs": null,
+    "boots": 1,
+    "settings": null
+   }
+  ]
+ ],
+ "kept": [
+  {
+   "local": [
+    "LumiLang:board-index"
+   ],
+   "session": []
+  }
+ ],
+ "record": {
+  "both": {},
+  "en": {},
+  "de": {}
+ },
+ "asked": {
+  "both": {
+   "GET /v1/boards?fields=index": "always",
+   "GET /v1/health": "always",
+   "GET board-fingerprint/setup_fields.json": "always",
+   "GET firmware/first-esp32s3/otadata.bin": "always",
+   "GET firmware/first-esp32s3/probe.bin": "always",
+   "GET firmware/panel-esp32s3/bootloader/bootloader.bin": "always",
+   "GET firmware/panel-esp32s3/panel.bin": "always",
+   "GET firmware/panel-esp32s3/partition_table/partition-table.bin": "always",
+   "GET first-manifest.json": "always",
+   "GET index.html": "always",
+   "GET install-dlc35010r.json": "always"
+  },
+  "en": {},
+  "de": {}
+ },
+ "repeated": {
+  "both": {},
+  "en": {},
+  "de": {}
+ },
+ "counts": {},
+ "unreadable": [],
+ "pressed": [
+  "[data-pick=\"dlc35010r\"]",
+  "cardBack",
+  "detectEmpty",
+  "pickFilter",
+  "roundChip",
+  "sizeFilter",
+  "touchChip"
+ ]
+}

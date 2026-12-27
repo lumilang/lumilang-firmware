@@ -51,6 +51,7 @@ const char *op_hue_name(unsigned rgb);
 #include "sim.h"
 const char *op_answer(const char *id, const char *q, const scene_t *s,
                       const void *opts, size_t n);
+void op_answered(const char *id, const char *value);
 void op_set_prev_lit(bool lit);
 
 /* coverage.c: called at every choice question once the operator has picked

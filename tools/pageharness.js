@@ -122,7 +122,7 @@ function makeClock() {
 
 // ------------------------------------------------------------------ the DOM
 //
-// An element exists because the page's own markup declares it or the page made it, and goes when the page
+// @req WEB-111. An element exists because the page's own markup declares it or the page made it, and goes when the page
 // replaces or removes it. The page gets null for one that is not there, as in a browser; a test gets an error, since a
 // check of an invented element cannot fail.
 // The markup's own data-* attributes, `hidden` and `disabled`, as a browser reads them when it parses the tag; `readTag` takes the tag an id sits in.
