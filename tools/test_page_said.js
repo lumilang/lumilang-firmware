@@ -27,7 +27,7 @@ async function cardsAfter(how, {language = 'en', mutate, rollback = false, rom =
   page.click('testTry');
   for (const answer of PICTURES) { await until('fpAnswer0'); clickValue(page, answer); await page.clock.advance(300); }
   await until('touchTry');
-  if (how === 'failed') { page.holdTouch = true; page.sim.touchRecord = {outcome: 'failed', hits: []}; }
+  if (how === 'failed') { page.holdTouch = true; page.sim.touchRecord = {outcome: 'failed', hits: [{id: 'top-left', hit: false, x: 5, y: 5, dx: 40, dy: 40, misses: 1}]}; }   // a tap that missed: no tap at all is no answer (R67)
   page.click(how === 'skipped' ? 'touchSkip' : 'touchTry');
   if (how === 'failed') { await page.clock.advance(800); page.click('touchSkip'); }
   const cards = [];

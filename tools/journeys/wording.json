@@ -603,6 +603,10 @@
   "Test background light",
   "Hintergrundbeleuchtung testen"
  ],
+ "consent.act.rail": [
+  "Test power to screen and touch",
+  "Strom für Bildschirm und Touch testen"
+ ],
  "consent.act.touch": [
   "Test touch",
   "Touch testen"
@@ -3270,6 +3274,10 @@
  "test.touch.head": [
   "Tap each square on the screen.",
   "Tippe auf jedes Quadrat auf dem Bildschirm."
+ ],
+ "test.touch.none": [
+  "No touch arrived on any square.",
+  "Auf keinem Quadrat kam eine Berührung an."
  ],
  "test.touch.try": [
   "Test the touch",

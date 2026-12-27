@@ -2462,7 +2462,8 @@ const LIGHT_KNOWN = (board, backlight) => Object.assign(SIGNED(board, '2,1,-1,46
 scenario('the button is named for its step, in English and German, and nothing is driven before the press', async function consentButtons() {
   const cases = [[LIGHT_KNOWN('nm-epd-420', 9), 'Test background light', 'Hintergrundbeleuchtung testen'], [LIGHT_KNOWN('nm-epd-420', -1), 'Find background light', 'Hintergrundbeleuchtung suchen'],
                  [{kind: 'draw', commands: ['lamp map clear', 'draw bars hold=60000'], why: ''}, 'Test the display', 'Display testen'],
-                 [{kind: 'rail', commands: ['touchrst 4 5'], why: ''}, 'Test touch', 'Touch testen'], [{kind: 'rail', commands: ['rail 4:1'], why: ''}, 'Test this board', 'Dieses Board testen']];
+                 // R67: a rail step tests the supply of screen and touch (on a Tab5 it blinks the screen); touch itself is tested after the touch question.
+                 [{kind: 'rail', commands: ['touchrst 4 5'], why: ''}, 'Test power to screen and touch', 'Strom für Bildschirm und Touch testen'], [{kind: 'rail', commands: ['rail 4:1'], why: ''}, 'Test power to screen and touch', 'Strom für Bildschirm und Touch testen']];
   for (const [step, english, german] of cases) for (const [language, label] of [['en-US', english], ['de-DE', german]]) {
     const page = await consentPage({page: {lang: language}, svc: fpSession.service({candidates: [WEAK], steps: [SCAN, step]})});
     check(plain(page).join(' ').includes('[' + label + ']') && driven(page).length === 0, language + ' ' + step.kind + ' wants ' + label + ': ' + plain(page).join(' | ') + ' / driven ' + driven(page).length);

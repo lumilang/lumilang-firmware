@@ -499,7 +499,7 @@ function makeFingerprint(env) {
   function stepLine(step, line) {
     if (step.after) step.seen.push(line);
     Touch.note(step, line);
-    if (line.t === 'answer') step.missed = line.value === null && /timed out/.test(String(line.note));
+    if (line.t === 'answer') step.missed = step.missed || (line.value === null && /timed out/.test(String(line.note)));
     if (askedAQuestion(line)) { step.asking = line; renderStep(); return; }
     const command = step.commands[step.at] || '';
     const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
@@ -1020,15 +1020,16 @@ function makeFingerprint(env) {
     testButtons(changed ? {testTry: testDrive} : {testTry: testDrive, testSkip: () => { loop.lines.push({t: 'test', outcome: 'skipped'}); testGoOn('test.cannot.going'); }});   // @req WEB-106 the test runs unless skipped
   }
 
-  function testDrive() {
-    const job = trial.job;
+  // `only`: the pictures whose question ran out, drawn again; the answers of `earlier` stay (owner, R67: no input never ends the test).
+  function testDrive(only, earlier) {
+    const job = trial.job, pictures = Array.isArray(only) ? only : picturesFor(F.hello);
     env.waiting(false);
-    runStep({kind: 'draw', commands: job.plan.lines.concat(picturesFor(F.hello).map(picture => 'draw ' + picture + ' hold=' + PICTURE_HOLD_MS)), after: seen => testRead(seen)});
+    runStep({kind: 'draw', commands: job.plan.lines.concat(pictures.map(picture => 'draw ' + picture + ' hold=' + PICTURE_HOLD_MS)), after: seen => testRead((earlier || []).concat(seen))});
   }
 
   // Each picture's answer is a pass, a fault a flag can mend, or a failure no flag mends (no picture, noise, a missing square); a test that could not run is neither.
   function testRead(seen) {
-    const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = picturesFor(F.hello).map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
+    const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = picturesFor(F.hello).map(picture => lastDraw(seen, picture));
     const cause = untestableCause(seen, map, drawn); if (cause) { testCannot(cause); return; }
     if (drawn.some(line => line.drawn !== true)) { testFailed('test.nodraw'); return; }
     const colours = colourOutcome(drawn), shapes = drawn.filter(line => !FILLS.includes(line.pattern));
@@ -1038,6 +1039,8 @@ function makeFingerprint(env) {
     // @req WEB-109 - a fault the person did state outranks one they could not: a wrong-looking ramp is still a failure beside a
     // letter nobody could name. Only where nothing was stated does what they could not tell leave the test without a verdict.
     if (faults.some((fault, index) => !fault && !unsure[index]) || (!colours.kinds && !tooFewNamed)) { testFailed(colours.kinds ? 'test.fail' : 'test.colours'); return; }
+    const silent = picturesFor(F.hello).filter((picture, index) => drawn[index].answer == null);
+    if (silent.length) { missedCard(env, {draw: stepCard, tx, button, running}, () => testDrive(silent, seen), () => { loop.lines.push({t: 'test', outcome: 'untestable', cause: 'unanswered'}); testGoOn('test.cannot.going'); }); return; }
     if (unsure.some(Boolean) || tooFewNamed) { testCannot('unanswered'); return; }
     const kinds = [...new Set(faults.flat().concat(colours.kinds))];
     if (!kinds.length) { job.repaired ? testKeep() : testPassed(); return; }
@@ -1057,7 +1060,8 @@ function makeFingerprint(env) {
   }
   function touchTrialRead(seen) {
     const job = trial.job, record = seen.filter(line => line.t === 'touch').pop() || null;
-    loop.lines.push({t: 'test', part: 'touch', outcome: record ? record.outcome : 'silent'});
+    const outcome = touchOutcome(record);
+    loop.lines.push({t: 'test', part: 'touch', outcome});
     if (record && record.outcome === 'passed') {
       job.line = touchFlipsLine(job.line, Object.assign({}, record, {corrected: record.corrected || {}}));   // the taps outrank the board file: no correction clears its keys
       if (!record.corrected) { testGoOn(false); return; }
@@ -1065,9 +1069,9 @@ function makeFingerprint(env) {
       testButtons({fpTouchGo: () => testGoOn(false)});
       return;
     }
-    const failed = !!record && record.outcome === 'failed';
-    testCard('fpTouchTrialFailed', '<p>' + tx(failed ? 'test.touch.failed' : 'test.touch.cannot') + '</p>', {primary: button('touchTry', 'touch.retry'), secondary: button('touchSkip', 'test.skip', 'btn ghost')});
-    testButtons({touchTry: touchTrial, touchSkip: () => testGoOn(failed ? 'test.touch.going.failed' : 'test.touch.going.cannot')});
+    const untouched = outcome === 'untouched', failed = outcome === 'failed';
+    testCard('fpTouchTrialFailed', '<p>' + tx(untouched ? 'test.touch.none' : failed ? 'test.touch.failed' : 'test.touch.cannot') + '</p>', {primary: button('touchTry', 'touch.retry'), secondary: button('touchSkip', 'test.skip', 'btn ghost')});
+    testButtons({touchTry: touchTrial, touchSkip: () => testGoOn(untouched ? 'test.touch.going.skipped' : failed ? 'test.touch.going.failed' : 'test.touch.going.cannot')});
   }
   // The panel follows a board the test could not judge too (its own screen check comes after), on the owner's word; bootPanel starts only for a line recorded here.
   // @req WEB-109 - `unproven` names what the test did not establish, and only a falsy one is a pass: a skipped or failed touch run used to be
@@ -1470,6 +1474,8 @@ function consentAction(step) {
   const known = Number(word(map, 'sig').split(',')[BACKLIGHT_SLOT[word(map, 'bus')] || 5]) >= 0;
   if (step.kind === 'lamp') return known ? 'consent.act.lamp' : 'consent.act.find';
   if (step.kind === 'draw') return 'consent.act.draw';
+  // A rail step pulses the touch reset with the panel's supply held, which on some boards (a Tab5) blinks the screen: it tests power, not touch (R67).
+  if (step.kind === 'rail') return 'consent.act.rail';
   return lines.some(line => /^(touchrst|xpt2046) /.test(line)) ? 'consent.act.touch' : 'consent.try';
 }
 // A weak candidate: the API says so, else only the probe's pin readings back it (the text is only parsed, never shown).
@@ -1481,6 +1487,10 @@ function weakOf(candidate) {
 const pinsDisclosure = (pins, tx) => '<details id="fpConsentPins"><summary>' + tx('cards.details') + '</summary><p>' + (pins.length ? tx('consent.drive', {pins: pins.join(', ')}) : tx('consent.drive.some')) + '</p></details>';
 // Why the probe could not test, as the cause class that picks a text, or null when the pictures are the verdict: a map that is not ready (`why` "ctrl" is a refused controller name), a
 // controller with no driver, any other error row, or a picture never answered. A picture answered `failed` is a real failure and outranks the rows after it.
+// No square touched at all is no answer (R67): `untouched`, as the card says, never a touch that failed; no record at all is `silent`.
+const touchOutcome = record => (!record ? 'silent' : record.outcome === 'failed' && !(record.hits || []).length ? 'untouched' : record.outcome);
+// A picture's record: the last one that carries an answer, since a question that ran out is drawn and asked again (R67).
+const lastDraw = (seen, picture) => { const own = seen.filter(line => line.t === 'draw' && line.pattern === picture); return own.filter(line => line.answer != null).pop() || own.pop(); };
 function untestableCause(seen, map, drawn) {
   if (!map || map.ready !== true) return map && map.why === 'ctrl' ? 'ctrl' : 'map';
   if (seen.some(line => (line.t === 'driver' && line.using === 'none') || (line.t === 'lamp' && line.white === 'none')) || drawn.some(line => line && line.drawn === 'none')) return 'driver';

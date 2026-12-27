@@ -108,7 +108,7 @@ const MUTANTS = [
   {
     name: 'a-failed-touch-test-called-a-pass',
     why: 'the fault of 2026-12-25: a touch test whose taps all missed printed "The test passed"',
-    from: "touchSkip: () => testGoOn(failed ? 'test.touch.going.failed' : 'test.touch.going.cannot')",
+    from: "touchSkip: () => testGoOn(untouched ? 'test.touch.going.skipped' : failed ? 'test.touch.going.failed' : 'test.touch.going.cannot')",
     to: 'touchSkip: () => testGoOn(false)   /* mutant */',
     journey: 'touch-test-failed',
     mustSay: /test passed.*no touch record said it passed/i,
