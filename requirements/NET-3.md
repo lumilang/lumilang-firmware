@@ -17,7 +17,11 @@ than by a viewer somebody has to be running.
 - one console document renders at 320x240 and at 800x480
 - the strip is the panel's own LumiLang document in the layer `sys_console`, loaded with the first line and patched with the newest four after, and a press on it reaches the app under it (`panel/test/test_shell_layers.py`)
 - the console strip carries what is being done to the network through this panel, and not a transport's own health: where a drive channel has got to - waiting, up, retrying, failed - is read in the settings sheet and is never painted over the app
+<<<<<<< ours
 - a broker line that only reads (`ALIVE`, `INFO`, `HEALTH`, `MEM`, `TREE`, `PLUGLIST`, `HEAPTASKS`; bare `FOLLOW`, `ROTATE`, `CHAIN`, `EPDVARIANT`, `POWER`, `PPADEV`) or only shows on the glass (`WAKE`, `ROTATE` with an argument), `#tag` and `!` allowed, puts no line on the strip; any other line, a plugin's verb included, puts one there (`panel/test/test_control_lapse.c`, `plugin/plugins/mqtt-link/test_mqtt_link.c`)
+=======
+- a broker line that only reads (`ALIVE`, `INFO`, `HEALTH`, `MEM`, `TREE`, `PLUGLIST`, `HEAPTASKS`; bare `FOLLOW`, `ROTATE`, `CHAIN`, `EPDVARIANT`, `POWER`, `PPADEV`) or only shows on the glass (`WAKE`, `ROTATE`, `DISPLAY ON`, `DISPLAY OFF`), `#tag` and `!` allowed, puts no line on the strip; any other line, a plugin's verb included, puts one there (`panel/test/test_control_lapse.c`, `plugin/plugins/mqtt-link/test_mqtt_link.c`)
+>>>>>>> theirs
 
 ## note
 

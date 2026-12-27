@@ -20,7 +20,11 @@ static const char CONTROL_WORDS[] = "TAP DOWN MOVE UP SWIPE NEXTAPP SCROLL SCROL
 static const char READ_WORDS[] = BARE_READ_WORDS "ALIVE INFO HEALTH MEM TREE PLUGLIST HEAPTASKS";
 /* Verbs whose whole effect is on the glass in front of the person (the light comes on, the picture turns), with any
  * argument: a home server sends them, and a line left over the app would say nothing the glass does not. */
+<<<<<<< ours
 static const char SHOWN_WORDS[] = "WAKE ROTATE";
+=======
+static const char SHOWN_WORDS[] = "WAKE ROTATE DISPLAY";
+>>>>>>> theirs
 
 /* True when the line's first `length` bytes are one of the space-separated `words`. */
 static bool word_in(const char *line, size_t length, const char *words)
@@ -61,6 +65,13 @@ bool cap_control_reads_only(const char *line)
     }
     line += line[0] == '!';
     size_t length = strcspn(line, " ");
+<<<<<<< ours
+=======
+    const char *argument = line + length + (line[length] == ' ');
+    if (word_in(line, length, "DISPLAY") && !strncasecmp(argument, "TIMEOUT", 7)) {
+        return false;   /* new timers are a stored setting, not something the glass shows */
+    }
+>>>>>>> theirs
     return word_in(line, length, READ_WORDS + (line[length] ? sizeof BARE_READ_WORDS - 1 : 0)) ||
            word_in(line, length, SHOWN_WORDS);
 }
