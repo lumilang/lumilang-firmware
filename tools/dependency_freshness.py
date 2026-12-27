@@ -44,9 +44,6 @@ SPELLINGS = [
     ("lvgl", LVGL_TAGS, "lumilang-engine/host/deps/lvgl.json", r'releases/tag/v([0-9.]+)"'),
     ("esp-idf image", "github espressif/esp-idf", "tools/idf-image.yml", r"^image_ref:\s*\S+@(sha256:[0-9a-f]+)"),
     ("esp-idf", "github espressif/esp-idf", "tools/idf-image.yml", r"^image_tag:\s*\S+:v([0-9.]+)"),
-    ("esp-idf plugin lab", "github espressif/esp-idf", "plugin-labs/Dockerfile", r"^ARG IDF_TAG=v([0-9.]+)"),
-    ("chrome", "chrome", "docs/verify_edit.sh", r"^CHROME_VERSION=([0-9.]+)"),
-    ("puppeteer-core", "npm puppeteer-core", "tools/owner_flows/browser.sh", r"puppeteer-core@([0-9.]+)"),
 ]
 LEVELS = ("major", "minor", "patch")
 

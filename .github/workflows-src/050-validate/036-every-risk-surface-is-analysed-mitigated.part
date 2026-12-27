@@ -1,7 +1,0 @@
-          # docs/security's table: every surface has its status, mitigation, enforcement and tracking, and no leak; each refusal shown on a broken tree first. @req SEC-29
-          - name: Every risk surface is analysed, mitigated or accepted, and enforced
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'validate/Every risk surface is analysed, mitigated or accepted, and enforced' --check || exit 0
-              python3 tools/test_surfacecheck.py

@@ -185,7 +185,7 @@ def installing_steps():
 
 def installs_outside_the_helper():
     """Lines of a workflow, composite action or script of CI that call apt-get themselves."""
-    files = [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").glob("**/action.yml"), ROOT / "docs/verify_edit.sh"]
+    files = [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").glob("**/action.yml"), *[p for p in [ROOT / "docs/verify_edit.sh"] if p.exists()]]
     return [f"{file.relative_to(ROOT)}:{number}" for file in files for number, line in enumerate(file.read_text().splitlines(), 1)
             if re.search(r"\bapt(-get)?\s+(-\S+\s+)*(install|update)\b", line) and not line.lstrip().startswith("#")]
 

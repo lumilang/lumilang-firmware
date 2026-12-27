@@ -1,7 +1,7 @@
       - name: The virtual panel's tarball
         timeout-minutes: 70
         if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: virtual-panel
           path: tools/websim/build/virtual-panel-*.tgz

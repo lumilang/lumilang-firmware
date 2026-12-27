@@ -10,7 +10,7 @@
             echo "::notice::CI-9: this PR touches nothing this job reads, so the ratchet is skipped - this job still reports success (issue #384)."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
         with: {fetch-depth: 0, filter: blob:none}

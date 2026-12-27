@@ -1,5 +1,5 @@
       # @req CAP-9 - what the census tools read of each image this leg linked, uploaded before the baselines step can fail.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 10
         continue-on-error: true   # a person's: no job reads it
         if: ${{ !cancelled() && steps.gate.outputs.run == 'true' && steps.nobroker.outcome != 'failure' }}

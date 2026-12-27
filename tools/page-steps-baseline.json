@@ -1,5 +1,0 @@
-{
-  "about": "States the install page may break WEB-81 (one step, one decision) on purpose, by state name and rule (R1..R4), each with its reason. It only shrinks: tools/test_page_steps.js fails on a state not listed, on an entry that no longer applies, and on more entries than max.",
-  "max": 0,
-  "states": {}
-}

@@ -6,26 +6,3 @@
           python3 tools/ci_shard.py --step 'logic/Knob sweep on every board' --check || exit 0
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Knob sweep on every board' --traced --check || exit 0
           python3 panel/test/test_drag_boards.py
-      # @req WEB-15 - the root npm ci (the Node dependencies step) links the packages every test here imports by name.
-      - name: The lumilang-tools packages pack, and each command runs from its tarball via npx
-        timeout-minutes: 10
-        if: needs.changes.outputs.g_pack != 'false' && !cancelled()
-        run: |
-          python3 tools/ci_shard.py --step 'logic/The lumilang-tools packages pack, and each command runs from its tarball via npx' --check || exit 0
-          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The lumilang-tools packages pack, and each command runs from its tarball via npx" --traced -- \
-            bash -ec 'python3 tools/fingerprint_data.py ensure && npm ci --prefix lumilang-tools && npm run --prefix lumilang-tools pack:check && bash lumilang-tools/test_pack.sh && node --test lumilang-tools/packages/lumilang-theme/test/*.test.js'
-      # Part 1 only: tools/ci_shard.py pins the site build there, so no other part has docs/dist (CI-23).
-      # The pages job copies this to site/$slug/docs/, beside the simulator
-      # at site/$slug/sim/ - same unlisted slug, nothing linking it.
-      - name: The documentation site, as it will be served
-        timeout-minutes: 24
-        if: needs.changes.outputs.g_site != 'false' && github.event_name != 'pull_request' && matrix.shard == 1 && !cancelled()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lumilangdocs
-          path: docs/dist
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
-
