@@ -1,6 +1,6 @@
-/* The C beside the XML of the room-climate screen. LVGL 9.4's XML cannot tell whether it heats (a condition reads one subject)
- * and cannot run the smoke (a timeline does not repeat). Numbers as "21.5°" need LVGL's float option in XML, and the chosen
- * mode four buttons in place of the button matrix; both are done here. */
+/* The C beside the XML of the room-climate screen. LVGL 9.4's XML cannot tell whether it heats (a condition reads one subject),
+ * run the smoke (a timeline does not repeat) or show the arc's half degrees as "21.5°". The other temperatures need LVGL's float
+ * option in XML, and the chosen mode four buttons in place of the button matrix; both are done here. */
 #include "climate.h"
 
 #define TEXTS (CLIMATE_ROOMS + 2)

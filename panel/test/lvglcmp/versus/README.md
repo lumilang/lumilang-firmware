@@ -19,7 +19,7 @@ no valgrind, ESP-IDF and QEMU together).
 | build, draw, change, tap | host x86-64, callgrind Ir, 480x320 | LumiLang; C on LVGL 9.6 and 9.4; XML on 9.4 |
 | RAM of a screen, RAM of the engine | QEMU esp32c3 | LumiLang and C, both on 9.6 |
 | the room-climate screen | host, callgrind Ir; QEMU and chip link esp32c3 | LumiLang; C on 9.6 (host) and 9.4 (chip); XML on 9.4 |
-| flash of four screens | chip link esp32c3 and esp32s3 | LumiLang minimal; XML and C on 9.4 |
+| flash of four screens | chip link esp32c3 and esp32s3 | LumiLang minimal; XML, XML with LVGL's own widgets, and C on 9.4 |
 | lines, compressed bytes | the source files | LumiLang, XML |
 
 XML is on 9.4 because it is the last version whose XML loader is part of the MIT library. The page claims no version
@@ -29,7 +29,8 @@ boundary for the licence: LVGL's licence page names a separate runtime licence a
 
 Written down on 26 December 2026, before the first of these runs. Every row is shown, whoever is ahead; a row that cannot be
 measured is named with its reason. LVGL is always shown with the better of its two C forms: one object per part, and its own
-widget that draws many parts as one object (`lv_buttonmatrix`, `lv_table`; arm `own96`). LVGL 9.6 has no list that reuses rows.
+widget that draws many parts as one object (`lv_buttonmatrix`, `lv_table`; arms `own96`, `own94`). XML has the same two forms
+(`xml94`, and `xmlown94` from `screens/xml/own/`): LVGL 9.4's XML knows both widgets. LVGL 9.6 has no list that reuses rows by itself.
 
 | Row | Screens | Arms | Stage |
 |---|---|---|---|
@@ -43,7 +44,8 @@ widget that draws many parts as one object (`lv_buttonmatrix`, `lv_table`; arm `
 | Drawing the keypad again | a whole redraw, not the first drawing | LumiLang, C, C own widgets | `host` |
 | Changing a text, a tap, RAM of the engine, flash | as before | as before | `host`, `ram`, `flash` |
 
-Not measured, and said so: XML in RAM for the four small screens (the room-climate screen has it), the dial in XML, the flash LVGL's two extra widgets add.
+Not measured, and said so: XML in RAM for the four small screens (the room-climate screen has it), the dial in XML, the flash
+LVGL's two extra widgets add in C (in XML: `xmlown94`).
 
 A LumiLang list keeps 64 rows (`LUMILANG_EACH_LIMIT_MAX`) and drops the rest, so its place at 200 rows is a limit, not a figure:
 `holds_all()` refuses a list that ends too early. (`lists.py`, the longer lists of lvglcmp, lacks that check.) At 200 rows LVGL needs
@@ -53,15 +55,17 @@ more than the board's 96 KB pool on a 64-bit host, whose pointers are twice as l
 
 `climate/`: a dial for the target temperature, a landscape whose chimney smokes while the room is colder than the target, today's
 curve, four rooms with a switch each and a choice of four modes; all values are made up. It is one document (`climate.lumi.json`), one C
-version (`climate.c`) and one in XML (`xml/`, with `climate_xml.c`). LVGL 9.4's XML cannot compare two live values, repeat an
-animation or give a chart live values; the first two are in C, the curve is fixed text. The decimal numbers and the chosen mode are in C
-too, though XML can do both with `LV_USE_FLOAT` and four separate buttons in place of the button matrix. A reviewer who knows LVGL and had not
+version (`climate.c`) and one in XML (`xml/`, with `climate_xml.c`). LVGL 9.4's XML cannot compare two live values, repeat an animation, give a
+chart live values or turn the arc's half-degree steps into 21.5 (`lv_arc` holds whole numbers and a label only formats them); the curve is
+fixed text, the rest is in C. The other decimal numbers and the chosen mode are in C too, though XML can do both with `LV_USE_FLOAT` and
+four separate buttons in place of the button matrix. A reviewer who knows LVGL and had not
 written them read both versions before anything was measured; what it found is in them (constant styles, no component for a plain
 shape, a small smoke box that redraws only when a puff moved, shapes outside the clip not queued, fixed label sizes).
 
 - Stage `climate`: building, first picture, and the mean of 30 frames each with the smoke alone, while the dial turns, and while the
-  measured temperature changes in every frame. The display is drawn in eighths and only where something changed (`--bands`), as on a
-  board; the other figures of the page redraw the whole screen for each frame, on both sides.
+  measured temperature changes in every frame. These two are measured with the room warmer than the target, so without smoke: it has its
+  own row and would decide the others. The display is drawn in eighths and only where something changed (`--bands`), as on a
+  board; so are the changed text and the tap; every other figure redraws the whole screen for each frame, on both sides.
 - Before that, the pointer tries every control in every version: a control that changes no more than
   the same gesture on an empty spot stops the run, and C and XML must draw the same picture after each.
 - Stage `climate-chip`: what the screen adds in flash to the program of the four screens, and its RAM as the first screen after
@@ -75,7 +79,11 @@ shape, a small smoke box that redraws only when a puff moved, shapes outside the
 ## Rules that keep it fair
 
 - The same screens with the same features on both sides; only what LVGL itself offers (no hand-written recycling list).
-- LVGL's own widgets for many keys or rows are measured too (`screens_own.c`). The matrix draws the same keypad, and its last
+- LVGL is written as an LVGL developer would: a key and a row are one `lv_label` with its own background, fixed sizes where the
+  design has them, one shared style, and no setter that undoes a theme, for LVGL is built without one.
+- The clock, the keypad and the list are the same picture in LumiLang, C and XML, scrollbar included; `picture_cases()` holds it. The
+  buttons of the tap are too, but a pressed one grows by 2 px on each side in LumiLang (`button_case()`).
+- LVGL's own widgets for many keys or rows are measured too (`screens_own.c`, `xml/own/`). The matrix draws the same keypad, and its last
   row on to the edge where the others stop 6 px above it; the table's
   rows touch, so its gaps are borders and its rows have square corners and no outline.
 - Runtime loading is compared with runtime loading (XML); the rows LumiLang loses are shown.
@@ -99,8 +107,16 @@ shape, a small smoke box that redraws only when a puff moved, shapes outside the
 | LVGL built `-O1` under arms built `-Os` | LVGL's instructions overstated | `HOST_OPT` set and asserted |
 | A long list in C ran in the pool sized for LumiLang, 20 KB | its RAM run stopped | `sdkconfig.pool` for the lists |
 | A list of 200 rows was built with 64 in LumiLang | a figure for a list it does not show | `holds_all()` |
-| Drawing the keypad again was shown against one object per key, and was its first drawing | LumiLang's lead looked four times as large | `draw` redraws, and holds LVGL's button matrix too |
+| The smoke ran while the temperature changed on the room screen | the smoke alone decided that row, for LumiLang | the dial and the temperature are measured without smoke |
+| Drawing the keypad again was shown against one object per key, and was its first drawing | LumiLang's lead looked nearly five times as large | `draw` redraws, and holds LVGL's button matrix too |
 | LumiLang's keypad RAM measured first, C's after the clock | unequal start state | `LVGLCMP_ONLY`: one screen per start |
+| Keys and rows were a box with a label in it, and styles undid a theme LVGL was built without | LVGL C's first picture of 50 rows 21.8 instead of 7.44 million instructions, XML's 23.7 instead of 8.16 | one label a key or row, in C, XML and the flash programs |
+| LVGL's list had no scrollbar, for LVGL draws none without a style | rows 15 px wider than LumiLang's | the list is in `picture_cases()` and the chip's picture check |
+| XML had no arm with LVGL's button matrix and table | LumiLang seemed ahead of XML on a new keypad | arm `xmlown94` |
+| A text change stopped before layout and drawing, a tap redrew the whole screen | work a board does left out, work it does not do counted | `change` and `tap` draw what changed (`--bands`) |
+| LVGL was built with the panel's asserts, off in LVGL 9.6 by default, and with sample texts for new widgets | the C clock's first picture 0.48 instead of 0.47 million instructions | `LVGLCMP_PRODUCT` (harness.py) and `flash/sdkconfig.product`, for both sides |
+| The fast XML screens were not in a flash program | one XML form's speed beside the other's size | flash arm `xmlown94` |
 | Flash of the full engine against a minimal C program | 487 kB against 145 kB, not the same thing | engine parts named in `PARTS`; fonts and programs counted alike |
 
-The flash programs (`flash/`) have their own screen code, with buttons and a dial, and are not `screens/screens.c`.
+The flash programs (`flash/`) have their own copy of the screens, with texts bound to subjects, keys that take a tap and a dial;
+`screens/screens.c` is written alike.

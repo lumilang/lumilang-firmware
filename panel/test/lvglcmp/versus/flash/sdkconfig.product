@@ -1,0 +1,4 @@
+# LVGL without its assertion checks, on both sides, as versus.py's LVGLCMP_PRODUCT builds it on the host.
+CONFIG_LV_USE_ASSERT=n
+CONFIG_LV_USE_ASSERT_NULL=n
+CONFIG_LV_USE_ASSERT_MALLOC=n

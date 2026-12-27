@@ -1,0 +1,4 @@
+# What a product turns off in LVGL: 12 bytes in every label for texts longer than any here, and the sample text or map
+# a new label or button matrix is given before its own.
+CONFIG_LV_LABEL_LONG_TXT_HINT=n
+CONFIG_LV_WIDGETS_HAS_DEFAULT_VALUE=n

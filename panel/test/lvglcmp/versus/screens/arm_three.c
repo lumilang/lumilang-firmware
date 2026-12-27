@@ -3,6 +3,9 @@
 #ifndef THREE_XML
 #define THREE_XML 0   /* the chip app builds the C screens */
 #endif
+#ifndef THREE_XML_OWN
+#define THREE_XML_OWN 0   /* 1: xml/own/, the keypad as lv_buttonmatrix and the list as lv_table */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,12 +20,15 @@ static int s_n;
 static lv_obj_t *s_list;   /* what scrolls, for the driver's fling */
 
 #if THREE_XML
-static const char *NAMES[] = {"value", "key", "keypad", "row", "list"};
-static char *s_xml[5];
+/* One file a screen, as LVGL's docs write one: <screen> with its styles and its view. */
+static const struct { const char *name; cmp_screen_t screen; } NAMES[] = {{"clock", SCREEN_VALUE}, {"keypad", SCREEN_GRID}, {"list", SCREEN_LIST}};
+#define FILES ((int) (sizeof NAMES / sizeof NAMES[0]))
+static char *s_xml[FILES];
 static char *slurp(const char *name)
 {
     char path[512];
-    snprintf(path, sizeof path, "%s/%s.xml", getenv("THREE_XML_DIR") ? getenv("THREE_XML_DIR") : ".", name);
+    snprintf(path, sizeof path, "%s/%s%s.xml", getenv("THREE_XML_DIR") ? getenv("THREE_XML_DIR") : ".",
+             THREE_XML_OWN && strcmp(name, "clock") ? "own/" : "", name);
     FILE *file = fopen(path, "rb");
     if (!file) { fprintf(stderr, "no %s\n", path); exit(2); }
     fseek(file, 0, SEEK_END);
@@ -38,6 +44,8 @@ static char *slurp(const char *name)
 void screen_value(lv_obj_t *screen);
 void screen_keypad(lv_obj_t *screen, int keys);
 lv_obj_t *screen_list(lv_obj_t *screen, int rows);
+void screen_dial(lv_obj_t *screen);
+void screen_buttons(lv_obj_t *screen);
 #endif
 
 const char *arm_name(void) { return THREE_XML ? "xml" : "c"; }
@@ -55,7 +63,7 @@ void arm_prepare(cmp_screen_t screen, int n)
     s_screen = screen;
     s_n = n;
 #if THREE_XML
-    for (int name_index = 0; name_index < 5; name_index++) if (!s_xml[name_index]) s_xml[name_index] = slurp(NAMES[name_index]);
+    for (int file = 0; file < FILES; file++) if (!s_xml[file]) s_xml[file] = slurp(NAMES[file].name);
 #endif
 }
 void arm_set_files(const char *doc, const char *state) { (void) doc; (void) state; fprintf(stderr, "three: no files\n"); exit(2); }
@@ -67,26 +75,32 @@ const char *arm_document(void) { return NULL; }
 void arm_build(void)
 {
     lv_obj_t *old = lv_screen_active();
+#if THREE_XML
+    for (int file = 0; file < FILES; file++)
+        if (NAMES[file].screen == s_screen) lv_xml_register_component_from_data(NAMES[file].name, s_xml[file]);
+    const char *name = s_screen == SCREEN_VALUE ? "clock" : s_screen == SCREEN_GRID ? "keypad" : "list";
+    lv_obj_t *screen = lv_xml_create_screen(name);
+    if (!screen) { fprintf(stderr, "lv_xml_create_screen %s failed\n", name); exit(3); }
+    s_list = lv_obj_find_by_name(screen, "rows");
+    if (!s_list) s_list = screen;
+#else
     lv_obj_t *screen = lv_obj_create(NULL);
     ground(screen);
-#if THREE_XML
-    const char *name = s_screen == SCREEN_VALUE ? "value" : s_screen == SCREEN_GRID ? "keypad" : "list";
-    if (s_screen == SCREEN_GRID) lv_xml_register_component_from_data("key", s_xml[1]);
-    if (s_screen == SCREEN_LIST) lv_xml_register_component_from_data("row", s_xml[3]);
-    lv_xml_register_component_from_data(name, s_xml[s_screen == SCREEN_VALUE ? 0 : s_screen == SCREEN_GRID ? 2 : 4]);
-    lv_obj_t *made = lv_xml_create(screen, name, NULL);
-    if (!made) { fprintf(stderr, "lv_xml_create %s failed\n", name); exit(3); }
-    s_list = made;
-#else
     if (s_screen == SCREEN_VALUE) screen_value(screen);
     else if (s_screen == SCREEN_GRID) screen_keypad(screen, s_n);
+    else if (s_screen == SCREEN_SCALE41) screen_dial(screen);
+    else if (s_screen == SCREEN_BUTTONS) screen_buttons(screen);
     else s_list = screen_list(screen, s_n);
 #endif
     lv_screen_load(screen);
     if (old && old != screen) lv_obj_delete(old);
     lv_obj_update_layout(screen);
 }
-void arm_update(int step) { (void) step; }
+/* The clock's time changes: one label gets a new text. */
+void arm_update(int step)
+{
+    if (s_screen == SCREEN_VALUE) lv_label_set_text_fmt(lv_obj_get_child(lv_screen_active(), 0), "12:%02d:%02d", step / 60 % 60, step % 60);
+}
 void arm_frame(void) { lv_refr_now(NULL); }
 void arm_scroll(int px) { (void) px; }
 void arm_swap(cmp_screen_t to, int n) { s_screen = to; s_n = n; arm_build(); }

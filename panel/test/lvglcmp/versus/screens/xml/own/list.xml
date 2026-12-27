@@ -1,0 +1,64 @@
+<screen>
+  <styles>
+    <style name="cell" bg_color="0x312821" bg_opa="255" border_side="bottom" border_width="12" border_color="0x181008"
+           pad_left="7" pad_right="7" pad_top="17" pad_bottom="23" text_font="body"/>
+    <style name="bar" bg_color="0xCEB2A5" bg_opa="70%" radius="1000" width="9" pad_right="6" pad_top="6" pad_bottom="6"/>
+  </styles>
+  <view style_bg_color="0x181008" style_bg_opa="255" style_text_color="0xF7EFEF">
+    <lv_table name="rows" width="480" height="320" style_pad_all="6" style_pad_right="21" column_count="1" row_count="50">
+      <style name="bar" selector="scrollbar"/>
+      <style name="cell" selector="items"/>
+      <lv_table-column column="0" width="453"/>
+      <lv_table-cell row="0" column="0" value="Item 0"/>
+      <lv_table-cell row="1" column="0" value="Item 1"/>
+      <lv_table-cell row="2" column="0" value="Item 2"/>
+      <lv_table-cell row="3" column="0" value="Item 3"/>
+      <lv_table-cell row="4" column="0" value="Item 4"/>
+      <lv_table-cell row="5" column="0" value="Item 5"/>
+      <lv_table-cell row="6" column="0" value="Item 6"/>
+      <lv_table-cell row="7" column="0" value="Item 7"/>
+      <lv_table-cell row="8" column="0" value="Item 8"/>
+      <lv_table-cell row="9" column="0" value="Item 9"/>
+      <lv_table-cell row="10" column="0" value="Item 10"/>
+      <lv_table-cell row="11" column="0" value="Item 11"/>
+      <lv_table-cell row="12" column="0" value="Item 12"/>
+      <lv_table-cell row="13" column="0" value="Item 13"/>
+      <lv_table-cell row="14" column="0" value="Item 14"/>
+      <lv_table-cell row="15" column="0" value="Item 15"/>
+      <lv_table-cell row="16" column="0" value="Item 16"/>
+      <lv_table-cell row="17" column="0" value="Item 17"/>
+      <lv_table-cell row="18" column="0" value="Item 18"/>
+      <lv_table-cell row="19" column="0" value="Item 19"/>
+      <lv_table-cell row="20" column="0" value="Item 20"/>
+      <lv_table-cell row="21" column="0" value="Item 21"/>
+      <lv_table-cell row="22" column="0" value="Item 22"/>
+      <lv_table-cell row="23" column="0" value="Item 23"/>
+      <lv_table-cell row="24" column="0" value="Item 24"/>
+      <lv_table-cell row="25" column="0" value="Item 25"/>
+      <lv_table-cell row="26" column="0" value="Item 26"/>
+      <lv_table-cell row="27" column="0" value="Item 27"/>
+      <lv_table-cell row="28" column="0" value="Item 28"/>
+      <lv_table-cell row="29" column="0" value="Item 29"/>
+      <lv_table-cell row="30" column="0" value="Item 30"/>
+      <lv_table-cell row="31" column="0" value="Item 31"/>
+      <lv_table-cell row="32" column="0" value="Item 32"/>
+      <lv_table-cell row="33" column="0" value="Item 33"/>
+      <lv_table-cell row="34" column="0" value="Item 34"/>
+      <lv_table-cell row="35" column="0" value="Item 35"/>
+      <lv_table-cell row="36" column="0" value="Item 36"/>
+      <lv_table-cell row="37" column="0" value="Item 37"/>
+      <lv_table-cell row="38" column="0" value="Item 38"/>
+      <lv_table-cell row="39" column="0" value="Item 39"/>
+      <lv_table-cell row="40" column="0" value="Item 40"/>
+      <lv_table-cell row="41" column="0" value="Item 41"/>
+      <lv_table-cell row="42" column="0" value="Item 42"/>
+      <lv_table-cell row="43" column="0" value="Item 43"/>
+      <lv_table-cell row="44" column="0" value="Item 44"/>
+      <lv_table-cell row="45" column="0" value="Item 45"/>
+      <lv_table-cell row="46" column="0" value="Item 46"/>
+      <lv_table-cell row="47" column="0" value="Item 47"/>
+      <lv_table-cell row="48" column="0" value="Item 48"/>
+      <lv_table-cell row="49" column="0" value="Item 49"/>
+    </lv_table>
+  </view>
+</screen>

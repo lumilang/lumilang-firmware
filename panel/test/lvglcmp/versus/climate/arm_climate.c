@@ -10,12 +10,15 @@
 #include "climate.h"
 
 static char *s_files[2];
+static int s_now = 208;   /* the measured temperature in tenths; CLIMATE_NOW above the target: no smoke */
 
 const char *arm_name(void) { return CLIMATE_XML ? "climate-xml" : "climate-c"; }
 
 void arm_init(void)
 {
     climate_values();
+    if (getenv("CLIMATE_NOW")) s_now = atoi(getenv("CLIMATE_NOW"));
+    lv_subject_set_int(&climate_now, s_now);
 #if CLIMATE_XML
     climate_xml_init();
 #endif
@@ -54,8 +57,8 @@ void arm_build(void)
     lv_obj_update_layout(screen);
 }
 
-/* One value changes: the room's measured temperature, 20.8 to 20.9 and back. */
-void arm_update(int step) { lv_subject_set_int(&climate_now, 208 + step % 2); }
+/* One value changes: the room's measured temperature, a tenth up and back. */
+void arm_update(int step) { lv_subject_set_int(&climate_now, s_now + step % 2); }
 void arm_frame(void) { lv_refr_now(NULL); }
 void arm_touch_open(void) { touch_pointer_open(NULL); }
 

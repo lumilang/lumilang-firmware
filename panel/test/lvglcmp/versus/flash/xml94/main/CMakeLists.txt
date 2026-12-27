@@ -3,15 +3,20 @@ set(srcs fair_lvgl.c ${theme}/hearth_title_22.c ${theme}/hearth_label_14.c ${the
 set(embed "")
 set(climate "$ENV{FAIR_CLIMATE}")
 set(dir $ENV{VERSUS_ROOT}/panel/test/lvglcmp/versus/climate)
+set(table "table|")
 set(widgets "arc|buttonmatrix|chart|switch|")   # the room-climate screen's widgets, left out without it
 if(climate)
     list(APPEND srcs ${dir}/climate_shared.c ${dir}/climate_values.c ${theme}/hearth_caption_12.c ${theme}/hearth_numeral_44.c)
     set(widgets "")
 endif()
-if("$ENV{FAIR_ARM}" STREQUAL "xml")
-    foreach(name value key keypad row list dial)
-        list(APPEND embed "xml/${name}.xml")
-    endforeach()
+if("$ENV{FAIR_ARM}" MATCHES "^xml")
+    set(own "")
+    if("$ENV{FAIR_ARM}" STREQUAL "xmlown")   # the keypad as lv_buttonmatrix, the list as lv_table
+        set(own "own/")
+        set(widgets "arc|chart|switch|")
+        set(table "")
+    endif()
+    list(APPEND embed xml/value.xml xml/${own}keypad.xml xml/${own}list.xml xml/dial.xml)
     if(climate)
         list(APPEND srcs ${dir}/climate_xml.c)
         list(APPEND embed "${dir}/xml/room.xml" "${dir}/xml/climate.xml")
@@ -30,5 +35,5 @@ target_compile_definitions(${lvgl_lib} PUBLIC "LV_FONT_DEFAULT=&hearth_body_17" 
 # LVGL 9.4 compiles every XML parser whatever LV_USE_<widget> says, and those of widgets left out do not compile; they are
 # never registered (lv_xml.c guards each) and so never linked: leaving their sources out moves no linked byte.
 get_target_property(lvgl_srcs ${lvgl_lib} SOURCES)
-list(FILTER lvgl_srcs EXCLUDE REGEX "others/xml/parsers/lv_xml_(${widgets}bar|calendar|canvas|checkbox|dropdown|keyboard|qrcode|roller|slider|spangroup|spinbox|table|tabview|textarea)_parser[.]c$")
+list(FILTER lvgl_srcs EXCLUDE REGEX "others/xml/parsers/lv_xml_(${widgets}bar|calendar|canvas|checkbox|dropdown|keyboard|qrcode|roller|slider|spangroup|spinbox|${table}tabview|textarea)_parser[.]c$")
 set_property(TARGET ${lvgl_lib} PROPERTY SOURCES ${lvgl_srcs})
