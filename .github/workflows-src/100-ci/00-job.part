@@ -1,5 +1,5 @@
-  # @req CI-9 - the one check the ruleset requires: every job of the run ended green, or was skipped because a pull request's diff
-  # cannot reach it. A job that failed, timed out or was cancelled turns it red; it checks out nothing.
+  # @req CI-9 - the one check the ruleset requires, on a pull request and in the merge queue: every job of the run ended green, or
+  # was skipped because the change cannot reach it. A job that failed, timed out or was cancelled turns it red; it checks out nothing.
   ci:
     name: CI
     needs: [changes, probe, panel, panel-kernels, logic-result, validate-result, os-e2e-result, lvglcmp]
@@ -16,8 +16,7 @@
           python3 - <<'PY'
           import json, os, sys
           results = {job: need["result"] for job, need in json.loads(os.environ["RESULTS"]).items()}
-          pull = os.environ["GITHUB_EVENT_NAME"] == "pull_request"
-          bad = {job: result for job, result in results.items() if result != "success" and not (pull and result == "skipped")}
+          bad = {job: result for job, result in results.items() if result not in ("success", "skipped")}
           for job, result in sorted(results.items()):
               print(f"{job}: {result}")
           if bad:
