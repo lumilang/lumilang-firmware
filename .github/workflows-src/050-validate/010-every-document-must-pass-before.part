@@ -4,7 +4,7 @@
       # check exits 2 rather than guessing, which is right and is also a red
       # job - so fetch the history instead. @req REG-3
       # blob:none: commits and trees only, a blob when read. A cold full clone took up to 201 s of the 4 minutes (#2949).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
         with:
@@ -20,7 +20,7 @@
       # One requirements file for both python jobs, and no `cache: pip` for
       # the reason the logic job states at length: this runner's disk survives
       # the job, so pip's own cache is already warm.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
         with:
@@ -31,7 +31,7 @@
       # The @LumiLang/* packages (package.json): lumilangcheck, and lumilang-format,
       # which generate.py lays its document out through (WEB-14). Node is on this pool's image.
       # npm is not on the lumilang runners' image: a pinned Node brings it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
         with:
@@ -115,7 +115,7 @@
           node lumilang/examples/test_scenes_parity.mjs
       # The pages job's, and it runs on main alone. Only the part that built the libraries holds them, and the
       # name is taken once per run: the output says which part that is (the other parts skip the upload).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 12
         if: needs.changes.outputs.g_doc != 'false' && github.event_name != 'pull_request' && steps.libraries.outputs.built == 'true' && !cancelled()
         with:
@@ -124,7 +124,7 @@
           if-no-files-found: error
           retention-days: 1
           overwrite: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 12
         if: needs.changes.outputs.g_doc != 'false' && github.event_name != 'pull_request' && steps.libraries.outputs.built == 'true' && !cancelled()
         with:

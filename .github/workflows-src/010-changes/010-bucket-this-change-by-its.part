@@ -1,5 +1,5 @@
       # fetch-depth: 0: a merge-base needs the history on both sides of it; blob:none, as validate: names only, no file contents.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         with:
           fetch-depth: 0
@@ -19,7 +19,7 @@
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels image_probe image_panel \
+          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels run_kernel_costs image_probe image_panel \
                    g_logic g_validate g_lint g_host g_npm g_pack g_site g_lang g_doc g_theme g_schema g_bound g_reg g_ids g_cidog g_sub docs_editor; do
             echo "$k=true" >> "$GITHUB_OUTPUT"
           done
@@ -51,13 +51,7 @@
           echo "$out" | python3 tools/ci_changes.py legs >> "$GITHUB_OUTPUT" || echo "::warning::no leg matrices: every leg starts (CI-15)"
           echo "### $(echo "$out" | sed -n 's/^class=//p')" >> "$GITHUB_STEP_SUMMARY"
           echo "$out" | sed -n 's/^reason=//p' >> "$GITHUB_STEP_SUMMARY"
-          # Exit 1 is a skip; 0, an error or any other event runs the docs editor (tools/ci_when.py --check).
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --step 'docs-editor/The docs editor, in a browser' --reads .github/docs-editor-reads.txt --check || rc=$?
-            [ "$rc" != 1 ] || echo "docs_editor=false" >> "$GITHUB_OUTPUT"
-            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --job owner-flows --reads .github/flashing-page-reads.txt \
-              --reads .github/owner-flows-reads.txt --check || rc=$?
-            [ "$rc" != 1 ] || echo "owner_flows=false" >> "$GITHUB_OUTPUT"
             idle=$(python3 tools/ci_shard.py idle os-e2e --base "$BASE_SHA") || idle=""
             echo "os_e2e_idle=$idle" >> "$GITHUB_OUTPUT"
           fi

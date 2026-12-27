@@ -1,49 +1,5 @@
 {
  "functions": {
-  ".claude/skills/plugin/compare.py::reading": [
-   24,
-   72
-  ],
-  ".claude/skills/plugin/redact.py::check_one": [
-   66,
-   137
-  ],
-  ".claude/skills/plugin/redact.py::cmd_apply": [
-   19,
-   55
-  ],
-  "docs/security/repros/SURF-33/reproducer_verb_replaces.c::main": [
-   21,
-   38
-  ],
-  "mcp/device.py::ask": [
-   16,
-   45
-  ],
-  "netscout/netscout/mdns.py::_parse": [
-   16,
-   44
-  ],
-  "netscout/netscout/mdns.py::browse": [
-   20,
-   103
-  ],
-  "netscout/netscout/ops.py::ping": [
-   22,
-   120
-  ],
-  "netscout/netscout/probe.py::_http_exchange": [
-   16,
-   48
-  ],
-  "netscout/netscout/probe.py::icmp_echo": [
-   19,
-   63
-  ],
-  "netscout/netscout/probe.py::identify": [
-   33,
-   128
-  ],
   "panel/main/ctrl_channel.c::handle_line": [
    40,
    132
@@ -65,8 +21,8 @@
    130
   ],
   "panel/main/main.c::lvgl_task": [
-   17,
-   123
+   16,
+   106
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
@@ -91,10 +47,6 @@
   "panel/tools/espsim.py::cmd_bridge": [
    19,
    58
-  ],
-  "plugin-labs/verify.py::main": [
-   11,
-   155
   ],
   "plugin/caps/cap_https/cap_https.c::classify": [
    18,
@@ -138,11 +90,11 @@
   ],
   "plugin/host/os/host_os.c::main": [
    64,
-   274
+   272
   ],
   "plugin/host/os/host_scenario.c::main": [
-   39,
-   257
+   36,
+   248
   ],
   "plugin/host/real/real_cap_https.c::request_ok": [
    22,
@@ -297,8 +249,8 @@
    46
   ],
   "probe/main/pinchar.c::probe_pins_characterise": [
-   33,
-   212
+   32,
+   210
   ],
   "probe/test/host/simop.c::honest": [
    111,
@@ -336,10 +288,6 @@
    32,
    74
   ],
-  "tools/fpflow.js::makeFingerprint": [
-   3,
-   675
-  ],
   "tools/heaptrace.py::_report": [
    25,
    75
@@ -376,13 +324,13 @@
    20,
    95
   ],
-  "tools/retromeasure/probe.inc::rp_run": [
-   22,
-   96
+  "tools/redact.py::check_one": [
+   66,
+   137
   ],
-  "tools/test_page.js::(anonymous)": [
-   6,
-   604
+  "tools/redact.py::cmd_apply": [
+   19,
+   55
   ],
   "tools/treecheck.py::faults": [
    29,
@@ -405,6 +353,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 24164,
+ "measured": 19365,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

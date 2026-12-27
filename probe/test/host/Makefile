@@ -35,7 +35,7 @@ SWITCHES := $(shell python3 ../../../tools/lcdgolden.py switches probe)
 ifeq ($(SWITCHES),)
 $(error tools/lcdgolden.py switches probe printed nothing: the probe would link no display driver)
 endif
-# @req CI-42. i2c_ranked.h and board_io_backlight_slot.h are not committed: written here, before a rule reads them.
+# @req CI-42. board_io_backlight_slot.h is not committed: written here, before a rule reads it; i2c_ranked.h is committed (lumilang-boards holds it to the catalogue).
 HEADERS := $(shell python3 ../../../tools/firmware_headers.py write probe 2>&1 && python3 ../../../tools/i2c_priors.py header 2>&1 && echo written)
 ifneq ($(lastword $(HEADERS)),written)
 $(error the probe's derived headers were not written: $(HEADERS))

@@ -511,9 +511,10 @@ def cmd_selftest(_a):
                 p[owner] = dict(p[owner], ships="no - broken for the control")
 
     def neither_without_retire(d, t, p):
-        n = next(n for n, e in t.items()
-                 if e.get("classification") == "neither")
-        t[n] = {k: v for k, v in t[n].items() if k != "retire"}
+        # a tree that holds no `neither` entry turns its first `supports` one into one, still without `retire`
+        n = next((n for n, e in t.items() if e.get("classification") == "neither"),
+                 next(n for n, e in t.items() if e.get("classification") == "supports"))
+        t[n] = dict({k: v for k, v in t[n].items() if k != "retire"}, classification="neither")
 
     def project_without_ships(d, t, p):
         n = sorted(p)[0]

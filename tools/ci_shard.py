@@ -44,8 +44,7 @@ RECORDS_LANE = ("The records build the records drivers share is compiled once", 
                 "A document reads the global state it declares, and nothing else moves it",
                 "A shapes group is one widget and repaints per child")   # one lumilang_cc cache per job
 PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
-          "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
-                    "Probe records against the golden records": 1, "Probe console steps": 2}}   # the make lane in two parts; the site's upload reads docs/dist
+          "logic": {"Probe records against the golden records": 1, "Probe console steps": 2}}   # the make lane in two parts
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
 EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies",
                         "The host tests compile through ccache when the runner has the volume (CI-12)", "The host tests' ccache hits (CI-12)",
@@ -212,10 +211,11 @@ def selftest_every_part(check, workflow):
     check(f"the steps that make into probe/test/host/build run in {len(MAKE_LANE)} different parts", len({job_assignment(job, 3)[name] for name in MAKE_LANE}) == len(MAKE_LANE))
     named = {int(number) for step in steps for number in re.findall(r"matrix\.shard == (\d+)", str(step.get("if", "")))}
     check(f"the {job} steps that `if: matrix.shard == N` name the shards its fixed work and its site build sit on",
-          named == set(FIXED[job]) | {PINNED[job][SITE_STEP]})
-    check(f"the {job} site is uploaded by the shard that builds it", any(
-        step.get("name") == "The documentation site, as it will be served" and f"matrix.shard == {PINNED[job][SITE_STEP]}" in str(step.get("if"))
-        for step in steps))
+          named == set(FIXED[job]) | ({PINNED[job][SITE_STEP]} if SITE_STEP in PINNED[job] else set()))
+    if SITE_STEP in PINNED[job]:   # where this repository builds the documentation site
+        check(f"the {job} site is uploaded by the shard that builds it", any(
+            step.get("name") == "The documentation site, as it will be served" and f"matrix.shard == {PINNED[job][SITE_STEP]}" in str(step.get("if"))
+            for step in steps))
 
 
 def selftest_idle(check):
