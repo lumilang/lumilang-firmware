@@ -114,6 +114,7 @@ class DeskBoard extends Board {
   }
   // The panel's own console, from panel/main's sources.
   startPanel() {
+    this.glassAsks = false; this.heldName = null;
     this.route = 'panel';
     const image = this.settingsWritten();
     const args = [...(image ? ['--written', image] : []), '--chip', this.chip, ...(this.options.mac ? ['--mac', this.options.mac] : []), ...(this.settingsKept() ? ['--stored', this.settingsKept()] : []), ...(this.networkKept() ? ['--network', this.networkKept()] : []), ...(this.options.panelPerson || [])];
@@ -126,8 +127,19 @@ class DeskBoard extends Board {
     if (kept) this.trialKept = this.written.length;
     if (setup && kept && this.sentSinceWritten(setup)) this.keepSettings(setup);   // a check that kept what was there already changes nothing
     const {panelMute, panelRollsBack: rolls} = this.faults, hangsMs = rolls && this.panelStarts ? rolls.hangsMs : 0;   // the second start hangs before its check
-    if (!panelMute && !(hangsMs && /"t":"confirm"/.test(line))) this.show(line);
+    if (!panelMute && !(hangsMs && /"t":"confirm"/.test(line)) && !this.heldBack(line)) this.show(line);
     if (rolls && /"t":"setup","stored":true/.test(line)) { if (hangsMs) setTimeout(() => this.panel && this.rollBack(), hangsMs); else this.rollBack(); }
+  }
+  // The page asks a panel for its name on a clock of its own, so whether the answer comes before or after the check on the glass
+  // is chance, and the page says something else for each. Here it comes after, or, with `namesItselfFirst`, as the check begins.
+  heldBack(line) {
+    const [, state] = /"t":"confirm","state":"(asking|kept|reverted)"/.exec(line) || [], first = this.faults.namesItselfFirst;
+    if (state) this.glassAsks = state === 'asking';
+    if (state === 'asking' && first) setImmediate(() => this.panel && this.panel.send('id'));
+    if (state && !this.glassAsks && this.heldName) { const name = this.heldName; this.heldName = null; setImmediate(() => this.show(name)); }
+    if (!this.glassAsks || first || !/^\{"t":"panel"/.test(line)) return false;
+    this.heldName = line;
+    return true;
   }
   // The restart after the settings fails and the bootloader starts the other slot again: the probe's.
   async rollBack() {

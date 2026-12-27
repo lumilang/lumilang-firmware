@@ -134,12 +134,12 @@ journey({
   },
 });
 
-journey({
-  id: 'tested-board-installed-again',
-  title: 'A board that passed its test is installed a second time',
+for (const first of [false, true]) journey({
+  id: first ? 'tested-board-installed-again-named-early' : 'tested-board-installed-again',
+  title: 'A board that passed its test is installed a second time' + (first ? ', and gives its name before its check ends' : ''),
   owner: 'installs a tested board whose touch was corrected, goes back to its card and presses the install button again',
   seen: 'the page starts the panel again with the settings that passed; it never asks for the same pictures twice',
-  world: MIRRORED_GLASS,
+  world: {...MIRRORED_GLASS, faults: {namesItselfFirst: first}},
   ends: THE_PANEL_KEPT_IT,
   walk: async here => {
     await pickFromList(here, here.desk.id);
