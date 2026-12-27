@@ -43,6 +43,7 @@ TOPIC_ITEMS_LIMIT = 64         # LumiLang's most rows an `each` holds, and what 
 TITLE_LIMIT = 35
 GROUPS_JS = ROOT / "docs" / "src" / "groups.js"
 PAGES = (("GROUPS", ""), ("HA_GROUPS", "HA: "), ("ART_GROUPS", "Art: "))   # the site's pages, and what names a topic of each
+UNGROUPED_PER_TOPIC = 40       # examples a topic takes when there are no website topics: under both topic limits
 OTHER_TOPIC = "More examples"   # a directory the site's groups do not name
 NO_FILE, NO_HTTP, NO_OTHER = 1, 2, 3
 CLASS_PATTERN = re.compile(r"^\d+x\d+r?$")
@@ -117,7 +118,7 @@ def topics_of(groups):
     Home Assistant page or the art page titled by its page, the text after a colon dropped. The website lives in lumilang-web:
     without its groups.js here every example goes to the one catch-all topic, and the build says so."""
     if not Path(groups).is_file():
-        print(f"examples_site: no {groups} (the website is lumilang-web's): every example is listed under {OTHER_TOPIC!r}")
+        print(f"examples_site: no {groups} (the website is lumilang-web's): the examples are cut into topics by name")
         return []
     done = subprocess.run(["node", "--input-type=module", "-e",
                            "import(process.argv[1]).then(m=>console.log(JSON.stringify(process.argv.slice(2).map(k=>m[k]))))",
@@ -130,6 +131,16 @@ def topics_of(groups):
             found.append(((prefix + group["title"].split(":")[0].strip())[:TITLE_LIMIT],
                           [name for entry in group["names"] for name in (entry if isinstance(entry, list) else [entry])]))
     return found
+
+
+def ungrouped(by_directory):
+    """With no website topics: the examples by name, cut into topics a panel can hold, titled by their first letters."""
+    cuts = [[]]
+    for name in sorted(by_directory):
+        if cuts[-1] and sum(len(by_directory[held]) for held in cuts[-1]) + len(by_directory[name]) > UNGROUPED_PER_TOPIC:
+            cuts.append([])
+        cuts[-1].append(name)
+    return [(f"Examples {cut[0][0].upper()}-{cut[-1][0].upper()}", [i for name in cut for i in by_directory[name]]) for cut in cuts]
 
 
 class Build:
@@ -214,6 +225,8 @@ class Build:
             by_directory.setdefault(name, []).append(identity)
         named = {name for _, names in topics for name in names}
         rest = [identity for name, found in by_directory.items() if name not in named for identity in found]
+        if not topics:
+            return ungrouped(by_directory)
         return [(title, [identity for name in names for identity in by_directory.get(name, [])]) for title, names in topics] + [(OTHER_TOPIC, rest)]
 
     def topics(self, topics):
