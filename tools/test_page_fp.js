@@ -373,6 +373,10 @@ scenario('an e-paper board without touch (HW-134, HW-106): the code is typed her
         'the right code keeps it: ' + sayings(page));
   await afterWifi(page);
   check(!proofSent(page) && page.$('ssHelp').hidden === false, 'and the check ends after the Wi-Fi step, with no proof');
+  page.click('ssHelpStart');
+  await page.clock.advance(50);
+  const opened = sent(page).filter(request => request.method === 'POST' && request.url === API + '/v1/setups').map(request => JSON.parse(request.body).claimed_board);
+  check(opened.length === 1 && !!opened[0], 'the record help opens names the picked board (WEB-37): ' + JSON.stringify(opened));
 });
 
 scenario('three wrong codes is not confirmed: try again, or install anyway and the next test is skipped (HW-106)', async function wrongCodes() {
@@ -1450,6 +1454,133 @@ scenario('"I can’t see anything" is a failure at the screen stage', async func
   check(P.$('fpContribute').innerHTML === '', 'no contribution after a failure');
   check(P.$('ssHelp').hidden === false && P.$('ssHelp').innerHTML.includes('id="ssHelpStart"') && !sent(P).some(request => request.url.includes('/support')),
         'Get help is offered, and nothing is published until it is pressed (WEB-37)');
+  const opened = () => sent(P).filter(request => request.method === 'POST' && request.url === API + '/v1/setups').length, before = opened();
+  P.click('ssHelpStart');
+  await P.clock.advance(50);
+  check(opened() === before && sent(P).some(request => request.method === 'GET' && request.url === API + '/v1/setups/s1/support'), 'help is about this run: its own session, no new empty one (WEB-37)');
+});
+
+const HELP_BUILDS = [{name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin'];
+// @req WEB-37 - the record help opens is about the hardware on the port, which the page tells apart as it does everywhere (WEB-115), never by a board's name.
+const judged = async P => { await fpAccept(P); await fpFinish(P, null); P.click('fpBlank'); await P.clock.advance(50); };
+const boardComes = async (P, mac) => { await P.unplug(); P.rom.mac = mac; await P.replug(); await P.clock.advance(3000); };
+// A board picked from the list, whose write breaks off.
+async function writeFails(P, id) {
+  P.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === id).click();
+  Object.assign(P.rom, {chip: 'ESP32-S3', flashId: 0x1740ef, failAt: 1, failError: new Error('Timed out waiting for packet header')});
+  await P.install('new', {chip: 'ESP32-S3'});
+  await P.clock.advance(120000);
+}
+// Get help pressed: the record it reads last, and the boards the records it opened name.
+async function help(P) {
+  const from = sent(P).length;
+  P.click('ssHelpStart');
+  await P.clock.advance(200);
+  const asked = sent(P).slice(from), read = asked.filter(request => /\/support(\?|$)/.test(request.url)).map(request => request.url.replace(API + '/v1/setups/', '').split('/')[0]);
+  return {id: read.slice(-1)[0], opened: asked.filter(request => request.method === 'POST' && request.url === API + '/v1/setups').map(request => JSON.parse(request.body).claimed_board || null)};
+}
+const helpPage = (more = {}) => detected(Object.assign({identify: true, page: {builds: HELP_BUILDS}}, more));
+const FIRST_MAC = '24:6f:28:00:00:01', NEXT_MAC = '24:6f:28:00:00:02', OTHER = 'dlc35010r';
+scenario('Get help opens the record of the board on the port, never another one’s (WEB-37)', async function helpWhose() {
+  for (const [before, prepare] of [['a judged run', judged], ['a run nobody judged', async () => {}]]) {
+    const P = await helpPage();
+    await prepare(P);
+    await boardComes(P, NEXT_MAC);
+    await writeFails(P, OTHER);
+    const first = await help(P);
+    check(first.opened.join() === OTHER && first.id && first.id !== 's1', before + ', then another board’s failed write: a new record that names it: ' + JSON.stringify(first));
+    await writeFails(P, OTHER);
+    const again = await help(P);
+    check(again.id === first.id && !again.opened.length, 'and the same record when it fails again: ' + JSON.stringify(again));
+  }
+  const same = await helpPage();
+  await judged(same);
+  await writeFails(same, OTHER);
+  const kept = await help(same);
+  check(kept.id === 's1' && !kept.opened.length, 'the same hardware tried as another listed board keeps its record and measurements: ' + JSON.stringify(kept));
+});
+scenario('what the person gave stays with the board it was given for (WEB-37)', async function helpOwn() {
+  const base = fpSession.service();
+  let made = 0;
+  const numbered = async (url, init) => {   // the shared service calls every record of a page t1
+    const answer = await base(url.replace(/\/setups\/t\d+/, '/setups/t1'), init);
+    if (url !== API + '/v1/setups' || (init || {}).method !== 'POST') return answer;
+    made++;
+    return Object.assign({}, answer, {body: Object.assign({}, answer.body, {session: {id: 't' + made, key: 'k-t1', delete_token: 'd-t1'}})});
+  };
+  const P = await helpPage({identify: false, svc: numbered}), current = () => P.session.get('df.current');
+  P.$('ssDetails').open = true;
+  P.$('ssDetails').ontoggle();
+  await P.clock.advance(100);
+  P.$('ssGuess').value = 'my first board';
+  P.click('ssSend');
+  await P.clock.advance(100);
+  const own = current();
+  P.rom.mac = FIRST_MAC;
+  await writeFails(P, OTHER);
+  check(own && (await help(P)).id === own, 'the first board it is used with: ' + own);
+  await boardComes(P, NEXT_MAC);
+  await writeFails(P, OTHER);
+  const next = await help(P);
+  check(next.id && next.id !== own && next.opened.join() === OTHER, 'not the next one, though both are the same listed board: ' + JSON.stringify(next));
+  check(current() === own, 'and help never takes the place of what the person is filling in: ' + current());
+  P.rom.mac = FIRST_MAC;
+  await writeFails(P, OTHER);
+  check((await help(P)).id === own, 'the first board back finds its own again');
+});
+scenario('text given after another board, or after a reload, is what the next detection joins; a known board replugged is known (WEB-37)', async function helpJoins() {
+  const tell = async (P, guess) => {
+    P.$('ssDetails').open = true;
+    P.$('ssDetails').ontoggle();
+    await P.clock.advance(100);
+    P.$('ssGuess').value = guess;
+    P.click('ssSend');
+    await P.clock.advance(100);
+  };
+  const joins = P => sent(P).filter(request => request.method === 'POST' && /\/v1\/setups\/[^/]+\/evidence$/.test(request.url)).map(request => request.url.split('/').slice(-2)[0]);
+  const kept = new Map([['df.identify', JSON.stringify([{id: 'n1', key: 'k', at: '2026-12-01T10:00:00Z', guess: 'old', photos: [], bound: true}])]]);
+  const P = await helpPage({before: async page => { kept.forEach((value, key) => page.store.set(key, value)); page.session.set('df.current', 'n1'); await tell(page, 'better guess'); }});
+  const held = JSON.parse(P.store.get('df.identify'));
+  check(P.session.get('df.current') === 't1' && joins(P).join() === 't1' && held.find(entry => entry.id === 'n1').guess === 'old',
+        'typed after a reload: a record of its own, joined by the detection, the old one untouched: ' + JSON.stringify([P.session.get('df.current'), joins(P), held.map(entry => [entry.id, entry.guess])]));
+  const R = await helpPage({identify: false});
+  R.rom.mac = FIRST_MAC;
+  await tell(R, 'first board');
+  const own = R.session.get('df.current');
+  await writeFails(R, OTHER);
+  await help(R);
+  check(R.$('ssLive').innerHTML.includes('ssQr'), 'the phone code is there while its board is');
+  await R.unplug();
+  await tell(R, 'next board');
+  const records = JSON.parse(R.store.get('df.identify'));
+  check(records.length === 2 && records[0].guess === 'first board' && records[1].guess === 'next board', 'typed after a board left the port: not into that board’s record: ' + JSON.stringify([own, records.map(entry => entry.guess)]));
+  const Q = await helpPage({});
+  await fpAccept(Q);
+  Q.rom.mac = FIRST_MAC;
+  await fpFinish(Q);   // the glass keeps it, so what comes on the port next starts from nothing
+  const before = (await help(Q)).id;
+  await boardComes(Q, FIRST_MAC);
+  await writeFails(Q, OTHER);
+  const after = await help(Q);
+  check(before === 's1' && after.id === 's1' && !after.opened.length, 'the same board unplugged and back keeps its record: ' + JSON.stringify([before, after]));
+  Q.rom.mac = null;
+  Q.rom.macUnreadable = true;
+  await writeFails(Q, OTHER);
+  const unread = await help(Q);
+  check(unread.id === 's1' && !unread.opened.length, 'and so does one that never left and tells no address: ' + JSON.stringify(unread));
+});
+scenario('Get help gives up a record that is deleted or that the service no longer has (WEB-37)', async function helpGone() {
+  const erased = await helpPage();
+  await judged(erased);
+  erased.store.set('df.identify', '[]');
+  const made = await help(erased);
+  check(made.opened.length === 1 && made.id !== 's1', 'one deleted here is not asked for: ' + JSON.stringify(made));
+  const base = fpSession.service(), P = await helpPage({svc: async (url, init) => (url.includes('/s1/support') ? {status: 404, body: {}} : base(url, init))});
+  await judged(P);
+  const first = await help(P);
+  await writeFails(P, OTHER);
+  const second = await help(P);
+  check(first.opened.length === 1 && !second.opened.length && second.id === first.id, 'one the service lost gives way to one new record, not one per press: ' + JSON.stringify([first, second]));
 });
 
 scenario('a service that is down is said once and never stops the flow', async function fp9() {

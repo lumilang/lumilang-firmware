@@ -25,6 +25,7 @@ module.exports = async function lostCableScenarios({check, scenario, PARTS}) {
       };
       const page = await start({failAt: 1, failError: lostError()}), said = text(page.$('banner').innerHTML);
       check(words.during.test(said) && page.$('writeAgain'), 'mid-write: ' + said);
+      check(page.$('ssHelp').hidden === false && page.$('ssHelp').innerHTML.includes('id="ssLogSave"'), 'and offers help with the complete log (WEB-37)');
       await page.replug();
       Object.assign(page.rom, {failAt: undefined, failError: undefined});
       page.click('writeAgain');
@@ -38,6 +39,7 @@ module.exports = async function lostCableScenarios({check, scenario, PARTS}) {
       const after = text(unnamed.$('banner').innerHTML);
       check(words.wrote.test(after) && !words.denied.test(after), 'a later card on that board does not say nothing was written: ' + after);
       const early = await start({}, true), saidEarly = text(early.$('banner').innerHTML);
+      check(early.$('ssHelp').hidden !== false, 'a write that never began offers none');
       check(early.writes.length === 0 && words.before.test(saidEarly) && !words.partly.test(saidEarly), 'before the write: ' + early.writes.length + ' writes, ' + saidEarly);
     });
   }

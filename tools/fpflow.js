@@ -245,7 +245,7 @@ function makeFingerprint(env) {
   }
   // The session the person opened with what they know (WEB-32) is the one the fingerprint joins, as evidence.
   async function ensureSession(p) {
-    const open = !F.session && !F.starting && env.setup && !env.shareOff() && env.setup.current();   // @req WEB-119 - an unshared search ends deleted, so it joins none
+    const open = !F.session && !F.starting && (F.hardware = env.hardware()) && env.setup && !env.shareOff() && env.setup.joinable(F.hardware);   // @req WEB-119 - an unshared search ends deleted, so it joins none
     if (open) { F.session = {id: open.id, key: open.key, joined: true}; shareChanged(true); }
     if (!F.session) return !!(await (F.starting = F.starting || startSession(p)));
     if (!F.session.joined || F.session.sent) return true;
@@ -929,7 +929,9 @@ function makeFingerprint(env) {
   }
   async function ended() { await endUnshared(); if (F.identify) F.identify.ended = true; renderContribute(); offerHelp(); }
   // @req WEB-37 - Get help once the screen check ends, kept or failed: a support link to post in the Home Assistant community.
-  function offerHelp() { env.finished(!!F.confirm && F.confirm.state === 'kept'); if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
+  function offerHelp() { env.finished(!!F.confirm && F.confirm.state === 'kept'); help(env.boardNow() || confirmed().board); }
+  // Help about the hardware on the port (`board`: what it was written as, null in the detection's own write): the run's session only where the run measured that hardware.
+  function help(board) { if (env.setup && env.setup.offerHelp) env.setup.offerHelp(env.hardware(), board, F.session && identifying() && F.hardware && env.hardware(F.hardware) === env.hardware() ? F.session : null); }
 
   async function screenFailed(text, offerAnyway, verdict) {
     F.t.screen1 = now();
@@ -1135,8 +1137,7 @@ function makeFingerprint(env) {
     const answer = F.pick ? {session: F.pick} : await call('POST', '/v1/setups', {client: payloadClient(), share: !env.shareOff(), claimed_board: job.board}, null, true);   // @req WEB-98
     if (!answer || answer.rejected || !answer.session || !answer.session.id) return false;
     addSession(answer.session, answer.session.key);
-    F.identify = {at: new Date().toISOString()};
-    F.session = {id: answer.session.id, key: answer.session.key};
+    Object.assign(F, {identify: {at: new Date().toISOString()}, session: {id: answer.session.id, key: answer.session.key}, hardware: env.hardware()});
     $('fpDelete').hidden = false;
     return true;
   }
@@ -1171,7 +1172,7 @@ function makeFingerprint(env) {
     if (sessions().some(held => !held.del && temporary(held))) deleteRecords('unshared').then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, glassKept: () => !!F.confirm && F.confirm.state === 'kept', detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onOpen: G.opened, onLine: line => { loopLine(line, G.line(line)); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, help, glassKept: () => !!F.confirm && F.confirm.state === 'kept', detailsReport: extra => runReport({env, choice: F.choice, log: G, loop}, extra), stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), runsCurrentProbe: answer => runsCurrentProbe(answer, env.probeCurrent || []), probeUpdating: answer => t('probe.card.updating', {version: probeVersion(answer, t)}), testPlan, testBoard, shareChanged, forgetPass: () => { F.passedLine = loop.installed = null; }, forgetVerdict: () => forgetVerdict(env, F), glassAsks: () => !!F.confirm && ['waiting', 'asking', 'overdue'].includes(F.confirm.state), passed: (board, line) => !!F.passedLine && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), proven: (board, line) => !!F.passedLine && !F.passedLine.unproven && F.passedLine.board === board && testedAs(F.passedLine.line) === testedAs(line), passedLine: board => (F.passedLine && F.passedLine.board === board ? F.passedLine.line.split(SPACES).filter(word => word && !word.startsWith('borrow=')).join(' ') : null), init, begin, unread: () => !F.raw && !F.halted && F.tried.length > 0, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onOpen: G.opened, onLine: line => { loopLine(line, G.line(line)); }, onHello, unsupported, picked, session: () => { const held = F.session || F.pick; return held && held.key ? {id: held.id, key: held.key} : null; }, adopt: made => { F.pick = made; }, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 const SILICON_TRIES = 3;   // 3 x WAIT.silicon: longer than a USB-Serial-JTAG board takes to come back

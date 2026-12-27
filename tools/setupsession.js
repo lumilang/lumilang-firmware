@@ -19,8 +19,8 @@ function setupStore(env) {
     if (change === null) list.splice(at, 1); else list[at] = Object.assign({}, list[at], change);
     try { env.store.setItem(KEY, JSON.stringify(list)); } catch (e) { /* the service still has it */ }
   }
-  function add(entry) {
-    try { env.store.setItem(KEY, JSON.stringify(read().concat([entry]))); env.session.setItem(CURRENT, entry.id); } catch (e) { /* the list may be full */ }
+  function add(entry, aside) {   // `aside`: held, but not what this tab works on
+    try { env.store.setItem(KEY, JSON.stringify(read().concat([entry]))); if (!aside) env.session.setItem(CURRENT, entry.id); } catch (e) { /* the list may be full */ }
   }
   function current() {
     let id = null;
@@ -100,15 +100,20 @@ function makeSetupSession(env) {
     return S.consent;
   }
 
-  // One session per page view: the first thing the person gives opens it.
-  async function open(first) {
-    const had = store.current();
-    if (had) return had;
+  async function create(first, aside) {
     const answer = await taken('POST', '/v1/setups', setupSessionBody(env, first));
     if (!answer || !answer.session || !answer.session.id) return null;
     const entry = {id: answer.session.id, key: answer.session.key, token: answer.session.delete_token || null,
       at: new Date(env.now()).toISOString(), guess: (first && first.claimed_board) || null, photos: []};
-    store.add(entry);
+    store.add(entry, aside);
+    return {answer, entry};
+  }
+  // One session per page view: the first thing the person gives opens it.
+  async function open(first) {
+    const had = givenTo();
+    if (had) return had;
+    const {answer, entry} = await create(first) || {};
+    if (!entry) return null;
     S.upload = answer.upload || null;
     keepLink();
     if (answer.consent && answer.consent.version) S.consent = {version: answer.consent.version, text: answer.consent.text, notice: answer.consent.notice};
@@ -120,7 +125,7 @@ function makeSetupSession(env) {
   async function addText(fields) {
     const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim()]));
     if (!Object.keys(clean).length) return null;
-    const had = store.current(), entry = await open(clean);
+    const had = givenTo(), entry = await open(clean);
     if (!entry) return null;
     let answer = S.first || {};
     if (had) {
@@ -182,8 +187,45 @@ function makeSetupSession(env) {
   // --- the support link (SRV-42): the code lives only here, beside the key; the service keeps its hash ---------------------------
   const supportOf = entry => entry && entry.support && Date.parse(entry.support.expires) > env.now() ? entry.support : null;
   async function helpView(entry) {
-    const live = supportOf(entry);
-    return taken('GET', at(entry) + '/support' + (live ? '?code=' + encodeURIComponent(live.code) : ''), null, entry.key);
+    const live = supportOf(entry), answer = await call('GET', at(entry) + '/support' + (live ? '?code=' + encodeURIComponent(live.code) : ''), null, entry.key);
+    if (answer && [401, 403, 404, 410].includes(answer.rejected)) gone.add(entry.id);
+    if (answer && answer.rejected) S.said = t('ss.refused', {status: answer.rejected});
+    return answer && !answer.rejected ? answer : null;
+  }
+  // Which hardware a session is about, as the page tells boards apart (`hardware`, WEB-115): never by a board's name, and an address is kept
+  // nowhere. `bound` outlives a reload, the number does not, so a bound session is then nobody's until a board is known again.
+  const about = new Map(), gone = new Set();
+  function bind(id, hardware) { about.set(id, hardware); store.update(id, {bound: true}); }
+  const notedFor = (entry, hardware) => about.has(entry.id) && env.hardware(about.get(entry.id)) === env.hardware(hardware);
+  function isAbout(entry, hardware) {
+    if (!entry.bound && !about.has(entry.id)) bind(entry.id, hardware);
+    return notedFor(entry, hardware);
+  }
+  // The tab's own session, where what is on the port is what it is about; the first board it is used with is that one.
+  function joinable(hardware) {
+    const here = store.current();
+    return here && isAbout(here, hardware) ? here : null;
+  }
+  // The session what the person gives now goes into: the tab's own, unless that is about another board than the one here, about one that has
+  // left the port, or from before a reload; then the tab lets it go, so the next detection joins what was given last.
+  const isElsewhere = entry => !!entry.bound && (env.boardLeft() || !notedFor(entry));
+  function givenTo() {
+    const here = store.current();
+    if (here && isElsewhere(here)) { store.leave(here.id); return null; }
+    return here;
+  }
+  // The session to help with: the run's own, else what the person gave in this tab, else the one help opened before; never a deleted or a lost one.
+  function heldFor(hardware, run) {
+    const whole = entry => entry && entry.key && !entry.del && !gone.has(entry.id);
+    return [run && store.mine(run.id), joinable(hardware), store.read().find(entry => entry.help && notedFor(entry, hardware) && whole(entry))].find(whole) || null;
+  }
+  // A new session for one board's help, beside the tab's own.
+  async function openHelp(hardware, board) {
+    const {entry} = await create(board ? {claimed_board: board} : undefined, true) || {};
+    if (!entry) return null;
+    store.update(entry.id, {help: true});
+    bind(entry.id, hardware);
+    return store.mine(entry.id) || entry;
   }
   async function makeHelp(entry, consent, photos) {
     const answer = await taken('POST', at(entry) + '/support', {consent, photos}, entry.key);
@@ -218,7 +260,7 @@ function makeSetupSession(env) {
   }
 
   const api = {open, addText, addPhotos, newLink, remove, loadConsent, t, state: S, current: store.current, mine: store.mine, read: store.read, update: store.update,
-    supportOf, helpView, makeHelp, helpImages, helpNote, closeHelp, requestSupport, requestStates};
+    supportOf, helpView, joinable, heldFor, isElsewhere, openHelp, isGone: entry => gone.has(entry.id), makeHelp, helpImages, helpNote, closeHelp, requestSupport, requestStates};
   return Object.assign(api, setupForms(env, api));
 }
 
@@ -254,7 +296,7 @@ function setupForms(env, ss) {
     S.redraw = drawLive;
     renderMine();   // a session this call opened belongs in the list at once
     const entry = current(), up = S.upload, photos = (entry && entry.photos) || [];
-    live.innerHTML = (entry && up && up.url ? '<div id="ssQr"><p class="hint">' + tx('ss.qr') + '</p>' + env.qr(up.url, t('ss.qr.label')) +
+    live.innerHTML = (entry && up && up.url && !ss.isElsewhere(entry) ? '<div id="ssQr"><p class="hint">' + tx('ss.qr') + '</p>' + env.qr(up.url, t('ss.qr.label')) +
         '<p class="hint"><code>' + esc(up.url) + '</code> <button class="mini" id="ssLink">' + tx('ss.newlink') + '</button></p></div>' : '') +
       '<p id="ssSaid" class="hint" role="status">' + esc(S.said) + '</p>' +
       (photos.length ? '<div id="ssReceived"><p class="hint">' + tx('ss.received', {n: photos.length}) + '</p>' +
@@ -336,7 +378,7 @@ function setupRequest(environment, session, renderMine) {
     $('ssRequestSend').onclick = async () => {
       const email = String($('ssRequestEmail').value || '').trim();
       $('ssRequestSend').disabled = true;
-      const entry = (probed && probed.key ? probed : session.current()) || await session.open();
+      const entry = (probed && probed.key ? probed : null) || await session.open();
       const answer = entry && await session.requestSupport(entry, email);
       $('ssRequestSaid').textContent = saidOf(answer, email);
       $('ssRequestSend').disabled = !!(answer && answer.request);
@@ -427,7 +469,7 @@ function serialLog(environment, t) {
 }
 // Get help (WEB-37): offered when setup ends and from My setups; nothing is published before the consent box is ticked.
 function setupHelp(environment, session, renderMine) {
-  const $ = environment.$, esc = environment.esc, S = session.state, t = session.t, current = session.current;
+  const $ = environment.$, esc = environment.esc, S = session.state, t = session.t;
   const tx = (key, params) => esc(t(key, params));
   const help = {entry: null, view: null, said: ''}, serial = serialLog(environment, t);
   const said = text => '<h3>' + tx('ss.help.title') + '</h3><p class="hint" role="status">' + esc(text) + '</p>';
@@ -496,18 +538,26 @@ function setupHelp(environment, session, renderMine) {
     if (!help.view) { help.said = S.said; help.view = null; $('ssHelp').innerHTML = said(S.said); return; }
     drawHelp();
   }
-  // When setup ends: a button only; pressed, this tab's session, else one opened then for the board chosen.
-  function offerHelp(board) {
+  // When setup ends or a write fails: a button only; pressed, the session held for this board, else one opened then that names it.
+  function offerHelp(hardware, board, run) {
     const box = $('ssHelp');
     if (!box) return;
+    session.joinable(hardware);   // what the person gave is about this board from now on, pressed or not
     box.hidden = false;
     box.innerHTML = '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.offer') + '</p><p><button class="mini" id="ssHelpStart">' + tx('ss.help.button') + '</button></p>' + serial.html(tx);
     serial.show();
     $('ssHelpStart').onclick = async () => {
-      const entry = current() || await session.open(board ? {claimed_board: board} : undefined);
+      $('ssHelpStart').disabled = true;
+      let held = session.heldFor(hardware, run);
+      while (held) {   // one the service no longer has gives way to the next
+        await showHelp(held);
+        if (!session.isGone(held)) { renderMine(); return; }
+        held = session.heldFor(hardware, run);
+      }
+      const entry = await session.openHelp(hardware, board);
       if (!entry) { box.innerHTML = said(S.said); return; }
       renderMine();
-      showHelp(session.mine(entry.id) || entry);
+      showHelp(entry);
     };
   }
   return {offerHelp, showHelp};
