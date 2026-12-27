@@ -528,6 +528,30 @@ def sdio_pins(board):
     return [pins[line] for line in SDIO_LINES]
 
 
+# @req DEV-70. The one UART co-processor protocol the panel speaks: Seeed's packets, COBS-framed, at this rate (HW-215).
+LINK_FRAMING, LINK_BAUD = "cobs", 115200
+
+
+def coprocessor_link_of(link):
+    """[tx, rx] of a `coprocessor` entry on the panel's COBS UART protocol, else None."""
+    link = link or {}
+    if link.get("transport") != "uart" or (link.get("framing"), link.get("baud")) != (LINK_FRAMING, LINK_BAUD):
+        return None
+    return [link["tx"], link["rx"]] if all(type(link.get(line)) is int for line in ("tx", "rx")) else None
+
+
+def coprocessor_link_pins(board):
+    """A board file's co-processor on a COBS UART as `colink=`'s tx and rx, [] for a board without one; another framing, rate
+    or pin is refused."""
+    link = board.get("coprocessor") or {}
+    if link.get("transport") != "uart":
+        return []
+    pins = coprocessor_link_of(link)
+    if not pins:
+        raise SystemExit(f"{board.get('id')}: a uart coprocessor is {{framing: {LINK_FRAMING}, baud: {LINK_BAUD}, tx, rx}}, each pin a GPIO; got {link!r}")
+    return pins
+
+
 def check_i2c(b):
     """Refuse a board whose buses or parts cannot work: an unknown bus, a clash, a shared pin, too few ports. @req HW-48"""
     who, buses, seen = b["id"], i2c_buses(b), {}
@@ -649,6 +673,44 @@ def battery_fields(board):
     if chemistry not in CHEMISTRIES:
         raise SystemExit(f"{board['id']}: battery.chemistry {chemistry!r} has no curve; known: {', '.join(CHEMISTRIES)}. Fix: use one of them")
     return [adc, round(divider * 100), -1 if enable is None else enable, CHEMISTRIES.index(chemistry)]
+
+
+LIGHT_KINDS = {"phototransistor": 1, "photoresistor": 2}   # @req DEV-69: panel/main/adc_light.h's adc_light_kind_t
+
+
+def light_fields(board):
+    """@req DEV-69. [ADC pin, kind code, load ohms, pull-up ohms, power GPIO, power level] from the `sensors:` entry with an `adc`
+    pin, as the setup line's light= and NVS lt0..lt5 carry them, -1 for what the board lacks; None for a board with none. A
+    phototransistor needs its load, a photoresistor its pull-up; anything else malformed is refused."""
+    found = [entry for entry in board.get("sensors") or [] if isinstance(entry, dict) and "adc" in entry]
+    if not found:
+        return None
+    if len(found) > 1:
+        raise SystemExit(f"{board.get('id')}: {len(found)} sensors name an adc pin; the panel reads one. Fix: keep one")
+    entry, rail = found[0], found[0].get("power") or {}
+    problem = light_problem(entry, rail)
+    if problem:
+        raise SystemExit(f"{board.get('id')}: sensor {entry.get('name')!r} {problem}")
+    ohms = [entry.get(key, -1) for key in ("load_ohms", "pull_up_ohms")]
+    return [entry["adc"], LIGHT_KINDS[entry["kind"]], *ohms, rail.get("gpio", -1), LEVELS.get(rail.get("level"), -1)]
+
+
+def is_gpio(value):
+    return type(value) is int and 0 <= value <= 48
+
+
+def light_problem(entry, rail):
+    """What makes a light sensor entry unreadable, or None. @req DEV-69"""
+    needed = {"phototransistor": "load_ohms", "photoresistor": "pull_up_ohms"}.get(entry.get("kind"))
+    if not needed:
+        return f"has kind {entry.get('kind')!r}; known are {', '.join(LIGHT_KINDS)}. Fix: name the circuit's kind"
+    ohms = [entry.get(key, -1) for key in ("load_ohms", "pull_up_ohms")]
+    if not is_gpio(entry["adc"]) or type(entry.get(needed)) is not int or entry[needed] <= 0 \
+            or not all(type(value) is int and (value > 0 or value == -1) for value in ohms):
+        return f"needs adc a GPIO 0-48, {needed} whole ohms above 0 and any other resistor likewise. Fix: state them"
+    if rail and (not is_gpio(rail.get("gpio")) or rail["gpio"] == entry["adc"] or rail.get("level") not in LEVELS):
+        return f"has power {rail!r}; it is {{gpio: 0-48 not the adc pin, level: high|low}} or absent"
+    return None
 
 
 BATTERY_FACTS = ("charging", "external", "present")   # @req HW-183: bsense='s order

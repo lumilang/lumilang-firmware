@@ -21,6 +21,7 @@ record an API can import. Output is a pure function of the inputs: the same cata
 better-ranked listing of a board takes its id unless the page already offered the board (PUBLISHED_IDS).
 """
 import argparse
+import difflib
 import hashlib
 import json
 import re
@@ -30,6 +31,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boardgen  # noqa: E402
 import derived_cache  # noqa: E402
 
 # libyaml where the wheel has it: the pure-Python parser takes about 3 s over the catalogue, every call.
@@ -66,7 +68,8 @@ SDIO_LINES = ("clk", "cmd", "d0", "d1", "d2", "d3", "reset")
 EXPANDER_ROLES = {"backlight": "backlight", "lcd_rst": "lcd_reset", "touch_rst": "touch_reset", "lcd_init_cs": "lcd_init_cs",
                   "lcd_init_sck": "lcd_init_sck", "lcd_init_mosi": "lcd_init_sda", "lcd_power": "lcd_power", "lcd_en": "lcd_power",
                   "lcd_enable_power": "lcd_power", "lcd_vdd_en": "lcd_power", "disp_en": "lcd_power", "bl_en": "backlight"}
-HELD_ROLES = {"touch_en": 1, "touch_enable": 1}   # @req HW-161: a supply held from start, so an exhold= entry and no eighth expio= role
+# @req HW-161 @req DEV-70: a supply, or a co-processor's reset, held from start, so an exhold= entry and no eighth expio= role
+HELD_ROLES = {"touch_en": 1, "touch_enable": 1, "coprocessor_rst": 1}
 IGNORED_ROLES = ("touch_int",)   # no field: the touch part is polled, a GT911 tried on both addresses; its line stays an input
 SCREEN_ROLE = re.compile(r"^(?:lcd|disp|bl_|backlight|touch)")
 EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset", "cs": "lcd_cs"}   # a display pin role an expander line may carry instead
@@ -373,9 +376,9 @@ def expander_of(entry, classifier):
 
 def screen_expanders(entry):
     """[(expander, {role: its line})] of each expander holding an entry's display or touch lines."""
-    held = [(expander, {role: value for role, value in (expander.get("roles") or {}).items() if SCREEN_ROLE.match(str(role))})
+    held = [(expander, {role: value for role, value in (expander.get("roles") or {}).items() if SCREEN_ROLE.match(str(role)) or role in HELD_ROLES})
             for expander in entry.get("expanders") or []]
-    return [(expander, roles) for expander, roles in held if roles]
+    return [(expander, roles) for expander, roles in held if any(SCREEN_ROLE.match(str(role)) for role in roles)]
 
 
 def role_plan(bus, roles, gpio_init=False):
@@ -497,6 +500,37 @@ def led_beside(entry, used, extra, table):
     return led_of(entry, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
 
 
+def light_of(entry, taken, chip, table, psram_pins_taken):
+    """The entry's light sensor on an ADC pin as {adc, kind, ohms, power} when its kind and the resistor that kind needs are stated
+    (DEV-69), its supply from a `power_enable` that powers `light`; None when absent, unstated or on a pin another role holds."""
+    sensor = next((item for item in entry.get("sensors") or [] if isinstance(item, dict) and item.get("name") == "light"), None) or {}
+    needed = {"phototransistor": "load_ohms", "photoresistor": "pull_up_ohms"}.get(sensor.get("kind"))
+    pin = whole_pin(sensor.get("pin"))
+    if not needed or pin is None or pin > 48 or type(sensor.get(needed)) is not int or pin in taken:
+        return None
+    supply = light_supply(entry)
+    used = [("light", pin)] + ([("light power", supply["pin"])] if supply else [])
+    if pin_use_problem(used, chip, table, psram_pins_taken):
+        return None
+    return {"adc": pin, "kind": sensor["kind"], "load_ohms": sensor.get("load_ohms"), "pull_up_ohms": sensor.get("pull_up_ohms"),
+            "power": {"gpio": supply["pin"], "level": supply["level"]} if supply else None}
+
+
+def light_supply(entry):
+    """The `power_enable` on a chip GPIO, with a level, that powers `light`, or None. @req DEV-69"""
+    return next((item for item in entry.get("power_enable") or [] if "light" in str(item.get("powers") or "").split(",")
+                 and whole_pin(item.get("pin")) in range(49) and item.get("level") in ("high", "low") and "expander" not in item), None)
+
+
+def light_beside(entry, used, extra, table):
+    """light_of() beside the pins the display, touch, supplies, init lines, coprocessor, LED and relays hold. @req DEV-69"""
+    taken = {pin for _, pin in used} | set(extra["scan"].get("init_spi") or []) | set((extra["led"] or {}).get("pins") or [])
+    taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()} | {relay["gpio"] for relay in extra["relays"]}
+    taken |= {gpio for gpio, _ in extra["supplies"] if not any(item.get("pin") == gpio and "light" in str(item.get("powers") or "").split(",")
+                                                                for item in entry.get("power_enable") or [])}
+    return light_of(entry, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
+
+
 def relay_of(part, taken, chip, table, psram_pins_taken):
     """The part as a relay {gpio, active} when it is named relayN, states a GPIO 0-48 and a level, and nothing else holds the pin."""
     pin = whole_pin(part.get("pin"))
@@ -550,8 +584,12 @@ def clock_of(entry, touch):
 
 
 def coprocessor_of(entry):
-    """{line: gpio} and the chip of a P4 entry whose coprocessor's seven SDIO lines are all stated, else None."""
+    """{line: gpio} and the chip of a P4 entry whose coprocessor's seven SDIO lines are all stated, or of any entry whose
+    co-processor speaks the panel's COBS UART protocol on two stated GPIOs (DEV-70), else None."""
     stated = entry.get("coprocessor") or {}
+    if stated.get("transport") == "uart":
+        pins = boardgen.coprocessor_link_of(stated)
+        return {"chip": plain(stated.get("chip") or "unnamed"), "transport": "uart", "pins": dict(zip(("tx", "rx"), pins))} if pins else None
     pins = {line: stated.get(line) for line in SDIO_LINES}
     if entry.get("mcu") != "ESP32-P4" or not all(whole_pin(pin) is not None for pin in pins.values()):
         return None
@@ -625,6 +663,7 @@ def candidate(entry, table, support, taken):
     extra["led"] = led_beside(entry, pins_in_use(shown, data, touch), extra, table)
     extra["relays"] = relays_beside(entry, pins_in_use(shown, data, touch), extra, table)
     extra["clock"] = clock_of(entry, touch)
+    extra["light"] = light_beside(entry, pins_in_use(shown, data, touch), extra, table)
     return build_record(entry, shown, data, touch, touch_note, taken) | extra, None
 
 
@@ -783,6 +822,27 @@ def find_twin(record, offered):
     return named
 
 
+def same_model(record, twin):
+    """The two listings' names share a model number of at least eight characters (`2432s028r` in `cyd_2432s028r`)."""
+    pairs = ((mine, theirs) for mine in name_key(record) for theirs in name_key(twin))
+    return any(len(match) >= 8 and re.search(r"\d", match) for match in (longest_common(mine, theirs) for mine, theirs in pairs))
+
+
+def longest_common(first, second):
+    found = difflib.SequenceMatcher(None, first, second, autojunk=False).find_longest_match(0, len(first), 0, len(second))
+    return first[found.a:found.a + found.size]
+
+
+def light_for_twin(record, twin):
+    """A listing's light sensor for the twin it merges into when both name the same model and the twin's display and touch leave
+    its pins free; a library setup shared by several boards does not take one board's sensor. @req DEV-69"""
+    light = record.get("light")
+    held = {pin for pin in twin["pins"].values() if isinstance(pin, int) and pin >= 0}
+    if not light or light["adc"] in held or (light["power"] or {}).get("gpio") in held or not same_model(record, twin):
+        return None
+    return light
+
+
 def refusal(record, offered, hand):
     """Why a record that lists no offered board is still not offered, or None."""
     if record["id"] in hand:
@@ -808,6 +868,7 @@ def merge_duplicates(kept, hand, published=frozenset()):
         why = None if twin else refusal(record, offered, hand)
         if twin:
             twin["facts"] = {**record["facts"], **twin["facts"]}   # a fact only the twin's listing states
+            twin["light"] = twin.get("light") or light_for_twin(record, twin)
             twin.setdefault("also_listed_as", []).append(record["catalogue_id"])
             twin["sources"] = twin["sources"] + [url for url in record["sources"] if url not in twin["sources"]]
         elif why:
@@ -972,6 +1033,15 @@ def battery_lines(record):
         if sensed else []
 
 
+def light_lines(record):
+    light = record.get("light")
+    if not light:
+        return []
+    facts = [f"name: light, kind: {light['kind']}, adc: {light['adc']}"] + [f"{key}: {light[key]}" for key in ("load_ohms", "pull_up_ohms") if light[key]]
+    facts += [f"power: {{gpio: {light['power']['gpio']}, level: {light['power']['level']}}}"] if light["power"] else []
+    return ["", "sensors:   # @req DEV-69", f"  - {{{', '.join(facts)}}}"]
+
+
 def expander_lines(record):
     """The io_expander (HW-67) on the touch pair, else on a `buses:` entry of its own (HW-48)."""
     expander, touch = record["expander"], record["touch"] or {}
@@ -996,6 +1066,9 @@ def coprocessor_lines(record):
     coprocessor = record["coprocessor"]
     if not coprocessor:
         return []
+    if coprocessor.get("transport") == "uart":   # @req DEV-70
+        return ["", "coprocessor:", f"  chip: {coprocessor['chip']}", "  transport: uart", f"  framing: {boardgen.LINK_FRAMING}",
+                f"  baud: {boardgen.LINK_BAUD}"] + [f"  {line}: {pin}" for line, pin in coprocessor["pins"].items()]
     return ["", "coprocessor:", f"  chip: {coprocessor['chip']}", "  transport: sdio", "  pins:"] + [
         f"    {line}: {pin}" for line, pin in coprocessor["pins"].items()]
 
@@ -1026,7 +1099,7 @@ def render(record):
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
     return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record) + relay_lines(record)
-                     + battery_lines(record) + expander_lines(record) + coprocessor_lines(record) + clock_lines(record) + [""])
+                     + battery_lines(record) + light_lines(record) + expander_lines(record) + coprocessor_lines(record) + clock_lines(record) + [""])
 
 
 def catalogue(support=None, root=ROOT):

@@ -32,6 +32,8 @@
 #include "i2c_part.h"
 #include "sensor_attach.h"
 #include "clock_chip.h"
+#include "adc_light.h"
+#include "coprocessor_readings.h"
 #include "panel_ports.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
@@ -1324,6 +1326,13 @@ static void apply_board_holds(const panel_config_t *config)
 #endif
 #if CONFIG_PANEL_SENSOR_PRESENCE
     presence_sensor_open(config);   /* @req DEV-71 */
+#endif
+#if CONFIG_PANEL_SENSOR_ADC_LIGHT
+    _Static_assert(sizeof config->light_sensor / sizeof config->light_sensor[0] == ADC_LIGHT_FIELDS, "light= fills adc_light.h's fields");
+    adc_light_start(config->light_sensor, config->power_enable);   /* @req DEV-69 */
+#endif
+#if CONFIG_BOARD_IO_COPROCESSOR_LINK
+    coprocessor_readings_start(config->coprocessor_uart);   /* @req DEV-70 */
 #endif
     panel_ports_start(config->id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }

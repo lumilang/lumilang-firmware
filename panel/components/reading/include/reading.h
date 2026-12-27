@@ -37,8 +37,8 @@ typedef struct reading {
     volatile bool held;
 } reading_t;
 
-/* The first free source of `kind`, made when every one is held; NULL past READING_SOURCES or without memory. Boot, setup or UI task. A board without a
- * sensor holds a pointer. */
+/* The first free source of `kind`, made when every one is held; NULL past READING_SOURCES or without memory. Any task. A board
+ * without a sensor holds a pointer. */
 reading_t *reading_claim(const reading_kind_t *kind);
 /* Any task; NULL, a claim that failed, is ignored. */
 void reading_store(reading_t *reading, int32_t value);

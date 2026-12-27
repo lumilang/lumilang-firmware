@@ -28,7 +28,6 @@ import boardgen  # noqa: E402
 ROOT = boardgen.ROOT
 sys.path.insert(0, str(ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "python"))
 import board_setup  # noqa: E402
-import setupfields  # noqa: E402
 
 NVS_SIZE = "0x6000"   # panel/partitions.csv
 LINE_BUS = {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb", "mipi_dsi": "dsi", "qspi": "qspi"}
@@ -145,8 +144,8 @@ def board_fields(board):
     """What the board file states beyond the panel: keys, the coprocessor, the cell, power enables and an e-paper variant."""
     variant = boardgen.variant_of(board.get("panel") or {})   # @req HW-46: the tri-colour variant EPDVARIANT may select
     keys = [max(-1, key) for key in boardgen.key_gpios(board)]   # @req HW-42: role-set order
-    return {"keys": keys or None, "sdio": boardgen.sdio_pins(board) or None, "batt": boardgen.battery_fields(board),   # @req HW-88 @req HW-132
-            "bsense": boardgen.battery_sense_text(board) or None,   # @req HW-183
+    return {"keys": keys or None, "sdio": boardgen.sdio_pins(board) or None, "colink": boardgen.coprocessor_link_pins(board) or None, "batt": boardgen.battery_fields(board),   # @req HW-88 @req HW-132
+            "bsense": boardgen.battery_sense_text(board) or None, "light": boardgen.light_fields(board),   # @req HW-183 @req DEV-69
             "pwr": boardgen.power_enable_text(board) or None, "out": boardgen.outputs_text(board) or None, "wake": boardgen.wake_text(board) or None, "part": boardgen.parts_text(board) or None, "epdopt": variant or None, "epd": "proven" if variant else None}
 
 
@@ -208,7 +207,7 @@ def line_rows(line):
     if not parsed["ok"]:
         raise SystemExit(f"the setup line is refused: {', '.join(parsed['errors'])}")
     fields = parsed["fields"]
-    return [each for row in setupfields.served(board_setup.SCHEMA)["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt"))
+    return [each for row in board_setup.SCHEMA["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt"))
             and (fields.get(row["key"]) or row["key"] not in STATED_ONLY) for each in field_rows(row, fields)]
 
 

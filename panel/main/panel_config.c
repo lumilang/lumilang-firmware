@@ -59,6 +59,8 @@ static void blank(panel_config_t *c)
     memset(c->expander_bus, -1, sizeof c->expander_bus);
     memset(c->expander_pins, -1, sizeof c->expander_pins);
     memset(c->coprocessor_pins, -1, sizeof c->coprocessor_pins);   /* @req HW-88 */
+    memset(c->light_sensor, -1, sizeof c->light_sensor);   /* @req DEV-69 */
+    memset(c->coprocessor_uart, -1, sizeof c->coprocessor_uart);   /* @req DEV-70 */
     c->battery[0] = c->battery[2] = -1;   /* @req HW-132: no ADC pin, no enable pin; divider 0 and chemistry 0 (lipo) */
     c->madctl = -1;   /* @req HW-70 */
 }
@@ -642,6 +644,8 @@ static const field_t FIELDS[] = {
     /* @req HW-83 @req HW-172 @req HW-173 */
     ROW_TEXT("pwr", power_enable), ROW_TEXT("out", outputs), ROW_TEXT("wake", wake), ROW_TEXT("part", parts),
     ROW_TEXT("bsense", battery_sense),                                                /* @req HW-183 */
+    ROW_LIST("lt", light_sensor, NONE),                                               /* @req DEV-69 */
+    ROW_LIST("colink", coprocessor_uart, NONE),                                       /* @req DEV-70 */
     ROW_TEXT("src", src),                                                             /* @req DEV-28 */
     ROW_FLAG("tswap_xy", touch_swap_axes), ROW_FLAG("tmirror_x", touch_mirror_x), ROW_FLAG("tmirror_y", touch_mirror_y),   /* @req HW-191 */
 };

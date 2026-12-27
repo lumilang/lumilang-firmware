@@ -54,8 +54,12 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
     for (int line = 0; line < 7; line++) {
         own(&m, c->coprocessor_pins[line]);   /* @req HW-88 */
     }
+    own(&m, c->coprocessor_uart[0]);   /* @req DEV-70 */
+    own(&m, c->coprocessor_uart[1]);
     own(&m, c->battery[0]);   /* @req HW-132: the divider's ADC pin and its switch are not for probing */
     own(&m, c->battery[2]);
+    own(&m, c->light_sensor[0]);   /* @req DEV-69: the light sensor's ADC pin and its power pin */
+    own(&m, c->light_sensor[4]);
     for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
         if (!strcmp(h->board, c->id)) {
             own(&m, h->gpio);

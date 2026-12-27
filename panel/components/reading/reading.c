@@ -28,29 +28,38 @@ static const char SUFFIX[READING_SOURCES][3] = {"", "_2", "_3", "_4"};
 
 static reading_t *s_readings;
 
+/* @req DEV-70: a source is taken by compare-and-swap, so a plugin, a part driver and a co-processor's reader task may claim at once. */
 reading_t *reading_claim(const reading_kind_t *kind)
 {
-    uint8_t source = 0;
-    reading_t **link = &s_readings;
-    for (; *link; link = &(*link)->next) {
-        if ((*link)->kind == kind) {
-            if (!(*link)->held) {
-                break;
-            }
-            if (++source == READING_SOURCES) {
+    reading_t *made = NULL;
+    for (;;) {
+        uint8_t source = 0;
+        reading_t **link = &s_readings, *reading;
+        while ((reading = __atomic_load_n(link, __ATOMIC_ACQUIRE)) && (reading->kind != kind || reading->held)) {
+            if (reading->kind == kind && ++source == READING_SOURCES) {
+                free(made);
                 return NULL;
+            }
+            link = &reading->next;
+        }
+        bool expected = false;
+        if (reading && __atomic_compare_exchange_n(&reading->held, &expected, true, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            free(made);
+            reading->source = source;
+            reading->value = READING_NONE;
+            return reading;
+        }
+        if (!reading) {
+            if (!made && !(made = calloc(1, sizeof *made))) {
+                return NULL;
+            }
+            *made = (reading_t) {.kind = kind, .value = READING_NONE, .source = source, .held = true};
+            reading_t *empty = NULL;   /* linked last: a reader sees it whole */
+            if (__atomic_compare_exchange_n(link, &empty, made, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+                return made;
             }
         }
     }
-    reading_t *reading = *link ? *link : calloc(1, sizeof *reading);
-    if (reading) {
-        reading->kind = kind;
-        reading->value = READING_NONE;
-        reading->source = source;
-        reading->held = true;
-        __atomic_store_n(link, reading, __ATOMIC_RELEASE);   /* linked last: a reader sees it whole */
-    }
-    return reading;
 }
 
 void reading_store(reading_t *reading, int32_t value)

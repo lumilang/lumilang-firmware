@@ -131,6 +131,11 @@ config PANEL_CLOCK_CHIP
 	bool "Set the clock from a PCF8563 or PCF85063A at boot and keep it set"
 	default y
 
+# @req DEV-69 A light sensor on an ADC pin (`light=`), switched like the AHT20.
+config PANEL_SENSOR_ADC_LIGHT
+	bool "Read a light sensor on an ADC pin"
+	default y
+
 # @req DEV-51 On in every image: the VEML7700 is an add-on a setup line attaches to any board's touch pair.
 config PANEL_SENSOR_VEML7700
 	bool "Read a VEML7700 light sensor"

@@ -843,6 +843,8 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     out[count++] = config->expander_bus[0];   /* @req HW-67 */
     out[count++] = config->expander_bus[1];
     for (int line = 0; line < 7; line++) out[count++] = config->coprocessor_pins[line];   /* @req HW-88 */
+    out[count++] = config->coprocessor_uart[0];   /* @req DEV-70 */
+    out[count++] = config->coprocessor_uart[1];
     board_io_part_t parts[BOARD_IO_PART_MAX];   /* @req HW-172: a part's own bus pair and rail, -1s for none */
     int part_count = board_io_part_parse(config->parts, parts);
     for (int part = 0; part < part_count; part++) {
@@ -860,13 +862,16 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (40 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 2)   /* the outputs' pins: three of the LED, one a relay; the cell's two */
+#define PINS_MAX (42 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
 
-/* @req HW-132. The cell's ADC and enable pins appended at `count`: they may share a rail, so only the reserved and strap scan reads them. */
-static int cell_pins_add(const panel_config_t *config, int *out, int count)
+/* @req HW-132 @req DEV-69. The ADC and power pins of the cell and of the light sensor appended at `count`: they may share a rail, so
+ * only the reserved and strap scan reads them. */
+static int adc_pins_add(const panel_config_t *config, int *out, int count)
 {
     out[count++] = config->battery[0];
     out[count++] = config->battery[2];
+    out[count++] = config->light_sensor[0];   /* its ADC pin and its power pin, as panel_fp.c owns them */
+    out[count++] = config->light_sensor[4];
     return count;
 }
 
@@ -912,8 +917,8 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
     if (power_refused(pin, power_at, count) || outputs_refused(pin, outputs_at, power_at)) {
         return true;
     }
-    count = cell_pins_add(c, pin, count);
-    m = was ? cell_pins_add(was, old, m) : 0;
+    count = adc_pins_add(c, pin, count);
+    m = was ? adc_pins_add(was, old, m) : 0;
     for (int at = 0; at < count; at++) {
         if (pin[at] < 0) {
             continue;

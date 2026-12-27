@@ -15,14 +15,12 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "setup_fields.json"
 OUT = ROOT / "panel" / "main" / "setup_fields.inc"
 SLOTS_OUT = ROOT / "components" / "board_io" / "include" / "board_io_backlight_slot.h"
-ANNOUNCE = ROOT / "panel" / "main" / "ctrl_channel.c"   # its `unserved` list names the capabilities the panel has no handler for
 SIZED_KINDS = {"path", "shape", "epd", "pixel_by", "copy", "holds", "power", "outputs", "wake", "parts", "sense"}  # words kept as text in a char array
 COUNTED_KINDS = {"list", "fit", "rgb"}
 EXPECTABLE_KINDS = {"int", "list"}  # what panel_setup.c can tell present from absent
@@ -141,16 +139,10 @@ def schema() -> dict:
     return json.loads(SCHEMA.read_text())
 
 
-def served(doc: dict) -> dict:
-    """The schema without the fields whose capability the panel lists as `unserved`: it refuses such a key as unknown."""
-    unserved = set(re.findall(r'"(\w+)"', re.search(r"unserved\[\] = \{([^}]*)\}", ANNOUNCE.read_text())[1]))
-    return {**doc, "fields": [field for field in doc["fields"] if field["cap"] not in unserved]}
-
-
 def outputs(doc: dict | None = None) -> dict[Path, str]:
     """The panel's field table and the backlight slot header, from the schema."""
     doc = doc or schema()
-    return {OUT: render(served(doc)), SLOTS_OUT: render_slots(doc)}
+    return {OUT: render(doc), SLOTS_OUT: render_slots(doc)}
 
 
 def main() -> int:

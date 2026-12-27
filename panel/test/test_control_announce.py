@@ -27,14 +27,13 @@ import harness  # noqa: E402  - for CC only
 
 CUT = re.compile(r"__attribute__\(\(weak\)\) int panel_ports_count.*?const char \*ctrl_caps\(void\)\n\{.*?\n\}\n", re.S)
 CAPS_HEADER = ROOT / "lumilang" / "engine" / "lumilang_caps.h"
-UNSERVED = re.findall(r'"([a-z0-9_]+)"', re.search(r"unserved\[\] = \{([^}]*)\}", (ROOT / "panel" / "main" / "ctrl_channel.c").read_text())[1])
 
 
 def lists():
     """The LumiLang lists the images carry, and one past the longest, as arrays of names."""
     built = [json.loads(match.group(1).encode().decode("unicode_escape")) for match in
              re.finditer(r'#define LUMILANG_CAPS\w* "(.*)"', CAPS_HEADER.read_text())]
-    return [[], ["drag"], [UNSERVED[0]], ["drag", UNSERVED[0]], *built, built[-1] + ["z" * 40]]
+    return [[], ["drag"], *built, built[-1] + ["z" * 40]]
 
 
 def misses(scratch, ble, python, bundle):
@@ -50,7 +49,7 @@ def misses(scratch, ble, python, bundle):
         for ports, extra in (("iu", ["i2c", "uart"]), ("i", ["i2c"]), ("u", ["uart"]), ("", [])):
             sent = json.dumps(names, separators=(",", ":"))
             got = subprocess.run([str(binary), sent, ports], capture_output=True, text=True, check=True).stdout.strip()
-            if json.loads(got) != [name for name in names if name not in UNSERVED] + extra + ble + bundle + network:
+            if json.loads(got) != names + extra + ble + bundle + network:
                 fails += 1
                 print(f"FAIL {len(sent)} B list, ports '{ports}', ble {bool(ble)}, python {python}, bundle {bool(bundle)}: "
                       f"announce {len(got)} B is {got[-60:]}")

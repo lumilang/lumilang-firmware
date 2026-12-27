@@ -428,6 +428,8 @@ def check_parts_text():
     check_firmware_only_parts()
     check_shift_register_images()
     check_epd_power_parts()
+    check_light_fields()
+    check_coprocessor_link_line()
 
 
 def driver_image_faults(boards, fragment_lines, states, part, flag):
@@ -781,6 +783,41 @@ def check_it8951_images():
               f"{path.name}: names {controller}, but no image sets CONFIG_BOARD_IO_DRIVER_IT8951=y")
     check("# CONFIG_BOARD_IO_DRIVER_IT8951 is not set" in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines(),
           "panel/sdkconfig.defaults must leave the IT8951 row out of images whose class carries no such board")
+
+
+def check_light_fields():
+    """A light sensor on an ADC pin reaches light= and the NVS fields with its circuit, and boardgen refuses one it cannot read. @req DEV-69"""
+    divider = {"name": "light", "kind": "photoresistor", "adc": 34, "load_ohms": 1000000, "pull_up_ohms": 1000000}
+    board = {"id": "x", "sensors": [divider]}
+    check(boardgen.light_fields(board) == [34, 2, 1000000, 1000000, -1, -1], f"a divider's fields, got {boardgen.light_fields(board)}")
+    switched = {"id": "x", "sensors": [{"name": "light", "kind": "phototransistor", "adc": 3, "load_ohms": 10000, "power": {"gpio": 21, "level": "low"}}]}
+    check(boardgen.light_fields(switched) == [3, 1, 10000, -1, 21, 0], f"a switched sensor's fields, got {boardgen.light_fields(switched)}")
+    check(boardnvs.board_fields(board)["light"] == [34, 2, 1000000, 1000000, -1, -1], "boardnvs: the light sensor should reach the NVS fields")
+    check(boardgen.light_fields({"id": "x", "sensors": [{"name": "climate", "driver": "aht20"}]}) is None, "a board without an adc sensor has none")
+    for change in ({"kind": "ldr"}, {"pull_up_ohms": None}, {"adc": 49}, {"load_ohms": 0}, {"power": {"gpio": 34, "level": "high"}}):
+        broken = {"id": "x", "sensors": [{**divider, **change}]}
+        try:
+            boardgen.light_fields(broken)
+            check(False, f"light_fields should refuse {change}")
+        except SystemExit:
+            pass
+
+
+def check_coprocessor_link_line():
+    """A board file's COBS UART co-processor reaches the NVS fields and the page's line as colink=tx,rx, and another framing or
+    rate is refused. @req DEV-70"""
+    import mksite
+    link = {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20}
+    check(boardnvs.board_fields({"id": "x", "coprocessor": link})["colink"] == [19, 20], "boardnvs: a uart co-processor's tx and rx should reach colink")
+    check(boardnvs.board_fields({"id": "x"})["colink"] is None, "boardnvs: a board without a co-processor states no colink")
+    check(mksite.coprocessor_setup({"id": "x", "coprocessor": link}) == ["colink=19,20"], "mksite: the page's line should carry colink=19,20")
+    check(mksite.coprocessor_setup({"id": "x", "coprocessor": {**link, "baud": 9600}}) == [], "mksite: another rate puts no colink on the line")
+    for wrong in ({"baud": 9600}, {"framing": "slip"}, {"rx": None}):
+        try:
+            boardgen.coprocessor_link_pins({"id": "x", "coprocessor": {**link, **wrong}})
+            check(False, f"boardgen: a uart co-processor with {wrong} should be refused")
+        except SystemExit:
+            pass
 
 
 def check_backlight_pwm():
@@ -1669,6 +1706,18 @@ def board_file_ids():
     return [yaml.safe_load(each.read_text())["id"] for each in sorted((ROOT / "boards").glob("*.yml")) if (yaml.safe_load(each.read_text()) or {}).get("id")]
 
 
+def check_wiring_tables_name_known_boards():
+    """Every board id that keys a wiring table names a board file, so a rename cannot drop a board's audio or SD wiring."""
+    known = set(board_file_ids()) | {yaml.safe_load(each.read_text())["id"] for each in (ROOT / "boards/reference/boards").glob("*.yaml")}
+    for table, start in (("components/board_audio/board_audio_config.c", "} BOARDS[] = {"), ("components/board_io/board_io_storage_line.c", "BOARDS[] = {")):
+        text = (ROOT / table).read_text()
+        body = text[text.index(start):text.index("\n};", text.index(start))]
+        board_ids = re.findall(r'^\s*\{\s*"([^"]+)"', body, re.M)
+        check(len(board_ids) > 0, f"{table} has board rows")
+        for board_id in board_ids:
+            check(board_id in known, f"{table}: board id {board_id} names a board file")
+
+
 def main():
     check_board_declarations()
     check_nvs_from_schema()
@@ -1680,6 +1729,7 @@ def main():
     check_board_bundle()
     check_wake()
     check_board_code()
+    check_wiring_tables_name_known_boards()
     if fails:
         print(f"{len(fails)} problem(s):")
         for f in fails:

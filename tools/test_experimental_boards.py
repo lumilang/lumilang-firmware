@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-@req HW-74 @req HW-155 @req HW-161 @req HW-67
+@req HW-74 @req HW-155 @req HW-161 @req HW-67 @req DEV-69
 
 tools/experimental_boards.py: the board files it generates are a pure function of the catalogue, the same physical board is one
 file from the best source, a hand-written file is never replaced, and every file gives a setup line the page can send.
@@ -164,6 +164,40 @@ def test_a_charger_status_pin_reaches_the_battery_sense_field():
     check("no pin, no bsense", "bsense=" not in line_of(offered["plain"]), line_of(offered["plain"]))
 
 
+def test_a_light_sensor_with_its_circuit_reaches_the_line():
+    """DEV-69: a cited light sensor reaches `light=` with its kind, resistors and the supply that powers it; one without its
+    kind or resistor, or on a pin the display holds, stays off the line."""
+    divider = {"name": "light", "kind": "photoresistor", "pin": 34, "load_ohms": 1000000, "pull_up_ohms": 1000000}
+    switched = {"name": "light", "kind": "phototransistor", "pin": 3, "load_ohms": 10000}
+    supply = [{"name": "SENSOR_POWER", "pin": 21, "level": "low", "powers": "led,light"}]
+    cases = {"divider": [divider], "switched": [switched], "kindless": [{"name": "light", "pin": 34, "load_ohms": 10000}],
+             "loadless": [{"name": "light", "kind": "phototransistor", "pin": 34}], "on_dc": [{**divider, "pin": 9}]}
+    lines = {}
+    for ident, sensors in cases.items():   # one tree each: the same pin map would be one board
+        offered, why = planned([entry(ident, f"https://example.org/{ident}", sensors=sensors, **({"power_enable": supply} if ident == "switched" else {}))])
+        lines[ident] = line_of(offered[ident]) if ident in offered else str(why)
+    check("a divider reaches the line with both resistors", lines["divider"].endswith(" light=34,2,1000000,1000000,-1,-1"), lines["divider"])
+    check("a switched sensor carries its supply", lines["switched"].endswith(" light=3,1,10000,-1,21,0"), lines["switched"])
+    check("without its kind, its resistor or a free pin a sensor stays off the line",
+          not any("light=" in lines[ident] for ident in ("kindless", "loadless", "on_dc")), lines)
+
+
+def test_the_light_driver_is_on_exactly_where_a_board_carries_one():
+    """DEV-69: CONFIG_PANEL_SENSOR_ADC_LIGHT is on in an image class only when a hand-written or experimental board of it carries `light=`."""
+    import test_boards
+    import boardgen
+    import yaml
+    offered, _ = generator.plan(SUPPORT, ROOT)
+    needed = {generator.image_class_of(record) for record in offered.values() if record.get("light")}
+    needed |= {board["mcu"]["image_class"] for board in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml")))
+               if not boardgen.is_inert(board) and boardgen.light_fields(board)}
+    check("the Sunton 2.8 inch board carries its photoresistor, also where another listing of it is kept",
+          any(record.get("light") and "esp32_2432s028r" in [record["catalogue_id"], *record.get("also_listed_as", [])] for record in offered.values()))
+    for image in test_boards.json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]:
+        on = test_boards.class_switch(image, "CONFIG_PANEL_SENSOR_ADC_LIGHT")
+        check(f"image class {image}: the light driver is {'on' if image in needed else 'off'}", on == (image in needed), sorted(needed))
+
+
 RGB_TIMING = {"pclk_hz": 16000000, "hsync_pulse_width": 4, "hsync_back_porch": 8, "hsync_front_porch": 8, "vsync_pulse_width": 4,
               "vsync_back_porch": 8, "vsync_front_porch": 8, "hsync_idle_low": True, "vsync_idle_low": False, "pclk_active_neg": True}
 RGB_PINS = {"de": 40, "vsync": 41, "hsync": 39, "pclk": 42, "backlight": 2, "data": [1, *range(3, 18)]}   # R0-R4 1, 3-6; G0-G5 7-12; B0-B4 13-17
@@ -277,6 +311,22 @@ def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
           and " expio=-1,-1,-1,1,-1,-1,-1 " in lines("rgb_interrupt_apart"), (why, lines("reset_on_interrupt"), lines("rgb_interrupt_apart")))
     check("an RGB lcd_cs without the init bus has no field", "lcd_cs" in why.get("cs_without_init", ""), why)
     check("lcd_cs beside the init clock and data is the init chip select", " expio=-1,-1,-1,-1,1,2,3 " in lines("init_cs"), lines("init_cs"))
+
+
+def test_a_uart_coprocessor_reaches_the_line_and_its_reset_is_held():
+    """DEV-70: a COBS UART co-processor's tx and rx travel as colink=, the expander line holding it in reset is held high, another
+    rate adds nothing, and an expander holding only that line is not the screen's."""
+    link = {"chip": "RP2040", "transport": "uart", "framing": "cobs", "baud": 115200, "tx": 19, "rx": 20}
+    bus = [{"name": "touch_bus", "sda": 8, "scl": 7}]
+    held = {"chip": "PCA9554", "bus": "touch_bus", "addr": "0x20", "roles": {"lcd_rst": {"pin": 1}, "coprocessor_rst": {"pin": 4}}}
+    pins = {"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "backlight": 7}
+    offered, why = planned([entry("linked", "https://example.org/a", pins=pins, coprocessor=link, i2c=bus, expanders=[held]),
+                            entry("other_rate", "https://example.org/b", coprocessor={**link, "baud": 9600}),
+                            entry("reset_only", "https://example.org/c", pins={**pins, "rst": 8, "backlight": 6}, i2c=bus, expanders=[{**held, "roles": {"coprocessor_rst": {"pin": 4}}}])])
+    line = line_of(offered["linked"]) if "linked" in offered else f"(refused: {why.get('linked')})"
+    check("the link's pins and the held reset reach the line", "colink=19,20" in line.split() and "exhold=0x20:4:1" in line, line)
+    check("another rate adds no colink", "other_rate" in offered and "colink" not in line_of(offered["other_rate"]), why)
+    check("an expander holding only the reset is not the screen's", "reset_only" in offered and " exp=" not in line_of(offered["reset_only"]), why)
 
 
 def test_a_revision_three_chip_takes_the_rev3_class():
@@ -498,13 +548,15 @@ def main():
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
                test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_held_level_role_is_a_hold_and_moves_nothing_else,
-                 test_a_revision_three_chip_takes_the_rev3_class,
+               test_a_uart_coprocessor_reaches_the_line_and_its_reset_is_held,
+               test_a_revision_three_chip_takes_the_rev3_class,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
                test_a_charger_status_pin_reaches_the_battery_sense_field,
+               test_a_light_sensor_with_its_circuit_reaches_the_line, test_the_light_driver_is_on_exactly_where_a_board_carries_one,
                test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
                test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
