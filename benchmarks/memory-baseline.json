@@ -77,13 +77,7 @@
   "thermostat/320x240/pool_high_water": 8704,
   "thermostat/480x320/heap_live": 2459,
   "thermostat/480x320/heap_peak": 3550,
-  "thermostat/480x320/pool_high_water": 8704,
-  "wohnzimmer_iso~fixture/320x240/heap_live": 20780,
-  "wohnzimmer_iso~fixture/320x240/heap_peak": 23700,
-  "wohnzimmer_iso~fixture/320x240/pool_high_water": 10692,
-  "wohnzimmer_iso~fixture/480x320/heap_live": 20780,
-  "wohnzimmer_iso~fixture/480x320/heap_peak": 23700,
-  "wohnzimmer_iso~fixture/480x320/pool_high_water": 10692
+  "thermostat/480x320/pool_high_water": 8704
  },
  "measured_at": "6eacd6026317",
  "tolerance": {

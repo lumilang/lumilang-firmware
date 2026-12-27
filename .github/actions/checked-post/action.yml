@@ -32,7 +32,7 @@ runs:
         echo "exit_code=$code" >> "$GITHUB_OUTPUT"
     # A push to main carries no PR to comment on, and a fork PR never gets a write-scoped token.
     - name: List the findings in the pull request's one comment
-      if: github.event_name == 'pull_request'
+      if: github.event_name == 'pull_request' && hashFiles('tools/findingscomment.py') != ''   # the poster is not part of every copy of this repository
       continue-on-error: true
       shell: bash
       env:

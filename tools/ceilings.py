@@ -238,6 +238,8 @@ def command_check(arguments):
     if caps["set"]["id"] != set_id():
         print(f"ceilings {arguments.resource}: the set changed (id {set_id()}, the cap file froze {caps['set']['id']}): re-freeze once on the new set "
               "(`ceilings.py freeze`, the owner's go), a set is never read as a regression")
+        _, figures, uncapped = figures_of(arguments.resource)   # the new set's level, for the freeze to be checked against
+        print(json.dumps({"figures": figures, "not_capped": uncapped, "set": set_id()}))
         return 1
     _, figures, uncapped = figures_of(arguments.resource)
     labels, body = pull_request_text()

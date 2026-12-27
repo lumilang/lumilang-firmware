@@ -1,10 +1,4 @@
 # References nothing pins to bytes today (tools/depinventory.py check). Pin a new one exactly; a line added here needs its reason in the pull request.
-action actions/cache: tag
-action actions/checkout: tag
-action actions/download-artifact: tag
-action actions/setup-node: tag
-action actions/setup-python: tag
-action actions/upload-artifact: tag
 idf-component atanisoft/esp_lcd_ili9488: range
 idf-component atanisoft/esp_lcd_touch_xpt2046: range
 idf-component esphome/esp-micro-speech-features: range
@@ -39,8 +33,6 @@ idf-component espressif/esp_wifi_remote: range
 idf-component espressif/mqtt: range
 idf-component waveshare/esp_lcd_st7735: range
 idf-component waveshare/esp_lcd_touch_cst328: range
-image docker/dockerfile: tag
-image ubuntu: tag
 python jsonschema: range
 python pyyaml: range
 python pyyaml: unpinned

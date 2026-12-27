@@ -10,6 +10,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # @req CI-9 - the merge queue: each queued group runs every leg and every check, and `CI` reports for it as for its pull request.
+  merge_group:
   workflow_dispatch:
     # @req CI-9 - a proof without a PR: `gh workflow run build.yml --ref <branch> -f base=<main sha>` narrows like a PR on that base.
     inputs:
