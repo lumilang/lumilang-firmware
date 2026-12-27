@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: ${{ github.workflow }}
@@ -22,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 8
       # lumilang-engine holds the host build's LVGL pin, one of the spellings compared.
       - uses: ./.github/actions/submodules
@@ -33,11 +32,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/dependency_freshness.py issue
-  # @req CI-57 - a list that was not made is an issue, not a red run nobody opens.
-  report:
-    name: red run report
-    needs: list
-    if: always() && github.event_name == 'schedule' && needs.list.result != 'success'
-    permissions: {contents: read, issues: write}
-    uses: ./.github/workflows/red-run-report.yml
-    with: {needs: '${{ toJSON(needs) }}'}

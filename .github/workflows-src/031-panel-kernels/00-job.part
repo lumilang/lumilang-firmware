@@ -33,7 +33,7 @@
         shell: bash
         run: echo "run=${{ needs.changes.outputs.run_panel_kernels != 'false' }}" >> "$GITHUB_OUTPUT"
       # fetch-depth: 0: the steps' ci_when diffs need the base commit; blob:none fetches no old file contents.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
         with: {fetch-depth: 0, filter: blob:none}

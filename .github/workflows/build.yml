@@ -131,7 +131,7 @@ jobs:
       publishes: ${{ github.event_name != 'push' || steps.bucket.outputs.g_logic != 'false' || steps.bucket.outputs.g_validate != 'false' }}
     steps:
       # fetch-depth: 0: a merge-base needs the history on both sides of it; blob:none, as validate: names only, no file contents.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         with:
           fetch-depth: 0
@@ -254,7 +254,7 @@ jobs:
             echo "::notice::CI-9: this change reaches nothing the probe build reads (CI-60 on a push: no input of the published probe changed), so the real build is skipped - this job still reports success on its required-check context (issue #384)."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
       # setup_fields.json, which the derived firmware headers are written from (CI-42).
@@ -333,7 +333,7 @@ jobs:
       - name: Cache resolved components
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: probe/managed_components
           key: components-probe-idf6.1-${{ hashFiles('probe/**/idf_component.yml') }}
@@ -428,7 +428,7 @@ jobs:
           du -sh "$CCACHE_DIR" 2>/dev/null || true
 
       # @req CI-9 - a PR ships an image only when its own sources changed.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 10
         if: >
           steps.gate.outputs.run == 'true' && steps.nobroker.outcome == 'success' &&
@@ -491,7 +491,7 @@ jobs:
 
       # @req CI-12 - the two build trees are parked beside the workspace between jobs on this runner
       # (the probe jobs' clean checkout would delete them in place); only a finished job parks them.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
       # setup_fields.json, which the derived firmware headers are written from (CI-42).
@@ -790,7 +790,7 @@ jobs:
         uses: ./.github/actions/no-broker
         with: {allow-empty: "true", args: "check panel/sets/*/ship/build panel/sets/*/exp/build"}
       # @req CAP-9 - what the census tools read of each image this leg linked, uploaded before the baselines step can fail.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 10
         continue-on-error: true   # a person's: no job reads it
         if: ${{ !cancelled() && steps.gate.outputs.run == 'true' && steps.nobroker.outcome != 'failure' }}
@@ -915,7 +915,7 @@ jobs:
           else
             printf '{"schema": 1, "skipped": "%s"}\n' "$SETS" > "$RUNNER_TEMP/sizes/sizes-$PARK.json"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 10
         if: ${{ !cancelled() }}
         with:
@@ -1127,7 +1127,7 @@ jobs:
         run: |
           ccache --show-log-stats -v || ccache -s || true
           du -sh "$CCACHE_DIR" 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: steps.gate.outputs.ship == 'true' && github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false' && !cancelled() && steps.nobroker.outcome != 'failure'
         with:
@@ -1141,7 +1141,7 @@ jobs:
           retention-days: 1
           overwrite: true
       # @req HW-29 @req WEB-4 @req HW-208 - both P4 images' parts, for the page; main only, as the S3's.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32p4') && github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false' && !cancelled() && steps.nobroker.outcome != 'failure'
         with:
@@ -1156,29 +1156,29 @@ jobs:
           retention-days: 1
           overwrite: true
       # @req HW-54 - the 4 MB class images: parts for the page on main, the merged image on a PR.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32c3-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32c3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32c3-4mb, path: panel/sets/esp32c3-4mb/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32s3-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32s3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32s3-4mb, path: panel/sets/esp32s3-4mb/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32s3-4mb-quad') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32s3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32s3-4mb-quad, path: panel/sets/esp32s3-4mb-quad/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
         with: {name: panel-esp32-4mb, path: panel/sets/esp32-4mb/ship/build/classout/, if-no-files-found: error,
                retention-days: 1, overwrite: true}
       # @req CI-9 - a PR's images, for a reviewer to flash by serial (merged) or
       # tools/otaflash.py --image (ota); flash-parts and the map are pages' (main).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 60
         if: >
           steps.nobroker.outcome != 'failure' && !cancelled() && steps.gate.outputs.ship == 'true' &&
@@ -1231,7 +1231,7 @@ jobs:
       # @req CI-23 - a pull request that builds no image may still run panel-kernels; this leg awaits it with tools/ alone. Named, so
       # Layer B never reads it as the leg's real work.
       - name: Check out the await of the kernel checks (CI-23)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run != 'true' && steps.gate.outputs.kernels == 'true' && !cancelled()
         with: {sparse-checkout: tools}
@@ -1284,7 +1284,7 @@ jobs:
         shell: bash
         run: echo "run=${{ needs.changes.outputs.run_panel_kernels != 'false' }}" >> "$GITHUB_OUTPUT"
       # fetch-depth: 0: the steps' ci_when diffs need the base commit; blob:none fetches no old file contents.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
         with: {fetch-depth: 0, filter: blob:none}
@@ -1413,7 +1413,7 @@ jobs:
     env: {CI_SHARD: '${{ matrix.shard }}/3'}
     steps:
       # Full history without file contents (blob:none, as validate): a full clone took 205-211 s on a fresh pod.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}
@@ -1504,7 +1504,7 @@ jobs:
       # same warm directory. Two wheels and a few seconds either way - the
       # reason to write it down is that the cache semantics INVERT when a job
       # moves here, and the next person moving a job should read that once.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with:
@@ -1519,7 +1519,7 @@ jobs:
         run: python3 tools/firmware_headers.py write
       # @req CI-3 - the orchestrator pod runs Debian's Python 3.11.2 and the tools run there; ruff
       # parses 3.12 grammar (PEP 701 f-strings) whatever its target-version (#519). Parse only, never import.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: needs.changes.outputs.g_lint != 'false' && !cancelled()
         id: py311
@@ -1806,7 +1806,7 @@ jobs:
       # different script on this same pool. `actions/setup-node` fixes
       # both at once: a pinned, known-good node AND npm, rather than
       # whatever the image happens to carry.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with:
@@ -2648,7 +2648,7 @@ jobs:
       # check exits 2 rather than guessing, which is right and is also a red
       # job - so fetch the history instead. @req REG-3
       # blob:none: commits and trees only, a blob when read. A cold full clone took up to 201 s of the 4 minutes (#2949).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
         with:
@@ -2664,7 +2664,7 @@ jobs:
       # One requirements file for both python jobs, and no `cache: pip` for
       # the reason the logic job states at length: this runner's disk survives
       # the job, so pip's own cache is already warm.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
         with:
@@ -2675,7 +2675,7 @@ jobs:
       # The @LumiLang/* packages (package.json): lumilangcheck, and lumilang-format,
       # which generate.py lays its document out through (WEB-14). Node is on this pool's image.
       # npm is not on the lumilang runners' image: a pinned Node brings it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
         with:
@@ -2759,7 +2759,7 @@ jobs:
           node lumilang/examples/test_scenes_parity.mjs
       # The pages job's, and it runs on main alone. Only the part that built the libraries holds them, and the
       # name is taken once per run: the output says which part that is (the other parts skip the upload).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 12
         if: needs.changes.outputs.g_doc != 'false' && github.event_name != 'pull_request' && steps.libraries.outputs.built == 'true' && !cancelled()
         with:
@@ -2768,7 +2768,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         timeout-minutes: 12
         if: needs.changes.outputs.g_doc != 'false' && github.event_name != 'pull_request' && steps.libraries.outputs.built == 'true' && !cancelled()
         with:
@@ -3267,7 +3267,7 @@ jobs:
 
       # @req CI-12 - the host tier's object trees are parked beside the workspace between jobs on this runner.
       # blob:none, as validate: a cold pod's full clone took 121-123 s here; the steps read history only as names and one build.yml.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}
@@ -4398,7 +4398,7 @@ jobs:
         timeout-minutes: 70
         if: steps.gate.outputs.run == 'true' && (failure() || github.event_name != 'pull_request' && !cancelled())
         continue-on-error: true   # a person's: no job reads it
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: os-screens-${{ matrix.shard }}
           path: |
@@ -4477,7 +4477,7 @@ jobs:
             echo "::notice::CI-9: this PR touches nothing on the wasm path (tools/os-e2e-reads.json) or nothing os-e2e reads, so this shard's real work is skipped; main runs it - it still reports success (issue #384)."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}
@@ -4705,7 +4705,7 @@ jobs:
       - name: The simulator page
         timeout-minutes: 70
         if: steps.gate.outputs.run == 'true' && (success() || github.event_name != 'pull_request' && !cancelled())
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: websim
           path: tools/websim/build/sim
@@ -4735,7 +4735,7 @@ jobs:
       - name: The virtual panel's tarball
         timeout-minutes: 70
         if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: virtual-panel
           path: tools/websim/build/virtual-panel-*.tgz
@@ -4793,7 +4793,7 @@ jobs:
       # @req CI-46 - the commit message rule, in this job because it always runs (tools/commitrule.py)
       # Full checkout: a sparse one leaves core.sparseCheckout set, and the next job's checkout then fails. Full history too: a
       # depth-1 checkout re-shallows the pod's workspace and the next depth-0 job re-fetches all of it (CI-4); no blobs, as validate.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         with: {fetch-depth: 0, filter: blob:none}
       - name: The commit message is one short line (CI-46)
@@ -4878,7 +4878,7 @@ jobs:
             echo "::notice::CI-9: this PR touches nothing this job reads, so the ratchet is skipped - this job still reports success (issue #384)."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
         with: {fetch-depth: 0, filter: blob:none}
@@ -4982,7 +4982,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         run: bash tools/ci_host_ccache.sh os-host 1G
       # npm is not on the lumilang runners' image: a pinned Node brings it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true' && !cancelled()
         with:
@@ -5053,7 +5053,7 @@ jobs:
     permissions: {contents: read}
     env: {CI_PUBLISHED: "${{ needs.changes.outputs.published }}"}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         with: {fetch-depth: 0, filter: blob:none}
       # The reads of the page, replay, decay, race and console gates and of the golden and backtest host builds they start from.
@@ -5068,7 +5068,7 @@ jobs:
       - uses: ./.github/actions/submodules
         timeout-minutes: 10
         if: steps.reads.outputs.run == 'true'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: steps.reads.outputs.run == 'true'
         with: {python-version: '3.12'}

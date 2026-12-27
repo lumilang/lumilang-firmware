@@ -17,7 +17,7 @@
             echo "::notice::CI-9: this change reaches nothing the probe build reads (CI-60 on a push: no input of the published probe changed), so the real build is skipped - this job still reports success on its required-check context (issue #384)."
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
       # setup_fields.json, which the derived firmware headers are written from (CI-42).

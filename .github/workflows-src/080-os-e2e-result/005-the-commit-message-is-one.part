@@ -1,7 +1,7 @@
       # @req CI-46 - the commit message rule, in this job because it always runs (tools/commitrule.py)
       # Full checkout: a sparse one leaves core.sparseCheckout set, and the next job's checkout then fails. Full history too: a
       # depth-1 checkout re-shallows the pod's workspace and the next depth-0 job re-fetches all of it (CI-4); no blobs, as validate.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         with: {fetch-depth: 0, filter: blob:none}
       - name: The commit message is one short line (CI-46)
