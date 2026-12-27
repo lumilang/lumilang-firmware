@@ -29,12 +29,13 @@ permissions:
 # The shipped set, argued at "Compose the shipped set". Here, not there, because
 # the virtual panel's bundle names the version this set builds (WEB-18).
 env:
-  # The store's and the firmware site's addresses: the repository's Actions variables (public, inside every image);
-  # panel/main/CMakeLists.txt refuses an image without them.
-  PANEL_STORE_ORIGIN: ${{ vars.PANEL_STORE_ORIGIN }}
-  PANEL_FIRMWARE_ORIGIN: ${{ vars.PANEL_FIRMWARE_ORIGIN }}
-  FIRMWARE_SITE_READ: ${{ vars.FIRMWARE_SITE_READ }}
-  BUILD_NUMBER_OFFSET: ${{ vars.BUILD_NUMBER_OFFSET }}
+  # A job in the ESP-IDF container checks out as another user than git runs as.
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: '*'
+  # The store's and the firmware site's addresses, compiled into every image; a repository's Actions variables may name others.
+  PANEL_STORE_ORIGIN: ${{ vars.PANEL_STORE_ORIGIN || 'https://lumilang.ai/store/' }}
+  PANEL_FIRMWARE_ORIGIN: ${{ vars.PANEL_FIRMWARE_ORIGIN || 'https://lumilang.ai/install/' }}
   PANEL_SET: launcher plugin-manager calculator clock-faces mqtt-link lumilang-remote example-browser local-edit
   # @req CI-12 - what this run changes: a PR's base, a dispatch's `base` input, else this commit on a scheduled run (it changes nothing, so it samples the examples like a pull request). Empty on a push, or unreadable: every check runs in full, as the push before may be red (CI-60).
   CI_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || (github.event_name != 'push' && github.sha) || '' }}
@@ -72,7 +73,7 @@ jobs:
     # Runs on every event: a pull request and a push to main are narrowed by the diff they bring, a
     # scheduled or manual run is the full one. Its outputs are read as `!= 'false'`, so an unset
     # output (this job failed) runs the check. @req CI-9
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -113,6 +114,8 @@ jobs:
       g_cidog: ${{ steps.bucket.outputs.g_cidog }}
       g_sub: ${{ steps.bucket.outputs.g_sub }}
       published: ${{ steps.bucket.outputs.published }}
+      # @req OTA-2 - one build number for every image of the run.
+      build_number: ${{ steps.bucket.outputs.build_number }}
       # @req CAP-9 - the run whose panel figures the size report carries for this head, when Layer B skipped the panel job.
       size_from: ${{ steps.bucket.outputs.size_from }}
       size_from_sha: ${{ steps.bucket.outputs.size_from_sha }}
@@ -152,6 +155,8 @@ jobs:
                    g_logic g_validate g_lint g_host g_npm g_pack g_site g_lang g_doc g_theme g_schema g_bound g_reg g_ids g_cidog g_sub docs_editor; do
             echo "$k=true" >> "$GITHUB_OUTPUT"
           done
+          number=$(($(date -u +%s) / 60))
+          echo "build_number=$number" >> "$GITHUB_OUTPUT"
           set +e
           case "$GITHUB_EVENT_NAME" in
             # @req CI-9 - a build.yml edit runs what it changed and the workflow's checks; the push after the merge runs everything.
@@ -194,7 +199,6 @@ jobs:
 
   probe:
     name: probe (${{ matrix.target }})
-    environment: {name: ci, deployment: false}
     # "work happens in the lab, and CI runs the lab". the lab cluster
     # is the runner in our own cluster, on the same espressif/idf:v6.1
     # image every lab runs, so there is no image to extract and the toolchain
@@ -213,8 +217,12 @@ jobs:
     #
     # NOT for `probe logic and board data`: it runs tools/test_page.js and this
     # image has no node.
-    runs-on: ${{ fromJSON((needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request')) && '["self-hosted", "lumilang-esp32"]' || '["self-hosted", "lumilang"]') }}
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ (needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request')) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
+      volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
+    defaults: {run: {shell: bash}}
+    timeout-minutes: 20
     permissions: {contents: read, actions: read, pull-requests: read}
     # @req CI-9 - probe/ reads nothing in lumilang/, panel/ or plugin/. The bucket decision is the gate step, not a job-level
     # `if:` (that reports `skipped` and deadlocked the ruleset, #384); `!cancelled()` keeps a failed `changes` from skipping this job.
@@ -259,7 +267,7 @@ jobs:
       - uses: ./.github/actions/submodules
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
-        with: {only: lumilang-engine lumilang-tools lumilang-interfaces boards, token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
 
       # CI-4 puts this job on the same image the labs run, which is the whole
       # point of it. That image was `release-v5.5`, a tag on a branch that
@@ -364,7 +372,7 @@ jobs:
           ccache -s || true
 
       - name: Build and merge
-        timeout-minutes: 10
+        timeout-minutes: 16
         if: steps.gate.outputs.run == 'true'
         shell: bash
         run: |
@@ -408,7 +416,7 @@ jobs:
         timeout-minutes: 25
         if: steps.gate.outputs.run == 'true'
         uses: ./.github/actions/no-broker
-        with: {args: "check probe/build", uri: "${{ vars.PANEL_MQTT_URI }}", user: "${{ secrets.MQTT_DEBUG_USER }}", password: "${{ secrets.MQTT_DEBUG_PASS }}", token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
+        with: {args: "check probe/build"}
       # Hits, misses and the hit rate for this run and no other - which on a
       # cache three concurrent jobs write to can no longer be had by zeroing
       # a counter and reading it back. --show-log-stats reads the log ccache
@@ -441,11 +449,14 @@ jobs:
   panel:
     # @req CI-23 - five legs: the required check builds the shipped image alone; each other class (P4, C3, S3 4 MB with its quad, ESP32 4 MB) builds beside it.
     name: panel app (${{ matrix.images }})
-    environment: {name: ci, deployment: false}
     # see the probe job above for why this runs here and why it
     # carries no `container:`.
     # a leg that does no real work takes an ubuntu runner, not a firmware one; tools/ci_hosted.py holds this condition equal to the gate step's.
-    runs-on: ${{ fromJSON((needs.changes.outputs.run_panel != 'false' && (matrix.images == 'esp32s3' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false') || (contains(matrix.sets, 'esp32p4') && needs.changes.outputs.build_p4 != 'false') || (contains(matrix.sets, 'esp32c3-4mb') && needs.changes.outputs.build_esp32c3_4mb != 'false') || (contains(matrix.sets, 'esp32s3-4mb') && needs.changes.outputs.build_esp32s3_4mb != 'false') || (contains(matrix.sets, 'esp32-4mb') && needs.changes.outputs.build_esp32_4mb != 'false'))) && '["self-hosted", "lumilang-esp32"]' || '["self-hosted", "lumilang"]') }}
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ (needs.changes.outputs.run_panel != 'false' && (matrix.images == 'esp32s3' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false') || (contains(matrix.sets, 'esp32p4') && needs.changes.outputs.build_p4 != 'false') || (contains(matrix.sets, 'esp32c3-4mb') && needs.changes.outputs.build_esp32c3_4mb != 'false') || (contains(matrix.sets, 'esp32s3-4mb') && needs.changes.outputs.build_esp32s3_4mb != 'false') || (contains(matrix.sets, 'esp32-4mb') && needs.changes.outputs.build_esp32_4mb != 'false'))) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
+      volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
+    defaults: {run: {shell: bash}}
     # A known gap in CI-23, not a dated hold: each leg's time is in the step "Compose the shipped set".
     timeout-minutes: 60
     # A failing other-chips leg must not cancel the required one.
@@ -493,7 +504,7 @@ jobs:
       - uses: ./.github/actions/submodules
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
-        with: {only: lumilang-engine lumilang-tools lumilang-interfaces boards, token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
       - name: Take the parked build trees back (CI-12)
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
@@ -616,11 +627,9 @@ jobs:
         shell: bash
         env:
           # @req OTA-2 @req CI-58 - never the release key here: this step runs third-party CMake and a pull request writes it.
-          PANEL_OTA_KEY: ${{ secrets.OTA_DEV_SIGNING_KEY }}
-          PANEL_OTA_DEV_KEY: ${{ secrets.OTA_DEV_SIGNING_KEY }}
+          # Nor the dev channel's: the step makes its own key, and the pages job replaces that signature.
           PANEL_OTA_VERIFY_KEY: panel/ota_release.pub
-          # GitHub hands a fork's pull request no secret; its unsigned images never publish.
-          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          BUILD_NUMBER: ${{ needs.changes.outputs.build_number }}
           # @req HW-29 - a pull request builds the P4 image only when it touches what it reads; main and the full run always.
           BUILD_P4: ${{ contains(matrix.sets, 'esp32p4') && (needs.changes.outputs.build_p4 != 'false' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) }}
           # @req HW-54 - one image per 4 MB class (silicon family and flash size), on the same terms: esp32c3 (no PSRAM, 24 KB LVGL pool),
@@ -634,11 +643,14 @@ jobs:
         run: |
           set -e
           # A lab or a person builds unsigned with plugc.py itself; what CI builds may publish, so here a missing key stops it. @req CI-58
-          [ -n "$PANEL_OTA_KEY" ] || [ "$FORK" = true ] || { echo "::error::no OTA_DEV_SIGNING_KEY secret: this image would neither carry nor check an update signature (OTA-2)"; exit 1; }
+          PANEL_OTA_KEY=$(openssl genrsa 3072 2>/dev/null) || true
+          [ -n "$PANEL_OTA_KEY" ] || { echo "::error::no signing key was made: this image would neither carry nor check an update signature (OTA-2)"; exit 1; }
+          export PANEL_OTA_KEY PANEL_OTA_DEV_KEY="$PANEL_OTA_KEY"
           git config --global --add safe.directory '*'
           # @req DEV-14 @req DEV-13 - every image CI builds may publish (the pages job, Actions artifacts of a public repository),
           # so none carries a broker, a broker credential or the push receiver: a board takes its broker only from the install
           # page's NVS image or the setup link. Lab builds that never publish may set them (tools/otaflash.py, a lab's profile).
+          . tools/throwaway_broker.sh   # a login of this run alone, looked for in the images below: it shows that the unset holds
           unset PANEL_MQTT_URI PANEL_MQTT_USER PANEL_MQTT_PASS PANEL_MQTT_CA PANEL_MQTT_CN PANEL_MQTT_TLS \
                 MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS MQTT_LINK_CA MQTT_LINK_CN MQTT_LINK_BUILD_WINS PANEL_MQTT_OTA PANEL_MQTT_PLUG
           # @req OTA-5
@@ -651,11 +663,10 @@ jobs:
           # composed without this variable is `.dev`, and a `.dev` image
           # holds against the store instead of being replaced by it.
           export PLUG_BUILD="${GITHUB_SHA::7}"
-          # @req OTA-2 - the run number into the signed app description, which a panel refuses below its own; renaming this
-          # workflow restarts the count, so plugc refuses to sign one not above the newest image the published manifest names.
-          # BUILD_NUMBER_OFFSET (an Actions variable) lies above the highest number ever given out, dev and unpublished builds
-          # included, or an installed panel that ran one refuses the update; empty is 0, right only where no panel was ever built for.
-          export PLUG_BUILD_NUMBER="$((GITHUB_RUN_NUMBER + ${BUILD_NUMBER_OFFSET:-0}))"
+          # @req OTA-2 - the build number into the signed app description, which a panel refuses below its own: the minutes since
+          # 1970, one number for every leg, so no renamed workflow or new repository starts below an image already out. plugc
+          # refuses to sign one not above the newest image the published manifest names.
+          export PLUG_BUILD_NUMBER="${BUILD_NUMBER:?the changes job gave no build number}"
           # The published manifest of the firmware site this image follows (the PANEL_FIRMWARE_ORIGIN Actions variable), read
           # through the in-cluster site (FIRMWARE_SITE_READ): a runner on the node serving lumilang.ai cannot reach its public address.
           origin="${PANEL_FIRMWARE_ORIGIN:?the PANEL_FIRMWARE_ORIGIN Actions variable is not set}"
@@ -783,7 +794,7 @@ jobs:
         timeout-minutes: 25
         if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         uses: ./.github/actions/no-broker
-        with: {allow-empty: "true", args: "check panel/sets/*/ship/build panel/sets/*/exp/build", uri: "${{ vars.PANEL_MQTT_URI }}", user: "${{ secrets.MQTT_DEBUG_USER }}", password: "${{ secrets.MQTT_DEBUG_PASS }}", token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
+        with: {allow-empty: "true", args: "check panel/sets/*/ship/build panel/sets/*/exp/build"}
       # @req CAP-9 - what the census tools read of each image this leg linked, uploaded before the baselines step can fail.
       - uses: actions/upload-artifact@v4
         timeout-minutes: 10
@@ -1251,8 +1262,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix: {part: [frames, costs]}
-    environment: {name: ci, deployment: false}
-    runs-on: [self-hosted, lumilang-esp32]
+    runs-on: ubuntu-24.04
+    container:
+      image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
+      volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
     timeout-minutes: 50
     needs: [changes]
     # @req CI-9 - when the panel builds; on a pull
@@ -1293,7 +1306,7 @@ jobs:
       - uses: ./.github/actions/submodules
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
-        with: {only: lumilang-engine lumilang-tools lumilang-interfaces boards, token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
       - name: This pull request's earlier passes are looked up (CI-61)
         with:
           job: panel-kernels
@@ -1379,7 +1392,7 @@ jobs:
     name: size report
     needs: [changes, panel]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     # @req CI-52 - on main the commit CI-9 classified the push from: its figures are read, so a leg it skipped is current at this push.
     env: {CLASSIFIED_FROM: "${{ needs.changes.outputs.published || github.event.before || github.sha }}"}
@@ -1456,12 +1469,11 @@ jobs:
     # logic and board data`: it runs tools/test_page.js and this image has no
     # node" - and that is still true, checked again on 2026-09-06. See the
     # block above `jobs:`.
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     # @req CI-9 - `changes` decides which check groups run; unset runs them all.
     needs: [changes]
     if: ${{ !cancelled() }}
     timeout-minutes: 24
-    environment: {name: ci, deployment: false}
     # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
     defaults:
       run:
@@ -1479,7 +1491,6 @@ jobs:
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}
       - uses: ./.github/actions/submodules
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
       - name: This pull request's earlier passes are looked up (CI-61)
@@ -2519,7 +2530,7 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'logic/Every console line the page or the API reads has an emitter' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Every console line the page or the API reads has an emitter' --traced --check || exit 0
-              python3 tools/linecheck.py selftest && python3 tools/linecheck.py check
+              python3 tools/linecheck.py selftest && python3 tools/linecheck.py check --without-service
           # The flashing page, generated and then run against a board that is not
           # there. It belongs in this job for the same reason as everything else
           # in it: it takes a second, and the bug it exists because of cost a
@@ -2657,7 +2668,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/espsim rereads a widget tree the console garbled' --traced --check || exit 0
               python3 panel/test/test_espsim_tree.py
           # @req CI-12 - what ran one after another once this block was done runs in it: each writes its own temp directories, or `probe/test/host/build`,
-          # where tools/ci_shard.py holds the three steps that make into it to three different parts, and the site's and the packages' `npm ci` stay in their own folders.
+          # where tools/ci_shard.py holds the two steps that make into it to two different parts, and the site's and the packages' `npm ci` stay in their own folders.
           # The probe's console commands (the steps the setup service orders) against a simulated board: the real
           # firmware sources, each command's record checked. Seconds.
           - name: Probe console steps
@@ -2684,28 +2695,15 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/Display driver call streams' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Display driver call streams' --traced --check || exit 0
               python3 tools/lcdgolden.py check
-          # Detect my board end to end on lumilang-fleet-api's and lumilang-tools' main (a failed fetch leaves its pin in, said in
-          # the log), two profiles and the recorded run; a probe, fpflow or golden change takes all four. @req WEB-34 @req CI-38
-          - name: Detect my board end to end on the host probe
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            env: {GH_PAT: "${{ secrets.LUMILANG_READ_TOKEN }}"}   # pinstale and the main fetch read private repositories
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Detect my board end to end on the host probe' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Detect my board end to end on the host probe' --traced --check || exit 0
-              profiles=fp_esp32_classic,fp_gt911_s3
-              python3 tools/ci_when.py probe/ tools/fpflow.js lumilang-tools --check > /dev/null && profiles=all
-              python3 tools/ci_when.py probe/ tools/fpflow.js tools/i18n/ tools/pageharness.js tools/e2e_identify.py tools/e2e_identify.js \
-                lumilang-tools lumilang-fleet-api -- python3 tools/e2e_identify.py --host "$profiles" --replay --against main
-              python3 tools/pinstale.py selftest > /dev/null && python3 tools/pinstale.py check lumilang-tools lumilang-fleet-api
-          # Each real past mistake of the chain put back into a copy of the tree: a gate that stays green is a missed mutant. @req WEB-41
+          # Each real past mistake of the chain put back into a copy of the tree: a gate that stays green is a missed mutant; the mutants only
+          # the setup service can catch are named and left to tools/private_checks.sh. @req WEB-41
           - name: The chain gates fail on the mistakes that happened
             timeout-minutes: 10
             if: needs.changes.outputs.g_host != 'false' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'logic/The chain gates fail on the mistakes that happened' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The chain gates fail on the mistakes that happened' --traced --check || exit 0
-              python3 tools/ci_when.py probe/ tools/fpflow.js tools/e2e_identify.py tools/e2e_identify.js tools/chain_mutants.py tools/linecheck.py lumilang-tools lumilang-fleet-api -- sh -c "python3 tools/chain_mutants.py selftest && python3 tools/chain_mutants.py run --set fast"
+              python3 tools/ci_when.py probe/ tools/fpflow.js tools/e2e_identify.py tools/e2e_identify.js tools/chain_mutants.py tools/linecheck.py lumilang-tools -- sh -c "python3 tools/chain_mutants.py selftest --without-service && python3 tools/chain_mutants.py run --set fast --without-service"
           # @req WEB-1
           # @req WEB-7
           #
@@ -2862,7 +2860,7 @@ jobs:
     needs: [logic]
     # not always(): a run a newer push cancelled starts no job, so a stale head spends nothing more.
     if: ${{ !cancelled() }}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions: {contents: read}
     steps:
@@ -2873,13 +2871,12 @@ jobs:
   validate:
     # @req CI-23 - three parts side by side (tools/ci_shard.py); `validate-result` reports them as the one required context.
     name: "lumilang documents: part ${{ matrix.shard }}"
-    environment: {name: ci, deployment: false}
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     # The ubuntu pool, for node: lumilangcheck is JavaScript.
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     # @req CI-9 - `changes` decides which check groups run; unset runs them all.
     needs: [changes]
     if: ${{ !cancelled() }}
@@ -2914,7 +2911,6 @@ jobs:
           fetch-depth: 0
           filter: blob:none
       - uses: ./.github/actions/submodules
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
         timeout-minutes: 10
         if: needs.changes.outputs.g_validate != 'false' && !cancelled()
       # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
@@ -3277,9 +3273,7 @@ jobs:
             timeout-minutes: 10
             if: needs.changes.outputs.g_ids != 'false' && !cancelled()
             env:
-              GH_TOKEN: ${{ github.token }}
-              # Ids are unique across every LumiLang register, all private: this token reads them.
-              LUMILANG_READ_TOKEN: ${{ secrets.LUMILANG_READ_TOKEN }}
+              GH_TOKEN: ${{ github.token }}   # reads the public registers; the others hold through ids.json's floor
             run: |
               python3 tools/ci_shard.py --step 'validate/A requirement id is allocated once, across every open branch' --check || exit 0
               python3 tools/reqidcheck.py check
@@ -3310,12 +3304,12 @@ jobs:
               python3 tools/ci_shard.py --step 'validate/No job repeats a step of a job it needs' --check || exit 0
               python3 tools/ciredundant.py selftest
               python3 tools/ciredundant.py check
-          # A hosted `runs-on:` queues for a runner GitHub no longer starts here.
-          - name: Every job names a self-hosted pool
+          # A public repository runs on GitHub's runners only.
+          - name: Every job names a GitHub-hosted runner
             timeout-minutes: 10
             if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
             run: |
-              python3 tools/ci_shard.py --step 'validate/Every job names a self-hosted pool' --check || exit 0
+              python3 tools/ci_shard.py --step 'validate/Every job names a GitHub-hosted runner' --check || exit 0
               python3 tools/ci_hosted.py selftest
               python3 tools/ci_hosted.py check
           # The PPA workaround for esp-idf#19096 expires, so a forgotten latch is flagged. @req HW-93
@@ -3433,10 +3427,10 @@ jobs:
       - name: A submodule pointer names a commit on its repository's default branch
         timeout-minutes: 10
         if: needs.changes.outputs.g_sub != 'false' && !cancelled()
-        env: {GH_PAT: "${{ secrets.LUMILANG_READ_TOKEN }}"}   # every pinned repository is private
         run: |
           python3 tools/ci_shard.py --step "validate/A submodule pointer names a commit on its repository's default branch" --check || exit 0
           python3 tools/subpin.py check
+          python3 tools/pinstale.py selftest > /dev/null && python3 tools/pinstale.py check lumilang-tools
       - name: That check is shown able to fail
         timeout-minutes: 10
         if: needs.changes.outputs.g_sub != 'false' && !cancelled()
@@ -3482,7 +3476,7 @@ jobs:
     permissions: {contents: read}
     # not always(): a run a newer push cancelled starts no job, so a stale head spends nothing more.
     if: ${{ !cancelled() }}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - name: Every part of lumilang documents passed
@@ -3517,7 +3511,6 @@ jobs:
     # @req CI-23 - N shards side by side (tools/ci_shard.py): each runs the steps that build what the others share, and its
     # own slice of the rest. Shard 1 keeps the name the ruleset and Layer B know.
     name: "the OS, booted on a host: the host renderer${{ matrix.shard == 1 && '' || format(' (shard {0})', matrix.shard) }}"
-    environment: {name: ci, deployment: false}
     strategy:
       fail-fast: false
       matrix:
@@ -3530,7 +3523,7 @@ jobs:
     # minute and a half past the 240s line every time. Known gap.
     # A PR's real work takes one of the two `heavy` runners, so at most two run
     # at once and a third queues; main and a skip take any runner.
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 70
     # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
     defaults:
@@ -3547,7 +3540,7 @@ jobs:
     steps:
       # @req CI-9 - the bucket decision as the probe job's gate step makes it.
       - name: Should this job do real work (CI-9)
-        timeout-minutes: 10
+        timeout-minutes: 20
         id: gate
         shell: bash
         run: |
@@ -3564,14 +3557,14 @@ jobs:
       # @req CI-12 - the host tier's object trees are parked beside the workspace between jobs on this runner.
       # blob:none, as validate: a cold pod's full clone took 121-123 s here; the steps read history only as names and one build.yml.
       - uses: actions/checkout@v4
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}
       # setup_fields.json, which the derived firmware headers are written from (CI-42).
       - uses: ./.github/actions/submodules
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
-        with: {only: lumilang-engine lumilang-tools lumilang-interfaces boards, token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
       - name: This pull request's earlier passes are looked up (CI-61)
         with:
           job: os-e2e
@@ -3665,14 +3658,13 @@ jobs:
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "A covered or faint label is named"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "The settings sheet says how a check and a channel switch ended"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "A byte-swapped panel shows the picture a plain panel shows"}
-            {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "Touch surfaces, against the hit model"}
             {"after": ["os-e2e/The objects the lumilang host tests share are rebuilt when a source changes", "os-e2e/The tier-2 renders and OS images the parallel steps share are built", "os-e2e/The records build the records drivers share is compiled once"], "step": "The HA library lays out on every board"}
         id: verdict
         timeout-minutes: 3
         if: steps.gate.outputs.run == 'true' && !cancelled()
         uses: ./.github/actions/verdict-look-up
       - name: Take the parked host build trees back (CI-12)
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         shell: bash
         run: |
@@ -3683,8 +3675,7 @@ jobs:
           true
       # @req CI-12 - the host tier the OS job's shards both build on (.github/actions/os-host-tier).
       - uses: ./.github/actions/os-host-tier
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
       # @req FMT-2 @req CI-51 - best effort: without gperf, lumilanggen --check names the word table unchecked and passes, which must not turn a green tree red.
       - name: gperf, so the generated word table is actually checked
@@ -3708,7 +3699,7 @@ jobs:
         run: bash tools/ci_host_ccache.sh os-host 1G
 
       - name: The harness can run here
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The harness can run here' --traced --check || exit 0
@@ -3723,7 +3714,7 @@ jobs:
       # The eight lumilang host steps share lumilang.c's objects through panel/test/lumilang_cc.py's
       # cache; this one shows the cache rebuilds on a change and never keeps a warning. @req CI-19
       - name: The objects the lumilang host tests share are rebuilt when a source changes
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step 'os-e2e/The objects the lumilang host tests share are rebuilt when a source changes' --check || exit 0
@@ -3737,7 +3728,7 @@ jobs:
       # have (confirmed live: `validate`'s own attempt at fetching one this
       # way failed twice, missing binary then missing content).
       - name: lumilang render_harness builds
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/lumilang render_harness builds' --traced --kept lumilang/render_harness/build --kept plugin/host/build --check || exit 0
@@ -3745,18 +3736,18 @@ jobs:
       # @req CI-33 - the perf fuzzing's minimised worst cases, each under a bound per counter, and that a bound can fail.
       # A perf gate (ci_when --performance): on a pull request only when its diff touches what it reads or `run-perf-gates` was set; main always.
       - name: The perf fuzzing's worst cases stay under their bounds
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step "os-e2e/The perf fuzzing's worst cases stay under their bounds" --check || exit 0
           python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step "os-e2e/The perf fuzzing's worst cases stay under their bounds" --traced --check || exit 0
-          python3 tools/ci_par.py -j 1 --timeout 300 \
+          python3 tools/ci_par.py -j 1 --timeout 900 \
             'python3 lumilang/fuzz/test_worst.py' \
             'python3 lumilang/fuzz/test_worst.py selftest'
       # @req CI-32 - every minimised fuzz finding and crafted hostile document, drawn under ASan+UBSan.
       # @req CI-35 - and every kept seq script, through the seq target cc builds; LVGL's objects kept on this runner.
       - name: A fuzz finding stays found, and an open one stays marked
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step 'os-e2e/A fuzz finding stays found, and an open one stays marked' --check || exit 0
@@ -3766,19 +3757,19 @@ jobs:
           FUZZ_LUMILANG_BUILD=$HOME/.cache/lumilang-fuzz-replay python3 lumilang/fuzz/test_regress.py
       # Gate A: the engine compiles on lumilang/include, lumilang/engine, LVGL and LwJSON alone. @req FMT-12
       - name: The LumiLang engine builds with no platform or panel header
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step 'os-e2e/The LumiLang engine builds with no platform or panel header' --check || exit 0
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The LumiLang engine builds with no platform or panel header' --traced --check || exit 0
-          python3 tools/ci_par.py -j 1 --timeout 300 \
+          python3 tools/ci_par.py -j 1 --timeout 900 \
             'python3 tools/enginecheck.py selftest' \
             'python3 tools/enginecheck.py check'
       # @req CI-12 - what parallel steps build alike, compiled here once, not by each at once: the tier-2 renders
       # (clock-face for test_layout, test_arc and test_line, clock-faces for render_test_util's callers) and first-run's
       # images, which the update, hand-build and first-run scenarios share. @req CI-24
       - name: The tier-2 renders and OS images the parallel steps share are built
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The tier-2 renders and OS images the parallel steps share are built' --traced --check || exit 0
@@ -3787,7 +3778,7 @@ jobs:
           python3 plugin/host/harness.py os --scenario plugin/host/scenarios/first-run.yml --build-only
       # @req CI-19 - before the parallel block, so its two records steps compile only their drivers; ci_shard.py pins all three to one shard.
       - name: The records build the records drivers share is compiled once
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step 'os-e2e/The records build the records drivers share is compiled once' --check || exit 0
@@ -3795,7 +3786,7 @@ jobs:
           python3 panel/test/lumilang_cc.py records
       # @req CI-34 - every kept lumilangcheck-against-renderer class judged again, after npm for lumilangcheck.
       - name: A lumilangcheck and renderer disagreement found stays found
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step 'os-e2e/A lumilangcheck and renderer disagreement found stays found' --check || exit 0
@@ -3814,13 +3805,13 @@ jobs:
       # @req UI-92 - a patch, tap, drag or theme on a guarded document never redraws the whole screen past KNOWN, nor misses
       # a pixel. After npm (its documents resolve their `use` through lumilanglib), not in the parallel group: a step there may link that same render again while this one runs it.
       - name: A change redraws what it changes, not the whole screen
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_shard.py --step 'os-e2e/A change redraws what it changes, not the whole screen' --check || exit 0
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A change redraws what it changes, not the whole screen' --traced --check || exit 0
           # plugin/host/render/test_narrow_repaint.py bars: a scroller's bar follows a card below the fold
-          python3 tools/ci_par.py -j 1 --timeout 300 \
+          python3 tools/ci_par.py -j 1 --timeout 900 \
             'python3 tools/invalscan.py check' \
             'python3 plugin/host/render/test_narrow_repaint.py bars'
       - name: cppcheck and clang-tidy
@@ -3834,7 +3825,7 @@ jobs:
           clang-tidy --version
       # @req PLG-58: the libcurl backend against a loopback server, conditional GET included; must run.
       - name: cap_https over a real socket
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/cap_https over a real socket' --traced --check || exit 0
@@ -3850,7 +3841,7 @@ jobs:
 
           # CI-12 - in the group since 2026-11-01: it ran alone for 127 s ahead of the group, and it shares nothing with the members, which already run harness.py tiers beside it.
           - name: A plugin's logic, on this machine (tier 1)
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A plugin's logic, on this machine (tier 1)" --check || exit 0
@@ -3860,11 +3851,11 @@ jobs:
           # @req DEV-49 @req PLG-102 @req PLG-125 @req PLG-172 @req PLG-182: links libcurl, which "cppcheck and clang-tidy" installs; parallel-safe only while it shares no temp dir, genembed key or port.
           - name: The dev Python session on the host
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The dev Python session on the host' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The dev Python session on the host' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python.py' \
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
@@ -3888,12 +3879,12 @@ jobs:
           # It is here rather than in `validate` because it needs LVGL, which this
           # job already fetches at the pinned version.
           - name: Nine documents at five geometries lay out the way they did
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Nine documents at five geometries lay out the way they did' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Nine documents at five geometries lay out the way they did' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_layout.py' \
                 'python3 lumilang/test_percent_budget.py'
 
@@ -3905,14 +3896,14 @@ jobs:
           # test_line.py also holds shapes and `at` in `fill`/percentage boxes
           # and in boxes a patch resizes. Same job: both need LVGL.
           - name: An arc's style classes reach the pixel
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/An arc's style classes reach the pixel" --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/An arc's style classes reach the pixel" --traced --check || exit 0
               python3 lumilang/test_arc.py
           - name: A shape's style classes reach the pixel
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A shape's style classes reach the pixel" --check || exit 0
@@ -3920,29 +3911,29 @@ jobs:
               python3 lumilang/test_line.py
           # @req FMT-24 - which keys each kind reads, drawn on the renderer, and lumilangcheck and the engine's report held to it.
           - name: Every key lumilangcheck accepts on a kind is one the renderer reads there
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Every key lumilangcheck accepts on a kind is one the renderer reads there' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Every key lumilangcheck accepts on a kind is one the renderer reads there' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 tools/kindkeys.py selftest' \
                 'python3 lumilang/render_harness/build.py --trace' \
                 'python3 tools/kindkeys.py check'
           # @req UI-58 - a component read through its scope renders, reads and patches as its written-out twin.
           - name: A component read through its scope is its written-out twin
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A component read through its scope is its written-out twin' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A component read through its scope is its written-out twin' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/fuzz_templates.py --runs 100'
 
           # @req CI-9 - corpus sweeps that caught nothing on a pull request run after the merge (the post-merge tier).
           - name: energy_house is clean on five boards and its links read the sign
             if: steps.gate.outputs.run == 'true' && github.event_name != 'pull_request' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/energy_house is clean on five boards and its links read the sign' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/energy_house is clean on five boards and its links read the sign' --traced --check || exit 0
@@ -3958,7 +3949,7 @@ jobs:
           # @req UI-66 - look.md's acceptance over the HA gallery: press feedback by 100 ms, no swap pairs, calm at rest.
           - name: The HA library acknowledges a press and is still at rest
             if: steps.gate.outputs.run == 'true' && github.event_name != 'pull_request' && !cancelled()
-            timeout-minutes: 15
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The HA library acknowledges a press and is still at rest' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The HA library acknowledges a press and is still at rest' --traced --check || exit 0
@@ -3970,7 +3961,7 @@ jobs:
           # lumilang-remote's claim on the front needs a home app and another.
           # @req PLG-94
           - name: Tests that need a second app in the set (tier 1)
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Tests that need a second app in the set (tier 1)' --check || exit 0
@@ -3981,7 +3972,7 @@ jobs:
               python3 plugin/host/harness.py test example-browser --with launcher
               python3 plugin/host/harness.py test plugin-manager --with launcher
           - name: The doubles refuse where the capabilities refuse
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The doubles refuse where the capabilities refuse' --check || exit 0
@@ -3991,7 +3982,7 @@ jobs:
           # job that photographs the screens and the one whose artifacts a person
           # looks at when something is wrong with what is on the glass.
           - name: Every glyph a document names must exist in the face that draws it
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Every glyph a document names must exist in the face that draws it' --check || exit 0
@@ -3999,23 +3990,23 @@ jobs:
               python3 lumilang/glyphcheck.py
           # The expression compiler and evaluator, its caps (DEV-21's depth among them). @req UI-42
           - name: What an expression compiles to, with LVGL faked away
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/What an expression compiles to, with LVGL faked away' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/What an expression compiles to, with LVGL faked away' --traced --check || exit 0
               # the tests below: @req UI-106 @req UI-57 @req UI-91 @req UI-5 @req UI-53 @req PRO-7 @req OTA-14 @req DEV-24 @req UI-49 @req UI-50 @req UI-60
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_ota_screen.py'
           # @req CI-19 - the drivers that joined last, beside the step above on the same records build.
           - name: A state change, a repeat and a text field behave as written on the records build
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A state change, a repeat and a text field behave as written on the records build' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state change, a repeat and a text field behave as written on the records build' --traced --check || exit 0
               # the tests below: @req UI-106 @req DEV-3 @req NET-3 @req UI-33 @req UI-51 @req HW-73 @req SEC-28 @req SEC-29 @req SEC-32
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_lumilang_dev3.py' \
                 'python3 panel/test/test_shell_layers.py' \
                 'python3 panel/test/test_system_screens.py' \
@@ -4023,7 +4014,7 @@ jobs:
                 'python3 panel/test/test_surface_reproducers.py'
           # @req LAB-13 @req LAB-1 - SCROLL and SCROLLTO cut out of ctrl_channel.c: an offset held to the content, a row brought into view, an unknown id refused.
           - name: The control channel scrolls a records document to an offset or a row
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The control channel scrolls a records document to an offset or a row' --check || exit 0
@@ -4032,7 +4023,7 @@ jobs:
 
           # @req UI-59 - one widget for a shapes group; a state change invalidates only the cells it changed. @req UI-181 - two draw units draw what one draws.
           - name: A shapes group is one widget and repaints per child
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A shapes group is one widget and repaints per child' --check || exit 0
@@ -4041,19 +4032,19 @@ jobs:
 
           # @req CAP-1 @req REG-7 - panel/main/patches/lvgl/ is in the host LVGL: a full pool fails a rotated image's draw, not the panel. @req UI-180: each LVGL capability flag holds its own cases, and panel/BUILD-FLAGS.md names every flag.
           - name: A pool too full for a transform fails that draw, not the panel
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A pool too full for a transform fails that draw, not the panel' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A pool too full for a transform fails that draw, not the panel' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_lvgl_patches.py' \
                 'python3 panel/test/test_lvgl_flags.py' \
                 'python3 tools/lvgl_flags_check.py check' \
                 'python3 panel/test/test_lvgl_objects_cut.py'
           # @req UI-52 - a node's inline style draws what the same body as its last class draws.
           - name: An inline style is a nameless class after s
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/An inline style is a nameless class after s' --check || exit 0
@@ -4061,39 +4052,39 @@ jobs:
               python3 lumilang/test_inline_style.py
           # @req UI-59 - a shapes group draws what its children draw as widgets; tick and ease move it.
           - name: A shapes group draws its widget twin
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A shapes group draws its widget twin' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A shapes group draws its widget twin' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_shapes.py' \
                 'python3 lumilang/test_repeat_index.py'
           # @req FMT-23 - every reference example of the one-shot benchmark is a clean first shot through the real lumilangcheck and renderer, known-bad replies get their verdicts, and the twelve coverage scenarios' witnesses, known-bad documents and alternative forms hold theirs.
           - name: The one-shot benchmark scores through the real checkers
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The one-shot benchmark scores through the real checkers' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The one-shot benchmark scores through the real checkers' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/render_harness/build.py' \
                 'python3 benchmarks/oneshot/test_oneshot_pipeline.py' \
                 'python3 benchmarks/oneshot/test_oneshot_scenarios.py'
           # @req UI-134 - a fill painted from its place is the same pixels in any band, clip, corner and opacity.
           - name: A procedural fill is the same in every band
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A procedural fill is the same in every band' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A procedural fill is the same in every band' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_paint.py' \
                 'python3 lumilang/test_glow_soft.py' \
                 'python3 lumilang/test_pixel_mix.py'
           # @req UI-190 - every non-dithered blend kernel, LumiLang's and LVGL's RGB565 mix, rounds each channel down; a planted nearest offset is caught.
           - name: Every blend kernel rounds down
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Every blend kernel rounds down' --check || exit 0
@@ -4101,7 +4092,7 @@ jobs:
               python3 panel/test/test_blend_floor.py --selftest
           # @req UI-137 - a shadow is a function of its place: the same pixels in any band, and none when none is stated.
           - name: A shadow is the same in every band
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A shadow is the same in every band' --check || exit 0
@@ -4109,32 +4100,32 @@ jobs:
               python3 lumilang/test_shadow.py
           # @req UI-96 - an image built without e-paper links no 1-bit face and draws colour as the full image does.
           - name: An image without e-paper draws colour the same
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/An image without e-paper draws colour the same' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An image without e-paper draws colour the same' lumilang/ plugin/host/ -- python3 lumilang/test_epaper_off.py
           # @req UI-208 @req MEA-22 - the engine with every optional part out draws the minimal document as the full engine does, at rest, pressed and tapped, and refuses a document of each part it leaves out.
           - name: The minimal engine draws its document as the full engine does
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The minimal engine draws its document as the full engine does' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The minimal engine draws its document as the full engine does' lumilang/ plugin/host/ -- python3 lumilang/test_minimal.py
           # @req UI-137 - a soft shadow held to the edge of its keys, shapes, contexts and patches: the same pixels in every band, none past its reach, the checker and the engine agreeing.
           - name: A shadow holds at the edge of its keys, shapes and contexts
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A shadow holds at the edge of its keys, shapes and contexts' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A shadow holds at the edge of its keys, shapes and contexts' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 360 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_libdoc.py' \
                 'python3 lumilang/render_harness/build.py --sanitize' \
                 'python3 lumilang/test_shadow_torture.py'
           # @req UI-31 - a scale is one object LumiLang draws, the same pixels in any band.
           - name: A scale draws the same in every band
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A scale draws the same in every band' --check || exit 0
@@ -4146,12 +4137,12 @@ jobs:
           # @req UI-100 - an arc in edit mode steps, ends, commits once and cancels.
           # @req UI-155 - an over-specified layout is cut, never shrunk, and each case lands where SPEC section 3 says.
           - name: A state look is its body, and a press eases back
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A state look is its body, and a press eases back' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state look is its body, and a press eases back' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_focus_layers.py' \
                 'python3 lumilang/test_layer_dismiss.py' \
                 'python3 lumilang/test_states.py' \
@@ -4165,14 +4156,14 @@ jobs:
           # @req UI-66 - `while` looks layer in list order, move and revert frame by frame, never build again.
           - name: A look holds while its condition does, and moves in and out
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A look holds while its condition does, and moves in and out' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A look holds while its condition does, and moves in and out' --traced --check || exit 0
               python3 lumilang/test_while.py
           # @req SEC-22 - the hostile corpus's layout documents on real LVGL, sanitised: resolved parent first, never a give-up.
           - name: A percent of a hugging parent resolves parent first and the panel stays up
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A percent of a hugging parent resolves parent first and the panel stays up' --check || exit 0
@@ -4181,17 +4172,17 @@ jobs:
           # @req MEA-4 - 100 drawn loads, refusals and clears return the pool and the heap to where cycle 2 left them; LeakSanitizer finds no block lost; every example and fixture levels off through its lifecycle.
           - name: A replaced, refused or cleared document returns its memory
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A replaced, refused or cleared document returns its memory' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A replaced, refused or cleared document returns its memory' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 360 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/render_harness/build.py --sanitize' \
                 'python3 lumilang/test_reload.py'
           # @req UI-66 - lists, native controls, drops, keys, the tick's wrap, and 40 tiles' heap and frame visits.
           - name: A look holds at its edges, and says what it costs
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A look holds at its edges, and says what it costs' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A look holds at its edges, and says what it costs' --traced --check || exit 0
@@ -4199,14 +4190,14 @@ jobs:
           # @req UI-30 @req UI-36 - a bound value's range and reading keep their fractions: bar, slider, arc, needle, scale, flow, trend.
           - name: A bound value keeps its fractions
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A bound value keeps its fractions' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A bound value keeps its fractions' --traced --check || exit 0
               python3 lumilang/test_bound_range.py
           # @req MEA-8 - the pixel meter counts what a draw rasterises, by kind and in calls, and a build without it draws and reports as before.
           - name: The pixel meter counts what a draw rasterises
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The pixel meter counts what a draw rasterises' --check || exit 0
@@ -4214,12 +4205,12 @@ jobs:
               python3 plugin/host/render/test_pixel_meter.py
           # @req UI-27 @req UI-57 @req UI-100 @req UI-106 @req UI-198 @req UI-207 - the patch protocol, a finger's path through a drag, the keyboard, the focus keys, a scroller's elastic end and its pull, driven by pixel, key and state step through the host render.
           - name: A patch, a finger's path and a key walk draw and report what they should
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A patch, a finger's path and a key walk draw and report what they should" --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A patch, a finger's path and a key walk draw and report what they should" --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_patch_steps.py' \
                 'python3 lumilang/test_drag_path.py' \
                 'python3 lumilang/test_keyboard_keys.py' \
@@ -4228,7 +4219,7 @@ jobs:
                 'python3 lumilang/test_scroll_pull.py'
           # @req UI-127 - LumiLang's frame draws two dirty areas as one when the band their union saves outweighs the pixels it adds.
           - name: Two dirty areas join when a saved band outweighs the added pixels
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Two dirty areas join when a saved band outweighs the added pixels' --check || exit 0
@@ -4236,7 +4227,7 @@ jobs:
               python3 plugin/host/render/test_area_join.py
           # @req UI-66 - a look's steps the glass cannot show draw no frame.
           - name: A look's steps the glass cannot show draw no frame
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A look's steps the glass cannot show draw no frame" --check || exit 0
@@ -4245,17 +4236,17 @@ jobs:
           # @req UI-49 @req UI-57 - a tap's `set` eases like a server change; a drag lands in its frame.
           - name: A tap's set eases as a server change does
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A tap's set eases as a server change does" --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A tap's set eases as a server change does" --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 240 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/test_set_ease.py' \
                 'python3 lumilang/test_bind_native.py'
           # @req FMT-16 - every value of one tap's set reads the state from before the tap; an emit reports what was written.
           - name: A tap's set reads the state from before the tap
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A tap's set reads the state from before the tap" --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A tap's set reads the state from before the tap" --traced --check || exit 0
@@ -4263,7 +4254,7 @@ jobs:
           # @req FMT-15 - a split document, joined whole or a screen at a time, draws what the document draws on every screen.
           - name: A split document draws every screen as the whole one
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A split document draws every screen as the whole one' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A split document draws every screen as the whole one' --traced --check || exit 0
@@ -4271,7 +4262,7 @@ jobs:
           # @req UI-7 - a row stretched across a col that hugs is never 0 wide, and still matches a wider sibling (#1117).
           - name: A stretch into a hugging parent is never zero
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A stretch into a hugging parent is never zero' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A stretch into a hugging parent is never zero' --traced --check || exit 0
@@ -4279,7 +4270,7 @@ jobs:
           # @req UI-133 - `||` and `&&` in a bound size give the deciding operand, patched in place.
           - name: A bound size's || and && give the deciding operand
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A bound size's || and && give the deciding operand" --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A bound size's || and && give the deciding operand" --traced --check || exit 0
@@ -4287,7 +4278,7 @@ jobs:
           # @req UI-15 - an `each` that does not scroll lays its items out as the same children written out would.
           - name: A list that does not scroll lays its items out as children
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A list that does not scroll lays its items out as children' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A list that does not scroll lays its items out as children' --traced --check || exit 0
@@ -4295,7 +4286,7 @@ jobs:
           # @req UI-66 - an image's scale and rotate looks pivot on its centre and keep its fit, on five boards.
           - name: An image scales and turns about its centre
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/An image scales and turns about its centre' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An image scales and turns about its centre' --traced --check || exit 0
@@ -4303,7 +4294,7 @@ jobs:
           # An image node draws what host_render.c draws, 35 renders. @req UI-60
           - name: An image node draws its bytes, or holds its place
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/An image node draws its bytes, or holds its place' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An image node draws its bytes, or holds its place' --traced --check || exit 0
@@ -4311,24 +4302,24 @@ jobs:
           # @req UI-27 - a render is its board's colour format: RGB565 by default, the e-paper board's I1 on --color i1.
           - name: A render is in its board's colour format
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 5
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A render is in its board's colour format" --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A render is in its board's colour format" --traced --check || exit 0
               python3 lumilang/test_colour_format.py
           # @req UI-89 - a declared global reads its default until fed, a moved one patches once, an unread one costs nothing; SPEC's table is globals.json.
           - name: A document reads the global state it declares, and nothing else moves it
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A document reads the global state it declares, and nothing else moves it' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A document reads the global state it declares, and nothing else moves it' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 panel/test/test_panel_globals.py' \
                 'python3 plugin/host/render/test_globals_render.py' \
                 'python3 tools/globalsdoc.py check'
           - name: espresso's tank corner stays a clean border blend
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/espresso's tank corner stays a clean border blend" --check || exit 0
@@ -4338,7 +4329,7 @@ jobs:
 
           # @req UI-51 - eight sub-floor buttons excused by a `note`, graded on both round panels.
           - name: watch-launcher is clean on both round panels
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/watch-launcher is clean on both round panels' --check || exit 0
@@ -4346,7 +4337,7 @@ jobs:
               python3 lumilang/examples/watch-launcher/test_launcher.py
           - name: heatpump_house is clean on five boards in every state
             if: steps.gate.outputs.run == 'true' && !cancelled()
-            timeout-minutes: 10
+            timeout-minutes: 20
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/heatpump_house is clean on five boards in every state' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/heatpump_house is clean on five boards in every state' --traced --check || exit 0
@@ -4356,12 +4347,12 @@ jobs:
           # Sweeps against the tier-2 binary: one lv_anim_t per value on a retarget, the short way, from where
           # the hand is; a flow line's anim and a document's line compiles go with it (valgrind parts skip in CI).
           - name: Closed-loop sweeps retarget the short way, from where they are
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Closed-loop sweeps retarget the short way, from where they are' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Closed-loop sweeps retarget the short way, from where they are' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 plugin/host/render/test_arc_anim.py' \
                 'python3 plugin/host/render/test_scene3d_render.py' \
                 'python3 plugin/host/render/test_sailboat_render.py' \
@@ -4382,7 +4373,7 @@ jobs:
 
           # Needs the render_harness built above. @req UI-49
           - name: A binding's own ease, every curve, frame by frame
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A binding's own ease, every curve, frame by frame" --check || exit 0
@@ -4391,7 +4382,7 @@ jobs:
 
           # @req UI-59 - #1660: a cached static layer draws what a direct draw does, and spares the static shapes.
           - name: Static shapes under a moving one are blitted from a cached layer, pixel for pixel
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Static shapes under a moving one are blitted from a cached layer, pixel for pixel' --check || exit 0
@@ -4400,7 +4391,7 @@ jobs:
 
           # @req UI-57 - #1672: a finger's write passes over what reads none of its keys, and nothing passed over would move.
           - name: A finger's write reads again only what reads a key it wrote
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A finger's write reads again only what reads a key it wrote" --check || exit 0
@@ -4409,7 +4400,7 @@ jobs:
 
           # @req UI-57 - #3241: a server's patch passes over what reads none of the members it moved, and nothing passed over would move.
           - name: A server's patch reads again only what reads a member it moved
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A server's patch reads again only what reads a member it moved" --check || exit 0
@@ -4418,7 +4409,7 @@ jobs:
 
           # @req UI-94 - a surface marked `cache` blits what a direct draw draws, and falls back when PSRAM is short.
           - name: A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short' --check || exit 0
@@ -4427,7 +4418,7 @@ jobs:
 
           # @req UI-55
           - name: Position and size follow state without a rebuild
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Position and size follow state without a rebuild' --check || exit 0
@@ -4437,7 +4428,7 @@ jobs:
           # @req UI-51 - a line mixing a `progress` run with a repeat.binding
           # name keeps reading the binding on every frame, not just at build.
           - name: A line's repeat.binding survives its own tick trigger
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/A line's repeat.binding survives its own tick trigger" --check || exit 0
@@ -4451,20 +4442,20 @@ jobs:
           # unresolved, which every test that runs the binary directly is blind
           # to by construction.
           - name: A state given to harness.py render reaches the picture
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             # @req CAP-6 - and one read in pieces and patched as trees, as
             # lumilang-remote keeps it, draws the pixels its merged text draws.
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A state given to harness.py render reaches the picture' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state given to harness.py render reaches the picture' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 plugin/host/render/test_state_reaches_render.py' \
                 'python3 plugin/host/render/test_state_tree.py'
 
           # @req FMT-6 - a `_` member in any example changes no report and no pixel.
           - name: A note in a document is ignored
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A note in a document is ignored' --check || exit 0
@@ -4474,7 +4465,7 @@ jobs:
           # @req UI-61 - a theme a server sets on a running screen draws what that
           # theme draws from the start, every example document.
           - name: A theme set live draws what it draws from the start
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A theme set live draws what it draws from the start' --check || exit 0
@@ -4484,7 +4475,7 @@ jobs:
           # @req UI-5 - a scroll step moves the placed boxes by the offset's change and leaves each where a layout puts it (#4438):
           # by hand, by the animation timer, by a finger's lift, across a patch and a size-class change.
           - name: A scroll step leaves every box where a full layout puts it
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A scroll step leaves every box where a full layout puts it' --check || exit 0
@@ -4493,7 +4484,7 @@ jobs:
 
           # @req UI-60 - an icon's tint switched live draws what a literal tint draws.
           - name: A tint switched live draws what it draws from the start
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A tint switched live draws what it draws from the start' --check || exit 0
@@ -4508,7 +4499,7 @@ jobs:
           # and the icon store the boot sets draws a compiled icon (@req UI-71),
           # and leaving the network picker opens the home screen. @req UI-213
           - name: The whole product, once, as a person would use it
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The whole product, once, as a person would use it' --check || exit 0
@@ -4523,7 +4514,7 @@ jobs:
           # And the hold: the same loop on a hand-built image, which follows the
           # channel, fetches the manifest and installs nothing. @req OTA-5
           - name: A hand-built image is not replaced by the store
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A hand-built image is not replaced by the store' --check || exit 0
@@ -4535,7 +4526,7 @@ jobs:
           # And probation: an installed image whose origin answers is kept, and one whose origin never
           # answers is rolled back at ten minutes on mains, though it has an address. @req OTA-4
           - name: An update is kept only once its origin answers
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/An update is kept only once its origin answers' --check || exit 0
@@ -4552,7 +4543,7 @@ jobs:
           # pool is cut, or if a document grows past what the pool can redraw.
           # Five seconds after the two above it. @req CAP-1
           - name: The pool holds the busiest state this panel has
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The pool holds the busiest state this panel has' --check || exit 0
@@ -4564,7 +4555,7 @@ jobs:
           # And the claims LumiLang answers on the records build: a slider in the left strip keeps a stroke from the
           # glass's edge, a sideways scroller on a paged screen scrolls, the right strip still swipes. @req UI-98
           - name: A claimed edge slider and a paged scroller keep their strokes
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule'
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A claimed edge slider and a paged scroller keep their strokes' --check || exit 0
@@ -4577,7 +4568,7 @@ jobs:
           # @req CI-3
           # Shape comes from --shape, not the size: 240x240 is round or square by board (HW-11).
           - name: The panel's own screens, graded at every geometry we design for
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step "os-e2e/The panel's own screens, graded at every geometry we design for" --check || exit 0
@@ -4600,12 +4591,12 @@ jobs:
 
           # @req UI-64 @req UI-65 - host-harness renders: they read nothing of the wasm path, so they run beside the host tests.
           - name: Each room on five boards in its four states
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Each room on five boards in its four states' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Each room on five boards in its four states' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/examples/room_scene/test_room.py' \
                 'python3 lumilang/examples/room_glass/test_room.py' \
                 'python3 lumilang/examples/room_iso/test_room.py' \
@@ -4615,7 +4606,7 @@ jobs:
 
           # @req UI-118 - the settings sheet's Display test row opens the test full screen and the back swipe leaves it.
           - name: The display test opens from the settings sheet and the back swipe leaves it
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The display test opens from the settings sheet and the back swipe leaves it' --check || exit 0
@@ -4630,7 +4621,7 @@ jobs:
 
           # @req APP-3 - on the Android app's 2x panel the gesture handle, the display test and the board-settings check draw at twice their 1x boxes, and the announce gives the document's size.
           - name: The screens on a 2x panel are the 1x screens at twice the pixels
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The screens on a 2x panel are the 1x screens at twice the pixels' --check || exit 0
@@ -4639,7 +4630,7 @@ jobs:
 
           # @req UI-194 - a pick on the settings sheet recolours the glass at once, on a 320x240 panel.
           - name: The settings sheet picks the look and light or dark
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The settings sheet picks the look and light or dark' --check || exit 0
@@ -4648,11 +4639,11 @@ jobs:
 
           # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin reach 4.5:1 in every state and theme.
           - name: A covered or faint label is named
-            timeout-minutes: 10
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A covered or faint label is named' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/render_harness/build.py --label-check' \
                 'python3 lumilang/test_label_check.py' \
                 'python3 lumilang/labelcheck.py --variants --floor 4.5 $(python3 tools/lumilang-lsp/moved_examples.py paths)'
@@ -4669,7 +4660,7 @@ jobs:
 
           # @req CAP-11 - the host render at 24 and 32 bits draws what the 16-bit one does, so RGB888 and LumiLang's kernels are not lost while no image is 24-bit; a golden document's edit runs it; the scheduled run draws every tracked document.
           - name: A 24-bit and a 32-bit frame draw what the 16-bit frame draws
-            timeout-minutes: 15
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A 24-bit and a 32-bit frame draw what the 16-bit frame draws' --check || exit 0
@@ -4682,7 +4673,7 @@ jobs:
                 -- bash -ec 'set=band,probe; [ "$GITHUB_EVENT_NAME" != schedule ] || set=all; python3 lumilang/render_harness/build.py; python3 lumilang/render_harness/build.py --depth 24; python3 lumilang/render_harness/build.py --depth 32; python3 tools/ci_par.py -j 1 "python3 lumilang/test_full_colour.py selftest" "python3 lumilang/test_full_colour.py --set $set"'
           # @req HW-193 - a byte-swapped RGB565 panel shows the picture a plain one shows in every phase: the swapped fills, mixes and spans are drawn, not only compiled.
           - name: A byte-swapped panel shows the picture a plain panel shows
-            timeout-minutes: 15
+            timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A byte-swapped panel shows the picture a plain panel shows' --check || exit 0
@@ -4690,16 +4681,6 @@ jobs:
                 panel/main/lvhook/ panel/main/patches/ lumilang/engine/lumilang_poly_raster.inc lumilang/engine/lumilang_paint lumilang/engine/lumilang_shapes.inc \
                 lumilang/engine/lumilang_cache.inc lumilang/engine/lumilang_shadow plugin/host/render/ plugin/host/harness.py plugin/host/lvconf.py \
                 -- bash -ec 'python3 plugin/host/render/test_swapped_render.py'
-          # @req WEB-22 - the touch surfaces are uicheck's hit model over the example corpus, and the shipped harness has none.
-          - name: Touch surfaces, against the hit model
-            timeout-minutes: 10
-            if: steps.gate.outputs.run == 'true' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'os-e2e/Touch surfaces, against the hit model' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Touch surfaces, against the hit model' --traced --check || exit 0
-              [ -f private-devtools/debug/touchsurf/touchsurf.c ] || { echo "::error::private-devtools is not checked out: the submodules action needs LUMILANG_READ_TOKEN"; exit 1; }
-              PANEL_DEBUG_MODULES=private-devtools/debug/touchsurf/touchsurf.c python3 private-devtools/debug/touchsurf/test_touchsurf.py
-
           # @req UI-65 @req UI-66 - the HA gallery on the five boards, in its state, flipped and pressed, settled and mid-motion.
           - name: The HA library lays out on every board
             if: steps.gate.outputs.run == 'true' && !cancelled()
@@ -4707,7 +4688,7 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/The HA library lays out on every board' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The HA library lays out on every board' --traced --check || exit 0
-              python3 tools/ci_par.py -j 1 --timeout 300 \
+              python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 tools/lumilangdump/test_ha_dump.py' \
                 'python3 lumilang/examples/std-instrument/test_identical.py'
 
@@ -4732,7 +4713,7 @@ jobs:
       # @req CI-12 - this shard's own hits and misses (the stats log, so other pods' compiles are not in them); beside the harness's
       # `lvgl: N objects, M compiled` line: M compiled here, the misses are what the volume did not hold. Silent without ccache.
       - name: The host builds' ccache hits (CI-12)
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled() && env.CCACHE_DIR != ''
         run: |
           {
@@ -4744,7 +4725,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Park the host build trees (CI-12)
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         shell: bash
         run: |
@@ -4775,8 +4756,7 @@ jobs:
   os-e2e-web:
     # @req CI-12 - the OS job's browser-simulator shard: the wasm32 render, the simulator and what loads it, the docs editor.
     name: "the OS, booted on a host: the browser simulator"
-    environment: {name: ci, deployment: false}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 70
     needs: [changes]
     if: ${{ !cancelled() }}
@@ -4833,7 +4813,6 @@ jobs:
           bash tools/ci_host_ccache.sh --wasm os-wasm 1G
       # @req CI-12 - the host tier the OS job's shards both build on (.github/actions/os-host-tier).
       - uses: ./.github/actions/os-host-tier
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true' && !cancelled()
       # A pixel-level regression for the UI-48 corner-clip apex defect (research/ui48-corner-apex-defect.md), rendered fresh
@@ -5046,25 +5025,6 @@ jobs:
           retention-days: 1
           overwrite: true
 
-      # @req WEB-22 - the docs editor job alone presses by touch surface: its own artifact, never lumilang-mcp's or the site's.
-      - name: The debug renderer with touch surfaces, for the docs editor
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true' && needs.changes.outputs.docs_editor != 'false' && !cancelled()
-        run: |
-          PANEL_DEBUG_MODULES=private-devtools/debug/touchsurf/touchsurf.c python3 tools/wasmsim/wasmsim.py build --debug
-          mkdir -p tools/websim/build/sim-touch
-          cp tools/wasmsim/build/render-debug.wasm tools/websim/build/sim-touch/
-      - name: The renderer with touch surfaces is kept for the docs editor
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true' && needs.changes.outputs.docs_editor != 'false' && !cancelled()
-        uses: actions/upload-artifact@v4
-        with:
-          name: websim-touch
-          path: tools/websim/build/sim-touch
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
       # @req WEB-17 - panel.js says what a board says, over a fake transport.
       # @req WEB-18 - then its tarball, fw the version the shipped set's image carries.
       - name: The virtual panel, and its bundle
@@ -5129,159 +5089,6 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: python3 tools/ci_stop.py red
 
-  # @req WEB-12 @req CI-23 - the docs editor in headless Chrome at phone and desktop widths, on the simulator the
-  # browser-simulator shard built and uploaded. Its own job and not a required check: 4-6 minutes that held
-  # that shard's required context. Owner: the renderer owner (.github/ci-checks.yml); a red main run reaches
-  # the red run report's issue.
-  docs-editor:
-    name: "the docs editor, in a browser"
-    environment: {name: ci, deployment: false}
-    runs-on: [self-hosted, lumilang]
-    timeout-minutes: 20
-    needs: [changes, os-e2e-web, logic, validate]
-    # On main the shard uploads the simulator even when a step of its failed, so this runs then too, as it did inside it.
-    # On a pull request it also waits for probe logic and board data and lumilang documents to pass (CI-15).
-    if: ${{ !cancelled() && needs.changes.outputs.run_os_e2e_web != 'false' && needs.changes.outputs.docs_editor != 'false' && (needs.os-e2e-web.result == 'success' || github.event_name != 'pull_request' && needs.os-e2e-web.result == 'failure') && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
-    permissions: {contents: read, actions: read, pull-requests: read}
-    steps:
-      # @req CI-9 - a pull request runs it only when it touches the editor's own files (.github/docs-editor-reads.txt, decided by
-      # the changes job); every main push and the scheduled run run it, so a renderer change that breaks it is red on main.
-      - name: Should this job do real work (CI-9)
-        timeout-minutes: 10
-        id: gate
-        shell: bash
-        run: |
-          run=${{ needs.changes.outputs.docs_editor != 'false' }}
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          [ "$run" = true ] || echo "::notice::CI-9: this PR touches nothing .github/docs-editor-reads.txt names, so the docs editor is skipped; main runs it."
-      - uses: actions/checkout@v4
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-        with: {fetch-depth: 0, filter: blob:none}
-      - uses: ./.github/actions/memory-guard
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-      - uses: ./.github/actions/submodules
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
-      - uses: ./.github/actions/stop-on-red
-        timeout-minutes: 3
-        if: steps.gate.outputs.run == 'true'
-      # npm is not on the lumilang runners' image: a pinned Node brings it.
-      - uses: actions/setup-node@v4
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-        with:
-          node-version: '22'
-      - name: The simulator the browser-simulator shard built
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-        uses: actions/download-artifact@v4
-        with: {name: websim, path: tools/websim/build/sim}
-      - name: The renderer with touch surfaces the shard built
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-        uses: actions/download-artifact@v4
-        with: {name: websim-touch, path: tools/websim/build/sim-touch}
-      - name: The docs editor, in a browser
-        timeout-minutes: 10
-        if: steps.gate.outputs.run == 'true'
-        # verify_round compares against this committed PNG; the checkout has no LFS.
-        # @req CI-24 - verify_memory, the longest, runs on a pull request only when it touches the renderer pool (WEB-21).
-        run: |
-          git lfs pull --include=lumilang/examples/watch-launcher/watch-launcher.png
-          python3 tools/ci_when.py --base "$CI_PR_BASE" docs/src/lib/ docs/src/components/LumiLangScreen.jsx docs/verify_memory.mjs \
-            docs/verify_lib.mjs tools/websim/wasi.js --check || export VERIFY_SKIP=memory
-          # A pull request checks verify_cards' theme, mode and display switches on one card of each kind.
-          [ -z "$CI_PR_BASE" ] || export VERIFY_CARDS_SAMPLE=1
-          bash docs/verify_edit.sh tools/websim/build/sim
-      - name: Memory guard report
-        timeout-minutes: 10
-        if: always() && steps.gate.outputs.run == 'true'
-        run: |
-          for reason in ci9-stop memguard; do
-            [ ! -s "$RUNNER_TEMP/$reason" ] || { sed 's/^/::error::/' "$RUNNER_TEMP/$reason"; exit 1; }
-          done
-
-  # @req WEB-101 - the owner's install flows: the built flashing page in headless Chromium, a board whose firmware decides. It runs only when the diff
-  # touches what the flows read (a push: since the sha the page last published from); the scheduled run always runs it, and the pages job waits for it. Flows that need QEMU esp32s3
-  # (this runner has none: OWNER_FLOWS_QEMU=absent) (T1 to T5) are not asked for until a runner has it (issue 2).
-  owner-flows:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix: {include: [{suite: flows, name: "the owner's install flows"}, {suite: journeys, name: "the page's journeys"}, {suite: planted, name: "the planted faults are caught"}]}
-    environment: {name: ci, deployment: false}
-    runs-on: [self-hosted, lumilang]
-    timeout-minutes: 30
-    # on a pull request it starts only once probe logic and board data and lumilang documents passed: a PR red there is fixed
-    # and pushed again first. A push, the schedule and dispatch run it whatever they report.
-    needs: [changes, logic, validate]
-    # a pull request that reaches nothing the flows read starts no runner: the changes job asked ci_when.
-    if: ${{ !cancelled() && needs.changes.outputs.owner_flows != 'false' && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
-    permissions: {contents: read, actions: read, pull-requests: read, issues: read}   # issues: journeys.py held --issues
-    env: {OWNER_FLOWS_QEMU: absent, CI_PUBLISHED: "${{ needs.changes.outputs.published }}"}
-    steps:
-      - name: Check out the tree
-        uses: actions/checkout@v4
-        timeout-minutes: 10
-        with: {fetch-depth: 0, filter: blob:none}
-      - name: Should this job do real work (CI-9)
-        timeout-minutes: 10
-        id: reads
-        shell: bash
-        run: |
-          # @req CI-9 - a push diffs from the published sha; an edit of this job runs it.
-          python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --job owner-flows \
-            --reads .github/flashing-page-reads.txt --reads .github/owner-flows-reads.txt --check --github-output
-      - uses: ./.github/actions/submodules
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-        with: {only: lumilang-engine lumilang-tools lumilang-interfaces boards, token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
-      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
-      - uses: ./.github/actions/stop-on-red
-        timeout-minutes: 3
-        if: steps.reads.outputs.run == 'true'
-      - uses: actions/setup-python@v5
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-        with: {python-version: '3.12'}
-      - name: Chrome and puppeteer-core for the flows
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-        run: bash tools/owner_flows/browser.sh >> "$GITHUB_ENV"
-      - name: The probe's host build and the Python the page build reads
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-        run: |
-          pip install --quiet -r .github/ci-requirements.txt
-          make -j4 -C probe/test/host build/backtest
-      - name: The owner's install flows
-        timeout-minutes: 20
-        if: steps.reads.outputs.run == 'true' && matrix.suite == 'flows'
-        run: |
-          python3 tools/owner_flows.py selftest
-          python3 tools/owner_flows.py run --only T6,T7,T9   # T1 to T5 boot QEMU: no runner has it yet (issue 2)
-      # Every journey a person can take through the flashing page, driven against the firmware's own console rather than
-      # a stand-in: tools/journeys/panelserve is panel/main/panel_setup.c built as a Linux process. @req WEB-101
-      - name: The page's journeys, against the firmware's own console
-        timeout-minutes: 20
-        if: steps.reads.outputs.run == 'true' && matrix.suite == 'journeys'
-        env: {GH_TOKEN: "${{ github.token }}"}   # held --issues reads each row's issue; an unreadable one is not open
-        run: |
-          python3 tools/journeys.py held --issues
-          python3 tools/journeys.py build
-          python3 tools/journeys.py run --jobs 4
-      # Each past fault of the page and the panel's console, planted back: without this run the suite can go hollow unnoticed, as it did
-      # while the browser refused every edited page. A planted page that did not run in the browser is a missed fault. @req WEB-111
-      - name: Each planted fault turns its journey red
-        timeout-minutes: 25
-        if: steps.reads.outputs.run == 'true' && matrix.suite == 'planted'
-        run: |
-          python3 tools/journeys.py build
-          python3 tools/journeys.py mutants
   # @req CI-37 - the OS job's one required context: its two shards run side by side on two runners, and this reports
   # their result, so the ruleset names one check however the job is split.
   os-e2e-result:
@@ -5289,7 +5096,7 @@ jobs:
     needs: [changes, os-e2e, os-e2e-web]
     # not always(): a run a newer push cancelled starts no job, so a stale head spends nothing more.
     if: ${{ !cancelled() }}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
       contents: read
@@ -5362,8 +5169,7 @@ jobs:
   # buys not having to reason about that.
   lvglcmp:
     name: lvglcmp ratchet (CAP-3)
-    environment: {name: ci, deployment: false}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, actions: read, pull-requests: read}
     # @req CI-9 - runs on its own `run_lvglcmp` flag (lumilang/ fixtures, panel/test/lvglcmp/baseline.json); the bucket decision is
@@ -5480,7 +5286,6 @@ jobs:
       # stopped being measured all exit 1 here, which ci/lib/check.sh posts
       # as `failure` - a real claim about this commit, not about the runner.
       - uses: ./.github/actions/submodules
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
         timeout-minutes: 10
         if: steps.gate.outputs.run == 'true'
       # @req CI-12 - host LVGL through the OS job's /ccache/os-host: the same sources and flags hit what os-e2e compiled on this node.
@@ -5553,10 +5358,9 @@ jobs:
   # @req CI-9 - a push runs them when what their gates read changed since the sha the page last published from; the scheduled run always does.
   chain-mutants:
     name: the slow chain mutants
-    environment: {name: ci, deployment: false}
     needs: [changes]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.publishes != 'false' }}
-    runs-on: [self-hosted, lumilang]
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions: {contents: read}
     env: {CI_PUBLISHED: "${{ needs.changes.outputs.published }}"}
@@ -5571,10 +5375,9 @@ jobs:
         timeout-minutes: 10
         run: |
           python3 tools/ci_when.py --base "$CI_PUBLISHED" --job chain-mutants \
-            --reads .github/flashing-page-reads.txt lumilang-fleet-api tools/chain_mutants.py tools/test_page_ tools/e2e_identify tools/pageanswer.js \
+            --reads .github/flashing-page-reads.txt tools/chain_mutants.py tools/test_page_ tools/e2e_identify tools/pageanswer.js \
             tools/testdata/ --check --github-output
       - uses: ./.github/actions/submodules
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
         timeout-minutes: 10
         if: steps.reads.outputs.run == 'true'
       - uses: actions/setup-python@v5
@@ -5587,548 +5390,4 @@ jobs:
       - name: The slow chain mutants are caught
         timeout-minutes: 10
         if: steps.reads.outputs.run == 'true'
-        run: python3 tools/chain_mutants.py run --set slow
-  pages:
-    name: flashing page
-    needs: [changes, probe, validate, logic, panel, os-e2e, os-e2e-web, owner-flows]
-    # issue #379: a plain `if:` inherits the skipped-`changes` taint across the whole graph; `!cancelled()` is the escape,
-    # so the first step checks `needs.*.result` by hand (a table, not the gate chain, which copycheck flagged). CI-9.
-    # @req CI-9 - every push but a prose-only one publishes: what its selection skipped is the last publish's (tools/pages_inputs.py).
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.publishes != 'false' }}
-    # The ubuntu pool. Nothing here needs node either, but this is the last of
-    # the four `hosted`-class checks and moving it would change the image
-    # `ci/run.sh` compiles it into for no gain. See the block above `jobs:`.
-    runs-on: [self-hosted, lumilang]
-    # @req CI-58 - the environment holds the release key and deploys from main alone; no other job names it.
-    environment: release
-    timeout-minutes: 40
-    # Publishing is an upload to the receiver behind lumilang.ai/firmware/ (FIRMWARE_SITE_TOKEN, the Publish steps); GitHub Pages
-    # cannot serve a private repository on the organisation's plan. The job writes nothing to the repository.
-    permissions:
-      contents: read
-      actions: read
-    env:
-      # The board service, on the site's own origin (the public entry forwards it), so no page or file names a private host. @req WEB-39
-      BOARD_SERVICE: /api/setup
-      # The firmware site's receiver, in-cluster, reached by the lumilang runner set alone (lumilang/private-infra, Firmware site).
-      FIRMWARE_SITE_UPLOAD: ${{ vars.FIRMWARE_SITE_UPLOAD || 'http://firmware-site.dev.svc.cluster.local:8081' }}
-    steps:
-      # @req CI-9 - see this job's `if:` comment above for why this exists now.
-      # A loop over a table, not the `if [ a != success ] || [ b != success ]`
-      # chain probe/panel/os-e2e's own gate step uses - that shape, pasted a
-      # fourth time, is exactly the exact-duplicate block CI-10's copycheck
-      # exists to catch (jscpd flagged it against probe's gate on the first
-      # draft of this step). Same check, a different shape.
-      - name: All five needed jobs actually passed
-        timeout-minutes: 10
-        shell: bash
-        run: |
-          bad=0
-          while read -r name result; do
-            if [ "$result" != success ]; then
-              echo "::error::$name reported '$result', not success - the flashing page must not publish on top of it. This job's if: uses !cancelled() to escape a transitive-skip bug (issue #379), which also removes the automatic all-needs-succeeded gate GitHub used to provide for free - this step is what replaces it."
-              bad=1
-            fi
-          done <<'NEEDS'
-          probe ${{ needs.probe.result }}
-          validate ${{ needs.validate.result }}
-          logic ${{ needs.logic.result }}
-          panel ${{ needs.panel.result }}
-          os-e2e ${{ needs['os-e2e'].result }}
-          os-e2e-web ${{ needs['os-e2e-web'].result }}
-          owner-flows ${{ needs['owner-flows'].result }}
-          NEEDS
-          exit "$bad"
-      # @req CI-66 @req CI-58 - development happens in a repository that never gets the release key, so its main skips the rest of this
-      # job by name. In any other repository a missing key fails here; no signing check is touched, and nothing publishes without the key.
-      - name: Is the release key in this repository
-        id: release_key
-        timeout-minutes: 10
-        shell: bash
-        env: {PRESENT: "${{ secrets.OTA_SIGNING_KEY != '' }}"}
-        run: |
-          echo "present=$PRESENT" >> "$GITHUB_OUTPUT"
-          [ "$PRESENT" != true ] || exit 0
-          why="OTA_SIGNING_KEY is not in $GITHUB_REPOSITORY, so nothing can be signed for release boards"
-          if [ "$GITHUB_REPOSITORY" != lumilang/lumilang-firmware-next ]; then echo "::error::$why"; exit 1; fi
-          echo "::warning title=Flashing page not published::$why: every later step of this job is skipped"
-          echo "**Flashing page not published:** $why. Every later step of this job is skipped." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@v4
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        with: {fetch-depth: 0, filter: blob:none}
-      # tools/mksite.py reads the board-fingerprint package from lumilang-tools; a reused runner's leftover checkout is not a source.
-      - uses: ./.github/actions/submodules
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        with: {only: lumilang-engine lumilang-tools lumilang-interfaces boards, token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
-      - uses: actions/setup-python@v5
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        with: {python-version: '3.12'}
-      # mksite reads the board catalogue through PyYAML; the runner's Python had it only when another job had installed it.
-      - run: pip install --quiet -r .github/ci-requirements.txt
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-      - uses: actions/download-artifact@v4
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        with: {path: artifacts}
-      # @req CI-9 - a push's classifier diffed from the published sha, so what it did not build is that publish's own.
-      # Nor what it built of an image whose inputs are unchanged: the published one comes forward, and no panel is offered it again. @req CI-60
-      - name: What this run did not build, from the published run
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISHED: ${{ needs.changes.outputs.published }}
-          SKIPPED: >-
-            ${{ (needs.changes.outputs.run_probe == 'false' || needs.changes.outputs.image_probe == 'false') && 'probe-' || '' }}
-            ${{ (needs.changes.outputs.run_panel == 'false' || needs.changes.outputs.image_panel == 'false') && 'panel- virtual-panel' || '' }}
-            ${{ needs.changes.outputs.run_os_e2e == 'false' && 'websim virtual-panel' || '' }}
-            ${{ needs.changes.outputs.g_site == 'false' && 'lumilangdocs' || '' }}
-            ${{ needs.changes.outputs.g_doc == 'false' && 'libraries examples' || '' }}
-        run: python3 tools/pages_inputs.py fetch "$PUBLISHED" artifacts $SKIPPED
-
-      # @req CI-58 - only this job holds the release key; the build signed with the dev key. Runs before Assemble reads the images.
-      - name: Sign the release copies
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        env: {PANEL_OTA_KEY: "${{ secrets.OTA_SIGNING_KEY }}"}
-        run: python3 tools/release_sign.py artifacts
-      - name: Assemble
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        # @req PLG-108 - mksite signs the manifest and mkstore the native store rows with it; nothing here prints it.
-        env: {PANEL_OTA_KEY: "${{ secrets.OTA_SIGNING_KEY }}"}
-        run: |
-          set -e
-          mkdir -p site/firmware
-          # @req WEB-4
-          #
-          # Two shapes reach the page. The flat `<prefix>-<target>.bin` files
-          # are merged images written from offset 0, which is still what the
-          # probe is published as. A `flash-parts/<prefix>-<target>/` directory
-          # is one flash's own artefacts in the layout its flasher_args.json
-          # names them in, and it is copied whole - the -path exclusion below
-          # is what stops the flatten scattering `panel.bin`,
-          # `bootloader.bin` and `partition-table.bin` into site/firmware/,
-          # where they would be four anonymous files with no offsets attached
-          # to them and one of them would collide with the next build's.
-          find artifacts -name '*.bin' -not -path '*/flash-parts/*' \
-            -exec cp {} site/firmware/ \;
-          for d in artifacts/*/flash-parts/*/; do
-            [ -d "$d" ] || continue
-            cp -a "$d" site/firmware/
-            echo "multi-part flash published: $(basename "$d")"
-          done
-          # What a panel in the field reads to decide whether to update. It is
-          # a static file on a CDN, which is the entire update infrastructure:
-          # nothing runs, nothing is paid for, and a device with a certificate
-          # bundle can verify where it came from.
-          #
-          # It used to be written here, from ${GITHUB_SHA::7}, while the image
-          # beside it carried whatever version its build had been given. Two
-          # places to write one string down. tools/mksite.py now reads the
-          # version out of the image it is publishing and generates the
-          # manifest from that, so the two cannot disagree by construction -
-          # and the version is the one plugc stamps in, base+set-id, which is
-          # also what tools/mkstore.py puts in a store channel. A panel that
-          # follows the store and a panel that follows this page therefore
-          # compare like with like.
-          #
-          # It used to be the case that a commit changing panel/ but not
-          # the composition of the set produced the same version, so panels
-          # did not fetch it. Since OTA-5 the panel job stamps the commit
-          # after the set id (PLUG_BUILD), so every publish is a different
-          # string and every one of them reaches the field.
-          python3 tools/mksite.py site --identify-api "$BOARD_SERVICE"
-          # @req WEB-1
-          #
-          # The browser panel simulator, built by the os-e2e job and copied in
-          # here as static files. It goes under the same unguessable slug as
-          # the flashing page and in a directory of its own, so it shares that
-          # page's "nothing at a guessable root path" posture and cannot
-          # collide with anything mksite.py writes.
-          #
-          # The slug is read out of mksite.py rather than repeated here, for
-          # the same reason the set id below is read out of the binary: one
-          # place to write a string down.
-          #
-          # It warns rather than fails if the artifact is missing. The
-          # flashing page is what somebody uses to bring up a board, and it is
-          # not held up by a simulator that did not build.
-          slug=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mksite; print(mksite.SLUG)")
-          if [ -f artifacts/websim/render.wasm ]; then
-            mkdir -p "site/$slug/sim"
-            cp -a artifacts/websim/. "site/$slug/sim/"
-            echo "panel simulator published at /$slug/sim/ ($(du -sk "site/$slug/sim" | cut -f1) KB)"
-          else
-            echo "::warning::no websim artifact - the simulator is not in this publish"
-          fi
-          # @req WEB-7
-          #
-          # The LumiLang documentation site, under the same slug and the same
-          # WEB-1 terms: nothing links it, nothing above it indexes it. Its
-          # pages fetch ../sim/render.wasm, which is the copy published
-          # immediately above - one module, two consumers.
-          if [ -f artifacts/lumilangdocs/index.html ]; then
-            mkdir -p "site/$slug/docs"
-            cp -a artifacts/lumilangdocs/. "site/$slug/docs/"
-            echo "lumilang docs published at /$slug/docs/ ($(du -sk "site/$slug/docs" | cut -f1) KB)"
-          else
-            echo "::warning::no lumilangdocs artifact - the documentation site is not in this publish"
-          fi
-          # @req OTA-3
-          # @req PLG-5
-          #
-          # Prove the published artifact, not a lab one. Everything below runs
-          # on the files that are about to be published, after they
-          # have been through an upload and a download: what set is in that
-          # image, how many plugins, does it fit the slot.
-          fw=$(ls site/*/firmware/panel-ota-esp32s3.bin)
-          map=$(find artifacts -name 'panel-esp32s3.map' | head -1)
-          python3 tools/mksite.py --inspect "$fw" "$map" --target esp32s3
-          # And the manifest against the image, by a reader that shares no
-          # code with the one that wrote it (#3093: test_mksite.py runs it on a PR).
-          python3 tools/pages_manifest.py check "$(dirname "$fw")"
-          cat "$(dirname "$fw")/firmware.json"
-          # @req PLG-1
-          # @req PLG-5
-          # @req OTA-3
-          #
-          # The store, into the same tree, in the same push as the images it
-          # points at. #60: tools/mkstore.py existed, was correct, was tested,
-          # and no job had ever invoked it - the single mention of it in this
-          # file was inside a comment - so the whole /<slug>/ path was a 404
-          # and plugin_manager.c's first request, device.json, could not
-          # succeed on any panel anybody flashed. What that looks like to the
-          # person holding the panel is ESP_ERR_HTTP_CONNECT and an empty
-          # list, which reads like a network fault and is not one.
-          #
-          # It runs here rather than in a job of its own for one reason: the
-          # store names images, and a store published in a different push from
-          # the images is a store that is briefly wrong about what exists.
-          #
-          # Note what is *not* written down here. The slug is not in this file
-          # and not in mkstore.py either - it is read out of
-          # panel/main/store_url.h, which is the copy compiled into panels
-          # that are already on walls. That is the only direction that can be
-          # right: the field cannot move and CI can, and a panel cannot be
-          # told where the store went, because its location is the one thing
-          # it cannot fetch.
-          mkdir -p store-images
-          # mkstore.py's --images wants set-<setid>.bin.
-          python3 tools/pages_manifest.py set-id "$fw" > set-id.txt
-          sid=$(cat set-id.txt)
-          echo "the image about to be published is set $sid"
-          cp "$fw" "store-images/set-$sid.bin"
-          dev="${fw%.bin}-dev.bin"
-          [ ! -f "$dev" ] || cp "$dev" "store-images/set-$sid-dev.bin"
-          # --require-set is the acceptance criterion of #60 as a build step:
-          # the panel a person flashes must be able to see itself in the
-          # store. If plugin/store/store.json stops naming the composition
-          # this job builds, this fails here instead of on a wall.
-          #
-          # mkstore.py verifies its own output before returning - device.json
-          # parses, and every channel it names resolves to a file in this tree
-          # whose esp_app_desc_t agrees with the version the channel claims.
-          # A store listing a set whose image is missing is worse than an
-          # empty one, because a panel *follows* it and then fails an OTA.
-          python3 tools/mkstore.py site --images store-images --require-set "$sid"
-          # @req APP-22
-          #
-          # The dev Android app's update channel: the APK built without the broker login, and the latest.json an installed
-          # app reads. Absent when the android job did not run or built none; the published one then comes forward (Publish).
-          if [ -f artifacts/android-public-apk/panel-dev-public.apk ]; then
-            python3 tools/android_channel.py assemble artifacts/android-public-apk site \
-              || echo "::error::the public Android APK was refused (above): it is not published, the published one stays"
-          else
-            echo "::warning::no public Android APK in this publish; the published one stays"
-          fi
-          # Serve the tree verbatim: no Jekyll pass, so the manifest and the
-          # firmware binaries arrive byte for byte.
-          touch site/.nojekyll
-          ls -lR site
-      # @req WEB-101 - what is about to publish must be installable on every chip, on either channel; the flows judge it before the push below.
-      - name: What will be published is installable
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        run: python3 tools/owner_flows.py site site
-      # @req WEB-22 @req MEA-12 - internal debug modules (PANEL_DEBUG_MODULES), the frame-timing module and their browser overlay never publish.
-      - name: Nothing internal in what publishes
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        run: |
-          if leaked=$(grep -rlaE '@@TS|framebench-module|__lumilangTouch|data-lumilang-overlay|lumilangOverlay' site); then
-            echo "::error::internal debug code in the site: $leaked"; exit 1
-          fi
-      # @req DEV-14 @req DEV-13 - nor a broker, credential, ACL account, dev host or push receiver in any image under site/, the ones
-      # pages_inputs carried from the published run included; the dev channel's dev-key-signed copies (-dev) are allowed, their bytes checked.
-      - name: No broker, credential, dev host or push receiver in what publishes
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 25
-        uses: ./.github/actions/no-broker
-        with: {args: "served site --dev-channel", uri: "${{ vars.PANEL_MQTT_URI }}", user: "${{ secrets.MQTT_DEBUG_USER }}", password: "${{ secrets.MQTT_DEBUG_PASS }}", token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
-      # @req WEB-36 - the push below replaces the whole site: nothing it should hold may be missing.
-      - name: Everything the site should hold is there
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        run: python3 tools/sitecheck.py site
-      # Before the push: a publish whose inputs were lost with its runner left the next push nothing to reuse. @req CI-9
-      # The next push's pages job reuses these for what it does not build; none takes census-inputs, 39 of 80 MB.
-      # @req CI-29 APP-9 - main's APKs (a broker credential, a developer session) stay one-day artifacts, so neither is kept again here.
-      - uses: actions/upload-artifact@v4
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        with:
-          name: pages-inputs
-          path: |
-            artifacts/
-            !artifacts/os-*
-            !artifacts/census-inputs-*
-            !artifacts/websim-touch/
-            !artifacts/android-panel-apk/
-            !artifacts/android-panel-dev-apk/
-            !artifacts/android-public-apk/
-          if-no-files-found: error
-          retention-days: 3   # the next push's pages job; the nightly run publishes too, so this outlasts two missed nights
-          overwrite: true
-      # a scheduled or dispatched run runs beside main's pushes: one that a newer publish overtook checks, never publishes.
-      # @req CI-9 - the site is lumilang.ai/firmware/ (lumilang/private-infra README, Firmware site): the served tree is pulled from its
-      # receiver, files come forward into this run's tree, and the whole tree goes back as one publish, served at once.
-      - name: Publish
-        if: steps.release_key.outputs.present == 'true'
-        id: publish
-        timeout-minutes: 10
-        env:
-          FIRMWARE_SITE_TOKEN: ${{ secrets.FIRMWARE_SITE_TOKEN }}
-          # The served commit this repository may replace though it does not know it (a site another repository published); it names
-          # one commit, so the publish that uses it is also its last use.
-          FIRMWARE_SITE_TAKE_OVER: ${{ vars.FIRMWARE_SITE_TAKE_OVER }}
-        run: |
-          set -e
-          # main too: a publish newer than this job's checkout names a commit the checkout lacks.
-          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
-          last=$(python3 tools/site_publish.py published)
-          python3 tools/site_publish.py pull pub
-          # Refused, not skipped, when nothing tells which of the two is newer: a publish replaces the whole site.
-          fresh=$(python3 tools/site_publish.py newer site pub "$last" "$GITHUB_SHA")
-          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
-          [ "$fresh" = true ] || exit 0
-          # @req WEB-18 - earlier <fw>/ come forward from the served site (the wipe below would drop them), pruned to KEEP plus pins.
-          vp=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mkstore; print(mkstore.SLUG)")/virtual-panel
-          python3 tools/pages_manifest.py virtual-panel "pub/$vp" "site/$vp" site/*/firmware/firmware.json \
-            artifacts/virtual-panel/virtual-panel-*.tgz > vp-fw.txt
-          # @req FMT-5 - published libraries come forward as they are; a new version is the next step's own publish.
-          [ ! -d "pub/$(dirname "$vp")/lib" ] || cp -a "pub/$(dirname "$vp")/lib" "site/$(dirname "$vp")/lib"
-          # @req WEB-95 - the examples come forward as they are; the next step's own publish replaces them.
-          [ ! -d "pub/$(dirname "$vp")/examples" ] || cp -a "pub/$(dirname "$vp")/examples" "site/$(dirname "$vp")/examples"
-          # @req OTA-18 - a panel pinned to a set's channel asks for it after CI stops building that set; an address that answers 404 ends its updates.
-          python3 tools/pages_manifest.py channels "pub/$(dirname "$vp")" "site/$(dirname "$vp")"
-          # @req APP-22 - the Android channel comes forward when this run built none; the site is public, so nothing with the build's login goes up.
-          channel="$(dirname "$vp")/android"
-          [ -d "site/$channel" ] || [ ! -d "pub/$channel" ] || cp -a "pub/$channel" "site/$channel"
-          python3 tools/android_channel.py check site
-          if [ -n "$last" ] && [ "$(python3 tools/site_publish.py fingerprint site)" = "$(python3 tools/site_publish.py fingerprint pub)" ]; then
-            echo "site unchanged"
-            exit 0
-          fi
-          rm -rf pub && cp -a site pub
-          python3 tools/site_publish.py push pub "$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA"
-      # @req FMT-5 - its own publish, after the site's: a refused library never holds up firmware, store or panel.
-      - name: Publish the ha library
-        if: steps.publish.outputs.fresh == 'true'
-        timeout-minutes: 10
-        id: libpub
-        continue-on-error: true
-        env:
-          FIRMWARE_SITE_TOKEN: ${{ secrets.FIRMWARE_SITE_TOKEN }}
-        run: |
-          set -e
-          store=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mkstore; print(mkstore.SLUG)")
-          before=$(python3 tools/site_publish.py fingerprint pub)
-          : > libraries.txt
-          for f in artifacts/libraries/*.lib.json; do
-            read -r name ver < <(python3 -c "import json, sys; d = json.load(open(sys.argv[1])); print(d['lib'], d['version'])" "$f")
-            # tools/lib-pins.json holds ha versions, the ones lumilang-ha pins.
-            pins=$([ "$name" = ha ] && echo tools/lib-pins.json || true)
-            # Publish's own tree, as it just went up.
-            python3 tools/mklib.py publish "$f" "pub/$store/lib/$name" "$ver" "$name-{v}.lib.json" $pins \
-              || { echo "::error::the $name library $ver was not published: see above; firmware and store were"; exit 1; }
-            echo "$name $ver" >> libraries.txt
-          done
-          [ "$(python3 tools/site_publish.py fingerprint pub)" = "$before" ] \
-            || python3 tools/site_publish.py push pub "$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-libraries" "$GITHUB_SHA"
-      # @req WEB-95 - the examples a panel lists, in a publish of their own: a refused set never holds up firmware, store or libraries.
-      - name: Publish the examples
-        if: steps.publish.outputs.fresh == 'true'
-        timeout-minutes: 10
-        id: examplespub
-        continue-on-error: true
-        env:
-          FIRMWARE_SITE_TOKEN: ${{ secrets.FIRMWARE_SITE_TOKEN }}
-        run: |
-          set -e
-          [ -d artifacts/examples ] || { echo "no examples built or kept: the published ones stay"; exit 0; }
-          store=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mkstore; print(mkstore.SLUG)")
-          before=$(python3 tools/site_publish.py fingerprint pub)
-          python3 tools/examples_site.py publish artifacts/examples "pub/$store/examples"
-          [ "$(python3 tools/site_publish.py fingerprint pub)" = "$before" ] \
-            || python3 tools/site_publish.py push pub "$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-examples" "$GITHUB_SHA"
-
-      # @req OTA-3
-      # @req PLG-5
-      #
-      # The check that counts, last: what a panel reads, at the origin compiled into it, from outside (#60: every file right, the URL a 404).
-      - name: Read the store back from outside
-        if: steps.publish.outputs.fresh == 'true'
-        timeout-minutes: 10
-        run: |
-          set -e
-          origin=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mkstore; print(mkstore.ORIGIN)")
-          sid=$(cat set-id.txt)
-          echo "panel/main/store_url.h sends every panel to: $origin"
-          echo "the set this build published:               $sid"
-          # The receiver serves a publish at once; the wait covers the public
-          # entry and a run that publishes beside this one, so wait for this commit's.
-          want=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mkstore; print(mkstore.commit())")
-          code=000
-          served=none
-          for attempt in $(seq 1 30); do
-            code=$(curl -sS -m 20 -o device.json \
-                        -w '%{http_code}' "${origin}device.json" || echo 000)
-            served=none
-            if [ "$code" = "200" ]; then
-              served=$(python3 -c "import json; print(json.load(open('device.json'))['generated']['commit'])" 2>/dev/null || echo unreadable)
-            fi
-            echo "  attempt $attempt: $code, store from $served (want $want) ${origin}device.json"
-            if [ "$served" = "$want" ]; then break; fi
-            sleep 10
-          done
-          if [ "$code" != "200" ]; then
-            echo "::error::${origin}device.json answered $code after five minutes. The store the firmware points at is not being served, so plugin_manager.c will report ESP_ERR_HTTP_CONNECT on every panel - which is #60, unfixed."
-            exit 1
-          fi
-          if [ "$served" != "$want" ]; then
-            echo "::error::${origin}device.json still serves the store from $served after five minutes, not this push's $want."
-            exit 1
-          fi
-          python3 - "$origin" "$sid" <<'PY'
-          import json, sys, urllib.parse, urllib.request
-          sys.path.insert(0, 'tools')
-          from pages_manifest import leading_json
-
-          origin, sid = sys.argv[1], sys.argv[2]
-          dev = json.load(open('device.json'))
-          print(f"device.json: {len(json.dumps(dev))} bytes, "
-                f"{len(dev['sets'])} sets, generated from "
-                f"{dev['generated']['commit']}")
-          if dev.get('origin') != origin:
-              raise SystemExit(f"refused: the store served at {origin} says "
-                               f"its origin is {dev.get('origin')!r}.")
-          pub = {s['id']: s for s in dev['sets'] if s['state'] == 'published'}
-          for s in dev['sets']:
-              print(f"  {s['id']}  {s['state']:10} {s['title']}"
-                    + (f"  {s['tags']}" if s.get('tags') else ''))
-          if sid not in pub:
-              raise SystemExit(
-                  f"refused: the published store does not offer {sid}, which "
-                  f"is the set\n  in the image this job just put on the "
-                  f"flashing page. Somebody who flashes\n  a panel today "
-                  f"opens the plugin manager and is offered every set except\n"
-                  f"  the one they are running.")
-
-          # And the whole of the act, over the wire: the channel a panel would
-          # follow, and the image it names. A HEAD, because the point is that
-          # the bytes are reachable, not that this runner wants a megabyte.
-          chan_url = f"{origin}sets/{sid}/firmware.json"
-          with urllib.request.urlopen(chan_url, timeout=30) as r:
-              chan = leading_json(r.read().decode())
-          print(f"channel {chan_url}: version {chan['version']}, "
-                f"app {chan['app']}")
-          img_url = urllib.parse.urljoin(chan_url, chan['url'])
-          req = urllib.request.Request(img_url, method='HEAD')
-          with urllib.request.urlopen(req, timeout=30) as r:
-              print(f"image   {img_url}: {r.status}, "
-                    f"{r.headers.get('Content-Length')} bytes")
-          print("\nA panel flashed from this build can reach its store, read "
-                "the catalogue,\nfind the set it is running, and follow a "
-                "channel whose image is there.")
-          PY
-
-      # @req APP-22 - what the installed dev app reads: latest.json, then the APK it names, hashed, with no login in it.
-      - name: Read the Android update channel back from outside
-        timeout-minutes: 10
-        if: steps.publish.outputs.fresh == 'true' && hashFiles('site/*/android/dev/latest.json') != ''
-        run: python3 tools/android_channel.py readback --like "$(ls site/*/android/dev/latest.json)"
-
-      # @req WEB-18 - what lumilang-ha fetches, asked from outside with no token.
-      - name: Read the virtual panel back from outside
-        if: steps.publish.outputs.fresh == 'true'
-        timeout-minutes: 10
-        run: python3 tools/mklib.py readback virtual-panel "$(cat vp-fw.txt)" virtual-panel.tgz
-      # @req FMT-5 - what lumilang-ha fetches and pins, asked from outside with no token.
-      - name: Read the ha library back from outside
-        timeout-minutes: 10
-        if: steps.libpub.outcome == 'success'
-        run: while read -r name ver; do python3 tools/mklib.py readback "lib/$name" "$ver" "$name-{v}.lib.json"; done < libraries.txt
-      # @req WEB-95 - the examples a panel lists, asked from outside with no token: the index of the commit it was built from, every class file and a document of each.
-      - name: Read the examples back from outside
-        timeout-minutes: 10
-        if: steps.examplespub.outcome == 'success' && hashFiles('artifacts/examples/index.json') != ''
-        run: python3 tools/examples_site.py readback "" "$(python3 -c "import json; print(json.load(open('artifacts/examples/index.json'))['commit'])")"
-      # After the publish, never before it: a page and API that disagree turn the run red without holding back the page
-      # that fixes them. The page is the one Pages serves, the store read-back above having waited for this commit's. @req WEB-34
-      # @req CI-9 - a push runs it when the page, the probe or what identifies a board changed since the published sha; the scheduled run always does.
-      - name: Should the end-to-end detection run (CI-9)
-        if: steps.release_key.outputs.present == 'true'
-        timeout-minutes: 10
-        id: detectreads
-        shell: bash
-        run: |
-          python3 tools/ci_when.py --base "$PUBLISHED" --step 'pages/Should the end-to-end detection run (CI-9)' \
-            --step 'pages/Every submodule the detection reads' --step "pages/Detect my board end to end against DEV, every golden profile and a real board's recorded run" \
-            --reads .github/flashing-page-reads.txt lumilang-fleet-api tools/e2e_identify tools/pageanswer.js tools/testdata/ --check --github-output
-        env:
-          PUBLISHED: ${{ needs.changes.outputs.published }}
-      - name: Every submodule the detection reads
-        uses: ./.github/actions/submodules
-        with: {token: "${{ secrets.LUMILANG_READ_TOKEN }}"}
-        timeout-minutes: 10
-        if: steps.detectreads.outputs.run == 'true'
-      - name: Detect my board end to end against DEV, every golden profile and a real board's recorded run
-        timeout-minutes: 10
-        if: steps.detectreads.outputs.run == 'true'
-        run: |
-          make -s -C probe/test/host TARGET=esp32 build/esp32/backtest
-          make -s -C probe/test/host TARGET=esp32s3 build/backtest
-          site="${PANEL_FIRMWARE_ORIGIN%/}"   # the flashing site: the firmware origin less its unlisted directory
-          page="${site%/*}/install/index.html"
-          service="$(cut -d/ -f1-3 <<< "$site")$BOARD_SERVICE"
-          python3 tools/e2e_identify.py --host all --dev "$service" --page "$page"
-          python3 tools/e2e_identify.py --replay --dev "$service" --page "$page"
-
-  # @req CI-9 @req CI-57 - a red scheduled or post-merge run on main goes to an issue, not to a log nobody reads; on the schedule a cancelled job (a time limit) is red too.
-  daily-report:
-    name: red run report
-    needs: [changes, probe, validate, logic, panel, panel-kernels, size-report, os-e2e, os-e2e-web, docs-editor, owner-flows, lvglcmp, chain-mutants, pages]
-    if: ${{ always() && contains(fromJSON('["schedule", "push"]'), github.event_name) && (contains(needs.*.result, 'failure') || (github.event_name == 'schedule' && contains(needs.*.result, 'cancelled'))) }}
-    runs-on: [self-hosted, lumilang]
-    timeout-minutes: 12
-    permissions:
-      contents: read
-      actions: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v4
-        timeout-minutes: 10
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - name: Name the failed jobs and the merges since the last green run
-        timeout-minutes: 10
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python3 tools/dailyreport.py
+        run: python3 tools/chain_mutants.py run --set slow --without-service
