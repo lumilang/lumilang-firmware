@@ -80,7 +80,7 @@
       - name: The simulator page
         timeout-minutes: 70
         if: steps.gate.outputs.run == 'true' && (success() || github.event_name != 'pull_request' && !cancelled())
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: websim
           path: tools/websim/build/sim

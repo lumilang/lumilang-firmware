@@ -50,7 +50,7 @@ jobs:
     env:
       FUZZ_LUMILANG_BUILD: /home/runner/.cache/lumilang-fuzz-build
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: ./.github/actions/lumilang-fuzz-setup
       - name: Measure ${{ matrix.run }}
         env:
@@ -59,7 +59,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/measured"
           HOST_JOBS=2 python3 lumilang/fuzz/measure.py "$RUN" --seconds "$SECS" --out "$RUNNER_TEMP/measured/$RUN.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: lumilang-fuzz-measure-${{ matrix.run }}-${{ github.run_id }}
           path: ${{ runner.temp }}/measured
@@ -72,8 +72,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           pattern: lumilang-fuzz-measure-*-${{ github.run_id }}
           path: ${{ runner.temp }}/measured

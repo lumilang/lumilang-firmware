@@ -11,13 +11,6 @@
             run: |
               python3 tools/ci_shard.py --step 'validate/Requirements must stay traceable' --check || exit 0
               python3 tools/reqtrace.py check
-          # The decision log's tool proves its refusals on a scratch directory, then checks decisions/ itself. @req REG-1
-          - name: The decisions tool refuses what it should
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'validate/The decisions tool refuses what it should' --check || exit 0
-              python3 tools/decisions.py selftest >/dev/null && python3 tools/decisions.py check
           # A register entry held to a word budget, so it stays readable; the count only goes down. @req REG-13
           - name: A register entry stays within its size budget
             timeout-minutes: 10

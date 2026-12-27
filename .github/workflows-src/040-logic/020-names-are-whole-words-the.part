@@ -97,7 +97,7 @@
       # different script on this same pool. `actions/setup-node` fixes
       # both at once: a pinned, known-good node AND npm, rather than
       # whatever the image happens to carry.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with:
