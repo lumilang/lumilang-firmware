@@ -478,6 +478,24 @@ static void board_from(cJSON *run)
     }
 }
 
+/* The scenario's `wifi:` block onto the Wi-Fi, NVS and tcp doubles. */
+static void wifi_doubles(cJSON *wifi)
+{
+    if (!wifi) {
+        return;
+    }
+    if (flag(wifi, "creds", true)) {
+        fake_nvs_put_str("wifi", "ssid", str(wifi, "ssid", "workshop"));
+        fake_nvs_put_str("wifi", "pass", str(wifi, "pass", "hunter2"));
+    }
+    if (flag(wifi, "join", false)) {
+        fake_wifi_join_succeeds(0x0A00A8C0u);      /* 192.168.0.10 */
+    }
+    if (!flag(wifi, "address", true)) {
+        fake_tcp_set_up(ESP_ERR_INVALID_STATE);    /* the tcp capability has no address to offer a plugin */
+    }
+}
+
 /* The run's keys, touch bus and glass size on the stored configuration; false when it states none of them. */
 static bool board_overrides(cJSON *run, int32_t width, int32_t height, panel_config_t *config)
 {
@@ -717,16 +735,7 @@ int main(int argc, char **argv)
     const char *nav = str(run, "nav", "gesture");
     fake_nvs_put_str("prefs", "nav", nav);   /* panel.h's PREFS_NS */
 
-    cJSON *wifi = cJSON_GetObjectItem(run, "wifi");
-    if (wifi) {
-        if (flag(wifi, "creds", true)) {
-            fake_nvs_put_str("wifi", "ssid", str(wifi, "ssid", "workshop"));
-            fake_nvs_put_str("wifi", "pass", str(wifi, "pass", "hunter2"));
-        }
-        if (flag(wifi, "join", false)) {
-            fake_wifi_join_succeeds(0x0A00A8C0u);      /* 192.168.0.10 */
-        }
-    }
+    wifi_doubles(cJSON_GetObjectItem(run, "wifi"));
 
     /* What survived the restart. NVS is the only thing that does, which is the
      * whole of what NVS is for - so an image that boots following a channel is

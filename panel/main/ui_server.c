@@ -42,6 +42,7 @@ __attribute__((weak)) bool cap_mqtt_join_step(const char *step, const char *text
 __attribute__((weak)) void cap_mqtt_join_watch(void (*changed)(void));
 __attribute__((weak)) bool cap_mqtt_forgettable(void);
 __attribute__((weak)) bool cap_mqtt_forget(void);
+__attribute__((weak)) bool cap_mqtt_join_asked(void);
 /* The panel's language setting, such as `de`; an image without the setting speaks English. */
 __attribute__((weak)) const char *plug_language(void);
 
@@ -316,6 +317,10 @@ static void offer_once(void)
 void ui_server_service(void)
 {
     offer_once();
+    /* The remote screen's Pair, taken here and not inside its tap; left waiting while an update holds the glass. */
+    if (!lumilang_unloaded() && cap_mqtt_join_asked && cap_mqtt_join_asked()) {
+        show();
+    }
     if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
         return;
     }

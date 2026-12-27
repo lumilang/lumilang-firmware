@@ -713,6 +713,13 @@ def published(images, by_channel, current, follow):
     return images[other[0]] if other else None
 
 
+def built_broker(image):
+    """Whether the image carries the host's build broker: `broker: build` (the default) or `none`, as a release image."""
+    if image.get("broker", "build") not in ("build", "none"):
+        raise Refused(f"image `{image.get('name')}` has `broker: {image.get('broker')}`; it takes `build` or `none`")
+    return image.get("broker", "build") == "build"
+
+
 def build_images(harness, document):
     """({name: image}, objects compiled): every image `document` can be running, composed and compiled."""
     # Every image the scenario can be running, composed before the first frame.
@@ -725,7 +732,7 @@ def build_images(harness, document):
         ids = list(image["set"])
         exe, build_s, built, res = harness.build_os(
             ids, "scn-" + name, driver="host_scenario.c", density=panel_density(document),
-            ctrl=image.get("ctrl", "fake"))
+            ctrl=image.get("ctrl", "fake"), broker=built_broker(image))
         sid = plugc.set_id(res, plugc.DEFAULT_TARGET)
         # `build:` puts OTA-5's build after the set - `dev` is the one that
         # holds. Absent, the version is the older base+set form, which
@@ -794,7 +801,7 @@ def run(harness, path, out_directory, build_only=False):
             "project": "panel",
             "wifi": {"join": bool(wifi.get("join")),
                      "creds": wifi.get("creds", True),
-                     "ssid": wifi.get("ssid", "workshop")},
+                     "ssid": wifi.get("ssid", "workshop"), "address": wifi.get("address", True)},
             "nvs": [["ota", "url", follow]] if follow else [],
             "ota": {"probation": probation},
             "catalogue": catalogue,

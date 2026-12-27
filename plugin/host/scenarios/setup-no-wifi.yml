@@ -1,0 +1,46 @@
+# A panel with no server and no network: the remote screen says the network is missing and where to choose one,
+# and offers no Pair key that could only fail. @req PROV-2 @req WEB-16
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/setup-no-wifi.yml --out /tmp/setup-no-wifi
+
+scenario: setup-no-wifi
+title: A panel with no server and no network says so
+
+panel:
+  size: 1280x720   # an M5Stack Tab5 on its side
+  shape: rect
+  dpi: 294        # boards: m5stack-tab5 (diag 127 mm)
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 6000
+
+wifi:
+  join: false
+  address: false
+
+images:
+  - name: remote-only   # the screen under test is lumilang-remote's; no broker built in
+    set: [launcher, mqtt-link, lumilang-remote]
+    version: 0.1.3
+    boots: true
+    broker: none
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      at_home: true
+
+  - name: remote
+    do: tap
+    target: open_lumilang-remote
+    after_ms: 3000
+    expect:
+      open: lumilang-remote
+      present: [wait_title, wait_detail]
+      absent: [wait_pair]
+      text:
+        wait_title: Waiting for Wi-Fi
+        wait_detail: "To choose a network, open Settings: swipe down from the top edge."

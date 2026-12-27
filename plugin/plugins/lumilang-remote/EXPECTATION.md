@@ -15,7 +15,8 @@ title and the line alone: no icon and no id there.
 
 | link | icon | title | line |
 |---|---|---|---|
-| no broker kept | `alert-circle-outline` | Not set up yet | how to install it from Home Assistant |
+| no broker kept, no address | `wifi` | Waiting for Wi-Fi | a network is chosen in Settings, opened by a swipe down from the top edge |
+| no broker kept, a network | `home-assistant` | Not paired yet | tap Pair, then enter the code in Home Assistant under Displays, Panels; a **Pair** key under it |
 | no address yet | `wifi` | Joining Wi-Fi… | |
 | address lost | `wifi-off` | No Wi-Fi | out of reach, retrying |
 | broker not answered | `home-assistant` | Connecting to Home Assistant… | |
@@ -27,7 +28,7 @@ title and the line alone: no icon and no id there.
 From a cold start the panel's boot screen (UI-210) stands in for "Joining Wi-Fi…" and "Connecting to Home Assistant…"
 until it gives way: 15 s without a network, 15 s with one and no answer, or a tap. This page shows from then on.
 
-Nothing on it is a target, except on the two `up` rows: there a "Try the
+Nothing on it is a target, except the Pair key, which opens the panel's own pairing screen (PROV-2), and on the two `up` rows: there a "Try the
 demo" key opens a local demo (PLG-106) - a thermostat, a light, an energy
 flow and the panel's clock - under a banner reading "Demo" and the status
 title, which taps back to the status page; the status page comes back by

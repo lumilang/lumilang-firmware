@@ -8,7 +8,11 @@
              "when": { "round": { "font": "label", "max-lines": 3 } } },
     "sub": { "font": "label", "color": "muted", "width": "fill", "text-align": "center", "max-lines": 3,
              "when": { "round": { "font": "caption", "max-lines": 6 } } },
-    "id": { "font": "caption", "color": "muted", "width": "fill", "text-align": "center" }
+    "id": { "font": "caption", "color": "muted", "width": "fill", "text-align": "center" },
+    "pair": { "width": "24mm", "height": "9mm", "padding": "2mm", "margin-top": "2mm", "border-radius": "4.5mm",
+              "background-color": "accent-container", "color": "on-accent-container", "font": "title",
+              "when": { "round": { "height": "7mm", "font": "label" } },
+              "while": [{ "state": "pressed", "background-color": "surface-3" }] }
   },
   "root": {
     "type": "col", "width": "fill", "height": "fill", "justify": "center",
@@ -21,6 +25,8 @@
       { "type": "label", "id": "wait_title", "text": "{sys_title}", "class": "big" },
       { "type": "label", "id": "wait_detail", "text": "{sys_detail}", "class": "sub",
         "hidden": "{sys_more == 0}" },
+      { "type": "button", "id": "wait_pair", "class": "pair", "text": "Pair", "hidden": "{sys_pair == 0}",
+        "on": { "tap": { "emit": "remote.pair" } } },
       { "type": "label", "id": "wait_id", "text": "{sys_id}", "class": "id", "when": { "round": { "hidden": true } } }
     ]
   }

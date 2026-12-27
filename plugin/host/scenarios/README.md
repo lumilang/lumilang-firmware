@@ -49,6 +49,7 @@ wifi:
   join: true                  # the network answers
   creds: true                 # there are credentials to answer with
   ssid: workshop
+  address: false              # optional: the tcp capability answers no address (cap_tcp_up), as on a panel off its network
 
 store:
   pin: https://...            # optional: the panel starts pinned to this address (NVS ota/url, as a console `follow` leaves it)
@@ -65,6 +66,7 @@ images:                       # every image this panel can be running
                               #   the version is base+set and follows
     boots: true               # exactly one image starts
     ctrl: real                # optional: keep ctrl_channel.c, and print the announce's display as @@DISPLAY on stderr
+    broker: none              # optional: no broker built in, as a release image; the panel boots with no server (PROV-2)
     origin: dark              # optional: once installed, its own channel answers
                               #   nothing (default: it names this image), OTA-4
 

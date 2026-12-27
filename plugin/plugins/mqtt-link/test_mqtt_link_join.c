@@ -112,6 +112,9 @@ static void nothing_found(void)
 {
     fresh_boot();
     hp_check(cap_mqtt_join_open(), "no server kept: the join is open");
+    hp_check(!cap_mqtt_join_asked(), "nobody asked for the setup screen yet");
+    hp_check(cap_mqtt_join_ask() && cap_mqtt_join_asked() && !cap_mqtt_join_asked(),
+             "a screen's Pair reaches the core once");   /* @req WEB-16 */
     hp_eq_int(fake_mqtt_init_calls(), 0, "and the panel dials nothing before its screen looks");
     hp_check(cap_mqtt_join_step("look", NULL) && !cap_mqtt_join_step("look", NULL), "the setup screen asks for a browse, once");
     at(CAP_MQTT_JOIN_LOOKING, "it looks");
@@ -584,6 +587,7 @@ static void closed(void)
 {
     hp_check(cap_mqtt_join_step("skip", NULL), "the screen is left");
     hp_check(!cap_mqtt_join_read(&s_join), "once the screen is left there is no join");
+    hp_check(!cap_mqtt_join_ask() && !cap_mqtt_join_asked(), "and a Pair asks for no setup screen");
     hp_check(!cap_mqtt_join_step("look", NULL) && !cap_mqtt_join_step("hand", NULL) &&
              !cap_mqtt_join_step("type", "192.168.1.9"), "and a panel with a server opens none");
     int browses = fake_join_browses();

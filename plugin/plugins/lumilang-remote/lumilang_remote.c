@@ -93,6 +93,7 @@ static unsigned s_dropped;
 /* Home Assistant has sent this panel something since boot, so it has added it; set on the MQTT task. @req PLG-106 */
 static volatile bool s_heard;
 static bool s_known;       /* s_heard as the UI task last drew it */
+static bool s_net;         /* a network address, as the setup screen last said it */
 static bool s_demo;        /* the placeholder is the demo, not the bare setup screen */
 static char s_id[40];      /* the document on the glass, as emits name it */
 static char s_next_id[40]; /* the document last handed over, until reported */
@@ -670,12 +671,29 @@ typedef struct {
     const char *icon, *title, *detail;
 } setup_words_t;
 
+/* The verb of the setup screen's Pair key: the core's setup screen opens, which finds Home Assistant and shows the code.
+ * Its own, because a plugin's screen may not send a `sys.` verb (SEC-20). @req PROV-2 */
+#define VERB_PAIR "remote.pair"
+
+/* No server kept: the way to one is the panel's own pairing, which needs a network first. @req PROV-2 @req WEB-16 */
+static setup_words_t unset_words(void)
+{
+    if (!s_net) {
+        return (setup_words_t){"mdi:wifi", "Waiting for Wi-Fi",   /* also the first seconds of a boot: no address yet */
+                               "To choose a network, open Settings: swipe down from the top edge."};
+    }
+    if (!cap_mqtt_join_open()) {
+        return (setup_words_t){"mdi:home-assistant", "Not paired yet", "Restart the panel to pair it with Home Assistant."};
+    }
+    return (setup_words_t){"mdi:home-assistant", "Not paired yet",
+                           "Tap Pair for a code, then enter it in Home Assistant under Displays, Panels."};
+}
+
 static setup_words_t setup_words(cap_mqtt_state_t st)
 {
     switch (st) {
     case CAP_MQTT_UNSET:
-        return (setup_words_t){"mdi:alert-circle-outline", "Not set up yet",
-                               "Install this panel from Home Assistant: open Displays, then Install a panel."};
+        return unset_words();
     case CAP_MQTT_JOINING:
         return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026", ""};
     case CAP_MQTT_LOST:
@@ -709,9 +727,9 @@ static void write_setup(plug_doc_writer_t *w)
         cap_control_json_safe(why, sizeof(why), s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
-    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,",
+    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",
                     words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,
-                    why[0] || words.detail[0]);
+                    why[0] || words.detail[0], s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open());
 }
 
 /* The demo's sample values, parsed again for each render; NULL when there is no room. */
@@ -1314,13 +1332,15 @@ static void tick(void)
     bool mail = take_mail();
     cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
     bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
+    bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
     bool changed = mail || link != s_link || s_dirty ||
-                   (!s_server && (conn != s_conn || why != s_conn_why || known != s_known));
+                   (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));
     s_repaint = s_repaint || demo != s_demo;   /* the placeholder changed documents */
     s_link = link;
     s_conn = conn;
     s_conn_why = why;
     s_known = known;
+    s_net = net;
     s_demo = demo;
     s_dirty = false;
     if (changed) {
@@ -1378,6 +1398,10 @@ static void emit(const char *verb, const char *from, const char *value)
 
 static void event(const char *verb)
 {
+    if (!s_server && verb && !strcmp(verb, VERB_PAIR)) {   /* the setup screen's own key; a server's screen pairs nothing */
+        cap_mqtt_join_ask();
+        return;
+    }
     emit(verb, NULL, NULL);
 }
 

@@ -1,0 +1,71 @@
+# A panel with no server: a release image fresh from the install page, or one that replaced a lab image whose broker
+# was built in. The pairing screen is offered once a boot; after Not now the remote screen must still say what the
+# panel needs and offer the way to it, without Settings: its Pair key opens the same pairing screen. @req PROV-2
+# @req WEB-16. setup-no-wifi.yml is the same panel with no network.
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/setup-pair.yml --out /tmp/setup-pair
+
+scenario: setup-pair
+title: A panel with no server says what it needs and opens the pairing from its own screen
+
+panel:
+  size: 1280x720   # an M5Stack Tab5 on its side
+  shape: rect
+  dpi: 294        # boards: m5stack-tab5 (diag 127 mm)
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 6000
+
+wifi:
+  join: true
+
+store:
+  catalogue:
+    - {id: remote, title: Remote, state: published}
+
+images:
+  - name: release   # PANEL_SET in .github/workflows/release-image.yml, with no broker built in
+    set: [launcher, plugin-manager, calculator, clock-faces, mqtt-link, lumilang-remote, example-browser, local-edit]
+    version: 0.1.3
+    boots: true
+    broker: none
+
+steps:
+  - name: offered
+    do: shot
+    expect:
+      present: [pair_title, pair_skip]
+
+  - name: not-now
+    do: tap
+    target: pair_skip
+    after_ms: 1000
+
+  - name: home
+    do: wait
+    ms: 6000
+    expect:
+      at_home: true
+
+  - name: remote
+    do: tap
+    target: open_lumilang-remote
+    after_ms: 3000
+    expect:
+      open: lumilang-remote
+      present: [wait_title, wait_detail, wait_pair]
+      text:
+        wait_title: Not paired yet
+        wait_detail: Tap Pair for a code, then enter it in Home Assistant under Displays, Panels.
+
+  - name: pair
+    do: tap
+    target: wait_pair
+    after_ms: 2000
+    expect:
+      hit: wait_pair
+      verb: remote.pair
+      present: [pair_title, pair_skip]
+      absent: [wait_pair]

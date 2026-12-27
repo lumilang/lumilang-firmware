@@ -11,7 +11,7 @@
   "requires": [
     {
       "cap": "mqtt",
-      "range": "^1.7"
+      "range": "^1.8"
     },
     {
       "cap": "control",

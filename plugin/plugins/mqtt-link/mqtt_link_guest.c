@@ -1065,6 +1065,21 @@ void cap_mqtt_join_watch(void (*changed)(void))
     s_watcher = changed;
 }
 
+static bool s_join_asked;   /* a consumer's screen asked for the setup screen; the core has not taken it yet */
+
+bool cap_mqtt_join_ask(void)
+{
+    s_join_asked = cap_mqtt_join_open();
+    return s_join_asked;
+}
+
+bool cap_mqtt_join_asked(void)
+{
+    bool asked = s_join_asked && cap_mqtt_join_open();
+    s_join_asked = false;
+    return asked;
+}
+
 /* The screen closed: the servers and the code go; after the join the rest too, once the server has the panel's last word. */
 static bool join_close(void)
 {

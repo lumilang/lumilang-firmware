@@ -106,7 +106,7 @@
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
@@ -123,6 +123,8 @@
         "cap_mqtt_join_read",
         "cap_mqtt_join_step",
         "cap_mqtt_join_watch",
+        "cap_mqtt_join_ask",
+        "cap_mqtt_join_asked",
         "cap_mqtt_forgettable",
         "cap_mqtt_forget"
       ]
